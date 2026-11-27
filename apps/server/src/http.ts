@@ -42,6 +42,7 @@ import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
+import type { GmailService } from "./plugins/gmail.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
@@ -56,6 +57,7 @@ export interface HttpOptions {
   memory: MemoryBackend;
   secrets: SecretStore;
   requests: PendingRequestService;
+  gmail: GmailService;
   agents: Agents;
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
@@ -302,6 +304,56 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const note = typeof body.note === "string" ? body.note : undefined;
         return json(options.requests.cancel(req.params.id!, note));
       }),
+    },
+    "/api/integrations": {
+      GET: api((req) => json({ gmail: options.gmail.getStatus(requestOrigin(req)) })),
+    },
+    "/api/plugins/gmail/credentials": {
+      PUT: api(async (req) => {
+        const body = await readJson(req);
+        if (typeof body.clientId !== "string") throw new ChatError(400, "Provide your Google OAuth Client ID.");
+        if (typeof body.clientSecret !== "string") throw new ChatError(400, "Provide your Google OAuth Client Secret.");
+        return json(
+          options.gmail.saveCredentials(
+            { clientId: body.clientId, clientSecret: body.clientSecret },
+            requestOrigin(req),
+          ),
+        );
+      }),
+    },
+    "/api/plugins/gmail/connect": {
+      POST: api((req) => json(options.gmail.startConnect(requestOrigin(req)))),
+    },
+    "/api/plugins/gmail/disconnect": {
+      POST: api((req) => {
+        const url = new URL(req.url);
+        const clearCredentials = url.searchParams.get("clearCredentials") === "1";
+        return json(options.gmail.disconnect(clearCredentials, requestOrigin(req)));
+      }),
+    },
+    "/api/plugins/gmail/callback": {
+      GET: async (req: Bun.BunRequest) => {
+        const rejected = checkRequest(req, allowedHosts);
+        if (rejected) return rejected;
+        const url = new URL(req.url);
+        try {
+          const result = await options.gmail.handleCallback({
+            code: url.searchParams.get("code"),
+            state: url.searchParams.get("state"),
+            error: url.searchParams.get("error"),
+            errorDescription: url.searchParams.get("error_description"),
+          });
+          const who = result.email ? ` (${result.email})` : "";
+          return oauthHtmlPage(
+            "Gmail connected",
+            `Gmail${who} is now connected to Staf. You can close this tab and return to Staf.`,
+            true,
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Could not connect Gmail.";
+          return oauthHtmlPage("Gmail connection failed", message, false);
+        }
+      },
     },
     "/api/agents/:id/tasks": {
       GET: api((req) => json(options.scheduler.listTasks(req.params.id!))),
@@ -775,4 +827,54 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
+}
+
+function requestOrigin(req: Request): string {
+  const url = new URL(req.url);
+  const host = req.headers.get("host")?.trim();
+  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  const proto = forwardedProto === "https" || forwardedProto === "http" ? forwardedProto : url.protocol.replace(/:$/, "");
+  if (host) return `${proto}://${host}`;
+  return url.origin;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function oauthHtmlPage(title: string, message: string, ok: boolean): Response {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)} · Staf</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #141413; color: #f2f1ec; display: grid; place-items: center; min-height: 100vh; padding: 24px; }
+    main { max-width: 460px; width: 100%; padding: 24px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.12); background: #1c1c1a; }
+    h1 { margin: 0 0 10px; font-size: 18px; color: ${ok ? "#7ee0a1" : "#ff9b9b"}; }
+    p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.5; color: #c7c5bc; }
+    a { display: inline-block; padding: 8px 14px; border-radius: 10px; background: #f2f1ec; color: #141413; text-decoration: none; font-size: 14px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${escapeHtml(title)}</h1>
+    <p>${escapeHtml(message)}</p>
+    <a href="/">Return to Staf</a>
+  </main>
+</body>
+</html>`;
+  return new Response(html, {
+    status: ok ? 200 : 400,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
 }

@@ -283,6 +283,8 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
         "memory",
         "request_secret",
         "list_secrets",
+        "gmail_setup_status",
+        "gmail_start_connect",
       ]);
 
       // Attach a valid workspace PDF to the active assistant message.
@@ -351,6 +353,9 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
       conversation_search: true,
       scheduled_tasks: false,
       request_secret: true,
+      integration_setup: true,
+      gmail_read: false,
+      gmail_write: false,
     });
 
     // Reject unknown tool IDs.
@@ -375,6 +380,8 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
         "conversation_search",
         "request_secret",
         "list_secrets",
+        "gmail_setup_status",
+        "gmail_start_connect",
       ]);
 
       // Calling a disabled tool returns a clear error instead of executing.

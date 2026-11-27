@@ -16,6 +16,7 @@ import { MAX_ATTACHMENT_BYTES } from "../attachments.ts";
 import { ChatError, type ChatService } from "../chat.ts";
 import { VERSION } from "../config.ts";
 import type { MemoryBackend } from "../memory.ts";
+import { UNTRUSTED_EMAIL_NOTICE, type GmailService } from "../plugins/gmail.ts";
 import type { PendingRequestService } from "../requests.ts";
 import type { Scheduler } from "../scheduler.ts";
 import type { SecretStore } from "../secrets.ts";
@@ -322,6 +323,183 @@ export const STAF_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "gmail_setup_status",
+    description:
+      "Check whether this person's Gmail integration has OAuth credentials saved and is connected, plus the exact OAuth callback URL to use during setup. Grants no access to email contents.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_start_connect",
+    description:
+      "Generate a fresh Google OAuth2 sign-in link so the person can connect their Gmail account to Staf after gmail.client_id and gmail.client_secret are saved.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_search",
+    description:
+      "Search messages in the person's connected Gmail account using Gmail search syntax (such as 'from:boss newer_than:7d' or 'is:unread label:inbox'). Returns headers and snippets.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Gmail search query, such as 'newer_than:2d' or 'from:newsletters@example.com'. Omit for recent messages.",
+        },
+        maxResults: {
+          type: "integer",
+          minimum: 1,
+          maximum: 25,
+          description: "Maximum number of messages to return (1 to 25). Defaults to 10.",
+        },
+        labelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: 'Optional Gmail label IDs to filter by, such as ["INBOX", "UNREAD"].',
+        },
+        includeSpamTrash: {
+          type: "boolean",
+          description: "Include Spam and Trash in results. Defaults to false.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_get_message",
+    description: "Read the full headers, body text, and attachment metadata of one Gmail message by ID.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["messageId"],
+      properties: {
+        messageId: { type: "string", description: "The Gmail message ID." },
+        maxBodyChars: {
+          type: "integer",
+          minimum: 200,
+          maximum: 40000,
+          description: "Maximum body characters to return. Defaults to 12000.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_get_thread",
+    description: "Read all messages in a Gmail thread by thread ID.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["threadId"],
+      properties: {
+        threadId: { type: "string", description: "The Gmail thread ID." },
+        maxBodyCharsPerMessage: {
+          type: "integer",
+          minimum: 200,
+          maximum: 40000,
+          description: "Maximum body characters per message. Defaults to 6000.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_list_labels",
+    description: "List all Gmail labels in the connected account.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_create_draft",
+    description:
+      "Create a draft email in the person's Gmail account without sending it. Safe for preparing replies for review.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["to", "subject", "body"],
+      properties: {
+        to: { type: "string", description: "Recipient email address(es), comma-separated." },
+        cc: { type: "string", description: "Optional CC address(es)." },
+        bcc: { type: "string", description: "Optional BCC address(es)." },
+        subject: { type: "string", description: "Email subject line." },
+        body: { type: "string", description: "Plain-text email body." },
+        replyToMessageId: {
+          type: "string",
+          description: "Optional Gmail message ID being replied to, so Gmail threads the draft properly.",
+        },
+        threadId: { type: "string", description: "Optional Gmail thread ID." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_send_message",
+    description:
+      "Send an email from the person's connected Gmail account. Always pauses for the person's explicit approval in an inline card before sending.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["to", "subject", "body"],
+      properties: {
+        to: { type: "string", description: "Recipient email address(es), comma-separated." },
+        cc: { type: "string", description: "Optional CC address(es)." },
+        bcc: { type: "string", description: "Optional BCC address(es)." },
+        subject: { type: "string", description: "Email subject line." },
+        body: { type: "string", description: "Plain-text email body." },
+        replyToMessageId: {
+          type: "string",
+          description: "Optional Gmail message ID being replied to.",
+        },
+        threadId: { type: "string", description: "Optional Gmail thread ID." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_modify_labels",
+    description:
+      'Add or remove Gmail labels on one or more messages (for example, remove "INBOX" to archive or remove "UNREAD" to mark read). Always pauses for the person\'s approval before modifying mail.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["messageIds"],
+      properties: {
+        messageIds: {
+          type: "array",
+          minItems: 1,
+          maxItems: 50,
+          items: { type: "string" },
+          description: "Gmail message IDs to update.",
+        },
+        addLabelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Label IDs to add.",
+        },
+        removeLabelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: 'Label IDs to remove, such as ["INBOX"] or ["UNREAD"].',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 export interface McpServerDeps {
@@ -333,6 +511,7 @@ export interface McpServerDeps {
   memory: MemoryBackend;
   secrets: SecretStore;
   requests: PendingRequestService;
+  gmail: GmailService;
 }
 
 export class McpAuthError extends Error {
@@ -441,6 +620,24 @@ export class McpServer {
           return rpcResult(id, toolSuccess(await this.handleRequestSecret(run, args)));
         case "list_secrets":
           return rpcResult(id, toolSuccess(this.handleListSecrets()));
+        case "gmail_setup_status":
+          return rpcResult(id, toolSuccess(this.handleGmailSetupStatus()));
+        case "gmail_start_connect":
+          return rpcResult(id, toolSuccess(this.handleGmailStartConnect()));
+        case "gmail_search":
+          return rpcResult(id, toolSuccess(await this.handleGmailSearch(args)));
+        case "gmail_get_message":
+          return rpcResult(id, toolSuccess(await this.handleGmailGetMessage(args)));
+        case "gmail_get_thread":
+          return rpcResult(id, toolSuccess(await this.handleGmailGetThread(args)));
+        case "gmail_list_labels":
+          return rpcResult(id, toolSuccess(await this.handleGmailListLabels()));
+        case "gmail_create_draft":
+          return rpcResult(id, toolSuccess(await this.handleGmailCreateDraft(args)));
+        case "gmail_send_message":
+          return rpcResult(id, toolSuccess(await this.handleGmailSendMessage(run, args)));
+        case "gmail_modify_labels":
+          return rpcResult(id, toolSuccess(await this.handleGmailModifyLabels(run, args)));
         default:
           return rpcError(id, -32602, `Unknown tool: ${name}`);
       }
@@ -661,6 +858,226 @@ export class McpServer {
       secrets: this.deps.secrets.listSummaries(),
     };
   }
+
+  private handleGmailSetupStatus(): Record<string, unknown> {
+    const status = this.deps.gmail.getStatus();
+    return {
+      ...status,
+      secretKeys: {
+        clientId: "gmail.client_id",
+        clientSecret: "gmail.client_secret",
+      },
+      setupNote:
+        "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.",
+    };
+  }
+
+  private handleGmailStartConnect(): Record<string, unknown> {
+    const started = this.deps.gmail.startConnect();
+    return {
+      url: started.url,
+      redirectUri: started.redirectUri,
+      note: "Share this link with the person so they can authorize Gmail in their browser. Once they finish, Gmail is connected across all agents that have Gmail tools enabled.",
+    };
+  }
+
+  private async handleGmailSearch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const query = optionalString(args.query, "query");
+    let maxResults = 10;
+    if (args.maxResults !== undefined) {
+      if (typeof args.maxResults !== "number" || !Number.isInteger(args.maxResults) || args.maxResults < 1 || args.maxResults > 25) {
+        throw new ToolInputError("maxResults must be an integer between 1 and 25.");
+      }
+      maxResults = args.maxResults;
+    }
+    const labelIds = optionalStringArray(args.labelIds, "labelIds");
+    const includeSpamTrash = optionalBoolean(args.includeSpamTrash, "includeSpamTrash") ?? false;
+    const result = await this.deps.gmail.searchMessages({
+      ...(query ? { query } : {}),
+      maxResults,
+      ...(labelIds ? { labelIds } : {}),
+      includeSpamTrash,
+    });
+    return {
+      _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
+      query: query ?? "",
+      count: result.messages.length,
+      resultSizeEstimate: result.resultSizeEstimate,
+      messages: result.messages,
+    };
+  }
+
+  private async handleGmailGetMessage(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const messageId = requireString(args.messageId, "Provide a Gmail messageId.");
+    let maxBodyChars = 12_000;
+    if (args.maxBodyChars !== undefined) {
+      if (typeof args.maxBodyChars !== "number" || !Number.isInteger(args.maxBodyChars) || args.maxBodyChars < 200 || args.maxBodyChars > 40_000) {
+        throw new ToolInputError("maxBodyChars must be an integer between 200 and 40000.");
+      }
+      maxBodyChars = args.maxBodyChars;
+    }
+    const message = await this.deps.gmail.getMessage(messageId, maxBodyChars);
+    return {
+      _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
+      message,
+    };
+  }
+
+  private async handleGmailGetThread(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const threadId = requireString(args.threadId, "Provide a Gmail threadId.");
+    let maxBodyCharsPerMessage = 6000;
+    if (args.maxBodyCharsPerMessage !== undefined) {
+      if (
+        typeof args.maxBodyCharsPerMessage !== "number" ||
+        !Number.isInteger(args.maxBodyCharsPerMessage) ||
+        args.maxBodyCharsPerMessage < 200 ||
+        args.maxBodyCharsPerMessage > 40_000
+      ) {
+        throw new ToolInputError("maxBodyCharsPerMessage must be an integer between 200 and 40000.");
+      }
+      maxBodyCharsPerMessage = args.maxBodyCharsPerMessage;
+    }
+    const thread = await this.deps.gmail.getThread(threadId, maxBodyCharsPerMessage);
+    return {
+      _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
+      ...thread,
+    };
+  }
+
+  private async handleGmailListLabels(): Promise<Record<string, unknown>> {
+    const labels = await this.deps.gmail.listLabels();
+    return { count: labels.length, labels };
+  }
+
+  private async handleGmailCreateDraft(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const to = requireString(args.to, "Provide a recipient in to.");
+    const subject = requireString(args.subject, "Provide an email subject.");
+    const body = typeof args.body === "string" ? args.body : "";
+    if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
+    const cc = optionalString(args.cc, "cc");
+    const bcc = optionalString(args.bcc, "bcc");
+    const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
+    const threadId = optionalString(args.threadId, "threadId");
+
+    const draft = await this.deps.gmail.createDraft({
+      to,
+      subject,
+      body,
+      ...(cc ? { cc } : {}),
+      ...(bcc ? { bcc } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+      ...(threadId ? { threadId } : {}),
+    });
+    return { created: true, ...draft };
+  }
+
+  private async handleGmailSendMessage(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const to = requireString(args.to, "Provide a recipient in to.");
+    const subject = requireString(args.subject, "Provide an email subject.");
+    const body = typeof args.body === "string" ? args.body : "";
+    if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
+    const cc = optionalString(args.cc, "cc");
+    const bcc = optionalString(args.bcc, "bcc");
+    const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
+    const threadId = optionalString(args.threadId, "threadId");
+
+    const status = this.deps.gmail.getStatus();
+    if (!status.connected) {
+      throw new ToolInputError(
+        "Gmail is not connected yet. Connect Gmail in Settings → Integrations before sending mail.",
+      );
+    }
+
+    const previewBody = body.length > 2000 ? `${body.slice(0, 2000)}\n… [truncated in preview]` : body;
+    const details = [
+      ...(status.email ? [{ label: "From", value: status.email }] : []),
+      { label: "To", value: to },
+      ...(cc ? [{ label: "Cc", value: cc }] : []),
+      ...(bcc ? [{ label: "Bcc", value: bcc }] : []),
+      { label: "Subject", value: subject },
+      { label: "Message", value: previewBody },
+    ];
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "gmail_send_message",
+      title: "Send email",
+      summary: `Send an email to ${to} via Gmail.`,
+      details,
+    });
+    if (decision.decision !== "approved") {
+      return {
+        sent: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve sending this email.",
+      };
+    }
+
+    const sent = await this.deps.gmail.sendMessage({
+      to,
+      subject,
+      body,
+      ...(cc ? { cc } : {}),
+      ...(bcc ? { bcc } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+      ...(threadId ? { threadId } : {}),
+    });
+    return { sent: true, approved: true, ...sent };
+  }
+
+  private async handleGmailModifyLabels(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const messageIds = optionalStringArray(args.messageIds, "messageIds");
+    if (!messageIds || messageIds.length === 0) {
+      throw new ToolInputError("Provide at least one Gmail messageId in messageIds.");
+    }
+    if (messageIds.length > 50) {
+      throw new ToolInputError("You can modify at most 50 messages at once.");
+    }
+    const addLabelIds = optionalStringArray(args.addLabelIds, "addLabelIds") ?? [];
+    const removeLabelIds = optionalStringArray(args.removeLabelIds, "removeLabelIds") ?? [];
+    if (addLabelIds.length === 0 && removeLabelIds.length === 0) {
+      throw new ToolInputError("Specify at least one label in addLabelIds or removeLabelIds.");
+    }
+
+    const status = this.deps.gmail.getStatus();
+    if (!status.connected) {
+      throw new ToolInputError("Gmail is not connected yet. Connect Gmail in Settings → Integrations first.");
+    }
+
+    const details = [
+      { label: "Messages", value: `${messageIds.length} message${messageIds.length === 1 ? "" : "s"}` },
+      ...(addLabelIds.length > 0 ? [{ label: "Add labels", value: addLabelIds.join(", ") }] : []),
+      ...(removeLabelIds.length > 0 ? [{ label: "Remove labels", value: removeLabelIds.join(", ") }] : []),
+    ];
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "gmail_modify_labels",
+      title: "Update Gmail labels",
+      summary: `Modify labels on ${messageIds.length} Gmail message${messageIds.length === 1 ? "" : "s"}.`,
+      details,
+    });
+    if (decision.decision !== "approved") {
+      return {
+        modified: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve modifying these Gmail labels.",
+      };
+    }
+
+    const result = await this.deps.gmail.modifyLabels({
+      messageIds,
+      addLabelIds,
+      removeLabelIds,
+    });
+    return { modified: true, approved: true, ...result };
+  }
 }
 
 function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
@@ -731,6 +1148,14 @@ function optionalBoolean(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "boolean") return value;
   throw new ToolInputError(`${field} must be true or false.`);
+}
+
+function optionalStringArray(value: unknown, field: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+    throw new ToolInputError(`${field} must be an array of non-empty strings.`);
+  }
+  return (value as string[]).map((item) => item.trim());
 }
 
 function rpcResult(id: string | number | null, result: unknown): JsonRpcResponse {

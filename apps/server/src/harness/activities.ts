@@ -126,6 +126,30 @@ export function describeStafTool(
     }
     case "list_secrets":
       return { kind: "tool", title: "Checked saved secrets" };
+    case "gmail_setup_status":
+      return { kind: "tool", title: "Checked Gmail connection" };
+    case "gmail_start_connect":
+      return { kind: "tool", title: "Prepared Gmail sign-in link" };
+    case "gmail_search": {
+      const q = str("query");
+      return { kind: "search", title: q ? `Searched Gmail: ${q}` : "Searched Gmail" };
+    }
+    case "gmail_get_message":
+      return { kind: "tool", title: "Read a Gmail message" };
+    case "gmail_get_thread":
+      return { kind: "tool", title: "Read a Gmail thread" };
+    case "gmail_list_labels":
+      return { kind: "tool", title: "Listed Gmail labels" };
+    case "gmail_create_draft": {
+      const subject = str("subject");
+      return { kind: "tool", title: subject ? `Created Gmail draft: ${subject}` : "Created a Gmail draft" };
+    }
+    case "gmail_send_message": {
+      const to = str("to");
+      return { kind: "tool", title: to ? `Requested approval to email ${to}` : "Requested approval to send email" };
+    }
+    case "gmail_modify_labels":
+      return { kind: "tool", title: "Requested approval to update Gmail labels" };
     default:
       return null;
   }

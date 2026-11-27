@@ -4,7 +4,10 @@ export type StafToolId =
   | "memory"
   | "conversation_search"
   | "scheduled_tasks"
-  | "request_secret";
+  | "request_secret"
+  | "integration_setup"
+  | "gmail_read"
+  | "gmail_write";
 
 export interface StafToolDefinition {
   id: StafToolId;
@@ -14,6 +17,8 @@ export interface StafToolDefinition {
   mcpTools: readonly string[];
   /** Whether new agents have this capability enabled by default. */
   defaultEnabled: boolean;
+  /** Optional integration required for this capability to operate, such as "gmail". */
+  integration?: "gmail";
 }
 
 /** Catalog of built-in Staf tools that every harness receives through `staf mcp-bridge`. */
@@ -58,6 +63,31 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
       "Show a private card to collect API keys or OAuth credentials straight into Staf's local secret store without putting them in chat.",
     mcpTools: ["request_secret", "list_secrets"],
     defaultEnabled: true,
+  },
+  {
+    id: "integration_setup",
+    name: "Integration setup",
+    description:
+      "Check whether household integrations (such as Gmail) are connected and generate sign-in links during guided setup. Does not grant email access.",
+    mcpTools: ["gmail_setup_status", "gmail_start_connect"],
+    defaultEnabled: true,
+  },
+  {
+    id: "gmail_read",
+    name: "Gmail (read)",
+    description: "Search and read messages, threads, and labels from your connected Gmail account (read-only).",
+    mcpTools: ["gmail_search", "gmail_get_message", "gmail_get_thread", "gmail_list_labels"],
+    defaultEnabled: false,
+    integration: "gmail",
+  },
+  {
+    id: "gmail_write",
+    name: "Gmail (draft, label, send)",
+    description:
+      "Create Gmail drafts, modify labels, and send emails from your connected Gmail account. Sending mail and changing labels require your approval.",
+    mcpTools: ["gmail_create_draft", "gmail_send_message", "gmail_modify_labels"],
+    defaultEnabled: false,
+    integration: "gmail",
   },
 ];
 

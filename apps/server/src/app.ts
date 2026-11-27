@@ -13,6 +13,7 @@ import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
+import { GmailService } from "./plugins/gmail.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SecretStore } from "./secrets.ts";
@@ -28,6 +29,8 @@ export interface AppOptions {
   harnessOverride?: string | null;
   /** Replaces the default harnesses. Tests pass fakes here. */
   harnesses?: HarnessAdapter[];
+  /** Optional fetch implementation for the Gmail plugin (used in tests). */
+  gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -39,6 +42,7 @@ export interface App {
   memory: MemoryService;
   secrets: SecretStore;
   requests: PendingRequestService;
+  gmail: GmailService;
   store: Store;
   runTokens: RunTokenStore;
   stop(): Promise<void>;
@@ -74,6 +78,12 @@ export function createApp(options: AppOptions): App {
   const secrets = new SecretStore(paths.secrets);
   const requests = new PendingRequestService(store, secrets, bus);
   let serverUrl: string | null = null;
+  const gmail = new GmailService({
+    secrets,
+    bus,
+    getServerOrigin: () => serverUrl,
+    ...(options.gmailFetch ? { fetchImpl: options.gmailFetch } : {}),
+  });
   const chat = new ChatService(
     store,
     agents,
@@ -96,6 +106,7 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
+    gmail,
   });
   scheduler.start();
 
@@ -114,6 +125,7 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
+    gmail,
     agents,
     bus,
     harnesses,
@@ -131,6 +143,7 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
+    gmail,
     store,
     runTokens,
     async stop() {

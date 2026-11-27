@@ -2,20 +2,25 @@ import type { HarnessInfo, HeroFont, SecretSummary, SidebarMode, ThemePreference
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   closeSettings,
+  connectGmail,
   deleteSecret,
+  disconnectGmail,
+  loadIntegrations,
   loadSecrets,
   openSettings,
+  saveGmailCredentials,
   saveSecret,
   type SettingsView,
   signIn,
   updatePreferences,
   useHarnesses,
+  useIntegrations,
   useSecrets,
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
-/** The global settings window: providers, secrets, and appearance. */
+/** The global settings window: providers, integrations, secrets, and appearance. */
 export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
 
@@ -49,6 +54,14 @@ export function Settings({ view }: { view: SettingsView }) {
             </button>
             <button
               type="button"
+              className={view.section === "integrations" ? "active" : ""}
+              onClick={() => openSettings({ section: "integrations" })}
+            >
+              <Icon name="mail" size={16} />
+              Integrations
+            </button>
+            <button
+              type="button"
               className={view.section === "secrets" ? "active" : ""}
               onClick={() => openSettings({ section: "secrets" })}
             >
@@ -66,6 +79,7 @@ export function Settings({ view }: { view: SettingsView }) {
           </nav>
           <div className="settings-pane">
             {view.section === "providers" && <ProvidersPane />}
+            {view.section === "integrations" && <IntegrationsPane />}
             {view.section === "secrets" && <SecretsPane />}
             {view.section === "appearance" && <AppearancePane />}
           </div>
@@ -123,6 +137,239 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
         </p>
       )}
     </section>
+  );
+}
+
+// Integrations
+
+function IntegrationsPane() {
+  const integrations = useIntegrations();
+  const gmail = integrations?.gmail ?? null;
+  const [editingCreds, setEditingCreds] = useState(false);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    void loadIntegrations();
+  }, []);
+
+  const showCredForm = editingCreds || (gmail !== null && !gmail.configured);
+
+  const status = !gmail
+    ? { label: "Loading", tone: "warn" }
+    : gmail.connected
+      ? { label: "Connected", tone: "ok" }
+      : gmail.configured
+        ? { label: "Ready to connect", tone: "warn" }
+        : { label: "Not set up", tone: "neutral" };
+
+  const submitCreds = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!clientId.trim() || !clientSecret.trim() || busy) return;
+    setBusy(true);
+    const ok = await saveGmailCredentials({
+      clientId: clientId.trim(),
+      clientSecret: clientSecret.trim(),
+    });
+    setBusy(false);
+    if (ok) {
+      setClientId("");
+      setClientSecret("");
+      setEditingCreds(false);
+    }
+  };
+
+  const copyRedirect = async () => {
+    if (!gmail?.redirectUri) return;
+    try {
+      await navigator.clipboard.writeText(gmail.redirectUri);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard may be unavailable on non-HTTPS origins.
+    }
+  };
+
+  const handleConnect = async () => {
+    setBusy(true);
+    await connectGmail();
+    setBusy(false);
+  };
+
+  const handleDisconnect = async (clearCredentials: boolean) => {
+    const msg = clearCredentials
+      ? "Disconnect Gmail and delete your saved Google OAuth Client ID and Secret?"
+      : "Disconnect Gmail? Your OAuth Client ID and Secret will stay saved so you can reconnect easily.";
+    if (!confirm(msg)) return;
+    setBusy(true);
+    await disconnectGmail(clearCredentials);
+    setBusy(false);
+  };
+
+  return (
+    <div className="integrations-pane">
+      <div className="integrations-intro">
+        <h3>Integrations</h3>
+        <p className="field-note">
+          Connect an integration once for your account, then grant read or write access to individual agents in each
+          agent&apos;s <strong>Tools</strong> tab. You can also ask Staf in chat to guide you through Gmail setup.
+        </p>
+      </div>
+
+      <section className="provider integration-card">
+        <header>
+          <div>
+            <h3>Gmail</h3>
+            <p className="provider-sub">Direct Google OAuth · No external CLI required</p>
+          </div>
+          <span className={`status ${status.tone}`}>{status.label}</span>
+        </header>
+
+        <p>
+          Lets approved agents search and read mail, create drafts, update labels, and send emails (sending and label
+          changes always ask for your approval in chat).
+        </p>
+
+        {gmail?.connected && (
+          <div className="integration-connected-row">
+            <span className="account">
+              Connected{gmail.email ? ` as ${gmail.email}` : ""}
+            </span>
+            <div className="integration-actions">
+              <button type="button" className="button" disabled={busy} onClick={() => void handleConnect()}>
+                Reconnect
+              </button>
+              <button type="button" className="button" disabled={busy} onClick={() => void handleDisconnect(false)}>
+                Disconnect
+              </button>
+            </div>
+          </div>
+        )}
+
+        {gmail && gmail.configured && !gmail.connected && (
+          <div className="integration-connected-row">
+            <span className="field-note">
+              OAuth credentials saved ({gmail.clientIdHint}). Click below to authorize Gmail in your browser.
+            </span>
+            <div className="integration-actions">
+              <button type="button" className="button primary" disabled={busy} onClick={() => void handleConnect()}>
+                Connect Gmail
+              </button>
+            </div>
+          </div>
+        )}
+
+        {gmail?.redirectUri && (
+          <div className="integration-redirect">
+            <span className="secret-field-label">OAuth redirect URI</span>
+            <div className="integration-redirect-row">
+              <code>{gmail.redirectUri}</code>
+              <button type="button" className="button proposal-btn" onClick={() => void copyRedirect()}>
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <details className="integration-guide">
+          <summary>How to create your Google Cloud OAuth credentials</summary>
+          <ol>
+            <li>
+              Open{" "}
+              <a
+                href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link"
+              >
+                Google Cloud Console
+              </a>
+              , pick or create a personal project, and enable the <strong>Gmail API</strong>.
+            </li>
+            <li>
+              Under <strong>Google Auth Platform → Audience</strong>, choose <strong>External</strong> (Testing mode)
+              and add your own Gmail address under <strong>Test users</strong>.
+            </li>
+            <li>
+              Under <strong>Clients → Create client</strong>, create a <strong>Web application</strong> client and add
+              the redirect URI shown above under <strong>Authorized redirect URIs</strong> (or create a{" "}
+              <strong>Desktop app</strong> client if connecting from <code>http://127.0.0.1:4280</code>).
+            </li>
+            <li>Paste the Client ID and Client Secret below — Staf stores them locally in <code>~/.staf/secrets.json</code>.</li>
+          </ol>
+        </details>
+
+        {showCredForm ? (
+          <form className="secret-add-form" onSubmit={(event) => void submitCreds(event)}>
+            <label className="secret-field">
+              <span className="secret-field-label">Google OAuth Client ID</span>
+              <input
+                type="text"
+                value={clientId}
+                placeholder="Paste your Google OAuth Client ID"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                onChange={(event) => setClientId(event.target.value)}
+              />
+            </label>
+            <label className="secret-field">
+              <span className="secret-field-label">Google OAuth Client Secret</span>
+              <input
+                type="password"
+                value={clientSecret}
+                placeholder="Paste your Google OAuth Client Secret"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                onChange={(event) => setClientSecret(event.target.value)}
+              />
+            </label>
+            <div className="proposal-actions">
+              <button
+                type="submit"
+                className="button primary"
+                disabled={busy || !clientId.trim() || !clientSecret.trim()}
+              >
+                Save credentials
+              </button>
+              {gmail?.configured && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditingCreds(false);
+                    setClientId("");
+                    setClientSecret("");
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          gmail?.configured && (
+            <div className="integration-footer-actions">
+              <button type="button" className="link" disabled={busy} onClick={() => setEditingCreds(true)}>
+                Update OAuth credentials
+              </button>
+              <button
+                type="button"
+                className="link danger-link"
+                disabled={busy}
+                onClick={() => void handleDisconnect(true)}
+              >
+                Remove credentials
+              </button>
+            </div>
+          )
+        )}
+      </section>
+    </div>
   );
 }
 

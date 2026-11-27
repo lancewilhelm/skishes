@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-26: Gmail uses direct PKCE OAuth inside Staf with separate per-agent read and write grants
+
+Staf handles Gmail OAuth2 (PKCE + loopback/origin callback at `/api/plugins/gmail/callback`),
+token refresh, and Gmail REST API calls directly with no external CLI dependency. Each
+person creates their own Google Cloud OAuth client once and connects Gmail either through
+**Settings → Integrations** or conversationally with an agent via `request_secret`,
+`gmail_setup_status`, and `gmail_start_connect`. Email access stays off by default for every
+agent and splits into two opt-in capabilities in each agent's **Tools** tab: `gmail_read`
+(search, messages, threads, labels — labeled as untrusted external content) and
+`gmail_write` (drafts directly, plus `gmail_send_message` and `gmail_modify_labels` gated
+behind inline approval cards).
+
+Why: avoiding an external CLI keeps Staf self-contained on Mac and Linux, sharing one
+person-scoped Gmail login avoids repeating OAuth per agent, and splitting read from
+approval-gated write lets read-only agents such as `morning-intel` inspect mail without
+ever being able to send or alter messages.
+
 ## 2026-11-26: Secrets are person-scoped on the host, and agents collect them via private `request_secret` cards
 
 Integration credentials and secrets are stored per person in `~/.staf/secrets.json` (mode

@@ -304,9 +304,11 @@ Each slice is used live before the next one starts.
      `request_secret` cards (plus `list_secrets` metadata-only lookup), generic blocking
      MCP approvals with inline thread cards and sidebar badges, and **Settings → Secrets**.
      Done.
-   - 4b: Direct Gmail OAuth setup (conversational via `request_secret` or directly in
-     **Settings → Integrations**, shared across all of a person's agents) and opt-in
-     Gmail MCP tools (read-only search/read plus approval-gated draft/send/label).
+   - 4b: Direct Gmail OAuth setup (conversational via `request_secret` +
+     `gmail_setup_status` + `gmail_start_connect`, or directly in **Settings →
+     Integrations**, shared across all of a person's agents) and opt-in Gmail MCP tools
+     (`gmail_read`: search/read/labels; `gmail_write`: draft plus approval-gated send and
+     label updates). Done.
    - 4c: Background Gmail History API polling, new-mail triggers for agents, inbox
      monitoring, and the personal feed that `morning-intel` reads.
 5. **People.** A second person's account, their own agents, scheduled tasks, preferences,

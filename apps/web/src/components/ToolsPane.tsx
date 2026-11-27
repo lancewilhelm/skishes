@@ -2,16 +2,25 @@ import {
   harnessToolsForAgent,
   STAF_TOOL_CATALOG,
   type AgentSummary,
+  type StafToolDefinition,
   type StafToolId,
 } from "@staf/protocol";
-import { useState } from "react";
-import { saveAgentTools } from "../store.ts";
+import { useEffect, useState } from "react";
+import { loadIntegrations, openSettings, saveAgentTools, useIntegrations } from "../store.ts";
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const integrations = useIntegrations();
 
+  useEffect(() => {
+    if (!integrations) void loadIntegrations();
+  }, [integrations]);
+
+  const coreTools = STAF_TOOL_CATALOG.filter((tool) => !tool.integration);
+  const integrationTools = STAF_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
   const hasCustom = STAF_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
   const harnessTools = harnessToolsForAgent(agent);
+  const gmail = integrations?.gmail ?? null;
 
   const toggle = async (toolId: StafToolId, enabled: boolean) => {
     setBusyId(toolId);
@@ -25,6 +34,43 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
     for (const tool of STAF_TOOL_CATALOG) defaults[tool.id] = tool.defaultEnabled;
     await saveAgentTools(agent.id, defaults);
     setBusyId(null);
+  };
+
+  const renderToolCard = (tool: StafToolDefinition) => {
+    const enabled = agent.tools[tool.id] ?? tool.defaultEnabled;
+    const isDefault = enabled === tool.defaultEnabled;
+    return (
+      <article key={tool.id} className={`tool-card${enabled ? "" : " disabled"}`}>
+        <div className="tool-card-top">
+          <div className="tool-card-title">
+            <h4>
+              {tool.name}
+              {!isDefault && <span className="proposal-pill subtle">{enabled ? "Custom" : "Restricted"}</span>}
+            </h4>
+            <p className="tool-card-desc">{tool.description}</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={enabled}
+            aria-label={enabled ? `Disable ${tool.name}` : `Enable ${tool.name}`}
+            className="task-switch"
+            disabled={busyId !== null}
+            onClick={() => void toggle(tool.id, !enabled)}
+          >
+            <span className={`toggle${enabled ? " on" : ""}`} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="tool-chips">
+          {tool.mcpTools.map((mcpName) => (
+            <code key={mcpName} className="tool-chip">
+              {mcpName}
+            </code>
+          ))}
+        </div>
+      </article>
+    );
   };
 
   return (
@@ -50,44 +96,33 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
           )}
         </div>
 
-        <div className="tool-list">
-          {STAF_TOOL_CATALOG.map((tool) => {
-            const enabled = agent.tools[tool.id] ?? tool.defaultEnabled;
-            const isDefault = enabled === tool.defaultEnabled;
-            return (
-              <article key={tool.id} className={`tool-card${enabled ? "" : " disabled"}`}>
-                <div className="tool-card-top">
-                  <div className="tool-card-title">
-                    <h4>
-                      {tool.name}
-                      {!isDefault && <span className="proposal-pill subtle">{enabled ? "Custom" : "Restricted"}</span>}
-                    </h4>
-                    <p className="tool-card-desc">{tool.description}</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-label={enabled ? `Disable ${tool.name}` : `Enable ${tool.name}`}
-                    className="task-switch"
-                    disabled={busyId !== null}
-                    onClick={() => void toggle(tool.id, !enabled)}
-                  >
-                    <span className={`toggle${enabled ? " on" : ""}`} aria-hidden="true" />
-                  </button>
-                </div>
+        <div className="tool-list">{coreTools.map(renderToolCard)}</div>
+      </section>
 
-                <div className="tool-chips">
-                  {tool.mcpTools.map((mcpName) => (
-                    <code key={mcpName} className="tool-chip">
-                      {mcpName}
-                    </code>
-                  ))}
-                </div>
-              </article>
-            );
-          })}
+      <section className="tools-section">
+        <div className="tools-head">
+          <div>
+            <h3 className="tools-section-title">Integrations</h3>
+            <p className="tasks-intro">
+              Opt-in access to your connected personal integrations. Integrations are connected once in{" "}
+              <button
+                type="button"
+                className="link artifact-thread-link"
+                onClick={() => openSettings({ section: "integrations" })}
+              >
+                Settings → Integrations
+              </button>{" "}
+              and granted here per agent.
+            </p>
+          </div>
+          {gmail && (
+            <span className={`status ${gmail.connected ? "ok" : "warn"}`}>
+              {gmail.connected ? `Gmail: ${gmail.email ?? "Connected"}` : "Gmail not connected"}
+            </span>
+          )}
         </div>
+
+        <div className="tool-list">{integrationTools.map(renderToolCard)}</div>
       </section>
 
       <section className="tools-section">

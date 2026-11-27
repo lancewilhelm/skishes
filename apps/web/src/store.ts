@@ -9,11 +9,13 @@ import {
   type ApproveMemoryRequest,
   type CreateScheduledTaskRequest,
   type HealthInfo,
+  type IntegrationsSummary,
   type MemoryBlock,
   type MemoryEntry,
   type Message,
   type ModelInfo,
   type PendingRequest,
+  type SaveGmailCredentialsRequest,
   type ScheduledTask,
   type SecretSummary,
   type SetSecretRequest,
@@ -48,6 +50,8 @@ export interface State {
   pendingRequests: Record<string, PendingRequest[]>;
   /** Safe metadata for person-scoped secrets saved on the host. */
   secrets: SecretSummary[];
+  /** Status of person-scoped integrations (such as Gmail). */
+  integrations: IntegrationsSummary | null;
   health: HealthInfo | null;
   agents: AgentSummary[];
   /** The agent that a new chat goes to. */
@@ -86,6 +90,7 @@ export type ModelList = { status: "loading" } | { status: "ready"; list: ModelIn
 
 export type SettingsView =
   | { section: "providers" }
+  | { section: "integrations" }
   | { section: "secrets" }
   | { section: "appearance" };
 
@@ -141,6 +146,7 @@ let state: State = {
   proposals: {},
   pendingRequests: {},
   secrets: [],
+  integrations: null,
   health: null,
   agents: [],
   agentId: readSavedAgent(),
@@ -201,6 +207,10 @@ export function useThreadPendingRequests(threadId: string | null): PendingReques
 
 export function useSecrets(): SecretSummary[] {
   return useStore((s) => s.secrets);
+}
+
+export function useIntegrations(): IntegrationsSummary | null {
+  return useStore((s) => s.integrations);
 }
 
 export function useStore<T>(select: (state: State) => T): T {
@@ -295,6 +305,55 @@ export async function loadSecrets(): Promise<void> {
     set({ secrets });
   } catch (error) {
     report(error);
+  }
+}
+
+export async function loadIntegrations(): Promise<void> {
+  try {
+    const integrations = await api.getIntegrations();
+    set({ integrations });
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function saveGmailCredentials(input: SaveGmailCredentialsRequest): Promise<boolean> {
+  set({ error: null });
+  try {
+    const gmail = await api.saveGmailCredentials(input);
+    set({ integrations: { gmail } });
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function connectGmail(): Promise<boolean> {
+  set({ error: null });
+  // Open synchronously inside the click gesture so mobile browsers do not block popups.
+  const tab = window.open("", "_blank");
+  try {
+    const { url } = await api.startGmailConnect();
+    if (tab) tab.location.href = url;
+    else window.location.href = url;
+    return true;
+  } catch (error) {
+    tab?.close();
+    report(error);
+    return false;
+  }
+}
+
+export async function disconnectGmail(clearCredentials = false): Promise<boolean> {
+  set({ error: null });
+  try {
+    const gmail = await api.disconnectGmail(clearCredentials);
+    set({ integrations: { gmail } });
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
   }
 }
 
@@ -933,6 +992,9 @@ function apply(event: StreamEvent): void {
         void loadSecrets();
       }
       return;
+    case "integrations.changed":
+      void loadIntegrations();
+      return;
     case "message.completed":
       set((current) => ({
         messages: updateMessage(
@@ -952,6 +1014,7 @@ function loadEverything(): void {
   void loadHealth().catch(() => {});
   void loadAgents().catch(() => {});
   void loadPreferences().catch(() => {});
+  void loadIntegrations().catch(() => {});
   if (state.threadId) void loadThread(state.threadId);
 }
 

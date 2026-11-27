@@ -240,6 +240,32 @@ export interface SubmitSecretRequestInput {
   values: Record<string, string>;
 }
 
+/** Public connection status for a person's Gmail integration. Never exposes tokens or secrets. */
+export interface GmailIntegrationStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  clientIdHint: string | null;
+  clientSecretHint: string | null;
+  redirectUri: string;
+  scopes: string[];
+  connectedAt: number | null;
+}
+
+export interface SaveGmailCredentialsRequest {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface StartGmailConnectResponse {
+  url: string;
+  redirectUri: string;
+}
+
+export interface IntegrationsSummary {
+  gmail: GmailIntegrationStatus;
+}
+
 export type MemoryBlock = "notes" | "profile";
 export type MemoryStatus = "active" | "proposed";
 export type MemoryProposalAction = "add" | "replace" | "remove";
@@ -529,7 +555,9 @@ export type StreamEvent =
   /** An interactive approval or secret request was created or resolved. */
   | { type: "requests.changed"; threadId: string; agentId: string }
   /** Person-scoped secrets saved on the host changed. */
-  | { type: "secrets.changed" };
+  | { type: "secrets.changed" }
+  /** A person's integration (such as Gmail) connected, disconnected, or changed configuration. */
+  | { type: "integrations.changed" };
 
 export interface ApiErrorBody {
   error: string;

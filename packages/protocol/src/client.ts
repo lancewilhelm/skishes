@@ -11,17 +11,21 @@ import type {
   CreateMemoryRequest,
   CreateScheduledTaskRequest,
   CreateThreadRequest,
+  GmailIntegrationStatus,
   HealthInfo,
+  IntegrationsSummary,
   LoginStart,
   MemoryEntry,
   ModelInfo,
   PendingRequest,
   PendingRequestDecisionInput,
   RunScheduledTaskResponse,
+  SaveGmailCredentialsRequest,
   ScheduledTask,
   SecretSummary,
   SendMessageResponse,
   SetSecretRequest,
+  StartGmailConnectResponse,
   StreamEvent,
   SubmitSecretRequestInput,
   ThreadDetail,
@@ -164,6 +168,23 @@ export class StafClient {
 
   cancelPendingRequest(id: string, input?: PendingRequestDecisionInput): Promise<PendingRequest> {
     return this.request("POST", `/api/requests/${encodeURIComponent(id)}/cancel`, input ?? {});
+  }
+
+  getIntegrations(): Promise<IntegrationsSummary> {
+    return this.request("GET", "/api/integrations");
+  }
+
+  saveGmailCredentials(input: SaveGmailCredentialsRequest): Promise<GmailIntegrationStatus> {
+    return this.request("PUT", "/api/plugins/gmail/credentials", input);
+  }
+
+  startGmailConnect(): Promise<StartGmailConnectResponse> {
+    return this.request("POST", "/api/plugins/gmail/connect");
+  }
+
+  disconnectGmail(clearCredentials = false): Promise<GmailIntegrationStatus> {
+    const query = clearCredentials ? "?clearCredentials=1" : "";
+    return this.request("POST", `/api/plugins/gmail/disconnect${query}`);
   }
 
   listModels(harness: string): Promise<ModelInfo[]> {

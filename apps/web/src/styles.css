@@ -3623,7 +3623,114 @@ button.link {
   color: var(--warn-text);
 }
 
-/* Global Settings -> Secrets */
+/* Global Settings -> Integrations & Secrets */
+
+.integrations-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.integrations-intro h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.integrations-intro .field-note {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.integration-card p {
+  margin: 0;
+}
+
+.status.neutral {
+  background: var(--hover);
+  color: var(--muted);
+}
+
+.integration-connected-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.integration-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.integration-redirect {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.integration-redirect-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.integration-redirect-row code {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.integration-guide {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.integration-guide summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.integration-guide ol {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.integration-footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.danger-link {
+  color: var(--error-text);
+}
 
 .secrets-pane {
   display: flex;
@@ -3750,8 +3857,14 @@ button.link {
     width: 130px;
   }
 
-  .secrets-pane {
+  .secrets-pane,
+  .integrations-pane {
     padding: 14px 16px max(20px, env(safe-area-inset-bottom));
+  }
+
+  .integration-connected-row {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .secrets-head {
