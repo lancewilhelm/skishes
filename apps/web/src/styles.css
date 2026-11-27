@@ -3629,13 +3629,22 @@ button.link {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding: 18px 20px;
 }
 
 .secrets-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
+}
+
+.secrets-head .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .secrets-head h3 {
@@ -3646,36 +3655,38 @@ button.link {
 
 .secrets-head .field-note {
   margin: 0;
+  line-height: 1.5;
 }
 
 .secret-add-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg);
 }
 
 .secrets-empty {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   font-size: 13.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
 .secrets-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .secret-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 12px;
+  padding: 11px 13px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg);
@@ -3685,14 +3696,14 @@ button.link {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .secret-row-title {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
   font-size: 13.5px;
   font-weight: 550;
   color: var(--text);
@@ -3704,6 +3715,7 @@ button.link {
   border-radius: 6px;
   background: var(--surface);
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .secret-row-meta {
@@ -3736,6 +3748,28 @@ button.link {
 
   .artifact-filter {
     width: 130px;
+  }
+
+  .secrets-pane {
+    padding: 14px 16px max(20px, env(safe-area-inset-bottom));
+  }
+
+  .secrets-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .secrets-head .button {
+    align-self: flex-start;
+  }
+
+  .secret-add-form {
+    padding: 12px;
+  }
+
+  .secret-row {
+    align-items: flex-start;
   }
 }
 
