@@ -1,17 +1,21 @@
-import type { HarnessInfo, HeroFont, SidebarMode, ThemePreference } from "@staf/protocol";
-import { useEffect, useRef } from "react";
+import type { HarnessInfo, HeroFont, SecretSummary, SidebarMode, ThemePreference } from "@staf/protocol";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   closeSettings,
+  deleteSecret,
+  loadSecrets,
   openSettings,
+  saveSecret,
   type SettingsView,
   signIn,
   updatePreferences,
   useHarnesses,
+  useSecrets,
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
-/** The global settings window: providers and appearance. */
+/** The global settings window: providers, secrets, and appearance. */
 export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
 
@@ -45,6 +49,14 @@ export function Settings({ view }: { view: SettingsView }) {
             </button>
             <button
               type="button"
+              className={view.section === "secrets" ? "active" : ""}
+              onClick={() => openSettings({ section: "secrets" })}
+            >
+              <Icon name="lock" size={16} />
+              Secrets
+            </button>
+            <button
+              type="button"
               className={view.section === "appearance" ? "active" : ""}
               onClick={() => openSettings({ section: "appearance" })}
             >
@@ -54,6 +66,7 @@ export function Settings({ view }: { view: SettingsView }) {
           </nav>
           <div className="settings-pane">
             {view.section === "providers" && <ProvidersPane />}
+            {view.section === "secrets" && <SecretsPane />}
             {view.section === "appearance" && <AppearancePane />}
           </div>
         </div>
@@ -110,6 +123,165 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
         </p>
       )}
     </section>
+  );
+}
+
+// Secrets
+
+const SECRET_SOURCE_LABEL: Record<SecretSummary["source"], string> = {
+  settings: "Added in Settings",
+  request_secret: "Saved via private card",
+  oauth: "Connected via OAuth",
+};
+
+function SecretsPane() {
+  const secrets = useSecrets();
+  const [adding, setAdding] = useState(false);
+  const [key, setKey] = useState("");
+  const [label, setLabel] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void loadSecrets();
+  }, []);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!key.trim() || !value.trim() || busy) return;
+    setBusy(true);
+    const ok = await saveSecret({
+      key: key.trim(),
+      ...(label.trim() ? { label: label.trim() } : {}),
+      value,
+    });
+    setBusy(false);
+    if (ok) {
+      setKey("");
+      setLabel("");
+      setValue("");
+      setAdding(false);
+    }
+  };
+
+  const remove = async (item: SecretSummary) => {
+    if (!confirm(`Delete saved secret "${item.label}" (${item.key})?`)) return;
+    setBusy(true);
+    await deleteSecret(item.key);
+    setBusy(false);
+  };
+
+  return (
+    <div className="secrets-pane">
+      <div className="secrets-head">
+        <div>
+          <h3>Saved secrets</h3>
+          <p className="field-note">
+            Stored only on this Staf host (<code>~/.staf/secrets.json</code>, never in agent workspaces or chat
+            transcripts). Integrations that you set up once can be shared across any of your agents.
+          </p>
+        </div>
+        {!adding && (
+          <button type="button" className="button" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={14} />
+            Add secret
+          </button>
+        )}
+      </div>
+
+      {adding && (
+        <form className="secret-add-form" onSubmit={(event) => void submit(event)}>
+          <label className="secret-field">
+            <span className="secret-field-label">Key</span>
+            <input
+              type="text"
+              value={key}
+              placeholder="e.g. gmail.client_secret"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              disabled={busy}
+              onChange={(event) => setKey(event.target.value)}
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">Label (optional)</span>
+            <input
+              type="text"
+              value={label}
+              placeholder="e.g. Gmail OAuth Client Secret"
+              autoComplete="off"
+              disabled={busy}
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">Secret value</span>
+            <input
+              type="password"
+              value={value}
+              placeholder="Paste value"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </label>
+          <div className="proposal-actions">
+            <button type="submit" className="button primary" disabled={busy || !key.trim() || !value.trim()}>
+              Save secret
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setAdding(false);
+                setValue("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {secrets.length === 0 ? (
+        <p className="secrets-empty">
+          No secrets saved yet. Agents can request credentials privately in chat, or you can add them here.
+        </p>
+      ) : (
+        <div className="secrets-list">
+          {secrets.map((item) => (
+            <div key={item.key} className="secret-row">
+              <div className="secret-row-main">
+                <div className="secret-row-title">
+                  <span>{item.label}</span>
+                  <code className="secret-row-key">{item.key}</code>
+                </div>
+                <div className="secret-row-meta">
+                  <span className="secret-row-hint">{item.hint}</span>
+                  <span>·</span>
+                  <span>{SECRET_SOURCE_LABEL[item.source]}</span>
+                  <span>·</span>
+                  <span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Delete ${item.key}`}
+                title="Delete secret"
+                disabled={busy}
+                onClick={() => void remove(item)}
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -1,0 +1,391 @@
+import type {
+  ApprovalDetailRow,
+  PendingRequest,
+  SecretRequestField,
+} from "@staf/protocol";
+import type { EventBus } from "./bus.ts";
+import { ChatError } from "./chat.ts";
+import type { RunContext } from "./mcp/tokens.ts";
+import { isValidSecretKey, SecretError, type SecretStore } from "./secrets.ts";
+import { publicThread, type Store } from "./store.ts";
+
+export interface ApprovalDecision {
+  decision: "approved" | "rejected" | "cancelled";
+  note?: string | null;
+}
+
+export interface SecretRequestOutcome {
+  status: "submitted" | "cancelled";
+  /** Keys saved permanently into the person's Staf secret store (never plaintext values). */
+  savedKeys?: string[];
+  /** Per-field confirmation containing either a saved key + redacted hint or a one-use secretRef. */
+  fields?: Record<string, { savedKey?: string; hint?: string; secretRef?: string }>;
+  reason?: string;
+}
+
+interface ActiveWaiter {
+  kind: "approval" | "secret";
+  threadId: string;
+  agentId: string;
+  resolve: (value: unknown) => void;
+}
+
+const MAX_FIELDS = 8;
+const FIELD_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+/**
+ * Coordinates blocking interactive requests initiated by Staf MCP tools:
+ * - Approval requests (risky external actions such as sending email)
+ * - Secret requests (`request_secret` private cards that save directly to the host secret store)
+ */
+export class PendingRequestService {
+  private readonly waiters = new Map<string, ActiveWaiter>();
+
+  constructor(
+    private readonly store: Store,
+    private readonly secrets: SecretStore,
+    private readonly bus: EventBus,
+  ) {}
+
+  listForThread(threadId: string): PendingRequest[] {
+    return this.store.listPendingRequestsForThread(threadId);
+  }
+
+  /**
+   * Creates a pending approval request for an active tool call and pauses until the person
+   * approves or rejects it, or until the thread is interrupted/deleted or Staf stops.
+   */
+  requestApproval(
+    run: RunContext,
+    input: {
+      toolName: string;
+      title: string;
+      summary: string;
+      details?: ApprovalDetailRow[];
+    },
+  ): Promise<ApprovalDecision> {
+    const id = crypto.randomUUID();
+    const details = (input.details ?? []).slice(0, 16);
+    this.store.createPendingRequest({
+      id,
+      kind: "approval",
+      threadId: run.threadId,
+      messageId: run.messageId,
+      agentId: run.agentId,
+      toolName: input.toolName,
+      title: input.title.trim() || "Approval required",
+      payload: {
+        summary: input.summary.trim(),
+        details,
+      },
+    });
+    this.publishChange(run.threadId, run.agentId);
+
+    return new Promise<ApprovalDecision>((resolve) => {
+      this.waiters.set(id, {
+        kind: "approval",
+        threadId: run.threadId,
+        agentId: run.agentId,
+        resolve: resolve as (value: unknown) => void,
+      });
+    });
+  }
+
+  /**
+   * Opens a private secret-input card in the thread and pauses until the person submits or cancels.
+   * Submitted values go straight into Staf's host secret store and NEVER enter chat or tool outputs.
+   */
+  requestSecret(
+    run: RunContext,
+    input: {
+      title: string;
+      reason: string;
+      url?: string | null;
+      fields: SecretRequestField[];
+    },
+  ): Promise<SecretRequestOutcome> {
+    if (run.trigger !== "chat") {
+      throw new ChatError(
+        403,
+        "Secrets can only be requested during an interactive chat, not during a scheduled run.",
+      );
+    }
+
+    const title = input.title.trim();
+    const reason = input.reason.trim();
+    if (!title) throw new ChatError(400, "Give the secret request a short title.");
+    if (!reason) throw new ChatError(400, "Explain why this secret is needed.");
+
+    let url: string | null = null;
+    if (input.url !== undefined && input.url !== null && input.url.trim() !== "") {
+      url = validateHttpsUrl(input.url.trim());
+    }
+
+    if (!Array.isArray(input.fields) || input.fields.length === 0) {
+      throw new ChatError(400, "Include at least one field in the secret request.");
+    }
+    if (input.fields.length > MAX_FIELDS) {
+      throw new ChatError(400, `A secret request can include at most ${MAX_FIELDS} fields.`);
+    }
+
+    const seen = new Set<string>();
+    const fields: SecretRequestField[] = input.fields.map((field) => {
+      const name = typeof field.name === "string" ? field.name.trim() : "";
+      if (!FIELD_NAME_RE.test(name)) {
+        throw new ChatError(400, `Invalid secret field name "${name}".`);
+      }
+      if (seen.has(name)) {
+        throw new ChatError(400, `Duplicate secret field name "${name}".`);
+      }
+      seen.add(name);
+
+      const label = typeof field.label === "string" ? field.label.trim() : "";
+      if (!label) throw new ChatError(400, `Give field "${name}" a label.`);
+
+      const saveAsRaw = typeof field.saveAs === "string" ? field.saveAs.trim().toLowerCase() : null;
+      if (saveAsRaw !== null && saveAsRaw !== "" && !isValidSecretKey(saveAsRaw)) {
+        throw new ChatError(
+          400,
+          `Invalid saveAs key "${saveAsRaw}". Use lowercase letters, numbers, ".", "_", or "-".`,
+        );
+      }
+
+      return {
+        name,
+        label,
+        ...(typeof field.placeholder === "string" && field.placeholder.trim()
+          ? { placeholder: field.placeholder.trim() }
+          : {}),
+        secret: field.secret !== false,
+        ...(saveAsRaw ? { saveAs: saveAsRaw } : {}),
+      };
+    });
+
+    const id = crypto.randomUUID();
+    this.store.createPendingRequest({
+      id,
+      kind: "secret",
+      threadId: run.threadId,
+      messageId: run.messageId,
+      agentId: run.agentId,
+      toolName: "request_secret",
+      title,
+      payload: {
+        reason,
+        ...(url ? { url } : {}),
+        fields,
+      },
+    });
+    this.publishChange(run.threadId, run.agentId);
+
+    return new Promise<SecretRequestOutcome>((resolve) => {
+      this.waiters.set(id, {
+        kind: "secret",
+        threadId: run.threadId,
+        agentId: run.agentId,
+        resolve: resolve as (value: unknown) => void,
+      });
+    });
+  }
+
+  /** Approves a pending approval request and resumes the waiting MCP tool call. */
+  approve(id: string, note?: string): PendingRequest {
+    const req = this.requirePending(id, "approval");
+    const cleanNote = note?.trim() || null;
+    const updated = this.store.resolvePendingRequest(id, {
+      status: "approved",
+      resolutionNote: cleanNote,
+    })!;
+    this.finishWaiter(id, { decision: "approved", note: cleanNote } satisfies ApprovalDecision);
+    this.publishChange(req.threadId, req.agentId);
+    return updated;
+  }
+
+  /** Rejects a pending approval request and notifies the waiting MCP tool call. */
+  reject(id: string, note?: string): PendingRequest {
+    const req = this.requirePending(id, "approval");
+    const cleanNote = note?.trim() || null;
+    const updated = this.store.resolvePendingRequest(id, {
+      status: "rejected",
+      resolutionNote: cleanNote,
+    })!;
+    this.finishWaiter(id, { decision: "rejected", note: cleanNote } satisfies ApprovalDecision);
+    this.publishChange(req.threadId, req.agentId);
+    return updated;
+  }
+
+  /**
+   * Saves values submitted through a private secret card directly into the host secret store
+   * (or as one-use ephemeral `secretRef` handles) and resumes the waiting tool call with
+   * safe metadata only. Plaintext values never touch SQLite, SSE, or the LLM response.
+   */
+  submitSecrets(id: string, values: Record<string, string>): PendingRequest {
+    const req = this.requirePending(id, "secret");
+    if (req.kind !== "secret") {
+      throw new ChatError(400, "That request is not a secret request.");
+    }
+
+    for (const field of req.fields) {
+      const value = values[field.name];
+      if (typeof value !== "string" || !value.trim()) {
+        throw new ChatError(400, `Enter a value for "${field.label}".`);
+      }
+    }
+
+    const savedKeys: string[] = [];
+    const fieldResults: Record<string, { savedKey?: string; hint?: string; secretRef?: string }> = {};
+    let persistedAny = false;
+
+    try {
+      for (const field of req.fields) {
+        const value = values[field.name]!;
+        if (field.saveAs) {
+          const summary = this.secrets.set({
+            key: field.saveAs,
+            label: field.label,
+            value,
+            source: "request_secret",
+          });
+          savedKeys.push(summary.key);
+          fieldResults[field.name] = { savedKey: summary.key, hint: summary.hint };
+          persistedAny = true;
+        } else {
+          const secretRef = this.secrets.issueEphemeralRef({
+            threadId: req.threadId,
+            label: field.label,
+            value,
+          });
+          fieldResults[field.name] = { secretRef };
+        }
+      }
+    } catch (error) {
+      if (error instanceof SecretError) {
+        throw new ChatError(error.status, error.message);
+      }
+      throw error;
+    }
+
+    const updated = this.store.resolvePendingRequest(id, {
+      status: "submitted",
+      payload: {
+        reason: req.reason,
+        ...(req.url ? { url: req.url } : {}),
+        fields: req.fields,
+        savedKeys,
+      },
+    })!;
+
+    this.finishWaiter(id, {
+      status: "submitted",
+      savedKeys,
+      fields: fieldResults,
+    } satisfies SecretRequestOutcome);
+    this.publishChange(req.threadId, req.agentId);
+    if (persistedAny) {
+      this.bus.publish({ type: "secrets.changed" });
+    }
+    return updated;
+  }
+
+  /** Cancels a pending approval or secret request by ID. */
+  cancel(id: string, reason = "Cancelled by the person."): PendingRequest {
+    const req = this.store.getPendingRequest(id);
+    if (!req) throw new ChatError(404, "That pending request does not exist.");
+    if (req.status !== "pending") {
+      throw new ChatError(409, "That request has already been answered.");
+    }
+    const cleanReason = reason.trim() || "Cancelled.";
+    const updated = this.store.resolvePendingRequest(id, {
+      status: "cancelled",
+      resolutionNote: cleanReason,
+    })!;
+    this.resolveCancelledWaiter(id, req.kind, cleanReason);
+    this.publishChange(req.threadId, req.agentId);
+    return updated;
+  }
+
+  /** Cancels all pending requests belonging to a thread (called on interrupt or thread deletion). */
+  cancelForThread(threadId: string, reason = "The turn was stopped."): void {
+    const existing = this.store.listPendingRequestsForThread(threadId);
+    let changed = false;
+    let agentId = "";
+    for (const req of existing) {
+      if (req.status !== "pending") continue;
+      agentId = req.agentId;
+      this.store.resolvePendingRequest(req.id, {
+        status: "cancelled",
+        resolutionNote: reason,
+      });
+      this.resolveCancelledWaiter(req.id, req.kind, reason);
+      changed = true;
+    }
+    this.secrets.clearThreadRefs(threadId);
+    if (changed) {
+      this.publishChange(threadId, agentId);
+    }
+  }
+
+  /** Cancels every active waiter during host shutdown. */
+  cancelAll(reason = "Staf is shutting down."): void {
+    for (const [id, waiter] of [...this.waiters]) {
+      this.store.resolvePendingRequest(id, {
+        status: "cancelled",
+        resolutionNote: reason,
+      });
+      this.resolveCancelledWaiter(id, waiter.kind, reason);
+    }
+  }
+
+  private requirePending(id: string, expectedKind: "approval" | "secret"): PendingRequest {
+    const req = this.store.getPendingRequest(id);
+    if (!req) throw new ChatError(404, "That request does not exist.");
+    if (req.kind !== expectedKind) {
+      throw new ChatError(
+        400,
+        expectedKind === "approval"
+          ? "That request is a secret request, not an approval."
+          : "That request is an approval, not a secret request.",
+      );
+    }
+    if (req.status !== "pending") {
+      throw new ChatError(409, "That request has already been answered.");
+    }
+    return req;
+  }
+
+  private finishWaiter(id: string, result: unknown): void {
+    const waiter = this.waiters.get(id);
+    if (!waiter) return;
+    this.waiters.delete(id);
+    waiter.resolve(result);
+  }
+
+  private resolveCancelledWaiter(id: string, kind: "approval" | "secret", reason: string): void {
+    if (kind === "approval") {
+      this.finishWaiter(id, { decision: "cancelled", note: reason } satisfies ApprovalDecision);
+    } else {
+      this.finishWaiter(id, { status: "cancelled", reason } satisfies SecretRequestOutcome);
+    }
+  }
+
+  private publishChange(threadId: string, agentId: string): void {
+    this.bus.publish({ type: "requests.changed", threadId, agentId });
+    const thread = this.store.getThread(threadId);
+    if (thread) {
+      this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) });
+    }
+  }
+}
+
+function validateHttpsUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new ChatError(400, "The setup link must be a valid https:// URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new ChatError(400, "Only https:// URLs are allowed on secret request cards.");
+  }
+  return parsed.toString();
+}

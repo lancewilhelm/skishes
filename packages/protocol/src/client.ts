@@ -15,10 +15,15 @@ import type {
   LoginStart,
   MemoryEntry,
   ModelInfo,
+  PendingRequest,
+  PendingRequestDecisionInput,
   RunScheduledTaskResponse,
   ScheduledTask,
+  SecretSummary,
   SendMessageResponse,
+  SetSecretRequest,
   StreamEvent,
+  SubmitSecretRequestInput,
   ThreadDetail,
   ThreadSummary,
   UpdateMemoryRequest,
@@ -131,6 +136,34 @@ export class StafClient {
       "DELETE",
       `/api/agents/${encodeURIComponent(agentId)}/workspace?path=${encodeURIComponent(path)}`,
     );
+  }
+
+  listSecrets(): Promise<SecretSummary[]> {
+    return this.request("GET", "/api/secrets");
+  }
+
+  setSecret(input: SetSecretRequest): Promise<SecretSummary> {
+    return this.request("PUT", "/api/secrets", input);
+  }
+
+  deleteSecret(key: string): Promise<void> {
+    return this.request("DELETE", `/api/secrets/${encodeURIComponent(key)}`);
+  }
+
+  approvePendingRequest(id: string, input?: PendingRequestDecisionInput): Promise<PendingRequest> {
+    return this.request("POST", `/api/requests/${encodeURIComponent(id)}/approve`, input ?? {});
+  }
+
+  rejectPendingRequest(id: string, input?: PendingRequestDecisionInput): Promise<PendingRequest> {
+    return this.request("POST", `/api/requests/${encodeURIComponent(id)}/reject`, input ?? {});
+  }
+
+  submitSecretRequest(id: string, input: SubmitSecretRequestInput): Promise<PendingRequest> {
+    return this.request("POST", `/api/requests/${encodeURIComponent(id)}/submit`, input);
+  }
+
+  cancelPendingRequest(id: string, input?: PendingRequestDecisionInput): Promise<PendingRequest> {
+    return this.request("POST", `/api/requests/${encodeURIComponent(id)}/cancel`, input ?? {});
   }
 
   listModels(harness: string): Promise<ModelInfo[]> {

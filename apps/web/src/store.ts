@@ -13,7 +13,10 @@ import {
   type MemoryEntry,
   type Message,
   type ModelInfo,
+  type PendingRequest,
   type ScheduledTask,
+  type SecretSummary,
+  type SetSecretRequest,
   type StafToolId,
   StafClient,
   type StreamEvent,
@@ -41,6 +44,10 @@ export interface State {
   messages: Record<string, Message[]>;
   /** Pending memory proposals for each thread that has been opened. */
   proposals: Record<string, MemoryEntry[]>;
+  /** Interactive approvals and secret requests for each thread that has been opened. */
+  pendingRequests: Record<string, PendingRequest[]>;
+  /** Safe metadata for person-scoped secrets saved on the host. */
+  secrets: SecretSummary[];
   health: HealthInfo | null;
   agents: AgentSummary[];
   /** The agent that a new chat goes to. */
@@ -79,6 +86,7 @@ export type ModelList = { status: "loading" } | { status: "ready"; list: ModelIn
 
 export type SettingsView =
   | { section: "providers" }
+  | { section: "secrets" }
   | { section: "appearance" };
 
 export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "artifacts";
@@ -131,6 +139,8 @@ let state: State = {
   threads: [],
   messages: {},
   proposals: {},
+  pendingRequests: {},
+  secrets: [],
   health: null,
   agents: [],
   agentId: readSavedAgent(),
@@ -160,6 +170,7 @@ function set(patch: Partial<State> | ((current: State) => Partial<State>)): void
 const NO_HARNESSES: HealthInfo["harnesses"] = [];
 const NO_TASKS: ScheduledTask[] = [];
 const NO_PROPOSALS: MemoryEntry[] = [];
+const NO_REQUESTS: PendingRequest[] = [];
 
 /** The harnesses from the last health check. The fallback is one shared array, because a
  *  new array on every read makes useSyncExternalStore render forever. */
@@ -182,6 +193,14 @@ export function useAgentArtifacts(agentId: string): AgentArtifactsResponse | nul
 
 export function useThreadProposals(threadId: string | null): MemoryEntry[] {
   return useStore((s) => (threadId ? (s.proposals[threadId] ?? NO_PROPOSALS) : NO_PROPOSALS));
+}
+
+export function useThreadPendingRequests(threadId: string | null): PendingRequest[] {
+  return useStore((s) => (threadId ? (s.pendingRequests[threadId] ?? NO_REQUESTS) : NO_REQUESTS));
+}
+
+export function useSecrets(): SecretSummary[] {
+  return useStore((s) => s.secrets);
 }
 
 export function useStore<T>(select: (state: State) => T): T {
@@ -263,9 +282,91 @@ async function loadThread(id: string): Promise<void> {
     set((current) => ({
       messages: { ...current.messages, [id]: detail.messages },
       proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
+      pendingRequests: { ...current.pendingRequests, [id]: detail.pendingRequests ?? [] },
     }));
   } catch (error) {
     report(error);
+  }
+}
+
+export async function loadSecrets(): Promise<void> {
+  try {
+    const secrets = await api.listSecrets();
+    set({ secrets });
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function saveSecret(input: SetSecretRequest): Promise<boolean> {
+  set({ error: null });
+  try {
+    await api.setSecret(input);
+    await loadSecrets();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function deleteSecret(key: string): Promise<boolean> {
+  set({ error: null });
+  try {
+    await api.deleteSecret(key);
+    await loadSecrets();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function approvePendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+  set({ error: null });
+  try {
+    await api.approvePendingRequest(req.id, note ? { note } : undefined);
+    await loadThread(req.threadId);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function rejectPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+  set({ error: null });
+  try {
+    await api.rejectPendingRequest(req.id, note ? { note } : undefined);
+    await loadThread(req.threadId);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function submitSecretRequest(req: PendingRequest, values: Record<string, string>): Promise<boolean> {
+  set({ error: null });
+  try {
+    await api.submitSecretRequest(req.id, { values });
+    await loadThread(req.threadId);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function cancelPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+  set({ error: null });
+  try {
+    await api.cancelPendingRequest(req.id, note ? { note } : undefined);
+    await loadThread(req.threadId);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
   }
 }
 
@@ -730,10 +831,12 @@ function apply(event: StreamEvent): void {
       set((current) => {
         const { [event.threadId]: _removed, ...messages } = current.messages;
         const { [event.threadId]: _removedProposals, ...proposals } = current.proposals;
+        const { [event.threadId]: _removedRequests, ...pendingRequests } = current.pendingRequests;
         return {
           threads: current.threads.filter((thread) => thread.id !== event.threadId),
           messages,
           proposals,
+          pendingRequests,
         };
       });
       if (state.threadId === event.threadId) openThread(null, { replace: true });
@@ -818,6 +921,16 @@ function apply(event: StreamEvent): void {
       }
       if (event.threadId && (event.threadId === state.threadId || event.threadId in state.proposals)) {
         void loadThread(event.threadId);
+      }
+      return;
+    case "requests.changed":
+      if (event.threadId === state.threadId || event.threadId in state.pendingRequests) {
+        void loadThread(event.threadId);
+      }
+      return;
+    case "secrets.changed":
+      if (state.settings?.section === "secrets" || state.secrets.length > 0) {
+        void loadSecrets();
       }
       return;
     case "message.completed":

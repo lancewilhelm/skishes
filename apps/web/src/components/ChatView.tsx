@@ -1,4 +1,4 @@
-import type { MemoryEntry, Message } from "@staf/protocol";
+import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import {
   modelName,
@@ -7,6 +7,7 @@ import {
   stopAnswer,
   useHarnesses,
   useStore,
+  useThreadPendingRequests,
   useThreadProposals,
 } from "../store.ts";
 import { ChatPill } from "./ChatPill.tsx";
@@ -14,6 +15,7 @@ import { Composer } from "./Composer.tsx";
 import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
+import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 const EMPTY: Message[] = [];
 
@@ -22,6 +24,7 @@ export function ChatView() {
   const thread = useStore((s) => s.threads.find((t) => t.id === s.threadId) ?? null);
   const messages = useStore((s) => (s.threadId ? (s.messages[s.threadId] ?? EMPTY) : EMPTY));
   const proposals = useThreadProposals(threadId);
+  const pendingRequests = useThreadPendingRequests(threadId);
   const running = thread?.status === "running" || messages.some((m) => m.status === "streaming");
   const agents = useStore((s) => s.agents);
   const agentId = useStore((s) => s.agentId);
@@ -35,7 +38,7 @@ export function ChatView() {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  }, [messages, pendingRequests]);
 
   useEffect(() => {
     pinned.current = true;
@@ -85,6 +88,18 @@ export function ChatView() {
     }
   }
 
+  const requestsByMessage = new Map<string, PendingRequest[]>();
+  const trailingRequests: PendingRequest[] = [];
+  for (const request of pendingRequests) {
+    if (request.messageId && messageIds.has(request.messageId)) {
+      const list = requestsByMessage.get(request.messageId) ?? [];
+      list.push(request);
+      requestsByMessage.set(request.messageId, list);
+    } else {
+      trailingRequests.push(request);
+    }
+  }
+
   return (
     <main className="chat">
       {showThreadBar && (
@@ -115,11 +130,18 @@ export function ChatView() {
           {messages.map((message, index) => (
             <Fragment key={message.id}>
               <Switch messages={messages} index={index} />
-              <MessageView message={message} proposals={proposalsByMessage.get(message.id)} />
+              <MessageView
+                message={message}
+                proposals={proposalsByMessage.get(message.id)}
+                requests={requestsByMessage.get(message.id)}
+              />
             </Fragment>
           ))}
-          {trailingProposals.length > 0 && (
+          {(trailingRequests.length > 0 || trailingProposals.length > 0) && (
             <div className="thread-proposals">
+              {trailingRequests.map((request) => (
+                <PendingRequestCard key={request.id} request={request} />
+              ))}
               {trailingProposals.map((proposal) => (
                 <MemoryProposalCard key={proposal.id} proposal={proposal} />
               ))}

@@ -42,7 +42,9 @@ import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
+import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
+import { SecretError, type SecretStore } from "./secrets.ts";
 import type { Store } from "./store.ts";
 
 export interface HttpOptions {
@@ -52,10 +54,14 @@ export interface HttpOptions {
   chat: ChatService;
   scheduler: Scheduler;
   memory: MemoryBackend;
+  secrets: SecretStore;
+  requests: PendingRequestService;
   agents: Agents;
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
   mcp?: McpServer;
+  /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
+  allowedHosts?: string[];
   /** The web app. Tests can leave it out. */
   web?: HTMLBundle;
   development?: boolean;
@@ -66,15 +72,20 @@ const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export function startHttp(options: HttpOptions): Server<undefined> {
   const { chat, bus } = options;
+  const allowedHosts = new Set<string>(LOCAL_HOSTS);
+  for (const host of options.allowedHosts ?? []) {
+    const clean = host.trim().toLowerCase();
+    if (clean) allowedHosts.add(clean);
+  }
 
   const api = (handler: (req: Bun.BunRequest, server: Server<undefined>) => Response | Promise<Response>) =>
     async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
-      const rejected = checkRequest(req);
+      const rejected = checkRequest(req, allowedHosts);
       if (rejected) return rejected;
       try {
         return await handler(req, server);
       } catch (error) {
-        if (error instanceof ChatError) return json({ error: error.message }, error.status);
+        if (error instanceof ChatError || error instanceof SecretError) return json({ error: error.message }, error.status);
         if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
         if (error instanceof AgentInputError || error instanceof AgentConfigError) {
           return json({ error: error.message }, 400);
@@ -231,6 +242,67 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return new Response(null, { status: 204 });
       }),
     },
+    "/api/secrets": {
+      GET: api(() => json(options.secrets.listSummaries())),
+      PUT: api(async (req) => {
+        const body = await readJson(req);
+        if (typeof body.key !== "string") throw new ChatError(400, "Provide a secret key.");
+        if (typeof body.value !== "string") throw new ChatError(400, "Provide a secret value.");
+        const label = typeof body.label === "string" ? body.label : undefined;
+        const summary = options.secrets.set({
+          key: body.key,
+          value: body.value,
+          ...(label !== undefined ? { label } : {}),
+          source: "settings",
+        });
+        bus.publish({ type: "secrets.changed" });
+        return json(summary);
+      }),
+    },
+    "/api/secrets/:key": {
+      DELETE: api((req) => {
+        const removed = options.secrets.delete(req.params.key!);
+        if (!removed) throw new ChatError(404, "That secret does not exist.");
+        bus.publish({ type: "secrets.changed" });
+        return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/requests/:id/approve": {
+      POST: api(async (req) => {
+        const body = await readJson(req);
+        const note = typeof body.note === "string" ? body.note : undefined;
+        return json(options.requests.approve(req.params.id!, note));
+      }),
+    },
+    "/api/requests/:id/reject": {
+      POST: api(async (req) => {
+        const body = await readJson(req);
+        const note = typeof body.note === "string" ? body.note : undefined;
+        return json(options.requests.reject(req.params.id!, note));
+      }),
+    },
+    "/api/requests/:id/submit": {
+      POST: api(async (req) => {
+        const body = await readJson(req);
+        const rawValues = body.values;
+        if (typeof rawValues !== "object" || rawValues === null || Array.isArray(rawValues)) {
+          throw new ChatError(400, "Include a values object mapping field names to strings.");
+        }
+        const values: Record<string, string> = {};
+        for (const [key, val] of Object.entries(rawValues as Record<string, unknown>)) {
+          if (typeof val !== "string") throw new ChatError(400, `Field "${key}" must be a string.`);
+          values[key] = val;
+        }
+        return json(options.requests.submitSecrets(req.params.id!, values));
+      }),
+    },
+    "/api/requests/:id/cancel": {
+      POST: api(async (req) => {
+        const body = await readJson(req);
+        const note = typeof body.note === "string" ? body.note : undefined;
+        return json(options.requests.cancel(req.params.id!, note));
+      }),
+    },
     "/api/agents/:id/tasks": {
       GET: api((req) => json(options.scheduler.listTasks(req.params.id!))),
       POST: api(async (req) => {
@@ -336,14 +408,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/mcp": {
-      POST: api(async (req) => {
+      POST: api(async (req, server) => {
         if (!options.mcp) throw new ChatError(404, "The Staf MCP server is not enabled.");
+        server.timeout(req, 0);
         const auth = req.headers.get("authorization") ?? "";
         const match = /^Bearer\s+(.+)$/i.exec(auth);
         if (!match) return json({ error: "Missing Staf run token." }, 401);
         const body = await readJson(req);
         try {
-          const reply = options.mcp.handleMessage(match[1]!.trim(), body);
+          const reply = await options.mcp.handleMessage(match[1]!.trim(), body);
           if (reply === null) return new Response(null, { status: 202 });
           return json(reply);
         } catch (error) {
@@ -421,10 +494,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
  * Rejects requests that could come from a web page on another site: a Host header
  * that is not local (DNS rebinding), and changes without Staf's client header (CSRF).
  */
-function checkRequest(req: Request): Response | null {
+function checkRequest(req: Request, allowedHosts: Set<string>): Response | null {
   const host = req.headers.get("host") ?? "";
-  const hostname = host.replace(/:\d+$/, "");
-  if (!LOCAL_HOSTS.has(hostname)) {
+  const hostname = host.replace(/:\d+$/, "").toLowerCase();
+  if (!allowedHosts.has(hostname)) {
     return json({ error: "Staf only accepts local connections." }, 403);
   }
   if (req.method !== "GET" && req.method !== "HEAD" && !req.headers.has("x-staf-client")) {

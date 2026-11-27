@@ -1,5 +1,10 @@
 /** Built-in Staf MCP tool capability IDs that can be enabled or restricted per agent. */
-export type StafToolId = "attach_file" | "memory" | "conversation_search" | "scheduled_tasks";
+export type StafToolId =
+  | "attach_file"
+  | "memory"
+  | "conversation_search"
+  | "scheduled_tasks"
+  | "request_secret";
 
 export interface StafToolDefinition {
   id: StafToolId;
@@ -44,6 +49,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
       "update_scheduled_task",
       "delete_scheduled_task",
     ],
+    defaultEnabled: true,
+  },
+  {
+    id: "request_secret",
+    name: "Request secrets",
+    description:
+      "Show a private card to collect API keys or OAuth credentials straight into Staf's local secret store without putting them in chat.",
+    mcpTools: ["request_secret", "list_secrets"],
     defaultEnabled: true,
   },
 ];

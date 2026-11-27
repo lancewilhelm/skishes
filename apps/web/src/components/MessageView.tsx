@@ -1,4 +1,4 @@
-import type { MemoryEntry, Message } from "@staf/protocol";
+import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { memo, useEffect, useMemo, useState } from "react";
 import { renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
@@ -6,13 +6,16 @@ import { Activities } from "./Activities.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
+import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 export const MessageView = memo(function MessageView({
   message,
   proposals,
+  requests,
 }: {
   message: Message;
   proposals?: MemoryEntry[];
+  requests?: PendingRequest[];
 }) {
   if (message.role === "user") {
     return (
@@ -24,7 +27,7 @@ export const MessageView = memo(function MessageView({
       </div>
     );
   }
-  return <AssistantMessage message={message} proposals={proposals} />;
+  return <AssistantMessage message={message} proposals={proposals} requests={requests} />;
 });
 
 function useStreamingElapsed(active: boolean, startedAt: number): number | undefined {
@@ -38,7 +41,15 @@ function useStreamingElapsed(active: boolean, startedAt: number): number | undef
   return active ? Math.max(0, now - startedAt) : undefined;
 }
 
-function AssistantMessage({ message, proposals }: { message: Message; proposals?: MemoryEntry[] }) {
+function AssistantMessage({
+  message,
+  proposals,
+  requests,
+}: {
+  message: Message;
+  proposals?: MemoryEntry[];
+  requests?: PendingRequest[];
+}) {
   const streaming = message.status === "streaming";
   const html = useMemo(() => renderMarkdown(message.text), [message.text]);
   const thinking = streaming && !message.text && !message.activities.some((a) => a.status === "running");
@@ -69,6 +80,13 @@ function AssistantMessage({ message, proposals }: { message: Message; proposals?
         <div className={`prose${streaming ? " streaming" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
       )}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
+      {requests && requests.length > 0 && (
+        <div className="message-proposals">
+          {requests.map((request) => (
+            <PendingRequestCard key={request.id} request={request} />
+          ))}
+        </div>
+      )}
       {proposals && proposals.length > 0 && (
         <div className="message-proposals">
           {proposals.map((proposal) => (

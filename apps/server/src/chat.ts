@@ -23,6 +23,7 @@ import type { EventBus } from "./bus.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
 import { defaultBridgeConfig, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
+import type { PendingRequestService } from "./requests.ts";
 import { publicAttachment, publicThread, type Store, type StoredMessageMeta } from "./store.ts";
 
 export class ChatError extends Error {
@@ -57,6 +58,7 @@ export class ChatService {
     private readonly runTokens: RunTokenStore | null = null,
     private readonly getServerUrl: (() => string | null) | null = null,
     private readonly memory: MemoryBackend | null = null,
+    private readonly requests: PendingRequestService | null = null,
   ) {}
 
   listThreads(): ThreadSummary[] {
@@ -96,7 +98,12 @@ export class ChatService {
     return summary;
   }
 
-  getThread(id: string): { thread: ThreadSummary; messages: Message[]; proposals: ReturnType<MemoryBackend["listThreadProposals"]> } {
+  getThread(id: string): {
+    thread: ThreadSummary;
+    messages: Message[];
+    proposals: ReturnType<MemoryBackend["listThreadProposals"]>;
+    pendingRequests: ReturnType<PendingRequestService["listForThread"]>;
+  } {
     const thread = this.store.getThread(id);
     if (!thread) throw new ChatError(404, "That conversation does not exist.");
     const messages = this.store.listMessages(id).map((message) => {
@@ -104,7 +111,8 @@ export class ChatService {
       return live ? { ...message, text: live.text, activities: [...live.activities] } : message;
     });
     const proposals = this.memory ? this.memory.listThreadProposals(id) : [];
-    return { thread: publicThread(thread), messages, proposals };
+    const pendingRequests = this.requests ? this.requests.listForThread(id) : [];
+    return { thread: publicThread(thread), messages, proposals, pendingRequests };
   }
 
   /**
@@ -144,6 +152,7 @@ export class ChatService {
 
   /** Deletes a thread, its attachment files, and the copies that its harnesses keep. */
   async deleteThread(id: string): Promise<void> {
+    this.requests?.cancelForThread(id, "The conversation was deleted.");
     const run = this.running.get(id);
     if (run) {
       run.controller.abort();
@@ -243,6 +252,7 @@ export class ChatService {
 
   interrupt(id: string): void {
     if (!this.store.getThread(id)) throw new ChatError(404, "That conversation does not exist.");
+    this.requests?.cancelForThread(id, "The turn was stopped.");
     this.running.get(id)?.controller.abort();
   }
 
@@ -386,6 +396,7 @@ export class ChatService {
 
   /** Stops every running answer and waits for them to end. */
   async stopAll(): Promise<void> {
+    this.requests?.cancelAll("Staf is shutting down.");
     for (const run of this.running.values()) run.controller.abort();
     await this.idle();
     this.runTokens?.revokeAll();
@@ -488,6 +499,7 @@ export class ChatService {
     } catch (error) {
       outcome = { status: "failed", error: error instanceof Error ? error.message : String(error) };
     } finally {
+      this.requests?.cancelForThread(threadId, "The turn ended before this request was answered.");
       runToken?.end();
     }
 

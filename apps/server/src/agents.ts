@@ -499,6 +499,11 @@ export function chatInstructions(
   } else if (enabledTools.conversation_search) {
     parts.push("Use Staf's conversation_search tool to look up earlier chats when needed.");
   }
+  if (enabledTools.request_secret) {
+    parts.push(
+      "Never ask the person to paste an API key, password, token, or OAuth secret directly into chat. Use Staf's request_secret tool to open a private card that saves secrets straight into Staf's local secret store.",
+    );
+  }
   parts.push(
     "Do not describe your tools or your working folder unless the person asks.",
     `The conversation started on ${date} (${zone}).`,

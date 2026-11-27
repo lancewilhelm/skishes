@@ -13,13 +13,17 @@ import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
+import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
+import { SecretStore } from "./secrets.ts";
 import { Store } from "./store.ts";
 
 export interface AppOptions {
   paths: Paths;
   hostname: string;
   port: number;
+  /** Additional Host headers allowed besides loopback (such as a Tailscale Serve hostname). */
+  allowedHosts?: string[];
   /** Run every thread on this harness instead of the agent's choice, such as "fake". */
   harnessOverride?: string | null;
   /** Replaces the default harnesses. Tests pass fakes here. */
@@ -33,6 +37,8 @@ export interface App {
   chat: ChatService;
   scheduler: Scheduler;
   memory: MemoryService;
+  secrets: SecretStore;
+  requests: PendingRequestService;
   store: Store;
   runTokens: RunTokenStore;
   stop(): Promise<void>;
@@ -65,6 +71,8 @@ export function createApp(options: AppOptions): App {
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
+  const secrets = new SecretStore(paths.secrets);
+  const requests = new PendingRequestService(store, secrets, bus);
   let serverUrl: string | null = null;
   const chat = new ChatService(
     store,
@@ -76,10 +84,26 @@ export function createApp(options: AppOptions): App {
     runTokens,
     () => serverUrl,
     memory,
+    requests,
   );
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null);
-  const mcp = new McpServer({ tokens: runTokens, store, agents, chat, scheduler, memory });
+  const mcp = new McpServer({
+    tokens: runTokens,
+    store,
+    agents,
+    chat,
+    scheduler,
+    memory,
+    secrets,
+    requests,
+  });
   scheduler.start();
+
+  const envAllowedHosts = (process.env.STAF_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean);
+  const allowedHosts = [...envAllowedHosts, ...(options.allowedHosts ?? [])];
 
   const server = startHttp({
     hostname: options.hostname,
@@ -88,10 +112,13 @@ export function createApp(options: AppOptions): App {
     chat,
     scheduler,
     memory,
+    secrets,
+    requests,
     agents,
     bus,
     harnesses,
     mcp,
+    allowedHosts,
     web: options.web,
     development: options.development,
   });
@@ -102,9 +129,12 @@ export function createApp(options: AppOptions): App {
     chat,
     scheduler,
     memory,
+    secrets,
+    requests,
     store,
     runTokens,
     async stop() {
+      requests.cancelAll("Staf is shutting down.");
       await chat.stopAll();
       await scheduler.stop();
       await server.stop(true);

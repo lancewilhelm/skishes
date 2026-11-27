@@ -6,6 +6,7 @@ import {
   isThemePreference,
   type Activity,
   type AgentArtifact,
+  type ApprovalDetailRow,
   type Attachment,
   type MemoryBlock,
   type MemoryEntry,
@@ -16,8 +17,11 @@ import {
   type MessageRole,
   type MessageStats,
   type MessageStatus,
+  type PendingRequest,
+  type PendingRequestStatus,
   type ScheduledTask,
   type ScheduledTaskRunStatus,
+  type SecretRequestField,
   type TaskSchedule,
   type ThreadSource,
   type ThreadStatus,
@@ -26,7 +30,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 const DEFAULT_PERSON_ID = "default";
 
 /** Full per-message metadata stored in SQLite, including raw provider fields not exposed to clients. */
@@ -52,6 +56,22 @@ interface ThreadRow {
   created_at: number;
   updated_at: number;
   pending_proposals?: number;
+  pending_requests?: number;
+}
+
+interface PendingRequestRow {
+  id: string;
+  kind: "approval" | "secret";
+  thread_id: string;
+  message_id: string | null;
+  agent_id: string;
+  tool_name: string;
+  title: string;
+  payload: string;
+  status: PendingRequestStatus;
+  resolution_note: string | null;
+  created_at: number;
+  resolved_at: number | null;
 }
 
 interface MemoryRow {
@@ -182,6 +202,30 @@ export class Store {
     if (version < 7) this.migrateToV7();
     if (version < 8) this.migrateToV8();
     if (version < 9) this.migrateToV9();
+    if (version < 10) this.migrateToV10();
+  }
+
+  private migrateToV10(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE pending_requests (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          message_id TEXT,
+          agent_id TEXT NOT NULL,
+          tool_name TEXT NOT NULL,
+          title TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          status TEXT NOT NULL,
+          resolution_note TEXT,
+          created_at INTEGER NOT NULL,
+          resolved_at INTEGER
+        )`);
+      this.db.run("CREATE INDEX pending_requests_by_thread ON pending_requests(thread_id, created_at)");
+      this.db.run("CREATE INDEX pending_requests_by_status ON pending_requests(status, created_at)");
+      this.db.run("PRAGMA user_version = 10");
+    })();
   }
 
   private migrateToV9(): void {
@@ -388,6 +432,13 @@ export class Store {
          WHERE last_run_status = 'running'`,
       )
       .run();
+    this.db
+      .query(
+        `UPDATE pending_requests SET status = 'cancelled', resolved_at = $now,
+           resolution_note = COALESCE(resolution_note, 'Staf restarted before this request was answered.')
+         WHERE status = 'pending'`,
+      )
+      .run({ now });
     return changed.changes;
   }
 
@@ -447,7 +498,8 @@ export class Store {
     const rows = this.db
       .query(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals
+           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+           (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
          FROM threads t
          ORDER BY t.updated_at DESC`,
       )
@@ -459,7 +511,8 @@ export class Store {
     const row = this.db
       .query(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals
+           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+           (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
          FROM threads t
          WHERE t.id = $id`,
       )
@@ -1124,6 +1177,82 @@ export class Store {
       });
     return next;
   }
+
+  createPendingRequest(input: {
+    id: string;
+    kind: "approval" | "secret";
+    threadId: string;
+    messageId: string | null;
+    agentId: string;
+    toolName: string;
+    title: string;
+    payload: Record<string, unknown>;
+    createdAt?: number;
+  }): PendingRequest {
+    const createdAt = input.createdAt ?? Date.now();
+    this.db
+      .query(
+        `INSERT INTO pending_requests (id, kind, thread_id, message_id, agent_id, tool_name, title, payload, status, resolution_note, created_at, resolved_at)
+         VALUES ($id, $kind, $threadId, $messageId, $agentId, $toolName, $title, $payload, 'pending', NULL, $createdAt, NULL)`,
+      )
+      .run({
+        id: input.id,
+        kind: input.kind,
+        threadId: input.threadId,
+        messageId: input.messageId,
+        agentId: input.agentId,
+        toolName: input.toolName,
+        title: input.title,
+        payload: JSON.stringify(input.payload),
+        createdAt,
+      });
+    return this.getPendingRequest(input.id)!;
+  }
+
+  getPendingRequest(id: string): PendingRequest | null {
+    const row = this.db
+      .query("SELECT * FROM pending_requests WHERE id = $id")
+      .get({ id }) as PendingRequestRow | null;
+    return row ? toPendingRequest(row) : null;
+  }
+
+  listPendingRequestsForThread(threadId: string): PendingRequest[] {
+    const rows = this.db
+      .query("SELECT * FROM pending_requests WHERE thread_id = $threadId ORDER BY created_at ASC")
+      .all({ threadId }) as PendingRequestRow[];
+    return rows.map(toPendingRequest);
+  }
+
+  resolvePendingRequest(
+    id: string,
+    patch: {
+      status: Exclude<PendingRequestStatus, "pending">;
+      resolutionNote?: string | null;
+      payload?: Record<string, unknown>;
+      resolvedAt?: number;
+    },
+  ): PendingRequest | null {
+    const existing = this.db
+      .query("SELECT * FROM pending_requests WHERE id = $id")
+      .get({ id }) as PendingRequestRow | null;
+    if (!existing) return null;
+    const resolvedAt = patch.resolvedAt ?? Date.now();
+    const payload = patch.payload ? JSON.stringify(patch.payload) : existing.payload;
+    this.db
+      .query(
+        `UPDATE pending_requests
+         SET status = $status, resolution_note = $resolutionNote, payload = $payload, resolved_at = $resolvedAt
+         WHERE id = $id`,
+      )
+      .run({
+        id,
+        status: patch.status,
+        resolutionNote: patch.resolutionNote ?? null,
+        payload,
+        resolvedAt,
+      });
+    return this.getPendingRequest(id);
+  }
 }
 
 function normalizePreferences(value: unknown): UserPreferences {
@@ -1140,6 +1269,7 @@ function normalizePreferences(value: unknown): UserPreferences {
 
 function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
+  const pendingRequests = row.pending_requests ?? 0;
   return {
     id: row.id,
     title: row.title,
@@ -1152,12 +1282,53 @@ function toThread(row: ThreadRow): StoredThread {
     taskId: row.task_id,
     settledAt: row.settled_at,
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
+    ...(pendingRequests > 0 ? { pendingRequests } : {}),
     sessionId: row.session_id,
     memorySnapshot: row.memory_snapshot ?? null,
     status: row.status,
     runningSince: row.running_since,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function toPendingRequest(row: PendingRequestRow): PendingRequest {
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(row.payload);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      payload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Fallback to empty payload if malformed.
+  }
+  const base = {
+    id: row.id,
+    threadId: row.thread_id,
+    messageId: row.message_id,
+    agentId: row.agent_id,
+    toolName: row.tool_name,
+    title: row.title,
+    status: row.status,
+    ...(row.resolution_note !== null ? { resolutionNote: row.resolution_note } : {}),
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
+  };
+  if (row.kind === "secret") {
+    return {
+      ...base,
+      kind: "secret",
+      reason: typeof payload.reason === "string" ? payload.reason : "",
+      ...(typeof payload.url === "string" && payload.url ? { url: payload.url } : {}),
+      fields: Array.isArray(payload.fields) ? (payload.fields as SecretRequestField[]) : [],
+      ...(Array.isArray(payload.savedKeys) ? { savedKeys: payload.savedKeys as string[] } : {}),
+    };
+  }
+  return {
+    ...base,
+    kind: "approval",
+    summary: typeof payload.summary === "string" ? payload.summary : "",
+    details: Array.isArray(payload.details) ? (payload.details as ApprovalDetailRow[]) : [],
   };
 }
 

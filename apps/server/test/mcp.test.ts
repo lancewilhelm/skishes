@@ -281,6 +281,8 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
         "delete_scheduled_task",
         "conversation_search",
         "memory",
+        "request_secret",
+        "list_secrets",
       ]);
 
       // Attach a valid workspace PDF to the active assistant message.
@@ -348,6 +350,7 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
       memory: false,
       conversation_search: true,
       scheduled_tasks: false,
+      request_secret: true,
     });
 
     // Reject unknown tool IDs.
@@ -370,6 +373,8 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
       expect(listed.result.tools.map((t: { name: string }) => t.name)).toEqual([
         "attach_file",
         "conversation_search",
+        "request_secret",
+        "list_secrets",
       ]);
 
       // Calling a disabled tool returns a clear error instead of executing.

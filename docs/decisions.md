@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-26: Secrets are person-scoped on the host, and agents collect them via private `request_secret` cards
+
+Integration credentials and secrets are stored per person in `~/.staf/secrets.json` (mode
+`0600`), outside agent folders and SQLite message transcripts. Once a person saves an
+integration credential (such as Gmail OAuth), any of that person's agents can use the
+integration when granted the matching capability in its **Tools** tab — without repeating
+OAuth setup per agent. During interactive chats, agents can call Staf's `request_secret`
+MCP tool to open a private inline card that writes submitted values straight to the host
+secret store (or to a short-lived one-use `secretRef`) and returns only safe metadata,
+never plaintext values. Both `request_secret` and future approval-gated MCP tools share one
+blocking `PendingRequestService` that pauses the MCP call until answered or cancelled.
+
+Why: asking a person to set up OAuth separately for every agent would be tedious, while
+scoping credentials to the person preserves the household boundary in slice 5. Collecting
+secrets through private cards lets an agent guide setup conversationally without putting
+passwords, API keys, or OAuth secrets into chat history or harness transcripts.
+
 ## 2026-11-26: Per-agent Staf tools live in a shared catalog and can be restricted per agent
 
 Built-in Staf MCP tools (`attach_file`, `memory`, `conversation_search`, and

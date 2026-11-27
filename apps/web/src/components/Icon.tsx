@@ -33,6 +33,8 @@ const paths = {
   play: "M8 5.5v13l11-6.5z",
   back: "M15 6l-6 6 6 6",
   bookmark: "M6 4h12v17l-6-4-6 4z",
+  lock: "M7 11V7a5 5 0 0 1 10 0v4M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z",
+  shield: "M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z",
 } as const;
 
 export type IconName = keyof typeof paths;

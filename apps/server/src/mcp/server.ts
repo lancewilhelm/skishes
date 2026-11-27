@@ -7,6 +7,7 @@ import {
   type CreateScheduledTaskRequest,
   type MemoryBlock,
   type ScheduledTask,
+  type SecretRequestField,
   type TaskSchedule,
   type UpdateScheduledTaskRequest,
 } from "@staf/protocol";
@@ -15,7 +16,9 @@ import { MAX_ATTACHMENT_BYTES } from "../attachments.ts";
 import { ChatError, type ChatService } from "../chat.ts";
 import { VERSION } from "../config.ts";
 import type { MemoryBackend } from "../memory.ts";
+import type { PendingRequestService } from "../requests.ts";
 import type { Scheduler } from "../scheduler.ts";
+import type { SecretStore } from "../secrets.ts";
 import type { Store } from "../store.ts";
 import type { RunContext, RunTokenStore } from "./tokens.ts";
 
@@ -249,6 +252,76 @@ export const STAF_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "request_secret",
+    description:
+      "Ask the person for one or more secrets (such as an API key, OAuth client ID and secret, or password) in a private inline card. Values go straight into Staf's local host secret store and never appear in chat messages or model transcripts. Interactive chats only.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["title", "reason", "fields"],
+      properties: {
+        title: {
+          type: "string",
+          description: 'Short heading for the private card, such as "Gmail OAuth credentials".',
+        },
+        reason: {
+          type: "string",
+          description: "One or two plain sentences explaining why these values are needed.",
+        },
+        url: {
+          type: "string",
+          description: "Optional https:// URL to a setup or sign-in page, shown as a button on the card.",
+        },
+        fields: {
+          type: "array",
+          minItems: 1,
+          maxItems: 8,
+          description: "One entry per single-line input field. Never ask the person to combine two secrets into one field.",
+          items: {
+            type: "object",
+            required: ["name", "label"],
+            properties: {
+              name: {
+                type: "string",
+                description: 'Machine identifier for this field in the result, such as "client_id".',
+              },
+              label: {
+                type: "string",
+                description: 'Human-readable field label shown to the person, such as "Google OAuth Client ID".',
+              },
+              placeholder: {
+                type: "string",
+                description: "Optional placeholder text.",
+              },
+              secret: {
+                type: "boolean",
+                description: "Defaults to true (masked password input). Set false for non-secret identifiers such as an email address or client ID.",
+              },
+              saveAs: {
+                type: "string",
+                description:
+                  'Optional person-scoped key in Staf\'s secret store (such as "gmail.client_id" or "gmail.client_secret"). When set, Staf saves the value persistently across all of this person\'s agents; when omitted, Staf issues a short-lived one-use secretRef.',
+              },
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_secrets",
+    description:
+      "List the keys and labels of secrets currently saved in this person's Staf secret store. Never returns plaintext secret values.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
 ];
 
 export interface McpServerDeps {
@@ -258,6 +331,8 @@ export interface McpServerDeps {
   chat: ChatService;
   scheduler: Scheduler;
   memory: MemoryBackend;
+  secrets: SecretStore;
+  requests: PendingRequestService;
 }
 
 export class McpAuthError extends Error {
@@ -277,7 +352,7 @@ export class McpServer {
    * Returns `null` for notifications (which expect no JSON-RPC response),
    * or throws `McpAuthError` when the token is missing, revoked, or has no active run.
    */
-  handleMessage(token: string, raw: unknown): JsonRpcResponse | null {
+  async handleMessage(token: string, raw: unknown): Promise<JsonRpcResponse | null> {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       return rpcError(null, -32600, "Invalid JSON-RPC request.");
     }
@@ -322,18 +397,18 @@ export class McpServer {
         if (!run) {
           throw new McpAuthError("This Staf run is no longer active.");
         }
-        return this.handleToolCall(id, run, req.params);
+        return await this.handleToolCall(id, run, req.params);
       }
       default:
         return isNotification ? null : rpcError(id, -32601, `Method not found: ${req.method}`);
     }
   }
 
-  private handleToolCall(
+  private async handleToolCall(
     id: string | number | null,
     run: RunContext,
     params: Record<string, unknown> | undefined,
-  ): JsonRpcResponse {
+  ): Promise<JsonRpcResponse> {
     const name = typeof params?.name === "string" ? params.name : "";
     const args =
       typeof params?.arguments === "object" && params.arguments !== null && !Array.isArray(params.arguments)
@@ -362,6 +437,10 @@ export class McpServer {
           return rpcResult(id, toolSuccess(this.conversationSearch(run, args)));
         case "memory":
           return rpcResult(id, toolSuccess(this.handleMemory(run, args)));
+        case "request_secret":
+          return rpcResult(id, toolSuccess(await this.handleRequestSecret(run, args)));
+        case "list_secrets":
+          return rpcResult(id, toolSuccess(this.handleListSecrets()));
         default:
           return rpcError(id, -32602, `Unknown tool: ${name}`);
       }
@@ -537,6 +616,50 @@ export class McpServer {
       ...(text !== undefined ? { text } : {}),
       ...(match !== undefined ? { match } : {}),
     });
+  }
+
+  private async handleRequestSecret(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const title = requireString(args.title, "Give the secret request a title.");
+    const reason = requireString(args.reason, "Explain why this secret is needed.");
+    const url = optionalString(args.url, "url");
+    if (!Array.isArray(args.fields) || args.fields.length === 0) {
+      throw new ToolInputError("Include at least one field in fields.");
+    }
+    const fields: SecretRequestField[] = args.fields.map((item, idx) => {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) {
+        throw new ToolInputError(`fields[${idx}] must be an object.`);
+      }
+      const obj = item as Record<string, unknown>;
+      const name = requireString(obj.name, `fields[${idx}].name must be a non-empty string.`);
+      const label = requireString(obj.label, `fields[${idx}].label must be a non-empty string.`);
+      const placeholder = optionalString(obj.placeholder, `fields[${idx}].placeholder`);
+      const secret = optionalBoolean(obj.secret, `fields[${idx}].secret`) ?? true;
+      const saveAs = optionalString(obj.saveAs, `fields[${idx}].saveAs`);
+      return {
+        name,
+        label,
+        ...(placeholder ? { placeholder } : {}),
+        secret,
+        ...(saveAs ? { saveAs } : {}),
+      };
+    });
+
+    const outcome = await this.deps.requests.requestSecret(run, {
+      title,
+      reason,
+      ...(url ? { url } : {}),
+      fields,
+    });
+    return outcome as unknown as Record<string, unknown>;
+  }
+
+  private handleListSecrets(): Record<string, unknown> {
+    return {
+      secrets: this.deps.secrets.listSummaries(),
+    };
   }
 }
 

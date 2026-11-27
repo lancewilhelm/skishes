@@ -284,6 +284,16 @@ function ThreadRow({
           <span className="thread-title">{thread.title}</span>
           {owner && <span className="thread-agent">{owner}</span>}
         </span>
+        {(thread.pendingRequests ?? 0) > 0 && (
+          <span
+            className="thread-proposal-badge thread-request-badge"
+            title={`${thread.pendingRequests} request${thread.pendingRequests === 1 ? "" : "s"} waiting for your input`}
+            aria-label={`${thread.pendingRequests} request${thread.pendingRequests === 1 ? "" : "s"} waiting for your input`}
+          >
+            <Icon name="lock" size={11} />
+            {thread.pendingRequests}
+          </span>
+        )}
         {(thread.pendingProposals ?? 0) > 0 && (
           <span
             className="thread-proposal-badge"

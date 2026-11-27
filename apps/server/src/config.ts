@@ -12,6 +12,8 @@ export interface Paths {
   agents: string;
   /** Stored message attachments, grouped by thread ID. */
   attachments: string;
+  /** Host-only secret store file (mode 0600, never exposed to agent workspaces). */
+  secrets: string;
   /** CODEX_HOME for Staf's own Codex sign-in and configuration. */
   codexHome: string;
   /** Staf's own Antigravity data folder (agy's --gemini-dir). */
@@ -25,6 +27,7 @@ export function resolvePaths(env: Record<string, string | undefined> = process.e
     db: join(home, "staf.db"),
     agents: join(home, "agents"),
     attachments: join(home, "attachments"),
+    secrets: join(home, "secrets.json"),
     codexHome: join(home, "harness", "codex"),
     antigravityHome: join(home, "harness", "antigravity"),
   };

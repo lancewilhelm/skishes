@@ -120,6 +120,12 @@ export function describeStafTool(
       if (action === "remove") return { kind: "note", title: "Removed a memory" };
       return { kind: "note", title: "Used memory" };
     }
+    case "request_secret": {
+      const title = str("title");
+      return { kind: "tool", title: title ? `Requested secret: ${title}` : "Requested a secret privately" };
+    }
+    case "list_secrets":
+      return { kind: "tool", title: "Checked saved secrets" };
     default:
       return null;
   }

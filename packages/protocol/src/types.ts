@@ -28,6 +28,8 @@ export interface ThreadSummary {
   settledAt: number | null;
   /** Number of pending memory proposals attached to this thread. */
   pendingProposals?: number;
+  /** Number of pending interactive approvals or secret requests waiting on the person. */
+  pendingRequests?: number;
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
@@ -159,6 +161,83 @@ export interface ThreadDetail {
   messages: Message[];
   /** Pending memory proposals created in this thread, waiting for a person's review. */
   proposals?: MemoryEntry[];
+  /** Interactive approvals and secret requests attached to this thread. */
+  pendingRequests?: PendingRequest[];
+}
+
+export type SecretSource = "settings" | "request_secret" | "oauth";
+
+/** Safe metadata for one secret saved on the Staf host. Plaintext values are never returned. */
+export interface SecretSummary {
+  key: string;
+  label: string;
+  /** Redacted preview such as "••••7a9f" or "••••". */
+  hint: string;
+  source: SecretSource;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SetSecretRequest {
+  key: string;
+  label?: string;
+  value: string;
+}
+
+export interface ApprovalDetailRow {
+  label: string;
+  value: string;
+}
+
+export interface SecretRequestField {
+  name: string;
+  label: string;
+  placeholder?: string;
+  /** True (default) masks the typed value like a password field. */
+  secret: boolean;
+  /** When set, the submitted value is persisted under this person-scoped key in Staf's secret store. */
+  saveAs?: string | null;
+}
+
+export type PendingRequestStatus = "pending" | "approved" | "rejected" | "submitted" | "cancelled";
+
+interface PendingRequestBase {
+  id: string;
+  threadId: string;
+  messageId: string | null;
+  agentId: string;
+  toolName: string;
+  title: string;
+  status: PendingRequestStatus;
+  resolutionNote?: string | null;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+export interface ApprovalPendingRequest extends PendingRequestBase {
+  kind: "approval";
+  summary: string;
+  details: ApprovalDetailRow[];
+}
+
+export interface SecretPendingRequest extends PendingRequestBase {
+  kind: "secret";
+  reason: string;
+  /** Optional HTTPS setup or sign-in link rendered as a button on the card. */
+  url?: string | null;
+  fields: SecretRequestField[];
+  /** Keys saved into Staf's secret store once submitted (never plaintext values). */
+  savedKeys?: string[];
+}
+
+export type PendingRequest = ApprovalPendingRequest | SecretPendingRequest;
+
+export interface PendingRequestDecisionInput {
+  note?: string;
+}
+
+export interface SubmitSecretRequestInput {
+  values: Record<string, string>;
 }
 
 export type MemoryBlock = "notes" | "profile";
@@ -446,7 +525,11 @@ export type StreamEvent =
   /** Scheduled tasks for an agent were added, changed, removed, or ran. */
   | { type: "tasks.changed"; agentId: string }
   /** Active memories or memory proposals changed for an agent. */
-  | { type: "memories.changed"; agentId: string; threadId?: string | null };
+  | { type: "memories.changed"; agentId: string; threadId?: string | null }
+  /** An interactive approval or secret request was created or resolved. */
+  | { type: "requests.changed"; threadId: string; agentId: string }
+  /** Person-scoped secrets saved on the host changed. */
+  | { type: "secrets.changed" };
 
 export interface ApiErrorBody {
   error: string;
