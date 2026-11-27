@@ -307,17 +307,24 @@ Each slice is used live before the next one starts.
 6. **Reach.** Sign-in, home-network access, the PWA, and push notifications.
 
 Later:
+- **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware
+  browser with breadcrumbs, text/Markdown/YAML preview and editing, and file upload).
 - **Single-stream mode** per agent (one ongoing timeline alongside standard thread mode,
   with clean session rollover backed by slice 3 memory and conversation search).
 - **Sub-tasks and agent-to-agent collaboration** (studying how harnesses and hosts such
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).
-- **Staf-native skills and optional core tool replacements** (skills owned by Staf that
-  work identically across Codex, Claude, and Antigravity without depending on a person's
-  harness setup, plus letting people optionally switch built-in harness core tools such as
-  web search or file/shell tools to Staf's own implementations).
-- A larger memory system with benchmarks (see [memory.md](memory.md)), importing memories
-  from other assistants, voice, an Expo app, Hermes as a harness, and more plugins.
+- **Skills (harness-installed and Staf-native) and optional core tool replacements**
+  (deciding how Staf scaffolds skills, including whether to leverage skills already
+  installed in harnesses alongside Staf-native skills that work identically across Codex,
+  Claude, and Antigravity, plus letting people optionally switch built-in harness core
+  tools such as web search or file/shell tools to Staf's own implementations).
+- **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
+  consolidation and review of older memories, and importing memories from other assistants;
+  see [memory.md](memory.md)).
+- **Usage and turn-stats views** (per-provider token, cost, and timing views built from
+  the stats already recorded in `staf.db`).
+- **Voice, an Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps
 
