@@ -1,5 +1,16 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve, sep } from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, extname, join, posix, resolve, sep } from "node:path";
+import type { WorkspaceFile } from "@staf/protocol";
 
 /** Maximum size for one message attachment (25 MB). */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -119,4 +130,124 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const IGNORED_WORKSPACE_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv"]);
+const MAX_WORKSPACE_FILES = 500;
+
+export function workspaceFileUrl(agentId: string, relPath: string): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/workspace?path=${encodeURIComponent(relPath)}`;
+}
+
+/**
+ * Recursively lists regular files inside an agent's workspace, newest first.
+ * Skips symlinks and noisy tool directories (such as `.git` or `node_modules`).
+ */
+export function listWorkspaceFiles(
+  agentId: string,
+  workspaceDir: string,
+  maxFiles = MAX_WORKSPACE_FILES,
+): { files: WorkspaceFile[]; truncated: boolean } {
+  if (!existsSync(workspaceDir)) return { files: [], truncated: false };
+  const files: WorkspaceFile[] = [];
+  let truncated = false;
+
+  const walk = (absDir: string, relPrefix: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) {
+        truncated = true;
+        return;
+      }
+      if (entry.isSymbolicLink()) continue;
+      const rel = relPrefix ? posix.join(relPrefix, entry.name) : entry.name;
+      const abs = join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        if (IGNORED_WORKSPACE_DIRS.has(entry.name)) continue;
+        walk(abs, rel);
+      } else if (entry.isFile()) {
+        try {
+          const stat = statSync(abs);
+          files.push({
+            path: rel,
+            name: entry.name,
+            mimeType: normalizeMimeType(null, entry.name),
+            sizeBytes: stat.size,
+            modifiedAt: Math.round(stat.mtimeMs),
+            url: workspaceFileUrl(agentId, rel),
+          });
+        } catch {
+          // Skip files that disappeared mid-walk.
+        }
+      }
+    }
+  };
+
+  walk(workspaceDir, "");
+  files.sort((a, b) => b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path));
+  return { files, truncated };
+}
+
+/**
+ * Resolves a workspace-relative path and verifies that the target is a regular file
+ * strictly inside `workspaceDir` (following symbolic links).
+ */
+export function resolveWorkspaceFile(
+  workspaceDir: string,
+  rawPath: string,
+): { fullPath: string; name: string; mimeType: string; sizeBytes: number } {
+  const cleaned = rawPath.trim();
+  if (!cleaned || cleaned.startsWith("/") || cleaned.includes("\0")) {
+    throw new Error("Provide a relative path inside the workspace.");
+  }
+  const rootReal = realpathSync(workspaceDir);
+  const candidate = resolve(rootReal, cleaned);
+  if (!existsSync(candidate)) {
+    throw new Error("That file does not exist in the workspace.");
+  }
+  const targetReal = realpathSync(candidate);
+  if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep)) {
+    throw new Error("That path is outside the agent's workspace.");
+  }
+  const stat = statSync(targetReal);
+  if (!stat.isFile()) {
+    throw new Error("Only regular files can be opened here.");
+  }
+  const name = sanitizeFilename(basename(targetReal));
+  return {
+    fullPath: targetReal,
+    name,
+    mimeType: normalizeMimeType(null, name),
+    sizeBytes: stat.size,
+  };
+}
+
+/** Deletes a regular file strictly inside `workspaceDir` without following symlinks. */
+export function removeWorkspaceFile(workspaceDir: string, rawPath: string): void {
+  const cleaned = rawPath.trim();
+  if (!cleaned || cleaned.startsWith("/") || cleaned.includes("\0")) {
+    throw new Error("Provide a relative path inside the workspace.");
+  }
+  const rootReal = realpathSync(workspaceDir);
+  const candidate = resolve(rootReal, cleaned);
+  if (candidate !== rootReal && !candidate.startsWith(rootReal + sep)) {
+    throw new Error("That path is outside the agent's workspace.");
+  }
+  if (!existsSync(candidate)) {
+    throw new Error("That file does not exist in the workspace.");
+  }
+  const lstat = lstatSync(candidate);
+  if (lstat.isSymbolicLink() || !lstat.isFile()) {
+    throw new Error("Only regular files inside the workspace can be deleted.");
+  }
+  const targetReal = realpathSync(candidate);
+  if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep)) {
+    throw new Error("That path is outside the agent's workspace.");
+  }
+  rmSync(targetReal, { force: true });
 }

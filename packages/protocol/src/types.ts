@@ -79,6 +79,30 @@ export interface Attachment {
   createdAt: number;
 }
 
+/** A file that an agent attached to one of its replies, enriched with the source thread title. */
+export interface AgentArtifact extends Attachment {
+  threadTitle: string;
+}
+
+/** A file stored inside an agent's workspace folder. */
+export interface WorkspaceFile {
+  /** POSIX path relative to the workspace root, such as "issues/2026-11-26.pdf". */
+  path: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  /** Relative URL on the host to view or download the file. */
+  url: string;
+}
+
+export interface AgentArtifactsResponse {
+  agentId: string;
+  delivered: AgentArtifact[];
+  workspace: WorkspaceFile[];
+  workspaceTruncated?: boolean;
+}
+
 /** Normalized token counts reported by a harness for one turn. */
 export interface TokenUsage {
   inputTokens?: number;

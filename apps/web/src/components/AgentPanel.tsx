@@ -16,6 +16,7 @@ import {
   useHarnesses,
   useStore,
 } from "../store.ts";
+import { ArtifactsPane } from "./ArtifactsPane.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
@@ -27,9 +28,10 @@ const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> 
   { id: "tasks", label: "Scheduled tasks", icon: "clock" },
   { id: "memory", label: "Memory", icon: "bookmark" },
   { id: "tools", label: "Tools", icon: "tool" },
+  { id: "artifacts", label: "Artifacts", icon: "file" },
 ];
 
-/** Dedicated slide-over panel for creating, editing, and managing one agent. */
+/** Dedicated modal window for creating, editing, and managing one agent. */
 export function AgentPanel({ view }: { view: AgentPanelView }) {
   const dialog = useRef<HTMLDivElement>(null);
   const agents = useStore((s) => s.agents);
@@ -66,18 +68,18 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
 
   return (
     <div
-      className="drawer-scrim"
+      className="modal-scrim"
       onPointerDown={(event) => event.target === event.currentTarget && closeAgentPanel()}
     >
       <div
-        className="drawer"
+        className={`modal agent-modal${view.mode === "create" ? " compact" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={agent ? `${agent.name} settings` : "New agent"}
         tabIndex={-1}
         ref={dialog}
       >
-        <header className="drawer-head">
+        <header className="modal-head">
           <div className="drawer-title">
             {agent && (
               <span className="agent-badge panel-badge" aria-hidden="true">
@@ -93,56 +95,64 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
             type="button"
             className="icon-button"
             onClick={closeAgentPanel}
-            aria-label="Close agent panel"
+            aria-label="Close agent settings"
           >
             <Icon name="close" />
           </button>
         </header>
 
-        {view.mode === "edit" && (
-          <nav className="drawer-tabs" aria-label="Agent sections">
-            {SECTIONS.map((section) => (
-              <button
-                key={section.id}
-                type="button"
-                className={view.section === section.id ? "active" : ""}
-                aria-current={view.section === section.id ? "page" : undefined}
-                onClick={() => openAgentPanel({ mode: "edit", agentId: view.agentId, section: section.id })}
-              >
-                <Icon name={section.icon} size={15} />
-                {section.label}
-              </button>
-            ))}
-          </nav>
-        )}
+        <div className="modal-body">
+          {view.mode === "edit" && (
+            <nav className="settings-nav" aria-label="Agent sections">
+              {SECTIONS.map((section) => (
+                <button
+                  key={section.id}
+                  type="button"
+                  className={view.section === section.id ? "active" : ""}
+                  aria-current={view.section === section.id ? "page" : undefined}
+                  onClick={() => openAgentPanel({ mode: "edit", agentId: view.agentId, section: section.id })}
+                >
+                  <Icon name={section.icon} size={16} />
+                  {section.label}
+                </button>
+              ))}
+            </nav>
+          )}
 
-        {(view.mode === "create" || view.section === "profile") && (
-          <AgentProfileForm
-            key={agent?.id ?? "new"}
-            agent={agent}
-            notice={notice}
-            onSaved={(saved, created) => {
-              flashNotice(created ? "Created" : "Saved");
-              if (created) {
-                chooseAgent(saved.id);
-                openAgentPanel({ mode: "edit", agentId: saved.id, section: "profile" });
-              }
-            }}
-            onDeleted={closeAgentPanel}
-          />
-        )}
+          <div className="settings-pane agent-modal-pane">
+            {(view.mode === "create" || view.section === "profile") && (
+              <AgentProfileForm
+                key={agent?.id ?? "new"}
+                agent={agent}
+                notice={notice}
+                onSaved={(saved, created) => {
+                  flashNotice(created ? "Created" : "Saved");
+                  if (created) {
+                    chooseAgent(saved.id);
+                    openAgentPanel({ mode: "edit", agentId: saved.id, section: "profile" });
+                  }
+                }}
+                onDeleted={closeAgentPanel}
+              />
+            )}
 
-        {view.mode === "edit" && view.section === "tasks" && agent && (
-          <ScheduledTasksPane key={agent.id} agent={agent} />
-        )}
+            {view.mode === "edit" && view.section === "tasks" && agent && (
+              <ScheduledTasksPane key={agent.id} agent={agent} />
+            )}
 
-        {view.mode === "edit" && view.section === "memory" && agent && (
-          <MemoryPane key={agent.id} agent={agent} />
-        )}
+            {view.mode === "edit" && view.section === "memory" && agent && (
+              <MemoryPane key={agent.id} agent={agent} />
+            )}
 
-        {view.mode === "edit" && view.section === "tools" && agent && (
-          <ToolsPane key={agent.id} agent={agent} />
-        )}
+            {view.mode === "edit" && view.section === "tools" && agent && (
+              <ToolsPane key={agent.id} agent={agent} />
+            )}
+
+            {view.mode === "edit" && view.section === "artifacts" && agent && (
+              <ArtifactsPane key={agent.id} agent={agent} />
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -3369,6 +3369,150 @@ button.link {
   color: var(--muted);
 }
 
+/* Agent settings modal + Artifacts pane */
+
+.modal.agent-modal {
+  width: min(880px, 100%);
+  height: min(700px, 100%);
+}
+
+.modal.agent-modal.compact {
+  width: min(580px, 100%);
+}
+
+.agent-modal-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.artifacts-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.artifacts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.artifact-subtabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.artifact-subtabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.artifact-subtabs button:hover {
+  color: var(--text);
+}
+
+.artifact-subtabs button.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 550;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.artifacts-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.artifact-filter {
+  width: 170px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.artifact-filter:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.artifact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.artifact-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.artifact-card .attachment-row {
+  padding: 10px 12px;
+}
+
+.artifact-folder {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.artifact-thread-link {
+  font-size: inherit;
+  display: inline;
+  padding: 0;
+}
+
+.artifact-image-preview {
+  padding: 10px;
+  text-align: center;
+  background: var(--surface);
+}
+
+.artifact-image-preview img {
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 8px;
+}
+
+@media (max-width: 760px) {
+  .modal.agent-modal,
+  .modal.agent-modal.compact {
+    width: 100%;
+    height: 100%;
+  }
+
+  .settings-nav {
+    overflow-x: auto;
+  }
+
+  .settings-nav button {
+    white-space: nowrap;
+  }
+
+  .artifact-filter {
+    width: 130px;
+  }
+}
+
 @media (max-width: 760px) {
   .memory-limits-grid {
     grid-template-columns: 1fr;

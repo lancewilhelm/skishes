@@ -1,6 +1,7 @@
 // A small API client that works in browsers, Bun, and (later) React Native.
 
 import type {
+  AgentArtifactsResponse,
   AgentInput,
   AgentMemorySnapshot,
   AgentSummary,
@@ -119,6 +120,17 @@ export class StafClient {
 
   rejectMemory(id: string): Promise<void> {
     return this.request("POST", `/api/memories/${encodeURIComponent(id)}/reject`);
+  }
+
+  getAgentArtifacts(agentId: string): Promise<AgentArtifactsResponse> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/artifacts`);
+  }
+
+  deleteWorkspaceFile(agentId: string, path: string): Promise<void> {
+    return this.request(
+      "DELETE",
+      `/api/agents/${encodeURIComponent(agentId)}/workspace?path=${encodeURIComponent(path)}`,
+    );
   }
 
   listModels(harness: string): Promise<ModelInfo[]> {

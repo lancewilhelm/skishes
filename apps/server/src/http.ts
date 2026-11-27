@@ -28,7 +28,13 @@ import {
   type Agents,
   DEFAULT_AGENT_ID,
 } from "./agents.ts";
-import { contentDisposition, isInlineMime } from "./attachments.ts";
+import {
+  contentDisposition,
+  isInlineMime,
+  listWorkspaceFiles,
+  removeWorkspaceFile,
+  resolveWorkspaceFile,
+} from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { VERSION } from "./config.ts";
@@ -147,6 +153,60 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (req) => {
         const input = readCreateMemory(await readJson(req));
         return json(options.memory.createActive(req.params.id!, input), 201);
+      }),
+    },
+    "/api/agents/:id/artifacts": {
+      GET: api((req) => {
+        const agent = options.agents.get(req.params.id!);
+        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const delivered = options.store.listArtifactsForAgent(agent.id);
+        const { files: workspace, truncated } = listWorkspaceFiles(agent.id, agent.workspace);
+        return json({
+          agentId: agent.id,
+          delivered,
+          workspace,
+          ...(truncated ? { workspaceTruncated: true } : {}),
+        });
+      }),
+    },
+    "/api/agents/:id/workspace": {
+      GET: api((req) => {
+        const agent = options.agents.get(req.params.id!);
+        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const url = new URL(req.url);
+        const rawPath = url.searchParams.get("path") ?? "";
+        let resolved;
+        try {
+          resolved = resolveWorkspaceFile(agent.workspace, rawPath);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
+        }
+        const forceDownload = url.searchParams.get("download") === "1";
+        const inline = !forceDownload && isInlineMime(resolved.mimeType);
+        const headers: Record<string, string> = {
+          "content-type": resolved.mimeType,
+          "content-disposition": contentDisposition(resolved.name, inline),
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-cache",
+        };
+        if (inline && resolved.mimeType !== "application/pdf") {
+          headers["content-security-policy"] = "default-src 'none'";
+        }
+        return new Response(Bun.file(resolved.fullPath), { headers });
+      }),
+      DELETE: api((req) => {
+        const agent = options.agents.get(req.params.id!);
+        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const url = new URL(req.url);
+        const rawPath = url.searchParams.get("path") ?? "";
+        try {
+          removeWorkspaceFile(agent.workspace, rawPath);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
+        }
+        return new Response(null, { status: 204 });
       }),
     },
     "/api/memories/:id": {

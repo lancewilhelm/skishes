@@ -5,6 +5,7 @@ import {
   isSidebarMode,
   isThemePreference,
   type Activity,
+  type AgentArtifact,
   type Attachment,
   type MemoryBlock,
   type MemoryEntry,
@@ -779,6 +780,24 @@ export class Store {
       .query("SELECT * FROM attachments WHERE thread_id = $threadId AND message_id IS NOT NULL ORDER BY created_at, rowid")
       .all({ threadId }) as AttachmentRow[];
     return rows.map(toAttachment);
+  }
+
+  /** Lists all files attached by one agent to its assistant replies, newest first. */
+  listArtifactsForAgent(agentId: string): AgentArtifact[] {
+    const rows = this.db
+      .query(
+        `SELECT a.*, t.title AS thread_title
+         FROM attachments a
+         JOIN messages m ON m.id = a.message_id
+         JOIN threads t ON t.id = a.thread_id
+         WHERE t.agent_id = $agentId AND m.role = 'assistant'
+         ORDER BY a.created_at DESC, a.rowid DESC`,
+      )
+      .all({ agentId }) as Array<AttachmentRow & { thread_title: string }>;
+    return rows.map((row) => ({
+      ...publicAttachment(toAttachment(row)),
+      threadTitle: row.thread_title,
+    }));
   }
 
   createScheduledTask(input: {

@@ -1,6 +1,7 @@
 import {
   DEFAULT_PREFERENCES,
   type Activity,
+  type AgentArtifactsResponse,
   type AgentInput,
   type AgentMemorySettings,
   type AgentMemorySnapshot,
@@ -56,6 +57,8 @@ export interface State {
   tasks: Record<string, ScheduledTask[]>;
   /** Memory snapshots loaded per agent ID. */
   memories: Record<string, AgentMemorySnapshot>;
+  /** Delivered artifacts and workspace files loaded per agent ID. */
+  artifacts: Record<string, AgentArtifactsResponse>;
   preferences: UserPreferences;
   settings: SettingsView | null;
   agentPanel: AgentPanelView | null;
@@ -78,7 +81,7 @@ export type SettingsView =
   | { section: "providers" }
   | { section: "appearance" };
 
-export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools";
+export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "artifacts";
 
 export type AgentPanelView =
   | { mode: "create" }
@@ -135,6 +138,7 @@ let state: State = {
   models: {},
   tasks: {},
   memories: {},
+  artifacts: {},
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
@@ -170,6 +174,10 @@ export function useAgentTasks(agentId: string): ScheduledTask[] {
 
 export function useAgentMemory(agentId: string): AgentMemorySnapshot | null {
   return useStore((s) => s.memories[agentId] ?? null);
+}
+
+export function useAgentArtifacts(agentId: string): AgentArtifactsResponse | null {
+  return useStore((s) => s.artifacts[agentId] ?? null);
 }
 
 export function useThreadProposals(threadId: string | null): MemoryEntry[] {
@@ -570,6 +578,26 @@ export async function saveAgentTools(
   }
 }
 
+export async function loadAgentArtifacts(agentId: string): Promise<void> {
+  try {
+    const data = await api.getAgentArtifacts(agentId);
+    set((current) => ({ artifacts: { ...current.artifacts, [agentId]: data } }));
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function deleteAgentWorkspaceFile(agentId: string, path: string): Promise<boolean> {
+  try {
+    await api.deleteWorkspaceFile(agentId, path);
+    await loadAgentArtifacts(agentId);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
 export async function signIn(harness: string): Promise<void> {
   try {
     const { url } = await api.startLogin(harness);
@@ -747,14 +775,19 @@ function apply(event: StreamEvent): void {
         })),
       }));
       return;
-    case "message.attachment":
+    case "message.attachment": {
       set((current) => ({
         messages: updateMessage(current.messages, event.threadId, event.messageId, (message) => {
           if (message.attachments.some((item) => item.id === event.attachment.id)) return message;
           return { ...message, attachments: [...message.attachments, event.attachment] };
         }),
       }));
+      const owner = state.threads.find((t) => t.id === event.threadId)?.agentId;
+      if (owner && (owner in state.artifacts || (state.agentPanel?.mode === "edit" && state.agentPanel.agentId === owner))) {
+        void loadAgentArtifacts(owner);
+      }
       return;
+    }
     case "agents.changed":
       void loadAgents().catch(() => {});
       return;

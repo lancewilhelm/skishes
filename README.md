@@ -5,8 +5,8 @@ through Codex, Gemini through Antigravity, and Claude through Claude Code) and g
 a simple chat interface in the browser and the terminal. Read the [specification](docs/spec.md) for the design and the delivery plan.
 
 Status: slices 1, 2, and 3 (3a and 3b) are done. Chat works in the web app and the CLI on
-all three harnesses. Agents are managed from the sidebar in their own panel (Profile,
-Scheduled tasks, Memory, and Tools), appearance and sidebar preferences sync on the host, threads
+all three harnesses. Agents are managed from the sidebar in their own settings window
+(Profile, Scheduled tasks, Memory, Tools, and Artifacts), appearance and sidebar preferences sync on the host, threads
 support message attachments and either an Inbox mode (with Working, Inbox, and Settled
 sections) or a plain Thread list mode, sidebar rows show working time, thread age, and
 pending memory proposals, each thread can switch provider, model, reasoning level, and fast

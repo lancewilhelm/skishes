@@ -573,6 +573,52 @@ describe("message attachments", () => {
     });
     expect(csrfRes.status).toBe(403);
   });
+
+  test("lists delivered artifacts and workspace files for an agent, serves them safely, and deletes workspace files", async () => {
+    const { app, paths, url, client } = start();
+    const thread = await client.createThread();
+    const sent = await client.sendMessage(thread.id, "Make a report");
+    await app.chat.idle();
+
+    await client.uploadAttachment(
+      thread.id,
+      new Blob(["%PDF-1.4\nreport"], { type: "application/pdf" }),
+      "Briefing.pdf",
+      sent.assistantMessage.id,
+    );
+
+    const workspace = join(paths.agents, "default", "workspace");
+    mkdirSync(join(workspace, "issues"), { recursive: true });
+    writeFileSync(join(workspace, "issues", "2026-11-26.pdf"), "%PDF-1.4\nworkspace-copy");
+    writeFileSync(join(workspace, "notes.md"), "# Notes\n");
+
+    const artifacts = await client.getAgentArtifacts("default");
+    expect(artifacts.delivered).toHaveLength(1);
+    expect(artifacts.delivered[0]).toMatchObject({
+      name: "Briefing.pdf",
+      threadId: thread.id,
+      threadTitle: "Make a report",
+    });
+    expect(artifacts.workspace.map((f) => f.path).sort()).toEqual(["issues/2026-11-26.pdf", "notes.md"]);
+
+    const fileRes = await fetch(`${url}${artifacts.workspace.find((f) => f.path === "notes.md")!.url}`);
+    expect(fileRes.status).toBe(200);
+    expect(await fileRes.text()).toBe("# Notes\n");
+
+    const escapeRes = await fetch(`${url}/api/agents/default/workspace?path=../agent.json`);
+    expect(escapeRes.status).toBe(400);
+
+    // Deleting the thread removes the delivered copy while keeping workspace files intact.
+    await client.deleteThread(thread.id);
+    const afterThreadDelete = await client.getAgentArtifacts("default");
+    expect(afterThreadDelete.delivered).toEqual([]);
+    expect(afterThreadDelete.workspace).toHaveLength(2);
+
+    // Deleting a workspace file removes it cleanly.
+    await client.deleteWorkspaceFile("default", "notes.md");
+    const afterFileDelete = await client.getAgentArtifacts("default");
+    expect(afterFileDelete.workspace.map((f) => f.path)).toEqual(["issues/2026-11-26.pdf"]);
+  });
 });
 
 describe("Store migration", () => {
