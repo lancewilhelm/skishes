@@ -4,7 +4,8 @@ import type { Store } from "../store.ts";
 import { UNTRUSTED_EMAIL_NOTICE, type GmailMessageSummary, type GmailService } from "./gmail.ts";
 
 const WATCHER_STATE_KEY = "gmail.watcher.default";
-const DEFAULT_POLL_MS = 60_000;
+const TICK_MS = 60_000;
+const DEFAULT_POLL_MINUTES = 5;
 const MAX_MESSAGES_PER_POLL = 15;
 const MAX_SEEN_IDS = 200;
 
@@ -12,6 +13,7 @@ interface WatcherState {
   email: string;
   historyId: string;
   seenIds: string[];
+  lastPollAt?: number;
 }
 
 export interface GmailPollSummary {
@@ -38,13 +40,13 @@ export class GmailWatcher {
     private readonly scheduler: Scheduler,
   ) {}
 
-  start(pollMs = DEFAULT_POLL_MS): void {
+  start(tickMs = TICK_MS): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      void this.pollOnce().catch((error) => {
+      void this.pollOnce(Date.now(), { force: false }).catch((error) => {
         console.warn("Gmail watcher poll failed:", error instanceof Error ? error.message : String(error));
       });
-    }, pollMs);
+    }, tickMs);
   }
 
   async stop(): Promise<void> {
@@ -57,16 +59,16 @@ export class GmailWatcher {
     }
   }
 
-  /** Runs one poll cycle (coalesced if already polling). Exposed for tests and immediate checks. */
-  pollOnce(now = Date.now()): Promise<GmailPollSummary> {
+  /** Runs one poll cycle (coalesced if already polling). Respects trigger pollMinutes unless force is true. */
+  pollOnce(now = Date.now(), options: { force?: boolean } = {}): Promise<GmailPollSummary> {
     if (this.polling) return this.polling;
-    this.polling = this.runPoll(now).finally(() => {
+    this.polling = this.runPoll(now, options.force ?? true).finally(() => {
       this.polling = null;
     });
     return this.polling;
   }
 
-  private async runPoll(now: number): Promise<GmailPollSummary> {
+  private async runPoll(now: number, force: boolean): Promise<GmailPollSummary> {
     const status = this.gmail.getStatus();
     if (!status.connected) {
       return { status: "skipped", newMessages: 0, triggeredTasks: [] };
@@ -88,11 +90,27 @@ export class GmailWatcher {
       if (profile.historyId) {
         this.store.setPluginState(
           WATCHER_STATE_KEY,
-          { email: profile.emailAddress || currentEmail, historyId: profile.historyId, seenIds: [] } satisfies WatcherState,
+          {
+            email: profile.emailAddress || currentEmail,
+            historyId: profile.historyId,
+            seenIds: [],
+            lastPollAt: now,
+          } satisfies WatcherState,
           now,
         );
       }
       return { status: "baselined", newMessages: 0, triggeredTasks: [] };
+    }
+
+    if (!force && saved.lastPollAt !== undefined) {
+      const minPollMinutes = Math.min(
+        ...triggers.map((task) =>
+          task.schedule.type === "gmail_new_mail" ? (task.schedule.pollMinutes ?? DEFAULT_POLL_MINUTES) : DEFAULT_POLL_MINUTES,
+        ),
+      );
+      if (now - saved.lastPollAt < minPollMinutes * 60_000) {
+        return { status: "skipped", newMessages: 0, triggeredTasks: [] };
+      }
     }
 
     const history = await this.gmail.listHistory(saved.historyId);
@@ -101,7 +119,12 @@ export class GmailWatcher {
       if (profile.historyId) {
         this.store.setPluginState(
           WATCHER_STATE_KEY,
-          { email: profile.emailAddress || currentEmail, historyId: profile.historyId, seenIds: saved.seenIds ?? [] } satisfies WatcherState,
+          {
+            email: profile.emailAddress || currentEmail,
+            historyId: profile.historyId,
+            seenIds: saved.seenIds ?? [],
+            lastPollAt: now,
+          } satisfies WatcherState,
           now,
         );
       }
@@ -119,6 +142,7 @@ export class GmailWatcher {
         email: saved.email || currentEmail,
         historyId: history.historyId || saved.historyId,
         seenIds: nextSeen,
+        lastPollAt: now,
       } satisfies WatcherState,
       now,
     );

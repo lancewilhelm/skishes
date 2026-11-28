@@ -73,10 +73,23 @@ export function validateSchedule(raw: unknown): TaskSchedule {
         const cleaned = [...new Set((data.labelIds as string[]).map((id) => id.trim()))].slice(0, 10);
         if (cleaned.length > 0) labelIds = cleaned;
       }
+      let pollMinutes: number | undefined;
+      if (data.pollMinutes !== undefined && data.pollMinutes !== null) {
+        if (
+          typeof data.pollMinutes !== "number" ||
+          !Number.isInteger(data.pollMinutes) ||
+          data.pollMinutes < 1 ||
+          data.pollMinutes > 1440
+        ) {
+          throw new ChatError(400, "pollMinutes must be an integer between 1 and 1440.");
+        }
+        pollMinutes = data.pollMinutes;
+      }
       return {
         type: "gmail_new_mail",
         ...(query ? { query } : {}),
         ...(labelIds ? { labelIds } : {}),
+        ...(pollMinutes !== undefined ? { pollMinutes } : {}),
       };
     }
     default:

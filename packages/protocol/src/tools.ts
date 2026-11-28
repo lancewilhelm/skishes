@@ -4,7 +4,6 @@ export type StafToolId =
   | "memory"
   | "conversation_search"
   | "scheduled_tasks"
-  | "personal_feed"
   | "request_secret"
   | "integration_setup"
   | "gmail_read"
@@ -55,14 +54,6 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
       "update_scheduled_task",
       "delete_scheduled_task",
     ],
-    defaultEnabled: true,
-  },
-  {
-    id: "personal_feed",
-    name: "Personal feed",
-    description:
-      "Publish and read short household briefing items (such as email highlights, travel alerts, or reminders) shared across your agents like morning-intel.",
-    mcpTools: ["feed_list", "feed_publish", "feed_dismiss"],
     defaultEnabled: true,
   },
   {

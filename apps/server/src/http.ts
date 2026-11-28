@@ -340,71 +340,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/plugins/gmail/poll": {
       POST: api(async () => {
         if (!options.gmailWatcher) throw new ChatError(404, "The Gmail watcher is not enabled.");
-        return json(await options.gmailWatcher.pollOnce());
-      }),
-    },
-    "/api/feed": {
-      GET: api((req) => {
-        const url = new URL(req.url);
-        const sinceHoursRaw = url.searchParams.get("sinceHours");
-        const limitRaw = url.searchParams.get("limit");
-        const category = url.searchParams.get("category") ?? undefined;
-        let sinceMs: number | undefined;
-        if (sinceHoursRaw !== null) {
-          const hours = Number(sinceHoursRaw);
-          if (!Number.isFinite(hours) || hours <= 0 || hours > 720) {
-            throw new ChatError(400, "sinceHours must be a number between 1 and 720.");
-          }
-          sinceMs = Date.now() - hours * 3_600_000;
-        }
-        let limit: number | undefined;
-        if (limitRaw !== null) {
-          const n = Number(limitRaw);
-          if (!Number.isInteger(n) || n < 1 || n > 100) {
-            throw new ChatError(400, "limit must be an integer between 1 and 100.");
-          }
-          limit = n;
-        }
-        return json(options.store.listFeedItems({ sinceMs, category, limit }));
-      }),
-      POST: api(async (req) => {
-        const body = await readJson(req);
-        if (typeof body.title !== "string" || !body.title.trim()) throw new ChatError(400, "Give the feed item a title.");
-        if (typeof body.summary !== "string" || !body.summary.trim()) {
-          throw new ChatError(400, "Give the feed item a summary.");
-        }
-        const category = typeof body.category === "string" ? body.category : "general";
-        const priority =
-          body.priority === "high" || body.priority === "low" || body.priority === "normal"
-            ? body.priority
-            : "normal";
-        const expiresInHours =
-          typeof body.expiresInHours === "number" && Number.isFinite(body.expiresInHours) && body.expiresInHours > 0
-            ? Math.min(720, body.expiresInHours)
-            : 72;
-        const now = Date.now();
-        const item = options.store.createFeedItem(
-          {
-            agentId: DEFAULT_AGENT_ID,
-            category,
-            title: body.title,
-            summary: body.summary,
-            priority,
-            sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : null,
-            sourceRef: typeof body.sourceRef === "string" ? body.sourceRef : null,
-            expiresAt: now + Math.round(expiresInHours * 3_600_000),
-          },
-          undefined,
-          now,
-        );
-        return json(item, 201);
-      }),
-    },
-    "/api/feed/:id": {
-      DELETE: api((req) => {
-        const removed = options.store.deleteFeedItem(req.params.id!);
-        if (!removed) throw new ChatError(404, "That feed item does not exist.");
-        return new Response(null, { status: 204 });
+        return json(await options.gmailWatcher.pollOnce(Date.now(), { force: true }));
       }),
     },
     "/api/plugins/gmail/callback": {

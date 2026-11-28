@@ -8,11 +8,9 @@ import type {
   ApiErrorBody,
   ApproveMemoryRequest,
   Attachment,
-  CreateFeedItemRequest,
   CreateMemoryRequest,
   CreateScheduledTaskRequest,
   CreateThreadRequest,
-  FeedItem,
   GmailIntegrationStatus,
   HealthInfo,
   IntegrationsSummary,
@@ -187,23 +185,6 @@ export class StafClient {
   disconnectGmail(clearCredentials = false): Promise<GmailIntegrationStatus> {
     const query = clearCredentials ? "?clearCredentials=1" : "";
     return this.request("POST", `/api/plugins/gmail/disconnect${query}`);
-  }
-
-  listFeedItems(options: { sinceHours?: number; category?: string; limit?: number } = {}): Promise<FeedItem[]> {
-    const params = new URLSearchParams();
-    if (options.sinceHours !== undefined) params.set("sinceHours", String(options.sinceHours));
-    if (options.category) params.set("category", options.category);
-    if (options.limit !== undefined) params.set("limit", String(options.limit));
-    const qs = params.toString();
-    return this.request("GET", `/api/feed${qs ? `?${qs}` : ""}`);
-  }
-
-  createFeedItem(input: CreateFeedItemRequest): Promise<FeedItem> {
-    return this.request("POST", "/api/feed", input);
-  }
-
-  deleteFeedItem(id: string): Promise<void> {
-    return this.request("DELETE", `/api/feed/${encodeURIComponent(id)}`);
   }
 
   listModels(harness: string): Promise<ModelInfo[]> {

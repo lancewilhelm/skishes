@@ -309,12 +309,11 @@ Each slice is used live before the next one starts.
      Integrations**, shared across all of a person's agents) and opt-in Gmail MCP tools
      (`gmail_read`: search/read/labels; `gmail_write`: draft plus approval-gated send and
      label updates). Done.
-   - 4c: Background Gmail History API polling (`GmailWatcher`), `gmail_new_mail` event
-     triggers with optional Gmail search filters, a person-scoped personal feed
-     (`feed_list`, `feed_publish`, `feed_dismiss`, plus `/api/feed`) so inbox-monitoring
-     agents can publish highlights that `morning-intel` reads, quick per-agent Gmail access
-     toggles in **Settings → Integrations**, and automatic idle session resets when an
-     agent's enabled tools change. Done.
+   - 4c: Background Gmail History API polling (`GmailWatcher`) with configurable
+     `pollMinutes` and optional Gmail search filters (created conversationally by agents
+     while keeping the manual Scheduled Tasks form strictly time-based), quick per-agent
+     Gmail access toggles in **Settings → Integrations**, and automatic idle session resets
+     when an agent's enabled tools change. Done.
 5. **People.** A second person's account, their own agents, scheduled tasks, preferences,
    and per-person scoping. Only agents owned by the account holder may allow harness apps.
 6. **Reach.** Sign-in, home-network access, the PWA, and push notifications.
@@ -345,6 +344,10 @@ Later:
   and debugging).
 - **Message reactions** (letting a person react to agent messages and letting an agent
   send lightweight emoji reactions back on messages instead of full text replies).
+- **Custom user-built surfaces ("build your own software")** (letting each person work
+  with their agents to create personal UI views inside Staf — such as a single-person
+  Twitter-style personal feed where you and your agents post, like, and reply, or a custom
+  personal dashboard — scoped to that person rather than forced onto every user).
 - **Voice, an Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps

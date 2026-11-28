@@ -418,7 +418,7 @@ describe("Gmail integration (slice 4b)", () => {
     await app.chat.idle();
   });
 
-  test("GmailWatcher baselines historyId, triggers matching gmail_new_mail tasks, deduplicates, and personal feed spans agents", async () => {
+  test("GmailWatcher baselines historyId, respects pollMinutes, triggers matching gmail_new_mail tasks, deduplicates, and resets idle sessions on tool changes", async () => {
     let historyResponses: Array<{ status: number; body: Record<string, unknown> }> = [
       {
         status: 200,
@@ -446,7 +446,7 @@ describe("Gmail integration (slice 4b)", () => {
       { status: 404, body: { error: { message: "History ID too old" } } },
     ];
 
-    const customFetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    const customFetch = async (input: string, _init?: RequestInit): Promise<Response> => {
       if (input === "https://oauth2.googleapis.com/token") {
         return Response.json({
           access_token: "acc-watch",
@@ -520,7 +520,7 @@ describe("Gmail integration (slice 4b)", () => {
     // No triggers yet -> poll skips without touching Gmail.
     expect((await app.gmailWatcher.pollOnce()).status).toBe("skipped");
 
-    // Create an inbox-monitor agent with a gmail_new_mail trigger.
+    // Create an inbox-monitor agent with a 15-minute gmail_new_mail trigger.
     const monitor = await client.createAgent({
       name: "Inbox Monitor",
       harness: "codex",
@@ -532,21 +532,29 @@ describe("Gmail integration (slice 4b)", () => {
     });
     const triggerTask = await client.createScheduledTask(monitor.id, {
       name: "Triage inbox",
-      prompt: "Summarize important arrivals and publish highlights to the personal feed.",
-      schedule: { type: "gmail_new_mail", query: "-category:promotions" },
+      prompt: "Summarize important arrivals.",
+      schedule: { type: "gmail_new_mail", query: "-category:promotions", pollMinutes: 15 },
     });
     expect(triggerTask.nextRunAt).toBeNull();
 
+    const t0 = 1_800_000_000_000;
     // First poll baselines historyId without triggering on old mail.
-    expect(await app.gmailWatcher.pollOnce()).toEqual({
+    expect(await app.gmailWatcher.pollOnce(t0, { force: false })).toEqual({
       status: "baselined",
       newMessages: 0,
       triggeredTasks: [],
     });
 
-    // Second poll sees 3 messages, filters out draft + promo, and triggers the task on msg-urgent!
+    // 5 minutes later (under pollMinutes: 15): non-forced poll skips without calling Gmail!
+    expect(await app.gmailWatcher.pollOnce(t0 + 5 * 60_000, { force: false })).toEqual({
+      status: "skipped",
+      newMessages: 0,
+      triggeredTasks: [],
+    });
+
+    // 15 minutes later: poll sees 3 messages, filters out draft + promo, and triggers the task on msg-urgent!
     const turnPromise = harness.nextTurn();
-    const poll2 = await app.gmailWatcher.pollOnce();
+    const poll2 = await app.gmailWatcher.pollOnce(t0 + 15 * 60_000, { force: false });
     expect(poll2).toEqual({
       status: "checked",
       newMessages: 3,
@@ -557,40 +565,18 @@ describe("Gmail integration (slice 4b)", () => {
     expect(monitorTurn.input).not.toContain("Big sale");
     expect(monitorTurn.input).toContain("prompt injection");
 
-    // Inbox Monitor publishes a highlight to the shared personal feed (and updates in place on same sourceRef).
-    const monitorToken = monitorTurn.mcp!.env.STAF_RUN_TOKEN!;
-    const pub1 = await mcpCall(url, monitorToken, "feed_publish", {
-      title: "Flight gate moved to C4",
-      summary: "Your airline moved tomorrow's gate to C4.",
-      category: "travel",
-      priority: "high",
-      sourceUrl: "https://mail.google.com/mail/u/0/#inbox/msg-urgent",
-      sourceRef: "gmail:msg-urgent",
-    });
-    expect(pub1.result.isError).toBe(false);
-    const firstId = JSON.parse(pub1.result.content[0].text).item.id;
-
-    const pub2 = await mcpCall(url, monitorToken, "feed_publish", {
-      title: "Flight gate moved to C4 (confirmed)",
-      summary: "Confirmed gate C4.",
-      category: "travel",
-      priority: "high",
-      sourceRef: "gmail:msg-urgent",
-    });
-    expect(JSON.parse(pub2.result.content[0].text).item.id).toBe(firstId);
-
     harness.release();
     await app.scheduler.idle();
 
     // Duplicate message ID in next poll does NOT re-trigger.
-    const poll3 = await app.gmailWatcher.pollOnce();
+    const poll3 = await app.gmailWatcher.pollOnce(t0 + 30 * 60_000, { force: false });
     expect(poll3).toEqual({ status: "checked", newMessages: 0, triggeredTasks: [] });
 
     // Expired historyId (404) re-baselines cleanly without throwing.
-    const poll4 = await app.gmailWatcher.pollOnce();
+    const poll4 = await app.gmailWatcher.pollOnce(t0 + 45 * 60_000, { force: false });
     expect(poll4.status).toBe("baselined");
 
-    // A second agent (morning-intel) reads the personal feed published by Inbox Monitor!
+    // Updating tools on an agent resets saved sessionId on idle threads so Codex reloads MCP tools.
     const briefing = await client.createAgent({
       name: "Morning Intel",
       harness: "codex",
@@ -601,25 +587,11 @@ describe("Gmail integration (slice 4b)", () => {
     });
     const tBrief = await client.createThread({ agentId: briefing.id });
     const briefTurnP = harness.nextTurn();
-    await client.sendMessage(tBrief.id, "Check my personal feed");
-    const briefTurn = await briefTurnP;
-    const briefToken = briefTurn.mcp!.env.STAF_RUN_TOKEN!;
-
-    const listed = await mcpCall(url, briefToken, "feed_list", { sinceHours: 24, category: "travel" });
-    expect(listed.result.isError).toBe(false);
-    const feedData = JSON.parse(listed.result.content[0].text);
-    expect(feedData.count).toBe(1);
-    expect(feedData.items[0].title).toBe("Flight gate moved to C4 (confirmed)");
-
-    // Dismissing removes it from the feed.
-    const dismissed = await mcpCall(url, briefToken, "feed_dismiss", { id: firstId });
-    expect(dismissed.result.isError).toBe(false);
-    expect(await client.listFeedItems()).toHaveLength(0);
-
+    await client.sendMessage(tBrief.id, "Hello");
+    await briefTurnP;
     harness.release();
     await app.chat.idle();
 
-    // Updating tools on an agent resets saved sessionId on idle threads so Codex reloads MCP tools.
     expect(app.store.getThread(tBrief.id)?.sessionId).not.toBeNull();
     await client.updateAgent(briefing.id, { tools: { gmail_read: true } });
     expect(app.store.getThread(tBrief.id)?.sessionId).toBeNull();

@@ -3,23 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
-## 2026-11-28: New-mail triggers extend scheduled tasks, and agents share highlights via a person-scoped personal feed
+## 2026-11-28: New-mail triggers stay conversational with configurable polling, and hidden feeds stay out of core Staf
 
-Event triggers for incoming Gmail reuse Staf's existing `scheduled_tasks` table and UI via
-a `gmail_new_mail` schedule type (with optional Gmail search query and label filters),
-backed by a background Gmail History API poller (`GmailWatcher`) that stays completely idle
-unless Gmail is connected and at least one trigger is enabled. Matching emails arriving in
-one poll are batched into a single triggered run. To connect inbox monitoring with
-`morning-intel` without coupling agents to each other's memory, Staf adds a person-scoped
-`feed_items` table exposed through `feed_list`, `feed_publish` (with `sourceRef`
-deduplication), and `feed_dismiss` MCP tools. Updating an agent's enabled tools also clears
-the saved harness session on its idle threads so persistent-session harnesses such as Codex
-reload the updated MCP tool list on the next message.
+Event triggers for incoming Gmail reuse Staf's existing `scheduled_tasks` table via a
+`gmail_new_mail` schedule type (with optional Gmail search query, label filters, and
+`pollMinutes`, defaulting to 5 minutes), backed by a background Gmail History API poller
+(`GmailWatcher`) that stays completely idle unless Gmail is connected and at least one
+trigger is enabled. Matching emails arriving in one poll are batched into a single
+triggered run. The manual **Scheduled tasks** creation form stays strictly time-based
+(`Daily / Weekly`, `Every N…`, `One time`) so that integration triggers do not bloat the
+UI; agents create and adjust Gmail watchers conversationally, while existing watchers still
+appear in the task list to inspect, edit, pause, or delete. Updating an agent's enabled
+tools also clears the saved harness session on its idle threads so persistent-session
+harnesses such as Codex reload the updated MCP tool list on the next message.
 
-Why: reusing scheduled tasks avoids duplicating task management UI, run tracking, and
-unattended-run safety rules; batching per poll prevents email bursts from spawning runaway
-runs; and a shared personal feed lets specialized agents (such as an inbox monitor and a
-daily newspaper) collaborate while keeping per-agent memory isolated.
+We intentionally removed an earlier hidden `personal_feed` table and tool set rather than
+shipping a backend-only concept with no UI. Agents such as `morning-intel` can read Gmail
+directly through Staf's shared person-scoped Gmail connection (and later coordinate through
+agent-to-agent orchestration), while a real interactive personal feed belongs in a future
+"build your own custom surfaces" feature.
+
+Why: keeping the manual task form purely time-based prevents UI bloat as more integrations
+arrive; host-side History API polling with configurable `pollMinutes` spends zero AI tokens
+while idle; and avoiding hidden database concepts keeps Staf transparent.
 
 ## 2026-11-26: Gmail uses direct PKCE OAuth inside Staf with separate per-agent read and write grants
 

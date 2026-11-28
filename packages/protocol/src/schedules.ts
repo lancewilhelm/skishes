@@ -48,8 +48,10 @@ export function formatScheduleSummary(schedule: TaskSchedule): string {
       return `Once on ${formatted}`;
     }
     case "gmail_new_mail": {
+      const mins = schedule.pollMinutes ?? 5;
+      const freq = mins === 1 ? "every minute" : mins === 60 ? "every hour" : mins % 60 === 0 ? `every ${mins / 60} hours` : `every ${mins} min`;
       const q = schedule.query?.trim();
-      return q ? `On new Gmail (${q})` : "On new Gmail";
+      return q ? `On new Gmail (${freq} · ${q})` : `On new Gmail (${freq})`;
     }
   }
 }

@@ -491,34 +491,9 @@ export type TaskSchedule =
       query?: string;
       /** Gmail label IDs to watch (defaults to ["INBOX"]). */
       labelIds?: string[];
+      /** How often Staf polls Gmail for new messages, in minutes (1 to 1440, default 5). */
+      pollMinutes?: number;
     };
-
-export type FeedItemPriority = "low" | "normal" | "high";
-
-/** A curated personal briefing item published to the person's feed (e.g. by an inbox monitor for morning-intel). */
-export interface FeedItem {
-  id: string;
-  agentId: string;
-  category: string;
-  title: string;
-  summary: string;
-  priority: FeedItemPriority;
-  sourceUrl?: string | null;
-  sourceRef?: string | null;
-  threadId?: string | null;
-  createdAt: number;
-  expiresAt?: number | null;
-}
-
-export interface CreateFeedItemRequest {
-  category?: string;
-  title: string;
-  summary: string;
-  priority?: FeedItemPriority;
-  sourceUrl?: string | null;
-  sourceRef?: string | null;
-  expiresInHours?: number | null;
-}
 
 export type ScheduledTaskRunStatus = "running" | "complete" | "failed" | "interrupted";
 

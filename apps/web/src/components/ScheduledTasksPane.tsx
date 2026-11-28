@@ -232,6 +232,9 @@ function TaskForm({
   const [gmailQuery, setGmailQuery] = useState(
     task?.schedule.type === "gmail_new_mail" ? (task.schedule.query ?? "") : "",
   );
+  const [gmailPollMinutes, setGmailPollMinutes] = useState(
+    String(task?.schedule.type === "gmail_new_mail" ? (task.schedule.pollMinutes ?? 5) : 5),
+  );
 
   const [useAgentDefault, setUseAgentDefault] = useState(
     !agentBlocked && (task ? task.harness === null && task.model === null && task.effort === null && !task.fast : true),
@@ -306,7 +309,13 @@ function TaskForm({
     }
     if (scheduleType === "gmail_new_mail") {
       const q = gmailQuery.trim();
-      return q ? { type: "gmail_new_mail", query: q } : { type: "gmail_new_mail" };
+      const poll = Math.round(Number(gmailPollMinutes));
+      if (!Number.isFinite(poll) || poll < 1 || poll > 1440) return null;
+      return {
+        type: "gmail_new_mail",
+        ...(q ? { query: q } : {}),
+        pollMinutes: poll,
+      };
     }
     const ms = new Date(runAtLocal).getTime();
     if (!Number.isFinite(ms)) return null;
@@ -392,7 +401,9 @@ function TaskForm({
                 { id: "daily", label: "Daily / Weekly" },
                 { id: "interval", label: "Every N…" },
                 { id: "once", label: "One time" },
-                { id: "gmail_new_mail", label: "New Gmail" },
+                ...(task?.schedule.type === "gmail_new_mail"
+                  ? ([{ id: "gmail_new_mail", label: "New Gmail" }] as const)
+                  : []),
               ] as const
             ).map((option) => (
               <button
@@ -478,6 +489,19 @@ function TaskForm({
 
           {scheduleType === "gmail_new_mail" && (
             <div className="schedule-daily">
+              <div className="interval-row">
+                <span className="interval-label">Check every</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={gmailPollMinutes}
+                  onChange={(e) => setGmailPollMinutes(e.target.value)}
+                  aria-label="Gmail poll interval in minutes"
+                  required
+                />
+                <span className="interval-label">minutes</span>
+              </div>
               <input
                 type="text"
                 value={gmailQuery}
@@ -487,15 +511,9 @@ function TaskForm({
                 maxLength={300}
               />
               <p className="field-note">
-                Runs automatically when new mail arrives in your Inbox (checked every minute). Leave blank to match all
-                new Inbox mail, or enter any Gmail search filter.
+                Polls Gmail on this interval with zero AI calls until matching new mail arrives. You can also ask the
+                agent in chat to adjust this filter or polling interval.
               </p>
-              {!agent.tools.gmail_read && (
-                <p className="field-note tasks-warn">
-                  Tip: enable <strong>Gmail (read)</strong> in {agent.name}&apos;s Tools tab if this task needs to read
-                  full message bodies beyond the trigger snippet.
-                </p>
-              )}
             </div>
           )}
         </div>
