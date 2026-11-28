@@ -333,6 +333,9 @@ Later:
   see [memory.md](memory.md)).
 - **Usage and turn-stats views** (per-provider token, cost, and timing views built from
   the stats already recorded in `staf.db`).
+- **Google Calendar and Google Drive integrations** (opt-in read and approval-gated write
+  tools per agent, reusing the same person-scoped Google Cloud OAuth client set up for
+  Gmail).
 - **Voice, an Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps
