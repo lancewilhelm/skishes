@@ -336,6 +336,11 @@ Later:
 - **Google Calendar and Google Drive integrations** (opt-in read and approval-gated write
   tools per agent, reusing the same person-scoped Google Cloud OAuth client set up for
   Gmail).
+- **Copy message and copy conversation** (per-message copy button on hover/tap plus a
+  one-click "Copy conversation" Markdown export in the thread header or menu for sharing
+  and debugging).
+- **Message reactions** (letting a person react to agent messages and letting an agent
+  send lightweight emoji reactions back on messages instead of full text replies).
 - **Voice, an Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps
