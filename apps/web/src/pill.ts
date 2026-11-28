@@ -37,14 +37,7 @@ export function formatChatPillLabel(input: PillLabelInput): string {
     effortLabel = formatEffort(effort);
   }
 
-  let speedLabel: string | null = null;
-  if (info) {
-    if (info.fast) {
-      speedLabel = fast ? "Fast" : "Standard";
-    }
-  } else if (fast) {
-    speedLabel = "Fast";
-  }
+  const speedLabel = fast && (!info || info.fast) ? "Fast" : null;
 
   return [modelLabel, effortLabel, speedLabel].filter(Boolean).join(" · ");
 }

@@ -5,7 +5,7 @@ const formatEffort = (effort: string) =>
   effort === "xhigh" ? "Extra high" : effort.charAt(0).toUpperCase() + effort.slice(1);
 
 describe("formatChatPillLabel", () => {
-  test("shows default model, default effort, and Standard speed for fast-capable default models", () => {
+  test("shows default model and default effort without Standard speed when fast is off", () => {
     const label = formatChatPillLabel({
       harnessId: "codex",
       harness: { label: "ChatGPT" },
@@ -22,7 +22,7 @@ describe("formatChatPillLabel", () => {
       fast: false,
       formatEffort,
     });
-    expect(label).toBe("GPT-6.2-Sol · Low · Standard");
+    expect(label).toBe("GPT-6.2-Sol · Low");
   });
 
   test("shows explicit effort and Fast speed when selected", () => {
@@ -80,7 +80,7 @@ describe("formatChatPillLabel", () => {
       fast: false,
       formatEffort,
     });
-    expect(label).toBe("Opus · Default · Standard");
+    expect(label).toBe("Opus · Default");
   });
 
   test("falls back cleanly while the model list is still loading", () => {
