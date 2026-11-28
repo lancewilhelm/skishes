@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-28: New-mail triggers extend scheduled tasks, and agents share highlights via a person-scoped personal feed
+
+Event triggers for incoming Gmail reuse Staf's existing `scheduled_tasks` table and UI via
+a `gmail_new_mail` schedule type (with optional Gmail search query and label filters),
+backed by a background Gmail History API poller (`GmailWatcher`) that stays completely idle
+unless Gmail is connected and at least one trigger is enabled. Matching emails arriving in
+one poll are batched into a single triggered run. To connect inbox monitoring with
+`morning-intel` without coupling agents to each other's memory, Staf adds a person-scoped
+`feed_items` table exposed through `feed_list`, `feed_publish` (with `sourceRef`
+deduplication), and `feed_dismiss` MCP tools. Updating an agent's enabled tools also clears
+the saved harness session on its idle threads so persistent-session harnesses such as Codex
+reload the updated MCP tool list on the next message.
+
+Why: reusing scheduled tasks avoids duplicating task management UI, run tracking, and
+unattended-run safety rules; batching per poll prevents email bursts from spawning runaway
+runs; and a shared personal feed lets specialized agents (such as an inbox monitor and a
+daily newspaper) collaborate while keeping per-agent memory isolated.
+
 ## 2026-11-26: Gmail uses direct PKCE OAuth inside Staf with separate per-agent read and write grants
 
 Staf handles Gmail OAuth2 (PKCE + loopback/origin callback at `/api/plugins/gmail/callback`),

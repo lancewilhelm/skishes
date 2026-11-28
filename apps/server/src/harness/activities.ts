@@ -150,6 +150,14 @@ export function describeStafTool(
     }
     case "gmail_modify_labels":
       return { kind: "tool", title: "Requested approval to update Gmail labels" };
+    case "feed_list":
+      return { kind: "note", title: "Checked personal feed" };
+    case "feed_publish": {
+      const title = str("title");
+      return { kind: "note", title: title ? `Added to personal feed: ${title}` : "Added to personal feed" };
+    }
+    case "feed_dismiss":
+      return { kind: "note", title: "Dismissed a personal feed item" };
     default:
       return null;
   }

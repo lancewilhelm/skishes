@@ -53,8 +53,34 @@ export function validateSchedule(raw: unknown): TaskSchedule {
       }
       return { type: "once", runAt: Math.round(data.runAt) };
     }
+    case "gmail_new_mail": {
+      let query: string | undefined;
+      if (data.query !== undefined && data.query !== null) {
+        if (typeof data.query !== "string") {
+          throw new ChatError(400, "The Gmail filter query must be text.");
+        }
+        const trimmed = data.query.trim();
+        if (trimmed.length > 300) {
+          throw new ChatError(400, "Keep the Gmail filter query under 300 characters.");
+        }
+        if (trimmed) query = trimmed;
+      }
+      let labelIds: string[] | undefined;
+      if (data.labelIds !== undefined && data.labelIds !== null) {
+        if (!Array.isArray(data.labelIds) || data.labelIds.some((id) => typeof id !== "string" || !id.trim())) {
+          throw new ChatError(400, "Gmail labelIds must be an array of non-empty strings.");
+        }
+        const cleaned = [...new Set((data.labelIds as string[]).map((id) => id.trim()))].slice(0, 10);
+        if (cleaned.length > 0) labelIds = cleaned;
+      }
+      return {
+        type: "gmail_new_mail",
+        ...(query ? { query } : {}),
+        ...(labelIds ? { labelIds } : {}),
+      };
+    }
     default:
-      throw new ChatError(400, 'The schedule type must be "daily", "interval", or "once".');
+      throw new ChatError(400, 'The schedule type must be "daily", "interval", "once", or "gmail_new_mail".');
   }
 }
 
@@ -68,6 +94,8 @@ export function computeNextRunAt(schedule: TaskSchedule, now = Date.now()): numb
       return now + schedule.everyMinutes * 60_000;
     case "once":
       return schedule.runAt > now ? schedule.runAt : null;
+    case "gmail_new_mail":
+      return null;
     case "daily": {
       const parsed = parseTimeOfDay(schedule.timeOfDay);
       if (!parsed) return null;

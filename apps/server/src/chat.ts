@@ -242,6 +242,21 @@ export class ChatService {
     for (const thread of this.store.listThreadsForAgent(agentId)) await this.deleteThread(thread.id);
   }
 
+  /**
+   * Resets saved harness sessions on idle threads for an agent after its enabled tools change,
+   * so persistent-session harnesses (such as Codex) reload the updated MCP tool list on the
+   * next turn using Staf's conversation handoff.
+   */
+  resetIdleSessionsForAgent(agentId: string): void {
+    for (const thread of this.store.listThreadsForAgent(agentId)) {
+      if (this.running.has(thread.id) || thread.status === "running") continue;
+      if (thread.sessionId !== null) {
+        this.store.updateThread(thread.id, { sessionId: null });
+      }
+      this.runTokens?.revokeThread(thread.id);
+    }
+  }
+
   /** Throws unless Staf has the harness. `agentId` names the agent whose setting chose it. */
   checkHarness(harness: string, agentId: string | null): void {
     if (this.harnesses.has(harness)) return;

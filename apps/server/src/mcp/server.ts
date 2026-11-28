@@ -96,6 +96,23 @@ const SCHEDULE_SCHEMA = {
       },
       additionalProperties: false,
     },
+    {
+      type: "object",
+      required: ["type"],
+      properties: {
+        type: { const: "gmail_new_mail" },
+        query: {
+          type: "string",
+          description: 'Optional Gmail search query filter, such as "from:school.org" or "-category:promotions".',
+        },
+        labelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: 'Optional Gmail label IDs to watch. Defaults to ["INBOX"].',
+        },
+      },
+      additionalProperties: false,
+    },
   ],
 };
 
@@ -249,6 +266,82 @@ export const STAF_TOOLS: McpToolDefinition[] = [
           type: "string",
           description: "Entry ID or a unique substring of the existing entry to update or remove (required for replace and remove).",
         },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "feed_list",
+    description:
+      "Read recent items from the person's personal briefing feed (for example, email highlights, travel updates, packages, or reminders published by other agents for morning-intel).",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        sinceHours: {
+          type: "number",
+          minimum: 1,
+          maximum: 720,
+          description: "Only return items created within the last N hours. Defaults to 48.",
+        },
+        category: {
+          type: "string",
+          description: 'Optional category filter such as "email", "travel", "package", "calendar", or "alert".',
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum number of items to return. Defaults to 30.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "feed_publish",
+    description:
+      "Publish a concise item to the person's personal briefing feed so morning-intel and other agents can include it in briefings. Pass sourceRef (such as a Gmail message ID) to update rather than duplicate.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["title", "summary"],
+      properties: {
+        title: { type: "string", description: "Short headline (up to 140 characters)." },
+        summary: { type: "string", description: "Concise 1–3 sentence summary of what matters." },
+        category: {
+          type: "string",
+          description: 'Category label such as "email", "travel", "package", "bill", "calendar", or "alert". Defaults to "general".',
+        },
+        priority: {
+          type: "string",
+          enum: ["low", "normal", "high"],
+          description: 'Item importance. Defaults to "normal".',
+        },
+        sourceUrl: { type: "string", description: "Optional https:// link to the original email or source." },
+        sourceRef: {
+          type: "string",
+          description: 'Optional deduplication key such as "gmail:1a222e2e84e5e5c0". Re-publishing the same key updates the existing item.',
+        },
+        expiresInHours: {
+          type: "number",
+          minimum: 1,
+          maximum: 720,
+          description: "Optional number of hours after which this item automatically drops out of the feed (defaults to 72).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "feed_dismiss",
+    description: "Remove an item from the person's personal briefing feed by ID once it is no longer relevant.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["id"],
+      properties: {
+        id: { type: "string", description: "The feed item ID to remove." },
       },
       additionalProperties: false,
     },
@@ -616,12 +709,18 @@ export class McpServer {
           return rpcResult(id, toolSuccess(this.conversationSearch(run, args)));
         case "memory":
           return rpcResult(id, toolSuccess(this.handleMemory(run, args)));
+        case "feed_list":
+          return rpcResult(id, toolSuccess(this.handleFeedList(args)));
+        case "feed_publish":
+          return rpcResult(id, toolSuccess(this.handleFeedPublish(run, args)));
+        case "feed_dismiss":
+          return rpcResult(id, toolSuccess(this.handleFeedDismiss(args)));
         case "request_secret":
           return rpcResult(id, toolSuccess(await this.handleRequestSecret(run, args)));
         case "list_secrets":
           return rpcResult(id, toolSuccess(this.handleListSecrets()));
         case "gmail_setup_status":
-          return rpcResult(id, toolSuccess(this.handleGmailSetupStatus()));
+          return rpcResult(id, toolSuccess(this.handleGmailSetupStatus(run)));
         case "gmail_start_connect":
           return rpcResult(id, toolSuccess(this.handleGmailStartConnect()));
         case "gmail_search":
@@ -859,17 +958,132 @@ export class McpServer {
     };
   }
 
-  private handleGmailSetupStatus(): Record<string, unknown> {
+  private handleGmailSetupStatus(run: RunContext): Record<string, unknown> {
     const status = this.deps.gmail.getStatus();
+    const agent = this.deps.agents.get(run.agentId);
+    const agentAccess = {
+      read: agent?.tools.gmail_read ?? false,
+      write: agent?.tools.gmail_write ?? false,
+    };
+    let setupNote =
+      "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.";
+    if (status.connected && !agentAccess.read && !agentAccess.write) {
+      setupNote =
+        "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.";
+    } else if (status.connected) {
+      setupNote = "Gmail is connected and enabled for this agent.";
+    }
     return {
       ...status,
+      agentAccess,
       secretKeys: {
         clientId: "gmail.client_id",
         clientSecret: "gmail.client_secret",
       },
-      setupNote:
-        "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.",
+      setupNote,
     };
+  }
+
+  private handleFeedList(args: Record<string, unknown>): Record<string, unknown> {
+    let sinceHours = 48;
+    if (args.sinceHours !== undefined) {
+      if (typeof args.sinceHours !== "number" || !Number.isFinite(args.sinceHours) || args.sinceHours < 1 || args.sinceHours > 720) {
+        throw new ToolInputError("sinceHours must be a number between 1 and 720.");
+      }
+      sinceHours = args.sinceHours;
+    }
+    let limit = 30;
+    if (args.limit !== undefined) {
+      if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 100) {
+        throw new ToolInputError("limit must be an integer between 1 and 100.");
+      }
+      limit = args.limit;
+    }
+    const category = optionalString(args.category, "category");
+    const sinceMs = Date.now() - sinceHours * 3_600_000;
+    const items = this.deps.store.listFeedItems({
+      sinceMs,
+      ...(category ? { category } : {}),
+      limit,
+    });
+    return {
+      count: items.length,
+      sinceHours,
+      items: items.map((item) => ({
+        ...item,
+        createdAtIso: new Date(item.createdAt).toISOString(),
+        ...(item.expiresAt ? { expiresAtIso: new Date(item.expiresAt).toISOString() } : {}),
+      })),
+    };
+  }
+
+  private handleFeedPublish(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const title = requireString(args.title, "Give the feed item a title.");
+    if (title.length > 140) throw new ToolInputError("Keep feed item titles under 140 characters.");
+    const summary = requireString(args.summary, "Include a short summary for the feed item.");
+    if (summary.length > 1200) throw new ToolInputError("Keep feed item summaries under 1200 characters.");
+    const category = optionalString(args.category, "category") ?? "general";
+    if (category.length > 32) throw new ToolInputError("Keep category names under 32 characters.");
+
+    let priority: "low" | "normal" | "high" = "normal";
+    if (args.priority !== undefined) {
+      if (args.priority !== "low" && args.priority !== "normal" && args.priority !== "high") {
+        throw new ToolInputError('priority must be "low", "normal", or "high".');
+      }
+      priority = args.priority;
+    }
+
+    const sourceUrl = optionalString(args.sourceUrl, "sourceUrl");
+    if (sourceUrl) {
+      let parsed: URL;
+      try {
+        parsed = new URL(sourceUrl);
+      } catch {
+        throw new ToolInputError("sourceUrl must be a valid https:// URL.");
+      }
+      if (parsed.protocol !== "https:") {
+        throw new ToolInputError("sourceUrl must use https://.");
+      }
+    }
+    const sourceRef = optionalString(args.sourceRef, "sourceRef");
+
+    let expiresInHours = 72;
+    if (args.expiresInHours !== undefined) {
+      if (
+        typeof args.expiresInHours !== "number" ||
+        !Number.isFinite(args.expiresInHours) ||
+        args.expiresInHours < 1 ||
+        args.expiresInHours > 720
+      ) {
+        throw new ToolInputError("expiresInHours must be a number between 1 and 720.");
+      }
+      expiresInHours = args.expiresInHours;
+    }
+
+    const now = Date.now();
+    const item = this.deps.store.createFeedItem(
+      {
+        agentId: run.agentId,
+        category,
+        title,
+        summary,
+        priority,
+        sourceUrl: sourceUrl ?? null,
+        sourceRef: sourceRef ?? null,
+        threadId: run.threadId,
+        expiresAt: now + Math.round(expiresInHours * 3_600_000),
+      },
+      undefined,
+      now,
+    );
+    return { published: true, item };
+  }
+
+  private handleFeedDismiss(args: Record<string, unknown>): Record<string, unknown> {
+    const id = requireString(args.id, "Provide the feed item ID to dismiss.");
+    const removed = this.deps.store.deleteFeedItem(id);
+    if (!removed) throw new ToolInputError("That feed item does not exist.");
+    return { dismissed: true, id };
   }
 
   private handleGmailStartConnect(): Record<string, unknown> {

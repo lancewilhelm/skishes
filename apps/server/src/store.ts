@@ -8,6 +8,8 @@ import {
   type AgentArtifact,
   type ApprovalDetailRow,
   type Attachment,
+  type FeedItem,
+  type FeedItemPriority,
   type MemoryBlock,
   type MemoryEntry,
   type MemoryProposalAction,
@@ -30,7 +32,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 const DEFAULT_PERSON_ID = "default";
 
 /** Full per-message metadata stored in SQLite, including raw provider fields not exposed to clients. */
@@ -72,6 +74,21 @@ interface PendingRequestRow {
   resolution_note: string | null;
   created_at: number;
   resolved_at: number | null;
+}
+
+interface FeedItemRow {
+  id: string;
+  person_id: string;
+  agent_id: string;
+  category: string;
+  title: string;
+  summary: string;
+  priority: FeedItemPriority;
+  source_url: string | null;
+  source_ref: string | null;
+  thread_id: string | null;
+  created_at: number;
+  expires_at: number | null;
 }
 
 interface MemoryRow {
@@ -203,6 +220,36 @@ export class Store {
     if (version < 8) this.migrateToV8();
     if (version < 9) this.migrateToV9();
     if (version < 10) this.migrateToV10();
+    if (version < 11) this.migrateToV11();
+  }
+
+  private migrateToV11(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE plugin_state (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`);
+      this.db.run(`
+        CREATE TABLE feed_items (
+          id TEXT PRIMARY KEY,
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          category TEXT NOT NULL,
+          title TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          priority TEXT NOT NULL,
+          source_url TEXT,
+          source_ref TEXT,
+          thread_id TEXT,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER
+        )`);
+      this.db.run("CREATE INDEX feed_items_by_person ON feed_items(person_id, created_at DESC)");
+      this.db.run("CREATE INDEX feed_items_by_ref ON feed_items(person_id, source_ref)");
+      this.db.run("PRAGMA user_version = 11");
+    })();
   }
 
   private migrateToV10(): void {
@@ -1253,6 +1300,138 @@ export class Store {
       });
     return this.getPendingRequest(id);
   }
+
+  getPluginState<T = unknown>(key: string): T | null {
+    const row = this.db
+      .query("SELECT value FROM plugin_state WHERE key = $key")
+      .get({ key }) as { value: string } | null;
+    if (!row) return null;
+    try {
+      return JSON.parse(row.value) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  setPluginState(key: string, value: unknown, now = Date.now()): void {
+    this.db
+      .query(
+        `INSERT INTO plugin_state (key, value, updated_at)
+         VALUES ($key, $value, $updatedAt)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run({ key, value: JSON.stringify(value), updatedAt: now });
+  }
+
+  deletePluginState(key: string): void {
+    this.db.query("DELETE FROM plugin_state WHERE key = $key").run({ key });
+  }
+
+  createFeedItem(
+    input: {
+      agentId: string;
+      category?: string;
+      title: string;
+      summary: string;
+      priority?: FeedItemPriority;
+      sourceUrl?: string | null;
+      sourceRef?: string | null;
+      threadId?: string | null;
+      expiresAt?: number | null;
+    },
+    personId = DEFAULT_PERSON_ID,
+    now = Date.now(),
+  ): FeedItem {
+    const category = (input.category ?? "general").trim().toLowerCase() || "general";
+    const title = input.title.trim();
+    const summary = input.summary.trim();
+    const priority: FeedItemPriority =
+      input.priority === "high" || input.priority === "low" ? input.priority : "normal";
+    const sourceRef = input.sourceRef?.trim() || null;
+
+    // If a sourceRef (such as a Gmail message ID) already exists, update it in place to prevent duplicates.
+    if (sourceRef) {
+      const existing = this.db
+        .query("SELECT id FROM feed_items WHERE person_id = $personId AND source_ref = $sourceRef")
+        .get({ personId, sourceRef }) as { id: string } | null;
+      if (existing) {
+        this.db
+          .query(
+            `UPDATE feed_items
+             SET agent_id = $agentId, category = $category, title = $title, summary = $summary,
+                 priority = $priority, source_url = $sourceUrl, thread_id = $threadId,
+                 created_at = $createdAt, expires_at = $expiresAt
+             WHERE id = $id`,
+          )
+          .run({
+            id: existing.id,
+            agentId: input.agentId,
+            category,
+            title,
+            summary,
+            priority,
+            sourceUrl: input.sourceUrl?.trim() || null,
+            threadId: input.threadId ?? null,
+            createdAt: now,
+            expiresAt: input.expiresAt ?? null,
+          });
+        return this.getFeedItem(existing.id)!;
+      }
+    }
+
+    const id = crypto.randomUUID();
+    this.db
+      .query(
+        `INSERT INTO feed_items (id, person_id, agent_id, category, title, summary, priority, source_url, source_ref, thread_id, created_at, expires_at)
+         VALUES ($id, $personId, $agentId, $category, $title, $summary, $priority, $sourceUrl, $sourceRef, $threadId, $createdAt, $expiresAt)`,
+      )
+      .run({
+        id,
+        personId,
+        agentId: input.agentId,
+        category,
+        title,
+        summary,
+        priority,
+        sourceUrl: input.sourceUrl?.trim() || null,
+        sourceRef,
+        threadId: input.threadId ?? null,
+        createdAt: now,
+        expiresAt: input.expiresAt ?? null,
+      });
+    return this.getFeedItem(id)!;
+  }
+
+  getFeedItem(id: string): FeedItem | null {
+    const row = this.db.query("SELECT * FROM feed_items WHERE id = $id").get({ id }) as FeedItemRow | null;
+    return row ? toFeedItem(row) : null;
+  }
+
+  listFeedItems(
+    options: { sinceMs?: number; category?: string; limit?: number; now?: number } = {},
+    personId = DEFAULT_PERSON_ID,
+  ): FeedItem[] {
+    const now = options.now ?? Date.now();
+    const limit = Math.min(100, Math.max(1, Math.trunc(options.limit ?? 30)));
+    const conditions = ["person_id = $personId", "(expires_at IS NULL OR expires_at > $now)"];
+    const params: Record<string, string | number> = { personId, now, limit };
+    if (options.sinceMs !== undefined) {
+      conditions.push("created_at >= $sinceMs");
+      params.sinceMs = options.sinceMs;
+    }
+    if (options.category?.trim()) {
+      conditions.push("category = $category");
+      params.category = options.category.trim().toLowerCase();
+    }
+    const rows = this.db
+      .query(`SELECT * FROM feed_items WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC LIMIT $limit`)
+      .all(params) as FeedItemRow[];
+    return rows.map(toFeedItem);
+  }
+
+  deleteFeedItem(id: string, personId = DEFAULT_PERSON_ID): boolean {
+    return this.db.query("DELETE FROM feed_items WHERE id = $id AND person_id = $personId").run({ id, personId }).changes > 0;
+  }
 }
 
 function normalizePreferences(value: unknown): UserPreferences {
@@ -1289,6 +1468,22 @@ function toThread(row: ThreadRow): StoredThread {
     runningSince: row.running_since,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function toFeedItem(row: FeedItemRow): FeedItem {
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    category: row.category,
+    title: row.title,
+    summary: row.summary,
+    priority: row.priority === "high" || row.priority === "low" ? row.priority : "normal",
+    ...(row.source_url ? { sourceUrl: row.source_url } : {}),
+    ...(row.source_ref ? { sourceRef: row.source_ref } : {}),
+    ...(row.thread_id ? { threadId: row.thread_id } : {}),
+    createdAt: row.created_at,
+    ...(row.expires_at !== null ? { expiresAt: row.expires_at } : {}),
   };
 }
 

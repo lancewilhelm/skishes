@@ -8,6 +8,7 @@ import {
   loadIntegrations,
   loadSecrets,
   openSettings,
+  saveAgentTools,
   saveGmailCredentials,
   saveSecret,
   type SettingsView,
@@ -144,6 +145,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
 
 function IntegrationsPane() {
   const integrations = useIntegrations();
+  const agents = useStore((s) => s.agents);
   const gmail = integrations?.gmail ?? null;
   const [editingCreds, setEditingCreds] = useState(false);
   const [clientId, setClientId] = useState("");
@@ -233,19 +235,58 @@ function IntegrationsPane() {
         </p>
 
         {gmail?.connected && (
-          <div className="integration-connected-row">
-            <span className="account">
-              Connected{gmail.email ? ` as ${gmail.email}` : ""}
-            </span>
-            <div className="integration-actions">
-              <button type="button" className="button" disabled={busy} onClick={() => void handleConnect()}>
-                Reconnect
-              </button>
-              <button type="button" className="button" disabled={busy} onClick={() => void handleDisconnect(false)}>
-                Disconnect
-              </button>
+          <>
+            <div className="integration-connected-row">
+              <span className="account">
+                Connected{gmail.email ? ` as ${gmail.email}` : ""}
+              </span>
+              <div className="integration-actions">
+                <button type="button" className="button" disabled={busy} onClick={() => void handleConnect()}>
+                  Reconnect
+                </button>
+                <button type="button" className="button" disabled={busy} onClick={() => void handleDisconnect(false)}>
+                  Disconnect
+                </button>
+              </div>
             </div>
-          </div>
+
+            {agents.length > 0 && (
+              <div className="integration-agents">
+                <span className="secret-field-label">Agents with Gmail access</span>
+                <div className="integration-agents-list">
+                  {agents.map((agent) => {
+                    const canRead = Boolean(agent.tools.gmail_read);
+                    const canWrite = Boolean(agent.tools.gmail_write);
+                    return (
+                      <div key={agent.id} className="integration-agent-row">
+                        <span className="integration-agent-name">{agent.name}</span>
+                        <div className="integration-agent-toggles">
+                          <label className="integration-check">
+                            <input
+                              type="checkbox"
+                              checked={canRead}
+                              disabled={busy}
+                              onChange={(event) => void saveAgentTools(agent.id, { gmail_read: event.target.checked })}
+                            />
+                            <span>Read</span>
+                          </label>
+                          <label className="integration-check">
+                            <input
+                              type="checkbox"
+                              checked={canWrite}
+                              disabled={busy}
+                              onChange={(event) => void saveAgentTools(agent.id, { gmail_write: event.target.checked })}
+                            />
+                            <span>Draft &amp; send</span>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {gmail && gmail.configured && !gmail.connected && (

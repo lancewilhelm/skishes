@@ -52,6 +52,12 @@ export class Scheduler {
   reconcileOnStart(now = Date.now()): void {
     for (const task of this.store.listScheduledTasks()) {
       if (!task.enabled) continue;
+      if (task.schedule.type === "gmail_new_mail") {
+        if (task.nextRunAt !== null) {
+          this.store.updateScheduledTask(task.id, { nextRunAt: null });
+        }
+        continue;
+      }
       if (task.schedule.type === "once") {
         if (task.nextRunAt !== null && task.nextRunAt < now - MISSED_GRACE_MS) {
           this.store.updateScheduledTask(task.id, { enabled: false, nextRunAt: null });
@@ -171,6 +177,17 @@ export class Scheduler {
     return this.executeTask(task, "manual", now);
   }
 
+  /** Triggers an event-based task (such as a new Gmail message) with event context prepended to its prompt. */
+  triggerTask(
+    id: string,
+    context: { titleSuffix?: string; promptPrefix?: string } = {},
+    now = Date.now(),
+  ): RunScheduledTaskResponse {
+    const task = this.store.getScheduledTask(id);
+    if (!task) throw new ChatError(404, "That scheduled task does not exist.");
+    return this.executeTask(task, "event", now, context);
+  }
+
   /** Checks for due scheduled tasks and starts each one. Exposed for tests. */
   tick(now = Date.now()): ScheduledTask[] {
     const due = this.store.listDueScheduledTasks(now);
@@ -205,8 +222,9 @@ export class Scheduler {
 
   private executeTask(
     task: ScheduledTask,
-    trigger: "schedule" | "manual",
+    trigger: "schedule" | "manual" | "event",
     now: number,
+    context: { titleSuffix?: string; promptPrefix?: string } = {},
   ): RunScheduledTaskResponse {
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
@@ -219,8 +237,12 @@ export class Scheduler {
     const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
     const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
 
+    const title = context.titleSuffix
+      ? `${task.name.trim() || "Triggered task"} · ${context.titleSuffix}`.slice(0, 80)
+      : formatRunThreadTitle(task.name, now);
+
     const thread = this.chat.createThread(agent.id, {
-      title: formatRunThreadTitle(task.name, now),
+      title,
       harness: effectiveHarness,
       model,
       effort,
@@ -245,10 +267,12 @@ export class Scheduler {
     })!;
     this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
 
+    const fullPrompt = context.promptPrefix ? `${context.promptPrefix}\n\n${task.prompt}` : task.prompt;
+
     this.activeRuns.add(task.id);
     let assistantMessageId: string;
     try {
-      const sent = this.chat.send(thread.id, task.prompt, [], { trigger: "schedule" });
+      const sent = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule" });
       assistantMessageId = sent.assistantMessage.id;
     } catch (error) {
       this.activeRuns.delete(task.id);

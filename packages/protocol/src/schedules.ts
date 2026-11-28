@@ -47,5 +47,9 @@ export function formatScheduleSummary(schedule: TaskSchedule): string {
       });
       return `Once on ${formatted}`;
     }
+    case "gmail_new_mail": {
+      const q = schedule.query?.trim();
+      return q ? `On new Gmail (${q})` : "On new Gmail";
+    }
   }
 }

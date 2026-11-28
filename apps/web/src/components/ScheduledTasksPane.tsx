@@ -125,8 +125,14 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                 <p className="task-prompt-preview">{task.prompt}</p>
 
                 <div className="task-meta">
-                  {task.enabled && task.nextRunAt ? (
-                    <span>Next: {formatTimestamp(task.nextRunAt)}</span>
+                  {task.enabled ? (
+                    task.schedule.type === "gmail_new_mail" ? (
+                      <span>Watching Gmail</span>
+                    ) : task.nextRunAt ? (
+                      <span>Next: {formatTimestamp(task.nextRunAt)}</span>
+                    ) : (
+                      <span>Active</span>
+                    )
                   ) : (
                     <span>Paused</span>
                   )}
@@ -223,6 +229,9 @@ function TaskForm({
   const [runAtLocal, setRunAtLocal] = useState(() =>
     toLocalDateTimeInput(task?.schedule.type === "once" ? task.schedule.runAt : Date.now() + 60 * 60_000),
   );
+  const [gmailQuery, setGmailQuery] = useState(
+    task?.schedule.type === "gmail_new_mail" ? (task.schedule.query ?? "") : "",
+  );
 
   const [useAgentDefault, setUseAgentDefault] = useState(
     !agentBlocked && (task ? task.harness === null && task.model === null && task.effort === null && !task.fast : true),
@@ -294,6 +303,10 @@ function TaskForm({
       if (!Number.isFinite(parsed) || parsed <= 0) return null;
       const everyMinutes = Math.round(intervalUnit === "hours" ? parsed * 60 : parsed);
       return { type: "interval", everyMinutes };
+    }
+    if (scheduleType === "gmail_new_mail") {
+      const q = gmailQuery.trim();
+      return q ? { type: "gmail_new_mail", query: q } : { type: "gmail_new_mail" };
     }
     const ms = new Date(runAtLocal).getTime();
     if (!Number.isFinite(ms)) return null;
@@ -379,6 +392,7 @@ function TaskForm({
                 { id: "daily", label: "Daily / Weekly" },
                 { id: "interval", label: "Every N…" },
                 { id: "once", label: "One time" },
+                { id: "gmail_new_mail", label: "New Gmail" },
               ] as const
             ).map((option) => (
               <button
@@ -460,6 +474,29 @@ function TaskForm({
               aria-label="Run date and time"
               required
             />
+          )}
+
+          {scheduleType === "gmail_new_mail" && (
+            <div className="schedule-daily">
+              <input
+                type="text"
+                value={gmailQuery}
+                onChange={(e) => setGmailQuery(e.target.value)}
+                placeholder="Optional Gmail filter, e.g. -category:promotions"
+                aria-label="Optional Gmail filter query"
+                maxLength={300}
+              />
+              <p className="field-note">
+                Runs automatically when new mail arrives in your Inbox (checked every minute). Leave blank to match all
+                new Inbox mail, or enter any Gmail search filter.
+              </p>
+              {!agent.tools.gmail_read && (
+                <p className="field-note tasks-warn">
+                  Tip: enable <strong>Gmail (read)</strong> in {agent.name}&apos;s Tools tab if this task needs to read
+                  full message bodies beyond the trigger snippet.
+                </p>
+              )}
+            </div>
           )}
         </div>
 

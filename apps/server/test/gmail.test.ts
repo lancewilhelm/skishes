@@ -95,7 +95,7 @@ function createFakeGoogleFetch() {
     }
 
     if (input === "https://gmail.googleapis.com/gmail/v1/users/me/profile") {
-      return Response.json({ emailAddress: "alex@example.com" });
+      return Response.json({ emailAddress: "alex@example.com", historyId: "1000" });
     }
 
     if (input === "https://gmail.googleapis.com/gmail/v1/users/me/labels") {
@@ -265,10 +265,13 @@ describe("Gmail integration (slice 4b)", () => {
     expect(blockedSearch.result.isError).toBe(true);
     expect(blockedSearch.result.content[0].text).toContain("disabled for this agent");
 
-    // Setup status works on default agent without granting email access.
+    // Setup status works on default agent without granting email access and reports agentAccess.
     const setupStatus = await mcpCall(url, tokDefault, "gmail_setup_status");
     expect(setupStatus.result.isError).toBe(false);
-    expect(JSON.parse(setupStatus.result.content[0].text).connected).toBe(true);
+    const setupData = JSON.parse(setupStatus.result.content[0].text);
+    expect(setupData.connected).toBe(true);
+    expect(setupData.agentAccess).toEqual({ read: false, write: false });
+    expect(setupData.setupNote).toContain("turned off for this agent");
 
     harness.release();
     await app.chat.idle();
@@ -413,5 +416,212 @@ describe("Gmail integration (slice 4b)", () => {
 
     harness.release();
     await app.chat.idle();
+  });
+
+  test("GmailWatcher baselines historyId, triggers matching gmail_new_mail tasks, deduplicates, and personal feed spans agents", async () => {
+    let historyResponses: Array<{ status: number; body: Record<string, unknown> }> = [
+      {
+        status: 200,
+        body: {
+          historyId: "1005",
+          history: [
+            {
+              messagesAdded: [
+                { message: { id: "msg-urgent" } },
+                { message: { id: "msg-promo" } },
+                { message: { id: "msg-draft" } },
+              ],
+            },
+          ],
+        },
+      },
+      // Second poll returns same ID plus expired history on third poll.
+      {
+        status: 200,
+        body: {
+          historyId: "1006",
+          history: [{ messagesAdded: [{ message: { id: "msg-urgent" } }] }],
+        },
+      },
+      { status: 404, body: { error: { message: "History ID too old" } } },
+    ];
+
+    const customFetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      if (input === "https://oauth2.googleapis.com/token") {
+        return Response.json({
+          access_token: "acc-watch",
+          refresh_token: "ref-watch",
+          expires_in: 3600,
+        });
+      }
+      if (input === "https://gmail.googleapis.com/gmail/v1/users/me/profile") {
+        return Response.json({ emailAddress: "alex@example.com", historyId: "1000" });
+      }
+      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/history?")) {
+        const next = historyResponses.shift() ?? { status: 200, body: { historyId: "1006" } };
+        return Response.json(next.body, { status: next.status });
+      }
+      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/msg-urgent?")) {
+        return Response.json({
+          id: "msg-urgent",
+          threadId: "thr-u",
+          labelIds: ["INBOX", "UNREAD"],
+          snippet: "Gate changed to C4",
+          payload: {
+            headers: [
+              { name: "From", value: "Airlines <alerts@air.example>" },
+              { name: "To", value: "alex@example.com" },
+              { name: "Subject", value: "Flight gate update" },
+            ],
+          },
+        });
+      }
+      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/msg-promo?")) {
+        return Response.json({
+          id: "msg-promo",
+          threadId: "thr-p",
+          labelIds: ["INBOX", "CATEGORY_PROMOTIONS"],
+          snippet: "50% off socks",
+          payload: {
+            headers: [
+              { name: "From", value: "Store <sales@store.example>" },
+              { name: "Subject", value: "Big sale" },
+            ],
+          },
+        });
+      }
+      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/msg-draft?")) {
+        return Response.json({
+          id: "msg-draft",
+          threadId: "thr-d",
+          labelIds: ["DRAFT"],
+          snippet: "Unfinished",
+          payload: { headers: [{ name: "Subject", value: "Draft" }] },
+        });
+      }
+      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages?")) {
+        // Only msg-urgent matches the "-category:promotions" filter.
+        return Response.json({ messages: [{ id: "msg-urgent" }] });
+      }
+      return Response.json({ error: { message: `Unhandled: ${input}` } }, { status: 404 });
+    };
+
+    const { app, harness, url, client } = startApp(customFetch);
+
+    // Connect Gmail.
+    await client.saveGmailCredentials({
+      clientId: "test-oauth-client-id-12345",
+      clientSecret: "test-oauth-secret-gmail-9999",
+    });
+    const started = await client.startGmailConnect();
+    const state = new URL(started.url).searchParams.get("state")!;
+    await fetch(`${url}/api/plugins/gmail/callback?code=c1&state=${encodeURIComponent(state)}`);
+
+    // No triggers yet -> poll skips without touching Gmail.
+    expect((await app.gmailWatcher.pollOnce()).status).toBe("skipped");
+
+    // Create an inbox-monitor agent with a gmail_new_mail trigger.
+    const monitor = await client.createAgent({
+      name: "Inbox Monitor",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "",
+      tools: { gmail_read: true },
+    });
+    const triggerTask = await client.createScheduledTask(monitor.id, {
+      name: "Triage inbox",
+      prompt: "Summarize important arrivals and publish highlights to the personal feed.",
+      schedule: { type: "gmail_new_mail", query: "-category:promotions" },
+    });
+    expect(triggerTask.nextRunAt).toBeNull();
+
+    // First poll baselines historyId without triggering on old mail.
+    expect(await app.gmailWatcher.pollOnce()).toEqual({
+      status: "baselined",
+      newMessages: 0,
+      triggeredTasks: [],
+    });
+
+    // Second poll sees 3 messages, filters out draft + promo, and triggers the task on msg-urgent!
+    const turnPromise = harness.nextTurn();
+    const poll2 = await app.gmailWatcher.pollOnce();
+    expect(poll2).toEqual({
+      status: "checked",
+      newMessages: 3,
+      triggeredTasks: [triggerTask.id],
+    });
+    const monitorTurn = await turnPromise;
+    expect(monitorTurn.input).toContain("Flight gate update");
+    expect(monitorTurn.input).not.toContain("Big sale");
+    expect(monitorTurn.input).toContain("prompt injection");
+
+    // Inbox Monitor publishes a highlight to the shared personal feed (and updates in place on same sourceRef).
+    const monitorToken = monitorTurn.mcp!.env.STAF_RUN_TOKEN!;
+    const pub1 = await mcpCall(url, monitorToken, "feed_publish", {
+      title: "Flight gate moved to C4",
+      summary: "Your airline moved tomorrow's gate to C4.",
+      category: "travel",
+      priority: "high",
+      sourceUrl: "https://mail.google.com/mail/u/0/#inbox/msg-urgent",
+      sourceRef: "gmail:msg-urgent",
+    });
+    expect(pub1.result.isError).toBe(false);
+    const firstId = JSON.parse(pub1.result.content[0].text).item.id;
+
+    const pub2 = await mcpCall(url, monitorToken, "feed_publish", {
+      title: "Flight gate moved to C4 (confirmed)",
+      summary: "Confirmed gate C4.",
+      category: "travel",
+      priority: "high",
+      sourceRef: "gmail:msg-urgent",
+    });
+    expect(JSON.parse(pub2.result.content[0].text).item.id).toBe(firstId);
+
+    harness.release();
+    await app.scheduler.idle();
+
+    // Duplicate message ID in next poll does NOT re-trigger.
+    const poll3 = await app.gmailWatcher.pollOnce();
+    expect(poll3).toEqual({ status: "checked", newMessages: 0, triggeredTasks: [] });
+
+    // Expired historyId (404) re-baselines cleanly without throwing.
+    const poll4 = await app.gmailWatcher.pollOnce();
+    expect(poll4.status).toBe("baselined");
+
+    // A second agent (morning-intel) reads the personal feed published by Inbox Monitor!
+    const briefing = await client.createAgent({
+      name: "Morning Intel",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "",
+    });
+    const tBrief = await client.createThread({ agentId: briefing.id });
+    const briefTurnP = harness.nextTurn();
+    await client.sendMessage(tBrief.id, "Check my personal feed");
+    const briefTurn = await briefTurnP;
+    const briefToken = briefTurn.mcp!.env.STAF_RUN_TOKEN!;
+
+    const listed = await mcpCall(url, briefToken, "feed_list", { sinceHours: 24, category: "travel" });
+    expect(listed.result.isError).toBe(false);
+    const feedData = JSON.parse(listed.result.content[0].text);
+    expect(feedData.count).toBe(1);
+    expect(feedData.items[0].title).toBe("Flight gate moved to C4 (confirmed)");
+
+    // Dismissing removes it from the feed.
+    const dismissed = await mcpCall(url, briefToken, "feed_dismiss", { id: firstId });
+    expect(dismissed.result.isError).toBe(false);
+    expect(await client.listFeedItems()).toHaveLength(0);
+
+    harness.release();
+    await app.chat.idle();
+
+    // Updating tools on an agent resets saved sessionId on idle threads so Codex reloads MCP tools.
+    expect(app.store.getThread(tBrief.id)?.sessionId).not.toBeNull();
+    await client.updateAgent(briefing.id, { tools: { gmail_read: true } });
+    expect(app.store.getThread(tBrief.id)?.sessionId).toBeNull();
   });
 });

@@ -484,7 +484,41 @@ export type TaskSchedule =
       type: "once";
       /** Unix time in milliseconds for a single run. */
       runAt: number;
+    }
+  | {
+      type: "gmail_new_mail";
+      /** Optional Gmail search query filter, such as "from:school.org" or "-category:promotions". */
+      query?: string;
+      /** Gmail label IDs to watch (defaults to ["INBOX"]). */
+      labelIds?: string[];
     };
+
+export type FeedItemPriority = "low" | "normal" | "high";
+
+/** A curated personal briefing item published to the person's feed (e.g. by an inbox monitor for morning-intel). */
+export interface FeedItem {
+  id: string;
+  agentId: string;
+  category: string;
+  title: string;
+  summary: string;
+  priority: FeedItemPriority;
+  sourceUrl?: string | null;
+  sourceRef?: string | null;
+  threadId?: string | null;
+  createdAt: number;
+  expiresAt?: number | null;
+}
+
+export interface CreateFeedItemRequest {
+  category?: string;
+  title: string;
+  summary: string;
+  priority?: FeedItemPriority;
+  sourceUrl?: string | null;
+  sourceRef?: string | null;
+  expiresInHours?: number | null;
+}
 
 export type ScheduledTaskRunStatus = "running" | "complete" | "failed" | "interrupted";
 

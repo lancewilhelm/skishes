@@ -3728,6 +3728,55 @@ button.link {
   font-size: 13px;
 }
 
+.integration-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.integration-agents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.integration-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 13.5px;
+}
+
+.integration-agent-name {
+  font-weight: 550;
+  color: var(--text);
+}
+
+.integration-agent-toggles {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.integration-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.integration-check input {
+  margin: 0;
+}
+
 .danger-link {
   color: var(--error-text);
 }
