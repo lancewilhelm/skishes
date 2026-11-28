@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { formatChatPillLabel } from "../pill.ts";
 import {
   choose,
   effortName,
   loadModels,
-  modelName,
+  modelInfo,
   openSettings,
   useHarnesses,
   useStore,
@@ -37,9 +38,9 @@ export function ChatPill({ direction }: { direction: "up" | "down" }) {
   const running = thread?.status === "running";
 
   useEffect(() => {
-    // Model names for the label come from the list, so load it once.
-    if (model || effort || fast) void loadModels(harnessId);
-  }, [harnessId, model, effort, fast]);
+    // Load the active harness's models right away so the pill resolves default model, effort, and speed.
+    void loadModels(harnessId);
+  }, [harnessId]);
 
   // The menu may not reach past the window, so its height follows the space beside the pill.
   const [room, setRoom] = useState<number | null>(null);
@@ -72,13 +73,16 @@ export function ChatPill({ direction }: { direction: "up" | "down" }) {
     };
   }, [open, harnessId]);
 
-  const label = [
-    modelName(models, harnessId, model) ?? harness?.label ?? harnessId,
-    effort ? effortName(effort) : null,
-    fast ? "Fast" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const info = modelInfo(models, harnessId, model);
+  const label = formatChatPillLabel({
+    harnessId,
+    harness,
+    info,
+    model,
+    effort,
+    fast,
+    formatEffort: effortName,
+  });
 
   return (
     <div className="pill-root" ref={root}>
