@@ -324,8 +324,16 @@ Each slice is used live before the next one starts.
    owner's Google Cloud OAuth client), owner-only **Settings → People** and one-time
    invite/reset links, **Settings → Account**, and enforcement that only the host owner's
    agents may allow `harnessApps`. Done.
-6. **Reach.** Home-network and remote access (Tailscale / reverse proxy hardening), the
-   installable PWA, and push notifications.
+6. **Reach.**
+   - 6a: Remote access and reverse-proxy hardening (`STAF_HOST`, `STAF_PUBLIC_URL`,
+     `STAF_ALLOWED_HOSTS`, `X-Forwarded-Host`/`X-Forwarded-Proto` and cross-site `Origin`
+     checks, refusal to expose non-loopback or remote requests before a password is set,
+     and `STAF_PUBLIC_URL`-aware invite links), plus the installable PWA
+     (`manifest.webmanifest`, locally bundled PNG and SVG icons, lightweight `/sw.js`
+     service worker that never caches `/api/`, and mobile safe-area layout polish). Done.
+   - 6b: Self-hosted Web Push notifications (host-generated VAPID keypair in
+     `secrets.json`, per-person push subscriptions, **Settings → Notifications**, and
+     push alerts for scheduled runs, approvals, and finished answers).
 
 Later:
 - **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware

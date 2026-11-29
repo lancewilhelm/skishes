@@ -4,7 +4,7 @@ import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { AuthService } from "./auth.ts";
 import { EventBus } from "./bus.ts";
 import { ChatService } from "./chat.ts";
-import type { Paths } from "./config.ts";
+import { isLoopbackHost, normalizeHostEntry, type Paths, resolveAllowedHosts, resolvePublicUrl } from "./config.ts";
 import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
@@ -24,6 +24,8 @@ export interface AppOptions {
   paths: Paths;
   hostname: string;
   port: number;
+  /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
+  publicUrl?: string | null;
   /** Additional Host headers allowed besides loopback (such as a Tailscale Serve hostname). */
   allowedHosts?: string[];
   /** Run every thread on this harness instead of the agent's choice, such as "fake". */
@@ -38,6 +40,8 @@ export interface AppOptions {
 
 export interface App {
   url: URL;
+  publicUrl: string | null;
+  allowedHosts: string[];
   auth: AuthService;
   chat: ChatService;
   scheduler: Scheduler;
@@ -64,6 +68,32 @@ export function createApp(options: AppOptions): App {
   agents.ensureDefault();
   const bus = new EventBus();
 
+  const publicUrl =
+    options.publicUrl !== undefined
+      ? options.publicUrl
+        ? resolvePublicUrl({ STAF_PUBLIC_URL: options.publicUrl })
+        : null
+      : resolvePublicUrl(process.env);
+  const allowedHostSet = new Set<string>(resolveAllowedHosts(process.env));
+  for (const host of options.allowedHosts ?? []) {
+    const normalized = normalizeHostEntry(host);
+    if (normalized) allowedHostSet.add(normalized);
+  }
+  if (publicUrl) {
+    const publicHost = normalizeHostEntry(publicUrl);
+    if (publicHost) allowedHostSet.add(publicHost);
+  }
+  const normalizedBindHost = normalizeHostEntry(options.hostname);
+  if (
+    normalizedBindHost &&
+    !isLoopbackHost(normalizedBindHost) &&
+    normalizedBindHost !== "0.0.0.0" &&
+    normalizedBindHost !== "[::]"
+  ) {
+    allowedHostSet.add(normalizedBindHost);
+  }
+  const allowedHosts = [...allowedHostSet];
+
   const list =
     options.harnesses ??
     [
@@ -81,10 +111,11 @@ export function createApp(options: AppOptions): App {
   const secrets = new SecretStore(paths.secrets);
   const requests = new PendingRequestService(store, secrets, bus);
   let serverUrl: string | null = null;
+  const getExternalOrigin = () => publicUrl ?? serverUrl;
   const gmail = new GmailService({
     secrets,
     bus,
-    getServerOrigin: () => serverUrl,
+    getServerOrigin: getExternalOrigin,
     ...(options.gmailFetch ? { fetchImpl: options.gmailFetch } : {}),
   });
   const chat = new ChatService(
@@ -109,11 +140,19 @@ export function createApp(options: AppOptions): App {
     agents,
     secrets,
     bus,
-    getServerOrigin: () => serverUrl,
+    getServerOrigin: getExternalOrigin,
     onBeforeDeletePerson: async (personId) => {
       await chat.deleteThreadsOfPerson(personId);
     },
   });
+
+  if (!isLoopbackHost(options.hostname) && !auth.isAuthRequired()) {
+    store.close();
+    throw new Error(
+      `Refusing to listen on ${options.hostname} without a password. Start Staf locally on 127.0.0.1 first, set a password in Settings -> Account, and then restart with STAF_HOST=${options.hostname}.`,
+    );
+  }
+
   const mcp = new McpServer({
     tokens: runTokens,
     store,
@@ -127,15 +166,10 @@ export function createApp(options: AppOptions): App {
   });
   scheduler.start();
 
-  const envAllowedHosts = (process.env.STAF_ALLOWED_HOSTS ?? "")
-    .split(",")
-    .map((host) => host.trim())
-    .filter(Boolean);
-  const allowedHosts = [...envAllowedHosts, ...(options.allowedHosts ?? [])];
-
   const server = startHttp({
     hostname: options.hostname,
     port: options.port,
+    publicUrl,
     store,
     auth,
     chat,
@@ -152,10 +186,15 @@ export function createApp(options: AppOptions): App {
     web: options.web,
     development: options.development,
   });
-  serverUrl = server.url.origin;
+  serverUrl =
+    normalizedBindHost === "0.0.0.0" || normalizedBindHost === "[::]"
+      ? `http://127.0.0.1:${server.port}`
+      : server.url.origin;
 
   return {
     url: server.url,
+    publicUrl,
+    allowedHosts,
     auth,
     chat,
     scheduler,

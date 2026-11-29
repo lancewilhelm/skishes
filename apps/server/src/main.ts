@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import web from "../../web/index.html";
 import { createApp } from "./app.ts";
 import { apps, ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
-import { DEFAULT_HOST, resolvePaths, resolvePort, VERSION } from "./config.ts";
+import { isLoopbackHost, resolveHost, resolvePaths, resolvePort, VERSION } from "./config.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 
@@ -29,10 +29,13 @@ Usage:
   staf mcp-bridge            Bridge stdio MCP calls to the running host (used by harnesses)
 
 Environment:
-  STAF_HOME      Data folder (default ~/.staf)
-  STAF_PORT      Port for the host (default 4280)
-  STAF_URL       Address that CLI commands use to reach the host
-  STAF_HARNESS   Run every thread on one harness, for example "fake" for offline work
+  STAF_HOME           Data folder (default ~/.staf)
+  STAF_HOST           Listen address (default 127.0.0.1; non-loopback requires a password)
+  STAF_PORT           Port for the host (default 4280)
+  STAF_PUBLIC_URL     External HTTPS address (for example https://mac.tail123.ts.net)
+  STAF_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy
+  STAF_URL            Address that CLI commands use to reach the host
+  STAF_HARNESS        Run every thread on one harness, for example "fake" for offline work
 `;
 
 async function serve(): Promise<number> {
@@ -40,13 +43,22 @@ async function serve(): Promise<number> {
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const app = createApp({
     paths,
-    hostname: DEFAULT_HOST,
+    hostname: resolveHost(),
     port: resolvePort(),
     harnessOverride: process.env.STAF_HARNESS ?? null,
     web,
     development: process.env.NODE_ENV !== "production",
   });
   process.stdout.write(`Staf is running at ${app.url}\n`);
+  if (app.publicUrl) {
+    process.stdout.write(`Public URL: ${app.publicUrl}\n`);
+  }
+  const hasRemoteHosts = app.allowedHosts.some((host) => !isLoopbackHost(host));
+  if (hasRemoteHosts && !app.auth.isAuthRequired()) {
+    process.stdout.write(
+      `Remote requests are blocked until you set a password in Settings -> Account at ${app.url}\n`,
+    );
+  }
 
   let stopping = false;
   const shutdown = async () => {

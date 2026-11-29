@@ -12,6 +12,7 @@ import type {
 } from "@staf/protocol";
 import { slug, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
+import { isLoopbackHost } from "./config.ts";
 import type { SecretStore } from "./secrets.ts";
 import { DEFAULT_PERSON_ID, type Store, type StoredPerson } from "./store.ts";
 
@@ -81,7 +82,7 @@ export class AuthService {
       }
     }
 
-    if (!this.isAuthRequired()) {
+    if (!this.isAuthRequired() && isLocalRequest(req)) {
       const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
       if (owner) return { person: owner, sessionId: null };
     }
@@ -443,6 +444,23 @@ function extractAuthToken(req: Request): string | null {
     }
   }
   return null;
+}
+
+/**
+ * Returns true only when a request targets a loopback Host directly with no reverse-proxy
+ * forwarding headers. Non-local and proxied requests can never auto-authenticate without a password.
+ */
+export function isLocalRequest(req: Request): boolean {
+  if (
+    req.headers.has("x-forwarded-for") ||
+    req.headers.has("x-forwarded-host") ||
+    req.headers.has("x-forwarded-proto") ||
+    req.headers.has("forwarded")
+  ) {
+    return false;
+  }
+  const host = req.headers.get("host")?.trim() ?? "";
+  return isLoopbackHost(host);
 }
 
 function isSecureRequest(req: Request): boolean {

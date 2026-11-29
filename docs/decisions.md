@@ -3,6 +3,30 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-28: Remote access uses `STAF_PUBLIC_URL` with a password guard, and PWA assets stay bundled inside the host binary
+
+Slice 6a prepares Staf for Tailscale Serve and private HTTPS reverse proxies without
+relaxing local-first defaults:
+
+- Setting `STAF_PUBLIC_URL` (for example `https://mac-mini.tail12345.ts.net`) automatically
+  adds that hostname to Staf's allowed `Host` list and makes invite links use the external
+  HTTPS origin even when the host owner creates them from `http://127.0.0.1:4280`.
+- Staf refuses to bind a non-loopback `STAF_HOST` until the host owner has set a password,
+  and when listening on loopback behind a proxy it rejects non-local or forwarded requests
+  with HTTP 403 until a password is set. Auto-authentication is restricted strictly to
+  direct loopback requests with no proxy forwarding headers.
+- State-changing API requests validate `Host`, `X-Forwarded-Host` (when present),
+  `x-staf-client`, and `Origin` (when present) against the allowed host list.
+- PWA assets (`/manifest.webmanifest`, `/sw.js`, and 180px/192px/512px/maskable PNG and
+  SVG icons) are embedded directly into `dist/staf` via Bun file imports with zero
+  third-party CDN requests. The service worker intentionally never caches `/api/`
+  responses or SSE streams so that authenticated household data stays fresh and isolated;
+  it provides a clean offline fallback page and is ready for slice 6b Web Push handlers.
+
+Why: Tailscale Serve lets Staf stay bound to `127.0.0.1` while gaining valid HTTPS for
+`Secure` cookies, iOS/Android PWA installation, and Web Push, and requiring a password
+before accepting any remote request prevents accidental unauthenticated exposure.
+
 ## 2026-11-28: Household people use password sessions, uniform `people/<id>/agents` folders, and optional shared Google OAuth client credentials
 
 Slice 5 introduces multi-person accounts with Argon2id password sign-in (`Bun.password`),

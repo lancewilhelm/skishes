@@ -93,26 +93,64 @@ testing.
 - **Open question:** the Codex sandbox on Linux uses kernel features that may need extra
   container privileges. This needs testing before Unraid is a supported target.
 
-## Reaching Staf from other devices (Planned, slice 6)
+## Reaching Staf from other devices
 
-Today Staf refuses any connection that does not come from the same machine. Remote access
-needs three things first:
+By default, Staf listens only on `127.0.0.1` and accepts only local connections. Remote
+access requires a password on the host owner's account and an allowed external hostname:
 
-1. **Sign-in.** Each person signs in, and every request carries a
-   token for that person. The CLI and apps keep the token after the first sign-in.
-2. **HTTPS.** Passwords and tokens must not travel over plain HTTP.
-3. **A private route to the server.** The recommended option is
-   [Tailscale](https://tailscale.com): the server and your devices join one private
-   network, `tailscale serve` adds HTTPS, and nothing is exposed to the internet. A
-   reverse proxy on the home network, such as the ones that Unraid apps provide, is
-   the alternative for access at home only. Do not forward a router port to Staf.
+1. **Set a password locally first.** Open `http://127.0.0.1:4280` on the host machine and
+   set a password in **Settings → Account**. Staf refuses to bind a non-loopback
+   `STAF_HOST` until a password is set, and it rejects remote or proxied requests until a
+   password exists.
+2. **Serve Staf over HTTPS on a private network.** The recommended setup is
+   [Tailscale](https://tailscale.com) with `tailscale serve`, which gives your devices a
+   private HTTPS address without opening any router ports.
 
-All clients talk to the same API, so remote access only changes the address:
+### Tailscale Serve (recommended)
 
-- **Web app and PWA:** open the server's address in a browser and add it to the home
-  screen.
-- **CLI:** set `STAF_URL` to the server's address.
-- **Phone app (later):** an Expo app that uses the same API client as the web app.
+Keep Staf listening on `127.0.0.1`, pass your Tailscale HTTPS address in
+`STAF_PUBLIC_URL`, and let `tailscale serve` terminate HTTPS:
 
-The check that rejects non-local connections will then be replaced by sign-in and a list
-of allowed addresses.
+```sh
+# 1. Start Staf on loopback with your Tailscale HTTPS origin.
+STAF_PUBLIC_URL=https://your-machine.tail12345.ts.net ./dist/staf serve
+
+# 2. Proxy Tailscale HTTPS traffic to Staf in the background.
+tailscale serve --bg 4280
+```
+
+Setting `STAF_PUBLIC_URL` automatically adds that hostname to Staf's allowed `Host` list,
+and it makes household invite links created from `127.0.0.1` use your Tailscale HTTPS
+address so that family members can open them on their phones.
+
+If you use a separate reverse proxy on your home network (such as Caddy, Nginx, or
+Traefik), set `STAF_PUBLIC_URL` (and, if needed, a comma-separated `STAF_ALLOWED_HOSTS`
+list) and configure the proxy to forward `Host`, `X-Forwarded-Proto`, and
+`X-Forwarded-Host`. To bind Staf directly on a non-loopback interface instead of a local
+reverse proxy, set `STAF_HOST` after setting a password.
+
+### Install as a phone or desktop app (PWA)
+
+When opened over HTTPS (such as via Tailscale Serve):
+
+- **iPhone / iPad (Safari):** open Staf's HTTPS address, tap **Share**, and tap **Add to
+  Home Screen**.
+- **Android (Chrome):** open Staf's HTTPS address and choose **Install app** from the
+  browser menu.
+- **Desktop (Chrome / Edge / Safari):** install Staf from the browser's address bar or
+  **Add to Dock** menu.
+
+Staf bundles its manifest, service worker (`/sw.js`), and icons locally inside the binary
+with no third-party assets. The service worker never caches `/api/` responses or event
+streams; it shows a simple offline screen if the host is unreachable. Self-hosted Web
+Push notifications are **Planned** for slice 6b.
+
+### Using the CLI remotely
+
+Point the CLI at your HTTPS address and sign in once:
+
+```sh
+export STAF_URL=https://your-machine.tail12345.ts.net
+staf auth login
+staf status
+```

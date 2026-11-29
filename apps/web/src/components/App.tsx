@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dismissError, openSettings, startChat, useAuth, useStore } from "../store.ts";
+import { dismissError, loadAuthStatus, openSettings, startChat, useAuth, useStore } from "../store.ts";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
@@ -10,6 +10,7 @@ import { Sidebar } from "./Sidebar.tsx";
 export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const auth = useAuth();
+  const bootError = useStore((s) => s.bootError);
   const inviteToken = useStore((s) => s.inviteToken);
   const title = useStore((s) => s.threads.find((t) => t.id === s.threadId)?.title ?? null);
   const settings = useStore((s) => s.settings);
@@ -20,7 +21,20 @@ export function App() {
   }
 
   if (auth === null) {
-    return <div className="auth-shell" />;
+    return (
+      <div className="auth-shell">
+        {bootError && (
+          <div className="auth-card">
+            <div className="auth-brand">Staf</div>
+            <h1 className="auth-title">Cannot connect</h1>
+            <p className="auth-error">{bootError}</p>
+            <button type="button" className="primary" onClick={() => void loadAuthStatus()}>
+              Try again
+            </button>
+          </div>
+        )}
+      </div>
+    );
   }
 
   if (auth.authRequired && !auth.authenticated) {

@@ -35,15 +35,16 @@ import {
   removeWorkspaceFile,
   resolveWorkspaceFile,
 } from "./attachments.ts";
-import { AuthError, type AuthContext, type AuthService } from "./auth.ts";
+import { AuthError, isLocalRequest, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
-import { VERSION } from "./config.ts";
+import { normalizeHostEntry, VERSION } from "./config.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { GmailService } from "./plugins/gmail.ts";
+import { pwaRoutes } from "./pwa.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
@@ -52,6 +53,8 @@ import type { Store } from "./store.ts";
 export interface HttpOptions {
   hostname: string;
   port: number;
+  /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
+  publicUrl?: string | null;
   store: Store;
   auth: AuthService;
   chat: ChatService;
@@ -78,7 +81,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   const { chat, bus } = options;
   const allowedHosts = new Set<string>(LOCAL_HOSTS);
   for (const host of options.allowedHosts ?? []) {
-    const clean = host.trim().toLowerCase();
+    const clean = normalizeHostEntry(host);
     if (clean) allowedHosts.add(clean);
   }
 
@@ -101,7 +104,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 
   const publicApi = (handler: (req: Bun.BunRequest, server: Server<undefined>) => Response | Promise<Response>) =>
     async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
-      const rejected = checkRequest(req, allowedHosts);
+      const rejected = checkRequest(req, allowedHosts, options.auth);
       if (rejected) return rejected;
       return handleErrors(() => handler(req, server));
     };
@@ -110,7 +113,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     handler: (req: Bun.BunRequest, server: Server<undefined>, ctx: AuthContext) => Response | Promise<Response>,
   ) =>
     async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
-      const rejected = checkRequest(req, allowedHosts);
+      const rejected = checkRequest(req, allowedHosts, options.auth);
       if (rejected) return rejected;
       return handleErrors(() => {
         const ctx = options.auth.authenticate(req);
@@ -207,7 +210,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           await options.auth.createPerson(
             ctx.person,
             { name, username, ...(password ? { password } : {}) },
-            requestOrigin(req),
+            options.publicUrl ?? requestOrigin(req),
           ),
           201,
         );
@@ -215,7 +218,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/people/:id/invite": {
       POST: api((req, _server, ctx) =>
-        json(options.auth.createPersonInvite(ctx.person, req.params.id!, requestOrigin(req)), 201),
+        json(
+          options.auth.createPersonInvite(ctx.person, req.params.id!, options.publicUrl ?? requestOrigin(req)),
+          201,
+        ),
       ),
     },
     "/api/people/:id": {
@@ -460,7 +466,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/plugins/gmail/callback": {
       GET: async (req: Bun.BunRequest) => {
-        const rejected = checkRequest(req, allowedHosts);
+        const rejected = checkRequest(req, allowedHosts, options.auth);
         if (rejected) return rejected;
         const url = new URL(req.url);
         try {
@@ -614,6 +620,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, server, ctx) => eventStream(req, server, bus, ctx.person.id)),
     },
     "/api/*": publicApi(() => json({ error: "There is no such API route." }, 404)),
+    ...pwaRoutes(),
   };
   if (options.web) routes["/*"] = options.web;
 
@@ -676,17 +683,45 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 }
 
 /**
- * Rejects requests that could come from a web page on another site: a Host header
- * that is not local (DNS rebinding), and changes without Staf's client header (CSRF).
+ * Rejects requests that could come from a web page on another site or an untrusted proxy:
+ * a Host / X-Forwarded-Host header outside the allowed list (DNS rebinding), remote access
+ * before the host owner sets a password, and state-changing requests without Staf's client
+ * header or from a cross-site Origin (CSRF).
  */
-function checkRequest(req: Request, allowedHosts: Set<string>): Response | null {
+function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService): Response | null {
   const host = req.headers.get("host") ?? "";
-  const hostname = host.replace(/:\d+$/, "").toLowerCase();
-  if (!allowedHosts.has(hostname)) {
-    return json({ error: "Staf only accepts local connections." }, 403);
+  const hostname = normalizeHostEntry(host);
+  if (!hostname || !allowedHosts.has(hostname)) {
+    const message =
+      allowedHosts.size === LOCAL_HOSTS.size
+        ? "Staf only accepts local connections."
+        : "This host address is not in Staf's allowed hosts list.";
+    return json({ error: message }, 403);
   }
-  if (req.method !== "GET" && req.method !== "HEAD" && !req.headers.has("x-staf-client")) {
-    return json({ error: "Missing the x-staf-client header." }, 403);
+  const rawForwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  if (rawForwardedHost) {
+    const forwardedHostname = normalizeHostEntry(rawForwardedHost);
+    if (!forwardedHostname || !allowedHosts.has(forwardedHostname)) {
+      return json({ error: "This host address is not in Staf's allowed hosts list." }, 403);
+    }
+  }
+  if (!isLocalRequest(req) && !auth.isAuthRequired()) {
+    return json(
+      { error: "Set a password in Settings -> Account from this computer before using Staf remotely." },
+      403,
+    );
+  }
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    if (!req.headers.has("x-staf-client")) {
+      return json({ error: "Missing the x-staf-client header." }, 403);
+    }
+    const origin = req.headers.get("origin")?.trim();
+    if (origin) {
+      const originHost = normalizeHostEntry(origin);
+      if (!originHost || !allowedHosts.has(originHost)) {
+        return json({ error: "Cross-site requests are not allowed." }, 403);
+      }
+    }
   }
   return null;
 }
@@ -974,7 +1009,8 @@ function json(body: unknown, status = 200, headers?: Record<string, string>): Re
 
 function requestOrigin(req: Request): string {
   const url = new URL(req.url);
-  const host = req.headers.get("host")?.trim();
+  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = forwardedHost || req.headers.get("host")?.trim();
   const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
   const proto = forwardedProto === "https" || forwardedProto === "http" ? forwardedProto : url.protocol.replace(/:$/, "");
   if (host) return `${proto}://${host}`;

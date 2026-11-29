@@ -50,6 +50,83 @@ export function resolvePort(env: Record<string, string | undefined> = process.en
   return port;
 }
 
+/** Extracts a normalized lowercase hostname (without port or path) from a host header or URL. */
+export function normalizeHostEntry(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.hostname.toLowerCase() || null;
+    } catch {
+      return null;
+    }
+  }
+  // Bracketed IPv6, with optional :port.
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    if (end === -1) return null;
+    return trimmed.slice(0, end + 1).toLowerCase();
+  }
+  // Unbracketed IPv6 (contains more than one colon) -> normalize with brackets.
+  const firstColon = trimmed.indexOf(":");
+  if (firstColon !== -1 && trimmed.indexOf(":", firstColon + 1) !== -1) {
+    return `[${trimmed.toLowerCase()}]`;
+  }
+  const withoutPath = trimmed.split("/")[0]!;
+  const withoutPort = withoutPath.replace(/:\d+$/, "");
+  const clean = withoutPort.trim().toLowerCase();
+  return clean || null;
+}
+
+/** Returns true when a bind address or Host header points only to this machine. */
+export function isLoopbackHost(raw: string): boolean {
+  const host = normalizeHostEntry(raw);
+  if (!host) return false;
+  if (host === "localhost" || host === "[::1]" || host === "127.0.0.1") return true;
+  if (/^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(host)) {
+    return true;
+  }
+  return false;
+}
+
+/** The bind address that the host listens on (default 127.0.0.1). */
+export function resolveHost(env: Record<string, string | undefined> = process.env): string {
+  const raw = env.STAF_HOST?.trim();
+  return raw || DEFAULT_HOST;
+}
+
+/** Optional public origin (such as https://mac-mini.tail12345.ts.net) for invite links and remote setup. */
+export function resolvePublicUrl(env: Record<string, string | undefined> = process.env): string | null {
+  const raw = env.STAF_PUBLIC_URL?.trim();
+  if (!raw) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`STAF_PUBLIC_URL must be a full http:// or https:// address, not "${raw}".`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`STAF_PUBLIC_URL must start with http:// or https://, not "${raw}".`);
+  }
+  return parsed.origin;
+}
+
+/** Additional allowed Host header hostnames from STAF_ALLOWED_HOSTS and STAF_PUBLIC_URL. */
+export function resolveAllowedHosts(env: Record<string, string | undefined> = process.env): string[] {
+  const hosts = new Set<string>();
+  for (const part of (env.STAF_ALLOWED_HOSTS ?? "").split(",")) {
+    const normalized = normalizeHostEntry(part);
+    if (normalized) hosts.add(normalized);
+  }
+  const publicUrl = resolvePublicUrl(env);
+  if (publicUrl) {
+    const publicHost = normalizeHostEntry(publicUrl);
+    if (publicHost) hosts.add(publicHost);
+  }
+  return [...hosts];
+}
+
 /** The address that CLI commands use to reach the running host. */
 export function resolveServerUrl(env: Record<string, string | undefined> = process.env): string {
   return env.STAF_URL ?? `http://${DEFAULT_HOST}:${resolvePort(env)}`;

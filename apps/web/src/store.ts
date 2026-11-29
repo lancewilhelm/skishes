@@ -48,6 +48,8 @@ export type Connection = "connecting" | "open" | "offline";
 export interface State {
   /** Current authentication state and signed-in person (null while bootstrapping). */
   auth: AuthStatus | null;
+  /** Error encountered while bootstrapping auth/connection (for example remote access blocked before password setup). */
+  bootError: string | null;
   /** Pending invite or password-reset token from `/?invite=...`. */
   inviteToken: string | null;
   /** Household members list (loaded for the host owner). */
@@ -165,6 +167,7 @@ const initialPreferences = readCachedPreferences();
 
 let state: State = {
   auth: null,
+  bootError: null,
   inviteToken: inviteFromSearch(location.search),
   people: [],
   threadId: threadFromPath(location.pathname),
@@ -1117,7 +1120,7 @@ async function handleUnauthorized(): Promise<void> {
 export async function loadAuthStatus(): Promise<AuthStatus | null> {
   try {
     const auth = await api.authStatus();
-    set({ auth });
+    set({ auth, bootError: null });
     if (auth.authenticated && !state.inviteToken) {
       startEventStream();
       loadEverything();
@@ -1125,8 +1128,11 @@ export async function loadAuthStatus(): Promise<AuthStatus | null> {
       stopEventStream();
     }
     return auth;
-  } catch {
-    set({ connection: "offline" });
+  } catch (error) {
+    set({
+      connection: "offline",
+      bootError: error instanceof Error ? error.message : "Could not reach Staf.",
+    });
     return null;
   }
 }
