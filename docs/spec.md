@@ -343,8 +343,17 @@ Later:
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).
-- **Usage and turn-stats views** (per-provider token, cost, and timing views built from
-  the stats already recorded in `staf.db`).
+- **Usage, context stats, and compaction controls** (per-provider token, cost, and timing
+  views built from the stats already recorded in `staf.db`, plus opt-in context window
+  stats and manual compaction or rollover controls — hidden by default so everyday chat
+  stays simple, with admin and per-user toggles for people who want them).
+- **Optional per-person provider accounts** (letting household members sign in with their
+  own provider account — for example, a shared Google AI Pro family account — instead of
+  sharing the host owner's harness login, while staying strictly within each provider's
+  terms of service).
+- **Self-hosted Staf development** (evolving Staf's coding, diff, and workspace workflows
+  so that Staf can eventually be used to develop Staf itself through supported harness
+  protocols).
 - **Google Calendar and Google Drive integrations** (opt-in read and approval-gated write
   tools per agent, reusing the same person-scoped Google Cloud OAuth client set up for
   Gmail).
