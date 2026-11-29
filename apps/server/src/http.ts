@@ -42,7 +42,6 @@ import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
-import type { GmailWatcher } from "./plugins/gmail-watcher.ts";
 import type { GmailService } from "./plugins/gmail.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -59,7 +58,6 @@ export interface HttpOptions {
   secrets: SecretStore;
   requests: PendingRequestService;
   gmail: GmailService;
-  gmailWatcher?: GmailWatcher;
   agents: Agents;
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
@@ -337,12 +335,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(options.gmail.disconnect(clearCredentials, requestOrigin(req)));
       }),
     },
-    "/api/plugins/gmail/poll": {
-      POST: api(async () => {
-        if (!options.gmailWatcher) throw new ChatError(404, "The Gmail watcher is not enabled.");
-        return json(await options.gmailWatcher.pollOnce(Date.now(), { force: true }));
-      }),
-    },
     "/api/plugins/gmail/callback": {
       GET: async (req: Bun.BunRequest) => {
         const rejected = checkRequest(req, allowedHosts);
@@ -385,7 +377,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/tasks/:id/run": {
-      POST: api((req) => json(options.scheduler.runNow(req.params.id!), 201)),
+      POST: api(async (req) => json(await options.scheduler.runNow(req.params.id!), 201)),
     },
     "/api/harnesses/:id/models": {
       GET: api(async (req) => {
@@ -672,12 +664,16 @@ function readToolsPatch(raw: unknown): Partial<Record<StafToolId, boolean>> {
 
 function readCreateTask(body: Record<string, unknown>): CreateScheduledTaskRequest {
   if (typeof body.name !== "string") throw new ChatError(400, "Give the scheduled task a name.");
-  if (typeof body.prompt !== "string") throw new ChatError(400, "Write a prompt for the scheduled task.");
   const patch = readUpdateTask(body);
   if (patch.schedule === undefined) throw new ChatError(400, "Include a schedule for the task.");
+  const prompt = patch.prompt ?? "";
+  if (!prompt.trim() && !patch.script) {
+    throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
+  }
   return {
     name: body.name,
-    prompt: body.prompt,
+    prompt,
+    ...(patch.script !== undefined ? { script: patch.script } : {}),
     schedule: patch.schedule,
     ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     ...(patch.harness !== undefined ? { harness: patch.harness } : {}),
@@ -696,6 +692,12 @@ function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskReque
   if (body.prompt !== undefined) {
     if (typeof body.prompt !== "string") throw new ChatError(400, "The task prompt must be text.");
     patch.prompt = body.prompt;
+  }
+  if (body.script !== undefined) {
+    if (body.script !== null && typeof body.script !== "string") {
+      throw new ChatError(400, "The task script must be text or null.");
+    }
+    patch.script = body.script;
   }
   if (body.schedule !== undefined) {
     patch.schedule = body.schedule as UpdateScheduledTaskRequest["schedule"];

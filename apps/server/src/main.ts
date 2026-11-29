@@ -5,6 +5,7 @@ import { createApp } from "./app.ts";
 import { apps, ask, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { DEFAULT_HOST, resolvePaths, resolvePort, VERSION } from "./config.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
+import { runToolCli } from "./mcp/tool-cli.ts";
 
 const HELP = `Staf ${VERSION}: a personal agent host
 
@@ -23,6 +24,7 @@ Usage:
   staf status                Show whether the host and harnesses are ready
   staf login codex           Sign Staf in to ChatGPT through Codex
   staf apps [--all]          List the ChatGPT apps that agents can be given
+  staf tool <name> [json]    Call an enabled Staf MCP tool (used by scheduled workspace scripts)
   staf mcp-bridge            Bridge stdio MCP calls to the running host (used by harnesses)
 
 Environment:
@@ -77,6 +79,8 @@ async function main(argv: string[]): Promise<number> {
       return login(args);
     case "apps":
       return apps(args);
+    case "tool":
+      return runToolCli(args);
     case "mcp-bridge":
       return runMcpBridge(args);
     case "version":

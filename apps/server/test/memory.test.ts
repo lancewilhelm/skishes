@@ -331,7 +331,8 @@ describe("MCP memory tool and scheduled-run proposals", () => {
     expect(snapBeforeReview.active.map((e) => e.text)).toEqual(["Drinks double espresso in the morning."]);
     expect(snapBeforeReview.proposed).toHaveLength(3);
 
-    const threadDetail = await client.getThread(ran.thread.id);
+    expect(ran.thread).not.toBeNull();
+    const threadDetail = await client.getThread(ran.thread!.id);
     expect(threadDetail.thread.pendingProposals).toBe(3);
     expect(threadDetail.proposals).toHaveLength(3);
     expect(threadDetail.proposals!.find((p) => p.id === replaceProposalId)?.targetText).toBe(
@@ -350,7 +351,7 @@ describe("MCP memory tool and scheduled-run proposals", () => {
       "notes: Weather API uses metric units.",
     ]);
 
-    const afterDetail = await client.getThread(ran.thread.id);
+    const afterDetail = await client.getThread(ran.thread!.id);
     expect(afterDetail.thread.pendingProposals).toBeUndefined();
     expect(afterDetail.proposals).toEqual([]);
   });

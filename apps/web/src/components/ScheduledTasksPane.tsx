@@ -76,7 +76,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
     <div className="drawer-scroll tasks-pane">
       <div className="tasks-head">
         <p className="tasks-intro">
-          Recurring or one-time runs for {agent.name}. Each run starts a new thread in your Inbox.
+          Recurring or one-time runs for {agent.name}. Runs that wake the agent start a new thread in your Inbox.
         </p>
         <button type="button" className="button primary tasks-new-btn" onClick={() => setEditor({ mode: "create" })}>
           <Icon name="plus" size={14} />
@@ -86,8 +86,8 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
 
       {agentBlocked && (
         <p className="field-note tasks-warn">
-          {agent.name} uses Gemini by default, which cannot run scheduled tasks yet. Pick ChatGPT or Claude on each
-          task below.
+          {agent.name} uses Gemini by default, which cannot run prompt-based scheduled tasks yet. Pick ChatGPT or
+          Claude on each task below, or use a script-only task.
         </p>
       )}
 
@@ -122,13 +122,20 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                   </button>
                 </div>
 
-                <p className="task-prompt-preview">{task.prompt}</p>
+                {task.script && (
+                  <p className="task-script-preview" title={task.script}>
+                    <code>{task.script}</code>
+                  </p>
+                )}
+                {task.prompt ? (
+                  <p className="task-prompt-preview">{task.prompt}</p>
+                ) : (
+                  <p className="task-prompt-preview">Script only — runs quietly without opening a thread.</p>
+                )}
 
                 <div className="task-meta">
                   {task.enabled ? (
-                    task.schedule.type === "gmail_new_mail" ? (
-                      <span>Watching Gmail</span>
-                    ) : task.nextRunAt ? (
+                    task.nextRunAt ? (
                       <span>Next: {formatTimestamp(task.nextRunAt)}</span>
                     ) : (
                       <span>Active</span>
@@ -211,6 +218,7 @@ function TaskForm({
     "codex";
 
   const [name, setName] = useState(task?.name ?? "");
+  const [script, setScript] = useState(task?.script ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
   const [scheduleType, setScheduleType] = useState<TaskSchedule["type"]>(task?.schedule.type ?? "daily");
   const [timeOfDay, setTimeOfDay] = useState(
@@ -228,12 +236,6 @@ function TaskForm({
   );
   const [runAtLocal, setRunAtLocal] = useState(() =>
     toLocalDateTimeInput(task?.schedule.type === "once" ? task.schedule.runAt : Date.now() + 60 * 60_000),
-  );
-  const [gmailQuery, setGmailQuery] = useState(
-    task?.schedule.type === "gmail_new_mail" ? (task.schedule.query ?? "") : "",
-  );
-  const [gmailPollMinutes, setGmailPollMinutes] = useState(
-    String(task?.schedule.type === "gmail_new_mail" ? (task.schedule.pollMinutes ?? 5) : 5),
   );
 
   const [useAgentDefault, setUseAgentDefault] = useState(
@@ -307,16 +309,6 @@ function TaskForm({
       const everyMinutes = Math.round(intervalUnit === "hours" ? parsed * 60 : parsed);
       return { type: "interval", everyMinutes };
     }
-    if (scheduleType === "gmail_new_mail") {
-      const q = gmailQuery.trim();
-      const poll = Math.round(Number(gmailPollMinutes));
-      if (!Number.isFinite(poll) || poll < 1 || poll > 1440) return null;
-      return {
-        type: "gmail_new_mail",
-        ...(q ? { query: q } : {}),
-        pollMinutes: poll,
-      };
-    }
     const ms = new Date(runAtLocal).getTime();
     if (!Number.isFinite(ms)) return null;
     return { type: "once", runAt: ms };
@@ -329,6 +321,10 @@ function TaskForm({
     if (change.fast !== undefined) setFast(change.fast);
   };
 
+  const hasPrompt = prompt.trim().length > 0;
+  const hasScript = script.trim().length > 0;
+  const isScriptOnly = hasScript && !hasPrompt;
+
   const save = async () => {
     const schedule = buildSchedule();
     if (!schedule) return;
@@ -336,12 +332,13 @@ function TaskForm({
     const input: CreateScheduledTaskRequest = {
       name,
       prompt,
+      script: script.trim() || null,
       schedule,
       enabled: task?.enabled ?? true,
-      harness: useAgentDefault ? null : harness,
-      model: useAgentDefault ? null : model,
-      effort: useAgentDefault ? null : effort,
-      fast: useAgentDefault ? false : fast,
+      harness: isScriptOnly || useAgentDefault ? null : harness,
+      model: isScriptOnly || useAgentDefault ? null : model,
+      effort: isScriptOnly || useAgentDefault ? null : effort,
+      fast: isScriptOnly || useAgentDefault ? false : fast,
     };
     const result = await saveScheduledTask(agent.id, task?.id ?? null, input);
     setBusy(false);
@@ -362,7 +359,7 @@ function TaskForm({
     .filter(Boolean)
     .join(" · ");
 
-  const canSubmit = !busy && name.trim().length > 0 && prompt.trim().length > 0 && buildSchedule() !== null;
+  const canSubmit = !busy && name.trim().length > 0 && (hasPrompt || hasScript) && buildSchedule() !== null;
 
   return (
     <form
@@ -401,9 +398,6 @@ function TaskForm({
                 { id: "daily", label: "Daily / Weekly" },
                 { id: "interval", label: "Every N…" },
                 { id: "once", label: "One time" },
-                ...(task?.schedule.type === "gmail_new_mail"
-                  ? ([{ id: "gmail_new_mail", label: "New Gmail" }] as const)
-                  : []),
               ] as const
             ).map((option) => (
               <button
@@ -486,51 +480,41 @@ function TaskForm({
               required
             />
           )}
-
-          {scheduleType === "gmail_new_mail" && (
-            <div className="schedule-daily">
-              <div className="interval-row">
-                <span className="interval-label">Check every</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={gmailPollMinutes}
-                  onChange={(e) => setGmailPollMinutes(e.target.value)}
-                  aria-label="Gmail poll interval in minutes"
-                  required
-                />
-                <span className="interval-label">minutes</span>
-              </div>
-              <input
-                type="text"
-                value={gmailQuery}
-                onChange={(e) => setGmailQuery(e.target.value)}
-                placeholder="Optional Gmail filter, e.g. -category:promotions"
-                aria-label="Optional Gmail filter query"
-                maxLength={300}
-              />
-              <p className="field-note">
-                Polls Gmail on this interval with zero AI calls until matching new mail arrives. You can also ask the
-                agent in chat to adjust this filter or polling interval.
-              </p>
-            </div>
-          )}
         </div>
 
         <label className="field">
-          <span>Prompt</span>
+          <span>Workspace script (optional)</span>
+          <input
+            type="text"
+            value={script}
+            onChange={(e) => setScript(e.target.value)}
+            placeholder="For example, scripts/check-mail.sh"
+            maxLength={500}
+          />
+          <p className="field-note">
+            Command that runs inside {agent.name}'s workspace with access to <code>staf tool</code>. Leave Prompt empty
+            to run only the script, or include a Prompt to wake the agent only when the script prints output.
+          </p>
+        </label>
+
+        <label className="field">
+          <span>{hasScript ? "Prompt (optional when a script is set)" : "Prompt"}</span>
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            rows={6}
-            placeholder="What should this agent do when this task runs?"
-            required
+            rows={hasScript ? 4 : 6}
+            placeholder={
+              hasScript
+                ? "Optional: what should this agent do with the script's output?"
+                : "What should this agent do when this task runs?"
+            }
+            required={!hasScript}
           />
         </label>
 
-        <div className="field">
-          <span>Model</span>
+        {!isScriptOnly && (
+          <div className="field">
+            <span>Model</span>
           {!agentBlocked && (
             <label className="task-override-row">
               <input
@@ -600,7 +584,8 @@ function TaskForm({
           <p className="field-note model-note">
             Scheduled tasks run on ChatGPT or Claude. Fast mode stays off unless you turn it on here.
           </p>
-        </div>
+          </div>
+        )}
       </div>
 
       <footer className="drawer-foot">

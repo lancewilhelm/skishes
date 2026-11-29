@@ -1,0 +1,165 @@
+# Automations, scripts, and integrations
+
+Staf lets you combine time-based schedules, lightweight workspace scripts, and opt-in
+integrations (starting with Gmail) so that each agent can check for updates quietly and
+open a thread in your Inbox only when something actually needs attention.
+
+## Three kinds of scheduled tasks
+
+Every scheduled task uses one of three time schedules: **Daily / Weekly** (local time of
+day, optionally limited to specific weekdays), **Every N…** (every 5 minutes up to 7 days),
+or **One time** (a single local date and time).
+
+What happens when the schedule fires depends on whether you fill in **Workspace script**,
+**Prompt**, or both:
+
+1. **Prompt only** (`script` empty, `prompt` set):
+   Staf starts a new thread in your Inbox and runs the agent with that prompt. Use this for
+   scheduled briefings, weekly reviews, or any job that should always produce a response.
+2. **Script only** (`script` set, `prompt` empty):
+   Staf runs the command inside the agent's workspace directory and records whether it
+   succeeded or failed. It does not call an AI model and does not open an Inbox thread. Use
+   this for housekeeping, backups, or data fetches that write files into the workspace.
+3. **Script-gated agent task** (`script` set, `prompt` set):
+   Staf runs the script first.
+   - If the script exits with code `0` and prints nothing to stdout, Staf records a quiet
+     success and stops. It spends zero AI tokens and creates no Inbox thread.
+   - If the script exits with code `0` and prints non-empty stdout, Staf opens a new Inbox
+     thread, prepends the script's output to your prompt, and wakes the agent to act on it.
+   - If the script exits with a non-zero code or times out (60 seconds), Staf records the
+     error on the task card and does not wake the agent.
+
+You can create or edit any of these from an agent's **Scheduled tasks** tab, or ask the
+agent in chat to write a script into its workspace and schedule it for you.
+
+## Calling Staf tools from scripts (`staf tool`)
+
+Workspace scripts never read `~/.staf/secrets.json` or raw OAuth tokens directly. Instead,
+when Staf runs a scheduled workspace script, it gives that child process:
+
+- A `staf` command on `PATH` (placed in `~/.staf/bin/staf` automatically).
+- `STAF_URL` pointing to the local Staf server.
+- A short-lived `STAF_RUN_TOKEN` scoped to that single agent and script execution. Staf
+  revokes the token as soon as the script exits.
+
+Inside the script, you can list or invoke any Staf MCP tool that is enabled for that agent:
+
+```sh
+staf tool list
+staf tool gmail_search '{"query":"is:unread newer_than:1d","maxResults":10}'
+staf tool gmail_get_message '{"id":"19a1b2c3d4e5"}'
+```
+
+`staf tool` prints the tool's text output (usually JSON) to stdout and exits with a
+non-zero status if the tool call fails. You can also pass `-` to read the JSON arguments
+from stdin.
+
+### Safety limits for script runs
+
+Because scheduled scripts run unattended with no active chat thread:
+
+- A script can only call tools that are enabled for its own agent in the agent's **Tools**
+  tab (for example, `gmail_read` must be enabled before a script can call `gmail_search`).
+- Interactive or side-effecting tools that require a chat thread or human approval are
+  blocked during script runs: `attach_file`, `request_secret`, `gmail_send_message`, and
+  `gmail_modify_labels`. If a script detects something that needs a reply or a label
+  change, print a summary to stdout so that the agent wakes up in an Inbox thread and asks
+  for your approval there.
+- Scripts time out after 60 seconds and have stdout capped at 64 KB.
+
+## Example: a quiet Gmail monitor script
+
+Rather than hardcoding a single polling watcher for every integration inside Staf, each
+agent can keep a small check script tailored to what you care about.
+
+Suppose your agent has **Read Gmail** enabled in its **Tools** tab. You can ask the agent
+in chat:
+
+> "Check my inbox every 15 minutes for unread mail from my manager or family that isn't a
+> newsletter, and only wake up if there is something new I haven't seen yet."
+
+The agent can write a small script such as `scripts/check-mail.py` inside its workspace:
+
+```python
+#!/usr/bin/env python3
+import json
+import pathlib
+import subprocess
+
+STATE_FILE = pathlib.Path("state/seen-mail.json")
+QUERY = "is:unread -category:promotions -category:social newer_than:2d"
+
+raw = subprocess.check_output(
+    ["staf", "tool", "gmail_search", json.dumps({"query": QUERY, "maxResults": 10})],
+    text=True,
+)
+payload = json.loads(raw)
+messages = payload.get("messages", [])
+
+seen = set()
+if STATE_FILE.exists():
+    seen = set(json.loads(STATE_FILE.read_text()))
+
+fresh = [m for m in messages if m["id"] not in seen]
+STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+STATE_FILE.write_text(json.dumps(sorted(seen | {m["id"] for m in messages})[-200:]))
+
+if fresh:
+    print(json.dumps({"newMessages": fresh}, indent=2))
+```
+
+Then the agent schedules a task with:
+
+- **Schedule**: Every 15 minutes
+- **Workspace script**: `python3 scripts/check-mail.py`
+- **Prompt**: `Review these newly arrived unread emails. Summarize anything that needs my attention today and include direct links. Ignore low-priority notifications.`
+
+When nothing new matches, `scripts/check-mail.py` prints nothing and exits `0` — zero AI
+tokens spent and zero clutter in your Inbox. When a matching email arrives, Staf wakes the
+agent with the JSON output from the script and opens a thread in your Inbox.
+
+## Secrets, Gmail OAuth, and approvals
+
+### Person-scoped secrets
+
+Integration credentials live on the host in `~/.staf/secrets.json` (file mode `0600`),
+outside agent folders and outside SQLite chat transcripts.
+
+- You can manage saved secrets in **Settings → Secrets**.
+- During an interactive chat, an agent can also call `request_secret` to open a private
+  inline card inside the conversation. Values submitted in that card go straight to the
+  host secret store and never appear in the chat transcript or in the model's context.
+
+### Connecting Gmail
+
+Gmail uses direct OAuth 2.0 with PKCE inside Staf — no external Gmail CLI is required.
+One Gmail connection is shared across all of your agents that you explicitly grant access
+to.
+
+1. Open **Settings → Integrations** (or ask any agent in chat to help you connect Gmail).
+2. Enter the Google Cloud OAuth Client ID and Client Secret for your personal Google Cloud
+   project, with the redirect URI shown in **Settings → Integrations** (typically
+   `http://127.0.0.1:4280/api/plugins/gmail/callback`).
+3. Click **Connect Gmail** and finish Google's consent flow in your browser.
+4. Enable **Read Gmail** and/or **Draft, send, and label Gmail** for the specific agents
+   that should have access — either right on the **Settings → Integrations** card or in
+   each agent's **Tools** tab.
+
+When you change an agent's enabled tools, Staf automatically resets idle harness sessions
+for that agent so that persistent-session harnesses such as Codex pick up the updated tool
+list on the next message.
+
+### Per-agent permissions and inline approvals
+
+Email access is off by default for every agent and splits into two independent toggles:
+
+- **Read Gmail (`gmail_read`)**: enables `gmail_search`, `gmail_get_message`,
+  `gmail_get_thread`, and `gmail_list_labels`. Email bodies and headers are returned with
+  an explicit marker noting that they are untrusted external content.
+- **Draft, send, and label Gmail (`gmail_write`)**: enables `gmail_create_draft` directly,
+  plus `gmail_send_message` and `gmail_modify_labels`, which pause and show an inline
+  approval card in the thread before Staf touches Gmail.
+
+When an approval card appears, you can review the exact recipients, subject, body, or
+label changes and click **Approve** or **Reject**. Rejecting returns a clear denial to the
+agent without sending or modifying anything.

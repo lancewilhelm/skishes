@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
@@ -188,7 +188,7 @@ function startApp(gmailFetch: (input: string, init?: RequestInit) => Promise<Res
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, harness, url, client: new StafClient(url) };
+  return { app, paths, harness, url, client: new StafClient(url) };
 }
 
 async function mcpCall(url: string, token: string, name: string, args: Record<string, unknown> = {}): Promise<any> {
@@ -418,95 +418,9 @@ describe("Gmail integration (slice 4b)", () => {
     await app.chat.idle();
   });
 
-  test("GmailWatcher baselines historyId, respects pollMinutes, triggers matching gmail_new_mail tasks, deduplicates, and resets idle sessions on tool changes", async () => {
-    let historyResponses: Array<{ status: number; body: Record<string, unknown> }> = [
-      {
-        status: 200,
-        body: {
-          historyId: "1005",
-          history: [
-            {
-              messagesAdded: [
-                { message: { id: "msg-urgent" } },
-                { message: { id: "msg-promo" } },
-                { message: { id: "msg-draft" } },
-              ],
-            },
-          ],
-        },
-      },
-      // Second poll returns same ID plus expired history on third poll.
-      {
-        status: 200,
-        body: {
-          historyId: "1006",
-          history: [{ messagesAdded: [{ message: { id: "msg-urgent" } }] }],
-        },
-      },
-      { status: 404, body: { error: { message: "History ID too old" } } },
-    ];
-
-    const customFetch = async (input: string, _init?: RequestInit): Promise<Response> => {
-      if (input === "https://oauth2.googleapis.com/token") {
-        return Response.json({
-          access_token: "acc-watch",
-          refresh_token: "ref-watch",
-          expires_in: 3600,
-        });
-      }
-      if (input === "https://gmail.googleapis.com/gmail/v1/users/me/profile") {
-        return Response.json({ emailAddress: "alex@example.com", historyId: "1000" });
-      }
-      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/history?")) {
-        const next = historyResponses.shift() ?? { status: 200, body: { historyId: "1006" } };
-        return Response.json(next.body, { status: next.status });
-      }
-      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/msg-urgent?")) {
-        return Response.json({
-          id: "msg-urgent",
-          threadId: "thr-u",
-          labelIds: ["INBOX", "UNREAD"],
-          snippet: "Gate changed to C4",
-          payload: {
-            headers: [
-              { name: "From", value: "Airlines <alerts@air.example>" },
-              { name: "To", value: "alex@example.com" },
-              { name: "Subject", value: "Flight gate update" },
-            ],
-          },
-        });
-      }
-      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/msg-promo?")) {
-        return Response.json({
-          id: "msg-promo",
-          threadId: "thr-p",
-          labelIds: ["INBOX", "CATEGORY_PROMOTIONS"],
-          snippet: "50% off socks",
-          payload: {
-            headers: [
-              { name: "From", value: "Store <sales@store.example>" },
-              { name: "Subject", value: "Big sale" },
-            ],
-          },
-        });
-      }
-      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/msg-draft?")) {
-        return Response.json({
-          id: "msg-draft",
-          threadId: "thr-d",
-          labelIds: ["DRAFT"],
-          snippet: "Unfinished",
-          payload: { headers: [{ name: "Subject", value: "Draft" }] },
-        });
-      }
-      if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages?")) {
-        // Only msg-urgent matches the "-category:promotions" filter.
-        return Response.json({ messages: [{ id: "msg-urgent" }] });
-      }
-      return Response.json({ error: { message: `Unhandled: ${input}` } }, { status: 404 });
-    };
-
-    const { app, harness, url, client } = startApp(customFetch);
+  test("script-only and script-gated scheduled tasks use staf tool safely, revoke tokens, block write tools, and reset idle sessions on tool changes", async () => {
+    const fake = createFakeGoogleFetch();
+    const { app, paths, harness, url, client } = startApp(fake.handler);
 
     // Connect Gmail.
     await client.saveGmailCredentials({
@@ -517,10 +431,7 @@ describe("Gmail integration (slice 4b)", () => {
     const state = new URL(started.url).searchParams.get("state")!;
     await fetch(`${url}/api/plugins/gmail/callback?code=c1&state=${encodeURIComponent(state)}`);
 
-    // No triggers yet -> poll skips without touching Gmail.
-    expect((await app.gmailWatcher.pollOnce()).status).toBe("skipped");
-
-    // Create an inbox-monitor agent with a 15-minute gmail_new_mail trigger.
+    // Create an agent with Gmail read + write enabled.
     const monitor = await client.createAgent({
       name: "Inbox Monitor",
       harness: "codex",
@@ -528,55 +439,124 @@ describe("Gmail integration (slice 4b)", () => {
       effort: null,
       fast: false,
       instructions: "",
-      tools: { gmail_read: true },
+      tools: { gmail_read: true, gmail_write: true },
     });
-    const triggerTask = await client.createScheduledTask(monitor.id, {
-      name: "Triage inbox",
-      prompt: "Summarize important arrivals.",
-      schedule: { type: "gmail_new_mail", query: "-category:promotions", pollMinutes: 15 },
-    });
-    expect(triggerTask.nextRunAt).toBeNull();
+    const monitorWorkspace = join(paths.agents, monitor.id, "workspace");
+    const scriptsDir = join(monitorWorkspace, "scripts");
+    mkdirSync(scriptsDir, { recursive: true });
 
-    const t0 = 1_800_000_000_000;
-    // First poll baselines historyId without triggering on old mail.
-    expect(await app.gmailWatcher.pollOnce(t0, { force: false })).toEqual({
-      status: "baselined",
-      newMessages: 0,
-      triggeredTasks: [],
+    // 1) Script-only task calls `staf tool gmail_search` via the PATH shim and saves the output + token.
+    const fetchScript = join(scriptsDir, "fetch-mail.sh");
+    writeFileSync(
+      fetchScript,
+      [
+        "#!/bin/sh",
+        "set -eu",
+        'printf "%s" "$STAF_RUN_TOKEN" > last-token.txt',
+        `staf tool gmail_search '{"query":"is:unread","maxResults":5}' > fetched.json`,
+      ].join("\n") + "\n",
+      { mode: 0o755 },
+    );
+    chmodSync(fetchScript, 0o755);
+
+    const scriptOnlyTask = await client.createScheduledTask(monitor.id, {
+      name: "Sync unread snapshot",
+      script: "scripts/fetch-mail.sh",
+      schedule: { type: "interval", everyMinutes: 15 },
+    });
+    expect(scriptOnlyTask.script).toBe("scripts/fetch-mail.sh");
+    expect(scriptOnlyTask.prompt).toBe("");
+
+    const scriptOnlyRes = await client.runScheduledTask(scriptOnlyTask.id);
+    expect(scriptOnlyRes.thread).toBeNull();
+    expect((await client.listThreads()).filter((t) => t.agentId === monitor.id)).toHaveLength(0);
+
+    const fetched = JSON.parse(readFileSync(join(monitorWorkspace, "fetched.json"), "utf8"));
+    expect(fetched.messages).toHaveLength(1);
+    expect(fetched.messages[0].subject).toBe("Your flight tomorrow");
+
+    // Token used by the script must be revoked immediately after exit.
+    const leakedToken = readFileSync(join(monitorWorkspace, "last-token.txt"), "utf8");
+    expect(leakedToken).toStartWith("staf_run_");
+    const postExit = await fetch(`${url}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${leakedToken}`,
+        "x-staf-client": "staf-tool",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(postExit.status).toBe(401);
+
+    // 2) Script-gated agent task: quiet skip when stdout is empty, wakes agent when stdout is non-empty.
+    const checkScript = join(scriptsDir, "check-mail.sh");
+    writeFileSync(
+      checkScript,
+      [
+        "#!/bin/sh",
+        "set -eu",
+        'if [ -f trigger.flag ]; then',
+        `  staf tool gmail_search '{"query":"is:unread"}'`,
+        "fi",
+      ].join("\n") + "\n",
+      { mode: 0o755 },
+    );
+    chmodSync(checkScript, 0o755);
+
+    const gatedTask = await client.createScheduledTask(monitor.id, {
+      name: "Important mail check",
+      script: "scripts/check-mail.sh",
+      prompt: "Summarize what arrived in the check output.",
+      schedule: { type: "interval", everyMinutes: 15 },
     });
 
-    // 5 minutes later (under pollMinutes: 15): non-forced poll skips without calling Gmail!
-    expect(await app.gmailWatcher.pollOnce(t0 + 5 * 60_000, { force: false })).toEqual({
-      status: "skipped",
-      newMessages: 0,
-      triggeredTasks: [],
-    });
+    // Empty stdout -> quiet skip, zero threads created.
+    const quietRes = await client.runScheduledTask(gatedTask.id);
+    expect(quietRes.thread).toBeNull();
+    expect((await client.listThreads()).filter((t) => t.agentId === monitor.id)).toHaveLength(0);
+    const afterQuiet = (await client.listScheduledTasks(monitor.id)).find((t) => t.id === gatedTask.id)!;
+    expect(afterQuiet.lastRunStatus).toBe("complete");
+    expect(afterQuiet.lastRunError).toBeNull();
 
-    // 15 minutes later: poll sees 3 messages, filters out draft + promo, and triggers the task on msg-urgent!
+    // Non-empty stdout -> opens Inbox thread and prepends script stdout to the prompt.
+    writeFileSync(join(monitorWorkspace, "trigger.flag"), "1");
     const turnPromise = harness.nextTurn();
-    const poll2 = await app.gmailWatcher.pollOnce(t0 + 15 * 60_000, { force: false });
-    expect(poll2).toEqual({
-      status: "checked",
-      newMessages: 3,
-      triggeredTasks: [triggerTask.id],
-    });
-    const monitorTurn = await turnPromise;
-    expect(monitorTurn.input).toContain("Flight gate update");
-    expect(monitorTurn.input).not.toContain("Big sale");
-    expect(monitorTurn.input).toContain("prompt injection");
-
+    const awakeRes = await client.runScheduledTask(gatedTask.id);
+    expect(awakeRes.thread).not.toBeNull();
+    const turn = await turnPromise;
+    expect(turn.input).toContain("[Scheduled check script output]");
+    expect(turn.input).toContain("Your flight tomorrow");
+    expect(turn.input).toContain("Summarize what arrived in the check output.");
     harness.release();
     await app.scheduler.idle();
 
-    // Duplicate message ID in next poll does NOT re-trigger.
-    const poll3 = await app.gmailWatcher.pollOnce(t0 + 30 * 60_000, { force: false });
-    expect(poll3).toEqual({ status: "checked", newMessages: 0, triggeredTasks: [] });
+    // 3) Blocked interactive/write tools (gmail_send_message) fail cleanly without waking the agent.
+    const sendScript = join(scriptsDir, "try-send.sh");
+    writeFileSync(
+      sendScript,
+      [
+        "#!/bin/sh",
+        "set -eu",
+        `staf tool gmail_send_message '{"to":"bob@example.com","subject":"Hi","body":"No"}'`,
+      ].join("\n") + "\n",
+      { mode: 0o755 },
+    );
+    chmodSync(sendScript, 0o755);
 
-    // Expired historyId (404) re-baselines cleanly without throwing.
-    const poll4 = await app.gmailWatcher.pollOnce(t0 + 45 * 60_000, { force: false });
-    expect(poll4.status).toBe("baselined");
+    const blockedTask = await client.createScheduledTask(monitor.id, {
+      name: "Attempt blocked send",
+      script: "scripts/try-send.sh",
+      prompt: "Should never wake up.",
+      schedule: { type: "interval", everyMinutes: 15 },
+    });
+    const blockedRes = await client.runScheduledTask(blockedTask.id);
+    expect(blockedRes.thread).toBeNull();
+    const afterBlocked = (await client.listScheduledTasks(monitor.id)).find((t) => t.id === blockedTask.id)!;
+    expect(afterBlocked.lastRunStatus).toBe("failed");
+    expect(afterBlocked.lastRunError).toContain("cannot be called from a background script");
 
-    // Updating tools on an agent resets saved sessionId on idle threads so Codex reloads MCP tools.
+    // 4) Updating tools on an agent resets saved sessionId on idle threads so Codex reloads MCP tools.
     const briefing = await client.createAgent({
       name: "Morning Intel",
       harness: "codex",

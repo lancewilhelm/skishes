@@ -1,7 +1,15 @@
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** How the currently active turn was started. */
 export type RunTrigger = "chat" | "schedule";
+
+/** Prefix for thread IDs used by background script runs (no conversation thread open). */
+export const SCRIPT_THREAD_PREFIX = "script:";
+
+export function isScriptRun(context: Pick<RunContext, "threadId">): boolean {
+  return context.threadId.startsWith(SCRIPT_THREAD_PREFIX);
+}
 
 /** Metadata for one currently active agent turn, verified by the Staf host on every MCP tool call. */
 export interface RunContext {
@@ -98,6 +106,24 @@ export class RunTokenStore {
   }
 
   /**
+   * Issues a short-lived, single-use run token for a scheduled workspace script so it can
+   * call the agent's enabled read-only Staf MCP tools via `staf tool` without ever seeing
+   * raw credentials or OAuth tokens.
+   */
+  beginScriptRun(input: { agentId: string; taskId: string }): { token: string; end: () => void } {
+    const scriptId = `${SCRIPT_THREAD_PREFIX}${crypto.randomUUID()}`;
+    return this.beginRun({
+      agentId: input.agentId,
+      threadId: scriptId,
+      messageId: scriptId,
+      trigger: "schedule",
+      taskId: input.taskId,
+      harnessId: "script",
+      singleTurn: true,
+    });
+  }
+
+  /**
    * Verifies a token for read-only MCP handshake calls (`initialize`, `ping`, `tools/list`).
    * A token remains valid for handshakes until it is revoked.
    */
@@ -168,4 +194,30 @@ export function defaultBridgeConfig(serverUrl: string, token: string): McpBridge
     args: ["run", entry, "mcp-bridge", "--url", cleanUrl],
     env: { STAF_RUN_TOKEN: token },
   };
+}
+
+/**
+ * Ensures `<stafHome>/bin/staf` exists as an executable shim so workspace scripts can run
+ * `staf tool <name> '<json>'` identically in both development (`bun run`) and compiled
+ * production binaries (`dist/staf`). Returns the directory path to prepend to `PATH`.
+ */
+export function ensureStafBinShim(stafHome: string): string {
+  const binDir = join(stafHome, "bin");
+  mkdirSync(binDir, { recursive: true, mode: 0o700 });
+  const shimPath = join(binDir, "staf");
+  const isCompiled = typeof Bun !== "undefined" && Bun.main.startsWith("/$bunfs/");
+  const execLine = isCompiled
+    ? `exec ${shellQuote(process.execPath)} "$@"`
+    : `exec ${shellQuote(process.execPath)} run ${shellQuote(join(import.meta.dir, "..", "main.ts"))} "$@"`;
+  writeFileSync(shimPath, `#!/bin/sh\n${execLine}\n`, { mode: 0o700 });
+  try {
+    chmodSync(shimPath, 0o700);
+  } catch {
+    // Best-effort on filesystems that ignore chmod.
+  }
+  return binDir;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
 }

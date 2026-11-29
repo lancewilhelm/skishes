@@ -30,7 +30,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 const DEFAULT_PERSON_ID = "default";
 
 /** Full per-message metadata stored in SQLite, including raw provider fields not exposed to clients. */
@@ -94,6 +94,7 @@ interface ScheduledTaskRow {
   agent_id: string;
   name: string;
   prompt: string;
+  script: string | null;
   schedule: string;
   enabled: number;
   harness: string | null;
@@ -205,6 +206,14 @@ export class Store {
     if (version < 10) this.migrateToV10();
     if (version < 11) this.migrateToV11();
     if (version < 12) this.migrateToV12();
+    if (version < 13) this.migrateToV13();
+  }
+
+  private migrateToV13(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE scheduled_tasks ADD COLUMN script TEXT");
+      this.db.run("PRAGMA user_version = 13");
+    })();
   }
 
   private migrateToV12(): void {
@@ -878,6 +887,7 @@ export class Store {
     agentId: string;
     name: string;
     prompt: string;
+    script: string | null;
     schedule: TaskSchedule;
     enabled: boolean;
     harness: string | null;
@@ -892,6 +902,7 @@ export class Store {
       agentId: input.agentId,
       name: input.name,
       prompt: input.prompt,
+      script: input.script,
       schedule: input.schedule,
       enabled: input.enabled,
       harness: input.harness,
@@ -909,10 +920,10 @@ export class Store {
     this.db
       .query(
         `INSERT INTO scheduled_tasks (
-           id, agent_id, name, prompt, schedule, enabled, harness, model, effort, fast,
+           id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast,
            next_run_at, last_run_at, last_run_thread_id, last_run_status, last_run_error, created_at, updated_at
          ) VALUES (
-           $id, $agentId, $name, $prompt, $schedule, $enabled, $harness, $model, $effort, $fast,
+           $id, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast,
            $nextRunAt, NULL, NULL, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
@@ -921,6 +932,7 @@ export class Store {
         agentId: task.agentId,
         name: task.name,
         prompt: task.prompt,
+        script: task.script,
         schedule: JSON.stringify(task.schedule),
         enabled: task.enabled ? 1 : 0,
         harness: task.harness,
@@ -966,6 +978,7 @@ export class Store {
     patch: {
       name?: string;
       prompt?: string;
+      script?: string | null;
       schedule?: TaskSchedule;
       enabled?: boolean;
       harness?: string | null;
@@ -985,6 +998,7 @@ export class Store {
       ...current,
       name: patch.name ?? current.name,
       prompt: patch.prompt ?? current.prompt,
+      script: patch.script === undefined ? current.script : patch.script,
       schedule: patch.schedule ?? current.schedule,
       enabled: patch.enabled ?? current.enabled,
       harness: patch.harness === undefined ? current.harness : patch.harness,
@@ -1001,7 +1015,7 @@ export class Store {
     this.db
       .query(
         `UPDATE scheduled_tasks SET
-           name = $name, prompt = $prompt, schedule = $schedule, enabled = $enabled,
+           name = $name, prompt = $prompt, script = $script, schedule = $schedule, enabled = $enabled,
            harness = $harness, model = $model, effort = $effort, fast = $fast,
            next_run_at = $nextRunAt, last_run_at = $lastRunAt, last_run_thread_id = $lastRunThreadId,
            last_run_status = $lastRunStatus, last_run_error = $lastRunError, updated_at = $updatedAt
@@ -1011,6 +1025,7 @@ export class Store {
         id,
         name: next.name,
         prompt: next.prompt,
+        script: next.script,
         schedule: JSON.stringify(next.schedule),
         enabled: next.enabled ? 1 : 0,
         harness: next.harness,
@@ -1465,6 +1480,7 @@ function toScheduledTask(row: ScheduledTaskRow): ScheduledTask {
     agentId: row.agent_id,
     name: row.name,
     prompt: row.prompt,
+    script: row.script ?? null,
     schedule: JSON.parse(row.schedule) as TaskSchedule,
     enabled: row.enabled === 1,
     harness: row.harness,

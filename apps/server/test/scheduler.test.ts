@@ -140,23 +140,24 @@ describe("scheduled tasks over HTTP", () => {
       taskId: task.id,
       settledAt: null,
     });
-    expect(run.thread.title).toStartWith("Morning Paper · ");
+    expect(run.thread).not.toBeNull();
+    expect(run.thread!.title).toStartWith("Morning Paper · ");
     await app.scheduler.idle();
 
     const afterRun = (await client.listScheduledTasks(agent.id))[0]!;
     expect(afterRun.lastRunStatus).toBe("complete");
-    expect(afterRun.lastRunThreadId).toBe(run.thread.id);
+    expect(afterRun.lastRunThreadId).toBe(run.thread!.id);
     expect(afterRun.enabled).toBe(false);
     expect(claude.requests[0]!.input).toBe("Compile today's news for Lisbon.");
 
     // Deleting the run thread clears lastRunThreadId.
-    await client.deleteThread(run.thread.id);
+    await client.deleteThread(run.thread!.id);
     expect((await client.listScheduledTasks(agent.id))[0]!.lastRunThreadId).toBeNull();
 
     // Resume and fire a due tick.
     const resumed = await client.updateScheduledTask(task.id, { enabled: true });
     const dueTime = resumed.nextRunAt! + 1000;
-    const started = app.scheduler.tick(dueTime);
+    const started = await app.scheduler.tick(dueTime);
     expect(started).toHaveLength(1);
     await app.scheduler.idle();
 
@@ -171,7 +172,7 @@ describe("scheduled tasks over HTTP", () => {
       prompt: "Check ferry times",
       schedule: { type: "once", runAt: onceAt },
     });
-    app.scheduler.tick(onceAt + 1000);
+    await app.scheduler.tick(onceAt + 1000);
     await app.scheduler.idle();
     const afterOnce = (await client.listScheduledTasks(agent.id)).find((t) => t.id === once.id)!;
     expect(afterOnce.enabled).toBe(false);

@@ -309,11 +309,12 @@ Each slice is used live before the next one starts.
      Integrations**, shared across all of a person's agents) and opt-in Gmail MCP tools
      (`gmail_read`: search/read/labels; `gmail_write`: draft plus approval-gated send and
      label updates). Done.
-   - 4c: Background Gmail History API polling (`GmailWatcher`) with configurable
-     `pollMinutes` and optional Gmail search filters (created conversationally by agents
-     while keeping the manual Scheduled Tasks form strictly time-based), quick per-agent
-     Gmail access toggles in **Settings → Integrations**, and automatic idle session resets
-     when an agent's enabled tools change. Done.
+   - 4c: Script-backed and script-gated scheduled tasks (`script` on `scheduled_tasks`,
+     running inside the agent's workspace with `staf tool` on `PATH` and a short-lived
+     scoped run token that enforces per-agent tool grants and blocks interactive/write
+     tools; quiet skip when stdout is empty), quick per-agent Gmail access toggles in
+     **Settings → Integrations**, and automatic idle session resets when an agent's
+     enabled tools change. See [automations.md](automations.md). Done.
 5. **People.** A second person's account, their own agents, scheduled tasks, preferences,
    and per-person scoping. Only agents owned by the account holder may allow harness apps.
 6. **Reach.** Sign-in, home-network access, the PWA, and push notifications.

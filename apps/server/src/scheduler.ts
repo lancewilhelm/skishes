@@ -9,6 +9,7 @@ import {
 import { AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
+import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
 import type { Store } from "./store.ts";
 
@@ -16,13 +17,27 @@ const TICK_MS = 15_000;
 /** Missed recurring runs older than this grace window advance to the next future slot on startup. */
 const MISSED_GRACE_MS = 5 * 60_000;
 const MAX_TASK_NAME = 80;
+const MAX_TASK_SCRIPT = 2_000;
+const SCRIPT_TIMEOUT_MS = 60_000;
+const MAX_SCRIPT_OUTPUT = 32_000;
 const ANTIGRAVITY_ERROR =
   "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
+
+export interface SchedulerScriptOptions {
+  runTokens?: RunTokenStore | null;
+  getServerUrl?: (() => string | null) | null;
+  stafHome?: string | null;
+  scriptTimeoutMs?: number;
+}
 
 export class Scheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly activeRuns = new Set<string>();
   private readonly watchers = new Set<Promise<void>>();
+  private readonly runTokens: RunTokenStore | null;
+  private readonly getServerUrl: (() => string | null) | null;
+  private readonly stafHome: string | null;
+  private readonly scriptTimeoutMs: number;
 
   constructor(
     private readonly store: Store,
@@ -30,7 +45,13 @@ export class Scheduler {
     private readonly chat: ChatService,
     private readonly bus: EventBus,
     private readonly harnessOverride: string | null = null,
-  ) {}
+    scriptOptions: SchedulerScriptOptions = {},
+  ) {
+    this.runTokens = scriptOptions.runTokens ?? null;
+    this.getServerUrl = scriptOptions.getServerUrl ?? null;
+    this.stafHome = scriptOptions.stafHome ?? null;
+    this.scriptTimeoutMs = scriptOptions.scriptTimeoutMs ?? SCRIPT_TIMEOUT_MS;
+  }
 
   start(pollMs = TICK_MS): void {
     this.reconcileOnStart();
@@ -52,12 +73,6 @@ export class Scheduler {
   reconcileOnStart(now = Date.now()): void {
     for (const task of this.store.listScheduledTasks()) {
       if (!task.enabled) continue;
-      if (task.schedule.type === "gmail_new_mail") {
-        if (task.nextRunAt !== null) {
-          this.store.updateScheduledTask(task.id, { nextRunAt: null });
-        }
-        continue;
-      }
       if (task.schedule.type === "once") {
         if (task.nextRunAt !== null && task.nextRunAt < now - MISSED_GRACE_MS) {
           this.store.updateScheduledTask(task.id, { enabled: false, nextRunAt: null });
@@ -80,7 +95,11 @@ export class Scheduler {
   createTask(agentId: string, input: CreateScheduledTaskRequest, now = Date.now()): ScheduledTask {
     const agent = this.requireAgent(agentId);
     const name = readTaskName(input.name);
-    const prompt = readTaskPrompt(input.prompt);
+    const prompt = readOptionalPrompt(input.prompt);
+    const script = readOptionalScript(input.script);
+    if (!prompt && !script) {
+      throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
+    }
     const schedule = validateSchedule(input.schedule);
     const enabled = input.enabled ?? true;
     const harness = input.harness ?? null;
@@ -89,7 +108,7 @@ export class Scheduler {
     const fast = input.fast ?? false;
 
     if (harness !== null) this.chat.checkHarness(harness, null);
-    this.checkScheduleHarness(harness ?? agent.harness);
+    if (prompt) this.checkScheduleHarness(harness ?? agent.harness);
 
     const nextRunAt = enabled ? computeNextRunAt(schedule, now) : null;
     if (enabled && schedule.type === "once" && nextRunAt === null) {
@@ -100,6 +119,7 @@ export class Scheduler {
       agentId: agent.id,
       name,
       prompt,
+      script,
       schedule,
       enabled,
       harness,
@@ -118,7 +138,11 @@ export class Scheduler {
     const agent = this.requireAgent(current.agentId);
 
     const name = input.name !== undefined ? readTaskName(input.name) : current.name;
-    const prompt = input.prompt !== undefined ? readTaskPrompt(input.prompt) : current.prompt;
+    const prompt = input.prompt !== undefined ? readOptionalPrompt(input.prompt) : current.prompt;
+    const script = input.script !== undefined ? readOptionalScript(input.script) : current.script;
+    if (!prompt && !script) {
+      throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
+    }
     const schedule = input.schedule !== undefined ? validateSchedule(input.schedule) : current.schedule;
     const enabled = input.enabled ?? current.enabled;
     const harness = input.harness === undefined ? current.harness : input.harness;
@@ -128,7 +152,7 @@ export class Scheduler {
     const fast = input.fast ?? (switchingHarness ? false : current.fast);
 
     if (harness !== null) this.chat.checkHarness(harness, null);
-    if (enabled || input.harness !== undefined) {
+    if (prompt && (enabled || input.harness !== undefined)) {
       this.checkScheduleHarness(harness ?? agent.harness);
     }
 
@@ -145,6 +169,7 @@ export class Scheduler {
     const updated = this.store.updateScheduledTask(id, {
       name,
       prompt,
+      script,
       schedule,
       enabled,
       harness,
@@ -171,31 +196,20 @@ export class Scheduler {
   }
 
   /** Runs a task immediately, even if paused, without disturbing its recurring schedule. */
-  runNow(id: string, now = Date.now()): RunScheduledTaskResponse {
+  runNow(id: string, now = Date.now()): Promise<RunScheduledTaskResponse> {
     const task = this.store.getScheduledTask(id);
     if (!task) throw new ChatError(404, "That scheduled task does not exist.");
     return this.executeTask(task, "manual", now);
   }
 
-  /** Triggers an event-based task (such as a new Gmail message) with event context prepended to its prompt. */
-  triggerTask(
-    id: string,
-    context: { titleSuffix?: string; promptPrefix?: string } = {},
-    now = Date.now(),
-  ): RunScheduledTaskResponse {
-    const task = this.store.getScheduledTask(id);
-    if (!task) throw new ChatError(404, "That scheduled task does not exist.");
-    return this.executeTask(task, "event", now, context);
-  }
-
   /** Checks for due scheduled tasks and starts each one. Exposed for tests. */
-  tick(now = Date.now()): ScheduledTask[] {
+  async tick(now = Date.now()): Promise<ScheduledTask[]> {
     const due = this.store.listDueScheduledTasks(now);
     const started: ScheduledTask[] = [];
     for (const task of due) {
       if (this.activeRuns.has(task.id)) continue;
       try {
-        const result = this.executeTask(task, "schedule", now);
+        const result = await this.executeTask(task, "schedule", now);
         started.push(result.task);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -220,36 +234,17 @@ export class Scheduler {
     await Promise.allSettled([...this.watchers]);
   }
 
-  private executeTask(
+  private async executeTask(
     task: ScheduledTask,
-    trigger: "schedule" | "manual" | "event",
+    trigger: "schedule" | "manual",
     now: number,
-    context: { titleSuffix?: string; promptPrefix?: string } = {},
-  ): RunScheduledTaskResponse {
+  ): Promise<RunScheduledTaskResponse> {
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
     }
     const agent = this.requireAgent(task.agentId);
     const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
-    this.checkScheduleHarness(effectiveHarness);
-
-    const sameHarness = task.harness === null || task.harness === agent.harness;
-    const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
-    const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
-
-    const title = context.titleSuffix
-      ? `${task.name.trim() || "Triggered task"} · ${context.titleSuffix}`.slice(0, 80)
-      : formatRunThreadTitle(task.name, now);
-
-    const thread = this.chat.createThread(agent.id, {
-      title,
-      harness: effectiveHarness,
-      model,
-      effort,
-      fast: task.fast,
-      source: "schedule",
-      taskId: task.id,
-    });
+    if (task.prompt) this.checkScheduleHarness(effectiveHarness);
 
     const schedulePatch =
       trigger === "schedule"
@@ -258,8 +253,59 @@ export class Scheduler {
           : { nextRunAt: computeNextRunAt(task.schedule, now) }
         : {};
 
+    this.activeRuns.add(task.id);
+    let scriptOutput = "";
+
+    if (task.script) {
+      this.store.updateScheduledTask(task.id, {
+        ...schedulePatch,
+        lastRunAt: now,
+        lastRunStatus: "running",
+        lastRunError: null,
+      });
+      this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+
+      const outcome = await this.runWorkspaceScript(agent.id, agent.workspace, task.id, task.script);
+      if (!outcome.ok) {
+        this.activeRuns.delete(task.id);
+        const failed = this.store.updateScheduledTask(task.id, {
+          lastRunStatus: "failed",
+          lastRunError: outcome.error,
+        })!;
+        this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+        return { task: failed, thread: null };
+      }
+      scriptOutput = outcome.stdout.trim();
+
+      // Script-only task OR script-gated task whose check script exited quietly with no output:
+      // finish cleanly with zero AI calls and zero Inbox clutter.
+      if (!task.prompt || !scriptOutput) {
+        this.activeRuns.delete(task.id);
+        const completed = this.store.updateScheduledTask(task.id, {
+          lastRunStatus: "complete",
+          lastRunError: null,
+        })!;
+        this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+        return { task: completed, thread: null };
+      }
+    }
+
+    const sameHarness = task.harness === null || task.harness === agent.harness;
+    const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
+    const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
+
+    const thread = this.chat.createThread(agent.id, {
+      title: formatRunThreadTitle(task.name, now),
+      harness: effectiveHarness,
+      model,
+      effort,
+      fast: task.fast,
+      source: "schedule",
+      taskId: task.id,
+    });
+
     const runningTask = this.store.updateScheduledTask(task.id, {
-      ...schedulePatch,
+      ...(task.script ? {} : schedulePatch),
       lastRunAt: now,
       lastRunThreadId: thread.id,
       lastRunStatus: "running",
@@ -267,9 +313,10 @@ export class Scheduler {
     })!;
     this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
 
-    const fullPrompt = context.promptPrefix ? `${context.promptPrefix}\n\n${task.prompt}` : task.prompt;
+    const fullPrompt = scriptOutput
+      ? `[Scheduled check script output]\n${scriptOutput}\n\nTask instructions:\n${task.prompt}`
+      : task.prompt;
 
-    this.activeRuns.add(task.id);
     let assistantMessageId: string;
     try {
       const sent = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule" });
@@ -314,6 +361,74 @@ export class Scheduler {
     return { task: runningTask, thread };
   }
 
+  private async runWorkspaceScript(
+    agentId: string,
+    workspace: string,
+    taskId: string,
+    script: string,
+  ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
+    const serverUrl = this.getServerUrl?.() ?? null;
+    const tokenHandle =
+      this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ agentId, taskId }) : null;
+    const binDir = this.stafHome ? ensureStafBinShim(this.stafHome) : null;
+
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      ...(binDir ? { PATH: `${binDir}:${process.env.PATH ?? ""}` } : {}),
+      ...(serverUrl ? { STAF_URL: serverUrl } : {}),
+      ...(tokenHandle ? { STAF_RUN_TOKEN: tokenHandle.token } : {}),
+    };
+
+    try {
+      const proc = Bun.spawn(["/bin/sh", "-c", script], {
+        cwd: workspace,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        env,
+      });
+
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        proc.kill("SIGKILL");
+      }, this.scriptTimeoutMs);
+
+      const [stdoutRaw, stderrRaw, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      clearTimeout(timer);
+
+      if (timedOut) {
+        return {
+          ok: false,
+          error: `Script timed out after ${Math.round(this.scriptTimeoutMs / 1000)} seconds.`,
+        };
+      }
+      if (exitCode !== 0) {
+        const detail = (stderrRaw.trim() || stdoutRaw.trim()).slice(-600);
+        return {
+          ok: false,
+          error: detail ? `Script exited with code ${exitCode}: ${detail}` : `Script exited with code ${exitCode}.`,
+        };
+      }
+      const stdout =
+        stdoutRaw.length > MAX_SCRIPT_OUTPUT
+          ? `${stdoutRaw.slice(0, MAX_SCRIPT_OUTPUT)}\n… [truncated]`
+          : stdoutRaw;
+      return { ok: true, stdout };
+    } catch (error) {
+      return {
+        ok: false,
+        error: `Could not run script: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    } finally {
+      tokenHandle?.end();
+    }
+  }
+
   private checkScheduleHarness(harness: string): void {
     if (this.harnessOverride) return;
     if (SCHEDULE_BLOCKED_HARNESSES.has(harness)) {
@@ -342,8 +457,16 @@ function readTaskName(value: string): string {
   return trimmed;
 }
 
-function readTaskPrompt(value: string): string {
+function readOptionalPrompt(value: string | undefined): string {
+  return (value ?? "").trim();
+}
+
+function readOptionalScript(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
   const trimmed = value.trim();
-  if (!trimmed) throw new ChatError(400, "Write a prompt for the scheduled task.");
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_TASK_SCRIPT) {
+    throw new ChatError(400, `Keep the script command under ${MAX_TASK_SCRIPT} characters.`);
+  }
   return trimmed;
 }

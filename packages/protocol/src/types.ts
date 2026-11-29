@@ -484,15 +484,6 @@ export type TaskSchedule =
       type: "once";
       /** Unix time in milliseconds for a single run. */
       runAt: number;
-    }
-  | {
-      type: "gmail_new_mail";
-      /** Optional Gmail search query filter, such as "from:school.org" or "-category:promotions". */
-      query?: string;
-      /** Gmail label IDs to watch (defaults to ["INBOX"]). */
-      labelIds?: string[];
-      /** How often Staf polls Gmail for new messages, in minutes (1 to 1440, default 5). */
-      pollMinutes?: number;
     };
 
 export type ScheduledTaskRunStatus = "running" | "complete" | "failed" | "interrupted";
@@ -501,7 +492,10 @@ export interface ScheduledTask {
   id: string;
   agentId: string;
   name: string;
+  /** Prompt sent to the agent when the task runs. May be empty for script-only tasks. */
   prompt: string;
+  /** Optional command run inside the agent's workspace before (or instead of) waking the agent. */
+  script: string | null;
   schedule: TaskSchedule;
   enabled: boolean;
   /** Optional provider override; null uses the agent's default harness. */
@@ -523,7 +517,8 @@ export interface ScheduledTask {
 
 export interface CreateScheduledTaskRequest {
   name: string;
-  prompt: string;
+  prompt?: string;
+  script?: string | null;
   schedule: TaskSchedule;
   enabled?: boolean;
   harness?: string | null;
@@ -536,7 +531,8 @@ export type UpdateScheduledTaskRequest = Partial<CreateScheduledTaskRequest>;
 
 export interface RunScheduledTaskResponse {
   task: ScheduledTask;
-  thread: ThreadSummary;
+  /** The thread started for this run, or null for script-only runs or check scripts that exited quietly. */
+  thread: ThreadSummary | null;
 }
 
 /** Events that the host streams to clients over server-sent events. */

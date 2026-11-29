@@ -3,29 +3,39 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
-## 2026-11-28: New-mail triggers stay conversational with configurable polling, and hidden feeds stay out of core Staf
+## 2026-11-28: Script-backed scheduled tasks and `staf tool` replace hardcoded per-integration watchers
 
-Event triggers for incoming Gmail reuse Staf's existing `scheduled_tasks` table via a
-`gmail_new_mail` schedule type (with optional Gmail search query, label filters, and
-`pollMinutes`, defaulting to 5 minutes), backed by a background Gmail History API poller
-(`GmailWatcher`) that stays completely idle unless Gmail is connected and at least one
-trigger is enabled. Matching emails arriving in one poll are batched into a single
-triggered run. The manual **Scheduled tasks** creation form stays strictly time-based
-(`Daily / Weekly`, `Every N…`, `One time`) so that integration triggers do not bloat the
-UI; agents create and adjust Gmail watchers conversationally, while existing watchers still
-appear in the task list to inspect, edit, pause, or delete. Updating an agent's enabled
-tools also clears the saved harness session on its idle threads so persistent-session
-harnesses such as Codex reload the updated MCP tool list on the next message.
+Instead of adding a hardcoded background watcher for each integration (such as a built-in
+`gmail_new_mail` schedule type and `GmailWatcher`), Staf extends `scheduled_tasks` with an
+optional `script` command that runs inside the agent's workspace, plus a `staf tool` CLI
+subcommand backed by a short-lived, single-run scoped token (`STAF_RUN_TOKEN`) and a
+`<stafHome>/bin/staf` shim prepended to `PATH`.
 
-We intentionally removed an earlier hidden `personal_feed` table and tool set rather than
-shipping a backend-only concept with no UI. Agents such as `morning-intel` can read Gmail
-directly through Staf's shared person-scoped Gmail connection (and later coordinate through
-agent-to-agent orchestration), while a real interactive personal feed belongs in a future
-"build your own custom surfaces" feature.
+- **Script-only tasks** (`script` set, `prompt` empty) run the command and record success
+  or failure with zero AI calls and no Inbox thread.
+- **Script-gated agent tasks** (`script` and `prompt` both set) run the script first; if
+  it exits `0` with empty stdout, Staf records a quiet skip with zero AI calls and no
+  Inbox thread, and if stdout is non-empty, Staf opens an Inbox thread and prepends the
+  script's output to the prompt.
+- `staf tool <name> [json]` invokes the host's `/api/mcp` endpoint using the script's
+  scoped run token, which enforces the agent's enabled `tools` grants, keeps raw secrets
+  and OAuth tokens out of workspaces, blocks interactive or approval-gated tools
+  (`attach_file`, `request_secret`, `gmail_send_message`, `gmail_modify_labels`), and
+  revokes the token as soon as the script exits.
+- Updating an agent's enabled tools also clears the saved harness session on its idle
+  threads so that persistent-session harnesses such as Codex reload the updated MCP tool
+  list on the next message.
+- We also removed an earlier hidden `personal_feed` table and tool set rather than
+  shipping a backend-only concept with no UI. Agents can read Gmail directly through
+  Staf's shared person-scoped Gmail connection, while a real interactive personal feed
+  belongs in a future "build your own custom surfaces" feature.
 
-Why: keeping the manual task form purely time-based prevents UI bloat as more integrations
-arrive; host-side History API polling with configurable `pollMinutes` spends zero AI tokens
-while idle; and avoiding hidden database concepts keeps Staf transparent.
+Why: hardcoding a separate polling watcher and schedule schema for Gmail, Calendar, Drive,
+and every future integration would bloat Staf's core and still miss each person's custom
+filtering rules. Giving agents `staf tool` and script-gated scheduled tasks keeps the
+schedule model small and time-based, lets each person's agent write custom zero-token
+check scripts for any integration, and preserves the security boundary around
+`~/.staf/secrets.json`.
 
 ## 2026-11-26: Gmail uses direct PKCE OAuth inside Staf with separate per-agent read and write grants
 

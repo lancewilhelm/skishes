@@ -21,7 +21,7 @@ import type { PendingRequestService } from "../requests.ts";
 import type { Scheduler } from "../scheduler.ts";
 import type { SecretStore } from "../secrets.ts";
 import type { Store } from "../store.ts";
-import type { RunContext, RunTokenStore } from "./tokens.ts";
+import { isScriptRun, type RunContext, type RunTokenStore } from "./tokens.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
@@ -96,29 +96,6 @@ const SCHEDULE_SCHEMA = {
       },
       additionalProperties: false,
     },
-    {
-      type: "object",
-      required: ["type"],
-      properties: {
-        type: { const: "gmail_new_mail" },
-        query: {
-          type: "string",
-          description: 'Optional Gmail search query filter, such as "from:school.org" or "-category:promotions".',
-        },
-        labelIds: {
-          type: "array",
-          items: { type: "string" },
-          description: 'Optional Gmail label IDs to watch. Defaults to ["INBOX"].',
-        },
-        pollMinutes: {
-          type: "integer",
-          minimum: 1,
-          maximum: 1440,
-          description: "How often Staf polls Gmail for matching new mail, in minutes (1 to 1440). Defaults to 5.",
-        },
-      },
-      additionalProperties: false,
-    },
   ],
 };
 
@@ -161,14 +138,22 @@ export const STAF_TOOLS: McpToolDefinition[] = [
   {
     name: "create_scheduled_task",
     description:
-      "Create a new scheduled task for this agent. Scheduled tasks run on Codex or Claude (never Antigravity) and keep fast mode off by default.",
+      "Create a new scheduled task for this agent. Provide a prompt (runs the AI in a new Inbox thread), a workspace script (runs deterministically with `staf tool` access and zero AI tokens), or both (runs the script first and wakes the AI only if the script prints output). AI scheduled tasks run on Codex or Claude (never Antigravity) and keep fast mode off by default.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
-      required: ["name", "prompt", "schedule"],
+      required: ["name", "schedule"],
       properties: {
         name: { type: "string", description: "Short name for the task (up to 80 characters)." },
-        prompt: { type: "string", description: "The prompt that runs each time the task fires." },
+        prompt: {
+          type: "string",
+          description: "The prompt sent to the agent when it runs. Omit or leave empty for a script-only task.",
+        },
+        script: {
+          type: ["string", "null"],
+          description:
+            'Optional shell command run in this agent\'s workspace first (such as "python3 scripts/check_mail.py"). The script can call enabled Staf tools via `staf tool <name> \'{...}\'`. If prompt is also set and stdout is empty, the AI run is skipped quietly.',
+        },
         schedule: SCHEDULE_SCHEMA,
         enabled: { type: "boolean", description: "Whether the task starts enabled. Defaults to true." },
         harness: {
@@ -185,7 +170,7 @@ export const STAF_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "update_scheduled_task",
-    description: "Update one of this agent's scheduled tasks, such as changing its schedule, prompt, or pausing and resuming it.",
+    description: "Update one of this agent's scheduled tasks, such as changing its schedule, prompt, script, or pausing and resuming it.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -193,7 +178,8 @@ export const STAF_TOOLS: McpToolDefinition[] = [
       properties: {
         taskId: { type: "string", description: "The ID of the scheduled task to update." },
         name: { type: "string", description: "New short name for the task." },
-        prompt: { type: "string", description: "New prompt for the task." },
+        prompt: { type: "string", description: "New prompt for the task (or empty string for script-only)." },
+        script: { type: ["string", "null"], description: "New workspace script command, or null to remove." },
         schedule: SCHEDULE_SCHEMA,
         enabled: { type: "boolean", description: "Set false to pause the task or true to resume it." },
         harness: {
@@ -624,6 +610,14 @@ export class McpServer {
       if (!agent || !isMcpToolEnabled(name, agent.tools)) {
         return rpcResult(id, toolFailure(`The tool "${name}" is disabled for this agent.`));
       }
+      if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name)) {
+        return rpcResult(
+          id,
+          toolFailure(
+            `The tool "${name}" requires an active conversation thread and cannot be called from a background script. Print output from your script so Staf wakes the agent in a thread instead.`,
+          ),
+        );
+      }
       switch (name) {
         case "attach_file":
           return rpcResult(id, toolSuccess(this.attachFile(run, args)));
@@ -725,7 +719,11 @@ export class McpServer {
 
   private createScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const name = requireString(args.name, "Give the scheduled task a name.");
-    const prompt = requireString(args.prompt, "Write a prompt for the scheduled task.");
+    const prompt = typeof args.prompt === "string" ? args.prompt : "";
+    const script = optionalNullableString(args.script, "script");
+    if (!prompt.trim() && !script) {
+      throw new ToolInputError("Provide a prompt, a workspace script, or both for this scheduled task.");
+    }
     if (args.schedule === undefined) {
       throw new ToolInputError("Include a schedule for the task.");
     }
@@ -739,6 +737,7 @@ export class McpServer {
     const input: CreateScheduledTaskRequest = {
       name,
       prompt,
+      ...(script !== undefined ? { script } : {}),
       schedule,
       ...(enabled !== undefined ? { enabled } : {}),
       ...(harness !== undefined ? { harness } : {}),
@@ -759,7 +758,12 @@ export class McpServer {
 
     const patch: UpdateScheduledTaskRequest = {};
     if (args.name !== undefined) patch.name = requireString(args.name, "The task name must be non-empty text.");
-    if (args.prompt !== undefined) patch.prompt = requireString(args.prompt, "The task prompt must be non-empty text.");
+    if (args.prompt !== undefined) {
+      if (typeof args.prompt !== "string") throw new ToolInputError("The task prompt must be text.");
+      patch.prompt = args.prompt;
+    }
+    const script = optionalNullableString(args.script, "script");
+    if (script !== undefined) patch.script = script;
     if (args.schedule !== undefined) patch.schedule = parseToolSchedule(args.schedule);
     const enabled = optionalBoolean(args.enabled, "enabled");
     if (enabled !== undefined) patch.enabled = enabled;
@@ -1116,11 +1120,19 @@ export class McpServer {
   }
 }
 
+const SCRIPT_BLOCKED_TOOLS = new Set([
+  "attach_file",
+  "request_secret",
+  "gmail_send_message",
+  "gmail_modify_labels",
+]);
+
 function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
   return {
     id: task.id,
     name: task.name,
     prompt: task.prompt,
+    script: task.script,
     schedule: task.schedule,
     scheduleSummary: formatScheduleSummary(task.schedule),
     enabled: task.enabled,

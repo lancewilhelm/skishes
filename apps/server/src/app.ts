@@ -13,7 +13,6 @@ import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
-import { GmailWatcher } from "./plugins/gmail-watcher.ts";
 import { GmailService } from "./plugins/gmail.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -44,7 +43,6 @@ export interface App {
   secrets: SecretStore;
   requests: PendingRequestService;
   gmail: GmailService;
-  gmailWatcher: GmailWatcher;
   store: Store;
   runTokens: RunTokenStore;
   stop(): Promise<void>;
@@ -98,8 +96,11 @@ export function createApp(options: AppOptions): App {
     memory,
     requests,
   );
-  const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null);
-  const gmailWatcher = new GmailWatcher(store, gmail, scheduler);
+  const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
+    runTokens,
+    getServerUrl: () => serverUrl,
+    stafHome: paths.home,
+  });
   const mcp = new McpServer({
     tokens: runTokens,
     store,
@@ -112,7 +113,6 @@ export function createApp(options: AppOptions): App {
     gmail,
   });
   scheduler.start();
-  gmailWatcher.start();
 
   const envAllowedHosts = (process.env.STAF_ALLOWED_HOSTS ?? "")
     .split(",")
@@ -130,7 +130,6 @@ export function createApp(options: AppOptions): App {
     secrets,
     requests,
     gmail,
-    gmailWatcher,
     agents,
     bus,
     harnesses,
@@ -149,12 +148,10 @@ export function createApp(options: AppOptions): App {
     secrets,
     requests,
     gmail,
-    gmailWatcher,
     store,
     runTokens,
     async stop() {
       requests.cancelAll("Staf is shutting down.");
-      await gmailWatcher.stop();
       await chat.stopAll();
       await scheduler.stop();
       await server.stop(true);
