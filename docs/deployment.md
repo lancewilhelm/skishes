@@ -62,6 +62,12 @@ password set, loopback requests sign in automatically. Once you set a password i
 requires sign-in for both the web app and the CLI (`staf auth login`). It stops when you
 close the terminal.
 
+Sign out on a shared computer to end that browser session in all of its tabs.
+Other browsers and devices stay signed in. A turn continues on the host even if
+you close every tab or sign out everywhere. Sign back in and open the thread to
+see its current progress or finished reply. A password reset link ends all of
+that account’s previous sessions.
+
 ## An always-on server (Planned)
 
 The harnesses run on the same machine as Staf, because Staf starts them as child

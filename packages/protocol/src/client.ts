@@ -346,10 +346,11 @@ export class StafClient {
    * Streams host events until the connection closes or `signal` aborts.
    * The first event on every connection is `{ type: "ready" }`.
    */
-  async *events(signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+  async *events(signal?: AbortSignal, expectedSession?: string): AsyncGenerator<StreamEvent> {
     const res = await this.fetchImpl(this.baseUrl + "/api/events", {
       headers: {
         accept: "text/event-stream",
+        ...(expectedSession ? { "x-staf-session": expectedSession } : {}),
         ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
       },
       signal,

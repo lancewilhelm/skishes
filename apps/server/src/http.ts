@@ -35,7 +35,7 @@ import {
   removeWorkspaceFile,
   resolveWorkspaceFile,
 } from "./attachments.ts";
-import { AuthError, isLocalRequest, type AuthContext, type AuthService } from "./auth.ts";
+import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { normalizeHostEntry, VERSION } from "./config.ts";
@@ -120,6 +120,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       return handleErrors(() => {
         const ctx = options.auth.authenticate(req);
         if (!ctx) return json({ error: "Sign in to continue." }, 401);
+        const expected = req.headers.get("x-staf-session");
+        if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         return handler(req, server, ctx);
       });
     };
@@ -151,13 +153,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(
           { person: result.person },
           200,
-          { "set-cookie": options.auth.buildSessionCookie(result.token, req) },
+          { "set-cookie": options.auth.replaceBrowserSession(result.token, req) },
         );
       }),
     },
     "/api/auth/logout": {
       POST: publicApi((req) => {
         const ctx = options.auth.authenticate(req);
+        const expected = req.headers.get("x-staf-session");
+        if (ctx && expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         if (ctx?.sessionId) options.auth.logout(ctx.sessionId);
         return new Response(null, {
           status: 204,
@@ -182,7 +186,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           result.person,
           200,
           result.newSessionToken
-            ? { "set-cookie": options.auth.buildSessionCookie(result.newSessionToken, req) }
+            ? { "set-cookie": options.auth.replaceBrowserSession(result.newSessionToken, req) }
             : undefined,
         );
       }),
@@ -197,7 +201,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(
           { person: result.person },
           200,
-          { "set-cookie": options.auth.buildSessionCookie(result.token, req) },
+          { "set-cookie": options.auth.replaceBrowserSession(result.token, req) },
         );
       }),
     },
@@ -680,7 +684,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/events": {
-      GET: api((req, server, ctx) => eventStream(req, server, bus, ctx.person.id)),
+      GET: api((req, server, ctx) => eventStream(req, server, bus, options.auth, ctx)),
     },
     "/api/*": publicApi(() => json({ error: "There is no such API route." }, 404)),
     ...pwaRoutes(),
@@ -789,34 +793,50 @@ function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService
   return null;
 }
 
-function eventStream(req: Request, server: Server<undefined>, bus: EventBus, personId: string): Response {
+function eventStream(req: Request, server: Server<undefined>, bus: EventBus, auth: AuthService, ctx: AuthContext): Response {
   server.timeout(req, 0);
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      let deadline = ctx.expiresAt;
+      let timer: ReturnType<typeof setTimeout>;
+      const close = () => {
+        cleanup();
+        controller.close();
+      };
       const write = (text: string) => {
+        if (Date.now() >= deadline && ctx.sessionId) {
+          deadline = auth.streamExpiresAt(ctx.sessionId);
+          if (Date.now() >= deadline) {
+            close();
+            return false;
+          }
+        }
         try {
           controller.enqueue(encoder.encode(text));
+          return true;
         } catch {
           cleanup();
+          return false;
         }
       };
       const send = (event: StreamEvent) => write(`data: ${JSON.stringify(event)}\n\n`);
-      const unsubscribe = bus.subscribe(send, personId);
-      const ping = setInterval(() => write(": ping\n\n"), PING_MS);
+      const unsubscribe = bus.subscribe(send, ctx.person.id);
+      const unwatch = auth.watchStream(ctx, close);
+      const schedulePing = () => {
+        timer = setTimeout(() => {
+          if (write(": ping\n\n")) schedulePing();
+        }, Math.min(PING_MS, Math.max(0, deadline - Date.now())));
+      };
       cleanup = () => {
         unsubscribe();
-        clearInterval(ping);
+        unwatch();
+        clearTimeout(timer);
+        req.signal.removeEventListener("abort", close);
       };
-      req.signal.addEventListener("abort", () => {
-        cleanup();
-        try {
-          controller.close();
-        } catch {
-          // Already closed.
-        }
-      });
+      req.signal.addEventListener("abort", close, { once: true });
+      schedulePing();
       send({ type: "ready" });
     },
     cancel() {

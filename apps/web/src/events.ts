@@ -1,4 +1,4 @@
-// Live events from the host, shared by every Staf tab in this browser.
+// Live events from the host, shared by tabs that use the same authenticated session.
 //
 // Browsers allow about six open connections to one site over HTTP/1.1, and each event
 // stream holds one for as long as the tab is open. With one stream per tab, a few open
@@ -9,7 +9,6 @@
 
 import { StafApiError, type StafClient, type StreamEvent } from "@staf/protocol";
 
-const LOCK = "staf-events";
 const RETRY_MS = 1500;
 
 type Relay = { kind: "event"; event: StreamEvent } | { kind: "offline" } | { kind: "unauthorized" };
@@ -24,15 +23,16 @@ export interface EventHandlers {
   unauthorized?: () => void;
 }
 
-export function listenShared(api: StafClient, on: EventHandlers): () => void {
+export function listenShared(api: StafClient, scope: string, on: EventHandlers): () => void {
   const controller = new AbortController();
   const { signal } = controller;
   const shared = typeof BroadcastChannel !== "undefined" && "locks" in navigator;
   if (!shared) {
-    void stream(api, on, () => {}, signal);
+    void stream(api, scope, on, () => {}, signal);
     return () => controller.abort();
   }
-  const channel = new BroadcastChannel(LOCK);
+  const channelName = `staf-events:${scope}`;
+  const channel = new BroadcastChannel(channelName);
   channel.onmessage = (message: MessageEvent<Relay>) => {
     if (signal.aborted) return;
     if (message.data.kind === "event") on.event(message.data.event);
@@ -42,13 +42,13 @@ export function listenShared(api: StafClient, on: EventHandlers): () => void {
   const relay = (data: Relay) => {
     if (!signal.aborted) channel.postMessage(data);
   };
-  const lead = () => stream(api, on, relay, signal);
+  const lead = () => stream(api, scope, on, relay, signal);
 
-  void navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
+  void navigator.locks.request(channelName, { ifAvailable: true }, async (lock) => {
     if (signal.aborted) return;
     if (lock) return lead();
     on.joined();
-    void navigator.locks.request(LOCK, { signal }, lead).catch(() => {});
+    void navigator.locks.request(channelName, { signal }, lead).catch(() => {});
   });
 
   return () => {
@@ -60,13 +60,14 @@ export function listenShared(api: StafClient, on: EventHandlers): () => void {
 /** Keeps one event stream open, and reconnects after a short wait when it drops, until aborted. */
 async function stream(
   api: StafClient,
+  scope: string,
   on: EventHandlers,
   relay: (data: Relay) => void,
   signal: AbortSignal,
 ): Promise<void> {
   while (!signal.aborted) {
     try {
-      for await (const event of api.events(signal)) {
+      for await (const event of api.events(signal, scope)) {
         if (signal.aborted) return;
         on.event(event);
         relay({ kind: "event", event });
@@ -74,8 +75,8 @@ async function stream(
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof StafApiError && error.status === 401) {
-        on.unauthorized?.();
         relay({ kind: "unauthorized" });
+        on.unauthorized?.();
         return;
       }
     }

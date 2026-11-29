@@ -10,7 +10,7 @@ import type {
   PersonSummary,
   UpdateAccountRequest,
 } from "@staf/protocol";
-import { slug, type Agents } from "./agents.ts";
+import type { Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { isLoopbackHost } from "./config.ts";
 import type { SecretStore } from "./secrets.ts";
@@ -38,6 +38,7 @@ export class AuthError extends Error {
 export interface AuthContext {
   person: StoredPerson;
   sessionId: string | null;
+  expiresAt: number;
 }
 
 export interface AuthServiceOptions {
@@ -54,6 +55,8 @@ export interface AuthServiceOptions {
  * and CLI bearer tokens, and one-time onboarding / password-reset invite links.
  */
 export class AuthService {
+  private readonly streams = new Set<{ ctx: AuthContext; close: () => void }>();
+
   constructor(private readonly options: AuthServiceOptions) {}
 
   /**
@@ -75,16 +78,17 @@ export class AuthService {
         const person = this.options.store.getPerson(session.personId);
         if (person) {
           if (now - session.lastUsedAt >= SESSION_TOUCH_INTERVAL_MS) {
-            this.options.store.touchAuthSession(session.id, now, now + SESSION_TTL_MS);
+            session.expiresAt = now + SESSION_TTL_MS;
+            this.options.store.touchAuthSession(session.id, now, session.expiresAt);
           }
-          return { person, sessionId: session.id };
+          return { person, sessionId: session.id, expiresAt: session.expiresAt };
         }
       }
     }
 
     if (!this.isAuthRequired() && isLocalRequest(req)) {
       const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
-      if (owner) return { person: owner, sessionId: null };
+      if (owner) return { person: owner, sessionId: null, expiresAt: Infinity };
     }
 
     return null;
@@ -96,6 +100,7 @@ export class AuthService {
     const ctx = this.authenticate(req);
     return {
       authRequired,
+      streamScope: ctx ? streamScope(ctx) : null,
       authenticated: ctx !== null,
       ownerHasPassword: Boolean(owner?.passwordHash),
       person: ctx ? this.toSummary(ctx.person) : null,
@@ -123,9 +128,28 @@ export class AuthService {
     return { person: this.toSummary(person), token, mode };
   }
 
+  watchStream(ctx: AuthContext, close: () => void): () => void {
+    const stream = { ctx, close };
+    this.streams.add(stream);
+    return () => this.streams.delete(stream);
+  }
+
+  private closeStreams(matches: (ctx: AuthContext) => boolean): void {
+    for (const { ctx, close } of this.streams) {
+      if (matches(ctx)) close();
+    }
+  }
+
+  // Ordinary API activity may extend the session while the stream is open.
+  // Looking up its deadline here must not extend it again.
+  streamExpiresAt(sessionId: string): number {
+    return this.options.store.authSessionExpiry(sessionId) ?? 0;
+  }
+
   logout(sessionId: string | null): void {
     if (sessionId) {
       this.options.store.deleteAuthSession(sessionId);
+      this.closeStreams(ctx => ctx.sessionId === sessionId);
     }
   }
 
@@ -177,6 +201,7 @@ export class AuthService {
     })!;
 
     let newSessionToken: string | undefined;
+    if (newlyProtected) this.closeStreams(ctx => ctx.sessionId === null);
     if (newlyProtected && !hasExistingSession) {
       // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
       newSessionToken = this.issueSession(updated.id, "browser", "Owner session");
@@ -216,7 +241,7 @@ export class AuthService {
       passwordHash = await Bun.password.hash(input.password);
     }
 
-    const id = this.allocatePersonId(username);
+    const id = crypto.randomUUID();
     const created = this.options.store.createPerson({
       id,
       username,
@@ -293,6 +318,7 @@ export class AuthService {
     this.options.store.markPersonInviteUsed(invite.id, now);
     if (invite.kind === "reset") {
       this.options.store.deleteAuthSessionsForPerson(updated.id);
+      this.closeStreams(ctx => ctx.person.id === updated.id);
     }
     this.options.agents.ensureDefault(updated.id);
 
@@ -311,13 +337,19 @@ export class AuthService {
 
     await this.options.onBeforeDeletePerson?.(personId);
     this.options.store.deletePersonData(personId);
+    this.closeStreams(ctx => ctx.person.id === personId);
     this.options.secrets.deletePerson(personId);
     this.options.agents.removePerson(personId);
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
   }
 
-  /** Formats a Set-Cookie header for a browser session token. */
-  buildSessionCookie(token: string, req: Request): string {
+  /** Revoke the cookie being replaced, including its streams on other tabs. */
+  replaceBrowserSession(token: string, req: Request): string {
+    const previous = sessionCookie(req);
+    if (previous) {
+      const session = this.options.store.getAuthSessionByTokenHash(hashToken(previous));
+      if (session) this.logout(session.id);
+    }
     const secure = isSecureRequest(req) ? "; Secure" : "";
     const maxAge = Math.floor(SESSION_TTL_MS / 1000);
     return `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
@@ -386,16 +418,6 @@ export class AuthService {
     };
   }
 
-  private allocatePersonId(username: string): string {
-    const base = slug(username);
-    const first = base === DEFAULT_PERSON_ID ? "member" : base;
-    let candidate = first;
-    for (let n = 2; this.options.store.getPerson(candidate); n++) {
-      candidate = `${first}-${n}`.slice(0, 62);
-    }
-    return candidate;
-  }
-
   private toSummary(person: StoredPerson, options: { includeStats?: boolean } = {}): PersonSummary {
     const summary: PersonSummary = {
       id: person.id,
@@ -415,6 +437,11 @@ export class AuthService {
   }
 }
 
+/** A public identifier for matching a view to its authenticated cookie. */
+export function streamScope(ctx: AuthContext): string {
+  return ctx.sessionId ?? "local-owner";
+}
+
 function hashToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
@@ -432,6 +459,10 @@ function extractAuthToken(req: Request): string | null {
     if (value && !value.startsWith("staf_run_")) return value;
   }
 
+  return sessionCookie(req);
+}
+
+function sessionCookie(req: Request): string | null {
   const cookieHeader = req.headers.get("cookie") ?? "";
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(";")) {

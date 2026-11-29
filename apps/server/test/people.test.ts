@@ -15,11 +15,12 @@ afterEach(async () => {
 
 function startApp(options?: {
   home?: string;
+  harness?: FakeHarness;
   gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }) {
   const home = options?.home ?? mkdtempSync(join(tmpdir(), "staf-people-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const fake = new FakeHarness({ id: "codex", delayMs: 5 });
+  const fake = options?.harness ?? new FakeHarness({ id: "codex", delayMs: 5 });
   const app = createApp({
     paths,
     hostname: "127.0.0.1",
@@ -65,6 +66,99 @@ function browserClient(baseUrl: string): { client: StafClient; cookies: Map<stri
 }
 
 describe("Slice 5: People, authentication, and strict per-person isolation", () => {
+  test("device sign-out closes its tabs and another device can follow the same run to completion", async () => {
+    const gate = Promise.withResolvers<void>();
+    const harness = new class extends FakeHarness {
+      override async runTurn(request: Parameters<FakeHarness["runTurn"]>[0]) {
+        await gate.promise;
+        return super.runTurn(request);
+      }
+    }({ id: "codex" });
+    const { app, url } = startApp({ harness });
+    const laptop = browserClient(url).client;
+    const phone = browserClient(url).client;
+    const credentials = { username: "owner", password: "owner-password" };
+    const abort = new AbortController();
+    try {
+      const local = laptop.events(abort.signal);
+      expect((await local.next()).value).toEqual({ type: "ready" });
+      await laptop.updateAccount({ username: credentials.username, newPassword: credentials.password });
+      expect((await local.next()).done).toBe(true);
+
+      await phone.login(credentials);
+      const thread = await laptop.createThread({ agentId: "default" });
+      await laptop.sendMessage(thread.id, "background check");
+      const scope = (await laptop.authStatus()).streamScope!;
+      const tabs = [laptop.events(abort.signal, scope), laptop.events(abort.signal, scope)];
+      const other = phone.events(abort.signal);
+      for (const stream of [...tabs, other]) expect((await stream.next()).value).toEqual({ type: "ready" });
+
+      await laptop.logout();
+      for (const stream of tabs) expect((await stream.next()).done).toBe(true);
+      expect((await laptop.authStatus()).authenticated).toBe(false);
+      expect((await phone.getThread(thread.id)).thread.status).toBe("running");
+      gate.resolve();
+      let completed = false;
+      for await (const event of other) {
+        if (event.type === "message.completed" && event.message.threadId === thread.id) {
+          completed = true;
+          break;
+        }
+      }
+      expect(completed).toBe(true);
+      await app.chat.idle();
+      await laptop.login(credentials);
+      await expect(laptop.events(abort.signal, scope).next()).rejects.toMatchObject({ status: 401 });
+      const detail = await laptop.getThread(thread.id);
+      expect(detail.thread.status).toBe("idle");
+      expect(detail.messages.at(-1)?.text).toBe("You said: **background check**");
+    } finally {
+      gate.resolve();
+      abort.abort();
+    }
+  });
+
+  test("replacing a shared browser cookie closes the prior stream and rejects its reconnect", async () => {
+    const { url } = startApp();
+    const client = browserClient(url).client;
+    await client.updateAccount({ newPassword: "owner-password" });
+    await client.createPerson({ name: "Member", username: "member", password: "member-password" });
+    const scope = (await client.authStatus()).streamScope!;
+    const abort = new AbortController();
+    try {
+      const stream = client.events(abort.signal, scope);
+      expect((await stream.next()).value).toEqual({ type: "ready" });
+      await client.login({ username: "member", password: "member-password" });
+      expect((await stream.next()).done).toBe(true);
+      expect((await client.authStatus()).person?.username).toBe("member");
+      await expect(client.events(abort.signal, scope).next()).rejects.toMatchObject({ status: 401 });
+    } finally {
+      abort.abort();
+    }
+  });
+
+  test("an idle event stream closes at session expiry and follows an extension from ordinary activity", async () => {
+    const { app, url } = startApp();
+    const client = browserClient(url).client;
+    await client.updateAccount({ newPassword: "test-password" });
+    const id = (await client.authStatus()).streamScope!;
+    const now = Date.now();
+    app.store.touchAuthSession(id, now, now + 200);
+    const abort = new AbortController();
+    try {
+      const events = client.events(abort.signal, id);
+      expect((await events.next()).value).toEqual({ type: "ready" });
+      app.store.touchAuthSession(id, now, now + 550);
+      await Bun.sleep(275);
+      await client.createThread({ agentId: "default" });
+      expect((await events.next()).value).toMatchObject({ type: "thread.upserted" });
+      expect((await events.next()).done).toBe(true);
+      expect((await client.authStatus()).authenticated).toBe(false);
+    } finally {
+      abort.abort();
+    }
+  });
+
   test("migrates legacy ~/.staf/agents/ to ~/.staf/people/default/agents/ on startup", async () => {
     const home = mkdtempSync(join(tmpdir(), "staf-migrate-"));
     const legacyWorkspace = join(home, "agents", "morning-paper", "workspace");
@@ -214,16 +308,25 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     writeFileSync(alexAgentFile, JSON.stringify({ ...alexAgentCfg, harnessApps: [] }));
 
     // 6) Password reset link invalidates Alex's old sessions!
+    const beforeReset = alexCli.events();
+    expect((await beforeReset.next()).value).toEqual({ type: "ready" });
     const reset = await ownerBrowser.client.createPersonInvite(createdAlex.person.id);
     expect(reset.kind).toBe("reset");
     await alexBrowser.client.acceptInvite(reset.inviteToken, { password: "alex-new-password-2" });
+    expect((await beforeReset.next()).done).toBe(true);
     await expect(alexCli.listThreads()).rejects.toBeInstanceOf(StafApiError);
 
     // 7) Deleting Alex removes their data and disk folder while keeping Owner intact.
+    const beforeDelete = alexBrowser.client.events();
+    expect((await beforeDelete.next()).value).toEqual({ type: "ready" });
     await ownerBrowser.client.deletePerson(createdAlex.person.id);
+    // Removing the account deletes its threads before revoking its sessions.
+    for await (const event of beforeDelete) expect(event.type).toBe("thread.deleted");
     expect(existsSync(join(paths.people, createdAlex.person.id))).toBe(false);
     expect((await ownerBrowser.client.listPeople()).map((p) => p.username)).toEqual(["lance"]);
     expect((await ownerBrowser.client.listThreads()).length).toBeGreaterThanOrEqual(2);
+    const replacement = await ownerBrowser.client.createPerson({ name: "Alex", username: "alex" });
+    expect(replacement.person.id).not.toBe(createdAlex.person.id);
   });
 
   test("shares owner Google OAuth client with household members while keeping Gmail tokens and staf tool strictly per-person", async () => {

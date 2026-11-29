@@ -124,7 +124,12 @@ export type AgentPanelView =
   | { mode: "create" }
   | { mode: "edit"; agentId: string; section: AgentPanelSection };
 
-export const api = new StafClient(location.origin);
+export const api = new StafClient(location.origin, (input, init) => {
+  const headers = new Headers(init?.headers);
+  const scope = state.auth?.streamScope;
+  if (scope && !headers.has("x-staf-session")) headers.set("x-staf-session", scope);
+  return fetch(input, { ...init, headers });
+});
 
 const LAST_CHOICE_KEY = "staf.lastChoice";
 
@@ -1080,30 +1085,35 @@ function apply(event: StreamEvent): void {
 // Authentication and household people
 
 let stopEvents: (() => void) | null = null;
+let eventScope: string | null = null;
 
 function startEventStream(): void {
-  if (stopEvents) return;
-  stopEvents = listenShared(api, {
+  const scope = state.auth?.streamScope;
+  if (!scope || eventScope === scope) return;
+  stopEventStream();
+  eventScope = scope;
+  stopEvents = listenShared(api, scope, {
     event: apply,
     offline: () => set({ connection: "offline" }),
     joined: () => {
       set({ connection: "open" });
       loadEverything();
     },
-    unauthorized: () => {
-      void handleUnauthorized();
-    },
+    unauthorized: showSignIn,
   });
 }
 
 function stopEventStream(): void {
   stopEvents?.();
   stopEvents = null;
+  eventScope = null;
 }
 
-function clearPersonData(): void {
+function showSignIn(): void {
+  stopEventStream();
   preferencesMigrated = false;
   set({
+    auth: { authRequired: true, authenticated: false, ownerHasPassword: true, person: null, streamScope: null },
     threadId: null,
     threads: [],
     messages: {},
@@ -1128,12 +1138,12 @@ function clearPersonData(): void {
 }
 
 async function handleUnauthorized(): Promise<void> {
-  stopEventStream();
+  const previous = state.auth?.streamScope;
   try {
     const auth = await api.authStatus();
-    if (!auth.authenticated) {
-      clearPersonData();
-      set({ auth });
+    if (state.auth?.streamScope !== previous) return;
+    if (auth.streamScope !== previous) {
+      showSignIn();
     }
   } catch {
     set({ connection: "offline" });
@@ -1174,16 +1184,8 @@ export function dismissInviteToken(): void {
 export async function loginWithPassword(username: string, password: string): Promise<string | null> {
   try {
     await api.login({ username, password, mode: "browser" });
-    clearPersonData();
-    if (location.pathname !== "/" && !location.pathname.startsWith("/t/")) {
-      history.replaceState(null, "", "/");
-    }
-    const auth = await api.authStatus();
-    set({ auth, inviteToken: null, threadId: threadFromPath(location.pathname) });
-    if (auth.authenticated) {
-      startEventStream();
-      loadEverything();
-    }
+    // Start with a fresh view so pending reads from the signed-out session cannot update it.
+    location.replace(location.pathname.startsWith("/t/") ? location.pathname : "/");
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -1197,14 +1199,8 @@ export async function acceptInviteAndSignIn(
 ): Promise<string | null> {
   try {
     await api.acceptInvite(token, { password, ...(name?.trim() ? { name: name.trim() } : {}) });
-    history.replaceState(null, "", "/");
-    clearPersonData();
-    const auth = await api.authStatus();
-    set({ auth, inviteToken: null });
-    if (auth.authenticated) {
-      startEventStream();
-      loadEverything();
-    }
+    // Discard pending reads and UI state from any previous household member.
+    location.replace("/");
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -1229,27 +1225,19 @@ export async function logoutAccount(): Promise<void> {
   }
   try {
     await api.logout();
-  } catch {
-    // Still drop local state cleanly.
+    location.replace("/");
+  } catch (error) {
+    startEventStream();
+    report(error);
   }
-  if (location.pathname !== "/") {
-    history.replaceState(null, "", "/");
-  }
-  clearPersonData();
-  const auth = await api.authStatus().catch(() => ({
-    authRequired: true,
-    authenticated: false,
-    ownerHasPassword: true,
-    person: null,
-  }));
-  set({ auth });
 }
 
 export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const person = await api.updateAccount(input);
+    await api.updateAccount(input);
     const auth = await api.authStatus();
-    set({ auth: { ...auth, person } });
+    set({ auth });
+    startEventStream();
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

@@ -271,6 +271,8 @@ export interface PersonSummary {
 }
 
 export interface AuthStatus {
+  /** Public relay identifier. This value cannot authenticate a request. */
+  streamScope: string | null;
   /** True once a password is set or a second household member exists. */
   authRequired: boolean;
   authenticated: boolean;

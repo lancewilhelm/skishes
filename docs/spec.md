@@ -166,6 +166,12 @@ the same way whichever harness made the call.
 
 ## Security
 
+Signing out revokes the current browser session across its tabs. Other sessions
+for the same person keep receiving updates. An open stream ends when its session
+expires or is revoked. Tabs share a stream only within the same session. The
+host runs turns independently of those connections. Reopening a thread loads
+its current state, including progress from a turn that is still running.
+
 - Until slice 6, the host listens only on 127.0.0.1 and has no login. Any local process
   can use it. Slice 6 adds people, sign-in, and access from the home network.
 - Harness runs use each harness's sandbox. For Codex, chat runs in `workspace-write`

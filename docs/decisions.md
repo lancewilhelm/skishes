@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-29 — Scope live updates to the browser session
+
+A person can sign out on a shared laptop and keep following a run on their phone.
+The host binds each stream to the session that opened it, and checks that a tab
+reconnecting with a shared cookie still belongs to that session. Ending a
+session closes its streams. The host continues running and saving the turn.
+
 ## 2026-11-28: Self-hosted Web Push uses local VAPID keys and native `node:crypto` RFC 8291 encryption with zero dependencies
 
 Slice 6b adds browser and installed-PWA push notifications without adding an npm package

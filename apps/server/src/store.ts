@@ -1814,6 +1814,13 @@ export class Store {
     return row ? toAuthSession(row) : null;
   }
 
+  authSessionExpiry(id: string): number | null {
+    const row = this.db.query<{ expires_at: number }, [string]>(
+      "SELECT expires_at FROM auth_sessions WHERE id = ?",
+    ).get(id);
+    return row?.expires_at ?? null;
+  }
+
   touchAuthSession(id: string, now = Date.now(), expiresAt?: number): void {
     if (expiresAt !== undefined) {
       this.db
