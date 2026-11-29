@@ -1,7 +1,7 @@
 # Staf specification
 
-Status: draft, 2026-11-24. This document describes what Staf is and the order in which
-it gets built. Update it when a decision changes.
+Slices 1–6 are complete. The next work is the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
+The [product backlog](#product-backlog) records features for later slices.
 
 ## Purpose
 
@@ -36,7 +36,7 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 | **Person** | A member of the household. Each person owns their own threads, agents, scheduled tasks, preferences, and integrations. |
 | **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default harness and model, network access, harness apps, and extra writable folders. Each agent owns its own scheduled tasks and memory ([memory.md](memory.md)). See [agents.md](agents.md). |
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
-| **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Each run creates a thread marked with a schedule icon. |
+| **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without opening a thread or starting an agent. |
 | **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
 | **Plugin** | An integration, such as Gmail. A plugin adds MCP tools, triggers, and a setup flow. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
@@ -78,14 +78,14 @@ staf/
 ~/.staf/                    (override with STAF_HOME)
 ├─ staf.db                  SQLite: threads, messages, jobs, inbox
 ├─ harness/codex/           CODEX_HOME for Staf's own Codex sign-in and config
-└─ agents/<agent-id>/
+└─ people/<person-id>/agents/<agent-id>/
    ├─ agent.json            settings; the agent cannot write here
    ├─ AGENTS.md             instructions; the agent cannot write here
    └─ workspace/            the agent's working folder: notes, scripts, skills, outputs
 ```
 
-[deployment.md](deployment.md) describes every file, backups, and the plan for an
-always-on server and remote access.
+[deployment.md](deployment.md) describes every file, backups, remote access, and the plan for an
+always-on server.
 
 Staf uses its own harness homes, such as `~/.staf/harness/codex`. A harness home has its
 own sign-in to the shared account and its own configuration. This keeps a person's
@@ -159,7 +159,7 @@ the same way whichever harness made the call.
 - **Synced preferences** (slice 2): Appearance and sidebar preferences (theme, heading
   font, and Inbox vs. Thread list mode) are stored on the host per person and synced
   across all devices and sessions.
-- The web app becomes an installable PWA in slice 6, with push notifications. A native
+- The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
   opens an interactive conversation.
@@ -187,8 +187,8 @@ its current state, including progress from a turn that is still running.
   person can approve a public destination for a job. The host owner chooses which
   home-network services people can grant. Grants survive edits within the approved
   destination and operation. Linux currently runs scripts with the host user's access.
-- Until slice 6, the host listens only on 127.0.0.1 and has no login. Any local process
-  can use it. Slice 6 adds people, sign-in, and access from the home network.
+- The host listens on loopback by default. Remote access requires a password and
+  an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
 - Harness runs use each harness's sandbox. For Codex, chat runs in `workspace-write`
   mode in the agent's workspace, and commands never ask for escalation. The agent's
   settings and instructions sit outside the workspace, so the agent cannot change them.
@@ -358,7 +358,50 @@ Each slice is used live before the next one starts.
      and preferences in SQLite v15, **Settings → Notifications** with per-device toggles
      and test push, and service-worker click routing into the matching thread). Done.
 
-Later:
+### Post-Slice 6 repair plan
+
+The Mac runner now isolates scheduled scripts. Claude runs with restricted file
+access, attachment delivery stages uploads outside the workspace, and signing out
+ends live updates for that browser session while the host continues the turn.
+The remaining work from the system review has the following proposed order.
+
+1. **Finish Linux isolation for scheduled scripts (finding 1).** A Python job
+   should keep its workspace state and call its agent’s approved integration tools.
+   Verify both a quiet Gmail poll and a match that wakes the agent. Check that the
+   script can reach only its permitted files and connections. The Mac runner stays native.
+2. **Restrict push destinations (finding 4).** Check new and saved subscriptions
+   against the supported browser push services. A valid subscription should still
+   receive a notification, and delivery attempts should have a time limit.
+3. **Make scheduled alerts reliable (findings 11–13).** Claim each due occurrence
+   once using the current task definition. Bound runtime and output for the whole
+   script process tree. Save a detected batch until its summary reaches the Inbox.
+   For the email tracker, force the summary to fail and restart Staf. The same
+   match should produce one alert on retry without rerunning the detection script.
+   Empty polls should stay quiet.
+4. **Finish household privacy fixes (findings 6–10).** Keep private attachments
+   out of the browser cache, make Gmail disconnect and one-time invite redemption
+   reliable during concurrent requests, and keep provider details behind sign-in.
+   Loading a reply with an external image should require a choice before the
+   browser contacts the image host.
+5. **Reduce repeated work in long threads (findings 14–16).** Calculate message
+   dividers once per change, load the current view once on sign-in or reconnect,
+   and fetch only the history needed to send a turn. Check streaming and scrolling
+   on a phone with a long conversation.
+
+**Planned network permissions for jobs.** A person can approve a public
+destination and operation for one job. For a home-network service, the host
+owner first makes the service available. An agent can request access, and a
+change that expands access requires a new approval. The existing Gmail
+integration continues to use its agent grant. [Automation guide](automations.md)
+
+### Product backlog
+
+**Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
+The agent replies aloud when you pause. You can interrupt it by speaking and
+continue the conversation without tapping Send between turns.
+
+The remaining ideas have no assigned slice or release date.
+
 - **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware
   browser with breadcrumbs, text/Markdown/YAML preview and editing, and file upload).
 - **Single-stream mode** per agent (one ongoing timeline alongside standard thread mode,
@@ -397,7 +440,7 @@ Later:
   with their agents to create personal UI views inside Staf — such as a single-person
   Twitter-style personal feed where you and your agents post, like, and reply, or a custom
   personal dashboard — scoped to that person rather than forced onto every user).
-- **Voice, an Expo app, Hermes as a harness, and more plugins.**
+- **An Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps
 
