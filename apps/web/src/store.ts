@@ -7,6 +7,10 @@ import {
   type AgentMemorySnapshot,
   type AgentSummary,
   type ApproveMemoryRequest,
+  type AuthStatus,
+  type CreateInviteResponse,
+  type CreatePersonRequest,
+  type CreatePersonResponse,
   type CreateScheduledTaskRequest,
   type HealthInfo,
   type IntegrationsSummary,
@@ -15,14 +19,17 @@ import {
   type Message,
   type ModelInfo,
   type PendingRequest,
+  type PersonSummary,
   type SaveGmailCredentialsRequest,
   type ScheduledTask,
   type SecretSummary,
   type SetSecretRequest,
   type StafToolId,
+  StafApiError,
   StafClient,
   type StreamEvent,
   type ThreadSummary,
+  type UpdateAccountRequest,
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@staf/protocol";
@@ -39,6 +46,12 @@ import {
 export type Connection = "connecting" | "open" | "offline";
 
 export interface State {
+  /** Current authentication state and signed-in person (null while bootstrapping). */
+  auth: AuthStatus | null;
+  /** Pending invite or password-reset token from `/?invite=...`. */
+  inviteToken: string | null;
+  /** Household members list (loaded for the host owner). */
+  people: PersonSummary[];
   /** The open thread, or null for a new chat. */
   threadId: string | null;
   threads: ThreadSummary[];
@@ -92,7 +105,9 @@ export type SettingsView =
   | { section: "providers" }
   | { section: "integrations" }
   | { section: "secrets" }
-  | { section: "appearance" };
+  | { section: "appearance" }
+  | { section: "people" }
+  | { section: "account" };
 
 export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "artifacts";
 
@@ -137,9 +152,21 @@ function rememberChoice(agentId: string, choice: Choice | null): void {
   }
 }
 
+function inviteFromSearch(search: string): string | null {
+  try {
+    const raw = new URLSearchParams(search).get("invite")?.trim() ?? "";
+    return raw || null;
+  } catch {
+    return null;
+  }
+}
+
 const initialPreferences = readCachedPreferences();
 
 let state: State = {
+  auth: null,
+  inviteToken: inviteFromSearch(location.search),
+  people: [],
   threadId: threadFromPath(location.pathname),
   threads: [],
   messages: {},
@@ -213,6 +240,14 @@ export function useIntegrations(): IntegrationsSummary | null {
   return useStore((s) => s.integrations);
 }
 
+export function useAuth(): AuthStatus | null {
+  return useStore((s) => s.auth);
+}
+
+export function usePeople(): PersonSummary[] {
+  return useStore((s) => s.people);
+}
+
 export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(
     (listener) => {
@@ -258,6 +293,10 @@ function sortThreads(threads: ThreadSummary[]): ThreadSummary[] {
 }
 
 function report(error: unknown): void {
+  if (error instanceof StafApiError && error.status === 401) {
+    void handleUnauthorized();
+    return;
+  }
   set({ error: error instanceof Error ? error.message : String(error) });
 }
 
@@ -504,8 +543,10 @@ export async function choose(change: Partial<Choice>): Promise<void> {
   set({ draft: same ? {} : draft });
 }
 
-export function openSettings(view: SettingsView = { section: "providers" }): void {
-  set({ settings: view, agentPanel: null });
+export function openSettings(view?: SettingsView): void {
+  const isOwner = state.auth?.person?.role !== "member";
+  const resolved: SettingsView = view ?? { section: isOwner ? "providers" : "integrations" };
+  set({ settings: resolved, agentPanel: null });
 }
 
 export function closeSettings(): void {
@@ -995,6 +1036,9 @@ function apply(event: StreamEvent): void {
     case "integrations.changed":
       void loadIntegrations();
       return;
+    case "people.changed":
+      if (state.auth?.person?.role === "owner") void loadPeople();
+      return;
     case "message.completed":
       set((current) => ({
         messages: updateMessage(
@@ -1008,6 +1052,209 @@ function apply(event: StreamEvent): void {
   }
 }
 
+// Authentication and household people
+
+let stopEvents: (() => void) | null = null;
+
+function startEventStream(): void {
+  if (stopEvents) return;
+  stopEvents = listenShared(api, {
+    event: apply,
+    offline: () => set({ connection: "offline" }),
+    joined: () => {
+      set({ connection: "open" });
+      loadEverything();
+    },
+    unauthorized: () => {
+      void handleUnauthorized();
+    },
+  });
+}
+
+function stopEventStream(): void {
+  stopEvents?.();
+  stopEvents = null;
+}
+
+function clearPersonData(): void {
+  preferencesMigrated = false;
+  set({
+    threadId: null,
+    threads: [],
+    messages: {},
+    proposals: {},
+    pendingRequests: {},
+    secrets: [],
+    integrations: null,
+    agents: [],
+    agentId: "default",
+    draft: {},
+    models: {},
+    tasks: {},
+    memories: {},
+    artifacts: {},
+    people: [],
+    settings: null,
+    agentPanel: null,
+    connection: "connecting",
+    error: null,
+  });
+}
+
+async function handleUnauthorized(): Promise<void> {
+  stopEventStream();
+  try {
+    const auth = await api.authStatus();
+    if (!auth.authenticated) {
+      clearPersonData();
+      set({ auth });
+    }
+  } catch {
+    set({ connection: "offline" });
+  }
+}
+
+export async function loadAuthStatus(): Promise<AuthStatus | null> {
+  try {
+    const auth = await api.authStatus();
+    set({ auth });
+    if (auth.authenticated && !state.inviteToken) {
+      startEventStream();
+      loadEverything();
+    } else {
+      stopEventStream();
+    }
+    return auth;
+  } catch {
+    set({ connection: "offline" });
+    return null;
+  }
+}
+
+export function dismissInviteToken(): void {
+  if (location.search.includes("invite=")) {
+    history.replaceState(null, "", "/");
+  }
+  set({ inviteToken: null });
+  if (state.auth?.authenticated) {
+    startEventStream();
+    loadEverything();
+  }
+}
+
+export async function loginWithPassword(username: string, password: string): Promise<string | null> {
+  try {
+    await api.login({ username, password, mode: "browser" });
+    clearPersonData();
+    if (location.pathname !== "/" && !location.pathname.startsWith("/t/")) {
+      history.replaceState(null, "", "/");
+    }
+    const auth = await api.authStatus();
+    set({ auth, inviteToken: null });
+    if (auth.authenticated) {
+      startEventStream();
+      loadEverything();
+    }
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+export async function acceptInviteAndSignIn(
+  token: string,
+  password: string,
+  name?: string,
+): Promise<string | null> {
+  try {
+    await api.acceptInvite(token, { password, ...(name?.trim() ? { name: name.trim() } : {}) });
+    history.replaceState(null, "", "/");
+    clearPersonData();
+    const auth = await api.authStatus();
+    set({ auth, inviteToken: null });
+    if (auth.authenticated) {
+      startEventStream();
+      loadEverything();
+    }
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+export async function logoutAccount(): Promise<void> {
+  stopEventStream();
+  try {
+    await api.logout();
+  } catch {
+    // Still drop local state cleanly.
+  }
+  if (location.pathname !== "/") {
+    history.replaceState(null, "", "/");
+  }
+  clearPersonData();
+  const auth = await api.authStatus().catch(() => ({
+    authRequired: true,
+    authenticated: false,
+    ownerHasPassword: true,
+    person: null,
+  }));
+  set({ auth });
+}
+
+export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const person = await api.updateAccount(input);
+    const auth = await api.authStatus();
+    set({ auth: { ...auth, person } });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export async function loadPeople(): Promise<void> {
+  try {
+    const people = await api.listPeople();
+    set({ people });
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function createHouseholdPerson(input: CreatePersonRequest): Promise<CreatePersonResponse | null> {
+  try {
+    const created = await api.createPerson(input);
+    await loadPeople();
+    return created;
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+export async function createInviteForPerson(personId: string): Promise<CreateInviteResponse | null> {
+  try {
+    const invite = await api.createPersonInvite(personId);
+    await loadPeople();
+    return invite;
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+export async function removeHouseholdPerson(personId: string): Promise<boolean> {
+  try {
+    await api.deletePerson(personId);
+    await loadPeople();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
 /** Loads the current state, after connecting or reconnecting, when events may have been missed. */
 function loadEverything(): void {
   void loadThreads().catch(report);
@@ -1015,17 +1262,13 @@ function loadEverything(): void {
   void loadAgents().catch(() => {});
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
+  if (state.auth?.person?.role === "owner") {
+    void loadPeople().catch(() => {});
+  }
   if (state.threadId) void loadThread(state.threadId);
 }
 
-listenShared(api, {
-  event: apply,
-  offline: () => set({ connection: "offline" }),
-  joined: () => {
-    set({ connection: "open" });
-    loadEverything();
-  },
-});
+void loadAuthStatus();
 
 // Settings that this browser keeps apply to every open tab.
 window.addEventListener("storage", (event) => {

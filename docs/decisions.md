@@ -3,6 +3,33 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-28: Household people use password sessions, uniform `people/<id>/agents` folders, and optional shared Google OAuth client credentials
+
+Slice 5 introduces multi-person accounts with Argon2id password sign-in (`Bun.password`),
+opaque `HttpOnly` session cookies, CLI bearer tokens (`staf auth login|logout|whoami`),
+and 7-day one-time invite and password-reset links created by the host owner in
+**Settings → People**. While only the host owner exists and has not set a password yet,
+loopback requests continue to auto-authenticate so local single-user setup stays
+frictionless; once the owner sets a password (required before adding a second person),
+all user API and SSE endpoints require an authenticated session, which also prevents local
+agent commands from calling Staf's user HTTP API.
+
+Every person's agents live under `~/.staf/people/<personId>/agents/<agentId>/`, with a
+one-time startup migration moving legacy `~/.staf/agents/` to
+`~/.staf/people/default/agents/`. Threads, scheduled tasks, memories, pending requests,
+preferences, secrets, SSE streams, and MCP run tokens are strictly isolated by `personId`,
+and only the host owner's agents may enable `harnessApps`. For Gmail, household members
+automatically inherit the host owner's Google Cloud OAuth Client ID and Secret (so one
+household Google Cloud project works for everyone in Testing mode) while each person's
+OAuth tokens and emails remain strictly private, with an option for any member to save
+their own OAuth client credentials instead.
+
+Why: pairing password sessions with multi-person scoping isolates each household member
+right away and closes the local-API security gap ahead of slice 6; using a uniform
+`people/<id>/agents/` path avoids owner special-cases; and sharing the OAuth app client
+while keeping tokens private avoids making every household member configure Google Cloud
+Console separately.
+
 ## 2026-11-28: Script-backed scheduled tasks and `staf tool` replace hardcoded per-integration watchers
 
 Instead of adding a hardcoded background watcher for each integration (such as a built-in

@@ -3,27 +3,37 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   closeSettings,
   connectGmail,
+  createHouseholdPerson,
+  createInviteForPerson,
   deleteSecret,
   disconnectGmail,
   loadIntegrations,
+  loadPeople,
   loadSecrets,
+  logoutAccount,
   openSettings,
+  removeHouseholdPerson,
   saveAgentTools,
   saveGmailCredentials,
   saveSecret,
   type SettingsView,
   signIn,
+  updateMyAccount,
   updatePreferences,
+  useAuth,
   useHarnesses,
   useIntegrations,
+  usePeople,
   useSecrets,
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
-/** The global settings window: providers, integrations, secrets, and appearance. */
+/** The global settings window: providers, integrations, secrets, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
+  const auth = useAuth();
+  const isOwner = auth?.person?.role !== "member";
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -33,6 +43,9 @@ export function Settings({ view }: { view: SettingsView }) {
     dialog.current?.focus();
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+
+  const activeSection =
+    !isOwner && (view.section === "providers" || view.section === "people") ? "integrations" : view.section;
 
   return (
     <div className="modal-scrim" onPointerDown={(event) => event.target === event.currentTarget && closeSettings()}>
@@ -45,17 +58,19 @@ export function Settings({ view }: { view: SettingsView }) {
         </header>
         <div className="modal-body">
           <nav className="settings-nav" aria-label="Settings sections">
+            {isOwner && (
+              <button
+                type="button"
+                className={activeSection === "providers" ? "active" : ""}
+                onClick={() => openSettings({ section: "providers" })}
+              >
+                <Icon name="plug" size={16} />
+                Providers
+              </button>
+            )}
             <button
               type="button"
-              className={view.section === "providers" ? "active" : ""}
-              onClick={() => openSettings({ section: "providers" })}
-            >
-              <Icon name="plug" size={16} />
-              Providers
-            </button>
-            <button
-              type="button"
-              className={view.section === "integrations" ? "active" : ""}
+              className={activeSection === "integrations" ? "active" : ""}
               onClick={() => openSettings({ section: "integrations" })}
             >
               <Icon name="mail" size={16} />
@@ -63,7 +78,7 @@ export function Settings({ view }: { view: SettingsView }) {
             </button>
             <button
               type="button"
-              className={view.section === "secrets" ? "active" : ""}
+              className={activeSection === "secrets" ? "active" : ""}
               onClick={() => openSettings({ section: "secrets" })}
             >
               <Icon name="lock" size={16} />
@@ -71,18 +86,38 @@ export function Settings({ view }: { view: SettingsView }) {
             </button>
             <button
               type="button"
-              className={view.section === "appearance" ? "active" : ""}
+              className={activeSection === "appearance" ? "active" : ""}
               onClick={() => openSettings({ section: "appearance" })}
             >
               <Icon name="appearance" size={16} />
               Appearance
             </button>
+            {isOwner && (
+              <button
+                type="button"
+                className={activeSection === "people" ? "active" : ""}
+                onClick={() => openSettings({ section: "people" })}
+              >
+                <Icon name="users" size={16} />
+                People
+              </button>
+            )}
+            <button
+              type="button"
+              className={activeSection === "account" ? "active" : ""}
+              onClick={() => openSettings({ section: "account" })}
+            >
+              <Icon name="user" size={16} />
+              Account
+            </button>
           </nav>
           <div className="settings-pane">
-            {view.section === "providers" && <ProvidersPane />}
-            {view.section === "integrations" && <IntegrationsPane />}
-            {view.section === "secrets" && <SecretsPane />}
-            {view.section === "appearance" && <AppearancePane />}
+            {activeSection === "providers" && isOwner && <ProvidersPane />}
+            {activeSection === "integrations" && <IntegrationsPane />}
+            {activeSection === "secrets" && <SecretsPane />}
+            {activeSection === "appearance" && <AppearancePane />}
+            {activeSection === "people" && isOwner && <PeoplePane />}
+            {activeSection === "account" && <AccountPane />}
           </div>
         </div>
       </div>
@@ -292,7 +327,9 @@ function IntegrationsPane() {
         {gmail && gmail.configured && !gmail.connected && (
           <div className="integration-connected-row">
             <span className="field-note">
-              OAuth credentials saved ({gmail.clientIdHint}). Click below to authorize Gmail in your browser.
+              {gmail.usingSharedClient
+                ? "Using your household's Google OAuth app. Click below to connect your own private Gmail account."
+                : `OAuth credentials saved (${gmail.clientIdHint}). Click below to authorize Gmail in your browser.`}
             </span>
             <div className="integration-actions">
               <button type="button" className="button primary" disabled={busy} onClick={() => void handleConnect()}>
@@ -396,16 +433,18 @@ function IntegrationsPane() {
           gmail?.configured && (
             <div className="integration-footer-actions">
               <button type="button" className="link" disabled={busy} onClick={() => setEditingCreds(true)}>
-                Update OAuth credentials
+                {gmail.usingSharedClient ? "Use my own Google OAuth client instead" : "Update OAuth credentials"}
               </button>
-              <button
-                type="button"
-                className="link danger-link"
-                disabled={busy}
-                onClick={() => void handleDisconnect(true)}
-              >
-                Remove credentials
-              </button>
+              {gmail.hasOwnCredentials !== false && (
+                <button
+                  type="button"
+                  className="link danger-link"
+                  disabled={busy}
+                  onClick={() => void handleDisconnect(true)}
+                >
+                  Remove credentials
+                </button>
+              )}
             </div>
           )
         )}
@@ -734,5 +773,407 @@ function MiniScreen({ theme }: { theme: "light" | "dark" }) {
         <span className="mini-box" />
       </span>
     </span>
+  );
+}
+
+// People (host owner only)
+
+function PeoplePane() {
+  const auth = useAuth();
+  const people = usePeople();
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [latestInvite, setLatestInvite] = useState<{
+    name: string;
+    username: string;
+    url: string;
+    kind: "invite" | "reset";
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    void loadPeople();
+  }, []);
+
+  const ownerHasPassword = auth?.ownerHasPassword ?? false;
+
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard may be unavailable on non-HTTPS origins.
+    }
+  };
+
+  const handleAdd = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim() || !username.trim() || busy) return;
+    setBusy(true);
+    const created = await createHouseholdPerson({ name: name.trim(), username: username.trim().toLowerCase() });
+    setBusy(false);
+    if (created) {
+      setName("");
+      setUsername("");
+      if (created.inviteUrl) {
+        setLatestInvite({
+          name: created.person.name,
+          username: created.person.username,
+          url: created.inviteUrl,
+          kind: "invite",
+        });
+      }
+    }
+  };
+
+  const handleResetLink = async (personId: string, personName: string, personUsername: string) => {
+    setBusy(true);
+    const invite = await createInviteForPerson(personId);
+    setBusy(false);
+    if (invite) {
+      setLatestInvite({
+        name: personName,
+        username: personUsername,
+        url: invite.inviteUrl,
+        kind: invite.kind,
+      });
+    }
+  };
+
+  const handleRemove = async (personId: string, personName: string) => {
+    if (
+      !confirm(
+        `Remove ${personName} from Staf? Their conversations, agents, scheduled tasks, memories, and saved secrets will be deleted.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    await removeHouseholdPerson(personId);
+    setBusy(false);
+  };
+
+  return (
+    <div className="secrets-pane">
+      <div className="secrets-intro">
+        <h3>Household people</h3>
+        <p className="field-note">
+          Each person gets their own private agents, conversations, scheduled tasks, memory, secrets, and Gmail
+          connection while sharing the host&apos;s AI providers. Only the host owner&apos;s agents may allow harness
+          apps.
+        </p>
+      </div>
+
+      {!ownerHasPassword && (
+        <div className="notice warn people-notice">
+          <Icon name="alert" size={16} />
+          <span>
+            Set your own password before adding another household member so your account stays protected.{" "}
+            <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>
+              Open Account settings
+            </button>
+          </span>
+        </div>
+      )}
+
+      {latestInvite && (
+        <div className="provider invite-result-card">
+          <div className="secret-field-label">
+            {latestInvite.kind === "reset"
+              ? `One-time password reset link for ${latestInvite.name}`
+              : `One-time invite link for ${latestInvite.name} (@${latestInvite.username})`}
+          </div>
+          <div className="integration-redirect-row">
+            <code>{latestInvite.url}</code>
+            <button type="button" className="button proposal-btn" onClick={() => void copyLink(latestInvite.url)}>
+              {copied ? "Copied" : "Copy link"}
+            </button>
+          </div>
+          <p className="field-note">
+            Share this link with {latestInvite.name}. It expires in 7 days and can only be used once.
+          </p>
+        </div>
+      )}
+
+      {ownerHasPassword && (
+        <form className="secret-add-form" onSubmit={(e) => void handleAdd(e)}>
+          <div className="secret-add-row">
+            <label className="secret-field">
+              <span className="secret-field-label">Display name</span>
+              <input
+                type="text"
+                value={name}
+                placeholder="For example, Alex"
+                maxLength={60}
+                disabled={busy}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </label>
+            <label className="secret-field">
+              <span className="secret-field-label">Username</span>
+              <input
+                type="text"
+                value={username}
+                placeholder="alex"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={32}
+                disabled={busy}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+          <div className="proposal-actions">
+            <button type="submit" className="button primary" disabled={busy || !name.trim() || !username.trim()}>
+              Add person &amp; create invite link
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="secret-list">
+        {people.map((person) => (
+          <div key={person.id} className="secret-row">
+            <div className="secret-row-main">
+              <div className="secret-row-top">
+                <span className="secret-label">{person.name}</span>
+                <code className="secret-key">@{person.username}</code>
+                {person.role === "owner" && <span className="tag">Owner</span>}
+              </div>
+              <div className="secret-row-meta">
+                <span>
+                  {person.agentCount ?? 1} agent{(person.agentCount ?? 1) === 1 ? "" : "s"}
+                </span>
+                <span>
+                  {person.hasPassword
+                    ? "Password set"
+                    : person.activeInviteExpiresAt
+                      ? "Invite pending"
+                      : "No password yet"}
+                </span>
+              </div>
+            </div>
+            {person.role !== "owner" && (
+              <div className="people-row-actions">
+                <button
+                  type="button"
+                  className="button proposal-btn"
+                  disabled={busy}
+                  onClick={() => void handleResetLink(person.id, person.name, person.username)}
+                >
+                  {person.hasPassword ? "Reset link" : "New invite"}
+                </button>
+                <button
+                  type="button"
+                  className="icon-button small"
+                  aria-label={`Remove ${person.name}`}
+                  title={`Remove ${person.name}`}
+                  disabled={busy}
+                  onClick={() => void handleRemove(person.id, person.name)}
+                >
+                  <Icon name="trash" size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Account (everyone)
+
+function AccountPane() {
+  const auth = useAuth();
+  const person = auth?.person ?? null;
+  const [name, setName] = useState(person?.name ?? "");
+  const [username, setUsername] = useState(person?.username ?? "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!person) return;
+    setName(person.name);
+    setUsername(person.username);
+  }, [person?.id, person?.name, person?.username]);
+
+  if (!person) return null;
+
+  const saveProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setStatusMessage(null);
+    const res = await updateMyAccount({ name: name.trim(), username: username.trim().toLowerCase() });
+    setBusy(false);
+    setStatusMessage(res.ok ? { kind: "ok", text: "Account details saved." } : { kind: "error", text: res.error });
+  };
+
+  const savePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (newPassword.length < 8) {
+      setStatusMessage({ kind: "error", text: "Choose a password that is at least 8 characters long." });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setStatusMessage({ kind: "error", text: "The two new passwords do not match." });
+      return;
+    }
+    setBusy(true);
+    setStatusMessage(null);
+    const res = await updateMyAccount({
+      ...(person.hasPassword ? { currentPassword } : {}),
+      newPassword,
+    });
+    setBusy(false);
+    if (res.ok) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setStatusMessage({
+        kind: "ok",
+        text: person.hasPassword
+          ? "Password updated."
+          : "Password saved. Sign-in is now active on Staf and you stay signed in on this browser.",
+      });
+    } else {
+      setStatusMessage({ kind: "error", text: res.error });
+    }
+  };
+
+  return (
+    <div className="secrets-pane">
+      <div className="secrets-intro">
+        <h3>Your account</h3>
+        <p className="field-note">
+          Signed in as <strong>{person.name}</strong> (<code>@{person.username}</code>
+          {person.role === "owner" ? ", host owner" : ""}).
+        </p>
+      </div>
+
+      {statusMessage && (
+        <div className={`notice ${statusMessage.kind === "error" ? "error" : "account-ok"}`}>
+          <Icon name={statusMessage.kind === "error" ? "alert" : "check"} size={16} />
+          <span>{statusMessage.text}</span>
+        </div>
+      )}
+
+      <form className="secret-add-form" onSubmit={(e) => void saveProfile(e)}>
+        <div className="secret-add-row">
+          <label className="secret-field">
+            <span className="secret-field-label">Display name</span>
+            <input
+              type="text"
+              value={name}
+              maxLength={60}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">Username</span>
+            <input
+              type="text"
+              value={username}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={32}
+              disabled={busy}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <div className="proposal-actions">
+          <button
+            type="submit"
+            className="button"
+            disabled={busy || (name.trim() === person.name && username.trim().toLowerCase() === person.username)}
+          >
+            Save profile
+          </button>
+        </div>
+      </form>
+
+      <form className="secret-add-form" onSubmit={(e) => void savePassword(e)}>
+        <div className="secret-field-label">{person.hasPassword ? "Change password" : "Set your password"}</div>
+        {!person.hasPassword && (
+          <p className="field-note">
+            Setting a password turns on sign-in for the web app, keeps local agent commands out of Staf&apos;s user API,
+            and lets you add other household members.
+          </p>
+        )}
+        {person.hasPassword && (
+          <label className="secret-field">
+            <span className="secret-field-label">Current password</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              disabled={busy}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+          </label>
+        )}
+        <div className="secret-add-row">
+          <label className="secret-field">
+            <span className="secret-field-label">New password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              placeholder="At least 8 characters"
+              minLength={8}
+              disabled={busy}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">Confirm new password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              minLength={8}
+              disabled={busy}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <div className="proposal-actions">
+          <button
+            type="submit"
+            className="button primary"
+            disabled={busy || !newPassword || !confirmPassword || (person.hasPassword && !currentPassword)}
+          >
+            {person.hasPassword ? "Update password" : "Set password"}
+          </button>
+        </div>
+      </form>
+
+      {auth?.authRequired && (
+        <div className="account-signout-row">
+          <button type="button" className="button" onClick={() => void logoutAccount()}>
+            <Icon name="logout" size={15} />
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

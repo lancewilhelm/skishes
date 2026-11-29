@@ -7,12 +7,12 @@
 // tabs over a BroadcastChannel. When that tab closes, the lock passes to another tab, which
 // opens a new stream.
 
-import type { StafClient, StreamEvent } from "@staf/protocol";
+import { StafApiError, type StafClient, type StreamEvent } from "@staf/protocol";
 
 const LOCK = "staf-events";
 const RETRY_MS = 1500;
 
-type Relay = { kind: "event"; event: StreamEvent } | { kind: "offline" };
+type Relay = { kind: "event"; event: StreamEvent } | { kind: "offline" } | { kind: "unauthorized" };
 
 export interface EventHandlers {
   event: (event: StreamEvent) => void;
@@ -20,46 +20,78 @@ export interface EventHandlers {
   offline: () => void;
   /** This tab does not hold the stream, so it loads the current state itself. */
   joined: () => void;
+  /** The server rejected the stream with 401 (signed out or session expired). */
+  unauthorized?: () => void;
 }
 
-export function listenShared(api: StafClient, on: EventHandlers): void {
+export function listenShared(api: StafClient, on: EventHandlers): () => void {
+  const controller = new AbortController();
+  const { signal } = controller;
   const shared = typeof BroadcastChannel !== "undefined" && "locks" in navigator;
   if (!shared) {
-    // Without locks, for example on a plain-HTTP address that is not this computer, each
-    // tab keeps its own stream.
-    void stream(api, on, () => {});
-    return;
+    void stream(api, on, () => {}, signal);
+    return () => controller.abort();
   }
   const channel = new BroadcastChannel(LOCK);
   channel.onmessage = (message: MessageEvent<Relay>) => {
+    if (signal.aborted) return;
     if (message.data.kind === "event") on.event(message.data.event);
+    else if (message.data.kind === "unauthorized") on.unauthorized?.();
     else on.offline();
   };
-  const relay = (data: Relay) => channel.postMessage(data);
-  const lead = () => stream(api, on, relay);
+  const relay = (data: Relay) => {
+    if (!signal.aborted) channel.postMessage(data);
+  };
+  const lead = () => stream(api, on, relay, signal);
 
   void navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
+    if (signal.aborted) return;
     if (lock) return lead();
-    // Another tab holds the stream. Load the current state, and take over the stream
-    // when that tab closes.
     on.joined();
-    void navigator.locks.request(LOCK, lead);
+    void navigator.locks.request(LOCK, { signal }, lead).catch(() => {});
   });
+
+  return () => {
+    controller.abort();
+    channel.close();
+  };
 }
 
-/** Keeps one event stream open, and reconnects after a short wait when it drops. Never returns. */
-async function stream(api: StafClient, on: EventHandlers, relay: (data: Relay) => void): Promise<never> {
-  for (;;) {
+/** Keeps one event stream open, and reconnects after a short wait when it drops, until aborted. */
+async function stream(
+  api: StafClient,
+  on: EventHandlers,
+  relay: (data: Relay) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  while (!signal.aborted) {
     try {
-      for await (const event of api.events()) {
+      for await (const event of api.events(signal)) {
+        if (signal.aborted) return;
         on.event(event);
         relay({ kind: "event", event });
       }
-    } catch {
-      // Reconnect below.
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof StafApiError && error.status === 401) {
+        on.unauthorized?.();
+        relay({ kind: "unauthorized" });
+        return;
+      }
     }
+    if (signal.aborted) return;
     on.offline();
     relay({ kind: "offline" });
-    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, RETRY_MS);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
   }
 }

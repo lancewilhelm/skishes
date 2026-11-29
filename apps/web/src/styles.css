@@ -4000,6 +4000,113 @@ button.link {
   }
 }
 
+/* Sign-in, invite setup, and household people */
+
+.auth-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--bg);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 28px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  display: grid;
+  gap: 20px;
+}
+
+.auth-brand {
+  display: grid;
+  gap: 6px;
+}
+
+.auth-brand h1 {
+  margin: 0;
+  font-family: var(--hero-font, var(--font));
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.auth-form {
+  display: grid;
+  gap: 14px;
+}
+
+.auth-submit {
+  width: 100%;
+  justify-content: center;
+}
+
+.sidebar-person-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.sidebar-person-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.sidebar-person-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sidebar-person-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.people-notice {
+  margin: 0;
+}
+
+.invite-result-card {
+  display: grid;
+  gap: 8px;
+}
+
+.people-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.notice.account-ok {
+  background: color-mix(in srgb, var(--ok, #2e9e5b) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ok, #2e9e5b) 30%, transparent);
+  color: var(--text);
+}
+
+.account-signout-row {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

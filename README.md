@@ -4,18 +4,21 @@ Staf is a personal agent host for a household. It runs existing agent harnesses 
 through Codex, Gemini through Antigravity, and Claude through Claude Code) and gives them
 a simple chat interface in the browser and the terminal. Read the [specification](docs/spec.md) for the design and the delivery plan.
 
-Status: slices 1 through 4 (including 4a, 4b, and 4c) are done. Chat works in the web app
-and the CLI on all three harnesses. Agents are managed from the sidebar in their own
-settings window (Profile, Scheduled tasks, Memory, Tools, and Artifacts), appearance and
-sidebar preferences sync on the host, threads support message attachments and either an
-Inbox mode (with Working, Inbox, and Settled sections) or a plain Thread list mode,
-sidebar rows show working time, thread age, and pending memory or approval requests, each
-thread can switch provider, model, reasoning level, and fast mode, and every harness
-connects to Staf's local MCP server through `staf mcp-bridge` with scoped run tokens
-(`attach_file`, agent-scoped scheduled tasks with optional workspace scripts and
-`staf tool`, FTS5 `conversation_search`, per-agent `memory` with scheduled-run proposals
-and `staf memory`, person-scoped secrets via `request_secret`, direct PKCE Gmail OAuth,
-and opt-in Gmail read/write tools with inline approvals).
+Status: slices 1 through 5 are done. Chat works in the web app and the CLI on all three
+harnesses. Households can add multiple people with Argon2id password sign-in, `HttpOnly`
+session cookies, CLI authentication (`staf auth`), one-time invite and password-reset
+links, and strict per-person isolation across agents, threads, scheduled tasks, memory,
+secrets, SSE streams, and Gmail (while optionally sharing the host owner's Google Cloud
+OAuth app client). Agents are managed from the sidebar in their own settings window
+(Profile, Scheduled tasks, Memory, Tools, and Artifacts), appearance and sidebar
+preferences sync on the host per person, threads support message attachments and either
+an Inbox mode or a plain Thread list mode, each thread can switch provider, model,
+reasoning level, and fast mode, and every harness connects to Staf's local MCP server
+through `staf mcp-bridge` with scoped run tokens (`attach_file`, agent-scoped scheduled
+tasks with optional workspace scripts and `staf tool`, FTS5 `conversation_search`,
+per-agent `memory` with scheduled-run proposals and `staf memory`, person-scoped secrets
+via `request_secret`, direct PKCE Gmail OAuth, and opt-in Gmail read/write tools with
+inline approvals).
 
 ## Documentation
 
@@ -66,11 +69,12 @@ bun run typecheck
 ## Data
 
 Staf keeps everything in `~/.staf` (set `STAF_HOME` to change it). Edit
-`~/.staf/agents/default/AGENTS.md` to change how Staf answers. See
-[Running Staf](docs/deployment.md) for the full layout.
+`~/.staf/people/default/agents/default/AGENTS.md` to change how your default agent
+answers. See [Running Staf](docs/deployment.md) for the full layout.
 
-The host listens only on 127.0.0.1 and has no login yet. Do not expose the port to a
-network until slice 6 adds sign-in.
+The host listens on 127.0.0.1 by default. Set a password in **Settings → Account** before
+adding household members or exposing Staf over a private network (slice 6 covers remote
+access, the PWA, and push notifications).
 
 ## License
 

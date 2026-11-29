@@ -133,8 +133,11 @@ outside agent folders and outside SQLite chat transcripts.
 ### Connecting Gmail
 
 Gmail uses direct OAuth 2.0 with PKCE inside Staf — no external Gmail CLI is required.
-One Gmail connection is shared across all of your agents that you explicitly grant access
-to.
+Each household member's Gmail connection and tokens are private to their own account and
+shared across the agents that they explicitly grant access to. Household members
+automatically inherit the host owner's Google Cloud OAuth Client ID and Secret (so one
+household Google Cloud project works for everyone listed under Test users), or they can
+override it with their own OAuth client credentials.
 
 1. Open **Settings → Integrations** (or ask any agent in chat to help you connect Gmail).
 2. Enter the Google Cloud OAuth Client ID and Client Secret for your personal Google Cloud

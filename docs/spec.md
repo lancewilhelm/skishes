@@ -315,9 +315,17 @@ Each slice is used live before the next one starts.
      tools; quiet skip when stdout is empty), quick per-agent Gmail access toggles in
      **Settings → Integrations**, and automatic idle session resets when an agent's
      enabled tools change. See [automations.md](automations.md). Done.
-5. **People.** A second person's account, their own agents, scheduled tasks, preferences,
-   and per-person scoping. Only agents owned by the account holder may allow harness apps.
-6. **Reach.** Sign-in, home-network access, the PWA, and push notifications.
+5. **People.** Multi-person household accounts with password sign-in (Argon2id + `HttpOnly`
+   session cookies and CLI bearer tokens via `staf auth`), zero-friction loopback access
+   while only the host owner exists without a password, uniform on-disk folders under
+   `~/.staf/people/<personId>/agents/<agentId>/` (migrating legacy `~/.staf/agents/` on
+   startup), strict per-person scoping across SQLite, SSE streams, MCP run tokens,
+   scheduled scripts, secrets, and Gmail tokens (with optional inheritance of the host
+   owner's Google Cloud OAuth client), owner-only **Settings → People** and one-time
+   invite/reset links, **Settings → Account**, and enforcement that only the host owner's
+   agents may allow `harnessApps`. Done.
+6. **Reach.** Home-network and remote access (Tailscale / reverse proxy hardening), the
+   installable PWA, and push notifications.
 
 Later:
 - **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware
@@ -361,9 +369,9 @@ Later:
   folder. Deleting a conversation in Staf deletes the harness's copy as well.
 - Antigravity's automatic knowledge (`implicit/`) cannot be turned off, and every
   Antigravity conversation in Staf shares it. See [memory.md](memory.md).
-- Staf's API has no sign-in, and commands that an agent runs can reach it. The API
-  therefore cannot change an agent's access settings, but it can change instructions and
-  start conversations with other agents. Slice 6's sign-in closes this.
+- While Staf runs in single-user mode with no password set, commands that an agent runs
+  can reach the local HTTP API (the API still blocks changing access settings). Setting a
+  password in **Settings → Account** enforces session authentication and closes this gap.
 - Signing in to ChatGPT from the web app works only in a browser on the same computer,
   because Codex receives the answer on a local port.
 - How Antigravity and Claude sign in on a headless Linux server is untested.

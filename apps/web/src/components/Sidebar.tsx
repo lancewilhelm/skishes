@@ -9,10 +9,21 @@ import {
   threadTimeLabel,
   visibleThreads,
 } from "../sidebar.ts";
-import { deleteThread, openAgentPanel, openSettings, openThread, settleThread, startChat, useStore } from "../store.ts";
+import {
+  deleteThread,
+  logoutAccount,
+  openAgentPanel,
+  openSettings,
+  openThread,
+  settleThread,
+  startChat,
+  useAuth,
+  useStore,
+} from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const auth = useAuth();
   const threads = useStore((s) => s.threads);
   const current = useStore((s) => s.threadId);
   const agents = useStore((s) => s.agents);
@@ -247,6 +258,36 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
           <Icon name="settings" size={17} />
           Settings
         </button>
+        {auth?.person && (
+          <div className="sidebar-person-row">
+            <button
+              type="button"
+              className="sidebar-person-btn"
+              title="Account settings"
+              onClick={() => {
+                onClose();
+                openSettings({ section: "account" });
+              }}
+            >
+              <Icon name="user" size={15} />
+              <span className="sidebar-person-name">{auth.person.name}</span>
+            </button>
+            {auth.authRequired && (
+              <button
+                type="button"
+                className="icon-button small"
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={() => {
+                  onClose();
+                  void logoutAccount();
+                }}
+              >
+                <Icon name="logout" size={15} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );

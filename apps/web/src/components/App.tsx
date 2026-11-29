@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { dismissError, openSettings, startChat, useStore } from "../store.ts";
+import { dismissError, openSettings, startChat, useAuth, useStore } from "../store.ts";
 import { AgentPanel } from "./AgentPanel.tsx";
+import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { Icon } from "./Icon.tsx";
 import { Settings } from "./Settings.tsx";
@@ -8,9 +9,23 @@ import { Sidebar } from "./Sidebar.tsx";
 
 export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const auth = useAuth();
+  const inviteToken = useStore((s) => s.inviteToken);
   const title = useStore((s) => s.threads.find((t) => t.id === s.threadId)?.title ?? null);
   const settings = useStore((s) => s.settings);
   const agentPanel = useStore((s) => s.agentPanel);
+
+  if (inviteToken) {
+    return <AuthScreen inviteToken={inviteToken} />;
+  }
+
+  if (auth === null) {
+    return <div className="auth-shell" />;
+  }
+
+  if (auth.authRequired && !auth.authenticated) {
+    return <AuthScreen />;
+  }
 
   return (
     <div className="app">
@@ -36,6 +51,8 @@ export function App() {
 }
 
 function Notices() {
+  const auth = useAuth();
+  const isOwner = auth?.person?.role !== "member";
   const connection = useStore((s) => s.connection);
   const error = useStore((s) => s.error);
   // Only the harness that the next answer uses matters here; the others show in Settings.
@@ -57,9 +74,13 @@ function Notices() {
           </summary>
           <p>
             {blocked.detail}{" "}
-            <button type="button" className="link" onClick={() => openSettings({ section: "providers" })}>
-              Open settings
-            </button>
+            {isOwner ? (
+              <button type="button" className="link" onClick={() => openSettings({ section: "providers" })}>
+                Open settings
+              </button>
+            ) : (
+              <span>Ask the host owner to connect {blocked.label} in Settings.</span>
+            )}
           </p>
         </details>
       )}

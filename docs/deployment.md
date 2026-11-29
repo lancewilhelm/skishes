@@ -10,14 +10,17 @@ different folder, for example on a server's data disk.
 
 | Path | Contents | Written by |
 |---|---|---|
-| `staf.db` | Threads, messages, attachments metadata, and user preferences (SQLite) | Staf |
+| `staf.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, and preferences (SQLite) | Staf |
+| `secrets.json` | Person-scoped credentials and OAuth tokens (mode `0600`) | Staf |
+| `cli-session.json` | Saved CLI bearer token when sign-in is enabled (mode `0600`) | Staf CLI |
 | `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Staf |
-| `agents/<id>/agent.json` | An agent's settings | You |
-| `agents/<id>/AGENTS.md` | An agent's instructions | You |
-| `agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
+| `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Staf |
+| `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions | You and Staf |
+| `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
+| `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
 | `harness/codex/` | Staf's own Codex sign-in, Codex's session logs, and the cached list of apps | Codex and Staf |
 | `harness/antigravity/` | Antigravity's settings and conversations for Staf runs, and Staf's cached list of its models | Antigravity and Staf |
-| `trash/agents/` | Folders of deleted agents, with their workspaces. Delete them by hand when you no longer need them. | Staf |
+| `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Staf |
 
 The harnesses keep their own transcript of each conversation. Treat these folders as
 private, like `staf.db`:
@@ -53,8 +56,11 @@ Sign Staf in to ChatGPT under **Settings → Providers** in the web app, or with
 `./dist/staf login codex`. The browser sign-in sends its answer to Codex on this computer,
 so do it in a browser on the same machine.
 
-Staf listens on `http://127.0.0.1:4280`. Only programs on the same machine can reach it,
-and it has no sign-in yet. It stops when you close the terminal.
+Staf listens on `http://127.0.0.1:4280`. While only the host owner exists with no
+password set, loopback requests sign in automatically. Once you set a password in
+**Settings → Account** or add another household member in **Settings → People**, Staf
+requires sign-in for both the web app and the CLI (`staf auth login`). It stops when you
+close the terminal.
 
 ## An always-on server (Planned)
 
