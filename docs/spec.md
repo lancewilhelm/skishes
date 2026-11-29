@@ -166,6 +166,11 @@ the same way whichever harness made the call.
 
 ## Security
 
+Claude runs with restricted file tools and requires a shell sandbox. The host
+protects its data directory and grants reads to the selected workspace and
+explicitly configured folders. Staf stages uploaded files in a host-owned
+directory and binds them to the user message once the full batch reaches the workspace.
+
 Signing out revokes the current browser session across its tabs. Other sessions
 for the same person keep receiving updates. An open stream ends when its session
 expires or is revoked. Tabs share a stream only within the same session. The

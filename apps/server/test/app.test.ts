@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient, type StreamEvent } from "@staf/protocol";
@@ -502,10 +502,12 @@ describe("message attachments", () => {
     });
 
     // The harness received a workspace path to the uploaded file.
-    expect(harness.requests[0]!.input).toContain("attachments/");
-    expect(harness.requests[0]!.input).toContain("morning-paper.pdf");
-    const workspaceAttachments = readdirSync(join(paths.people, "default", "agents", "default", "workspace", "attachments"));
-    expect(workspaceAttachments.some((name) => name.endsWith("morning-paper.pdf"))).toBe(true);
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    const [batch] = readdirSync(workspace).filter(name => name.startsWith("attachments-"));
+    const [file] = readdirSync(join(workspace, batch!));
+    expect(file).toEndWith("morning-paper.pdf");
+    expect(harness.requests[0]!.input).toContain(`${batch}/${file}`);
+    expect(readFileSync(join(workspace, batch!, file!))).toEqual(Buffer.from(pdfBytes));
 
     // Inline view and forced download headers work as expected.
     const inlineRes = await fetch(`${url}${uploaded.url}`);
@@ -522,6 +524,29 @@ describe("message attachments", () => {
     await client.deleteThread(thread.id);
     expect(existsSync(join(paths.attachments, thread.id))).toBe(false);
     expect((await fetch(`${url}${uploaded.url}`)).status).toBe(404);
+  });
+
+  test("a failed multi-file delivery keeps the uploads pending and sends the full batch on retry", async () => {
+    const { app, client, harness, paths } = start();
+    const thread = await client.createThread({ agentId: "default" });
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    const elsewhere = mkdtempSync(join(tmpdir(), "staf-other-"));
+    symlinkSync(elsewhere, join(workspace, "attachments"));
+    const files = await Promise.all(["first", "second"].map(name =>
+      client.uploadAttachment(thread.id, new Blob([name]), "notes.txt")));
+    const ids = files.map(file => file.id);
+    const source = join(paths.attachments, app.store.getAttachment(ids[1]!)!.storagePath);
+    renameSync(source, source + ".pending");
+    await expect(client.sendMessage(thread.id, "Read these", ids)).rejects.toThrow("still pending");
+    expect((await client.getThread(thread.id)).messages).toEqual([]);
+    expect(ids.map(id => app.store.getAttachment(id)?.messageId)).toEqual([null, null]);
+    expect(readdirSync(workspace)).toEqual(["attachments"]);
+    renameSync(source + ".pending", source);
+    await client.sendMessage(thread.id, "Read these", ids);
+    await app.chat.idle();
+    expect(harness.requests).toHaveLength(1);
+    expect((await client.getThread(thread.id)).messages[0]?.attachments.map(a => a.id).sort()).toEqual(ids.sort());
+    expect(readdirSync(elsewhere)).toEqual([]);
   });
 
   test("attaches files directly to an assistant message, streams message.attachment, and forces download for HTML", async () => {

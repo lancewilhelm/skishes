@@ -1,9 +1,10 @@
 // Claude through Claude Code's print mode with stream-JSON output, one process per turn.
 
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Activity, HarnessInfo, ModelInfo, TokenUsage } from "@staf/protocol";
+import { resolvePaths } from "../../config.ts";
 import type { AgentAccess } from "../../agents.ts";
 import {
   AnswerText,
@@ -18,6 +19,7 @@ import { lines } from "../rpc.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 
 export interface ClaudeOptions {
+  stafHome?: string;
   /** Command that starts Claude Code. Tests replace it with a fake. */
   command?: string[];
   /** Claude Code's data folder, where it keeps transcripts. Defaults to CLAUDE_CONFIG_DIR or ~/.claude. */
@@ -94,11 +96,12 @@ export function claudeModels(models: ClaudeModel[], fastAvailable: boolean): Mod
 export const CLAUDE_TOOLS = ["Bash", "Read", "Edit", "Write", "WebSearch", "WebFetch", "Skill"];
 
 /** Tools that run without asking. Edits inside the working folders are allowed by the permission mode. */
-const PREAPPROVED = ["Bash", "WebSearch", "WebFetch"];
+const PREAPPROVED = ["WebSearch", "WebFetch"];
 
 /** Builds the command-line arguments for one turn. */
 export function claudeArgs(
-  request: Pick<TurnRequest, "sessionId" | "instructions" | "model" | "effort" | "fast" | "access" | "mcp">,
+  request: Pick<TurnRequest, "sessionId" | "instructions" | "model" | "effort" | "fast" | "access" | "mcp" | "cwd">,
+  stafHome: string,
 ): string[] {
   const allowedTools = request.mcp ? [...PREAPPROVED, "mcp__staf__*"] : PREAPPROVED;
   return [
@@ -109,6 +112,9 @@ export function claudeArgs(
     "--include-partial-messages",
     // Leaves out the person's CLAUDE.md, user/project/local settings, skills, hooks, plugins,
     // and user MCP servers while still allowing Staf's own --mcp-config (--safe-mode ignores --mcp-config).
+    "--restricted",
+    "--permission-prompts",
+    "none",
     "--setting-sources",
     "",
     "--strict-mcp-config",
@@ -136,7 +142,7 @@ export function claudeArgs(
     "--allowedTools",
     ...allowedTools,
     "--settings",
-    JSON.stringify(claudeSettings(request.access, request.fast)),
+    JSON.stringify(claudeSettings(request.access, request.cwd, stafHome, request.fast)),
     "--append-system-prompt",
     request.instructions,
     ...(request.model ? ["--model", request.model] : []),
@@ -152,14 +158,21 @@ export function claudeArgs(
  * hooks, and plugins are set explicitly so that the person's own Claude Code settings
  * cannot apply.
  */
-export function claudeSettings(access: AgentAccess, fast = false): Record<string, unknown> {
+export function claudeSettings(access: AgentAccess, workspace: string, stafHome: string, fast = false) {
+  // Claude interprets sandbox paths as patterns. Only pass literal directory names.
+  if ([stafHome, workspace, ...access.writableFolders].some(path => /[*?\[\]{}!\\]/.test(path))) {
+    throw new Error("Claude requires working folders and a Staf data folder without wildcard characters.");
+  }
   return {
     fastMode: fast,
     autoMemoryEnabled: false,
     disableAllHooks: true,
     enabledPlugins: {},
+    permissions: { blockReadsOutsideWorkingDirectories: true },
     sandbox: {
       enabled: true,
+      failIfUnavailable: true,
+      filesystem: { denyRead: [stafHome], allowRead: [workspace, ...access.writableFolders] },
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
       ...(access.network ? { network: { allowedDomains: ["*"] } } : {}),
@@ -344,8 +357,10 @@ export class ClaudeAdapter implements HarnessAdapter {
     sessionId: string | null,
   ): Promise<{ outcome: TurnOutcome; missingSession: boolean }> {
     const command = this.options.command ?? ["claude"];
-    const proc = Bun.spawn([...command, ...claudeArgs({ ...request, sessionId })], {
-      cwd: request.cwd,
+    const cwd = realpathSync(request.cwd);
+    const stafHome = realpathSync(this.options.stafHome ?? resolvePaths().home);
+    const proc = Bun.spawn([...command, ...claudeArgs({ ...request, cwd, sessionId }, stafHome)], {
+      cwd,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",

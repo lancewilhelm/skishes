@@ -25,7 +25,7 @@ function setup(scenario = "answer") {
   const logPath = join(dir, "calls.jsonl");
   process.env.FAKE_CLAUDE_SCENARIO = scenario;
   process.env.FAKE_CLAUDE_LOG = logPath;
-  const adapter = new ClaudeAdapter({ command: ["bun", fixture] });
+  const adapter = new ClaudeAdapter({ command: ["bun", fixture], stafHome: dir });
   const calls = () =>
     readFileSync(logPath, "utf8")
       .trim()
@@ -135,13 +135,16 @@ describe("ClaudeAdapter", () => {
 describe("claudeArgs", () => {
   test("keeps the person's setup out and limits tools and access", () => {
     const args = claudeArgs({
+      cwd: "/data/workspace",
       sessionId: null,
       instructions: "Be brief.",
       model: "claude-sonnet-5-5",
       effort: null,
       fast: false,
       access: { network: false, harnessApps: [], writableFolders: ["/srv/notes"] },
-    });
+    }, "/data");
+    expect(args).toContain("--restricted");
+    expect(args[args.indexOf("--permission-prompts") + 1]).toBe("none");
     expect(args).not.toContain("--safe-mode");
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("");
     expect(args).toContain("--strict-mcp-config");
@@ -153,7 +156,7 @@ describe("claudeArgs", () => {
     expect(args[args.indexOf("--model") + 1]).toBe("claude-sonnet-5-5");
     expect(args[args.indexOf("--add-dir") + 1]).toBe("/srv/notes");
     expect(args).not.toContain("--resume");
-    expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toEqual(claudeSettings({ network: false, harnessApps: [], writableFolders: [] }));
+    expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toEqual(claudeSettings({ network: false, harnessApps: [], writableFolders: ["/srv/notes"] }, "/data/workspace", "/data"));
     expect(CLAUDE_QUIET_ENV).toEqual({
       DISABLE_TELEMETRY: "1",
       DISABLE_ERROR_REPORTING: "1",
@@ -163,6 +166,7 @@ describe("claudeArgs", () => {
 
   test("passes the Staf MCP bridge via --mcp-config and pre-approves Staf tools", () => {
     const args = claudeArgs({
+      cwd: "/data/workspace",
       sessionId: null,
       instructions: "Be brief.",
       model: null,
@@ -174,7 +178,7 @@ describe("claudeArgs", () => {
         args: ["mcp-bridge", "--url", "http://127.0.0.1:4280"],
         env: { STAF_RUN_TOKEN: "tok-123" },
       },
-    });
+    }, "/data");
     const config = JSON.parse(args[args.indexOf("--mcp-config") + 1]!);
     expect(config).toEqual({
       mcpServers: {
@@ -199,24 +203,30 @@ describe("claudeArgs", () => {
   });
 
   test("opens the sandbox network only when the agent allows it", () => {
-    const closed = claudeSettings({ network: false, harnessApps: [], writableFolders: [] });
-    const open = claudeSettings({ network: true, harnessApps: [], writableFolders: [] });
+    const closed = claudeSettings({ network: false, harnessApps: [], writableFolders: [] }, "/data/workspace", "/data");
+    const open = claudeSettings({ network: true, harnessApps: [], writableFolders: [] }, "/data/workspace", "/data");
     expect(closed).toEqual({
       fastMode: false,
       autoMemoryEnabled: false,
       disableAllHooks: true,
       enabledPlugins: {},
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
+      permissions: { blockReadsOutsideWorkingDirectories: true },
+      sandbox: { enabled: true, failIfUnavailable: true, filesystem: { denyRead: ["/data"], allowRead: ["/data/workspace"] }, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
     });
     expect(open.sandbox).toMatchObject({ network: { allowedDomains: ["*"] } });
   });
 
+  test("rejects directory names that Claude would interpret as sandbox patterns", () => {
+    expect(() => claudeSettings({ network: false, harnessApps: [], writableFolders: ["/work/[draft]"] },
+      "/data/workspace", "/data")).toThrow("wildcard");
+  });
+
   test("passes the reasoning level and fast mode", () => {
     const access = { network: true, harnessApps: [], writableFolders: [] };
-    const args = claudeArgs({ sessionId: null, instructions: "", model: "opus", effort: "high", fast: true, access });
+    const args = claudeArgs({ cwd: "/data/workspace", sessionId: null, instructions: "", model: "opus", effort: "high", fast: true, access }, "/data");
     expect(args[args.indexOf("--effort") + 1]).toBe("high");
     expect(JSON.parse(args[args.indexOf("--settings") + 1]!).fastMode).toBe(true);
-    expect(claudeArgs({ sessionId: null, instructions: "", model: null, effort: null, fast: false, access })).not.toContain("--effort");
+    expect(claudeArgs({ cwd: "/data/workspace", sessionId: null, instructions: "", model: null, effort: null, fast: false, access }, "/data")).not.toContain("--effort");
   });
 
   test("turns Claude Code's model list into Staf's", () => {

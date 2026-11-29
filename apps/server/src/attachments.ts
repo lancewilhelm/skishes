@@ -1,15 +1,21 @@
 import {
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, extname, join, posix, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, posix, resolve, sep } from "node:path";
 import type { WorkspaceFile } from "@staf/protocol";
 
 /** Maximum size for one message attachment (25 MB). */
@@ -105,24 +111,60 @@ export function deleteThreadAttachmentFiles(attachmentsDir: string, threadId: st
   if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
 }
 
-/**
- * Copies a stored attachment into `<workspace>/attachments/` so that a sandboxed harness
- * can read it, and returns the workspace-relative path.
- */
-export function copyAttachmentToWorkspace(
+/** Prepare the whole upload in the host-owned agent directory. Publish it with one
+ * rename directly into the workspace, without opening any agent-controlled child path. */
+export function deliverAttachments(
   attachmentsDir: string,
-  storagePath: string,
-  attachmentId: string,
-  displayName: string,
-  workspaceDir: string,
-): string {
-  const source = resolveAttachmentPath(attachmentsDir, storagePath);
-  const safeName = displayName.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "file";
-  const filename = `${attachmentId.slice(0, 8)}-${safeName}`;
-  const destDir = join(workspaceDir, "attachments");
-  mkdirSync(destDir, { recursive: true, mode: 0o700 });
-  copyFileSync(source, join(destDir, filename));
-  return `attachments/${filename}`;
+  items: ReadonlyArray<{ storagePath: string; name: string }>,
+  workspace: string,
+): string[] {
+  if (!items.length) return [];
+  const batch = `attachments-${crypto.randomUUID()}`;
+  const stage = mkdtempSync(join(dirname(workspace), ".upload-"));
+  try {
+    const filenames = items.map((item, index) => {
+      const name = item.name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "file";
+      const filename = `${index + 1}-${name}`;
+      copyFileSync(resolveAttachmentPath(attachmentsDir, item.storagePath), join(stage, filename), constants.COPYFILE_EXCL);
+      return filename;
+    });
+    try {
+      renameSync(stage, join(workspace, batch));
+      return filenames.map(name => join(batch, name));
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EXDEV")) throw error;
+      return copyAcrossMount(stage, filenames, workspace);
+    }
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+/** A separately mounted workspace cannot receive a directory by rename. Create each
+ * file directly under its trusted root and write only through the new descriptor. */
+function copyAcrossMount(stage: string, filenames: string[], workspace: string): string[] {
+  const created: string[] = [];
+  try {
+    for (const filename of filenames) {
+      const bytes = readFileSync(join(stage, filename));
+      const name = `upload-${crypto.randomUUID()}-${filename}`;
+      const fd = openSync(
+        join(workspace, name),
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        0o600,
+      );
+      created.push(name);
+      try {
+        writeFileSync(fd, bytes);
+      } finally {
+        closeSync(fd);
+      }
+    }
+    return created;
+  } catch (error) {
+    for (const name of created) rmSync(join(workspace, name), { force: true });
+    throw error;
+  }
 }
 
 /** Formats a byte count for display in prompts or logs. */

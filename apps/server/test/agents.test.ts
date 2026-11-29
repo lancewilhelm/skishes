@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS } from "../src/agents.ts";
@@ -48,11 +48,22 @@ describe("Agents", () => {
     const { agents, write } = setup();
     const notes = mkdtempSync(join(tmpdir(), "staf-notes-"));
     write("builder", { writableFolders: [notes] });
-    expect(agents.get("builder")!.access.writableFolders).toEqual([notes]);
+    expect(agents.get("builder")!.access.writableFolders).toEqual([realpathSync(notes)]);
+
+    symlinkSync(join(agents.personAgentsRoot(), "builder"), join(notes, "alias"));
+    write("alias", { writableFolders: [join(notes, "alias")] });
+    expect(() => agents.get("alias")).toThrow("overlaps Staf's data folder");
 
     // The test's Staf home is in the temp folder, not under the home folder.
     write("tilde", { writableFolders: ["~/"] });
     expect(agents.get("tilde")!.access.writableFolders).toEqual([homedir()]);
+  });
+
+  test("requires the workspace to be a directory in the agent folder", () => {
+    const { agents, write, root } = setup();
+    write("linked", {});
+    symlinkSync(mkdtempSync(join(tmpdir(), "staf-other-")), join(root, "linked", "workspace"));
+    expect(() => agents.get("linked")).toThrow("symbolic link");
   });
 
   test("refuses settings that are wrong or unsafe", () => {
@@ -63,6 +74,7 @@ describe("Agents", () => {
       [{ network: "yes" }, '"network" must be true or false'],
       [{ harnessApps: "Gmail" }, '"harnessApps" must be a list'],
       [{ writableFolders: ["relative/path"] }, "absolute paths"],
+      [{ writableFolders: ["/"] }, "overlaps Staf's data folder"],
       [{ writableFolders: [home] }, "overlaps Staf's data folder"],
       [{ writableFolders: [join(home, "agents")] }, "overlaps Staf's data folder"],
       [{ writableFolders: [join(home, "..")] }, "overlaps Staf's data folder"],

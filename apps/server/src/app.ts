@@ -106,7 +106,7 @@ export function createApp(options: AppOptions): App {
         onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
       }),
       antigravityAdapter({ home: paths.antigravityHome }),
-      new ClaudeAdapter(),
+      new ClaudeAdapter({ stafHome: paths.home }),
       ...(options.harnessOverride === "fake" ? [new FakeHarness({ delayMs: 40 })] : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));

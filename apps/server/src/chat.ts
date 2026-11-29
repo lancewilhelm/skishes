@@ -10,7 +10,7 @@ import type {
 } from "@staf/protocol";
 import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, DEFAULT_AGENT_ID, type Agents } from "./agents.ts";
 import {
-  copyAttachmentToWorkspace,
+  deliverAttachments,
   deleteThreadAttachmentFiles,
   formatBytes,
   MAX_ATTACHMENT_BYTES,
@@ -327,24 +327,20 @@ export class ChatService {
 
     const earlier = this.store.listMessages(threadId);
     const isFirst = earlier.length === 0;
-    const userMessage = this.store.addMessage({ threadId, role: "user", text, status: "complete" });
-    const bound = this.store.bindAttachments(attachmentIds, userMessage.id);
-    if (bound.length > 0) userMessage.attachments = bound.map(publicAttachment);
-
+    let workspacePaths: string[];
+    try {
+      workspacePaths = deliverAttachments(this.attachmentsDir, pendingAttachments, agent.workspace);
+    } catch {
+      throw new ChatError(409, "Staf could not copy the attachments into the workspace. The uploads are still pending.");
+    }
+    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments);
     const trigger = options.trigger ?? "chat";
     let promptText = text;
-    if (bound.length > 0) {
-      const workspacePaths = bound.map((item) => {
-        const rel = copyAttachmentToWorkspace(
-          this.attachmentsDir,
-          item.storagePath,
-          item.id,
-          item.name,
-          agent.workspace,
-        );
-        return `${rel} (${item.mimeType}, ${formatBytes(item.sizeBytes)})`;
-      });
-      const note = `[Staf: the person attached ${bound.length === 1 ? "this file" : "these files"}, saved in your workspace: ${workspacePaths.join(", ")}]`;
+    if (workspacePaths.length) {
+      const files = pendingAttachments.map((item, i) =>
+        `${workspacePaths[i]} (${item.mimeType}, ${formatBytes(item.sizeBytes)})`
+      );
+      const note = `[Staf: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
       promptText = promptText ? `${note}\n\n${promptText}` : note;
     }
 

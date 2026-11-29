@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-29 — Protect household files during Claude runs and attachment delivery
+
+Claude uses restricted file tools and requires a shell sandbox. Staf denies
+shell reads of its data folder and grants access to the current workspace and
+the folders the owner has configured for the agent. This protects other
+household members even when Staf stores their data outside the home directory.
+
+Staf prepares each group of uploads in the host-owned agent folder, then moves
+the complete directory into the workspace in one operation. A separately mounted
+workspace receives new files directly under its root using exclusive creation. This keeps an
+existing file or link in the workspace from redirecting a host write. Staf
+binds the uploads to the message after delivery succeeds.
+
 ## 2026-11-29 — Scope live updates to the browser session
 
 A person can sign out on a shared laptop and keep following a run on their phone.

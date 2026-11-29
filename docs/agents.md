@@ -19,6 +19,11 @@ The agent ID is the folder name. It uses lowercase letters, digits, and dashes, 
 there: notes, scripts, skills, and outputs such as reports. Files that the agent makes
 stay there between conversations.
 
+When you send attachments, Staf puts the files together in a new
+`workspace/attachments-<id>/` folder and gives the agent their paths. If a
+copy fails, you can retry with the same uploads. On a separately mounted
+workspace, the files appear directly in the workspace with an `upload-` prefix.
+
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** The harness sandbox
 only lets the agent write to its workspace, so a prompt injection in an email or a web
 page cannot make the agent grant itself more access or rewrite its own instructions.
@@ -64,6 +69,14 @@ In every harness, commands run in the harness's sandbox, file changes outside th
 workspace and the writable folders are refused, and the agent's own instructions come
 from `AGENTS.md`. Staf keeps the person's own setup for each harness (global
 instructions, hooks, skills, plugins, and MCP servers) out of Staf runs.
+
+Claude Code runs with restricted file tools and a required shell sandbox.
+Claude can use its workspace and the folders you grant in `writableFolders`.
+Staf explicitly protects its data directory even when you set a custom
+`STAF_HOME`. Claude Code also restricts reads of home directories and mounted
+volumes while allowing the system files its commands need. Use directory
+names without wildcard characters so Claude treats each grant as a literal
+path. [Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing#filesystem-isolation)
 
 When Staf refuses a step on Antigravity, Antigravity ends the answer there. The answer
 then says which step Staf refused.

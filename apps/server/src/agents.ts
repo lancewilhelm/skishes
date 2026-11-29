@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   DEFAULT_MEMORY_SETTINGS,
   isStafToolId,
@@ -218,7 +218,14 @@ export class Agents {
     );
 
     const workspace = join(dir, "workspace");
+    const canonicalDir = realpathSync(dir);
+    if (canonicalDir !== join(realpathSync(this.stafHome), relative(this.stafHome, dir))) {
+      throw new AgentConfigError(id, "the agent directory must be inside the host-owned agent folders.");
+    }
     mkdirSync(workspace, { recursive: true, mode: 0o700 });
+    if (realpathSync(workspace) !== join(canonicalDir, "workspace")) {
+      throw new AgentConfigError(id, "the workspace must be a directory, not a symbolic link.");
+    }
     const instructionsPath = join(dir, "AGENTS.md");
     const instructions = existsSync(instructionsPath) ? readFileSync(instructionsPath, "utf8") : "";
 
@@ -348,14 +355,25 @@ export class Agents {
     }
     const path = resolve(expanded);
     const home = resolve(this.stafHome);
-    if (path === home || home.startsWith(path + sep) || path.startsWith(home + sep)) {
+
+    if (foldersOverlap(path, home)) {
       throw new AgentConfigError(id, `"${folder}" overlaps Staf's data folder, ${home}.`);
     }
     if (!existsSync(path) || !statSync(path).isDirectory()) {
       throw new AgentConfigError(id, `"${folder}" is not an existing folder.`);
     }
-    return path;
+    const target = realpathSync(path);
+    if (foldersOverlap(target, realpathSync(home))) {
+      throw new AgentConfigError(id, `"${folder}" overlaps Staf's data folder, ${home}.`);
+    }
+    return target;
   }
+}
+
+function foldersOverlap(a: string, b: string): boolean {
+  // Include the separator so that /work and /workspace are distinct, and handle / itself.
+  const within = (child: string, parent: string) => child.startsWith(join(parent, sep));
+  return a === b || within(a, b) || within(b, a);
 }
 
 function checkName(name: string): string {

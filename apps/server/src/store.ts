@@ -1040,18 +1040,22 @@ export class Store {
     return row ? toAttachment(row) : null;
   }
 
-  bindAttachments(ids: string[], messageId: string): StoredAttachment[] {
-    if (ids.length === 0) return [];
-    const bound: StoredAttachment[] = [];
-    this.db.transaction(() => {
-      const update = this.db.query("UPDATE attachments SET message_id = $messageId WHERE id = $id");
-      for (const id of ids) {
-        update.run({ id, messageId });
-        const item = this.getAttachment(id);
-        if (item) bound.push(item);
+  addUserMessage(threadId: string, text: string, attachments: StoredAttachment[]): Message {
+    const create = () => this.addMessage({ threadId, role: "user", text, status: "complete" });
+    if (!attachments.length) return create();
+    return this.db.transaction(() => {
+      const message = create();
+      const bind = this.db.query(
+        "UPDATE attachments SET message_id = $messageId WHERE id = $id AND thread_id = $threadId AND message_id IS NULL",
+      );
+      for (const item of attachments) {
+        if (!bind.run({ messageId: message.id, threadId, id: item.id }).changes) {
+          throw new Error("Attachment is no longer available.");
+        }
+        message.attachments.push(publicAttachment({ ...item, messageId: message.id }));
       }
+      return message;
     })();
-    return bound;
   }
 
   listAttachmentsForMessage(messageId: string): StoredAttachment[] {
