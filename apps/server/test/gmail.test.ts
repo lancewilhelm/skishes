@@ -441,7 +441,7 @@ describe("Gmail integration (slice 4b)", () => {
       instructions: "",
       tools: { gmail_read: true, gmail_write: true },
     });
-    const monitorWorkspace = join(paths.agents, monitor.id, "workspace");
+    const monitorWorkspace = join(paths.people, "default", "agents", monitor.id, "workspace");
     const scriptsDir = join(monitorWorkspace, "scripts");
     mkdirSync(scriptsDir, { recursive: true });
 

@@ -574,7 +574,7 @@ export class McpServer {
       case "ping":
         return rpcResult(id, {});
       case "tools/list": {
-        const agent = this.deps.agents.get(binding.agentId);
+        const agent = this.deps.agents.get(binding.agentId, binding.personId);
         const tools = agent
           ? STAF_TOOLS.filter((tool) => isMcpToolEnabled(tool.name, agent.tools))
           : [];
@@ -606,7 +606,7 @@ export class McpServer {
     try {
       const known = STAF_TOOLS.some((tool) => tool.name === name);
       if (!known) return rpcError(id, -32602, `Unknown tool: ${name}`);
-      const agent = this.deps.agents.get(run.agentId);
+      const agent = this.deps.agents.get(run.agentId, run.personId);
       if (!agent || !isMcpToolEnabled(name, agent.tools)) {
         return rpcResult(id, toolFailure(`The tool "${name}" is disabled for this agent.`));
       }
@@ -636,21 +636,21 @@ export class McpServer {
         case "request_secret":
           return rpcResult(id, toolSuccess(await this.handleRequestSecret(run, args)));
         case "list_secrets":
-          return rpcResult(id, toolSuccess(this.handleListSecrets()));
+          return rpcResult(id, toolSuccess(this.handleListSecrets(run)));
         case "gmail_setup_status":
           return rpcResult(id, toolSuccess(this.handleGmailSetupStatus(run)));
         case "gmail_start_connect":
-          return rpcResult(id, toolSuccess(this.handleGmailStartConnect()));
+          return rpcResult(id, toolSuccess(this.handleGmailStartConnect(run)));
         case "gmail_search":
-          return rpcResult(id, toolSuccess(await this.handleGmailSearch(args)));
+          return rpcResult(id, toolSuccess(await this.handleGmailSearch(run, args)));
         case "gmail_get_message":
-          return rpcResult(id, toolSuccess(await this.handleGmailGetMessage(args)));
+          return rpcResult(id, toolSuccess(await this.handleGmailGetMessage(run, args)));
         case "gmail_get_thread":
-          return rpcResult(id, toolSuccess(await this.handleGmailGetThread(args)));
+          return rpcResult(id, toolSuccess(await this.handleGmailGetThread(run, args)));
         case "gmail_list_labels":
-          return rpcResult(id, toolSuccess(await this.handleGmailListLabels()));
+          return rpcResult(id, toolSuccess(await this.handleGmailListLabels(run)));
         case "gmail_create_draft":
-          return rpcResult(id, toolSuccess(await this.handleGmailCreateDraft(args)));
+          return rpcResult(id, toolSuccess(await this.handleGmailCreateDraft(run, args)));
         case "gmail_send_message":
           return rpcResult(id, toolSuccess(await this.handleGmailSendMessage(run, args)));
         case "gmail_modify_labels":
@@ -672,7 +672,7 @@ export class McpServer {
     const customName = optionalString(args.name, "name");
     const customMime = optionalString(args.mimeType, "mimeType");
 
-    const agent = this.deps.agents.get(run.agentId);
+    const agent = this.deps.agents.get(run.agentId, run.personId);
     if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
 
     const workspaceReal = realpathSync(agent.workspace);
@@ -696,11 +696,16 @@ export class McpServer {
     }
 
     const bytes = new Uint8Array(readFileSync(targetReal));
-    const attachment = this.deps.chat.attachToMessage(run.threadId, run.messageId, {
-      name: customName ?? basename(targetReal),
-      mimeType: customMime ?? null,
-      bytes,
-    });
+    const attachment = this.deps.chat.attachToMessage(
+      run.threadId,
+      run.messageId,
+      {
+        name: customName ?? basename(targetReal),
+        mimeType: customMime ?? null,
+        bytes,
+      },
+      run.personId,
+    );
     return {
       attached: true,
       id: attachment.id,
@@ -711,7 +716,7 @@ export class McpServer {
   }
 
   private listScheduledTasks(run: RunContext): Record<string, unknown> {
-    const tasks = this.deps.scheduler.listTasks(run.agentId);
+    const tasks = this.deps.scheduler.listTasks(run.agentId, run.personId);
     return {
       tasks: tasks.map(formatTaskForTool),
     };
@@ -745,14 +750,14 @@ export class McpServer {
       ...(effort !== undefined ? { effort } : {}),
       ...(fast !== undefined ? { fast } : {}),
     };
-    const task = this.deps.scheduler.createTask(run.agentId, input);
+    const task = this.deps.scheduler.createTask(run.agentId, input, Date.now(), run.personId);
     return { task: formatTaskForTool(task) };
   }
 
   private updateScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to update.");
     const existing = this.deps.store.getScheduledTask(taskId);
-    if (!existing || existing.agentId !== run.agentId) {
+    if (!existing || existing.personId !== run.personId || existing.agentId !== run.agentId) {
       throw new ToolInputError("That scheduled task does not exist for this agent.");
     }
 
@@ -776,17 +781,17 @@ export class McpServer {
     const fast = optionalBoolean(args.fast, "fast");
     if (fast !== undefined) patch.fast = fast;
 
-    const updated = this.deps.scheduler.updateTask(taskId, patch);
+    const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
     return { task: formatTaskForTool(updated) };
   }
 
   private deleteScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to delete.");
     const existing = this.deps.store.getScheduledTask(taskId);
-    if (!existing || existing.agentId !== run.agentId) {
+    if (!existing || existing.personId !== run.personId || existing.agentId !== run.agentId) {
       throw new ToolInputError("That scheduled task does not exist for this agent.");
     }
-    this.deps.scheduler.deleteTask(taskId);
+    this.deps.scheduler.deleteTask(taskId, run.personId);
     return { deleted: true, taskId };
   }
 
@@ -802,6 +807,7 @@ export class McpServer {
     const excludeCurrentThread = optionalBoolean(args.excludeCurrentThread, "excludeCurrentThread") ?? false;
     const results = this.deps.store.searchMessages(run.agentId, query, {
       limit,
+      personId: run.personId,
       ...(excludeCurrentThread ? { excludeThreadId: run.threadId } : {}),
     });
     return {
@@ -880,21 +886,22 @@ export class McpServer {
     return outcome as unknown as Record<string, unknown>;
   }
 
-  private handleListSecrets(): Record<string, unknown> {
+  private handleListSecrets(run: RunContext): Record<string, unknown> {
     return {
-      secrets: this.deps.secrets.listSummaries(),
+      secrets: this.deps.secrets.listSummaries(run.personId),
     };
   }
 
   private handleGmailSetupStatus(run: RunContext): Record<string, unknown> {
-    const status = this.deps.gmail.getStatus();
-    const agent = this.deps.agents.get(run.agentId);
+    const status = this.deps.gmail.getStatus(undefined, run.personId);
+    const agent = this.deps.agents.get(run.agentId, run.personId);
     const agentAccess = {
       read: agent?.tools.gmail_read ?? false,
       write: agent?.tools.gmail_write ?? false,
     };
-    let setupNote =
-      "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.";
+    let setupNote = status.usingSharedClient
+      ? "The household Google OAuth app is already configured. Call gmail_start_connect to get a sign-in link for this person's Gmail account."
+      : "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.";
     if (status.connected && !agentAccess.read && !agentAccess.write) {
       setupNote =
         "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.";
@@ -912,16 +919,16 @@ export class McpServer {
     };
   }
 
-  private handleGmailStartConnect(): Record<string, unknown> {
-    const started = this.deps.gmail.startConnect();
+  private handleGmailStartConnect(run: RunContext): Record<string, unknown> {
+    const started = this.deps.gmail.startConnect(undefined, run.personId);
     return {
       url: started.url,
       redirectUri: started.redirectUri,
-      note: "Share this link with the person so they can authorize Gmail in their browser. Once they finish, Gmail is connected across all agents that have Gmail tools enabled.",
+      note: "Share this link with the person so they can authorize Gmail in their browser. Once they finish, Gmail is connected across all of their agents that have Gmail tools enabled.",
     };
   }
 
-  private async handleGmailSearch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async handleGmailSearch(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const query = optionalString(args.query, "query");
     let maxResults = 10;
     if (args.maxResults !== undefined) {
@@ -932,12 +939,15 @@ export class McpServer {
     }
     const labelIds = optionalStringArray(args.labelIds, "labelIds");
     const includeSpamTrash = optionalBoolean(args.includeSpamTrash, "includeSpamTrash") ?? false;
-    const result = await this.deps.gmail.searchMessages({
-      ...(query ? { query } : {}),
-      maxResults,
-      ...(labelIds ? { labelIds } : {}),
-      includeSpamTrash,
-    });
+    const result = await this.deps.gmail.searchMessages(
+      {
+        ...(query ? { query } : {}),
+        maxResults,
+        ...(labelIds ? { labelIds } : {}),
+        includeSpamTrash,
+      },
+      run.personId,
+    );
     return {
       _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
       query: query ?? "",
@@ -947,7 +957,7 @@ export class McpServer {
     };
   }
 
-  private async handleGmailGetMessage(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async handleGmailGetMessage(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const messageId = requireString(args.messageId, "Provide a Gmail messageId.");
     let maxBodyChars = 12_000;
     if (args.maxBodyChars !== undefined) {
@@ -956,14 +966,14 @@ export class McpServer {
       }
       maxBodyChars = args.maxBodyChars;
     }
-    const message = await this.deps.gmail.getMessage(messageId, maxBodyChars);
+    const message = await this.deps.gmail.getMessage(messageId, maxBodyChars, run.personId);
     return {
       _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
       message,
     };
   }
 
-  private async handleGmailGetThread(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async handleGmailGetThread(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const threadId = requireString(args.threadId, "Provide a Gmail threadId.");
     let maxBodyCharsPerMessage = 6000;
     if (args.maxBodyCharsPerMessage !== undefined) {
@@ -977,19 +987,19 @@ export class McpServer {
       }
       maxBodyCharsPerMessage = args.maxBodyCharsPerMessage;
     }
-    const thread = await this.deps.gmail.getThread(threadId, maxBodyCharsPerMessage);
+    const thread = await this.deps.gmail.getThread(threadId, maxBodyCharsPerMessage, run.personId);
     return {
       _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
       ...thread,
     };
   }
 
-  private async handleGmailListLabels(): Promise<Record<string, unknown>> {
-    const labels = await this.deps.gmail.listLabels();
+  private async handleGmailListLabels(run: RunContext): Promise<Record<string, unknown>> {
+    const labels = await this.deps.gmail.listLabels(run.personId);
     return { count: labels.length, labels };
   }
 
-  private async handleGmailCreateDraft(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async handleGmailCreateDraft(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const to = requireString(args.to, "Provide a recipient in to.");
     const subject = requireString(args.subject, "Provide an email subject.");
     const body = typeof args.body === "string" ? args.body : "";
@@ -999,15 +1009,18 @@ export class McpServer {
     const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
     const threadId = optionalString(args.threadId, "threadId");
 
-    const draft = await this.deps.gmail.createDraft({
-      to,
-      subject,
-      body,
-      ...(cc ? { cc } : {}),
-      ...(bcc ? { bcc } : {}),
-      ...(replyToMessageId ? { replyToMessageId } : {}),
-      ...(threadId ? { threadId } : {}),
-    });
+    const draft = await this.deps.gmail.createDraft(
+      {
+        to,
+        subject,
+        body,
+        ...(cc ? { cc } : {}),
+        ...(bcc ? { bcc } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+        ...(threadId ? { threadId } : {}),
+      },
+      run.personId,
+    );
     return { created: true, ...draft };
   }
 
@@ -1024,7 +1037,7 @@ export class McpServer {
     const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
     const threadId = optionalString(args.threadId, "threadId");
 
-    const status = this.deps.gmail.getStatus();
+    const status = this.deps.gmail.getStatus(undefined, run.personId);
     if (!status.connected) {
       throw new ToolInputError(
         "Gmail is not connected yet. Connect Gmail in Settings → Integrations before sending mail.",
@@ -1056,15 +1069,18 @@ export class McpServer {
       };
     }
 
-    const sent = await this.deps.gmail.sendMessage({
-      to,
-      subject,
-      body,
-      ...(cc ? { cc } : {}),
-      ...(bcc ? { bcc } : {}),
-      ...(replyToMessageId ? { replyToMessageId } : {}),
-      ...(threadId ? { threadId } : {}),
-    });
+    const sent = await this.deps.gmail.sendMessage(
+      {
+        to,
+        subject,
+        body,
+        ...(cc ? { cc } : {}),
+        ...(bcc ? { bcc } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+        ...(threadId ? { threadId } : {}),
+      },
+      run.personId,
+    );
     return { sent: true, approved: true, ...sent };
   }
 
@@ -1085,7 +1101,7 @@ export class McpServer {
       throw new ToolInputError("Specify at least one label in addLabelIds or removeLabelIds.");
     }
 
-    const status = this.deps.gmail.getStatus();
+    const status = this.deps.gmail.getStatus(undefined, run.personId);
     if (!status.connected) {
       throw new ToolInputError("Gmail is not connected yet. Connect Gmail in Settings → Integrations first.");
     }
@@ -1111,11 +1127,14 @@ export class McpServer {
       };
     }
 
-    const result = await this.deps.gmail.modifyLabels({
-      messageIds,
-      addLabelIds,
-      removeLabelIds,
-    });
+    const result = await this.deps.gmail.modifyLabels(
+      {
+        messageIds,
+        addLabelIds,
+        removeLabelIds,
+      },
+      run.personId,
+    );
     return { modified: true, approved: true, ...result };
   }
 }

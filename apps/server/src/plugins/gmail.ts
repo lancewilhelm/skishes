@@ -3,6 +3,7 @@ import type { GmailIntegrationStatus, StartGmailConnectResponse } from "@staf/pr
 import type { EventBus } from "../bus.ts";
 import { ChatError } from "../chat.ts";
 import { redactSecretHint, type SecretStore } from "../secrets.ts";
+import { DEFAULT_PERSON_ID } from "../store.ts";
 
 export const GMAIL_CLIENT_ID_KEY = "gmail.client_id";
 export const GMAIL_CLIENT_SECRET_KEY = "gmail.client_secret";
@@ -34,6 +35,7 @@ interface StoredGmailTokens {
 
 interface PendingOAuthState {
   state: string;
+  personId: string;
   codeVerifier: string;
   redirectUri: string;
   createdAt: number;
@@ -102,7 +104,7 @@ export interface GmailServiceOptions {
 export class GmailService {
   private readonly pendingStates = new Map<string, PendingOAuthState>();
   private readonly fetchImpl: FetchLike;
-  private refreshing: Promise<StoredGmailTokens> | null = null;
+  private readonly refreshing = new Map<string, Promise<StoredGmailTokens>>();
 
   constructor(private readonly options: GmailServiceOptions) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
@@ -114,18 +116,55 @@ export class GmailService {
     return `${base}/api/plugins/gmail/callback`;
   }
 
+  private resolveClientCredentials(personId: string): {
+    clientId: string | null;
+    clientSecret: string | null;
+    usingSharedClient: boolean;
+    hasOwnCredentials: boolean;
+  } {
+    const ownId = this.options.secrets.getValue(GMAIL_CLIENT_ID_KEY, personId);
+    const ownSecret = this.options.secrets.getValue(GMAIL_CLIENT_SECRET_KEY, personId);
+    if (ownId && ownSecret) {
+      return {
+        clientId: ownId,
+        clientSecret: ownSecret,
+        usingSharedClient: false,
+        hasOwnCredentials: true,
+      };
+    }
+    if (personId !== DEFAULT_PERSON_ID) {
+      const sharedId = this.options.secrets.getValue(GMAIL_CLIENT_ID_KEY, DEFAULT_PERSON_ID);
+      const sharedSecret = this.options.secrets.getValue(GMAIL_CLIENT_SECRET_KEY, DEFAULT_PERSON_ID);
+      if (sharedId && sharedSecret) {
+        return {
+          clientId: sharedId,
+          clientSecret: sharedSecret,
+          usingSharedClient: true,
+          hasOwnCredentials: false,
+        };
+      }
+    }
+    return {
+      clientId: ownId,
+      clientSecret: ownSecret,
+      usingSharedClient: false,
+      hasOwnCredentials: Boolean(ownId && ownSecret),
+    };
+  }
+
   /** Safe public status for Settings UI, API, and conversational setup tools. */
-  getStatus(origin?: string | null): GmailIntegrationStatus {
-    const clientId = this.options.secrets.getValue(GMAIL_CLIENT_ID_KEY);
-    const clientSecret = this.options.secrets.getValue(GMAIL_CLIENT_SECRET_KEY);
-    const tokens = this.readTokens();
-    const configured = Boolean(clientId && clientSecret);
+  getStatus(origin?: string | null, personId = DEFAULT_PERSON_ID): GmailIntegrationStatus {
+    const creds = this.resolveClientCredentials(personId);
+    const tokens = this.readTokens(personId);
+    const configured = Boolean(creds.clientId && creds.clientSecret);
     return {
       configured,
       connected: Boolean(configured && tokens?.refreshToken),
       email: tokens?.email ?? null,
-      clientIdHint: clientId ? redactSecretHint(clientId) : null,
-      clientSecretHint: clientSecret ? redactSecretHint(clientSecret) : null,
+      clientIdHint: creds.clientId ? redactSecretHint(creds.clientId) : null,
+      clientSecretHint: creds.clientSecret ? redactSecretHint(creds.clientSecret) : null,
+      usingSharedClient: creds.usingSharedClient,
+      hasOwnCredentials: creds.hasOwnCredentials,
       redirectUri: this.redirectUri(origin),
       scopes: tokens?.scopes ?? [...GMAIL_SCOPES],
       connectedAt: tokens?.connectedAt ?? null,
@@ -133,34 +172,44 @@ export class GmailService {
   }
 
   /** Saves Google Cloud OAuth client credentials into the host secret store. */
-  saveCredentials(input: { clientId: string; clientSecret: string }, origin?: string | null): GmailIntegrationStatus {
+  saveCredentials(
+    input: { clientId: string; clientSecret: string },
+    origin?: string | null,
+    personId = DEFAULT_PERSON_ID,
+  ): GmailIntegrationStatus {
     const clientId = input.clientId.trim();
     const clientSecret = input.clientSecret.trim();
     if (!clientId) throw new ChatError(400, "Enter your Google OAuth Client ID.");
     if (!clientSecret) throw new ChatError(400, "Enter your Google OAuth Client Secret.");
 
-    this.options.secrets.set({
-      key: GMAIL_CLIENT_ID_KEY,
-      label: "Gmail OAuth Client ID",
-      value: clientId,
-      source: "settings",
-    });
-    this.options.secrets.set({
-      key: GMAIL_CLIENT_SECRET_KEY,
-      label: "Gmail OAuth Client Secret",
-      value: clientSecret,
-      source: "settings",
-    });
-    this.options.bus.publish({ type: "secrets.changed" });
-    this.options.bus.publish({ type: "integrations.changed" });
-    return this.getStatus(origin);
+    this.options.secrets.set(
+      {
+        key: GMAIL_CLIENT_ID_KEY,
+        label: "Gmail OAuth Client ID",
+        value: clientId,
+        source: "settings",
+      },
+      personId,
+    );
+    this.options.secrets.set(
+      {
+        key: GMAIL_CLIENT_SECRET_KEY,
+        label: "Gmail OAuth Client Secret",
+        value: clientSecret,
+        source: "settings",
+      },
+      personId,
+    );
+    this.options.bus.publish({ type: "secrets.changed" }, personId);
+    // When the host owner updates shared OAuth client credentials, notify everyone.
+    this.options.bus.publish({ type: "integrations.changed" }, personId === DEFAULT_PERSON_ID ? null : personId);
+    return this.getStatus(origin, personId);
   }
 
   /** Starts a PKCE OAuth2 authorization flow and returns the Google sign-in URL. */
-  startConnect(origin?: string | null): StartGmailConnectResponse {
+  startConnect(origin?: string | null, personId = DEFAULT_PERSON_ID): StartGmailConnectResponse {
     this.pruneStates();
-    const clientId = this.options.secrets.getValue(GMAIL_CLIENT_ID_KEY);
-    const clientSecret = this.options.secrets.getValue(GMAIL_CLIENT_SECRET_KEY);
+    const { clientId, clientSecret } = this.resolveClientCredentials(personId);
     if (!clientId || !clientSecret) {
       throw new ChatError(
         409,
@@ -175,6 +224,7 @@ export class GmailService {
 
     this.pendingStates.set(state, {
       state,
+      personId,
       codeVerifier,
       redirectUri,
       createdAt: Date.now(),
@@ -221,8 +271,8 @@ export class GmailService {
     }
     this.pendingStates.delete(state);
 
-    const clientId = this.options.secrets.getValue(GMAIL_CLIENT_ID_KEY);
-    const clientSecret = this.options.secrets.getValue(GMAIL_CLIENT_SECRET_KEY);
+    const personId = pending.personId;
+    const { clientId, clientSecret } = this.resolveClientCredentials(personId);
     if (!clientId || !clientSecret) {
       throw new ChatError(409, "Gmail OAuth credentials were removed before sign-in finished.");
     }
@@ -250,7 +300,7 @@ export class GmailService {
       throw new ChatError(502, `Google rejected the OAuth code: ${msg}`);
     }
 
-    const existing = this.readTokens();
+    const existing = this.readTokens(personId);
     const refreshToken =
       typeof tokenBody.refresh_token === "string" && tokenBody.refresh_token.trim()
         ? tokenBody.refresh_token.trim()
@@ -277,28 +327,31 @@ export class GmailService {
       email,
       connectedAt: Date.now(),
     };
-    this.writeTokens(stored);
-    this.options.bus.publish({ type: "secrets.changed" });
-    this.options.bus.publish({ type: "integrations.changed" });
+    this.writeTokens(stored, personId);
+    this.options.bus.publish({ type: "secrets.changed" }, personId);
+    this.options.bus.publish({ type: "integrations.changed" }, personId);
     return { email };
   }
 
-  /** Disconnects Gmail by deleting stored OAuth tokens (and optionally the OAuth client credentials). */
-  disconnect(clearCredentials = false, origin?: string | null): GmailIntegrationStatus {
-    this.options.secrets.delete(GMAIL_TOKENS_KEY);
+  /** Disconnects Gmail by deleting stored OAuth tokens (and optionally this person's own OAuth client credentials). */
+  disconnect(clearCredentials = false, origin?: string | null, personId = DEFAULT_PERSON_ID): GmailIntegrationStatus {
+    this.options.secrets.delete(GMAIL_TOKENS_KEY, personId);
     if (clearCredentials) {
-      this.options.secrets.delete(GMAIL_CLIENT_ID_KEY);
-      this.options.secrets.delete(GMAIL_CLIENT_SECRET_KEY);
+      this.options.secrets.delete(GMAIL_CLIENT_ID_KEY, personId);
+      this.options.secrets.delete(GMAIL_CLIENT_SECRET_KEY, personId);
     }
-    this.options.bus.publish({ type: "secrets.changed" });
-    this.options.bus.publish({ type: "integrations.changed" });
-    return this.getStatus(origin);
+    this.options.bus.publish({ type: "secrets.changed" }, personId);
+    this.options.bus.publish(
+      { type: "integrations.changed" },
+      clearCredentials && personId === DEFAULT_PERSON_ID ? null : personId,
+    );
+    return this.getStatus(origin, personId);
   }
 
   // Gmail API operations
 
-  async listLabels(): Promise<GmailLabelInfo[]> {
-    const data = await this.gmailJson<{ labels?: Array<Record<string, unknown>> }>("/labels");
+  async listLabels(personId = DEFAULT_PERSON_ID): Promise<GmailLabelInfo[]> {
+    const data = await this.gmailJson<{ labels?: Array<Record<string, unknown>> }>("/labels", {}, personId);
     const labels = data.labels ?? [];
     return labels
       .map((item) => ({
@@ -311,12 +364,15 @@ export class GmailService {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async searchMessages(input: {
-    query?: string;
-    maxResults?: number;
-    labelIds?: string[];
-    includeSpamTrash?: boolean;
-  }): Promise<{ messages: GmailMessageSummary[]; resultSizeEstimate: number }> {
+  async searchMessages(
+    input: {
+      query?: string;
+      maxResults?: number;
+      labelIds?: string[];
+      includeSpamTrash?: boolean;
+    },
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<{ messages: GmailMessageSummary[]; resultSizeEstimate: number }> {
     const maxResults = Math.min(25, Math.max(1, Math.trunc(input.maxResults ?? 10)));
     const params = new URLSearchParams({ maxResults: String(maxResults) });
     if (input.query?.trim()) params.set("q", input.query.trim());
@@ -328,14 +384,14 @@ export class GmailService {
     const list = await this.gmailJson<{
       messages?: Array<{ id: string; threadId: string }>;
       resultSizeEstimate?: number;
-    }>(`/messages?${params.toString()}`);
+    }>(`/messages?${params.toString()}`, {}, personId);
 
     const ids = (list.messages ?? []).slice(0, maxResults);
     const summaries: GmailMessageSummary[] = [];
     const batchSize = 5;
     for (let i = 0; i < ids.length; i += batchSize) {
       const batch = ids.slice(i, i + batchSize);
-      const fetched = await Promise.all(batch.map((item) => this.fetchMessageMetadata(item.id)));
+      const fetched = await Promise.all(batch.map((item) => this.fetchMessageMetadata(item.id, personId)));
       summaries.push(...fetched);
     }
     return {
@@ -344,21 +400,33 @@ export class GmailService {
     };
   }
 
-  async getMessage(messageId: string, maxBodyChars = DEFAULT_MAX_BODY_CHARS): Promise<GmailMessageDetail> {
+  async getMessage(
+    messageId: string,
+    maxBodyChars = DEFAULT_MAX_BODY_CHARS,
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<GmailMessageDetail> {
     const limit = Math.min(MAX_BODY_CHARS, Math.max(200, Math.trunc(maxBodyChars)));
     const raw = await this.gmailJson<Record<string, unknown>>(
       `/messages/${encodeURIComponent(messageId)}?format=full`,
+      {},
+      personId,
     );
     return parseFullMessage(raw, limit);
   }
 
-  async getThread(threadId: string, maxBodyCharsPerMessage = 6000): Promise<{
+  async getThread(
+    threadId: string,
+    maxBodyCharsPerMessage = 6000,
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<{
     threadId: string;
     messages: GmailMessageDetail[];
   }> {
     const limit = Math.min(MAX_BODY_CHARS, Math.max(200, Math.trunc(maxBodyCharsPerMessage)));
     const raw = await this.gmailJson<{ id?: string; messages?: Array<Record<string, unknown>> }>(
       `/threads/${encodeURIComponent(threadId)}?format=full`,
+      {},
+      personId,
     );
     return {
       threadId: String(raw.id ?? threadId),
@@ -366,26 +434,33 @@ export class GmailService {
     };
   }
 
-  async createDraft(input: GmailComposeInput): Promise<{
+  async createDraft(
+    input: GmailComposeInput,
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<{
     draftId: string;
     messageId: string | null;
     threadId: string | null;
     to: string;
     subject: string;
   }> {
-    const { raw, threadId } = await this.buildRawEmail(input);
+    const { raw, threadId } = await this.buildRawEmail(input, personId);
     const data = await this.gmailJson<{
       id?: string;
       message?: { id?: string; threadId?: string };
-    }>("/drafts", {
-      method: "POST",
-      body: JSON.stringify({
-        message: {
-          raw,
-          ...(threadId ? { threadId } : {}),
-        },
-      }),
-    });
+    }>(
+      "/drafts",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          message: {
+            raw,
+            ...(threadId ? { threadId } : {}),
+          },
+        }),
+      },
+      personId,
+    );
     return {
       draftId: String(data.id ?? ""),
       messageId: data.message?.id ?? null,
@@ -395,20 +470,27 @@ export class GmailService {
     };
   }
 
-  async sendMessage(input: GmailComposeInput): Promise<{
+  async sendMessage(
+    input: GmailComposeInput,
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<{
     messageId: string;
     threadId: string | null;
     to: string;
     subject: string;
   }> {
-    const { raw, threadId } = await this.buildRawEmail(input);
-    const data = await this.gmailJson<{ id?: string; threadId?: string }>("/messages/send", {
-      method: "POST",
-      body: JSON.stringify({
-        raw,
-        ...(threadId ? { threadId } : {}),
-      }),
-    });
+    const { raw, threadId } = await this.buildRawEmail(input, personId);
+    const data = await this.gmailJson<{ id?: string; threadId?: string }>(
+      "/messages/send",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          raw,
+          ...(threadId ? { threadId } : {}),
+        }),
+      },
+      personId,
+    );
     return {
       messageId: String(data.id ?? ""),
       threadId: data.threadId ?? threadId ?? null,
@@ -417,11 +499,14 @@ export class GmailService {
     };
   }
 
-  async modifyLabels(input: {
-    messageIds: string[];
-    addLabelIds?: string[];
-    removeLabelIds?: string[];
-  }): Promise<{ modifiedCount: number; messageIds: string[] }> {
+  async modifyLabels(
+    input: {
+      messageIds: string[];
+      addLabelIds?: string[];
+      removeLabelIds?: string[];
+    },
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<{ modifiedCount: number; messageIds: string[] }> {
     const ids = input.messageIds.map((id) => id.trim()).filter(Boolean);
     if (ids.length === 0) throw new ChatError(400, "Provide at least one messageId.");
     const addLabelIds = (input.addLabelIds ?? []).map((id) => id.trim()).filter(Boolean);
@@ -431,32 +516,45 @@ export class GmailService {
     }
 
     if (ids.length === 1) {
-      await this.gmailJson(`/messages/${encodeURIComponent(ids[0]!)}/modify`, {
-        method: "POST",
-        body: JSON.stringify({ addLabelIds, removeLabelIds }),
-      });
+      await this.gmailJson(
+        `/messages/${encodeURIComponent(ids[0]!)}/modify`,
+        {
+          method: "POST",
+          body: JSON.stringify({ addLabelIds, removeLabelIds }),
+        },
+        personId,
+      );
     } else {
-      await this.gmailJson("/messages/batchModify", {
-        method: "POST",
-        body: JSON.stringify({ ids, addLabelIds, removeLabelIds }),
-      });
+      await this.gmailJson(
+        "/messages/batchModify",
+        {
+          method: "POST",
+          body: JSON.stringify({ ids, addLabelIds, removeLabelIds }),
+        },
+        personId,
+      );
     }
     return { modifiedCount: ids.length, messageIds: ids };
   }
 
   /** Fetches basic metadata for a single message (used by search and approval summaries). */
-  async fetchMessageMetadata(messageId: string): Promise<GmailMessageSummary> {
+  async fetchMessageMetadata(messageId: string, personId = DEFAULT_PERSON_ID): Promise<GmailMessageSummary> {
     const params = new URLSearchParams({ format: "metadata" });
     for (const h of ["From", "To", "Subject", "Date"]) {
       params.append("metadataHeaders", h);
     }
     const raw = await this.gmailJson<Record<string, unknown>>(
       `/messages/${encodeURIComponent(messageId)}?${params.toString()}`,
+      {},
+      personId,
     );
     return parseMessageSummary(raw);
   }
 
-  private async buildRawEmail(input: GmailComposeInput): Promise<{ raw: string; threadId?: string }> {
+  private async buildRawEmail(
+    input: GmailComposeInput,
+    personId: string,
+  ): Promise<{ raw: string; threadId?: string }> {
     const to = sanitizeHeaderValue(input.to);
     if (!to) throw new ChatError(400, "Provide a recipient email address in to.");
     const subject = sanitizeHeaderValue(input.subject);
@@ -467,7 +565,7 @@ export class GmailService {
     let references: string | undefined;
 
     if (input.replyToMessageId?.trim()) {
-      const parent = await this.getMessage(input.replyToMessageId.trim(), 500);
+      const parent = await this.getMessage(input.replyToMessageId.trim(), 500, personId);
       threadId = threadId ?? parent.threadId;
       if (parent.messageIdHeader) {
         inReplyTo = sanitizeHeaderValue(parent.messageIdHeader);
@@ -492,8 +590,12 @@ export class GmailService {
     return { raw, ...(threadId ? { threadId } : {}) };
   }
 
-  private async gmailJson<T = Record<string, unknown>>(path: string, init: RequestInit = {}): Promise<T> {
-    const token = await this.getValidAccessToken();
+  private async gmailJson<T = Record<string, unknown>>(
+    path: string,
+    init: RequestInit = {},
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<T> {
+    const token = await this.getValidAccessToken(personId);
     const res = await this.fetchImpl(`${GMAIL_API_BASE}${path}`, {
       ...init,
       headers: {
@@ -526,8 +628,8 @@ export class GmailService {
     return parsed as T;
   }
 
-  private async getValidAccessToken(): Promise<string> {
-    const tokens = this.readTokens();
+  private async getValidAccessToken(personId: string): Promise<string> {
+    const tokens = this.readTokens(personId);
     if (!tokens || !tokens.refreshToken) {
       throw new ChatError(
         409,
@@ -537,15 +639,15 @@ export class GmailService {
     if (Date.now() < tokens.expiresAt - 60_000 && tokens.accessToken) {
       return tokens.accessToken;
     }
-    const refreshed = await this.refreshAccessToken(tokens);
+    const refreshed = await this.refreshAccessToken(tokens, personId);
     return refreshed.accessToken;
   }
 
-  private async refreshAccessToken(current: StoredGmailTokens): Promise<StoredGmailTokens> {
-    if (this.refreshing) return this.refreshing;
-    this.refreshing = (async () => {
-      const clientId = this.options.secrets.getValue(GMAIL_CLIENT_ID_KEY);
-      const clientSecret = this.options.secrets.getValue(GMAIL_CLIENT_SECRET_KEY);
+  private async refreshAccessToken(current: StoredGmailTokens, personId: string): Promise<StoredGmailTokens> {
+    const inflight = this.refreshing.get(personId);
+    if (inflight) return inflight;
+    const promise = (async () => {
+      const { clientId, clientSecret } = this.resolveClientCredentials(personId);
       if (!clientId || !clientSecret) {
         throw new ChatError(409, "Gmail OAuth credentials are missing. Re-save them in Settings → Integrations.");
       }
@@ -563,8 +665,8 @@ export class GmailService {
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || typeof body.access_token !== "string") {
         if (body.error === "invalid_grant") {
-          this.options.secrets.delete(GMAIL_TOKENS_KEY);
-          this.options.bus.publish({ type: "integrations.changed" });
+          this.options.secrets.delete(GMAIL_TOKENS_KEY, personId);
+          this.options.bus.publish({ type: "integrations.changed" }, personId);
           throw new ChatError(
             401,
             "Your Gmail authorization expired or was revoked. Reconnect Gmail in Settings → Integrations.",
@@ -585,14 +687,15 @@ export class GmailService {
         accessToken: body.access_token,
         expiresAt: Date.now() + expiresIn * 1000,
       };
-      this.writeTokens(updated);
+      this.writeTokens(updated, personId);
       return updated;
     })();
+    this.refreshing.set(personId, promise);
 
     try {
-      return await this.refreshing;
+      return await promise;
     } finally {
-      this.refreshing = null;
+      this.refreshing.delete(personId);
     }
   }
 
@@ -611,8 +714,8 @@ export class GmailService {
     }
   }
 
-  private readTokens(): StoredGmailTokens | null {
-    const raw = this.options.secrets.getValue(GMAIL_TOKENS_KEY);
+  private readTokens(personId: string): StoredGmailTokens | null {
+    const raw = this.options.secrets.getValue(GMAIL_TOKENS_KEY, personId);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as Partial<StoredGmailTokens>;
@@ -632,13 +735,16 @@ export class GmailService {
     return null;
   }
 
-  private writeTokens(tokens: StoredGmailTokens): void {
-    this.options.secrets.set({
-      key: GMAIL_TOKENS_KEY,
-      label: tokens.email ? `Gmail OAuth (${tokens.email})` : "Gmail OAuth token",
-      value: JSON.stringify(tokens),
-      source: "oauth",
-    });
+  private writeTokens(tokens: StoredGmailTokens, personId: string): void {
+    this.options.secrets.set(
+      {
+        key: GMAIL_TOKENS_KEY,
+        label: tokens.email ? `Gmail OAuth (${tokens.email})` : "Gmail OAuth token",
+        value: JSON.stringify(tokens),
+        source: "oauth",
+      },
+      personId,
+    );
   }
 
   private pruneStates(): void {

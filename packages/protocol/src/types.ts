@@ -247,9 +247,90 @@ export interface GmailIntegrationStatus {
   email: string | null;
   clientIdHint: string | null;
   clientSecretHint: string | null;
+  /** True when a household member is using the host owner's shared Google OAuth client. */
+  usingSharedClient?: boolean;
+  /** True when this person has saved their own Google OAuth client credentials. */
+  hasOwnCredentials?: boolean;
   redirectUri: string;
   scopes: string[];
   connectedAt: number | null;
+}
+
+export type PersonRole = "owner" | "member";
+
+export interface PersonSummary {
+  id: string;
+  username: string;
+  name: string;
+  role: PersonRole;
+  hasPassword: boolean;
+  createdAt: number;
+  updatedAt: number;
+  agentCount?: number;
+  activeInviteExpiresAt?: number | null;
+}
+
+export interface AuthStatus {
+  /** True once a password is set or a second household member exists. */
+  authRequired: boolean;
+  authenticated: boolean;
+  ownerHasPassword: boolean;
+  person: PersonSummary | null;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+  /** "browser" sets an HttpOnly session cookie; "cli" returns a bearer token. */
+  mode?: "browser" | "cli";
+  label?: string;
+}
+
+export interface LoginResponse {
+  person: PersonSummary;
+  /** Returned only for CLI sign-ins. */
+  token?: string;
+}
+
+export interface UpdateAccountRequest {
+  name?: string;
+  username?: string;
+  currentPassword?: string;
+  newPassword?: string;
+}
+
+export interface CreatePersonRequest {
+  name: string;
+  username: string;
+  /** Optional initial password; when omitted, Staf generates a one-time invite link. */
+  password?: string;
+}
+
+export interface CreatePersonResponse {
+  person: PersonSummary;
+  inviteToken?: string;
+  inviteUrl?: string;
+  inviteExpiresAt?: number;
+}
+
+export interface CreateInviteResponse {
+  inviteToken: string;
+  inviteUrl: string;
+  expiresAt: number;
+  kind: "invite" | "reset";
+}
+
+export interface PersonInviteInfo {
+  valid: boolean;
+  kind: "invite" | "reset";
+  name: string;
+  username: string;
+  expiresAt: number;
+}
+
+export interface AcceptInviteRequest {
+  password: string;
+  name?: string;
 }
 
 export interface SaveGmailCredentialsRequest {
@@ -562,7 +643,9 @@ export type StreamEvent =
   /** Person-scoped secrets saved on the host changed. */
   | { type: "secrets.changed" }
   /** A person's integration (such as Gmail) connected, disconnected, or changed configuration. */
-  | { type: "integrations.changed" };
+  | { type: "integrations.changed" }
+  /** Household people or invites changed. */
+  | { type: "people.changed" };
 
 export interface ApiErrorBody {
   error: string;

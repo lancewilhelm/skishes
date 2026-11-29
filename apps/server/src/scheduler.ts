@@ -11,7 +11,7 @@ import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
-import type { Store } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicScheduledTask, type Store, type StoredScheduledTask } from "./store.ts";
 
 const TICK_MS = 15_000;
 /** Missed recurring runs older than this grace window advance to the next future slot on startup. */
@@ -71,7 +71,7 @@ export class Scheduler {
 
   /** Advances stale recurring schedules after downtime so waking a computer does not flood runs. */
   reconcileOnStart(now = Date.now()): void {
-    for (const task of this.store.listScheduledTasks()) {
+    for (const task of this.store.listAllScheduledTasks()) {
       if (!task.enabled) continue;
       if (task.schedule.type === "once") {
         if (task.nextRunAt !== null && task.nextRunAt < now - MISSED_GRACE_MS) {
@@ -87,13 +87,18 @@ export class Scheduler {
     }
   }
 
-  listTasks(agentId: string): ScheduledTask[] {
-    this.requireAgent(agentId);
-    return this.store.listScheduledTasks(agentId);
+  listTasks(agentId: string, personId = DEFAULT_PERSON_ID): ScheduledTask[] {
+    this.requireAgent(agentId, personId);
+    return this.store.listScheduledTasks(agentId, personId).map(publicScheduledTask);
   }
 
-  createTask(agentId: string, input: CreateScheduledTaskRequest, now = Date.now()): ScheduledTask {
-    const agent = this.requireAgent(agentId);
+  createTask(
+    agentId: string,
+    input: CreateScheduledTaskRequest,
+    now = Date.now(),
+    personId = DEFAULT_PERSON_ID,
+  ): ScheduledTask {
+    const agent = this.requireAgent(agentId, personId);
     const name = readTaskName(input.name);
     const prompt = readOptionalPrompt(input.prompt);
     const script = readOptionalScript(input.script);
@@ -116,6 +121,7 @@ export class Scheduler {
     }
 
     const task = this.store.createScheduledTask({
+      personId,
       agentId: agent.id,
       name,
       prompt,
@@ -128,14 +134,19 @@ export class Scheduler {
       fast,
       nextRunAt,
     });
-    this.bus.publish({ type: "tasks.changed", agentId: agent.id });
-    return task;
+    this.bus.publish({ type: "tasks.changed", agentId: agent.id }, personId);
+    return publicScheduledTask(task);
   }
 
-  updateTask(id: string, input: UpdateScheduledTaskRequest, now = Date.now()): ScheduledTask {
+  updateTask(
+    id: string,
+    input: UpdateScheduledTaskRequest,
+    now = Date.now(),
+    personId = DEFAULT_PERSON_ID,
+  ): ScheduledTask {
     const current = this.store.getScheduledTask(id);
-    if (!current) throw new ChatError(404, "That scheduled task does not exist.");
-    const agent = this.requireAgent(current.agentId);
+    if (!current || current.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
+    const agent = this.requireAgent(current.agentId, current.personId);
 
     const name = input.name !== undefined ? readTaskName(input.name) : current.name;
     const prompt = input.prompt !== undefined ? readOptionalPrompt(input.prompt) : current.prompt;
@@ -178,27 +189,27 @@ export class Scheduler {
       fast,
       nextRunAt,
     })!;
-    this.bus.publish({ type: "tasks.changed", agentId: updated.agentId });
-    return updated;
+    this.bus.publish({ type: "tasks.changed", agentId: updated.agentId }, current.personId);
+    return publicScheduledTask(updated);
   }
 
-  deleteTask(id: string): void {
+  deleteTask(id: string, personId = DEFAULT_PERSON_ID): void {
     const current = this.store.getScheduledTask(id);
-    if (!current) throw new ChatError(404, "That scheduled task does not exist.");
+    if (!current || current.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
     this.store.deleteScheduledTask(id);
-    this.bus.publish({ type: "tasks.changed", agentId: current.agentId });
+    this.bus.publish({ type: "tasks.changed", agentId: current.agentId }, current.personId);
   }
 
-  deleteTasksForAgent(agentId: string): void {
-    if (this.store.deleteScheduledTasksForAgent(agentId) > 0) {
-      this.bus.publish({ type: "tasks.changed", agentId });
+  deleteTasksForAgent(agentId: string, personId = DEFAULT_PERSON_ID): void {
+    if (this.store.deleteScheduledTasksForAgent(agentId, personId) > 0) {
+      this.bus.publish({ type: "tasks.changed", agentId }, personId);
     }
   }
 
   /** Runs a task immediately, even if paused, without disturbing its recurring schedule. */
-  runNow(id: string, now = Date.now()): Promise<RunScheduledTaskResponse> {
+  runNow(id: string, now = Date.now(), personId = DEFAULT_PERSON_ID): Promise<RunScheduledTaskResponse> {
     const task = this.store.getScheduledTask(id);
-    if (!task) throw new ChatError(404, "That scheduled task does not exist.");
+    if (!task || task.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
     return this.executeTask(task, "manual", now);
   }
 
@@ -222,7 +233,7 @@ export class Scheduler {
           lastRunStatus: "failed",
           lastRunError: message,
         });
-        this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+        this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, task.personId);
       }
     }
     return started;
@@ -235,14 +246,15 @@ export class Scheduler {
   }
 
   private async executeTask(
-    task: ScheduledTask,
+    task: StoredScheduledTask,
     trigger: "schedule" | "manual",
     now: number,
   ): Promise<RunScheduledTaskResponse> {
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
     }
-    const agent = this.requireAgent(task.agentId);
+    const personId = task.personId;
+    const agent = this.requireAgent(task.agentId, personId);
     const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
     if (task.prompt) this.checkScheduleHarness(effectiveHarness);
 
@@ -263,17 +275,17 @@ export class Scheduler {
         lastRunStatus: "running",
         lastRunError: null,
       });
-      this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+      this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
 
-      const outcome = await this.runWorkspaceScript(agent.id, agent.workspace, task.id, task.script);
+      const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
       if (!outcome.ok) {
         this.activeRuns.delete(task.id);
         const failed = this.store.updateScheduledTask(task.id, {
           lastRunStatus: "failed",
           lastRunError: outcome.error,
         })!;
-        this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
-        return { task: failed, thread: null };
+        this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
+        return { task: publicScheduledTask(failed), thread: null };
       }
       scriptOutput = outcome.stdout.trim();
 
@@ -285,8 +297,8 @@ export class Scheduler {
           lastRunStatus: "complete",
           lastRunError: null,
         })!;
-        this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
-        return { task: completed, thread: null };
+        this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
+        return { task: publicScheduledTask(completed), thread: null };
       }
     }
 
@@ -294,15 +306,19 @@ export class Scheduler {
     const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
     const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
 
-    const thread = this.chat.createThread(agent.id, {
-      title: formatRunThreadTitle(task.name, now),
-      harness: effectiveHarness,
-      model,
-      effort,
-      fast: task.fast,
-      source: "schedule",
-      taskId: task.id,
-    });
+    const thread = this.chat.createThread(
+      agent.id,
+      {
+        title: formatRunThreadTitle(task.name, now),
+        harness: effectiveHarness,
+        model,
+        effort,
+        fast: task.fast,
+        source: "schedule",
+        taskId: task.id,
+      },
+      personId,
+    );
 
     const runningTask = this.store.updateScheduledTask(task.id, {
       ...(task.script ? {} : schedulePatch),
@@ -311,7 +327,7 @@ export class Scheduler {
       lastRunStatus: "running",
       lastRunError: null,
     })!;
-    this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+    this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
 
     const fullPrompt = scriptOutput
       ? `[Scheduled check script output]\n${scriptOutput}\n\nTask instructions:\n${task.prompt}`
@@ -319,7 +335,7 @@ export class Scheduler {
 
     let assistantMessageId: string;
     try {
-      const sent = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule" });
+      const sent = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule", personId });
       assistantMessageId = sent.assistantMessage.id;
     } catch (error) {
       this.activeRuns.delete(task.id);
@@ -328,7 +344,7 @@ export class Scheduler {
         lastRunStatus: "failed",
         lastRunError: reason,
       });
-      this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+      this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
       throw error;
     }
 
@@ -349,7 +365,7 @@ export class Scheduler {
             lastRunStatus: status,
             lastRunError: error,
           });
-          this.bus.publish({ type: "tasks.changed", agentId: task.agentId });
+          this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
         }
       })
       .finally(() => {
@@ -358,10 +374,11 @@ export class Scheduler {
       });
     this.watchers.add(watch);
 
-    return { task: runningTask, thread };
+    return { task: publicScheduledTask(runningTask), thread };
   }
 
   private async runWorkspaceScript(
+    personId: string,
     agentId: string,
     workspace: string,
     taskId: string,
@@ -369,7 +386,7 @@ export class Scheduler {
   ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
     const serverUrl = this.getServerUrl?.() ?? null;
     const tokenHandle =
-      this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ agentId, taskId }) : null;
+      this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
     const binDir = this.stafHome ? ensureStafBinShim(this.stafHome) : null;
 
     const env: Record<string, string | undefined> = {
@@ -438,9 +455,9 @@ export class Scheduler {
     }
   }
 
-  private requireAgent(agentId: string) {
+  private requireAgent(agentId: string, personId = DEFAULT_PERSON_ID) {
     try {
-      const agent = this.agents.get(agentId);
+      const agent = this.agents.get(agentId, personId);
       if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
       return agent;
     } catch (error) {

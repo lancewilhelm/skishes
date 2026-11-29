@@ -229,11 +229,11 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
     expect(noAuth.status).toBe(401);
 
     const thread = await client.createThread();
-    const workspace = join(paths.agents, "default", "workspace");
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
     mkdirSync(join(workspace, "reports"), { recursive: true });
     writeFileSync(join(workspace, "reports", "briefing.pdf"), "%PDF-1.4\nhello");
     writeFileSync(join(workspace, "empty.txt"), "");
-    symlinkSync(join(paths.agents, "default", "AGENTS.md"), join(workspace, "escape-link.md"));
+    symlinkSync(join(paths.people, "default", "agents", "default", "AGENTS.md"), join(workspace, "escape-link.md"));
 
     // Listen for live SSE attachment events while the turn runs.
     const events: StreamEvent[] = [];

@@ -1,3 +1,5 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   isMemoryBlock,
@@ -15,8 +17,36 @@ const tty = process.stdout.isTTY === true;
 const dim = (text: string) => (tty ? `\x1b[2m${text}\x1b[22m` : text);
 const bold = (text: string) => (tty ? `\x1b[1m${text}\x1b[22m` : text);
 
+function readSavedCliToken(): string | null {
+  if (process.env.STAF_TOKEN?.trim()) return process.env.STAF_TOKEN.trim();
+  const path = resolvePaths().cliSession;
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { token?: unknown };
+    return typeof parsed.token === "string" && parsed.token.trim() ? parsed.token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCliToken(token: string, username: string): void {
+  const path = resolvePaths().cliSession;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, JSON.stringify({ token, username, savedAt: Date.now() }, null, 2) + "\n", { mode: 0o600 });
+  try {
+    chmodSync(path, 0o600);
+  } catch {
+    // Best-effort on filesystems that ignore chmod.
+  }
+}
+
+function clearCliToken(): void {
+  const path = resolvePaths().cliSession;
+  if (existsSync(path)) rmSync(path, { force: true });
+}
+
 function client(): StafClient {
-  return new StafClient(resolveServerUrl());
+  return new StafClient(resolveServerUrl(), undefined, { token: readSavedCliToken() });
 }
 
 /** Fails with a helpful message when the host is not running. */
@@ -380,4 +410,70 @@ async function resolveMemoryId(api: StafClient, agentId: string, idOrPrefix: str
   if (matches.length === 1) return matches[0]!.id;
   if (matches.length > 1) throw new CliError(`Multiple memories start with "${idOrPrefix}". Pass more characters.`);
   return idOrPrefix;
+}
+
+const AUTH_HELP = `Usage:
+  staf auth whoami                           Show the signed-in Staf account
+  staf auth login [--username <u>] [--password <p>]   Sign the CLI in to a Staf account
+  staf auth logout                           Sign the CLI out and remove its saved token
+`;
+
+export async function auth(args: string[]): Promise<number> {
+  const sub = args[0] ?? "whoami";
+  if (sub === "help" || sub === "--help" || sub === "-h") {
+    process.stdout.write(AUTH_HELP);
+    return 0;
+  }
+
+  const api = await connect();
+
+  if (sub === "whoami") {
+    const status = await api.authStatus();
+    if (!status.authenticated || !status.person) {
+      process.stdout.write("Not signed in. Run `staf auth login` to sign in.\n");
+      return 1;
+    }
+    const mode = status.authRequired ? "signed in" : "local single-user mode";
+    process.stdout.write(`${status.person.name} (@${status.person.username}, ${status.person.role}) — ${mode}\n`);
+    return 0;
+  }
+
+  if (sub === "logout") {
+    try {
+      await api.logout();
+    } catch {
+      // Clear local token even if server session already expired.
+    }
+    clearCliToken();
+    process.stdout.write("Signed out of the Staf CLI.\n");
+    return 0;
+  }
+
+  if (sub === "login") {
+    let username = "";
+    let password = "";
+    for (let i = 1; i < args.length; i++) {
+      if (args[i] === "--username") username = args[++i] ?? "";
+      else if (args[i] === "--password") password = args[++i] ?? "";
+    }
+    if (!username || !password) {
+      if (!process.stdin.isTTY) {
+        throw new CliError("Pass --username and --password when running without a TTY.");
+      }
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        if (!username) username = (await rl.question("Username: ")).trim();
+        if (!password) password = await rl.question("Password: ");
+      } finally {
+        rl.close();
+      }
+    }
+    const result = await api.login({ username, password, mode: "cli", label: "Staf CLI" });
+    if (!result.token) throw new CliError("Staf did not return a CLI session token.");
+    saveCliToken(result.token, result.person.username);
+    process.stdout.write(`Signed in as ${result.person.name} (@${result.person.username}).\n`);
+    return 0;
+  }
+
+  throw new CliError(`Unknown auth subcommand "${sub}".\n\n${AUTH_HELP}`);
 }

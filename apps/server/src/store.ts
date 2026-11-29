@@ -19,6 +19,7 @@ import {
   type MessageStatus,
   type PendingRequest,
   type PendingRequestStatus,
+  type PersonRole,
   type ScheduledTask,
   type ScheduledTaskRunStatus,
   type SecretRequestField,
@@ -30,8 +31,70 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 13;
-const DEFAULT_PERSON_ID = "default";
+const SCHEMA_VERSION = 14;
+export const DEFAULT_PERSON_ID = "default";
+
+export interface StoredPerson {
+  id: string;
+  username: string;
+  name: string;
+  role: PersonRole;
+  passwordHash: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredAuthSession {
+  id: string;
+  personId: string;
+  tokenHash: string;
+  kind: "browser" | "cli";
+  label: string | null;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+}
+
+export interface StoredPersonInvite {
+  id: string;
+  personId: string;
+  tokenHash: string;
+  kind: "invite" | "reset";
+  createdAt: number;
+  expiresAt: number;
+  usedAt: number | null;
+}
+
+interface PersonRow {
+  id: string;
+  username: string;
+  name: string;
+  role: PersonRole;
+  password_hash: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface AuthSessionRow {
+  id: string;
+  person_id: string;
+  token_hash: string;
+  kind: "browser" | "cli";
+  label: string | null;
+  created_at: number;
+  last_used_at: number;
+  expires_at: number;
+}
+
+interface PersonInviteRow {
+  id: string;
+  person_id: string;
+  token_hash: string;
+  kind: "invite" | "reset";
+  created_at: number;
+  expires_at: number;
+  used_at: number | null;
+}
 
 /** Full per-message metadata stored in SQLite, including raw provider fields not exposed to clients. */
 export interface StoredMessageMeta extends MessageStats {
@@ -40,6 +103,7 @@ export interface StoredMessageMeta extends MessageStats {
 
 interface ThreadRow {
   id: string;
+  person_id: string;
   title: string;
   agent_id: string;
   harness: string;
@@ -61,6 +125,7 @@ interface ThreadRow {
 
 interface PendingRequestRow {
   id: string;
+  person_id: string;
   kind: "approval" | "secret";
   thread_id: string;
   message_id: string | null;
@@ -76,6 +141,7 @@ interface PendingRequestRow {
 
 interface MemoryRow {
   id: string;
+  person_id: string;
   agent_id: string;
   block: MemoryBlock;
   text: string;
@@ -91,6 +157,7 @@ interface MemoryRow {
 
 interface ScheduledTaskRow {
   id: string;
+  person_id: string;
   agent_id: string;
   name: string;
   prompt: string;
@@ -149,11 +216,23 @@ export interface HarnessSession {
 }
 
 export interface StoredThread extends ThreadSummary {
+  /** Owning person ID (default "default" for the host owner). */
+  personId: string;
   /** The harness's own session ID, used to resume the conversation. */
   sessionId: string | null;
   /** Frozen memory block copied into instructions when the thread started. */
   memorySnapshot: string | null;
 }
+
+export interface StoredScheduledTask extends ScheduledTask {
+  personId: string;
+}
+
+export interface StoredMemoryEntry extends MemoryEntry {
+  personId: string;
+}
+
+export type StoredPendingRequest = PendingRequest & { personId: string };
 
 /** One full-text search hit across an agent's past messages. */
 export interface ConversationSearchHit {
@@ -207,6 +286,70 @@ export class Store {
     if (version < 11) this.migrateToV11();
     if (version < 12) this.migrateToV12();
     if (version < 13) this.migrateToV13();
+    if (version < 14) this.migrateToV14();
+  }
+
+  private migrateToV14(): void {
+    const now = Date.now();
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE people (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          name TEXT NOT NULL,
+          role TEXT NOT NULL,
+          password_hash TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`);
+      this.db
+        .query(
+          `INSERT INTO people (id, username, name, role, password_hash, created_at, updated_at)
+           VALUES ($id, 'owner', 'Owner', 'owner', NULL, $now, $now)`,
+        )
+        .run({ id: DEFAULT_PERSON_ID, now });
+
+      this.db.run(`
+        CREATE TABLE auth_sessions (
+          id TEXT PRIMARY KEY,
+          person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL,
+          label TEXT,
+          created_at INTEGER NOT NULL,
+          last_used_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
+        )`);
+      this.db.run("CREATE INDEX auth_sessions_by_person ON auth_sessions(person_id)");
+      this.db.run("CREATE INDEX auth_sessions_by_expiry ON auth_sessions(expires_at)");
+
+      this.db.run(`
+        CREATE TABLE person_invites (
+          id TEXT PRIMARY KEY,
+          person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          used_at INTEGER
+        )`);
+      this.db.run("CREATE INDEX person_invites_by_person ON person_invites(person_id, expires_at)");
+
+      this.db.run("ALTER TABLE threads ADD COLUMN person_id TEXT NOT NULL DEFAULT 'default'");
+      this.db.run("CREATE INDEX threads_by_person_updated ON threads(person_id, updated_at DESC)");
+      this.db.run("CREATE INDEX threads_by_person_agent ON threads(person_id, agent_id)");
+
+      this.db.run("ALTER TABLE scheduled_tasks ADD COLUMN person_id TEXT NOT NULL DEFAULT 'default'");
+      this.db.run("CREATE INDEX scheduled_tasks_by_person_agent ON scheduled_tasks(person_id, agent_id)");
+
+      this.db.run("ALTER TABLE memories ADD COLUMN person_id TEXT NOT NULL DEFAULT 'default'");
+      this.db.run("CREATE INDEX memories_by_person_agent_status ON memories(person_id, agent_id, status)");
+
+      this.db.run("ALTER TABLE pending_requests ADD COLUMN person_id TEXT NOT NULL DEFAULT 'default'");
+      this.db.run("CREATE INDEX pending_requests_by_person_status ON pending_requests(person_id, status)");
+
+      this.db.run("PRAGMA user_version = 14");
+    })();
   }
 
   private migrateToV13(): void {
@@ -473,6 +616,7 @@ export class Store {
   }
 
   createThread(input: {
+    personId?: string;
     title: string;
     agentId: string;
     harness: string;
@@ -483,8 +627,10 @@ export class Store {
     taskId?: string | null;
   }): StoredThread {
     const now = Date.now();
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
     const thread: StoredThread = {
       id: crypto.randomUUID(),
+      personId,
       title: input.title,
       agentId: input.agentId,
       harness: input.harness,
@@ -504,11 +650,12 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO threads (id, title, agent_id, harness, model, effort, fast, source, task_id, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
-         VALUES ($id, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
+        `INSERT INTO threads (id, person_id, title, agent_id, harness, model, effort, fast, source, task_id, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
+         VALUES ($id, $personId, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
       )
       .run({
         id: thread.id,
+        personId: thread.personId,
         title: thread.title,
         agentId: thread.agentId,
         harness: thread.harness,
@@ -524,16 +671,17 @@ export class Store {
     return thread;
   }
 
-  listThreads(): StoredThread[] {
+  listThreads(personId = DEFAULT_PERSON_ID): StoredThread[] {
     const rows = this.db
       .query(
         `SELECT t.*,
            (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
            (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
          FROM threads t
+         WHERE t.person_id = $personId
          ORDER BY t.updated_at DESC`,
       )
-      .all() as ThreadRow[];
+      .all({ personId }) as ThreadRow[];
     return rows.map(toThread);
   }
 
@@ -623,8 +771,20 @@ export class Store {
     ).map((row) => ({ harness: row.harness, sessionId: row.session_id, threadId: row.thread_id }));
   }
 
-  listThreadsForAgent(agentId: string): StoredThread[] {
-    return (this.db.query("SELECT * FROM threads WHERE agent_id = $agentId").all({ agentId }) as ThreadRow[]).map(toThread);
+  listThreadsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): StoredThread[] {
+    return (
+      this.db
+        .query("SELECT * FROM threads WHERE person_id = $personId AND agent_id = $agentId")
+        .all({ personId, agentId }) as ThreadRow[]
+    ).map(toThread);
+  }
+
+  listThreadsForPerson(personId: string): StoredThread[] {
+    return (
+      this.db
+        .query("SELECT * FROM threads WHERE person_id = $personId")
+        .all({ personId }) as ThreadRow[]
+    ).map(toThread);
   }
 
   deleteThread(id: string): boolean {
@@ -742,16 +902,17 @@ export class Store {
     return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
   }
 
-  /** Searches one agent's past messages with SQLite FTS5. Never returns another agent's messages. */
+  /** Searches one agent's past messages with SQLite FTS5. Never returns another agent's or person's messages. */
   searchMessages(
     agentId: string,
     rawQuery: string,
-    options: { limit?: number; excludeThreadId?: string } = {},
+    options: { limit?: number; excludeThreadId?: string; personId?: string } = {},
   ): ConversationSearchHit[] {
     const ftsQuery = buildFtsQuery(rawQuery);
     if (!ftsQuery) return [];
     const limit = Math.max(1, Math.min(25, options.limit ?? 10));
     const excludeThreadId = options.excludeThreadId ?? null;
+    const personId = options.personId ?? DEFAULT_PERSON_ID;
     const rows = this.db
       .query(
         `SELECT
@@ -766,13 +927,14 @@ export class Store {
          JOIN messages m ON m.rowid = messages_fts.rowid
          JOIN threads t ON t.id = m.thread_id
          WHERE messages_fts MATCH $ftsQuery
+           AND t.person_id = $personId
            AND t.agent_id = $agentId
            AND m.status != 'streaming'
            AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
          ORDER BY bm25(messages_fts), m.created_at DESC
          LIMIT $limit`,
       )
-      .all({ ftsQuery, agentId, excludeThreadId, limit }) as Array<{
+      .all({ ftsQuery, personId, agentId, excludeThreadId, limit }) as Array<{
       message_id: string;
       thread_id: string;
       thread_title: string;
@@ -866,17 +1028,17 @@ export class Store {
   }
 
   /** Lists all files attached by one agent to its assistant replies, newest first. */
-  listArtifactsForAgent(agentId: string): AgentArtifact[] {
+  listArtifactsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): AgentArtifact[] {
     const rows = this.db
       .query(
         `SELECT a.*, t.title AS thread_title
          FROM attachments a
          JOIN messages m ON m.id = a.message_id
          JOIN threads t ON t.id = a.thread_id
-         WHERE t.agent_id = $agentId AND m.role = 'assistant'
+         WHERE t.person_id = $personId AND t.agent_id = $agentId AND m.role = 'assistant'
          ORDER BY a.created_at DESC, a.rowid DESC`,
       )
-      .all({ agentId }) as Array<AttachmentRow & { thread_title: string }>;
+      .all({ personId, agentId }) as Array<AttachmentRow & { thread_title: string }>;
     return rows.map((row) => ({
       ...publicAttachment(toAttachment(row)),
       threadTitle: row.thread_title,
@@ -884,6 +1046,7 @@ export class Store {
   }
 
   createScheduledTask(input: {
+    personId?: string;
     agentId: string;
     name: string;
     prompt: string;
@@ -895,10 +1058,12 @@ export class Store {
     effort: string | null;
     fast: boolean;
     nextRunAt: number | null;
-  }): ScheduledTask {
+  }): StoredScheduledTask {
     const now = Date.now();
-    const task: ScheduledTask = {
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
+    const task: StoredScheduledTask = {
       id: crypto.randomUUID(),
+      personId,
       agentId: input.agentId,
       name: input.name,
       prompt: input.prompt,
@@ -920,15 +1085,16 @@ export class Store {
     this.db
       .query(
         `INSERT INTO scheduled_tasks (
-           id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast,
+           id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast,
            next_run_at, last_run_at, last_run_thread_id, last_run_status, last_run_error, created_at, updated_at
          ) VALUES (
-           $id, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast,
+           $id, $personId, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast,
            $nextRunAt, NULL, NULL, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
       .run({
         id: task.id,
+        personId: task.personId,
         agentId: task.agentId,
         name: task.name,
         prompt: task.prompt,
@@ -946,23 +1112,34 @@ export class Store {
     return task;
   }
 
-  getScheduledTask(id: string): ScheduledTask | null {
+  getScheduledTask(id: string): StoredScheduledTask | null {
     const row = this.db.query("SELECT * FROM scheduled_tasks WHERE id = $id").get({ id }) as
       | ScheduledTaskRow
       | null;
     return row ? toScheduledTask(row) : null;
   }
 
-  listScheduledTasks(agentId?: string): ScheduledTask[] {
+  listScheduledTasks(agentId?: string, personId = DEFAULT_PERSON_ID): StoredScheduledTask[] {
     const rows = agentId
       ? (this.db
-          .query("SELECT * FROM scheduled_tasks WHERE agent_id = $agentId ORDER BY created_at, rowid")
-          .all({ agentId }) as ScheduledTaskRow[])
-      : (this.db.query("SELECT * FROM scheduled_tasks ORDER BY created_at, rowid").all() as ScheduledTaskRow[]);
+          .query(
+            "SELECT * FROM scheduled_tasks WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, rowid",
+          )
+          .all({ personId, agentId }) as ScheduledTaskRow[])
+      : (this.db
+          .query("SELECT * FROM scheduled_tasks WHERE person_id = $personId ORDER BY created_at, rowid")
+          .all({ personId }) as ScheduledTaskRow[]);
     return rows.map(toScheduledTask);
   }
 
-  listDueScheduledTasks(now: number): ScheduledTask[] {
+  listAllScheduledTasks(): StoredScheduledTask[] {
+    const rows = this.db
+      .query("SELECT * FROM scheduled_tasks ORDER BY created_at, rowid")
+      .all() as ScheduledTaskRow[];
+    return rows.map(toScheduledTask);
+  }
+
+  listDueScheduledTasks(now: number): StoredScheduledTask[] {
     const rows = this.db
       .query(
         `SELECT * FROM scheduled_tasks
@@ -991,10 +1168,10 @@ export class Store {
       lastRunStatus?: ScheduledTaskRunStatus | null;
       lastRunError?: string | null;
     },
-  ): ScheduledTask | null {
+  ): StoredScheduledTask | null {
     const current = this.getScheduledTask(id);
     if (!current) return null;
-    const next: ScheduledTask = {
+    const next: StoredScheduledTask = {
       ...current,
       name: patch.name ?? current.name,
       prompt: patch.prompt ?? current.prompt,
@@ -1046,11 +1223,14 @@ export class Store {
     return this.db.query("DELETE FROM scheduled_tasks WHERE id = $id").run({ id }).changes > 0;
   }
 
-  deleteScheduledTasksForAgent(agentId: string): number {
-    return this.db.query("DELETE FROM scheduled_tasks WHERE agent_id = $agentId").run({ agentId }).changes;
+  deleteScheduledTasksForAgent(agentId: string, personId = DEFAULT_PERSON_ID): number {
+    return this.db
+      .query("DELETE FROM scheduled_tasks WHERE person_id = $personId AND agent_id = $agentId")
+      .run({ personId, agentId }).changes;
   }
 
   createMemory(input: {
+    personId?: string;
     agentId: string;
     block: MemoryBlock;
     text: string;
@@ -1058,9 +1238,10 @@ export class Store {
     proposedAction?: MemoryProposalAction | null;
     targetId?: string | null;
     source: MemorySource;
-  }): MemoryEntry {
+  }): StoredMemoryEntry {
     const now = Date.now();
     const id = crypto.randomUUID();
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
     const threadId = input.source.kind === "thread" || input.source.kind === "schedule" ? input.source.threadId : null;
     const messageId =
       input.source.kind === "thread" || input.source.kind === "schedule"
@@ -1069,13 +1250,14 @@ export class Store {
     this.db
       .query(
         `INSERT INTO memories (
-           id, agent_id, block, text, status, proposed_action, target_id, source, thread_id, message_id, created_at, updated_at
+           id, person_id, agent_id, block, text, status, proposed_action, target_id, source, thread_id, message_id, created_at, updated_at
          ) VALUES (
-           $id, $agentId, $block, $text, $status, $proposedAction, $targetId, $source, $threadId, $messageId, $createdAt, $updatedAt
+           $id, $personId, $agentId, $block, $text, $status, $proposedAction, $targetId, $source, $threadId, $messageId, $createdAt, $updatedAt
          )`,
       )
       .run({
         id,
+        personId,
         agentId: input.agentId,
         block: input.block,
         text: input.text,
@@ -1090,6 +1272,7 @@ export class Store {
       });
     return {
       id,
+      personId,
       agentId: input.agentId,
       block: input.block,
       text: input.text,
@@ -1102,23 +1285,25 @@ export class Store {
     };
   }
 
-  getMemory(id: string): MemoryEntry | null {
+  getMemory(id: string): StoredMemoryEntry | null {
     const row = this.db.query("SELECT * FROM memories WHERE id = $id").get({ id }) as MemoryRow | null;
     return row ? toMemory(row) : null;
   }
 
-  listMemories(agentId: string, status?: MemoryStatus): MemoryEntry[] {
+  listMemories(agentId: string, status?: MemoryStatus, personId = DEFAULT_PERSON_ID): StoredMemoryEntry[] {
     const rows = status
       ? (this.db
-          .query("SELECT * FROM memories WHERE agent_id = $agentId AND status = $status ORDER BY created_at, rowid")
-          .all({ agentId, status }) as MemoryRow[])
+          .query(
+            "SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId AND status = $status ORDER BY created_at, rowid",
+          )
+          .all({ personId, agentId, status }) as MemoryRow[])
       : (this.db
-          .query("SELECT * FROM memories WHERE agent_id = $agentId ORDER BY created_at, rowid")
-          .all({ agentId }) as MemoryRow[]);
+          .query("SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, rowid")
+          .all({ personId, agentId }) as MemoryRow[]);
     return rows.map(toMemory);
   }
 
-  listThreadProposals(threadId: string): MemoryEntry[] {
+  listThreadProposals(threadId: string): StoredMemoryEntry[] {
     const rows = this.db
       .query("SELECT * FROM memories WHERE thread_id = $threadId AND status = 'proposed' ORDER BY created_at, rowid")
       .all({ threadId }) as MemoryRow[];
@@ -1134,7 +1319,7 @@ export class Store {
       proposedAction?: MemoryProposalAction | null;
       targetId?: string | null;
     },
-  ): MemoryEntry | null {
+  ): StoredMemoryEntry | null {
     const current = this.getMemory(id);
     if (!current) return null;
     const nextBlock = patch.block ?? current.block;
@@ -1174,8 +1359,10 @@ export class Store {
     return this.db.query("DELETE FROM memories WHERE id = $id").run({ id }).changes > 0;
   }
 
-  deleteMemoriesForAgent(agentId: string): number {
-    return this.db.query("DELETE FROM memories WHERE agent_id = $agentId").run({ agentId }).changes;
+  deleteMemoriesForAgent(agentId: string, personId = DEFAULT_PERSON_ID): number {
+    return this.db
+      .query("DELETE FROM memories WHERE person_id = $personId AND agent_id = $agentId")
+      .run({ personId, agentId }).changes;
   }
 
   getPreferences(personId = DEFAULT_PERSON_ID): UserPreferences {
@@ -1216,6 +1403,7 @@ export class Store {
 
   createPendingRequest(input: {
     id: string;
+    personId?: string;
     kind: "approval" | "secret";
     threadId: string;
     messageId: string | null;
@@ -1224,15 +1412,17 @@ export class Store {
     title: string;
     payload: Record<string, unknown>;
     createdAt?: number;
-  }): PendingRequest {
+  }): StoredPendingRequest {
     const createdAt = input.createdAt ?? Date.now();
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
     this.db
       .query(
-        `INSERT INTO pending_requests (id, kind, thread_id, message_id, agent_id, tool_name, title, payload, status, resolution_note, created_at, resolved_at)
-         VALUES ($id, $kind, $threadId, $messageId, $agentId, $toolName, $title, $payload, 'pending', NULL, $createdAt, NULL)`,
+        `INSERT INTO pending_requests (id, person_id, kind, thread_id, message_id, agent_id, tool_name, title, payload, status, resolution_note, created_at, resolved_at)
+         VALUES ($id, $personId, $kind, $threadId, $messageId, $agentId, $toolName, $title, $payload, 'pending', NULL, $createdAt, NULL)`,
       )
       .run({
         id: input.id,
+        personId,
         kind: input.kind,
         threadId: input.threadId,
         messageId: input.messageId,
@@ -1245,14 +1435,14 @@ export class Store {
     return this.getPendingRequest(input.id)!;
   }
 
-  getPendingRequest(id: string): PendingRequest | null {
+  getPendingRequest(id: string): StoredPendingRequest | null {
     const row = this.db
       .query("SELECT * FROM pending_requests WHERE id = $id")
       .get({ id }) as PendingRequestRow | null;
     return row ? toPendingRequest(row) : null;
   }
 
-  listPendingRequestsForThread(threadId: string): PendingRequest[] {
+  listPendingRequestsForThread(threadId: string): StoredPendingRequest[] {
     const rows = this.db
       .query("SELECT * FROM pending_requests WHERE thread_id = $threadId ORDER BY created_at ASC")
       .all({ threadId }) as PendingRequestRow[];
@@ -1267,7 +1457,7 @@ export class Store {
       payload?: Record<string, unknown>;
       resolvedAt?: number;
     },
-  ): PendingRequest | null {
+  ): StoredPendingRequest | null {
     const existing = this.db
       .query("SELECT * FROM pending_requests WHERE id = $id")
       .get({ id }) as PendingRequestRow | null;
@@ -1288,6 +1478,228 @@ export class Store {
         resolvedAt,
       });
     return this.getPendingRequest(id);
+  }
+
+  // People, sessions, and invites
+
+  listPeople(): StoredPerson[] {
+    const rows = this.db
+      .query("SELECT * FROM people ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, created_at ASC")
+      .all() as PersonRow[];
+    return rows.map(toPerson);
+  }
+
+  countPeople(): number {
+    const row = this.db.query("SELECT COUNT(*) AS count FROM people").get() as { count: number };
+    return row.count;
+  }
+
+  getPerson(id: string): StoredPerson | null {
+    const row = this.db.query("SELECT * FROM people WHERE id = $id").get({ id }) as PersonRow | null;
+    return row ? toPerson(row) : null;
+  }
+
+  getPersonByUsername(username: string): StoredPerson | null {
+    const row = this.db
+      .query("SELECT * FROM people WHERE username = $username COLLATE NOCASE")
+      .get({ username: username.trim() }) as PersonRow | null;
+    return row ? toPerson(row) : null;
+  }
+
+  createPerson(input: {
+    id: string;
+    username: string;
+    name: string;
+    role: PersonRole;
+    passwordHash?: string | null;
+  }): StoredPerson {
+    const now = Date.now();
+    this.db
+      .query(
+        `INSERT INTO people (id, username, name, role, password_hash, created_at, updated_at)
+         VALUES ($id, $username, $name, $role, $passwordHash, $createdAt, $updatedAt)`,
+      )
+      .run({
+        id: input.id,
+        username: input.username,
+        name: input.name,
+        role: input.role,
+        passwordHash: input.passwordHash ?? null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    return this.getPerson(input.id)!;
+  }
+
+  updatePerson(
+    id: string,
+    patch: {
+      username?: string;
+      name?: string;
+      passwordHash?: string | null;
+    },
+  ): StoredPerson | null {
+    const current = this.getPerson(id);
+    if (!current) return null;
+    const nextUsername = patch.username ?? current.username;
+    const nextName = patch.name ?? current.name;
+    const nextHash = patch.passwordHash === undefined ? current.passwordHash : patch.passwordHash;
+    const updatedAt = Date.now();
+    this.db
+      .query(
+        `UPDATE people SET username = $username, name = $name, password_hash = $passwordHash, updated_at = $updatedAt
+         WHERE id = $id`,
+      )
+      .run({
+        id,
+        username: nextUsername,
+        name: nextName,
+        passwordHash: nextHash,
+        updatedAt,
+      });
+    return this.getPerson(id);
+  }
+
+  deletePersonData(id: string): boolean {
+    let deleted = false;
+    this.db.transaction(() => {
+      this.db.query("DELETE FROM scheduled_tasks WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM memories WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM preferences WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM auth_sessions WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM person_invites WHERE person_id = $id").run({ id });
+      deleted = this.db.query("DELETE FROM people WHERE id = $id").run({ id }).changes > 0;
+    })();
+    return deleted;
+  }
+
+  createAuthSession(input: {
+    id: string;
+    personId: string;
+    tokenHash: string;
+    kind: "browser" | "cli";
+    label?: string | null;
+    expiresAt: number;
+    now?: number;
+  }): StoredAuthSession {
+    const now = input.now ?? Date.now();
+    this.db
+      .query(
+        `INSERT INTO auth_sessions (id, person_id, token_hash, kind, label, created_at, last_used_at, expires_at)
+         VALUES ($id, $personId, $tokenHash, $kind, $label, $createdAt, $lastUsedAt, $expiresAt)`,
+      )
+      .run({
+        id: input.id,
+        personId: input.personId,
+        tokenHash: input.tokenHash,
+        kind: input.kind,
+        label: input.label ?? null,
+        createdAt: now,
+        lastUsedAt: now,
+        expiresAt: input.expiresAt,
+      });
+    return {
+      id: input.id,
+      personId: input.personId,
+      tokenHash: input.tokenHash,
+      kind: input.kind,
+      label: input.label ?? null,
+      createdAt: now,
+      lastUsedAt: now,
+      expiresAt: input.expiresAt,
+    };
+  }
+
+  getAuthSessionByTokenHash(tokenHash: string): StoredAuthSession | null {
+    const row = this.db
+      .query("SELECT * FROM auth_sessions WHERE token_hash = $tokenHash")
+      .get({ tokenHash }) as AuthSessionRow | null;
+    return row ? toAuthSession(row) : null;
+  }
+
+  touchAuthSession(id: string, now = Date.now(), expiresAt?: number): void {
+    if (expiresAt !== undefined) {
+      this.db
+        .query("UPDATE auth_sessions SET last_used_at = $now, expires_at = $expiresAt WHERE id = $id")
+        .run({ id, now, expiresAt });
+    } else {
+      this.db.query("UPDATE auth_sessions SET last_used_at = $now WHERE id = $id").run({ id, now });
+    }
+  }
+
+  deleteAuthSession(id: string): boolean {
+    return this.db.query("DELETE FROM auth_sessions WHERE id = $id").run({ id }).changes > 0;
+  }
+
+  deleteAuthSessionsForPerson(personId: string): number {
+    return this.db.query("DELETE FROM auth_sessions WHERE person_id = $personId").run({ personId }).changes;
+  }
+
+  pruneExpiredAuthSessions(now = Date.now()): number {
+    return this.db.query("DELETE FROM auth_sessions WHERE expires_at <= $now").run({ now }).changes;
+  }
+
+  createPersonInvite(input: {
+    id: string;
+    personId: string;
+    tokenHash: string;
+    kind: "invite" | "reset";
+    expiresAt: number;
+    now?: number;
+  }): StoredPersonInvite {
+    const now = input.now ?? Date.now();
+    this.db.transaction(() => {
+      // Only one active invite/reset link per person at a time.
+      this.db
+        .query("DELETE FROM person_invites WHERE person_id = $personId AND used_at IS NULL")
+        .run({ personId: input.personId });
+      this.db
+        .query(
+          `INSERT INTO person_invites (id, person_id, token_hash, kind, created_at, expires_at, used_at)
+           VALUES ($id, $personId, $tokenHash, $kind, $createdAt, $expiresAt, NULL)`,
+        )
+        .run({
+          id: input.id,
+          personId: input.personId,
+          tokenHash: input.tokenHash,
+          kind: input.kind,
+          createdAt: now,
+          expiresAt: input.expiresAt,
+        });
+    })();
+    return {
+      id: input.id,
+      personId: input.personId,
+      tokenHash: input.tokenHash,
+      kind: input.kind,
+      createdAt: now,
+      expiresAt: input.expiresAt,
+      usedAt: null,
+    };
+  }
+
+  getPersonInviteByTokenHash(tokenHash: string): StoredPersonInvite | null {
+    const row = this.db
+      .query("SELECT * FROM person_invites WHERE token_hash = $tokenHash")
+      .get({ tokenHash }) as PersonInviteRow | null;
+    return row ? toPersonInvite(row) : null;
+  }
+
+  getActiveInviteForPerson(personId: string, now = Date.now()): StoredPersonInvite | null {
+    const row = this.db
+      .query(
+        `SELECT * FROM person_invites
+         WHERE person_id = $personId AND used_at IS NULL AND expires_at > $now
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get({ personId, now }) as PersonInviteRow | null;
+    return row ? toPersonInvite(row) : null;
+  }
+
+  markPersonInviteUsed(id: string, now = Date.now()): void {
+    this.db.query("UPDATE person_invites SET used_at = $now WHERE id = $id").run({ id, now });
   }
 
   getPluginState<T = unknown>(key: string): T | null {
@@ -1329,11 +1741,49 @@ function normalizePreferences(value: unknown): UserPreferences {
   };
 }
 
+function toPerson(row: PersonRow): StoredPerson {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    role: row.role === "owner" ? "owner" : "member",
+    passwordHash: row.password_hash,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toAuthSession(row: AuthSessionRow): StoredAuthSession {
+  return {
+    id: row.id,
+    personId: row.person_id,
+    tokenHash: row.token_hash,
+    kind: row.kind === "cli" ? "cli" : "browser",
+    label: row.label,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+    expiresAt: row.expires_at,
+  };
+}
+
+function toPersonInvite(row: PersonInviteRow): StoredPersonInvite {
+  return {
+    id: row.id,
+    personId: row.person_id,
+    tokenHash: row.token_hash,
+    kind: row.kind === "reset" ? "reset" : "invite",
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    usedAt: row.used_at,
+  };
+}
+
 function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
   return {
     id: row.id,
+    personId: row.person_id ?? DEFAULT_PERSON_ID,
     title: row.title,
     agentId: row.agent_id,
     harness: row.harness,
@@ -1354,7 +1804,7 @@ function toThread(row: ThreadRow): StoredThread {
   };
 }
 
-function toPendingRequest(row: PendingRequestRow): PendingRequest {
+function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
   let payload: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(row.payload);
@@ -1366,6 +1816,7 @@ function toPendingRequest(row: PendingRequestRow): PendingRequest {
   }
   const base = {
     id: row.id,
+    personId: row.person_id ?? DEFAULT_PERSON_ID,
     threadId: row.thread_id,
     messageId: row.message_id,
     agentId: row.agent_id,
@@ -1394,7 +1845,7 @@ function toPendingRequest(row: PendingRequestRow): PendingRequest {
   };
 }
 
-function toMemory(row: MemoryRow): MemoryEntry {
+function toMemory(row: MemoryRow): StoredMemoryEntry {
   let source: MemorySource = { kind: "person" };
   try {
     const parsed = JSON.parse(row.source) as MemorySource;
@@ -1404,6 +1855,7 @@ function toMemory(row: MemoryRow): MemoryEntry {
   }
   return {
     id: row.id,
+    personId: row.person_id ?? DEFAULT_PERSON_ID,
     agentId: row.agent_id,
     block: row.block === "profile" ? "profile" : "notes",
     text: row.text,
@@ -1474,9 +1926,10 @@ function toAttachment(row: AttachmentRow): StoredAttachment {
   };
 }
 
-function toScheduledTask(row: ScheduledTaskRow): ScheduledTask {
+function toScheduledTask(row: ScheduledTaskRow): StoredScheduledTask {
   return {
     id: row.id,
+    personId: row.person_id ?? DEFAULT_PERSON_ID,
     agentId: row.agent_id,
     name: row.name,
     prompt: row.prompt,
@@ -1499,7 +1952,12 @@ function toScheduledTask(row: ScheduledTaskRow): ScheduledTask {
 
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { sessionId: _sessionId, memorySnapshot: _memorySnapshot, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, ...summary } = thread;
+  return summary;
+}
+
+export function publicScheduledTask(task: StoredScheduledTask): ScheduledTask {
+  const { personId: _personId, ...summary } = task;
   return summary;
 }
 

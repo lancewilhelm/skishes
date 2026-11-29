@@ -1,6 +1,7 @@
 // A small API client that works in browsers, Bun, and (later) React Native.
 
 import type {
+  AcceptInviteRequest,
   AgentArtifactsResponse,
   AgentInput,
   AgentMemorySnapshot,
@@ -8,17 +9,25 @@ import type {
   ApiErrorBody,
   ApproveMemoryRequest,
   Attachment,
+  AuthStatus,
+  CreateInviteResponse,
   CreateMemoryRequest,
+  CreatePersonRequest,
+  CreatePersonResponse,
   CreateScheduledTaskRequest,
   CreateThreadRequest,
   GmailIntegrationStatus,
   HealthInfo,
   IntegrationsSummary,
+  LoginRequest,
+  LoginResponse,
   LoginStart,
   MemoryEntry,
   ModelInfo,
   PendingRequest,
   PendingRequestDecisionInput,
+  PersonInviteInfo,
+  PersonSummary,
   RunScheduledTaskResponse,
   SaveGmailCredentialsRequest,
   ScheduledTask,
@@ -30,6 +39,7 @@ import type {
   SubmitSecretRequestInput,
   ThreadDetail,
   ThreadSummary,
+  UpdateAccountRequest,
   UpdateMemoryRequest,
   UpdatePreferencesRequest,
   UpdateScheduledTaskRequest,
@@ -51,16 +61,63 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class StafClient {
   private readonly fetchImpl: FetchLike;
+  private authToken: string | null;
 
   constructor(
     readonly baseUrl: string,
     fetchImpl?: FetchLike,
+    options?: { token?: string | null },
   ) {
     this.fetchImpl = fetchImpl ?? ((input, init) => fetch(input, init));
+    this.authToken = options?.token ?? null;
+  }
+
+  setToken(token: string | null): void {
+    this.authToken = token;
   }
 
   health(): Promise<HealthInfo> {
     return this.request("GET", "/api/health");
+  }
+
+  authStatus(): Promise<AuthStatus> {
+    return this.request("GET", "/api/auth/status");
+  }
+
+  login(input: LoginRequest): Promise<LoginResponse> {
+    return this.request("POST", "/api/auth/login", input);
+  }
+
+  logout(): Promise<void> {
+    return this.request("POST", "/api/auth/logout");
+  }
+
+  updateAccount(input: UpdateAccountRequest): Promise<PersonSummary> {
+    return this.request("PATCH", "/api/auth/me", input);
+  }
+
+  getInvite(token: string): Promise<PersonInviteInfo> {
+    return this.request("GET", `/api/auth/invite/${encodeURIComponent(token)}`);
+  }
+
+  acceptInvite(token: string, input: AcceptInviteRequest): Promise<LoginResponse> {
+    return this.request("POST", `/api/auth/invite/${encodeURIComponent(token)}`, input);
+  }
+
+  listPeople(): Promise<PersonSummary[]> {
+    return this.request("GET", "/api/people");
+  }
+
+  createPerson(input: CreatePersonRequest): Promise<CreatePersonResponse> {
+    return this.request("POST", "/api/people", input);
+  }
+
+  createPersonInvite(personId: string): Promise<CreateInviteResponse> {
+    return this.request("POST", `/api/people/${encodeURIComponent(personId)}/invite`);
+  }
+
+  deletePerson(personId: string): Promise<void> {
+    return this.request("DELETE", `/api/people/${encodeURIComponent(personId)}`);
   }
 
   getPreferences(): Promise<UserPreferences> {
@@ -238,7 +295,10 @@ export class StafClient {
       : `/api/threads/${encodeURIComponent(threadId)}/attachments`;
     const res = await this.fetchImpl(this.baseUrl + path, {
       method: "POST",
-      headers: { "x-staf-client": "1" },
+      headers: {
+        "x-staf-client": "1",
+        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
+      },
       body: form,
     });
     if (!res.ok) {
@@ -258,7 +318,10 @@ export class StafClient {
    */
   async *events(signal?: AbortSignal): AsyncGenerator<StreamEvent> {
     const res = await this.fetchImpl(this.baseUrl + "/api/events", {
-      headers: { accept: "text/event-stream" },
+      headers: {
+        accept: "text/event-stream",
+        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
+      },
       signal,
     });
     if (!res.ok || !res.body) {
@@ -281,6 +344,7 @@ export class StafClient {
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { "x-staf-client": "1" };
+    if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
     if (body !== undefined) headers["content-type"] = "application/json";
     const res = await this.fetchImpl(this.baseUrl + path, {
       method,

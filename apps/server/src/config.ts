@@ -9,11 +9,16 @@ export interface Paths {
   /** Root of all Staf data, usually ~/.staf. */
   home: string;
   db: string;
+  /** Legacy single-user agents folder (~/.staf/agents), migrated to people/default/agents on startup. */
   agents: string;
+  /** Per-person folders (~/.staf/people/<personId>/agents/<agentId>/). */
+  people: string;
   /** Stored message attachments, grouped by thread ID. */
   attachments: string;
   /** Host-only secret store file (mode 0600, never exposed to agent workspaces). */
   secrets: string;
+  /** Saved CLI authentication token (mode 0600) when sign-in is enabled. */
+  cliSession: string;
   /** CODEX_HOME for Staf's own Codex sign-in and configuration. */
   codexHome: string;
   /** Staf's own Antigravity data folder (agy's --gemini-dir). */
@@ -26,8 +31,10 @@ export function resolvePaths(env: Record<string, string | undefined> = process.e
     home,
     db: join(home, "staf.db"),
     agents: join(home, "agents"),
+    people: join(home, "people"),
     attachments: join(home, "attachments"),
     secrets: join(home, "secrets.json"),
+    cliSession: join(home, "cli-session.json"),
     codexHome: join(home, "harness", "codex"),
     antigravityHome: join(home, "harness", "antigravity"),
   };

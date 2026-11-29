@@ -137,6 +137,18 @@ export class SecretStore {
     return true;
   }
 
+  /** Removes every saved and ephemeral secret belonging to one person. */
+  deletePerson(personId: string): void {
+    const data = this.readFile();
+    if (personId in data.people) {
+      delete data.people[personId];
+      this.writeFile(data);
+    }
+    for (const [ref, entry] of this.ephemeral) {
+      if (entry.personId === personId) this.ephemeral.delete(ref);
+    }
+  }
+
   /**
    * Stores a one-time secret in memory only and returns an opaque `staf_sec_...` reference.
    * The reference can be redeemed once by a host-side Staf tool in the same thread before expiry.

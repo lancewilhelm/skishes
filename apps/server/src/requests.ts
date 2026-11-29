@@ -7,7 +7,7 @@ import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
 import { isValidSecretKey, SecretError, type SecretStore } from "./secrets.ts";
-import { publicThread, type Store } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredPendingRequest } from "./store.ts";
 
 export interface ApprovalDecision {
   decision: "approved" | "rejected" | "cancelled";
@@ -48,7 +48,7 @@ export class PendingRequestService {
   ) {}
 
   listForThread(threadId: string): PendingRequest[] {
-    return this.store.listPendingRequestsForThread(threadId);
+    return this.store.listPendingRequestsForThread(threadId).map(publicPendingRequest);
   }
 
   /**
@@ -68,6 +68,7 @@ export class PendingRequestService {
     const details = (input.details ?? []).slice(0, 16);
     this.store.createPendingRequest({
       id,
+      personId: run.personId,
       kind: "approval",
       threadId: run.threadId,
       messageId: run.messageId,
@@ -79,7 +80,7 @@ export class PendingRequestService {
         details,
       },
     });
-    this.publishChange(run.threadId, run.agentId);
+    this.publishChange(run.personId, run.threadId, run.agentId);
 
     return new Promise<ApprovalDecision>((resolve) => {
       this.waiters.set(id, {
@@ -164,6 +165,7 @@ export class PendingRequestService {
     const id = crypto.randomUUID();
     this.store.createPendingRequest({
       id,
+      personId: run.personId,
       kind: "secret",
       threadId: run.threadId,
       messageId: run.messageId,
@@ -176,7 +178,7 @@ export class PendingRequestService {
         fields,
       },
     });
-    this.publishChange(run.threadId, run.agentId);
+    this.publishChange(run.personId, run.threadId, run.agentId);
 
     return new Promise<SecretRequestOutcome>((resolve) => {
       this.waiters.set(id, {
@@ -189,29 +191,29 @@ export class PendingRequestService {
   }
 
   /** Approves a pending approval request and resumes the waiting MCP tool call. */
-  approve(id: string, note?: string): PendingRequest {
-    const req = this.requirePending(id, "approval");
+  approve(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
+    const req = this.requirePending(id, "approval", personId);
     const cleanNote = note?.trim() || null;
     const updated = this.store.resolvePendingRequest(id, {
       status: "approved",
       resolutionNote: cleanNote,
     })!;
     this.finishWaiter(id, { decision: "approved", note: cleanNote } satisfies ApprovalDecision);
-    this.publishChange(req.threadId, req.agentId);
-    return updated;
+    this.publishChange(req.personId, req.threadId, req.agentId);
+    return publicPendingRequest(updated);
   }
 
   /** Rejects a pending approval request and notifies the waiting MCP tool call. */
-  reject(id: string, note?: string): PendingRequest {
-    const req = this.requirePending(id, "approval");
+  reject(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
+    const req = this.requirePending(id, "approval", personId);
     const cleanNote = note?.trim() || null;
     const updated = this.store.resolvePendingRequest(id, {
       status: "rejected",
       resolutionNote: cleanNote,
     })!;
     this.finishWaiter(id, { decision: "rejected", note: cleanNote } satisfies ApprovalDecision);
-    this.publishChange(req.threadId, req.agentId);
-    return updated;
+    this.publishChange(req.personId, req.threadId, req.agentId);
+    return publicPendingRequest(updated);
   }
 
   /**
@@ -219,8 +221,8 @@ export class PendingRequestService {
    * (or as one-use ephemeral `secretRef` handles) and resumes the waiting tool call with
    * safe metadata only. Plaintext values never touch SQLite, SSE, or the LLM response.
    */
-  submitSecrets(id: string, values: Record<string, string>): PendingRequest {
-    const req = this.requirePending(id, "secret");
+  submitSecrets(id: string, values: Record<string, string>, personId = DEFAULT_PERSON_ID): PendingRequest {
+    const req = this.requirePending(id, "secret", personId);
     if (req.kind !== "secret") {
       throw new ChatError(400, "That request is not a secret request.");
     }
@@ -240,21 +242,27 @@ export class PendingRequestService {
       for (const field of req.fields) {
         const value = values[field.name]!;
         if (field.saveAs) {
-          const summary = this.secrets.set({
-            key: field.saveAs,
-            label: field.label,
-            value,
-            source: "request_secret",
-          });
+          const summary = this.secrets.set(
+            {
+              key: field.saveAs,
+              label: field.label,
+              value,
+              source: "request_secret",
+            },
+            req.personId,
+          );
           savedKeys.push(summary.key);
           fieldResults[field.name] = { savedKey: summary.key, hint: summary.hint };
           persistedAny = true;
         } else {
-          const secretRef = this.secrets.issueEphemeralRef({
-            threadId: req.threadId,
-            label: field.label,
-            value,
-          });
+          const secretRef = this.secrets.issueEphemeralRef(
+            {
+              threadId: req.threadId,
+              label: field.label,
+              value,
+            },
+            req.personId,
+          );
           fieldResults[field.name] = { secretRef };
         }
       }
@@ -280,17 +288,17 @@ export class PendingRequestService {
       savedKeys,
       fields: fieldResults,
     } satisfies SecretRequestOutcome);
-    this.publishChange(req.threadId, req.agentId);
+    this.publishChange(req.personId, req.threadId, req.agentId);
     if (persistedAny) {
-      this.bus.publish({ type: "secrets.changed" });
+      this.bus.publish({ type: "secrets.changed" }, req.personId);
     }
-    return updated;
+    return publicPendingRequest(updated);
   }
 
   /** Cancels a pending approval or secret request by ID. */
-  cancel(id: string, reason = "Cancelled by the person."): PendingRequest {
+  cancel(id: string, reason = "Cancelled by the person.", personId = DEFAULT_PERSON_ID): PendingRequest {
     const req = this.store.getPendingRequest(id);
-    if (!req) throw new ChatError(404, "That pending request does not exist.");
+    if (!req || req.personId !== personId) throw new ChatError(404, "That pending request does not exist.");
     if (req.status !== "pending") {
       throw new ChatError(409, "That request has already been answered.");
     }
@@ -300,8 +308,8 @@ export class PendingRequestService {
       resolutionNote: cleanReason,
     })!;
     this.resolveCancelledWaiter(id, req.kind, cleanReason);
-    this.publishChange(req.threadId, req.agentId);
-    return updated;
+    this.publishChange(req.personId, req.threadId, req.agentId);
+    return publicPendingRequest(updated);
   }
 
   /** Cancels all pending requests belonging to a thread (called on interrupt or thread deletion). */
@@ -309,9 +317,11 @@ export class PendingRequestService {
     const existing = this.store.listPendingRequestsForThread(threadId);
     let changed = false;
     let agentId = "";
+    let personId = DEFAULT_PERSON_ID;
     for (const req of existing) {
       if (req.status !== "pending") continue;
       agentId = req.agentId;
+      personId = req.personId;
       this.store.resolvePendingRequest(req.id, {
         status: "cancelled",
         resolutionNote: reason,
@@ -321,7 +331,7 @@ export class PendingRequestService {
     }
     this.secrets.clearThreadRefs(threadId);
     if (changed) {
-      this.publishChange(threadId, agentId);
+      this.publishChange(personId, threadId, agentId);
     }
   }
 
@@ -336,9 +346,9 @@ export class PendingRequestService {
     }
   }
 
-  private requirePending(id: string, expectedKind: "approval" | "secret"): PendingRequest {
+  private requirePending(id: string, expectedKind: "approval" | "secret", personId: string): StoredPendingRequest {
     const req = this.store.getPendingRequest(id);
-    if (!req) throw new ChatError(404, "That request does not exist.");
+    if (!req || req.personId !== personId) throw new ChatError(404, "That request does not exist.");
     if (req.kind !== expectedKind) {
       throw new ChatError(
         400,
@@ -368,13 +378,18 @@ export class PendingRequestService {
     }
   }
 
-  private publishChange(threadId: string, agentId: string): void {
-    this.bus.publish({ type: "requests.changed", threadId, agentId });
+  private publishChange(personId: string, threadId: string, agentId: string): void {
+    this.bus.publish({ type: "requests.changed", threadId, agentId }, personId);
     const thread = this.store.getThread(threadId);
     if (thread) {
-      this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) });
+      this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
     }
   }
+}
+
+function publicPendingRequest(req: StoredPendingRequest): PendingRequest {
+  const { personId: _personId, ...rest } = req;
+  return rest;
 }
 
 function validateHttpsUrl(raw: string): string {

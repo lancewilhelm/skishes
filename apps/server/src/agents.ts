@@ -12,8 +12,11 @@ import {
   type AgentMemorySettings,
   type StafToolId,
 } from "@staf/protocol";
+import type { Paths } from "./config.ts";
+import { DEFAULT_PERSON_ID } from "./store.ts";
 
 export const DEFAULT_AGENT_ID = "default";
+const PERSON_ID_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Settings stored in an agent's agent.json. See docs/agents.md. */
 export interface AgentSettings {
@@ -51,6 +54,8 @@ export interface AgentAccess {
 
 export interface Agent {
   id: string;
+  /** Owning person ID ("default" for the host owner). */
+  personId: string;
   name: string;
   harness: string;
   model: string | null;
@@ -120,19 +125,40 @@ export interface AgentEdit {
   tools?: Partial<Record<StafToolId, boolean>>;
 }
 
+/**
+ * Moves a legacy single-user `~/.staf/agents/` folder to `~/.staf/people/default/agents/`
+ * on startup so every person uses the same uniform on-disk layout.
+ */
+export function migrateLegacyAgentsLayout(paths: Pick<Paths, "agents" | "people">): boolean {
+  const target = join(paths.people, DEFAULT_PERSON_ID, "agents");
+  if (!existsSync(paths.agents) || existsSync(target)) return false;
+  mkdirSync(join(paths.people, DEFAULT_PERSON_ID), { recursive: true, mode: 0o700 });
+  renameSync(paths.agents, target);
+  return true;
+}
+
 export class Agents {
   /**
-   * @param root The folder that holds one folder per agent.
+   * @param peopleRoot The folder that holds one folder per person (`<peopleRoot>/<personId>/agents/<agentId>`).
    * @param stafHome Staf's data folder. Agents may not write to it or above it.
    */
   constructor(
-    private readonly root: string,
+    private readonly peopleRoot: string,
     private readonly stafHome: string,
   ) {}
 
+  /** Returns the agents folder for one person. */
+  personAgentsRoot(personId = DEFAULT_PERSON_ID): string {
+    if (!PERSON_ID_RE.test(personId)) {
+      throw new AgentInputError(`Invalid person ID "${personId}".`);
+    }
+    return join(this.peopleRoot, personId, "agents");
+  }
+
   /** Creates the default agent on first run, and the workspace of an older agent folder. */
-  ensureDefault(): Agent {
-    const dir = join(this.root, DEFAULT_AGENT_ID);
+  ensureDefault(personId = DEFAULT_PERSON_ID): Agent {
+    const root = this.personAgentsRoot(personId);
+    const dir = join(root, DEFAULT_AGENT_ID);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const settingsPath = join(dir, "agent.json");
     if (!existsSync(settingsPath)) {
@@ -140,17 +166,18 @@ export class Agents {
     }
     const instructionsPath = join(dir, "AGENTS.md");
     if (!existsSync(instructionsPath)) writeFileSync(instructionsPath, DEFAULT_INSTRUCTIONS);
-    return this.get(DEFAULT_AGENT_ID)!;
+    return this.get(DEFAULT_AGENT_ID, personId)!;
   }
 
-  /** Lists every agent folder, with the agents whose settings have a problem left out. */
-  list(): Agent[] {
-    if (!existsSync(this.root)) return [];
+  /** Lists every agent folder for one person, with the agents whose settings have a problem left out. */
+  list(personId = DEFAULT_PERSON_ID): Agent[] {
+    const root = this.personAgentsRoot(personId);
+    if (!existsSync(root)) return [];
     const agents: Agent[] = [];
-    for (const entry of readdirSync(this.root, { withFileTypes: true })) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       try {
-        const agent = this.get(entry.name);
+        const agent = this.get(entry.name, personId);
         if (agent) agents.push(agent);
       } catch (error) {
         if (!(error instanceof AgentConfigError)) throw error;
@@ -162,12 +189,13 @@ export class Agents {
   }
 
   /**
-   * Loads an agent. Returns null if it does not exist, and throws AgentConfigError if its
+   * Loads one person's agent. Returns null if it does not exist, and throws AgentConfigError if its
    * settings are not valid.
    */
-  get(id: string): Agent | null {
-    if (!AGENT_ID.test(id)) return null;
-    const dir = join(this.root, id);
+  get(id: string, personId = DEFAULT_PERSON_ID): Agent | null {
+    if (!AGENT_ID.test(id) || !PERSON_ID_RE.test(personId)) return null;
+    const root = this.personAgentsRoot(personId);
+    const dir = join(root, id);
     const settingsPath = join(dir, "agent.json");
     if (!existsSync(settingsPath)) return null;
 
@@ -178,6 +206,13 @@ export class Agents {
       throw new AgentConfigError(id, "agent.json is not valid JSON.");
     }
     const settings = parseSettings(id, raw);
+    const isOwner = personId === DEFAULT_PERSON_ID;
+    if (!isOwner && settings.harnessApps.length > 0) {
+      throw new AgentConfigError(
+        id,
+        "only the host owner's agents may allow harness apps (which belong to the shared harness account).",
+      );
+    }
     const writableFolders = settings.writableFolders.map((folder) =>
       this.checkFolder(id, folder),
     );
@@ -189,6 +224,7 @@ export class Agents {
 
     return {
       id,
+      personId,
       name: settings.name,
       harness: settings.harness,
       model: settings.model,
@@ -198,7 +234,7 @@ export class Agents {
       tools: resolveEnabledTools(settings.tools),
       access: {
         network: settings.network,
-        harnessApps: settings.harnessApps,
+        harnessApps: isOwner ? settings.harnessApps : [],
         writableFolders,
       },
       dir,
@@ -207,19 +243,22 @@ export class Agents {
     };
   }
 
-  /** Creates an agent folder with default access settings, and returns the new agent. */
+  /** Creates an agent folder with default access settings for a person, and returns the new agent. */
   create(
     input: Omit<Required<AgentEdit>, "memory" | "tools"> & {
       memory?: Partial<AgentMemorySettings>;
       tools?: Partial<Record<StafToolId, boolean>>;
     },
+    personId = DEFAULT_PERSON_ID,
   ): Agent {
+    const root = this.personAgentsRoot(personId);
+    mkdirSync(root, { recursive: true, mode: 0o700 });
     const name = checkName(input.name);
     checkInstructions(input.instructions);
     const base = slug(name);
     let id = base;
-    for (let n = 2; existsSync(join(this.root, id)); n++) id = `${base}-${n}`.slice(0, 63);
-    const dir = join(this.root, id);
+    for (let n = 2; existsSync(join(root, id)); n++) id = `${base}-${n}`.slice(0, 63);
+    const dir = join(root, id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const memory = normalizeMemoryEdit(DEFAULT_MEMORY_SETTINGS, input.memory);
     const tools = normalizeToolsEdit({}, input.tools);
@@ -235,15 +274,15 @@ export class Agents {
     };
     writeFileSync(join(dir, "agent.json"), JSON.stringify(settings, null, 2) + "\n");
     writeFileSync(join(dir, "AGENTS.md"), input.instructions);
-    return this.get(id)!;
+    return this.get(id, personId)!;
   }
 
   /**
    * Changes an agent's name, harness, model, reasoning level, fast mode, instructions, memory limits, or tool toggles.
    * Other fields in agent.json, including ones that Staf does not know, are kept as they are.
    */
-  update(id: string, edit: AgentEdit): Agent {
-    const current = this.get(id);
+  update(id: string, edit: AgentEdit, personId = DEFAULT_PERSON_ID): Agent {
+    const current = this.get(id, personId);
     if (!current) throw new AgentNotFoundError(id);
     const settingsPath = join(current.dir, "agent.json");
     const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
@@ -266,21 +305,38 @@ export class Agents {
       checkInstructions(edit.instructions);
       writeFileSync(join(current.dir, "AGENTS.md"), edit.instructions);
     }
-    return this.get(id)!;
+    return this.get(id, personId)!;
   }
 
   /**
    * Moves an agent's folder, with its workspace, to Staf's trash folder. The default agent
    * cannot be removed.
    */
-  remove(id: string): string {
+  remove(id: string, personId = DEFAULT_PERSON_ID): string {
     if (id === DEFAULT_AGENT_ID) throw new AgentConfigError(id, "the default agent cannot be deleted.");
-    if (!AGENT_ID.test(id) || !existsSync(join(this.root, id, "agent.json"))) throw new AgentNotFoundError(id);
+    const root = this.personAgentsRoot(personId);
+    if (!AGENT_ID.test(id) || !existsSync(join(root, id, "agent.json"))) throw new AgentNotFoundError(id);
     const trash = join(this.stafHome, "trash", "agents");
     mkdirSync(trash, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const target = join(trash, `${id}-${stamp}`);
-    renameSync(join(this.root, id), target);
+    const target = join(trash, `${personId}-${id}-${stamp}`);
+    renameSync(join(root, id), target);
+    return target;
+  }
+
+  /** Moves a deleted person's entire folder (`~/.staf/people/<personId>`) to Staf's trash folder. */
+  removePerson(personId: string): string | null {
+    if (personId === DEFAULT_PERSON_ID) {
+      throw new AgentInputError("The host owner's folder cannot be removed.");
+    }
+    if (!PERSON_ID_RE.test(personId)) return null;
+    const personDir = join(this.peopleRoot, personId);
+    if (!existsSync(personDir)) return null;
+    const trash = join(this.stafHome, "trash", "people");
+    mkdirSync(trash, { recursive: true, mode: 0o700 });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const target = join(trash, `${personId}-${stamp}`);
+    renameSync(personDir, target);
     return target;
   }
 

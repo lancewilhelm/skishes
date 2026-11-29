@@ -16,7 +16,7 @@ import { AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
-import { publicThread, type Store } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredMemoryEntry } from "./store.ts";
 
 /** Maximum length for one single memory entry. */
 const MAX_SINGLE_ENTRY = 2000;
@@ -80,16 +80,16 @@ export interface MemoryToolInput {
  * Clean interface for Staf's memory backend so that a future memory engine can replace v1.
  */
 export interface MemoryBackend {
-  getSnapshot(agentId: string): AgentMemorySnapshot;
+  getSnapshot(agentId: string, personId?: string): AgentMemorySnapshot;
   listThreadProposals(threadId: string): MemoryEntry[];
-  renderPromptBlock(agentId: string): string;
-  createActive(agentId: string, input: CreateMemoryRequest, source?: MemorySource): MemoryEntry;
-  updateEntry(id: string, input: UpdateMemoryRequest): MemoryEntry;
-  deleteEntry(id: string): void;
-  approveProposal(id: string, edit?: ApproveMemoryRequest): MemoryEntry | null;
-  rejectProposal(id: string): void;
+  renderPromptBlock(agentId: string, personId?: string): string;
+  createActive(agentId: string, input: CreateMemoryRequest, source?: MemorySource, personId?: string): MemoryEntry;
+  updateEntry(id: string, input: UpdateMemoryRequest, personId?: string): MemoryEntry;
+  deleteEntry(id: string, personId?: string): void;
+  approveProposal(id: string, edit?: ApproveMemoryRequest, personId?: string): MemoryEntry | null;
+  rejectProposal(id: string, personId?: string): void;
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown>;
-  deleteForAgent(agentId: string): void;
+  deleteForAgent(agentId: string, personId?: string): void;
 }
 
 export class MemoryService implements MemoryBackend {
@@ -99,12 +99,12 @@ export class MemoryService implements MemoryBackend {
     private readonly bus: EventBus,
   ) {}
 
-  getSnapshot(agentId: string): AgentMemorySnapshot {
-    const settings = this.agentMemorySettings(agentId);
-    const all = this.store.listMemories(agentId);
+  getSnapshot(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySnapshot {
+    const settings = this.agentMemorySettings(agentId, personId);
+    const all = this.store.listMemories(agentId, undefined, personId);
     const activeById = new Map<string, MemoryEntry>();
     const active: MemoryEntry[] = [];
-    const rawProposed: MemoryEntry[] = [];
+    const rawProposed: StoredMemoryEntry[] = [];
 
     for (const item of all) {
       const decorated = decorateMemory(item, activeById);
@@ -143,9 +143,9 @@ export class MemoryService implements MemoryBackend {
   listThreadProposals(threadId: string): MemoryEntry[] {
     const proposals = this.store.listThreadProposals(threadId);
     if (proposals.length === 0) return [];
-    const agentId = proposals[0]!.agentId;
+    const { agentId, personId } = proposals[0]!;
     const activeById = new Map(
-      this.store.listMemories(agentId, "active").map((entry) => [entry.id, entry] as const),
+      this.store.listMemories(agentId, "active", personId).map((entry) => [entry.id, decorateMemory(entry)] as const),
     );
     return proposals.map((entry) => decorateMemory(entry, activeById));
   }
@@ -154,8 +154,8 @@ export class MemoryService implements MemoryBackend {
    * Builds the frozen memory snapshot placed in a thread's instructions when it starts.
    * Flagged entries are withheld and replaced with a safe warning line.
    */
-  renderPromptBlock(agentId: string): string {
-    const snapshot = this.getSnapshot(agentId);
+  renderPromptBlock(agentId: string, personId = DEFAULT_PERSON_ID): string {
+    const snapshot = this.getSnapshot(agentId, personId);
     const notes = snapshot.active.filter((e) => e.block === "notes");
     const profile = snapshot.active.filter((e) => e.block === "profile");
     if (notes.length === 0 && profile.length === 0) return "";
@@ -186,53 +186,55 @@ export class MemoryService implements MemoryBackend {
     agentId: string,
     input: CreateMemoryRequest,
     source: MemorySource = { kind: "person" },
+    personId = DEFAULT_PERSON_ID,
   ): MemoryEntry {
-    const settings = this.agentMemorySettings(agentId);
+    const settings = this.agentMemorySettings(agentId, personId);
     const block = requireBlock(input.block);
     const text = normalizeMemoryText(input.text);
-    this.ensureWithinLimit(agentId, block, settings, text);
+    this.ensureWithinLimit(agentId, block, settings, text, undefined, personId);
 
     const created = this.store.createMemory({
+      personId,
       agentId,
       block,
       text,
       status: "active",
       source,
     });
-    this.notifyChanged(agentId, null);
+    this.notifyChanged(personId, agentId, null);
     return decorateMemory(created);
   }
 
-  updateEntry(id: string, input: UpdateMemoryRequest): MemoryEntry {
+  updateEntry(id: string, input: UpdateMemoryRequest, personId = DEFAULT_PERSON_ID): MemoryEntry {
     const current = this.store.getMemory(id);
-    if (!current) throw new ChatError(404, "That memory entry does not exist.");
-    const settings = this.agentMemorySettings(current.agentId);
+    if (!current || current.personId !== personId) throw new ChatError(404, "That memory entry does not exist.");
+    const settings = this.agentMemorySettings(current.agentId, current.personId);
     const block = input.block !== undefined ? requireBlock(input.block) : current.block;
     const text = input.text !== undefined ? normalizeMemoryText(input.text) : current.text;
 
     if (current.status === "active") {
-      this.ensureWithinLimit(current.agentId, block, settings, text, current.id);
+      this.ensureWithinLimit(current.agentId, block, settings, text, current.id, current.personId);
     }
     const updated = this.store.updateMemory(id, { block, text })!;
-    this.notifyChanged(updated.agentId, threadIdFromSource(updated.source));
+    this.notifyChanged(current.personId, updated.agentId, threadIdFromSource(updated.source));
     return decorateMemory(updated);
   }
 
-  deleteEntry(id: string): void {
+  deleteEntry(id: string, personId = DEFAULT_PERSON_ID): void {
     const current = this.store.getMemory(id);
-    if (!current) throw new ChatError(404, "That memory entry does not exist.");
+    if (!current || current.personId !== personId) throw new ChatError(404, "That memory entry does not exist.");
     this.store.deleteMemory(id);
     const threadId = current.status === "proposed" ? threadIdFromSource(current.source) : null;
-    this.notifyChanged(current.agentId, threadId);
+    this.notifyChanged(current.personId, current.agentId, threadId);
   }
 
-  approveProposal(id: string, edit: ApproveMemoryRequest = {}): MemoryEntry | null {
+  approveProposal(id: string, edit: ApproveMemoryRequest = {}, personId = DEFAULT_PERSON_ID): MemoryEntry | null {
     const proposal = this.store.getMemory(id);
-    if (!proposal) throw new ChatError(404, "That memory proposal does not exist.");
+    if (!proposal || proposal.personId !== personId) throw new ChatError(404, "That memory proposal does not exist.");
     if (proposal.status !== "proposed") {
       throw new ChatError(409, "That memory entry is already active.");
     }
-    const settings = this.agentMemorySettings(proposal.agentId);
+    const settings = this.agentMemorySettings(proposal.agentId, proposal.personId);
     const action: MemoryProposalAction = proposal.proposedAction ?? "add";
     const block = edit.block !== undefined ? requireBlock(edit.block) : proposal.block;
     const threadId = threadIdFromSource(proposal.source);
@@ -240,7 +242,7 @@ export class MemoryService implements MemoryBackend {
     if (action === "remove") {
       if (proposal.targetId) this.store.deleteMemory(proposal.targetId);
       this.store.deleteMemory(proposal.id);
-      this.notifyChanged(proposal.agentId, threadId);
+      this.notifyChanged(proposal.personId, proposal.agentId, threadId);
       return null;
     }
 
@@ -248,17 +250,22 @@ export class MemoryService implements MemoryBackend {
 
     if (action === "replace" && proposal.targetId) {
       const target = this.store.getMemory(proposal.targetId);
-      if (target && target.agentId === proposal.agentId && target.status === "active") {
-        this.ensureWithinLimit(proposal.agentId, block, settings, text, target.id);
+      if (
+        target &&
+        target.personId === proposal.personId &&
+        target.agentId === proposal.agentId &&
+        target.status === "active"
+      ) {
+        this.ensureWithinLimit(proposal.agentId, block, settings, text, target.id, proposal.personId);
         const updated = this.store.updateMemory(target.id, { block, text })!;
         this.store.deleteMemory(proposal.id);
-        this.notifyChanged(proposal.agentId, threadId);
+        this.notifyChanged(proposal.personId, proposal.agentId, threadId);
         return decorateMemory(updated);
       }
     }
 
     // Standard "add" proposal (or fallback if a replace target was already removed).
-    this.ensureWithinLimit(proposal.agentId, block, settings, text);
+    this.ensureWithinLimit(proposal.agentId, block, settings, text, undefined, proposal.personId);
     const promoted = this.store.updateMemory(proposal.id, {
       block,
       text,
@@ -266,23 +273,23 @@ export class MemoryService implements MemoryBackend {
       proposedAction: null,
       targetId: null,
     })!;
-    this.notifyChanged(proposal.agentId, threadId);
+    this.notifyChanged(proposal.personId, proposal.agentId, threadId);
     return decorateMemory(promoted);
   }
 
-  rejectProposal(id: string): void {
+  rejectProposal(id: string, personId = DEFAULT_PERSON_ID): void {
     const proposal = this.store.getMemory(id);
-    if (!proposal) throw new ChatError(404, "That memory proposal does not exist.");
+    if (!proposal || proposal.personId !== personId) throw new ChatError(404, "That memory proposal does not exist.");
     if (proposal.status !== "proposed") {
       throw new ChatError(409, "Only pending proposals can be rejected.");
     }
     this.store.deleteMemory(proposal.id);
-    this.notifyChanged(proposal.agentId, threadIdFromSource(proposal.source));
+    this.notifyChanged(proposal.personId, proposal.agentId, threadIdFromSource(proposal.source));
   }
 
-  deleteForAgent(agentId: string): void {
-    if (this.store.deleteMemoriesForAgent(agentId) > 0) {
-      this.bus.publish({ type: "memories.changed", agentId });
+  deleteForAgent(agentId: string, personId = DEFAULT_PERSON_ID): void {
+    if (this.store.deleteMemoriesForAgent(agentId, personId) > 0) {
+      this.bus.publish({ type: "memories.changed", agentId }, personId);
     }
   }
 
@@ -292,7 +299,7 @@ export class MemoryService implements MemoryBackend {
    * never modify active memory directly.
    */
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown> {
-    const snapshot = this.getSnapshot(run.agentId);
+    const snapshot = this.getSnapshot(run.agentId, run.personId);
 
     if (input.action === "list") {
       const filterBlock = input.block ? requireBlock(input.block) : null;
@@ -341,6 +348,7 @@ export class MemoryService implements MemoryBackend {
         taskId: run.taskId,
       };
       const proposal = this.store.createMemory({
+        personId: run.personId,
         agentId: run.agentId,
         block,
         text: input.action === "remove" ? (target?.text ?? "") : text,
@@ -349,7 +357,7 @@ export class MemoryService implements MemoryBackend {
         targetId: target?.id ?? null,
         source,
       });
-      this.notifyChanged(run.agentId, run.threadId);
+      this.notifyChanged(run.personId, run.agentId, run.threadId);
       return {
         status: "proposed",
         message: "Saved as a memory proposal for the person to review in this thread.",
@@ -370,16 +378,17 @@ export class MemoryService implements MemoryBackend {
     };
 
     if (input.action === "add") {
-      this.ensureWithinLimit(run.agentId, block, settings, text);
+      this.ensureWithinLimit(run.agentId, block, settings, text, undefined, run.personId);
       const entry = this.store.createMemory({
+        personId: run.personId,
         agentId: run.agentId,
         block,
         text,
         status: "active",
         source,
       });
-      this.notifyChanged(run.agentId, null);
-      const nextSnapshot = this.getSnapshot(run.agentId);
+      this.notifyChanged(run.personId, run.agentId, null);
+      const nextSnapshot = this.getSnapshot(run.agentId, run.personId);
       return {
         status: "saved",
         entry: { id: entry.id, block: entry.block, text: entry.text },
@@ -388,10 +397,10 @@ export class MemoryService implements MemoryBackend {
     }
 
     if (input.action === "replace" && target) {
-      this.ensureWithinLimit(run.agentId, block, settings, text, target.id);
+      this.ensureWithinLimit(run.agentId, block, settings, text, target.id, run.personId);
       const updated = this.store.updateMemory(target.id, { text })!;
-      this.notifyChanged(run.agentId, null);
-      const nextSnapshot = this.getSnapshot(run.agentId);
+      this.notifyChanged(run.personId, run.agentId, null);
+      const nextSnapshot = this.getSnapshot(run.agentId, run.personId);
       return {
         status: "updated",
         entry: { id: updated.id, block: updated.block, text: updated.text },
@@ -401,8 +410,8 @@ export class MemoryService implements MemoryBackend {
 
     if (input.action === "remove" && target) {
       this.store.deleteMemory(target.id);
-      this.notifyChanged(run.agentId, null);
-      const nextSnapshot = this.getSnapshot(run.agentId);
+      this.notifyChanged(run.personId, run.agentId, null);
+      const nextSnapshot = this.getSnapshot(run.agentId, run.personId);
       return {
         status: "removed",
         removedId: target.id,
@@ -419,10 +428,11 @@ export class MemoryService implements MemoryBackend {
     settings: AgentMemorySettings,
     nextText: string,
     replacingId?: string,
+    personId = DEFAULT_PERSON_ID,
   ): void {
     const limit = block === "notes" ? settings.notesLimit : settings.profileLimit;
     const current = this.store
-      .listMemories(agentId, "active")
+      .listMemories(agentId, "active", personId)
       .filter((entry) => entry.block === block && entry.id !== replacingId);
     const projected = blockCharCount([...current, { text: nextText }]);
     if (projected > limit) {
@@ -433,9 +443,9 @@ export class MemoryService implements MemoryBackend {
     }
   }
 
-  private agentMemorySettings(agentId: string): AgentMemorySettings {
+  private agentMemorySettings(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySettings {
     try {
-      const agent = this.agents.get(agentId);
+      const agent = this.agents.get(agentId, personId);
       if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
       return agent.memory ?? DEFAULT_MEMORY_SETTINGS;
     } catch (error) {
@@ -444,11 +454,11 @@ export class MemoryService implements MemoryBackend {
     }
   }
 
-  private notifyChanged(agentId: string, threadId: string | null): void {
-    this.bus.publish({ type: "memories.changed", agentId, ...(threadId ? { threadId } : {}) });
+  private notifyChanged(personId: string, agentId: string, threadId: string | null): void {
+    this.bus.publish({ type: "memories.changed", agentId, ...(threadId ? { threadId } : {}) }, personId);
     if (threadId) {
       const thread = this.store.getThread(threadId);
-      if (thread) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) });
+      if (thread) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
     }
   }
 }
@@ -489,16 +499,17 @@ function threadIdFromSource(source: MemorySource): string | null {
 }
 
 function decorateMemory(
-  entry: MemoryEntry,
+  entry: StoredMemoryEntry | MemoryEntry,
   activeById?: Map<string, MemoryEntry>,
 ): MemoryEntry {
-  const flaggedReason = scanMemoryText(entry.text);
+  const { personId: _personId, ...clean } = entry as StoredMemoryEntry;
+  const flaggedReason = scanMemoryText(clean.text);
   const targetText =
-    entry.status === "proposed" && entry.targetId && activeById
-      ? (activeById.get(entry.targetId)?.text ?? null)
-      : entry.targetText;
+    clean.status === "proposed" && clean.targetId && activeById
+      ? (activeById.get(clean.targetId)?.text ?? null)
+      : clean.targetText;
   return {
-    ...entry,
+    ...clean,
     ...(targetText !== undefined ? { targetText } : {}),
     flaggedReason,
   };

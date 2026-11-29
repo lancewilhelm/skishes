@@ -35,6 +35,7 @@ import {
   removeWorkspaceFile,
   resolveWorkspaceFile,
 } from "./attachments.ts";
+import { AuthError, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { VERSION } from "./config.ts";
@@ -52,6 +53,7 @@ export interface HttpOptions {
   hostname: string;
   port: number;
   store: Store;
+  auth: AuthService;
   chat: ChatService;
   scheduler: Scheduler;
   memory: MemoryBackend;
@@ -80,27 +82,46 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     if (clean) allowedHosts.add(clean);
   }
 
-  const api = (handler: (req: Bun.BunRequest, server: Server<undefined>) => Response | Promise<Response>) =>
+  const handleErrors = async (run: () => Response | Promise<Response>): Promise<Response> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError) {
+        return json({ error: error.message }, error.status);
+      }
+      if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
+      if (error instanceof AgentInputError || error instanceof AgentConfigError) {
+        return json({ error: error.message }, 400);
+      }
+      if (error instanceof SyntaxError) return json({ error: "The request body is not valid JSON." }, 400);
+      console.error(error);
+      return json({ error: "Something went wrong in Staf." }, 500);
+    }
+  };
+
+  const publicApi = (handler: (req: Bun.BunRequest, server: Server<undefined>) => Response | Promise<Response>) =>
     async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
       const rejected = checkRequest(req, allowedHosts);
       if (rejected) return rejected;
-      try {
-        return await handler(req, server);
-      } catch (error) {
-        if (error instanceof ChatError || error instanceof SecretError) return json({ error: error.message }, error.status);
-        if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
-        if (error instanceof AgentInputError || error instanceof AgentConfigError) {
-          return json({ error: error.message }, 400);
-        }
-        if (error instanceof SyntaxError) return json({ error: "The request body is not valid JSON." }, 400);
-        console.error(error);
-        return json({ error: "Something went wrong in Staf." }, 500);
-      }
+      return handleErrors(() => handler(req, server));
+    };
+
+  const api = (
+    handler: (req: Bun.BunRequest, server: Server<undefined>, ctx: AuthContext) => Response | Promise<Response>,
+  ) =>
+    async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
+      const rejected = checkRequest(req, allowedHosts);
+      if (rejected) return rejected;
+      return handleErrors(() => {
+        const ctx = options.auth.authenticate(req);
+        if (!ctx) return json({ error: "Sign in to continue." }, 401);
+        return handler(req, server, ctx);
+      });
     };
 
   const routes: Record<string, unknown> = {
     "/api/health": {
-      GET: api(async () => {
+      GET: publicApi(async () => {
         const harnesses = await Promise.all(
           [...options.harnesses.values()].map((harness) => harness.status()),
         );
@@ -108,75 +129,173 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(body);
       }),
     },
+    "/api/auth/status": {
+      GET: publicApi((req) => json(options.auth.getStatus(req))),
+    },
+    "/api/auth/login": {
+      POST: publicApi(async (req) => {
+        const body = await readJson(req);
+        const username = typeof body.username === "string" ? body.username : "";
+        const password = typeof body.password === "string" ? body.password : "";
+        const mode = body.mode === "cli" ? "cli" : "browser";
+        const label = typeof body.label === "string" ? body.label : undefined;
+        const result = await options.auth.login({ username, password, mode, label });
+        if (result.mode === "cli") {
+          return json({ person: result.person, token: result.token });
+        }
+        return json(
+          { person: result.person },
+          200,
+          { "set-cookie": options.auth.buildSessionCookie(result.token, req) },
+        );
+      }),
+    },
+    "/api/auth/logout": {
+      POST: publicApi((req) => {
+        const ctx = options.auth.authenticate(req);
+        if (ctx?.sessionId) options.auth.logout(ctx.sessionId);
+        return new Response(null, {
+          status: 204,
+          headers: { "set-cookie": options.auth.buildClearSessionCookie(req) },
+        });
+      }),
+    },
+    "/api/auth/me": {
+      PATCH: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const result = await options.auth.updateAccount(
+          ctx.person.id,
+          {
+            ...(typeof body.name === "string" ? { name: body.name } : {}),
+            ...(typeof body.username === "string" ? { username: body.username } : {}),
+            ...(typeof body.currentPassword === "string" ? { currentPassword: body.currentPassword } : {}),
+            ...(typeof body.newPassword === "string" ? { newPassword: body.newPassword } : {}),
+          },
+          ctx.sessionId !== null,
+        );
+        return json(
+          result.person,
+          200,
+          result.newSessionToken
+            ? { "set-cookie": options.auth.buildSessionCookie(result.newSessionToken, req) }
+            : undefined,
+        );
+      }),
+    },
+    "/api/auth/invite/:token": {
+      GET: publicApi((req) => json(options.auth.getInviteInfo(req.params.token!))),
+      POST: publicApi(async (req) => {
+        const body = await readJson(req);
+        const password = typeof body.password === "string" ? body.password : "";
+        const name = typeof body.name === "string" ? body.name : undefined;
+        const result = await options.auth.acceptInvite(req.params.token!, { password, name });
+        return json(
+          { person: result.person },
+          200,
+          { "set-cookie": options.auth.buildSessionCookie(result.token, req) },
+        );
+      }),
+    },
+    "/api/people": {
+      GET: api((_req, _server, ctx) => json(options.auth.listPeople(ctx.person))),
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const name = typeof body.name === "string" ? body.name : "";
+        const username = typeof body.username === "string" ? body.username : "";
+        const password = typeof body.password === "string" && body.password !== "" ? body.password : undefined;
+        return json(
+          await options.auth.createPerson(
+            ctx.person,
+            { name, username, ...(password ? { password } : {}) },
+            requestOrigin(req),
+          ),
+          201,
+        );
+      }),
+    },
+    "/api/people/:id/invite": {
+      POST: api((req, _server, ctx) =>
+        json(options.auth.createPersonInvite(ctx.person, req.params.id!, requestOrigin(req)), 201),
+      ),
+    },
+    "/api/people/:id": {
+      DELETE: api(async (req, _server, ctx) => {
+        await options.auth.deletePerson(ctx.person, req.params.id!);
+        return new Response(null, { status: 204 });
+      }),
+    },
     "/api/preferences": {
-      GET: api(() => json(options.store.getPreferences())),
-      PATCH: api(async (req) => {
+      GET: api((_req, _server, ctx) => json(options.store.getPreferences(ctx.person.id))),
+      PATCH: api(async (req, _server, ctx) => {
         const patch = readPreferencesPatch(await readJson(req));
-        const preferences = options.store.updatePreferences(patch);
-        bus.publish({ type: "preferences.changed", preferences });
+        const preferences = options.store.updatePreferences(patch, ctx.person.id);
+        bus.publish({ type: "preferences.changed", preferences }, ctx.person.id);
         return json(preferences);
       }),
     },
     "/api/agents": {
-      GET: api(() => json(options.agents.list().map(summary))),
-      POST: api(async (req) => {
+      GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),
+      POST: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req));
         if (edit.name === undefined || edit.harness === undefined) {
           throw new ChatError(400, "Give the agent a name and a harness.");
         }
-        const agent = options.agents.create({
-          name: edit.name,
-          harness: edit.harness,
-          model: edit.model ?? null,
-          effort: edit.effort ?? null,
-          fast: edit.fast ?? false,
-          instructions: edit.instructions ?? "",
-          ...(edit.memory ? { memory: edit.memory } : {}),
-          ...(edit.tools ? { tools: edit.tools } : {}),
-        });
-        bus.publish({ type: "agents.changed" });
+        const agent = options.agents.create(
+          {
+            name: edit.name,
+            harness: edit.harness,
+            model: edit.model ?? null,
+            effort: edit.effort ?? null,
+            fast: edit.fast ?? false,
+            instructions: edit.instructions ?? "",
+            ...(edit.memory ? { memory: edit.memory } : {}),
+            ...(edit.tools ? { tools: edit.tools } : {}),
+          },
+          ctx.person.id,
+        );
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent), 201);
       }),
     },
     "/api/agents/:id": {
-      GET: api((req) => {
-        const agent = options.agents.get(req.params.id!);
+      GET: api((req, _server, ctx) => {
+        const agent = options.agents.get(req.params.id!, ctx.person.id);
         if (!agent) throw new AgentNotFoundError(req.params.id!);
         return json(summary(agent));
       }),
-      PATCH: api(async (req) => {
+      PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req));
-        const agent = options.agents.update(req.params.id!, edit);
+        const agent = options.agents.update(req.params.id!, edit, ctx.person.id);
         if (edit.tools !== undefined) {
-          chat.resetIdleSessionsForAgent(agent.id);
+          chat.resetIdleSessionsForAgent(agent.id, ctx.person.id);
         }
-        bus.publish({ type: "agents.changed" });
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
       }),
-      DELETE: api(async (req) => {
+      DELETE: api(async (req, _server, ctx) => {
         const id = req.params.id!;
         if (id === DEFAULT_AGENT_ID) throw new ChatError(400, "The default agent cannot be deleted.");
-        if (!options.agents.get(id)) throw new AgentNotFoundError(id);
-        await chat.deleteThreadsOf(id);
-        options.scheduler.deleteTasksForAgent(id);
-        options.memory.deleteForAgent(id);
-        options.agents.remove(id);
-        bus.publish({ type: "agents.changed" });
+        if (!options.agents.get(id, ctx.person.id)) throw new AgentNotFoundError(id);
+        await chat.deleteThreadsOf(id, ctx.person.id);
+        options.scheduler.deleteTasksForAgent(id, ctx.person.id);
+        options.memory.deleteForAgent(id, ctx.person.id);
+        options.agents.remove(id, ctx.person.id);
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/agents/:id/memories": {
-      GET: api((req) => json(options.memory.getSnapshot(req.params.id!))),
-      POST: api(async (req) => {
+      GET: api((req, _server, ctx) => json(options.memory.getSnapshot(req.params.id!, ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
         const input = readCreateMemory(await readJson(req));
-        return json(options.memory.createActive(req.params.id!, input), 201);
+        return json(options.memory.createActive(req.params.id!, input, { kind: "person" }, ctx.person.id), 201);
       }),
     },
     "/api/agents/:id/artifacts": {
-      GET: api((req) => {
-        const agent = options.agents.get(req.params.id!);
+      GET: api((req, _server, ctx) => {
+        const agent = options.agents.get(req.params.id!, ctx.person.id);
         if (!agent) throw new AgentNotFoundError(req.params.id!);
-        const delivered = options.store.listArtifactsForAgent(agent.id);
+        const delivered = options.store.listArtifactsForAgent(agent.id, ctx.person.id);
         const { files: workspace, truncated } = listWorkspaceFiles(agent.id, agent.workspace);
         return json({
           agentId: agent.id,
@@ -187,8 +306,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/agents/:id/workspace": {
-      GET: api((req) => {
-        const agent = options.agents.get(req.params.id!);
+      GET: api((req, _server, ctx) => {
+        const agent = options.agents.get(req.params.id!, ctx.person.id);
         if (!agent) throw new AgentNotFoundError(req.params.id!);
         const url = new URL(req.url);
         const rawPath = url.searchParams.get("path") ?? "";
@@ -212,8 +331,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         }
         return new Response(Bun.file(resolved.fullPath), { headers });
       }),
-      DELETE: api((req) => {
-        const agent = options.agents.get(req.params.id!);
+      DELETE: api((req, _server, ctx) => {
+        const agent = options.agents.get(req.params.id!, ctx.person.id);
         if (!agent) throw new AgentNotFoundError(req.params.id!);
         const url = new URL(req.url);
         const rawPath = url.searchParams.get("path") ?? "";
@@ -227,68 +346,71 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/memories/:id": {
-      PATCH: api(async (req) => {
+      PATCH: api(async (req, _server, ctx) => {
         const input = readUpdateMemory(await readJson(req));
-        return json(options.memory.updateEntry(req.params.id!, input));
+        return json(options.memory.updateEntry(req.params.id!, input, ctx.person.id));
       }),
-      DELETE: api((req) => {
-        options.memory.deleteEntry(req.params.id!);
+      DELETE: api((req, _server, ctx) => {
+        options.memory.deleteEntry(req.params.id!, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/memories/:id/approve": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const input = readApproveMemory(await readJson(req));
-        return json(options.memory.approveProposal(req.params.id!, input));
+        return json(options.memory.approveProposal(req.params.id!, input, ctx.person.id));
       }),
     },
     "/api/memories/:id/reject": {
-      POST: api((req) => {
-        options.memory.rejectProposal(req.params.id!);
+      POST: api((req, _server, ctx) => {
+        options.memory.rejectProposal(req.params.id!, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/secrets": {
-      GET: api(() => json(options.secrets.listSummaries())),
-      PUT: api(async (req) => {
+      GET: api((_req, _server, ctx) => json(options.secrets.listSummaries(ctx.person.id))),
+      PUT: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         if (typeof body.key !== "string") throw new ChatError(400, "Provide a secret key.");
         if (typeof body.value !== "string") throw new ChatError(400, "Provide a secret value.");
         const label = typeof body.label === "string" ? body.label : undefined;
-        const summary = options.secrets.set({
-          key: body.key,
-          value: body.value,
-          ...(label !== undefined ? { label } : {}),
-          source: "settings",
-        });
-        bus.publish({ type: "secrets.changed" });
+        const summary = options.secrets.set(
+          {
+            key: body.key,
+            value: body.value,
+            ...(label !== undefined ? { label } : {}),
+            source: "settings",
+          },
+          ctx.person.id,
+        );
+        bus.publish({ type: "secrets.changed" }, ctx.person.id);
         return json(summary);
       }),
     },
     "/api/secrets/:key": {
-      DELETE: api((req) => {
-        const removed = options.secrets.delete(req.params.key!);
+      DELETE: api((req, _server, ctx) => {
+        const removed = options.secrets.delete(req.params.key!, ctx.person.id);
         if (!removed) throw new ChatError(404, "That secret does not exist.");
-        bus.publish({ type: "secrets.changed" });
+        bus.publish({ type: "secrets.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/requests/:id/approve": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.approve(req.params.id!, note));
+        return json(options.requests.approve(req.params.id!, note, ctx.person.id));
       }),
     },
     "/api/requests/:id/reject": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.reject(req.params.id!, note));
+        return json(options.requests.reject(req.params.id!, note, ctx.person.id));
       }),
     },
     "/api/requests/:id/submit": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const rawValues = body.values;
         if (typeof rawValues !== "object" || rawValues === null || Array.isArray(rawValues)) {
@@ -299,21 +421,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           if (typeof val !== "string") throw new ChatError(400, `Field "${key}" must be a string.`);
           values[key] = val;
         }
-        return json(options.requests.submitSecrets(req.params.id!, values));
+        return json(options.requests.submitSecrets(req.params.id!, values, ctx.person.id));
       }),
     },
     "/api/requests/:id/cancel": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.cancel(req.params.id!, note));
+        return json(options.requests.cancel(req.params.id!, note, ctx.person.id));
       }),
     },
     "/api/integrations": {
-      GET: api((req) => json({ gmail: options.gmail.getStatus(requestOrigin(req)) })),
+      GET: api((req, _server, ctx) => json({ gmail: options.gmail.getStatus(requestOrigin(req), ctx.person.id) })),
     },
     "/api/plugins/gmail/credentials": {
-      PUT: api(async (req) => {
+      PUT: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         if (typeof body.clientId !== "string") throw new ChatError(400, "Provide your Google OAuth Client ID.");
         if (typeof body.clientSecret !== "string") throw new ChatError(400, "Provide your Google OAuth Client Secret.");
@@ -321,18 +443,19 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           options.gmail.saveCredentials(
             { clientId: body.clientId, clientSecret: body.clientSecret },
             requestOrigin(req),
+            ctx.person.id,
           ),
         );
       }),
     },
     "/api/plugins/gmail/connect": {
-      POST: api((req) => json(options.gmail.startConnect(requestOrigin(req)))),
+      POST: api((req, _server, ctx) => json(options.gmail.startConnect(requestOrigin(req), ctx.person.id))),
     },
     "/api/plugins/gmail/disconnect": {
-      POST: api((req) => {
+      POST: api((req, _server, ctx) => {
         const url = new URL(req.url);
         const clearCredentials = url.searchParams.get("clearCredentials") === "1";
-        return json(options.gmail.disconnect(clearCredentials, requestOrigin(req)));
+        return json(options.gmail.disconnect(clearCredentials, requestOrigin(req), ctx.person.id));
       }),
     },
     "/api/plugins/gmail/callback": {
@@ -360,24 +483,24 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       },
     },
     "/api/agents/:id/tasks": {
-      GET: api((req) => json(options.scheduler.listTasks(req.params.id!))),
-      POST: api(async (req) => {
+      GET: api((req, _server, ctx) => json(options.scheduler.listTasks(req.params.id!, ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
         const input = readCreateTask(await readJson(req));
-        return json(options.scheduler.createTask(req.params.id!, input), 201);
+        return json(options.scheduler.createTask(req.params.id!, input, Date.now(), ctx.person.id), 201);
       }),
     },
     "/api/tasks/:id": {
-      PATCH: api(async (req) => {
+      PATCH: api(async (req, _server, ctx) => {
         const input = readUpdateTask(await readJson(req));
-        return json(options.scheduler.updateTask(req.params.id!, input));
+        return json(options.scheduler.updateTask(req.params.id!, input, Date.now(), ctx.person.id));
       }),
-      DELETE: api((req) => {
-        options.scheduler.deleteTask(req.params.id!);
+      DELETE: api((req, _server, ctx) => {
+        options.scheduler.deleteTask(req.params.id!, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/tasks/:id/run": {
-      POST: api(async (req) => json(await options.scheduler.runNow(req.params.id!), 201)),
+      POST: api(async (req, _server, ctx) => json(await options.scheduler.runNow(req.params.id!, Date.now(), ctx.person.id), 201)),
     },
     "/api/harnesses/:id/models": {
       GET: api(async (req) => {
@@ -392,7 +515,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/harnesses/:id/login": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
+        if (ctx.person.role !== "owner") {
+          throw new AuthError(403, "Only the host owner can manage shared AI provider logins.");
+        }
         const harness = options.harnesses.get(req.params.id!);
         if (!(harness instanceof CodexAdapter)) {
           throw new ChatError(400, "Only ChatGPT signs in through Staf. The other harnesses use this computer's sign-in.");
@@ -401,47 +527,50 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/threads": {
-      GET: api(() => json(chat.listThreads())),
-      POST: api(async (req) => {
+      GET: api((_req, _server, ctx) => json(chat.listThreads(ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const agentId = typeof body.agentId === "string" ? body.agentId : undefined;
         const source = readSource(body.source);
-        return json(chat.createThread(agentId, { ...readChoice(body), ...(source ? { source } : {}) }), 201);
+        return json(
+          chat.createThread(agentId, { ...readChoice(body), ...(source ? { source } : {}) }, ctx.person.id),
+          201,
+        );
       }),
     },
     "/api/threads/:id": {
-      GET: api((req) => json(chat.getThread(req.params.id!))),
-      PATCH: api(async (req) => {
-        return json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req))));
+      GET: api((req, _server, ctx) => json(chat.getThread(req.params.id!, ctx.person.id))),
+      PATCH: api(async (req, _server, ctx) => {
+        return json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id));
       }),
-      DELETE: api(async (req) => {
-        await chat.deleteThread(req.params.id!);
+      DELETE: api(async (req, _server, ctx) => {
+        await chat.deleteThread(req.params.id!, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/threads/:id/messages": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         if (typeof body.text !== "string") throw new ChatError(400, "Send a text message.");
         const attachmentIds = readAttachmentIds(body.attachmentIds);
-        return json(chat.send(req.params.id!, body.text, attachmentIds), 201);
+        return json(chat.send(req.params.id!, body.text, attachmentIds, { personId: ctx.person.id }), 201);
       }),
     },
     "/api/threads/:id/attachments": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const uploaded = await readUploadedFile(req);
-        return json(chat.uploadAttachment(req.params.id!, uploaded), 201);
+        return json(chat.uploadAttachment(req.params.id!, uploaded, ctx.person.id), 201);
       }),
     },
     "/api/threads/:id/messages/:messageId/attachments": {
-      POST: api(async (req) => {
+      POST: api(async (req, _server, ctx) => {
         const uploaded = await readUploadedFile(req);
-        return json(chat.attachToMessage(req.params.id!, req.params.messageId!, uploaded), 201);
+        return json(chat.attachToMessage(req.params.id!, req.params.messageId!, uploaded, ctx.person.id), 201);
       }),
     },
     "/api/attachments/:id": {
-      GET: api((req) => {
-        const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!);
+      GET: api((req, _server, ctx) => {
+        const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
         const url = new URL(req.url);
         const forceDownload = url.searchParams.get("download") === "1";
         const inline = !forceDownload && isInlineMime(attachment.mimeType);
@@ -458,13 +587,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/threads/:id/interrupt": {
-      POST: api((req) => {
-        chat.interrupt(req.params.id!);
+      POST: api((req, _server, ctx) => {
+        chat.interrupt(req.params.id!, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
     },
     "/api/mcp": {
-      POST: api(async (req, server) => {
+      POST: publicApi(async (req, server) => {
         if (!options.mcp) throw new ChatError(404, "The Staf MCP server is not enabled.");
         server.timeout(req, 0);
         const auth = req.headers.get("authorization") ?? "";
@@ -482,9 +611,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/events": {
-      GET: api((req, server) => eventStream(req, server, bus)),
+      GET: api((req, server, ctx) => eventStream(req, server, bus, ctx.person.id)),
     },
-    "/api/*": api(() => json({ error: "There is no such API route." }, 404)),
+    "/api/*": publicApi(() => json({ error: "There is no such API route." }, 404)),
   };
   if (options.web) routes["/*"] = options.web;
 
@@ -562,7 +691,7 @@ function checkRequest(req: Request, allowedHosts: Set<string>): Response | null 
   return null;
 }
 
-function eventStream(req: Request, server: Server<undefined>, bus: EventBus): Response {
+function eventStream(req: Request, server: Server<undefined>, bus: EventBus, personId: string): Response {
   server.timeout(req, 0);
   const encoder = new TextEncoder();
   let cleanup = () => {};
@@ -576,7 +705,7 @@ function eventStream(req: Request, server: Server<undefined>, bus: EventBus): Re
         }
       };
       const send = (event: StreamEvent) => write(`data: ${JSON.stringify(event)}\n\n`);
-      const unsubscribe = bus.subscribe(send);
+      const unsubscribe = bus.subscribe(send, personId);
       const ping = setInterval(() => write(": ping\n\n"), PING_MS);
       cleanup = () => {
         unsubscribe();
@@ -839,8 +968,8 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   return value as Record<string, unknown>;
 }
 
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status });
+function json(body: unknown, status = 200, headers?: Record<string, string>): Response {
+  return Response.json(body, { status, ...(headers ? { headers } : {}) });
 }
 
 function requestOrigin(req: Request): string {

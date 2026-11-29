@@ -6,14 +6,16 @@ import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS } from "..
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "staf-agents-"));
-  const root = join(home, "agents");
-  mkdirSync(root);
-  const agents = new Agents(root, home);
-  const write = (id: string, settings: unknown) => {
-    mkdirSync(join(root, id), { recursive: true });
-    writeFileSync(join(root, id, "agent.json"), typeof settings === "string" ? settings : JSON.stringify(settings));
+  const peopleRoot = join(home, "people");
+  const root = join(peopleRoot, "default", "agents");
+  mkdirSync(root, { recursive: true });
+  const agents = new Agents(peopleRoot, home);
+  const write = (id: string, settings: unknown, personId = "default") => {
+    const dir = join(peopleRoot, personId, "agents", id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "agent.json"), typeof settings === "string" ? settings : JSON.stringify(settings));
   };
-  return { home, root, agents, write };
+  return { home, peopleRoot, root, agents, write };
 }
 
 describe("Agents", () => {

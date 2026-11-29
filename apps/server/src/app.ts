@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import type { HTMLBundle } from "bun";
-import { Agents } from "./agents.ts";
+import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
+import { AuthService } from "./auth.ts";
 import { EventBus } from "./bus.ts";
 import { ChatService } from "./chat.ts";
 import type { Paths } from "./config.ts";
@@ -37,6 +38,7 @@ export interface AppOptions {
 
 export interface App {
   url: URL;
+  auth: AuthService;
   chat: ChatService;
   scheduler: Scheduler;
   memory: MemoryService;
@@ -51,13 +53,14 @@ export interface App {
 export function createApp(options: AppOptions): App {
   const { paths } = options;
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  mkdirSync(paths.agents, { recursive: true, mode: 0o700 });
+  mkdirSync(paths.people, { recursive: true, mode: 0o700 });
   mkdirSync(paths.attachments, { recursive: true, mode: 0o700 });
   mkdirSync(paths.codexHome, { recursive: true, mode: 0o700 });
+  migrateLegacyAgentsLayout(paths);
 
   const store = new Store(paths.db);
   store.recoverInterrupted();
-  const agents = new Agents(paths.agents, paths.home);
+  const agents = new Agents(paths.people, paths.home);
   agents.ensureDefault();
   const bus = new EventBus();
 
@@ -101,6 +104,16 @@ export function createApp(options: AppOptions): App {
     getServerUrl: () => serverUrl,
     stafHome: paths.home,
   });
+  const auth = new AuthService({
+    store,
+    agents,
+    secrets,
+    bus,
+    getServerOrigin: () => serverUrl,
+    onBeforeDeletePerson: async (personId) => {
+      await chat.deleteThreadsOfPerson(personId);
+    },
+  });
   const mcp = new McpServer({
     tokens: runTokens,
     store,
@@ -124,6 +137,7 @@ export function createApp(options: AppOptions): App {
     hostname: options.hostname,
     port: options.port,
     store,
+    auth,
     chat,
     scheduler,
     memory,
@@ -142,6 +156,7 @@ export function createApp(options: AppOptions): App {
 
   return {
     url: server.url,
+    auth,
     chat,
     scheduler,
     memory,

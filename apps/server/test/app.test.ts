@@ -193,10 +193,11 @@ describe("chat over HTTP", () => {
 describe("agents", () => {
   test("lists agents with their harness, and refuses an unknown harness", async () => {
     const { client, paths } = start();
-    mkdirSync(join(paths.agents, "odd"));
-    writeFileSync(join(paths.agents, "odd", "agent.json"), JSON.stringify({ name: "Odd", harness: "nope" }));
-    mkdirSync(join(paths.agents, "broken"));
-    writeFileSync(join(paths.agents, "broken", "agent.json"), "{");
+    const ownerAgents = join(paths.people, "default", "agents");
+    mkdirSync(join(ownerAgents, "odd"));
+    writeFileSync(join(ownerAgents, "odd", "agent.json"), JSON.stringify({ name: "Odd", harness: "nope" }));
+    mkdirSync(join(ownerAgents, "broken"));
+    writeFileSync(join(ownerAgents, "broken", "agent.json"), "{");
 
     const agents = await client.listAgents();
     // The default agent comes first; an agent with broken settings is left out.
@@ -276,7 +277,7 @@ describe("agents over HTTP", () => {
       network: false,
     } as never);
     expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [] });
-    const saved = JSON.parse(readFileSync(join(paths.agents, "morning-paper", "agent.json"), "utf8"));
+    const saved = JSON.parse(readFileSync(join(paths.people, "default", "agents", "morning-paper", "agent.json"), "utf8"));
     expect(saved).toMatchObject({ name: "Paper", model: "fake-large", network: true, writableFolders: [] });
 
     await expect(client.createAgent({ name: "X", harness: "nope", model: null, effort: null, fast: false, instructions: "" })).rejects.toThrow(/does not have/);
@@ -287,8 +288,8 @@ describe("agents over HTTP", () => {
     await ask(client, thread.id, "Hi");
     await client.deleteAgent("morning-paper");
     expect(await client.listThreads()).toEqual([]);
-    expect(existsSync(join(paths.agents, "morning-paper"))).toBe(false);
-    expect(readdirSync(join(paths.home, "trash", "agents"))[0]).toStartWith("morning-paper-");
+    expect(existsSync(join(paths.people, "default", "agents", "morning-paper"))).toBe(false);
+    expect(readdirSync(join(paths.home, "trash", "agents"))[0]).toStartWith("default-morning-paper-");
     expect(alpha.deleted).toEqual([]);
   });
 
@@ -357,7 +358,7 @@ describe("changing the harness of a conversation", () => {
   test("passes the reasoning level and fast mode, and resets them on another harness", async () => {
     const { client, alpha, beta, paths } = startTwo();
     await client.updateAgent("default", { harness: "alpha", model: "fake-large", effort: "high", fast: true });
-    expect(JSON.parse(readFileSync(join(paths.agents, "default", "agent.json"), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(join(paths.people, "default", "agents", "default", "agent.json"), "utf8"))).toMatchObject({
       effort: "high",
       fast: true,
     });
@@ -503,7 +504,7 @@ describe("message attachments", () => {
     // The harness received a workspace path to the uploaded file.
     expect(harness.requests[0]!.input).toContain("attachments/");
     expect(harness.requests[0]!.input).toContain("morning-paper.pdf");
-    const workspaceAttachments = readdirSync(join(paths.agents, "default", "workspace", "attachments"));
+    const workspaceAttachments = readdirSync(join(paths.people, "default", "agents", "default", "workspace", "attachments"));
     expect(workspaceAttachments.some((name) => name.endsWith("morning-paper.pdf"))).toBe(true);
 
     // Inline view and forced download headers work as expected.
@@ -587,7 +588,7 @@ describe("message attachments", () => {
       sent.assistantMessage.id,
     );
 
-    const workspace = join(paths.agents, "default", "workspace");
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
     mkdirSync(join(workspace, "issues"), { recursive: true });
     writeFileSync(join(workspace, "issues", "2026-11-26.pdf"), "%PDF-1.4\nworkspace-copy");
     writeFileSync(join(workspace, "notes.md"), "# Notes\n");

@@ -331,6 +331,7 @@ describe("Private secret requests and MCP approvals", () => {
     // 1. Approve flow.
     const approval1 = app.requests.requestApproval(
       {
+        personId: "default",
         agentId: "default",
         threadId: thread.id,
         messageId: assistantId,
@@ -357,6 +358,7 @@ describe("Private secret requests and MCP approvals", () => {
     // 2. Interrupting the thread cancels any waiting approval immediately.
     const approval2 = app.requests.requestApproval(
       {
+        personId: "default",
         agentId: "default",
         threadId: thread.id,
         messageId: assistantId,

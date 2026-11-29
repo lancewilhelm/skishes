@@ -1,0 +1,485 @@
+import { createHash, randomBytes } from "node:crypto";
+import type {
+  AcceptInviteRequest,
+  AuthStatus,
+  CreateInviteResponse,
+  CreatePersonRequest,
+  CreatePersonResponse,
+  LoginRequest,
+  PersonInviteInfo,
+  PersonSummary,
+  UpdateAccountRequest,
+} from "@staf/protocol";
+import { slug, type Agents } from "./agents.ts";
+import type { EventBus } from "./bus.ts";
+import type { SecretStore } from "./secrets.ts";
+import { DEFAULT_PERSON_ID, type Store, type StoredPerson } from "./store.ts";
+
+export const SESSION_COOKIE_NAME = "staf_session";
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
+const MIN_PASSWORD_LEN = 8;
+const MAX_PASSWORD_LEN = 256;
+const MAX_NAME_LEN = 60;
+
+export class AuthError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AuthError";
+  }
+}
+
+export interface AuthContext {
+  person: StoredPerson;
+  sessionId: string | null;
+}
+
+export interface AuthServiceOptions {
+  store: Store;
+  agents: Agents;
+  secrets: SecretStore;
+  bus: EventBus;
+  getServerOrigin: () => string | null;
+  onBeforeDeletePerson?: (personId: string) => Promise<void>;
+}
+
+/**
+ * Manages household people, Argon2id password authentication, opaque session cookies
+ * and CLI bearer tokens, and one-time onboarding / password-reset invite links.
+ */
+export class AuthService {
+  constructor(private readonly options: AuthServiceOptions) {}
+
+  /**
+   * Returns true once the host owner has set a password OR a second household member exists.
+   * Before that, loopback requests auto-authenticate as the host owner for zero-friction setup.
+   */
+  isAuthRequired(): boolean {
+    if (this.options.store.countPeople() > 1) return true;
+    const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
+    return Boolean(owner?.passwordHash);
+  }
+
+  /** Resolves the authenticated person from a cookie or bearer token, or auto-authenticates in local single-user mode. */
+  authenticate(req: Request, now = Date.now()): AuthContext | null {
+    const rawToken = extractAuthToken(req);
+    if (rawToken) {
+      const session = this.options.store.getAuthSessionByTokenHash(hashToken(rawToken));
+      if (session && session.expiresAt > now) {
+        const person = this.options.store.getPerson(session.personId);
+        if (person) {
+          if (now - session.lastUsedAt >= SESSION_TOUCH_INTERVAL_MS) {
+            this.options.store.touchAuthSession(session.id, now, now + SESSION_TTL_MS);
+          }
+          return { person, sessionId: session.id };
+        }
+      }
+    }
+
+    if (!this.isAuthRequired()) {
+      const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
+      if (owner) return { person: owner, sessionId: null };
+    }
+
+    return null;
+  }
+
+  getStatus(req: Request): AuthStatus {
+    const authRequired = this.isAuthRequired();
+    const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
+    const ctx = this.authenticate(req);
+    return {
+      authRequired,
+      authenticated: ctx !== null,
+      ownerHasPassword: Boolean(owner?.passwordHash),
+      person: ctx ? this.toSummary(ctx.person) : null,
+    };
+  }
+
+  async login(input: LoginRequest): Promise<{ person: PersonSummary; token: string; mode: "browser" | "cli" }> {
+    const username = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
+    const password = typeof input.password === "string" ? input.password : "";
+    const mode: "browser" | "cli" = input.mode === "cli" ? "cli" : "browser";
+    if (!username || !password) {
+      throw new AuthError(400, "Enter your username and password.");
+    }
+
+    const person = this.options.store.getPersonByUsername(username);
+    if (!person || !person.passwordHash) {
+      throw new AuthError(401, "Invalid username or password.");
+    }
+    const valid = await Bun.password.verify(password, person.passwordHash);
+    if (!valid) {
+      throw new AuthError(401, "Invalid username or password.");
+    }
+
+    const token = this.issueSession(person.id, mode, input.label ?? null);
+    return { person: this.toSummary(person), token, mode };
+  }
+
+  logout(sessionId: string | null): void {
+    if (sessionId) {
+      this.options.store.deleteAuthSession(sessionId);
+    }
+  }
+
+  async updateAccount(
+    personId: string,
+    input: UpdateAccountRequest,
+    hasExistingSession: boolean,
+  ): Promise<{ person: PersonSummary; newSessionToken?: string }> {
+    const current = this.options.store.getPerson(personId);
+    if (!current) throw new AuthError(404, "That account does not exist.");
+
+    let nextName: string | undefined;
+    if (input.name !== undefined) {
+      nextName = validatePersonName(input.name);
+    }
+
+    let nextUsername: string | undefined;
+    if (input.username !== undefined) {
+      nextUsername = validateUsername(input.username);
+      const conflict = this.options.store.getPersonByUsername(nextUsername);
+      if (conflict && conflict.id !== current.id) {
+        throw new AuthError(409, `The username "${nextUsername}" is already taken.`);
+      }
+    }
+
+    let nextHash: string | undefined;
+    let newlyProtected = false;
+    if (input.newPassword !== undefined && input.newPassword !== "") {
+      validatePassword(input.newPassword);
+      if (current.passwordHash) {
+        const supplied = typeof input.currentPassword === "string" ? input.currentPassword : "";
+        if (!supplied) {
+          throw new AuthError(400, "Enter your current password to set a new one.");
+        }
+        const ok = await Bun.password.verify(supplied, current.passwordHash);
+        if (!ok) {
+          throw new AuthError(401, "Your current password is incorrect.");
+        }
+      } else {
+        newlyProtected = true;
+      }
+      nextHash = await Bun.password.hash(input.newPassword);
+    }
+
+    const updated = this.options.store.updatePerson(current.id, {
+      ...(nextName !== undefined ? { name: nextName } : {}),
+      ...(nextUsername !== undefined ? { username: nextUsername } : {}),
+      ...(nextHash !== undefined ? { passwordHash: nextHash } : {}),
+    })!;
+
+    let newSessionToken: string | undefined;
+    if (newlyProtected && !hasExistingSession) {
+      // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
+      newSessionToken = this.issueSession(updated.id, "browser", "Owner session");
+    }
+
+    this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
+    return { person: this.toSummary(updated), ...(newSessionToken ? { newSessionToken } : {}) };
+  }
+
+  listPeople(actor: StoredPerson): PersonSummary[] {
+    this.requireOwner(actor);
+    return this.options.store.listPeople().map((p) => this.toSummary(p, { includeStats: true }));
+  }
+
+  async createPerson(
+    actor: StoredPerson,
+    input: CreatePersonRequest,
+    origin?: string | null,
+  ): Promise<CreatePersonResponse> {
+    this.requireOwner(actor);
+    if (!actor.passwordHash) {
+      throw new AuthError(
+        409,
+        "Set your own password in Account settings before adding another household member.",
+      );
+    }
+
+    const name = validatePersonName(input.name);
+    const username = validateUsername(input.username);
+    if (this.options.store.getPersonByUsername(username)) {
+      throw new AuthError(409, `The username "${username}" is already taken.`);
+    }
+
+    let passwordHash: string | null = null;
+    if (input.password !== undefined && input.password !== "") {
+      validatePassword(input.password);
+      passwordHash = await Bun.password.hash(input.password);
+    }
+
+    const id = this.allocatePersonId(username);
+    const created = this.options.store.createPerson({
+      id,
+      username,
+      name,
+      role: "member",
+      passwordHash,
+    });
+    this.options.agents.ensureDefault(created.id);
+
+    let inviteToken: string | undefined;
+    let inviteUrl: string | undefined;
+    let inviteExpiresAt: number | undefined;
+    if (!passwordHash) {
+      const invite = this.issueInvite(created.id, "invite", origin);
+      inviteToken = invite.inviteToken;
+      inviteUrl = invite.inviteUrl;
+      inviteExpiresAt = invite.expiresAt;
+    }
+
+    this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
+    return {
+      person: this.toSummary(created, { includeStats: true }),
+      ...(inviteToken ? { inviteToken, inviteUrl, inviteExpiresAt } : {}),
+    };
+  }
+
+  createPersonInvite(
+    actor: StoredPerson,
+    personId: string,
+    origin?: string | null,
+  ): CreateInviteResponse {
+    this.requireOwner(actor);
+    const target = this.options.store.getPerson(personId);
+    if (!target) throw new AuthError(404, "That person does not exist.");
+    if (target.role === "owner") {
+      throw new AuthError(400, "Change the host owner's password in Account settings.");
+    }
+    const kind: "invite" | "reset" = target.passwordHash ? "reset" : "invite";
+    const result = this.issueInvite(target.id, kind, origin);
+    this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
+    return result;
+  }
+
+  getInviteInfo(rawToken: string, now = Date.now()): PersonInviteInfo {
+    const invite = this.requireValidInvite(rawToken, now);
+    const person = this.options.store.getPerson(invite.personId);
+    if (!person) throw new AuthError(404, "That invite link is no longer valid.");
+    return {
+      valid: true,
+      kind: invite.kind,
+      name: person.name,
+      username: person.username,
+      expiresAt: invite.expiresAt,
+    };
+  }
+
+  async acceptInvite(
+    rawToken: string,
+    input: AcceptInviteRequest,
+    now = Date.now(),
+  ): Promise<{ person: PersonSummary; token: string }> {
+    const invite = this.requireValidInvite(rawToken, now);
+    const person = this.options.store.getPerson(invite.personId);
+    if (!person) throw new AuthError(404, "That invite link is no longer valid.");
+
+    validatePassword(input.password);
+    const nextName = input.name !== undefined && input.name.trim() ? validatePersonName(input.name) : undefined;
+    const passwordHash = await Bun.password.hash(input.password);
+
+    const updated = this.options.store.updatePerson(person.id, {
+      ...(nextName ? { name: nextName } : {}),
+      passwordHash,
+    })!;
+    this.options.store.markPersonInviteUsed(invite.id, now);
+    if (invite.kind === "reset") {
+      this.options.store.deleteAuthSessionsForPerson(updated.id);
+    }
+    this.options.agents.ensureDefault(updated.id);
+
+    const token = this.issueSession(updated.id, "browser", "Browser session");
+    this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
+    return { person: this.toSummary(updated), token };
+  }
+
+  async deletePerson(actor: StoredPerson, personId: string): Promise<void> {
+    this.requireOwner(actor);
+    if (personId === DEFAULT_PERSON_ID) {
+      throw new AuthError(400, "The host owner cannot be removed.");
+    }
+    const target = this.options.store.getPerson(personId);
+    if (!target) throw new AuthError(404, "That person does not exist.");
+
+    await this.options.onBeforeDeletePerson?.(personId);
+    this.options.store.deletePersonData(personId);
+    this.options.secrets.deletePerson(personId);
+    this.options.agents.removePerson(personId);
+    this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
+  }
+
+  /** Formats a Set-Cookie header for a browser session token. */
+  buildSessionCookie(token: string, req: Request): string {
+    const secure = isSecureRequest(req) ? "; Secure" : "";
+    const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+    return `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
+  }
+
+  /** Formats a Set-Cookie header that clears the browser session cookie. */
+  buildClearSessionCookie(req: Request): string {
+    const secure = isSecureRequest(req) ? "; Secure" : "";
+    return `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`;
+  }
+
+  private requireOwner(actor: StoredPerson): void {
+    if (actor.role !== "owner") {
+      throw new AuthError(403, "Only the host owner can manage household members.");
+    }
+  }
+
+  private requireValidInvite(rawToken: string, now: number) {
+    const clean = rawToken.trim();
+    if (!clean) throw new AuthError(404, "That invite link is not valid.");
+    const invite = this.options.store.getPersonInviteByTokenHash(hashToken(clean));
+    if (!invite || invite.usedAt !== null || invite.expiresAt <= now) {
+      throw new AuthError(404, "That invite link has expired or was already used.");
+    }
+    return invite;
+  }
+
+  private issueSession(personId: string, kind: "browser" | "cli", label: string | null): string {
+    const now = Date.now();
+    this.options.store.pruneExpiredAuthSessions(now);
+    const rawToken = randomToken();
+    this.options.store.createAuthSession({
+      id: crypto.randomUUID(),
+      personId,
+      tokenHash: hashToken(rawToken),
+      kind,
+      label,
+      expiresAt: now + SESSION_TTL_MS,
+      now,
+    });
+    return rawToken;
+  }
+
+  private issueInvite(
+    personId: string,
+    kind: "invite" | "reset",
+    origin?: string | null,
+  ): CreateInviteResponse {
+    const now = Date.now();
+    const inviteToken = randomToken();
+    const expiresAt = now + INVITE_TTL_MS;
+    this.options.store.createPersonInvite({
+      id: crypto.randomUUID(),
+      personId,
+      tokenHash: hashToken(inviteToken),
+      kind,
+      expiresAt,
+      now,
+    });
+    const base = (origin || this.options.getServerOrigin() || "http://127.0.0.1:4280").replace(/\/$/, "");
+    return {
+      inviteToken,
+      inviteUrl: `${base}/?invite=${encodeURIComponent(inviteToken)}`,
+      expiresAt,
+      kind,
+    };
+  }
+
+  private allocatePersonId(username: string): string {
+    const base = slug(username);
+    const first = base === DEFAULT_PERSON_ID ? "member" : base;
+    let candidate = first;
+    for (let n = 2; this.options.store.getPerson(candidate); n++) {
+      candidate = `${first}-${n}`.slice(0, 62);
+    }
+    return candidate;
+  }
+
+  private toSummary(person: StoredPerson, options: { includeStats?: boolean } = {}): PersonSummary {
+    const summary: PersonSummary = {
+      id: person.id,
+      username: person.username,
+      name: person.name,
+      role: person.role,
+      hasPassword: Boolean(person.passwordHash),
+      createdAt: person.createdAt,
+      updatedAt: person.updatedAt,
+    };
+    if (options.includeStats) {
+      summary.agentCount = this.options.agents.list(person.id).length;
+      const activeInvite = this.options.store.getActiveInviteForPerson(person.id);
+      summary.activeInviteExpiresAt = activeInvite?.expiresAt ?? null;
+    }
+    return summary;
+  }
+}
+
+function hashToken(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
+
+function randomToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+function extractAuthToken(req: Request): string | null {
+  const auth = req.headers.get("authorization") ?? "";
+  const bearer = /^Bearer\s+(.+)$/i.exec(auth);
+  if (bearer) {
+    const value = bearer[1]!.trim();
+    // MCP run tokens only authenticate /api/mcp, never user API routes.
+    if (value && !value.startsWith("staf_run_")) return value;
+  }
+
+  const cookieHeader = req.headers.get("cookie") ?? "";
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === SESSION_COOKIE_NAME) {
+      const value = part.slice(eq + 1).trim();
+      return value || null;
+    }
+  }
+  return null;
+}
+
+function isSecureRequest(req: Request): boolean {
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (proto === "https") return true;
+  try {
+    return new URL(req.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function validatePersonName(raw: string): string {
+  const trimmed = raw.replace(/\s+/g, " ").trim();
+  if (!trimmed) throw new AuthError(400, "Enter a display name.");
+  if (trimmed.length > MAX_NAME_LEN) {
+    throw new AuthError(400, `Keep the name under ${MAX_NAME_LEN} characters.`);
+  }
+  return trimmed;
+}
+
+function validateUsername(raw: string): string {
+  const normalized = raw.trim().toLowerCase();
+  if (!USERNAME_RE.test(normalized)) {
+    throw new AuthError(
+      400,
+      "Usernames must be 2 to 32 characters and use lowercase letters, numbers, '.', '_', or '-'.",
+    );
+  }
+  return normalized;
+}
+
+function validatePassword(raw: string): void {
+  if (typeof raw !== "string" || raw.length < MIN_PASSWORD_LEN) {
+    throw new AuthError(400, `Choose a password that is at least ${MIN_PASSWORD_LEN} characters long.`);
+  }
+  if (raw.length > MAX_PASSWORD_LEN) {
+    throw new AuthError(400, `Keep the password under ${MAX_PASSWORD_LEN} characters.`);
+  }
+}

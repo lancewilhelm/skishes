@@ -24,7 +24,7 @@ import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.
 import { defaultBridgeConfig, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
-import { publicAttachment, publicThread, type Store, type StoredMessageMeta } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta } from "./store.ts";
 
 export class ChatError extends Error {
   constructor(
@@ -61,8 +61,8 @@ export class ChatService {
     private readonly requests: PendingRequestService | null = null,
   ) {}
 
-  listThreads(): ThreadSummary[] {
-    return this.store.listThreads().map(publicThread);
+  listThreads(personId = DEFAULT_PERSON_ID): ThreadSummary[] {
+    return this.store.listThreads(personId).map(publicThread);
   }
 
   createThread(
@@ -76,14 +76,16 @@ export class ChatService {
       source?: ThreadSource;
       taskId?: string | null;
     } = {},
+    personId = DEFAULT_PERSON_ID,
   ): ThreadSummary {
-    const agent = this.loadAgent(agentId);
+    const agent = this.loadAgent(agentId, personId);
     if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
     const harness = this.harnessOverride ?? choice.harness ?? agent.harness;
     this.checkHarness(harness, choice.harness ? null : agent.id);
     // A harness picked for this conversation starts on its own defaults.
     const other = choice.harness !== undefined && choice.harness !== agent.harness;
     const thread = this.store.createThread({
+      personId,
       title: choice.title?.trim() || "New chat",
       agentId: agent.id,
       harness,
@@ -94,18 +96,21 @@ export class ChatService {
       taskId: choice.taskId ?? null,
     });
     const summary = publicThread(thread);
-    this.bus.publish({ type: "thread.upserted", thread: summary });
+    this.bus.publish({ type: "thread.upserted", thread: summary }, personId);
     return summary;
   }
 
-  getThread(id: string): {
+  getThread(
+    id: string,
+    personId = DEFAULT_PERSON_ID,
+  ): {
     thread: ThreadSummary;
     messages: Message[];
     proposals: ReturnType<MemoryBackend["listThreadProposals"]>;
     pendingRequests: ReturnType<PendingRequestService["listForThread"]>;
   } {
     const thread = this.store.getThread(id);
-    if (!thread) throw new ChatError(404, "That conversation does not exist.");
+    if (!thread || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     const messages = this.store.listMessages(id).map((message) => {
       const live = this.live.get(message.id);
       return live ? { ...message, text: live.text, activities: [...live.activities] } : message;
@@ -120,9 +125,9 @@ export class ChatService {
    * message on, or updates its settled state. A new harness starts a new session, which
    * receives the earlier conversation with the next message.
    */
-  updateThread(id: string, change: UpdateThreadRequest): ThreadSummary {
+  updateThread(id: string, change: UpdateThreadRequest, personId = DEFAULT_PERSON_ID): ThreadSummary {
     const thread = this.store.getThread(id);
-    if (!thread) throw new ChatError(404, "That conversation does not exist.");
+    if (!thread || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     const changingModel =
       change.harness !== undefined ||
       change.model !== undefined ||
@@ -146,12 +151,14 @@ export class ChatService {
       ...(switching ? { sessionId: null } : {}),
     })!;
     const summary = publicThread(updated);
-    this.bus.publish({ type: "thread.upserted", thread: summary });
+    this.bus.publish({ type: "thread.upserted", thread: summary }, thread.personId);
     return summary;
   }
 
   /** Deletes a thread, its attachment files, and the copies that its harnesses keep. */
-  async deleteThread(id: string): Promise<void> {
+  async deleteThread(id: string, personId = DEFAULT_PERSON_ID): Promise<void> {
+    const existing = this.store.getThread(id);
+    if (!existing || existing.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     this.requests?.cancelForThread(id, "The conversation was deleted.");
     const run = this.running.get(id);
     if (run) {
@@ -176,15 +183,17 @@ export class ChatService {
     }
     this.store.deleteThread(id);
     deleteThreadAttachmentFiles(this.attachmentsDir, id);
-    this.bus.publish({ type: "thread.deleted", threadId: id });
+    this.bus.publish({ type: "thread.deleted", threadId: id }, existing.personId);
   }
 
   /** Uploads a pending file to a thread before the next message sends. */
   uploadAttachment(
     threadId: string,
     input: { name: string; mimeType?: string | null; bytes: Uint8Array },
+    personId = DEFAULT_PERSON_ID,
   ): Attachment {
-    if (!this.store.getThread(threadId)) throw new ChatError(404, "That conversation does not exist.");
+    const thread = this.store.getThread(threadId);
+    if (!thread || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     return this.saveAttachment(threadId, null, input);
   }
 
@@ -193,20 +202,25 @@ export class ChatService {
     threadId: string,
     messageId: string,
     input: { name: string; mimeType?: string | null; bytes: Uint8Array },
+    personId = DEFAULT_PERSON_ID,
   ): Attachment {
+    const thread = this.store.getThread(threadId);
+    if (!thread || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     const message = this.store.getMessage(messageId);
     if (!message || message.threadId !== threadId) {
       throw new ChatError(404, "That message does not exist in this thread.");
     }
     const attachment = this.saveAttachment(threadId, messageId, input);
-    this.bus.publish({ type: "message.attachment", threadId, messageId, attachment });
+    this.bus.publish({ type: "message.attachment", threadId, messageId, attachment }, thread.personId);
     return attachment;
   }
 
   /** Looks up an attachment's metadata and path on disk for serving. */
-  getAttachmentFile(id: string): { attachment: Attachment; fullPath: string } {
+  getAttachmentFile(id: string, personId = DEFAULT_PERSON_ID): { attachment: Attachment; fullPath: string } {
     const stored = this.store.getAttachment(id);
     if (!stored) throw new ChatError(404, "That attachment does not exist.");
+    const thread = this.store.getThread(stored.threadId);
+    if (!thread || thread.personId !== personId) throw new ChatError(404, "That attachment does not exist.");
     const fullPath = resolveAttachmentPath(this.attachmentsDir, stored.storagePath);
     if (!existsSync(fullPath)) throw new ChatError(404, "That attachment file is missing from disk.");
     return { attachment: publicAttachment(stored), fullPath };
@@ -238,8 +252,17 @@ export class ChatService {
   }
 
   /** Deletes every conversation of an agent, as `deleteThread` does. */
-  async deleteThreadsOf(agentId: string): Promise<void> {
-    for (const thread of this.store.listThreadsForAgent(agentId)) await this.deleteThread(thread.id);
+  async deleteThreadsOf(agentId: string, personId = DEFAULT_PERSON_ID): Promise<void> {
+    for (const thread of this.store.listThreadsForAgent(agentId, personId)) {
+      await this.deleteThread(thread.id, personId);
+    }
+  }
+
+  /** Stops and deletes every conversation owned by a deleted person. */
+  async deleteThreadsOfPerson(personId: string): Promise<void> {
+    for (const thread of this.store.listThreadsForPerson(personId)) {
+      await this.deleteThread(thread.id, personId);
+    }
   }
 
   /**
@@ -247,8 +270,8 @@ export class ChatService {
    * so persistent-session harnesses (such as Codex) reload the updated MCP tool list on the
    * next turn using Staf's conversation handoff.
    */
-  resetIdleSessionsForAgent(agentId: string): void {
-    for (const thread of this.store.listThreadsForAgent(agentId)) {
+  resetIdleSessionsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): void {
+    for (const thread of this.store.listThreadsForAgent(agentId, personId)) {
       if (this.running.has(thread.id) || thread.status === "running") continue;
       if (thread.sessionId !== null) {
         this.store.updateThread(thread.id, { sessionId: null });
@@ -265,8 +288,9 @@ export class ChatService {
     throw new ChatError(409, `${subject}, which Staf does not have. Use one of: ${known}.`);
   }
 
-  interrupt(id: string): void {
-    if (!this.store.getThread(id)) throw new ChatError(404, "That conversation does not exist.");
+  interrupt(id: string, personId = DEFAULT_PERSON_ID): void {
+    const thread = this.store.getThread(id);
+    if (!thread || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     this.requests?.cancelForThread(id, "The turn was stopped.");
     this.running.get(id)?.controller.abort();
   }
@@ -275,17 +299,19 @@ export class ChatService {
     threadId: string,
     rawText: string,
     rawAttachmentIds: string[] = [],
-    options: { trigger?: RunTrigger } = {},
+    options: { trigger?: RunTrigger; personId?: string } = {},
   ): SendMessageResponse {
     const text = rawText.trim();
     const attachmentIds = [...new Set(rawAttachmentIds)];
     if (!text && attachmentIds.length === 0) throw new ChatError(400, "The message is empty.");
     const thread = this.store.getThread(threadId);
-    if (!thread) throw new ChatError(404, "That conversation does not exist.");
+    if (!thread || (options.personId !== undefined && thread.personId !== options.personId)) {
+      throw new ChatError(404, "That conversation does not exist.");
+    }
     if (this.running.has(threadId)) {
       throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
     }
-    const agent = this.loadAgent(thread.agentId);
+    const agent = this.loadAgent(thread.agentId, thread.personId);
     if (!agent) throw new ChatError(409, `The agent "${thread.agentId}" no longer exists.`);
 
     const pendingAttachments = attachmentIds.map((id) => {
@@ -338,7 +364,7 @@ export class ChatService {
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
     let memorySnapshot = thread.memorySnapshot;
     if (memorySnapshot === null && this.memory) {
-      memorySnapshot = this.memory.renderPromptBlock(agent.id);
+      memorySnapshot = this.memory.renderPromptBlock(agent.id, thread.personId);
       this.store.updateThread(threadId, { memorySnapshot });
     }
 
@@ -360,12 +386,13 @@ export class ChatService {
       touch: true,
       ...(isFirst && thread.title === "New chat" ? { title: titleFrom(text || pendingAttachments[0]!.name) } : {}),
     })!;
-    this.bus.publish({ type: "message.created", message: userMessage });
-    this.bus.publish({ type: "message.created", message: assistantMessage });
-    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) });
+    this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
+    this.bus.publish({ type: "message.created", message: assistantMessage }, thread.personId);
+    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, thread.personId);
 
     const controller = new AbortController();
     const done = this.runTurn({
+      personId: thread.personId,
       agentId: agent.id,
       threadId,
       sessionId: thread.sessionId,
@@ -390,9 +417,9 @@ export class ChatService {
   }
 
   /** Loads an agent, and turns a settings problem into an error that the person can read. */
-  private loadAgent(id: string): Agent | null {
+  private loadAgent(id: string, personId = DEFAULT_PERSON_ID): Agent | null {
     try {
-      return this.agents.get(id);
+      return this.agents.get(id, personId);
     } catch (error) {
       if (error instanceof AgentConfigError) throw new ChatError(409, error.message);
       throw error;
@@ -418,6 +445,7 @@ export class ChatService {
   }
 
   private async runTurn(input: {
+    personId: string;
     agentId: string;
     threadId: string;
     sessionId: string | null;
@@ -435,7 +463,7 @@ export class ChatService {
     message: Message;
     signal: AbortSignal;
   }): Promise<void> {
-    const { threadId, message } = input;
+    const { personId, threadId, message } = input;
     let text = "";
     const activities: Activity[] = [];
     let firstTokenAt: number | null = null;
@@ -459,19 +487,19 @@ export class ChatService {
           if (firstTokenAt === null && event.text.length > 0) firstTokenAt = Date.now();
           text += event.text;
           live.text = text;
-          this.bus.publish({ type: "message.delta", threadId, messageId: message.id, text: event.text });
+          this.bus.publish({ type: "message.delta", threadId, messageId: message.id, text: event.text }, personId);
           if (Date.now() - lastSave > SAVE_INTERVAL_MS) save();
           return;
         case "text.set":
           if (firstTokenAt === null && event.text.length > 0) firstTokenAt = Date.now();
           text = event.text;
           live.text = text;
-          this.bus.publish({ type: "message.text", threadId, messageId: message.id, text });
+          this.bus.publish({ type: "message.text", threadId, messageId: message.id, text }, personId);
           return;
         case "activity": {
           if (firstActivityAt === null) firstActivityAt = Date.now();
           const activity = mergeActivity(activities, event.activity);
-          this.bus.publish({ type: "message.activity", threadId, messageId: message.id, activity });
+          this.bus.publish({ type: "message.activity", threadId, messageId: message.id, activity }, personId);
           save();
           return;
         }
@@ -483,6 +511,7 @@ export class ChatService {
     const runToken =
       harness && this.runTokens && serverUrl
         ? this.runTokens.beginRun({
+            personId,
             agentId: input.agentId,
             threadId,
             messageId: message.id,
@@ -559,8 +588,8 @@ export class ChatService {
       completedAt: now,
     });
     const thread = this.store.updateThread(threadId, { status: "idle", runningSince: null, touch: true });
-    if (finished) this.bus.publish({ type: "message.completed", message: finished });
-    if (thread) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) });
+    if (finished) this.bus.publish({ type: "message.completed", message: finished }, personId);
+    if (thread) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
   }
 }
 

@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_PERSON_ID } from "../store.ts";
 
 /** How the currently active turn was started. */
 export type RunTrigger = "chat" | "schedule";
@@ -13,6 +14,7 @@ export function isScriptRun(context: Pick<RunContext, "threadId">): boolean {
 
 /** Metadata for one currently active agent turn, verified by the Staf host on every MCP tool call. */
 export interface RunContext {
+  personId: string;
   agentId: string;
   threadId: string;
   messageId: string;
@@ -29,6 +31,7 @@ export interface McpBridgeConfig {
 
 export interface TokenBinding {
   token: string;
+  personId: string;
   agentId: string;
   threadId: string;
   harnessId: string;
@@ -50,9 +53,11 @@ export class RunTokenStore {
   private readonly activeByThread = new Map<string, RunContext>();
 
   beginRun(
-    input: RunContext & { harnessId: string; singleTurn?: boolean },
+    input: Omit<RunContext, "personId"> & { personId?: string; harnessId: string; singleTurn?: boolean },
   ): { token: string; end: () => void } {
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
     const context: RunContext = {
+      personId,
       agentId: input.agentId,
       threadId: input.threadId,
       messageId: input.messageId,
@@ -66,6 +71,7 @@ export class RunTokenStore {
       token = generateToken();
       this.tokens.set(token, {
         token,
+        personId,
         agentId: input.agentId,
         threadId: input.threadId,
         harnessId: input.harnessId,
@@ -81,6 +87,7 @@ export class RunTokenStore {
         this.sessionTokens.set(sessionKey, token);
         this.tokens.set(token, {
           token,
+          personId,
           agentId: input.agentId,
           threadId: input.threadId,
           harnessId: input.harnessId,
@@ -110,9 +117,10 @@ export class RunTokenStore {
    * call the agent's enabled read-only Staf MCP tools via `staf tool` without ever seeing
    * raw credentials or OAuth tokens.
    */
-  beginScriptRun(input: { agentId: string; taskId: string }): { token: string; end: () => void } {
+  beginScriptRun(input: { personId?: string; agentId: string; taskId: string }): { token: string; end: () => void } {
     const scriptId = `${SCRIPT_THREAD_PREFIX}${crypto.randomUUID()}`;
     return this.beginRun({
+      personId: input.personId ?? DEFAULT_PERSON_ID,
       agentId: input.agentId,
       threadId: scriptId,
       messageId: scriptId,
@@ -141,7 +149,7 @@ export class RunTokenStore {
     if (!binding) return null;
     const active = this.activeByThread.get(binding.threadId);
     if (!active) return null;
-    if (active.agentId !== binding.agentId) return null;
+    if (active.personId !== binding.personId || active.agentId !== binding.agentId) return null;
     if (binding.messageId !== null && active.messageId !== binding.messageId) return null;
     return active;
   }

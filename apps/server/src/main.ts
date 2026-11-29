@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import web from "../../web/index.html";
 import { createApp } from "./app.ts";
-import { apps, ask, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
+import { apps, ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { DEFAULT_HOST, resolvePaths, resolvePort, VERSION } from "./config.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
@@ -22,6 +22,7 @@ Usage:
   staf threads               List conversations
   staf memory [list|add|...] View and edit an agent's saved memory and proposals
   staf status                Show whether the host and harnesses are ready
+  staf auth [whoami|login|logout]  Sign the CLI in or out when household sign-in is enabled
   staf login codex           Sign Staf in to ChatGPT through Codex
   staf apps [--all]          List the ChatGPT apps that agents can be given
   staf tool <name> [json]    Call an enabled Staf MCP tool (used by scheduled workspace scripts)
@@ -75,6 +76,8 @@ async function main(argv: string[]): Promise<number> {
       return memory(args);
     case "status":
       return status();
+    case "auth":
+      return auth(args);
     case "login":
       return login(args);
     case "apps":
