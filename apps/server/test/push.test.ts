@@ -348,5 +348,25 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
 
     app.requests.cancelForThread(chatThread.id, "done");
     await approvalPromise;
+
+    // When Owner is actively viewing chatThread, host suppresses pushes for that thread
+    // while still notifying for other threads, and resumes once presence is cleared.
+    sent.length = 0;
+    await ownerClient.reportPushPresence("tab-owner-1", chatThread.id);
+    await ownerClient.sendMessage(chatThread.id, "Looking right at this thread");
+    await Bun.sleep(60);
+    expect(sent).toHaveLength(0);
+
+    const otherThread = await ownerClient.createThread();
+    await ownerClient.sendMessage(otherThread.id, "In another thread");
+    await Bun.sleep(60);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://fcm.googleapis.com/owner-device");
+
+    sent.length = 0;
+    await ownerClient.reportPushPresence("tab-owner-1", null);
+    await ownerClient.sendMessage(chatThread.id, "Away from thread now");
+    await Bun.sleep(60);
+    expect(sent).toHaveLength(1);
   });
 });

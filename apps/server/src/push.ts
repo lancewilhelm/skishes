@@ -29,6 +29,7 @@ const VAPID_PRIVATE_JWK = "push.vapid_private_jwk";
 const RECORD_SIZE = 4096;
 const VAPID_TTL_SECONDS = 12 * 3600;
 const PUSH_TTL_SECONDS = 24 * 3600;
+const PRESENCE_TTL_MS = 45_000;
 const MAX_LABEL_LEN = 80;
 const MAX_BODY_CHARS = 180;
 
@@ -170,9 +171,34 @@ export class PushService {
   private readonly fetchImpl: FetchLike;
   private cachedVapid: VapidKeyPair | null = null;
   private unsubscribeBus: (() => void) | null = null;
+  private readonly activeViews = new Map<string, { personId: string; threadId: string; expiresAt: number }>();
 
   constructor(private readonly options: PushServiceOptions) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  }
+
+  /** Records which thread a visible browser tab is currently viewing so we avoid redundant pushes. */
+  setActiveThread(personId: string, clientId: string, threadId: string | null, now = Date.now()): void {
+    const key = `${personId}:${clientId}`;
+    if (!threadId) {
+      this.activeViews.delete(key);
+      return;
+    }
+    this.activeViews.set(key, { personId, threadId, expiresAt: now + PRESENCE_TTL_MS });
+  }
+
+  /** Returns true when the person currently has a live visible tab open on the given thread. */
+  isViewingThread(personId: string, threadId: string, now = Date.now()): boolean {
+    for (const [key, entry] of this.activeViews) {
+      if (entry.expiresAt <= now) {
+        this.activeViews.delete(key);
+        continue;
+      }
+      if (entry.personId === personId && entry.threadId === threadId) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Starts listening to host events so finished runs and replies trigger push notifications. */
@@ -307,6 +333,9 @@ export class PushService {
       if (kind === "scheduled" && !prefs.scheduled) return { sent: 0, failed: 0, removed: 0 };
       if (kind === "approval" && !prefs.approvals) return { sent: 0, failed: 0, removed: 0 };
       if (kind === "reply" && !prefs.replies) return { sent: 0, failed: 0, removed: 0 };
+      if (payload.threadId && this.isViewingThread(personId, payload.threadId)) {
+        return { sent: 0, failed: 0, removed: 0 };
+      }
     }
 
     const subs = this.options.store.listPushSubscriptions(personId);

@@ -206,9 +206,14 @@ let state: State = {
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<State> | ((current: State) => Partial<State>)): void {
+  const prevThread = state.threadId;
+  const prevAuthed = Boolean(state.auth?.authenticated);
   const next = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...next };
   for (const listener of listeners) listener();
+  if (state.threadId !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
+    syncPushPresence();
+  }
 }
 
 const NO_HARNESSES: HealthInfo["harnesses"] = [];
@@ -323,7 +328,7 @@ export function openThread(id: string | null, options: { replace?: boolean } = {
     if (options.replace) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
   }
-  set({ threadId: id, error: null });
+  set({ threadId: id, settings: null, agentPanel: null, error: null });
   if (id) void loadThread(id);
 }
 
@@ -1174,7 +1179,7 @@ export async function loginWithPassword(username: string, password: string): Pro
       history.replaceState(null, "", "/");
     }
     const auth = await api.authStatus();
-    set({ auth, inviteToken: null });
+    set({ auth, inviteToken: null, threadId: threadFromPath(location.pathname) });
     if (auth.authenticated) {
       startEventStream();
       loadEverything();
@@ -1208,6 +1213,7 @@ export async function acceptInviteAndSignIn(
 
 export async function logoutAccount(): Promise<void> {
   stopEventStream();
+  void reportPresenceNow(null);
   // Unregister this browser's push endpoint for the outgoing person so shared devices do not leak alerts.
   if ("serviceWorker" in navigator) {
     try {
@@ -1367,5 +1373,58 @@ window.addEventListener("storage", (event) => {
     set({ agentId, draft: lastChoice(agentId) });
   } else if (event.key === LAST_CHOICE_KEY && !state.threadId) {
     set({ draft: lastChoice(state.agentId) });
+  }
+});
+
+// Active-thread presence: tells the host which thread this visible tab is currently reading so
+// push notifications are skipped on the host (keeping Safari and Chrome userVisibleOnly clean).
+const TAB_CLIENT_ID =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab-${Math.random().toString(36).slice(2)}`;
+let lastReportedThread: string | null = null;
+let presenceTimer: ReturnType<typeof setInterval> | null = null;
+
+function reportPresenceNow(threadId: string | null, keepalive = false): void {
+  lastReportedThread = threadId;
+  if (keepalive) {
+    void fetch(`${location.origin}/api/push/presence`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json", "x-staf-client": "1" },
+      body: JSON.stringify({ clientId: TAB_CLIENT_ID, threadId }),
+    }).catch(() => {});
+    return;
+  }
+  void api.reportPushPresence(TAB_CLIENT_ID, threadId).catch(() => {});
+}
+
+function syncPushPresence(): void {
+  const activeThreadId =
+    state.auth?.authenticated && document.visibilityState === "visible" ? state.threadId : null;
+  if (activeThreadId !== lastReportedThread) {
+    reportPresenceNow(activeThreadId);
+  }
+  if (activeThreadId && !presenceTimer) {
+    presenceTimer = setInterval(() => {
+      if (state.auth?.authenticated && document.visibilityState === "visible" && state.threadId) {
+        reportPresenceNow(state.threadId);
+      } else if (presenceTimer) {
+        clearInterval(presenceTimer);
+        presenceTimer = null;
+      }
+    }, 25_000);
+  } else if (!activeThreadId && presenceTimer) {
+    clearInterval(presenceTimer);
+    presenceTimer = null;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  syncPushPresence();
+});
+window.addEventListener("pagehide", () => {
+  if (lastReportedThread !== null) {
+    reportPresenceNow(null, true);
   }
 });

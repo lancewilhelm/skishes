@@ -49,7 +49,7 @@ export function ChatView() {
     if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  if (!threadId || (messages.length === 0 && !thread)) {
+  if (!threadId) {
     const heading = currentAgent?.name ?? "Staf";
     return (
       <main className="chat empty">

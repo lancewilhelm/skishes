@@ -291,6 +291,17 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/push/test": {
       POST: api(async (_req, _server, ctx) => json(await options.push.sendTest(ctx.person.id))),
     },
+    "/api/push/presence": {
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const clientId = typeof body.clientId === "string" ? body.clientId.trim().slice(0, 80) : "";
+        if (!clientId) throw new ChatError(400, "clientId is required.");
+        const threadId =
+          typeof body.threadId === "string" && body.threadId.trim() ? body.threadId.trim() : null;
+        options.push.setActiveThread(ctx.person.id, clientId, threadId);
+        return new Response(null, { status: 204 });
+      }),
+    },
     "/api/agents": {
       GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),
       POST: api(async (req, _server, ctx) => {

@@ -26,7 +26,9 @@ export function Composer({ running, autoFocus, placeholder = "Ask anything", onS
   }, [text]);
 
   useEffect(() => {
-    if (autoFocus) ref.current?.focus();
+    if (autoFocus && typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches) {
+      ref.current?.focus();
+    }
   }, [autoFocus]);
 
   const addFiles = (incoming: FileList | File[]) => {

@@ -104,26 +104,15 @@ self.addEventListener("push", (event) => {
     }
   }
 
+  // Active-thread suppression runs on the host before delivery so every push reaching this
+  // service worker shows a visible notification (required by Safari and Chrome).
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      if (payload.threadId) {
-        const expectedPath = "/t/" + encodeURIComponent(payload.threadId);
-        const alreadyViewing = clientList.some((client) => {
-          try {
-            return client.focused && new URL(client.url).pathname === expectedPath;
-          } catch {
-            return false;
-          }
-        });
-        if (alreadyViewing) return;
-      }
-      return self.registration.showNotification(payload.title, {
-        body: payload.body,
-        icon: "/icons/icon-192.png",
-        badge: "/icons/icon-192.png",
-        tag: payload.tag,
-        data: { url: payload.url, threadId: payload.threadId },
-      });
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: payload.tag,
+      data: { url: payload.url, threadId: payload.threadId },
     }),
   );
 });
@@ -131,28 +120,61 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = (event.notification && event.notification.data) || {};
-  const targetUrl = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/";
+  const targetPath = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/";
+  const targetFullUrl = new URL(targetPath, self.location.origin).href;
   const threadId = typeof data.threadId === "string" ? data.threadId : null;
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
+    (async () => {
+      const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const sameOrigin = clientList.filter((client) => {
         try {
-          if (new URL(client.url).origin === self.location.origin) {
-            return client.focus().then(() => {
-              if (threadId) {
-                client.postMessage({ type: "open-thread", threadId });
-              } else if (new URL(client.url).pathname !== targetUrl && typeof client.navigate === "function") {
-                return client.navigate(targetUrl);
-              }
-            });
-          }
+          return new URL(client.url).origin === self.location.origin;
         } catch {
-          // Ignore malformed client URLs.
+          return false;
         }
+      });
+      const client =
+        sameOrigin.find((c) => {
+          try {
+            return new URL(c.url).pathname === targetPath;
+          } catch {
+            return false;
+          }
+        }) || sameOrigin[0];
+
+      if (client) {
+        try {
+          await client.focus();
+        } catch {
+          // Continue navigating even if focus is rejected.
+        }
+        if (threadId) {
+          try {
+            client.postMessage({ type: "open-thread", threadId });
+          } catch {
+            // Fall through to client.navigate below.
+          }
+        }
+        let samePath = false;
+        try {
+          samePath = new URL(client.url).pathname === targetPath;
+        } catch {
+          samePath = false;
+        }
+        if (!samePath && typeof client.navigate === "function") {
+          try {
+            await client.navigate(targetFullUrl);
+            return;
+          } catch {
+            // If navigate fails, openWindow below handles it.
+          }
+        }
+        return;
       }
-      return self.clients.openWindow(targetUrl);
-    }),
+
+      await self.clients.openWindow(targetFullUrl);
+    })(),
   );
 });
 

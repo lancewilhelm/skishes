@@ -338,6 +338,10 @@ export class StafClient {
     return this.request("POST", "/api/push/test");
   }
 
+  reportPushPresence(clientId: string, threadId: string | null): Promise<void> {
+    return this.request("POST", "/api/push/presence", { clientId, threadId });
+  }
+
   /**
    * Streams host events until the connection closes or `signal` aborts.
    * The first event on every connection is `{ type: "ready" }`.

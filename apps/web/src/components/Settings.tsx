@@ -1373,12 +1373,14 @@ function NotificationsPane() {
   }
 
   return (
-    <div className="settings-section">
-      <h3>Notifications</h3>
-      <p className="field-note">
-        Staf sends encrypted Web Push notifications directly from this host using a local keypair. No third-party push
-        service is used.
-      </p>
+    <div className="secrets-pane">
+      <div className="secrets-intro">
+        <h3>Notifications</h3>
+        <p className="field-note">
+          Staf sends encrypted Web Push notifications directly from this host using a local keypair. No third-party push
+          service is used.
+        </p>
+      </div>
 
       {error && <p className="secret-error">{error}</p>}
       {feedback && <p className="field-note">{feedback}</p>}
