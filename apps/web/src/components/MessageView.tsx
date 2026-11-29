@@ -10,14 +10,19 @@ import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 export const MessageView = memo(function MessageView({
   message,
+  scheduledTrigger,
   proposals,
   requests,
 }: {
   message: Message;
+  scheduledTrigger?: boolean;
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
 }) {
   if (message.role === "user") {
+    if (scheduledTrigger) {
+      return <ScheduledTriggerMessage message={message} />;
+    }
     return (
       <div className="message user">
         <div className="user-content">
@@ -29,6 +34,73 @@ export const MessageView = memo(function MessageView({
   }
   return <AssistantMessage message={message} proposals={proposals} requests={requests} />;
 });
+
+const SCRIPT_PREFIX = "[Scheduled check script output]\n";
+const SCRIPT_DIVIDER = "\n\nTask instructions:\n";
+
+function parseScheduledInput(text: string): { prompt: string; scriptOutput: string | null } {
+  if (text.startsWith(SCRIPT_PREFIX)) {
+    const rest = text.slice(SCRIPT_PREFIX.length);
+    const splitAt = rest.lastIndexOf(SCRIPT_DIVIDER);
+    if (splitAt !== -1) {
+      return {
+        scriptOutput: rest.slice(0, splitAt).trim() || null,
+        prompt: rest.slice(splitAt + SCRIPT_DIVIDER.length).trim(),
+      };
+    }
+  }
+  return { prompt: text.trim(), scriptOutput: null };
+}
+
+function ScheduledTriggerMessage({ message }: { message: Message }) {
+  const [open, setOpen] = useState(false);
+  const { prompt, scriptOutput } = useMemo(() => parseScheduledInput(message.text), [message.text]);
+  const timeLabel = useMemo(
+    () =>
+      new Date(message.createdAt).toLocaleTimeString(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    [message.createdAt],
+  );
+
+  return (
+    <div className="message scheduled-trigger">
+      <div className={`activities${open ? " open" : ""}`}>
+        <button
+          type="button"
+          className="activities-toggle"
+          onClick={() => setOpen((current) => !current)}
+          aria-expanded={open}
+        >
+          <Icon name="clock" size={15} />
+          <span>{scriptOutput ? "Scheduled run · Prompt & script output" : "Scheduled run · Prompt"}</span>
+          <span className="activities-time">· {timeLabel}</span>
+          <span className="chevron">
+            <Icon name="chevron" size={14} />
+          </span>
+        </button>
+        {open && (
+          <div className="scheduled-trigger-body">
+            {prompt && (
+              <div className="scheduled-trigger-section">
+                <div className="scheduled-trigger-label">Task prompt</div>
+                <p className="scheduled-trigger-prompt">{prompt}</p>
+              </div>
+            )}
+            {scriptOutput && (
+              <div className="scheduled-trigger-section">
+                <div className="scheduled-trigger-label">Check script output</div>
+                <pre className="activity-detail scheduled-trigger-output">{scriptOutput}</pre>
+              </div>
+            )}
+            {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function useStreamingElapsed(active: boolean, startedAt: number): number | undefined {
   const [now, setNow] = useState(() => Date.now());

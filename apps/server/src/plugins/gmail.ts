@@ -331,7 +331,13 @@ export class GmailService {
     }>(`/messages?${params.toString()}`);
 
     const ids = (list.messages ?? []).slice(0, maxResults);
-    const summaries = await Promise.all(ids.map((item) => this.fetchMessageMetadata(item.id)));
+    const summaries: GmailMessageSummary[] = [];
+    const batchSize = 5;
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const batch = ids.slice(i, i + batchSize);
+      const fetched = await Promise.all(batch.map((item) => this.fetchMessageMetadata(item.id)));
+      summaries.push(...fetched);
+    }
     return {
       messages: summaries,
       resultSizeEstimate: list.resultSizeEstimate ?? summaries.length,

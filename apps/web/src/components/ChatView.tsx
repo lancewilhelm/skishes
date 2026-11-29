@@ -132,6 +132,7 @@ export function ChatView() {
               <Switch messages={messages} index={index} />
               <MessageView
                 message={message}
+                scheduledTrigger={thread?.source === "schedule" && index === 0}
                 proposals={proposalsByMessage.get(message.id)}
                 requests={requestsByMessage.get(message.id)}
               />

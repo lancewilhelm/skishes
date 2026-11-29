@@ -1568,6 +1568,47 @@ button.activity-head:hover {
   overflow-wrap: anywhere;
 }
 
+.message.scheduled-trigger {
+  margin-bottom: 4px;
+}
+
+.message.scheduled-trigger .activities {
+  margin-bottom: 0;
+}
+
+.scheduled-trigger-body {
+  margin: 6px 0 6px;
+  padding: 4px 0 4px 14px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 12px;
+}
+
+.scheduled-trigger-section {
+  display: grid;
+  gap: 4px;
+}
+
+.scheduled-trigger-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.scheduled-trigger-prompt {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.scheduled-trigger-output {
+  margin: 0;
+}
+
 /* Notices */
 
 .notices {

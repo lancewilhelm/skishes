@@ -408,7 +408,9 @@ export class Scheduler {
         };
       }
       if (exitCode !== 0) {
-        const detail = (stderrRaw.trim() || stdoutRaw.trim()).slice(-600);
+        const raw = stderrRaw.trim() || stdoutRaw.trim();
+        const detail =
+          raw.length <= 1600 ? raw : `${raw.slice(0, 900)}\n…\n${raw.slice(-600)}`;
         return {
           ok: false,
           error: detail ? `Script exited with code ${exitCode}: ${detail}` : `Script exited with code ${exitCode}.`,
