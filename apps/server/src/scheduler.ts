@@ -10,6 +10,8 @@ import { AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
+import { startMacScriptRunner } from "./mac-script-runner.ts";
+import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
 import { DEFAULT_PERSON_ID, publicScheduledTask, type Store, type StoredScheduledTask } from "./store.ts";
 
@@ -24,6 +26,7 @@ const ANTIGRAVITY_ERROR =
   "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
 
 export interface SchedulerScriptOptions {
+  handleScriptTool?: McpServer["handleMessage"];
   runTokens?: RunTokenStore | null;
   getServerUrl?: (() => string | null) | null;
   stafHome?: string | null;
@@ -45,7 +48,7 @@ export class Scheduler {
     private readonly chat: ChatService,
     private readonly bus: EventBus,
     private readonly harnessOverride: string | null = null,
-    scriptOptions: SchedulerScriptOptions = {},
+    private readonly scriptOptions: SchedulerScriptOptions = {},
   ) {
     this.runTokens = scriptOptions.runTokens ?? null;
     this.getServerUrl = scriptOptions.getServerUrl ?? null;
@@ -387,34 +390,45 @@ export class Scheduler {
     const serverUrl = this.getServerUrl?.() ?? null;
     const tokenHandle =
       this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
-    const binDir = this.stafHome ? ensureStafBinShim(this.stafHome) : null;
 
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      ...(binDir ? { PATH: `${binDir}:${process.env.PATH ?? ""}` } : {}),
-      ...(serverUrl ? { STAF_URL: serverUrl } : {}),
-      ...(tokenHandle ? { STAF_RUN_TOKEN: tokenHandle.token } : {}),
-    };
-
+    let mac: Awaited<ReturnType<typeof startMacScriptRunner>> | undefined;
     try {
-      const proc = Bun.spawn(["/bin/sh", "-c", script], {
+      if (process.platform === "darwin") {
+        const handleMessage = this.scriptOptions.handleScriptTool;
+        if (!this.stafHome || !tokenHandle || !handleMessage) {
+          throw new Error("The isolated Mac runner is unavailable.");
+        }
+        mac = await startMacScriptRunner({
+          workspace, stafHome: this.stafHome, personId, agentId, script,
+          token: tokenHandle.token, handleMessage,
+        });
+      }
+      const binDir = !mac && this.stafHome ? ensureStafBinShim(this.stafHome) : null;
+      const executablePath = process.env.PATH || "/usr/bin:/bin";
+      const proc = Bun.spawn(mac?.command ?? ["/bin/sh", "-c", script], {
         cwd: workspace,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
-        env,
+        env: mac?.env ?? {
+          HOME: workspace,
+          PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
+          ...(serverUrl ? { STAF_URL: serverUrl } : {}),
+          ...(tokenHandle ? { STAF_RUN_TOKEN: tokenHandle.token } : {}),
+        },
       });
 
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
+        tokenHandle?.end();
         proc.kill("SIGKILL");
       }, this.scriptTimeoutMs);
 
       const [stdoutRaw, stderrRaw, exitCode] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),
-        proc.exited,
+        proc.exited.finally(() => tokenHandle?.end()),
       ]);
       clearTimeout(timer);
 
@@ -445,6 +459,7 @@ export class Scheduler {
       };
     } finally {
       tokenHandle?.end();
+      await mac?.close();
     }
   }
 

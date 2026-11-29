@@ -34,13 +34,27 @@ agent in chat to write a script into its workspace and schedule it for you.
 
 ## Calling Staf tools from scripts (`staf tool`)
 
-Workspace scripts never read `~/.staf/secrets.json` or raw OAuth tokens directly. Instead,
-when Staf runs a scheduled workspace script, it gives that child process:
+Use `staf tool` to call integrations. Staf supplies the integration credentials on the
+host when it handles the call.
 
-- A `staf` command on `PATH` (placed in `~/.staf/bin/staf` automatically).
-- `STAF_URL` pointing to the local Staf server.
-- A short-lived `STAF_RUN_TOKEN` scoped to that single agent and script execution. Staf
-  revokes the token as soon as the script exits.
+On macOS, scheduled jobs start under Apple's native sandbox whenever Staf runs.
+Python jobs use the Python 3 installation from Xcode or Apple's Command Line Tools
+in their standard locations. Docker is unnecessary. An existing job keeps its
+command, workspace files, schedule, and integration grants.
+
+- The workspace is the working directory and the script's home. Put persistent
+  files there. The runner also supplies a private temporary directory for each run.
+- `staf tool` connects over a private Unix socket using a short-lived run token.
+  Staf checks the agent's integration permissions on each call. Scripts can read
+  their workspace and the runtime files needed by the command. The sandbox blocks
+  direct connections to the web, LAN, and local Staf web interface.
+- If Python is missing or the sandbox cannot start, check the task's last error in
+  **Scheduled tasks**. Staf records a failure. An integration check that needs Gmail
+  should use `staf tool gmail_search`. **Planned:** per-job network destinations.
+
+On Linux, the runner supplies the host's executable search path, the workspace
+home, the Staf URL, and a scoped tool token. Linux scripts still run with the host
+user's file and network permissions. [Security design](spec.md#security)
 
 Inside the script, you can list or invoke any Staf MCP tool that is enabled for that agent:
 
@@ -65,7 +79,10 @@ Because scheduled scripts run unattended with no active chat thread:
   `gmail_modify_labels`. If a script detects something that needs a reply or a label
   change, print a summary to stdout so that the agent wakes up in an Inbox thread and asks
   for your approval there.
-- Scripts time out after 60 seconds and have stdout capped at 64 KB.
+- After 60 seconds, Staf asks the operating system to kill the direct child process.
+  Staf buffers stdout and stderr and shortens successful stdout to 32,000 characters
+  plus a truncation notice. A descendant can keep a pipe open after the timeout.
+  The repair tracker covers enforcing these limits while a script runs.
 
 ## Example: a quiet Gmail monitor script
 

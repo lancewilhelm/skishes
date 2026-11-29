@@ -113,6 +113,7 @@ export async function runToolCli(args: string[]): Promise<number> {
   let response: Response;
   try {
     response = await fetch(endpoint, {
+      ...(process.env.STAF_TOOL_SOCKET ? { unix: process.env.STAF_TOOL_SOCKET } : {}),
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -177,4 +178,10 @@ export async function runToolCli(args: string[]): Promise<number> {
   }
   if (text) process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
   return 0;
+}
+
+// Source checkouts launch only the tool client inside the scheduled job sandbox.
+if (import.meta.main) {
+  const [command, ...args] = process.argv.slice(2);
+  process.exit(command === "tool" ? await runToolCli(args) : 2);
 }

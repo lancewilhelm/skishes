@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
@@ -28,8 +28,65 @@ function startSchedulerApp() {
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, codex, claude, antigravity, client: new StafClient(url), url };
+  return { app, paths, codex, claude, antigravity, client: new StafClient(url), url };
 }
+
+test("scheduled scripts receive a workspace home and an explicit environment", async () => {
+  const { client } = startSchedulerApp();
+  const task = await client.createScheduledTask("default", {
+    name: "Check job environment",
+    schedule: { type: "interval", everyMinutes: 15 },
+    script: 'test -z "${STAF_TEST_HOST_MARKER+x}" && test "$HOME" -ef . && command -v staf >/dev/null',
+  });
+
+  const previous = process.env.STAF_TEST_HOST_MARKER;
+  process.env.STAF_TEST_HOST_MARKER = "host-only";
+  try {
+    const run = await client.runScheduledTask(task.id);
+    expect(run.task.lastRunStatus).toBe("complete");
+    expect(run.thread).toBeNull();
+  } finally {
+    if (previous === undefined) delete process.env.STAF_TEST_HOST_MARKER;
+    else process.env.STAF_TEST_HOST_MARKER = previous;
+  }
+});
+
+test.if(process.platform === "darwin")("native Python jobs keep workspace state and reach only their tool socket", async () => {
+  const { client, app, paths, codex } = startSchedulerApp();
+  const workspace = join(paths.people, "default", "agents", "default", "workspace");
+  const privateFile = join(paths.home, "fixture.txt");
+  writeFileSync(privateFile, "host fixture");
+  const script = [
+    "import errno, json, socket, subprocess, tempfile",
+    "from pathlib import Path",
+    `private = Path(${JSON.stringify(privateFile)})`,
+    "for mode in ('r', 'a'):",
+    "    try:",
+    "        with private.open(mode): pass",
+    "    except PermissionError: pass",
+    "    else: raise AssertionError('unexpected access to the host fixture')",
+    "with socket.socket() as connection:",
+    `    result = connection.connect_ex(('127.0.0.1', ${app.url.port}))`,
+    "    assert result in (errno.EPERM, errno.EACCES), result",
+    "with tempfile.TemporaryFile() as temp: temp.write(b'job scratch')",
+    "tools = json.loads(subprocess.check_output(['staf', 'tool', 'list']))",
+    "assert any(tool['name'] == 'list_scheduled_tasks' for tool in tools)",
+    "state = Path('state.txt')",
+    "state.write_text((state.read_text() if state.exists() else '') + 'x')",
+  ];
+  writeFileSync(join(workspace, "monitor.py"), script.join("\n"));
+  const task = await client.createScheduledTask("default", {
+    name: "Python monitor", script: "python3 monitor.py", prompt: "Summarize changes",
+    schedule: { type: "interval", everyMinutes: 15 },
+  });
+  const manual = await client.runScheduledTask(task.id);
+  expect(manual.task.lastRunError).toBeNull();
+  expect(manual.thread).toBeNull();
+  const [scheduled] = await app.scheduler.tick(task.nextRunAt! + 1000);
+  expect(scheduled?.lastRunStatus).toBe("complete");
+  expect(readFileSync(join(workspace, "state.txt"), "utf8")).toBe("xx");
+  expect(codex.requests).toHaveLength(0);
+});
 
 async function collect(client: StafClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
   const events: StreamEvent[] = [];

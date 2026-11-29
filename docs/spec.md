@@ -177,6 +177,16 @@ expires or is revoked. Tabs share a stream only within the same session. The
 host runs turns independently of those connections. Reopening a thread loads
 its current state, including progress from a turn that is still running.
 
+- **Scheduled scripts on macOS.** Staf launches agent-written scripts under the native
+  OS sandbox. They can use Apple’s shell and Python tools, keep state in their agent
+  workspace, and use a private temporary directory. Staf gives each run a private
+  tool socket. The script can call its agent’s enabled integrations through that
+  socket. Direct network connections are blocked. A quiet poll finishes without
+  starting a harness. A sandbox setup failure records a failed task.
+- **Planned.** Linux script confinement and grants for network destinations. Each
+  person can approve a public destination for a job. The host owner chooses which
+  home-network services people can grant. Grants survive edits within the approved
+  destination and operation. Linux currently runs scripts with the host user's access.
 - Until slice 6, the host listens only on 127.0.0.1 and has no login. Any local process
   can use it. Slice 6 adds people, sign-in, and access from the home network.
 - Harness runs use each harness's sandbox. For Codex, chat runs in `workspace-write`

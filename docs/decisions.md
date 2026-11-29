@@ -23,6 +23,29 @@ The host binds each stream to the session that opened it, and checks that a tab
 reconnecting with a shared cookie still belongs to that session. Ending a
 session closes its streams. The host continues running and saving the turn.
 
+## 2026-11-29 — Preserve agent-written jobs and require explicit network destinations
+
+Agents can write and schedule custom Python scripts. The isolated runner
+must preserve workspace state between checks. A Gmail check can use the agent's
+existing Staf integration grant and finish quietly. When a check finds something
+that needs interpretation, its output can start an agent turn.
+
+**Planned destination grants.** Each person can approve a public destination for their own job. For a service on
+the home network, the host owner first makes the service available. The person
+can then grant their job access to it. An agent can request either permission.
+
+An approval belongs to the job and covers a destination and an operation.
+Fixing how an RSS job parses a feed keeps its approval. Adding another site or
+sending data to a service approved only for reading requires a new approval.
+A person can describe a recurring check once, and Staf can run it as often as
+needed without spending model tokens on quiet checks.
+
+The Mac runner uses the operating system sandbox so scheduled jobs keep working
+when Staf starts on a Mac without Docker. Jobs have a workspace, scratch space,
+and access to their agent's Staf tools through a private socket that lasts one run.
+The host handles integration traffic. Direct network connections are blocked until
+destination grants are available. Linux confinement is a separate implementation.
+
 ## 2026-11-28: Self-hosted Web Push uses local VAPID keys and native `node:crypto` RFC 8291 encryption with zero dependencies
 
 Slice 6b adds browser and installed-PWA push notifications without adding an npm package

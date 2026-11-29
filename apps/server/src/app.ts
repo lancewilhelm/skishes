@@ -145,6 +145,7 @@ export function createApp(options: AppOptions): App {
     requests,
   );
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
+    handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
     runTokens,
     getServerUrl: () => serverUrl,
     stafHome: paths.home,
