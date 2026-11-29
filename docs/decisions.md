@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-28: Self-hosted Web Push uses local VAPID keys and native `node:crypto` RFC 8291 encryption with zero dependencies
+
+Slice 6b adds browser and installed-PWA push notifications without adding an npm package
+or using any third-party relay service:
+
+- Staf generates one P-256 VAPID keypair per host on first use and stores it inside
+  `~/.staf/secrets.json` under a reserved `_host` bucket (hidden from user-facing secret
+  lists).
+- `apps/server/src/push.ts` implements RFC 8292 ES256 VAPID signing and RFC 8291
+  `aes128gcm` payload encryption directly on top of `node:crypto`, keeping the binary
+  footprint small and working identically across Apple Web Push (iOS/macOS Safari), FCM
+  (Chrome/Android), and Mozilla Autopush.
+- Each person manages their own subscribed devices and event toggles (**Approvals and
+  secret requests**, **Scheduled runs**, and opt-in **Completed replies**) in
+  **Settings → Notifications**. Expired `404`/`410` subscriptions are pruned automatically,
+  signing out unregisters the current browser's subscription for privacy on shared devices,
+  and the service worker suppresses OS alerts when the person is already focused on that
+  exact thread.
+
+Why: Web Push lets phones and laptops alert you when an agent pauses for approval or
+finishes a scheduled check without building a native push backend, and implementing
+RFC 8291 + RFC 8292 directly on `node:crypto` avoids pulling in legacy push dependencies.
+
 ## 2026-11-28: Remote access uses `STAF_PUBLIC_URL` with a password guard, and PWA assets stay bundled inside the host binary
 
 Slice 6a prepares Staf for Tailscale Serve and private HTTPS reverse proxies without

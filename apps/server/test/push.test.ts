@@ -1,0 +1,352 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { StafClient } from "@staf/protocol";
+import { createApp, type App } from "../src/app.ts";
+import { resolvePaths } from "../src/config.ts";
+import { FakeHarness } from "../src/harness/fake.ts";
+import { buildVapidAuthHeader, encryptWebPushPayload, generateVapidKeyPair } from "../src/push.ts";
+
+const tempDirs: string[] = [];
+const apps: App[] = [];
+
+interface CapturedPush {
+  url: string;
+  headers: Record<string, string>;
+  body: Uint8Array;
+}
+
+function makeTempPaths() {
+  const home = mkdtempSync(join(tmpdir(), "staf-push-"));
+  tempDirs.push(home);
+  return resolvePaths({ STAF_HOME: home });
+}
+
+function makeSubscriberKeys() {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const auth = randomBytes(16);
+  return {
+    ecdh,
+    p256dh: ecdh.getPublicKey().toString("base64url"),
+    auth: auth.toString("base64url"),
+    authBuf: auth,
+  };
+}
+
+/** Independent RFC 8291 (`aes128gcm`) decryptor to verify our push encryption end-to-end. */
+function decryptAes128Gcm(
+  encrypted: Uint8Array,
+  subscriberEcdh: ReturnType<typeof createECDH>,
+  authSecret: Buffer,
+): string {
+  const buf = Buffer.from(encrypted);
+  const salt = buf.subarray(0, 16);
+  const rs = buf.readUInt32BE(16);
+  expect(rs).toBe(4096);
+  const idlen = buf.readUInt8(20);
+  expect(idlen).toBe(65);
+  const asPublic = buf.subarray(21, 21 + idlen);
+  const ciphertextWithTag = buf.subarray(21 + idlen);
+  const authTag = ciphertextWithTag.subarray(ciphertextWithTag.length - 16);
+  const ciphertext = ciphertextWithTag.subarray(0, ciphertextWithTag.length - 16);
+
+  const uaPublic = subscriberEcdh.getPublicKey();
+  const ecdhSecret = subscriberEcdh.computeSecret(asPublic);
+  const keyInfo = Buffer.concat([Buffer.from("WebPush: info\0", "utf8"), uaPublic, asPublic]);
+  const ikm = Buffer.from(hkdfSync("sha256", ecdhSecret, authSecret, keyInfo, 32));
+  const cek = Buffer.from(hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: aes128gcm\0", "utf8"), 16));
+  const nonce = Buffer.from(hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: nonce\0", "utf8"), 12));
+
+  const decipher = createDecipheriv("aes-128-gcm", cek, nonce);
+  decipher.setAuthTag(authTag);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  // Strip trailing padding zeros and verify RFC 8188 final-record delimiter 0x02.
+  let end = decrypted.length - 1;
+  while (end >= 0 && decrypted[end] === 0) end -= 1;
+  expect(decrypted[end]).toBe(0x02);
+  return decrypted.subarray(0, end).toString("utf8");
+}
+
+afterEach(async () => {
+  while (apps.length > 0) {
+    await apps.pop()!.stop();
+  }
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe("Slice 6b: Web Push cryptography (RFC 8291 + RFC 8292)", () => {
+  test("encryptWebPushPayload produces valid aes128gcm that decrypts back to the original payload", () => {
+    const sub = makeSubscriberKeys();
+    const original = JSON.stringify({
+      title: "Assistant · Morning Brief",
+      body: "Two unread emails need your reply today.",
+      url: "/t/thread-123",
+      threadId: "thread-123",
+    });
+    const encrypted = encryptWebPushPayload(original, sub.p256dh, sub.auth);
+    const decrypted = decryptAes128Gcm(encrypted, sub.ecdh, sub.authBuf);
+    expect(decrypted).toBe(original);
+  });
+
+  test("buildVapidAuthHeader signs a valid ES256 JWT verifiable with the VAPID public key", () => {
+    const vapid = generateVapidKeyPair();
+    const endpoint = "https://web.push.apple.com/QBSomeEndpoint123";
+    const header = buildVapidAuthHeader(
+      endpoint,
+      "https://mac-mini.tail12345.ts.net",
+      vapid.publicKey,
+      vapid.privateKey,
+      1_700_000_000_000,
+    );
+    const match = /^vapid t=([^,]+), k=(.+)$/.exec(header);
+    expect(match).not.toBeNull();
+    expect(match![2]).toBe(vapid.publicKey);
+
+    const [encodedHeader, encodedClaims, encodedSig] = match![1]!.split(".");
+    const parsedHeader = JSON.parse(Buffer.from(encodedHeader!, "base64url").toString("utf8")) as {
+      typ: string;
+      alg: string;
+    };
+    const parsedClaims = JSON.parse(Buffer.from(encodedClaims!, "base64url").toString("utf8")) as {
+      aud: string;
+      exp: number;
+      sub: string;
+    };
+    expect(parsedHeader).toEqual({ typ: "JWT", alg: "ES256" });
+    expect(parsedClaims.aud).toBe("https://web.push.apple.com");
+    expect(parsedClaims.sub).toBe("https://mac-mini.tail12345.ts.net");
+    expect(parsedClaims.exp).toBe(1_700_000_000 + 12 * 3600);
+
+    const publicKeyObj = createPublicKey({
+      key: { kty: "EC", crv: "P-256", x: vapid.privateJwk.x, y: vapid.privateJwk.y },
+      format: "jwk",
+    });
+    const sigOk = verify(
+      "sha256",
+      Buffer.from(`${encodedHeader}.${encodedClaims}`, "utf8"),
+      { key: publicKeyObj, dsaEncoding: "ieee-p1363" },
+      Buffer.from(encodedSig!, "base64url"),
+    );
+    expect(sigOk).toBe(true);
+  });
+});
+
+describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup", () => {
+  test("persists host VAPID keys outside user secrets, sends encrypted test pushes, and prunes 410 endpoints", async () => {
+    const paths = makeTempPaths();
+    const sent: CapturedPush[] = [];
+    let nextStatus = 201;
+
+    const app = createApp({
+      paths,
+      hostname: "127.0.0.1",
+      port: 0,
+      publicUrl: "https://mac-mini.tail12345.ts.net",
+      harnesses: [new FakeHarness()],
+      harnessOverride: "fake",
+      pushFetch: async (input, init) => {
+        const headers: Record<string, string> = {};
+        if (init?.headers && typeof init.headers === "object" && !Array.isArray(init.headers)) {
+          for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+            headers[k.toLowerCase()] = v;
+          }
+        }
+        const body = init?.body instanceof Uint8Array ? init.body : new Uint8Array();
+        sent.push({ url: input, headers, body });
+        return new Response(null, { status: nextStatus });
+      },
+    });
+    apps.push(app);
+
+    const client = new StafClient(app.url.origin);
+    const initial = await client.pushStatus();
+    expect(initial.vapidPublicKey.length).toBeGreaterThan(60);
+    expect(initial.preferences).toEqual({ scheduled: true, approvals: true, replies: false });
+    expect(initial.subscriptions).toEqual([]);
+
+    // Host VAPID keys must never appear in a person's Secrets list.
+    const secrets = await client.listSecrets();
+    expect(secrets.some((s) => s.key.includes("vapid"))).toBe(false);
+
+    // Subscribe one device and send a test push.
+    const subKeys = makeSubscriberKeys();
+    const endpoint = "https://web.push.apple.com/device-owner-1";
+    const created = await client.subscribePush({
+      endpoint,
+      keys: { p256dh: subKeys.p256dh, auth: subKeys.auth },
+      label: "iPhone · Safari",
+    });
+    expect(created.label).toBe("iPhone · Safari");
+
+    const testResult = await client.testPush();
+    expect(testResult).toEqual({ sent: 1, failed: 0, removed: 0 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe(endpoint);
+    expect(sent[0]!.headers["content-encoding"]).toBe("aes128gcm");
+    expect(sent[0]!.headers.authorization).toStartWith("vapid t=");
+
+    const decrypted = JSON.parse(decryptAes128Gcm(sent[0]!.body, subKeys.ecdh, subKeys.authBuf)) as {
+      title: string;
+      body: string;
+      url: string;
+    };
+    expect(decrypted.title).toContain("notifications");
+    expect(decrypted.url).toBe("/");
+
+    // Next delivery returns 410 Gone -> Staf automatically deletes the expired subscription.
+    nextStatus = 410;
+    const staleResult = await client.testPush();
+    expect(staleResult).toEqual({ sent: 0, failed: 0, removed: 1 });
+    expect((await client.pushStatus()).subscriptions).toHaveLength(0);
+
+    // Restarting Staf reuses the exact same persisted VAPID public key.
+    const savedVapidKey = initial.vapidPublicKey;
+    await app.stop();
+    apps.pop();
+
+    const restarted = createApp({
+      paths,
+      hostname: "127.0.0.1",
+      port: 0,
+      harnesses: [new FakeHarness()],
+      harnessOverride: "fake",
+    });
+    apps.push(restarted);
+    const restartedStatus = await new StafClient(restarted.url.origin).pushStatus();
+    expect(restartedStatus.vapidPublicKey).toBe(savedVapidKey);
+  });
+
+  test("delivers scheduled, reply, and approval pushes strictly to the owning person according to preferences", async () => {
+    const paths = makeTempPaths();
+    const sent: CapturedPush[] = [];
+
+    const app = createApp({
+      paths,
+      hostname: "127.0.0.1",
+      port: 0,
+      harnesses: [new FakeHarness({ delayMs: 5 })],
+      harnessOverride: "fake",
+      pushFetch: async (input, init) => {
+        const headers: Record<string, string> = {};
+        if (init?.headers && typeof init.headers === "object" && !Array.isArray(init.headers)) {
+          for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+            headers[k.toLowerCase()] = v;
+          }
+        }
+        const body = init?.body instanceof Uint8Array ? init.body : new Uint8Array();
+        sent.push({ url: input, headers, body });
+        return new Response(null, { status: 201 });
+      },
+    });
+    apps.push(app);
+
+    // Enable auth and add a second household member.
+    const ownerClient = new StafClient(app.url.origin);
+    await ownerClient.updateAccount({ newPassword: "owner-strong-password" });
+    const ownerLogin = await ownerClient.login({
+      username: "owner",
+      password: "owner-strong-password",
+      mode: "cli",
+    });
+    ownerClient.setToken(ownerLogin.token!);
+
+    await ownerClient.createPerson({
+      name: "Sam",
+      username: "sam",
+      password: "sam-strong-password",
+    });
+    const samClient = new StafClient(app.url.origin);
+    const samLogin = await samClient.login({
+      username: "sam",
+      password: "sam-strong-password",
+      mode: "cli",
+    });
+    samClient.setToken(samLogin.token!);
+
+    const ownerSub = makeSubscriberKeys();
+    const samSub = makeSubscriberKeys();
+    await ownerClient.subscribePush({
+      endpoint: "https://fcm.googleapis.com/owner-device",
+      keys: { p256dh: ownerSub.p256dh, auth: ownerSub.auth },
+      label: "Owner phone",
+    });
+    await samClient.subscribePush({
+      endpoint: "https://fcm.googleapis.com/sam-device",
+      keys: { p256dh: samSub.p256dh, auth: samSub.auth },
+      label: "Sam phone",
+    });
+
+    // Normal chat reply does NOT notify while `replies` is false (default).
+    const chatThread = await ownerClient.createThread();
+    await ownerClient.sendMessage(chatThread.id, "Hello there");
+    await Bun.sleep(60);
+    expect(sent).toHaveLength(0);
+
+    // Turning on `replies` for owner triggers push ONLY to owner's device.
+    await ownerClient.updatePushPreferences({ replies: true });
+    await ownerClient.sendMessage(chatThread.id, "Notify me now");
+    await Bun.sleep(60);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://fcm.googleapis.com/owner-device");
+    const replyPayload = JSON.parse(decryptAes128Gcm(sent[0]!.body, ownerSub.ecdh, ownerSub.authBuf)) as {
+      url: string;
+      threadId: string;
+    };
+    expect(replyPayload.threadId).toBe(chatThread.id);
+    expect(replyPayload.url).toBe(`/t/${encodeURIComponent(chatThread.id)}`);
+
+    // Scheduled task run for Sam notifies ONLY Sam's device.
+    sent.length = 0;
+    const task = await samClient.createScheduledTask("default", {
+      name: "Daily check",
+      prompt: "Say hello",
+      schedule: { type: "daily", timeOfDay: "09:00" },
+    });
+    await samClient.runScheduledTask(task.id);
+    await Bun.sleep(80);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://fcm.googleapis.com/sam-device");
+    const schedPayload = JSON.parse(decryptAes128Gcm(sent[0]!.body, samSub.ecdh, samSub.authBuf)) as {
+      title: string;
+      url: string;
+    };
+    expect(schedPayload.title).toContain("Daily check");
+    expect(schedPayload.url).toStartWith("/t/");
+
+    // Pending approval created for Owner triggers a high-urgency push ONLY to Owner.
+    sent.length = 0;
+    const approvalPromise = app.requests.requestApproval(
+      {
+        personId: "default",
+        threadId: chatThread.id,
+        messageId: "msg-1",
+        agentId: "default",
+        trigger: "chat",
+        taskId: null,
+      },
+      {
+        toolName: "gmail_send_message",
+        title: "Send email to Alex",
+        summary: "Subject: Dinner tonight",
+      },
+    );
+    await Bun.sleep(40);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://fcm.googleapis.com/owner-device");
+    expect(sent[0]!.headers.urgency).toBe("high");
+    const approvalPayload = JSON.parse(decryptAes128Gcm(sent[0]!.body, ownerSub.ecdh, ownerSub.authBuf)) as {
+      title: string;
+      body: string;
+    };
+    expect(approvalPayload.title).toBe("Approval needed");
+    expect(approvalPayload.body).toBe("Send email to Alex");
+
+    app.requests.cancelForThread(chatThread.id, "done");
+    await approvalPromise;
+  });
+});

@@ -45,6 +45,7 @@ export class PendingRequestService {
     private readonly store: Store,
     private readonly secrets: SecretStore,
     private readonly bus: EventBus,
+    private readonly onCreated?: (request: PendingRequest, personId: string) => void,
   ) {}
 
   listForThread(threadId: string): PendingRequest[] {
@@ -66,7 +67,7 @@ export class PendingRequestService {
   ): Promise<ApprovalDecision> {
     const id = crypto.randomUUID();
     const details = (input.details ?? []).slice(0, 16);
-    this.store.createPendingRequest({
+    const created = this.store.createPendingRequest({
       id,
       personId: run.personId,
       kind: "approval",
@@ -81,6 +82,7 @@ export class PendingRequestService {
       },
     });
     this.publishChange(run.personId, run.threadId, run.agentId);
+    this.onCreated?.(publicPendingRequest(created), run.personId);
 
     return new Promise<ApprovalDecision>((resolve) => {
       this.waiters.set(id, {
@@ -163,7 +165,7 @@ export class PendingRequestService {
     });
 
     const id = crypto.randomUUID();
-    this.store.createPendingRequest({
+    const created = this.store.createPendingRequest({
       id,
       personId: run.personId,
       kind: "secret",
@@ -179,6 +181,7 @@ export class PendingRequestService {
       },
     });
     this.publishChange(run.personId, run.threadId, run.agentId);
+    this.onCreated?.(publicPendingRequest(created), run.personId);
 
     return new Promise<SecretRequestOutcome>((resolve) => {
       this.waiters.set(id, {

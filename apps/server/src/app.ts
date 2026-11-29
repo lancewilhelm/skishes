@@ -15,6 +15,7 @@ import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
 import { GmailService } from "./plugins/gmail.ts";
+import { PushService } from "./push.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SecretStore } from "./secrets.ts";
@@ -34,6 +35,8 @@ export interface AppOptions {
   harnesses?: HarnessAdapter[];
   /** Optional fetch implementation for the Gmail plugin (used in tests). */
   gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Optional fetch implementation for Web Push delivery (used in tests). */
+  pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -49,6 +52,7 @@ export interface App {
   secrets: SecretStore;
   requests: PendingRequestService;
   gmail: GmailService;
+  push: PushService;
   store: Store;
   runTokens: RunTokenStore;
   stop(): Promise<void>;
@@ -109,7 +113,17 @@ export function createApp(options: AppOptions): App {
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
   const secrets = new SecretStore(paths.secrets);
-  const requests = new PendingRequestService(store, secrets, bus);
+  const push = new PushService({
+    store,
+    secrets,
+    agents,
+    bus,
+    getPublicUrl: () => publicUrl,
+    ...(options.pushFetch ? { fetchImpl: options.pushFetch } : {}),
+  });
+  const requests = new PendingRequestService(store, secrets, bus, (request, personId) => {
+    void push.notifyPendingRequest(personId, request);
+  });
   let serverUrl: string | null = null;
   const getExternalOrigin = () => publicUrl ?? serverUrl;
   const gmail = new GmailService({
@@ -165,6 +179,7 @@ export function createApp(options: AppOptions): App {
     gmail,
   });
   scheduler.start();
+  push.start();
 
   const server = startHttp({
     hostname: options.hostname,
@@ -178,6 +193,7 @@ export function createApp(options: AppOptions): App {
     secrets,
     requests,
     gmail,
+    push,
     agents,
     bus,
     harnesses,
@@ -202,9 +218,11 @@ export function createApp(options: AppOptions): App {
     secrets,
     requests,
     gmail,
+    push,
     store,
     runTokens,
     async stop() {
+      push.stop();
       requests.cancelAll("Staf is shutting down.");
       await chat.stopAll();
       await scheduler.stop();

@@ -20,6 +20,8 @@ import {
   type ModelInfo,
   type PendingRequest,
   type PersonSummary,
+  type PushPreferences,
+  type PushStatus,
   type SaveGmailCredentialsRequest,
   type ScheduledTask,
   type SecretSummary,
@@ -28,6 +30,8 @@ import {
   StafApiError,
   StafClient,
   type StreamEvent,
+  type SubscribePushRequest,
+  type TestPushResponse,
   type ThreadSummary,
   type UpdateAccountRequest,
   type UpdatePreferencesRequest,
@@ -67,6 +71,8 @@ export interface State {
   secrets: SecretSummary[];
   /** Status of person-scoped integrations (such as Gmail). */
   integrations: IntegrationsSummary | null;
+  /** Self-hosted Web Push notification status and registered devices for the current person. */
+  push: PushStatus | null;
   health: HealthInfo | null;
   agents: AgentSummary[];
   /** The agent that a new chat goes to. */
@@ -106,6 +112,7 @@ export type ModelList = { status: "loading" } | { status: "ready"; list: ModelIn
 export type SettingsView =
   | { section: "providers" }
   | { section: "integrations" }
+  | { section: "notifications" }
   | { section: "secrets" }
   | { section: "appearance" }
   | { section: "people" }
@@ -177,6 +184,7 @@ let state: State = {
   pendingRequests: {},
   secrets: [],
   integrations: null,
+  push: null,
   health: null,
   agents: [],
   agentId: readSavedAgent(),
@@ -241,6 +249,10 @@ export function useSecrets(): SecretSummary[] {
 
 export function useIntegrations(): IntegrationsSummary | null {
   return useStore((s) => s.integrations);
+}
+
+export function usePush(): PushStatus | null {
+  return useStore((s) => s.push);
 }
 
 export function useAuth(): AuthStatus | null {
@@ -1042,6 +1054,11 @@ function apply(event: StreamEvent): void {
     case "people.changed":
       if (state.auth?.person?.role === "owner") void loadPeople();
       return;
+    case "push.changed":
+      if (state.settings?.section === "notifications" || state.push !== null) {
+        void loadPushStatus();
+      }
+      return;
     case "message.completed":
       set((current) => ({
         messages: updateMessage(
@@ -1089,6 +1106,7 @@ function clearPersonData(): void {
     pendingRequests: {},
     secrets: [],
     integrations: null,
+    push: null,
     agents: [],
     agentId: "default",
     draft: {},
@@ -1190,6 +1208,19 @@ export async function acceptInviteAndSignIn(
 
 export async function logoutAccount(): Promise<void> {
   stopEventStream();
+  // Unregister this browser's push endpoint for the outgoing person so shared devices do not leak alerts.
+  if ("serviceWorker" in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        await api.unsubscribePush({ endpoint: sub.endpoint }).catch(() => {});
+        await sub.unsubscribe().catch(() => {});
+      }
+    } catch {
+      // Best-effort cleanup.
+    }
+  }
   try {
     await api.logout();
   } catch {
@@ -1258,6 +1289,59 @@ export async function removeHouseholdPerson(personId: string): Promise<boolean> 
   } catch (error) {
     report(error);
     return false;
+  }
+}
+
+export async function loadPushStatus(): Promise<PushStatus | null> {
+  try {
+    const push = await api.pushStatus();
+    set({ push });
+    return push;
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+export async function subscribePushDevice(input: SubscribePushRequest): Promise<boolean> {
+  try {
+    await api.subscribePush(input);
+    await loadPushStatus();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function unsubscribePushDevice(target: { id?: string; endpoint?: string }): Promise<boolean> {
+  try {
+    await api.unsubscribePush(target);
+    await loadPushStatus();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function updatePushPreferences(patch: Partial<PushPreferences>): Promise<void> {
+  try {
+    const preferences = await api.updatePushPreferences(patch);
+    set((current) => (current.push ? { push: { ...current.push, preferences } } : {}));
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function sendTestPush(): Promise<TestPushResponse | null> {
+  try {
+    const result = await api.testPush();
+    await loadPushStatus();
+    return result;
+  } catch (error) {
+    report(error);
+    return null;
   }
 }
 

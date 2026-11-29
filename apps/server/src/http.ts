@@ -44,6 +44,7 @@ import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { GmailService } from "./plugins/gmail.ts";
+import type { PushService } from "./push.ts";
 import { pwaRoutes } from "./pwa.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -63,6 +64,7 @@ export interface HttpOptions {
   secrets: SecretStore;
   requests: PendingRequestService;
   gmail: GmailService;
+  push: PushService;
   agents: Agents;
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
@@ -238,6 +240,56 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "preferences.changed", preferences }, ctx.person.id);
         return json(preferences);
       }),
+    },
+    "/api/push/status": {
+      GET: api((_req, _server, ctx) => json(options.push.getStatus(ctx.person.id))),
+    },
+    "/api/push/subscriptions": {
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const keysRaw = body.keys;
+        if (typeof keysRaw !== "object" || keysRaw === null || Array.isArray(keysRaw)) {
+          throw new ChatError(400, "Push subscription keys must be an object.");
+        }
+        const keys = keysRaw as Record<string, unknown>;
+        return json(
+          options.push.subscribe(ctx.person.id, {
+            endpoint: typeof body.endpoint === "string" ? body.endpoint : "",
+            keys: {
+              p256dh: typeof keys.p256dh === "string" ? keys.p256dh : "",
+              auth: typeof keys.auth === "string" ? keys.auth : "",
+            },
+            ...(typeof body.label === "string" ? { label: body.label } : {}),
+          }),
+          201,
+        );
+      }),
+      DELETE: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        options.push.unsubscribe(ctx.person.id, {
+          ...(typeof body.id === "string" ? { id: body.id } : {}),
+          ...(typeof body.endpoint === "string" ? { endpoint: body.endpoint } : {}),
+        });
+        return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/push/preferences": {
+      PATCH: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const patch: Partial<{ scheduled: boolean; approvals: boolean; replies: boolean }> = {};
+        for (const key of ["scheduled", "approvals", "replies"] as const) {
+          if (body[key] !== undefined) {
+            if (typeof body[key] !== "boolean") {
+              throw new ChatError(400, `Notification setting "${key}" must be true or false.`);
+            }
+            patch[key] = body[key];
+          }
+        }
+        return json(options.push.updatePreferences(ctx.person.id, patch));
+      }),
+    },
+    "/api/push/test": {
+      POST: api(async (_req, _server, ctx) => json(await options.push.sendTest(ctx.person.id))),
     },
     "/api/agents": {
       GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),

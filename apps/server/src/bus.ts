@@ -1,6 +1,7 @@
 import type { StreamEvent } from "@staf/protocol";
 
 type Listener = (event: StreamEvent) => void;
+type GlobalListener = (event: StreamEvent, personId: string | null) => void;
 
 interface Subscription {
   listener: Listener;
@@ -13,6 +14,7 @@ interface Subscription {
  */
 export class EventBus {
   private readonly subscriptions = new Set<Subscription>();
+  private readonly globalListeners = new Set<GlobalListener>();
 
   /**
    * Subscribes a listener. When `personId` is given, the listener only receives global events
@@ -22,6 +24,12 @@ export class EventBus {
     const sub: Subscription = { listener, personId };
     this.subscriptions.add(sub);
     return () => this.subscriptions.delete(sub);
+  }
+
+  /** Subscribes an internal host observer that receives every event together with its target personId. */
+  subscribeAll(listener: GlobalListener): () => void {
+    this.globalListeners.add(listener);
+    return () => this.globalListeners.delete(listener);
   }
 
   /**
@@ -37,6 +45,13 @@ export class EventBus {
         sub.listener(event);
       } catch {
         // A failing client must not stop delivery to the others.
+      }
+    }
+    for (const listener of this.globalListeners) {
+      try {
+        listener(event, personId);
+      } catch {
+        // An internal observer error must not disrupt other subscribers.
       }
     }
   }

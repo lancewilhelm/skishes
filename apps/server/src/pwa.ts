@@ -62,7 +62,7 @@ const OFFLINE_HTML = `<!doctype html>
 </html>`;
 
 const SERVICE_WORKER_JS = `// Staf service worker: handles PWA installability, clean offline navigation fallback,
-// and (in slice 6b) self-hosted Web Push notifications. Never caches /api/ responses.
+// and self-hosted Web Push notifications. Never caches /api/ responses.
 const OFFLINE_HTML = ${JSON.stringify(OFFLINE_HTML)};
 
 self.addEventListener("install", (event) => {
@@ -82,6 +82,78 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
+});
+
+self.addEventListener("push", (event) => {
+  let payload = { title: "Staf", body: "You have a new update.", url: "/" };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        payload = {
+          title: typeof parsed.title === "string" && parsed.title ? parsed.title : "Staf",
+          body: typeof parsed.body === "string" ? parsed.body : "",
+          url: typeof parsed.url === "string" && parsed.url.startsWith("/") ? parsed.url : "/",
+          threadId: typeof parsed.threadId === "string" ? parsed.threadId : undefined,
+          tag: typeof parsed.tag === "string" ? parsed.tag : undefined,
+        };
+      }
+    } catch {
+      const text = event.data.text();
+      if (text) payload.body = text;
+    }
+  }
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      if (payload.threadId) {
+        const expectedPath = "/t/" + encodeURIComponent(payload.threadId);
+        const alreadyViewing = clientList.some((client) => {
+          try {
+            return client.focused && new URL(client.url).pathname === expectedPath;
+          } catch {
+            return false;
+          }
+        });
+        if (alreadyViewing) return;
+      }
+      return self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag: payload.tag,
+        data: { url: payload.url, threadId: payload.threadId },
+      });
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = (event.notification && event.notification.data) || {};
+  const targetUrl = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/";
+  const threadId = typeof data.threadId === "string" ? data.threadId : null;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        try {
+          if (new URL(client.url).origin === self.location.origin) {
+            return client.focus().then(() => {
+              if (threadId) {
+                client.postMessage({ type: "open-thread", threadId });
+              } else if (new URL(client.url).pathname !== targetUrl && typeof client.navigate === "function") {
+                return client.navigate(targetUrl);
+              }
+            });
+          }
+        } catch {
+          // Ignore malformed client URLs.
+        }
+      }
+      return self.clients.openWindow(targetUrl);
+    }),
+  );
 });
 
 self.addEventListener("fetch", (event) => {

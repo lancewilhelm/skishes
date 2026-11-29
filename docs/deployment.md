@@ -142,8 +142,25 @@ When opened over HTTPS (such as via Tailscale Serve):
 
 Staf bundles its manifest, service worker (`/sw.js`), and icons locally inside the binary
 with no third-party assets. The service worker never caches `/api/` responses or event
-streams; it shows a simple offline screen if the host is unreachable. Self-hosted Web
-Push notifications are **Planned** for slice 6b.
+streams; it shows a simple offline screen if the host is unreachable and handles incoming
+Web Push notifications.
+
+### Push notifications
+
+Open **Settings → Notifications** on any device that is signed in over HTTPS (or
+`localhost`) to turn on alerts for that device:
+
+- On **iPhone and iPad**, install Staf to your Home Screen first (**Share → Add to Home
+  Screen**), open Staf from the Home Screen icon, and then enable notifications in
+  **Settings → Notifications**.
+- Choose which events notify you: **Approvals and secret requests** (on by default),
+  **Scheduled runs** (on by default), and **Completed replies** (off by default).
+- Staf generates a local P-256 VAPID keypair once and stores it in `~/.staf/secrets.json`
+  (mode `0600`). Notifications are encrypted end-to-end with RFC 8291 (`aes128gcm`) and
+  sent directly from your host to each browser's standard push endpoint without any
+  third-party relay or account.
+- Signing out automatically unregisters that browser's push endpoint so that shared
+  devices do not continue receiving alerts for the previous account.
 
 ### Using the CLI remotely
 

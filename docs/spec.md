@@ -331,9 +331,11 @@ Each slice is used live before the next one starts.
      and `STAF_PUBLIC_URL`-aware invite links), plus the installable PWA
      (`manifest.webmanifest`, locally bundled PNG and SVG icons, lightweight `/sw.js`
      service worker that never caches `/api/`, and mobile safe-area layout polish). Done.
-   - 6b: Self-hosted Web Push notifications (host-generated VAPID keypair in
-     `secrets.json`, per-person push subscriptions, **Settings → Notifications**, and
-     push alerts for scheduled runs, approvals, and finished answers).
+   - 6b: Self-hosted Web Push notifications (host-generated P-256 VAPID keypair stored in
+     `secrets.json`, RFC 8291 `aes128gcm` + RFC 8292 VAPID delivery directly from Staf with
+     zero external dependencies or third-party push relays, per-person push subscriptions
+     and preferences in SQLite v15, **Settings → Notifications** with per-device toggles
+     and test push, and service-worker click routing into the matching thread). Done.
 
 Later:
 - **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware

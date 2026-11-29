@@ -9,6 +9,7 @@ import {
   disconnectGmail,
   loadIntegrations,
   loadPeople,
+  loadPushStatus,
   loadSecrets,
   logoutAccount,
   openSettings,
@@ -16,14 +17,19 @@ import {
   saveAgentTools,
   saveGmailCredentials,
   saveSecret,
+  sendTestPush,
   type SettingsView,
   signIn,
+  subscribePushDevice,
+  unsubscribePushDevice,
   updateMyAccount,
   updatePreferences,
+  updatePushPreferences,
   useAuth,
   useHarnesses,
   useIntegrations,
   usePeople,
+  usePush,
   useSecrets,
   useStore,
 } from "../store.ts";
@@ -78,6 +84,14 @@ export function Settings({ view }: { view: SettingsView }) {
             </button>
             <button
               type="button"
+              className={activeSection === "notifications" ? "active" : ""}
+              onClick={() => openSettings({ section: "notifications" })}
+            >
+              <Icon name="bell" size={16} />
+              Notifications
+            </button>
+            <button
+              type="button"
               className={activeSection === "secrets" ? "active" : ""}
               onClick={() => openSettings({ section: "secrets" })}
             >
@@ -114,6 +128,7 @@ export function Settings({ view }: { view: SettingsView }) {
           <div className="settings-pane">
             {activeSection === "providers" && isOwner && <ProvidersPane />}
             {activeSection === "integrations" && <IntegrationsPane />}
+            {activeSection === "notifications" && <NotificationsPane />}
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "people" && isOwner && <PeoplePane />}
@@ -1173,6 +1188,306 @@ function AccountPane() {
             Sign out
           </button>
         </div>
+      )}
+    </div>
+  );
+}
+
+function base64UrlToUint8Array(base64Url: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64Url.length % 4)) % 4);
+  const base64 = (base64Url + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const buffer = new ArrayBuffer(raw.length);
+  const out = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function detectDeviceLabel(): string {
+  const ua = navigator.userAgent;
+  const platform = /iPhone/i.test(ua)
+    ? "iPhone"
+    : /iPad/i.test(ua)
+      ? "iPad"
+      : /Android/i.test(ua)
+        ? "Android"
+        : /Macintosh|Mac OS/i.test(ua)
+          ? "Mac"
+          : /Windows/i.test(ua)
+            ? "Windows"
+            : /Linux/i.test(ua)
+              ? "Linux"
+              : "Device";
+  const browser = /Edg\//i.test(ua)
+    ? "Edge"
+    : /Firefox\//i.test(ua)
+      ? "Firefox"
+      : /Chrome\/|CriOS\//i.test(ua)
+        ? "Chrome"
+        : /Safari\//i.test(ua)
+          ? "Safari"
+          : "Browser";
+  return `${platform} · ${browser}`;
+}
+
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).hostname;
+  } catch {
+    return "Push endpoint";
+  }
+}
+
+function NotificationsPane() {
+  const push = usePush();
+  const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() =>
+    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+  );
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const supportsPush =
+    typeof window !== "undefined" &&
+    window.isSecureContext &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    typeof Notification !== "undefined";
+  const isIosNotStandalone =
+    typeof navigator !== "undefined" &&
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+    !window.matchMedia("(display-mode: standalone)").matches;
+
+  useEffect(() => {
+    void loadPushStatus();
+    if (!supportsPush) return;
+    let active = true;
+    void navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (active) setCurrentEndpoint(sub?.endpoint ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [supportsPush]);
+
+  const currentRegistered =
+    Boolean(currentEndpoint) && Boolean(push?.subscriptions.some((sub) => sub.endpoint === currentEndpoint));
+
+  async function enableThisDevice() {
+    if (!push || !supportsPush) return;
+    setBusy(true);
+    setFeedback(null);
+    setError(null);
+    try {
+      const nextPermission = await Notification.requestPermission();
+      setPermission(nextPermission);
+      if (nextPermission !== "granted") {
+        setError("Notification permission was not granted.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToUint8Array(push.vapidPublicKey),
+        });
+      }
+      const json = sub.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+        throw new Error("This browser did not return valid push subscription keys.");
+      }
+      const ok = await subscribePushDevice({
+        endpoint: json.endpoint,
+        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+        label: detectDeviceLabel(),
+      });
+      if (ok) {
+        setCurrentEndpoint(json.endpoint);
+        setFeedback("Notifications are enabled on this device.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not enable push notifications.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disableThisDevice() {
+    setBusy(true);
+    setFeedback(null);
+    setError(null);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = await reg?.pushManager?.getSubscription();
+      const endpoint = sub?.endpoint ?? currentEndpoint;
+      if (sub) await sub.unsubscribe().catch(() => {});
+      if (endpoint) await unsubscribePushDevice({ endpoint });
+      setCurrentEndpoint(null);
+      setFeedback("Notifications were turned off for this device.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not turn off push notifications.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeDevice(id: string, endpoint: string) {
+    setBusy(true);
+    setFeedback(null);
+    setError(null);
+    try {
+      if (endpoint === currentEndpoint && "serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub && sub.endpoint === endpoint) await sub.unsubscribe().catch(() => {});
+        setCurrentEndpoint(null);
+      }
+      await unsubscribePushDevice({ id });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendTest() {
+    setBusy(true);
+    setFeedback(null);
+    setError(null);
+    try {
+      const result = await sendTestPush();
+      if (!result) return;
+      const parts: string[] = [];
+      if (result.sent > 0) parts.push(`Sent to ${result.sent} ${result.sent === 1 ? "device" : "devices"}.`);
+      if (result.removed > 0) parts.push(`Removed ${result.removed} expired subscription.`);
+      if (result.failed > 0) parts.push(`${result.failed} failed to deliver.`);
+      if (parts.length === 0) parts.push("No devices are subscribed yet.");
+      setFeedback(parts.join(" "));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="settings-section">
+      <h3>Notifications</h3>
+      <p className="field-note">
+        Staf sends encrypted Web Push notifications directly from this host using a local keypair. No third-party push
+        service is used.
+      </p>
+
+      {error && <p className="secret-error">{error}</p>}
+      {feedback && <p className="field-note">{feedback}</p>}
+
+      <div className="push-device-box">
+        <div className="push-device-head">
+          <div>
+            <strong>This device</strong>
+            <div className="field-note">
+              {!window.isSecureContext
+                ? "Open Staf over HTTPS (such as Tailscale Serve) or localhost to enable push notifications."
+                : isIosNotStandalone && !supportsPush
+                  ? "On iPhone and iPad, tap Share -> Add to Home Screen, open Staf from your Home Screen, and then enable notifications here."
+                  : !supportsPush
+                    ? "This browser does not support Web Push notifications."
+                    : permission === "denied"
+                      ? "Notifications are blocked in this browser. Allow them in your browser or system settings, then try again."
+                      : currentRegistered
+                        ? "This device is subscribed and ready to receive alerts."
+                        : "Turn on alerts on this phone or computer."}
+            </div>
+          </div>
+          {supportsPush && permission !== "denied" && (
+            <button
+              type="button"
+              className={currentRegistered ? "button" : "button primary"}
+              disabled={busy || !push}
+              onClick={() => void (currentRegistered ? disableThisDevice() : enableThisDevice())}
+            >
+              {currentRegistered ? "Turn off" : "Enable on this device"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {push && (
+        <>
+          <div className="push-toggle-list">
+            <label className="push-toggle-row">
+              <input
+                type="checkbox"
+                checked={push.preferences.approvals}
+                onChange={(e) => void updatePushPreferences({ approvals: e.target.checked })}
+              />
+              <div>
+                <strong>Approvals and secret requests</strong>
+                <div className="field-note">Notify when an agent pauses and needs your approval or a private credential.</div>
+              </div>
+            </label>
+            <label className="push-toggle-row">
+              <input
+                type="checkbox"
+                checked={push.preferences.scheduled}
+                onChange={(e) => void updatePushPreferences({ scheduled: e.target.checked })}
+              />
+              <div>
+                <strong>Scheduled runs</strong>
+                <div className="field-note">Notify when a scheduled task finishes and posts an update to your Inbox.</div>
+              </div>
+            </label>
+            <label className="push-toggle-row">
+              <input
+                type="checkbox"
+                checked={push.preferences.replies}
+                onChange={(e) => void updatePushPreferences({ replies: e.target.checked })}
+              />
+              <div>
+                <strong>Completed replies</strong>
+                <div className="field-note">Notify whenever a normal chat answer finishes while you are away from the thread.</div>
+              </div>
+            </label>
+          </div>
+
+          <div className="push-devices-section">
+            <div className="push-devices-head">
+              <div className="secret-field-label">Subscribed devices ({push.subscriptions.length})</div>
+              {push.subscriptions.length > 0 && (
+                <button type="button" className="button" disabled={busy} onClick={() => void sendTest()}>
+                  Send test notification
+                </button>
+              )}
+            </div>
+            {push.subscriptions.length === 0 ? (
+              <p className="field-note">No devices are subscribed for your account yet.</p>
+            ) : (
+              <div className="secret-list">
+                {push.subscriptions.map((sub) => (
+                  <div key={sub.id} className="secret-item">
+                    <div className="secret-item-main">
+                      <div className="secret-item-title">
+                        <span>{sub.label ?? endpointHost(sub.endpoint)}</span>
+                        {sub.endpoint === currentEndpoint && <span className="pill-tag">This device</span>}
+                      </div>
+                      <div className="secret-item-meta">{endpointHost(sub.endpoint)}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={busy}
+                      onClick={() => void removeDevice(sub.id, sub.endpoint)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

@@ -28,6 +28,9 @@ import type {
   PendingRequestDecisionInput,
   PersonInviteInfo,
   PersonSummary,
+  PushPreferences,
+  PushStatus,
+  PushSubscriptionSummary,
   RunScheduledTaskResponse,
   SaveGmailCredentialsRequest,
   ScheduledTask,
@@ -37,8 +40,11 @@ import type {
   StartGmailConnectResponse,
   StreamEvent,
   SubmitSecretRequestInput,
+  SubscribePushRequest,
+  TestPushResponse,
   ThreadDetail,
   ThreadSummary,
+  UnsubscribePushRequest,
   UpdateAccountRequest,
   UpdateMemoryRequest,
   UpdatePreferencesRequest,
@@ -310,6 +316,26 @@ export class StafClient {
 
   interrupt(threadId: string): Promise<void> {
     return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/interrupt`);
+  }
+
+  pushStatus(): Promise<PushStatus> {
+    return this.request("GET", "/api/push/status");
+  }
+
+  subscribePush(input: SubscribePushRequest): Promise<PushSubscriptionSummary> {
+    return this.request("POST", "/api/push/subscriptions", input);
+  }
+
+  unsubscribePush(input: UnsubscribePushRequest): Promise<void> {
+    return this.request("DELETE", "/api/push/subscriptions", input);
+  }
+
+  updatePushPreferences(patch: Partial<PushPreferences>): Promise<PushPreferences> {
+    return this.request("PATCH", "/api/push/preferences", patch);
+  }
+
+  testPush(): Promise<TestPushResponse> {
+    return this.request("POST", "/api/push/test");
   }
 
   /**

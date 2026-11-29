@@ -20,6 +20,8 @@ import {
   type PendingRequest,
   type PendingRequestStatus,
   type PersonRole,
+  type PushPreferences,
+  type PushSubscriptionSummary,
   type ScheduledTask,
   type ScheduledTaskRunStatus,
   type SecretRequestField,
@@ -31,8 +33,20 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 export const DEFAULT_PERSON_ID = "default";
+
+export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
+  scheduled: true,
+  approvals: true,
+  replies: false,
+};
+
+export interface StoredPushSubscription extends PushSubscriptionSummary {
+  personId: string;
+  p256dh: string;
+  auth: string;
+}
 
 export interface StoredPerson {
   id: string;
@@ -287,6 +301,33 @@ export class Store {
     if (version < 12) this.migrateToV12();
     if (version < 13) this.migrateToV13();
     if (version < 14) this.migrateToV14();
+    if (version < 15) this.migrateToV15();
+  }
+
+  private migrateToV15(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE push_subscriptions (
+          id TEXT PRIMARY KEY,
+          person_id TEXT NOT NULL,
+          endpoint TEXT NOT NULL UNIQUE,
+          p256dh TEXT NOT NULL,
+          auth TEXT NOT NULL,
+          label TEXT,
+          created_at INTEGER NOT NULL,
+          last_used_at INTEGER
+        )`);
+      this.db.run("CREATE INDEX push_subscriptions_by_person ON push_subscriptions(person_id, created_at DESC)");
+      this.db.run(`
+        CREATE TABLE push_preferences (
+          person_id TEXT PRIMARY KEY,
+          scheduled INTEGER NOT NULL DEFAULT 1,
+          approvals INTEGER NOT NULL DEFAULT 1,
+          replies INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )`);
+      this.db.run("PRAGMA user_version = 15");
+    })();
   }
 
   private migrateToV14(): void {
@@ -1568,11 +1609,165 @@ export class Store {
       this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM preferences WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM push_subscriptions WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM push_preferences WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM auth_sessions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM person_invites WHERE person_id = $id").run({ id });
       deleted = this.db.query("DELETE FROM people WHERE id = $id").run({ id }).changes > 0;
     })();
     return deleted;
+  }
+
+  listPushSubscriptions(personId = DEFAULT_PERSON_ID): StoredPushSubscription[] {
+    const rows = this.db
+      .query(
+        `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
+         FROM push_subscriptions
+         WHERE person_id = $personId
+         ORDER BY created_at DESC`,
+      )
+      .all({ personId }) as Array<{
+      id: string;
+      person_id: string;
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+      label: string | null;
+      created_at: number;
+      last_used_at: number | null;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      personId: row.person_id,
+      endpoint: row.endpoint,
+      p256dh: row.p256dh,
+      auth: row.auth,
+      label: row.label,
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+    }));
+  }
+
+  upsertPushSubscription(input: {
+    id: string;
+    personId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    label: string | null;
+    now?: number;
+  }): StoredPushSubscription {
+    const now = input.now ?? Date.now();
+    this.db
+      .query(
+        `INSERT INTO push_subscriptions (id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at)
+         VALUES ($id, $personId, $endpoint, $p256dh, $auth, $label, $now, NULL)
+         ON CONFLICT(endpoint) DO UPDATE SET
+           person_id = excluded.person_id,
+           p256dh = excluded.p256dh,
+           auth = excluded.auth,
+           label = COALESCE(excluded.label, push_subscriptions.label)`,
+      )
+      .run({
+        id: input.id,
+        personId: input.personId,
+        endpoint: input.endpoint,
+        p256dh: input.p256dh,
+        auth: input.auth,
+        label: input.label,
+        now,
+      });
+    const row = this.db
+      .query(
+        `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
+         FROM push_subscriptions
+         WHERE endpoint = $endpoint`,
+      )
+      .get({ endpoint: input.endpoint }) as {
+      id: string;
+      person_id: string;
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+      label: string | null;
+      created_at: number;
+      last_used_at: number | null;
+    };
+    return {
+      id: row.id,
+      personId: row.person_id,
+      endpoint: row.endpoint,
+      p256dh: row.p256dh,
+      auth: row.auth,
+      label: row.label,
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+    };
+  }
+
+  deletePushSubscription(personId: string, target: { id?: string; endpoint?: string }): boolean {
+    if (target.id) {
+      return (
+        this.db
+          .query("DELETE FROM push_subscriptions WHERE id = $id AND person_id = $personId")
+          .run({ id: target.id, personId }).changes > 0
+      );
+    }
+    if (target.endpoint) {
+      return (
+        this.db
+          .query("DELETE FROM push_subscriptions WHERE endpoint = $endpoint AND person_id = $personId")
+          .run({ endpoint: target.endpoint, personId }).changes > 0
+      );
+    }
+    return false;
+  }
+
+  deletePushSubscriptionById(id: string): void {
+    this.db.query("DELETE FROM push_subscriptions WHERE id = $id").run({ id });
+  }
+
+  touchPushSubscription(id: string, usedAt = Date.now()): void {
+    this.db.query("UPDATE push_subscriptions SET last_used_at = $usedAt WHERE id = $id").run({ id, usedAt });
+  }
+
+  getPushPreferences(personId = DEFAULT_PERSON_ID): PushPreferences {
+    const row = this.db
+      .query("SELECT scheduled, approvals, replies FROM push_preferences WHERE person_id = $personId")
+      .get({ personId }) as { scheduled: number; approvals: number; replies: number } | null;
+    if (!row) return { ...DEFAULT_PUSH_PREFERENCES };
+    return {
+      scheduled: row.scheduled === 1,
+      approvals: row.approvals === 1,
+      replies: row.replies === 1,
+    };
+  }
+
+  updatePushPreferences(patch: Partial<PushPreferences>, personId = DEFAULT_PERSON_ID): PushPreferences {
+    const current = this.getPushPreferences(personId);
+    const next: PushPreferences = {
+      scheduled: patch.scheduled ?? current.scheduled,
+      approvals: patch.approvals ?? current.approvals,
+      replies: patch.replies ?? current.replies,
+    };
+    this.db
+      .query(
+        `INSERT INTO push_preferences (person_id, scheduled, approvals, replies, updated_at)
+         VALUES ($personId, $scheduled, $approvals, $replies, $now)
+         ON CONFLICT(person_id) DO UPDATE SET
+           scheduled = excluded.scheduled,
+           approvals = excluded.approvals,
+           replies = excluded.replies,
+           updated_at = excluded.updated_at`,
+      )
+      .run({
+        personId,
+        scheduled: next.scheduled ? 1 : 0,
+        approvals: next.approvals ? 1 : 0,
+        replies: next.replies ? 1 : 0,
+        now: Date.now(),
+      });
+    return next;
   }
 
   createAuthSession(input: {
