@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { resolvePaths, VERSION } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 
 const apps: App[] = [];
@@ -116,6 +116,64 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
       gate.resolve();
       abort.abort();
     }
+  });
+
+  test("public health shows liveness only, and harness status needs sign-in and shares one probe", async () => {
+    let probes = 0;
+    let hold: Promise<void> | null = null;
+    const harness = new class extends FakeHarness {
+      override async status() {
+        probes++;
+        if (hold) await hold;
+        return { ...(await super.status()), account: "owner@example.com" };
+      }
+    }({ id: "codex" });
+    const { url } = startApp({ harness });
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
+    const member = browserClient(url).client;
+    await member.login({ username: "member", password: "member-password" });
+
+    const health = await fetch(`${url}/api/health`);
+    expect(await health.json()).toEqual({ version: VERSION });
+    await expect(new StafClient(url).listHarnesses()).rejects.toMatchObject({ status: 401 });
+    expect(probes).toBe(0);
+
+    const gate = Promise.withResolvers<void>();
+    hold = gate.promise;
+    const pending = Promise.all([owner.listHarnesses(), owner.listHarnesses(), member.listHarnesses()]);
+    while (probes === 0) await Bun.sleep(5);
+    await Bun.sleep(50);
+    gate.resolve();
+    const [ownerView, , memberView] = await pending;
+    expect(probes).toBe(1);
+    expect(ownerView).toEqual([expect.objectContaining({ id: "codex", ready: true, account: "owner@example.com" })]);
+    expect(memberView).toEqual([{ id: "codex", label: "Fake codex", program: "Fake", signIn: "machine", ready: true }]);
+  });
+
+  test("two requests that use the same reset link at once cannot both change the password", async () => {
+    const { url } = startApp();
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    const alex = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-0" });
+    const oldDevice = browserClient(url).client;
+    await oldDevice.login({ username: "alex", password: "alex-password-0" });
+    const reset = await owner.createPersonInvite(alex.person.id);
+
+    const passwords = ["alex-password-1", "alex-password-2"];
+    const results = await Promise.allSettled(
+      passwords.map((password) => new StafClient(url).acceptInvite(reset.inviteToken, { password })),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const lost = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(lost.reason).toMatchObject({ status: 404 });
+
+    const winner = passwords[results.findIndex((r) => r.status === "fulfilled")]!;
+    const loser = passwords.find((p) => p !== winner)!;
+    await expect(new StafClient(url).login({ username: "alex", password: loser })).rejects.toMatchObject({ status: 401 });
+    await new StafClient(url).login({ username: "alex", password: winner });
+    expect((await oldDevice.authStatus()).authenticated).toBe(false);
   });
 
   test("replacing a shared browser cookie closes the prior stream and rejects its reconnect", async () => {

@@ -473,7 +473,7 @@ export interface HarnessInfo {
   signIn: "staf" | "machine";
   /** Whether the harness is signed in, when Staf can tell. */
   signedIn?: boolean;
-  /** The signed-in account, such as an email address, when Staf can tell. */
+  /** The signed-in account, such as an email address, when Staf can tell. Only the host owner sees it. */
   account?: string;
 }
 
@@ -492,9 +492,9 @@ export interface ModelInfo {
   fastNote?: string;
 }
 
+/** What `/api/health` returns to anyone who can reach the host. Harness status needs sign-in. */
 export interface HealthInfo {
   version: string;
-  harnesses: HarnessInfo[];
 }
 
 export interface CreateThreadRequest {

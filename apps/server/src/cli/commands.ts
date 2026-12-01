@@ -5,6 +5,7 @@ import {
   isMemoryBlock,
   memoryBlockLabel,
   type Activity,
+  type HarnessInfo,
   type Message,
   StafApiError,
   StafClient,
@@ -201,17 +202,27 @@ export async function status(): Promise<number> {
   try {
     const health = await api.health();
     process.stdout.write(`Staf ${health.version} is running at ${api.baseUrl}\n`);
-    for (const harness of health.harnesses) {
-      const state = harness.ready ? "ready" : `not ready: ${harness.detail ?? "unknown reason"}`;
-      const tag = harness.experimental ? " (experimental)" : "";
-      process.stdout.write(`  ${harness.label} via ${harness.program}${tag}: ${state}\n`);
-      if (harness.note) process.stdout.write(dim(`    ${harness.note}\n`));
-    }
-    return 0;
   } catch {
     process.stdout.write(`Staf is not running at ${api.baseUrl}.\n`);
     return 1;
   }
+  let harnesses: HarnessInfo[];
+  try {
+    harnesses = await api.listHarnesses();
+  } catch (error) {
+    if (error instanceof StafApiError && error.status === 401) {
+      process.stdout.write(dim("  Sign in with `staf auth login` to see the harnesses.\n"));
+      return 0;
+    }
+    throw error;
+  }
+  for (const harness of harnesses) {
+    const state = harness.ready ? "ready" : `not ready: ${harness.detail ?? "unknown reason"}`;
+    const tag = harness.experimental ? " (experimental)" : "";
+    process.stdout.write(`  ${harness.label} via ${harness.program}${tag}: ${state}\n`);
+    if (harness.note) process.stdout.write(dim(`    ${harness.note}\n`));
+  }
+  return 0;
 }
 
 export async function login(args: string[]): Promise<number> {

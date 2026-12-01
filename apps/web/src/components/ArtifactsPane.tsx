@@ -7,7 +7,7 @@ import {
   openThread,
   useAgentArtifacts,
 } from "../store.ts";
-import { formatFileSize } from "./Attachments.tsx";
+import { downloadUrl, formatFileSize } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -43,10 +43,6 @@ function formatDate(ms: number): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function downloadUrl(url: string): string {
-  return `${url}${url.includes("?") ? "&" : "?"}download=1`;
 }
 
 export function ArtifactsPane({ agent }: { agent: AgentSummary }) {

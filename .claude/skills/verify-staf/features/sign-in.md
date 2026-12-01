@@ -42,7 +42,8 @@ Preconditions:
   "Change password", with a `Current password` field and an `Update password` button.
 - **The API is closed.** Run `curl -s -o /dev/null -w '%{http_code}' "$STAF_BASE_URL/api/threads"`.
   It prints `401`. `$V cli threads` exits `1` with `Sign in to continue.` (`/api/health` and
-  `/api/auth/status` stay open.)
+  `/api/auth/status` stay open. `/api/health` returns only the version, and `/api/harnesses`
+  prints `401`.)
 - **Sign in the CLI.** Run `$V cli auth login --username owner --password verify-pass-123`. Stdout
   is `Signed in as Owner (@owner).` Then `$V cli auth whoami` prints
   `Owner (@owner, owner) — signed in`.

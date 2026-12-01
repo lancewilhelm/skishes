@@ -1904,8 +1904,29 @@ export class Store {
     return row ? toPersonInvite(row) : null;
   }
 
-  markPersonInviteUsed(id: string, now = Date.now()): void {
-    this.db.query("UPDATE person_invites SET used_at = $now WHERE id = $id").run({ id, now });
+  /**
+   * Uses an invite or reset link and sets the person's password in one transaction. Returns null,
+   * and changes nothing, when the link was already used, replaced, or has expired.
+   */
+  acceptPersonInvite(input: {
+    invite: StoredPersonInvite;
+    passwordHash: string;
+    name?: string;
+    now: number;
+  }): StoredPerson | null {
+    const { invite, now } = input;
+    return this.db.transaction(() => {
+      const used = this.db
+        .query("UPDATE person_invites SET used_at = $now WHERE id = $id AND used_at IS NULL AND expires_at > $now")
+        .run({ id: invite.id, now }).changes;
+      if (used === 0) return null;
+      const person = this.updatePerson(invite.personId, {
+        ...(input.name ? { name: input.name } : {}),
+        passwordHash: input.passwordHash,
+      });
+      if (invite.kind === "reset") this.deleteAuthSessionsForPerson(invite.personId);
+      return person;
+    })();
   }
 
   getPluginState<T = unknown>(key: string): T | null {
@@ -2115,7 +2136,8 @@ function publicMessageStats(meta: StoredMessageMeta): MessageStats {
 }
 
 function attachmentUrl(id: string): string {
-  return `/api/attachments/${encodeURIComponent(id)}`;
+  // Hosts before v=2 let browsers keep the bare URL for a year, so the app asks for a new one.
+  return `/api/attachments/${encodeURIComponent(id)}?v=2`;
 }
 
 function toAttachment(row: AttachmentRow): StoredAttachment {

@@ -37,6 +37,8 @@ export interface AppOptions {
   gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** How long one push delivery may take. Tests shorten it. */
+  pushTimeoutMs?: number;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -120,6 +122,7 @@ export function createApp(options: AppOptions): App {
     bus,
     getPublicUrl: () => publicUrl,
     ...(options.pushFetch ? { fetchImpl: options.pushFetch } : {}),
+    ...(options.pushTimeoutMs ? { timeoutMs: options.pushTimeoutMs } : {}),
   });
   const requests = new PendingRequestService(store, secrets, bus, (request, personId) => {
     void push.notifyPendingRequest(personId, request);

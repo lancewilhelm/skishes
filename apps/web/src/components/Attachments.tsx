@@ -5,6 +5,10 @@ import { Icon } from "./Icon.tsx";
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const TEXT_PREVIEW_MIMES = new Set(["text/plain", "text/markdown", "text/csv", "application/json"]);
 
+export function downloadUrl(url: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}download=1`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
@@ -57,7 +61,7 @@ function ImageAttachment({ attachment }: { attachment: Attachment }) {
         <span className="attachment-size">{formatFileSize(attachment.sizeBytes)}</span>
         <a
           className="attachment-icon-link"
-          href={`${attachment.url}?download=1`}
+          href={downloadUrl(attachment.url)}
           download={attachment.name}
           aria-label={`Download ${attachment.name}`}
           title="Download"
@@ -113,7 +117,7 @@ function FileAttachment({ attachment }: { attachment: Attachment }) {
           )}
           <a
             className="attachment-icon-link"
-            href={`${attachment.url}?download=1`}
+            href={downloadUrl(attachment.url)}
             download={attachment.name}
             aria-label={`Download ${attachment.name}`}
             title="Download"

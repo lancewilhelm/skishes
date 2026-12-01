@@ -32,6 +32,12 @@ const PUSH_TTL_SECONDS = 24 * 3600;
 const PRESENCE_TTL_MS = 45_000;
 const MAX_LABEL_LEN = 80;
 const MAX_BODY_CHARS = 180;
+const PUSH_TIMEOUT_MS = 10_000;
+/**
+ * The browser push services that Staf delivers to, each with its subdomains: Chrome and other
+ * Chromium browsers (FCM), Firefox (Autopush), Safari (Apple), and Edge on Windows (WNS).
+ */
+const PUSH_SERVICE_DOMAINS = ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"];
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -67,6 +73,8 @@ export interface PushServiceOptions {
   bus: EventBus;
   getPublicUrl: () => string | null;
   fetchImpl?: FetchLike;
+  /** How long one delivery may take before Staf gives up on it. */
+  timeoutMs?: number;
 }
 
 /** Generates a fresh P-256 VAPID keypair in uncompressed base64url public + JWK private form. */
@@ -358,6 +366,12 @@ export class PushService {
 
     await Promise.all(
       subs.map(async (sub) => {
+        if (!isPushServiceEndpoint(sub.endpoint)) {
+          // Saved before Staf checked destinations. It can never be delivered, so it is removed.
+          removed += 1;
+          this.options.store.deletePushSubscriptionById(sub.id);
+          return;
+        }
         try {
           const encrypted = encryptWebPushPayload(jsonPayload, sub.p256dh, sub.auth);
           const authorization = buildVapidAuthHeader(sub.endpoint, subject, vapid.publicKey, vapid.privateKey);
@@ -371,6 +385,9 @@ export class PushService {
               urgency: payload.urgency ?? "normal",
             },
             body: encrypted,
+            // A push service answers directly. A redirect could point at the host's own network.
+            redirect: "manual",
+            signal: AbortSignal.timeout(this.options.timeoutMs ?? PUSH_TIMEOUT_MS),
           });
           if (res.status >= 200 && res.status < 300) {
             sent += 1;
@@ -442,10 +459,21 @@ function validateEndpoint(raw: unknown): string {
   } catch {
     throw new ChatError(400, "Push subscription endpoint must be a valid URL.");
   }
-  if (parsed.protocol !== "https:") {
-    throw new ChatError(400, "Push subscription endpoint must use https://.");
+  if (!isPushServiceEndpoint(parsed.toString())) {
+    throw new ChatError(400, "Push subscription endpoint must be a browser push service over https://.");
   }
   return parsed.toString();
+}
+
+function isPushServiceEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") return false;
+  return PUSH_SERVICE_DOMAINS.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`));
 }
 
 function decodeBase64Url(raw: string): Buffer {

@@ -149,6 +149,11 @@ access requires a password on the host owner's account and an allowed external h
    [Tailscale](https://tailscale.com) with `tailscale serve`, which gives your devices a
    private HTTPS address without opening any router ports.
 
+Before someone signs in, the host answers only a health check, the sign-in routes, and
+invite links. The health check at `/api/health` returns the Staf version and nothing about
+the AI providers. The provider status in Settings and in `staf status` needs sign-in, and
+only the host owner sees which provider account each harness uses.
+
 ### Tailscale Serve (recommended)
 
 Keep Staf listening on `127.0.0.1`, pass your Tailscale HTTPS address in
@@ -186,7 +191,8 @@ When opened over HTTPS (such as via Tailscale Serve):
 Staf bundles its manifest, service worker (`/sw.js`), and icons locally inside the binary
 with no third-party assets. The service worker never caches `/api/` responses or event
 streams; it shows a simple offline screen if the host is unreachable and handles incoming
-Web Push notifications.
+Web Push notifications. Attachments and workspace files tell the browser not to store
+them, so the next person who signs in on a shared browser cannot open them from its cache.
 
 ### Push notifications
 
@@ -202,6 +208,11 @@ Open **Settings → Notifications** on any device that is signed in over HTTPS (
   (mode `0600`). Notifications are encrypted end-to-end with RFC 8291 (`aes128gcm`) and
   sent directly from your host to each browser's standard push endpoint without any
   third-party relay or account.
+- Staf accepts only the push services of Chrome and other Chromium browsers
+  (`fcm.googleapis.com`), Firefox (`push.services.mozilla.com`), Safari (`push.apple.com`),
+  and Edge on Windows (`notify.windows.com`), over HTTPS on the standard port. It removes
+  any other saved device the next time it sends, never follows a redirect from a push
+  service, and gives up on a delivery after 10 seconds.
 - Signing out automatically unregisters that browser's push endpoint so that shared
   devices do not continue receiving alerts for the previous account.
 
