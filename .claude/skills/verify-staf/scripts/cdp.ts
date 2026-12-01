@@ -8,6 +8,7 @@
 //   open <path-or-url>                     navigate; a path such as / is joined to the run's URL
 //   click --role <role> --name <name> [--nth N] [--dialog accept|dismiss]
 //   fill --role <role> --name <name> --value <text> [--nth N]
+//   select --role combobox --name <name> --value <option label or value> [--nth N]
 //   press <Enter|Escape|Tab>
 //   wait --text <text> [--timeout ms]      wait until the page text contains <text>
 //   wait-gone --text <text> [--timeout ms] wait until the page text no longer contains <text>
@@ -300,6 +301,28 @@ async function main(): Promise<void> {
           functionDeclaration: "function () { if (this.select) this.select(); }",
         });
         await cdp.send("Input.insertText", { text: value });
+        break;
+      }
+      case "select": {
+        // Headless Chrome cannot show a <select> menu, so pick the option and fire the same
+        // input and change events that the browser fires when a person picks it.
+        const node = await locate(cdp, args);
+        const label = requireFlag(args, "value");
+        const { object } = await cdp.send("DOM.resolveNode", { backendNodeId: node });
+        const { result } = await cdp.send("Runtime.callFunctionOn", {
+          objectId: object.objectId,
+          arguments: [{ value: label }],
+          returnByValue: true,
+          functionDeclaration: `function (label) {
+            const option = [...(this.options ?? [])].find((o) => o.label === label || o.value === label);
+            if (!option) return false;
+            this.value = option.value;
+            this.dispatchEvent(new Event("input", { bubbles: true }));
+            this.dispatchEvent(new Event("change", { bubbles: true }));
+            return true;
+          }`,
+        });
+        if (result.value !== true) fail(`no option "${label}" in that list`);
         break;
       }
       case "press": {

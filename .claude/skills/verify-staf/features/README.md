@@ -61,6 +61,9 @@ state, commands, and observable proof.
 - [Threads](./threads.md): list, open, and delete conversations from the sidebar and the CLI.
 - [Agents](./agents.md): create an agent and edit its name and instructions.
 - [Memory](./memory.md): add an agent's memory from the CLI or the web app, and see it on both.
+- [Scheduled tasks](./scheduled-tasks.md): create a script task in the web app, force its
+  summary to fail, restart the host, and see one Inbox alert after the retry, with the script
+  run once and the next poll quiet.
 - [Sign-in](./sign-in.md): set the owner's password, then sign out and back in on the web and
   the CLI.
 - [Real harnesses](./real-harness.md): real Codex and Claude Code turns from the CLI and the

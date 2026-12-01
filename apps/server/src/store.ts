@@ -33,7 +33,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -191,6 +191,20 @@ interface ScheduledTaskRow {
   updated_at: number;
 }
 
+interface ScheduledBatchRow {
+  id: string;
+  task_id: string;
+  occurrence_at: number;
+  message: string;
+  status: ScheduledBatchStatus;
+  attempts: number;
+  next_attempt_at: number | null;
+  thread_id: string | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
 interface AttachmentRow {
   id: string;
   thread_id: string;
@@ -240,6 +254,32 @@ export interface StoredThread extends ThreadSummary {
 
 export interface StoredScheduledTask extends ScheduledTask {
   personId: string;
+}
+
+/**
+ * A pending batch waits for its summary. A delivered one reached the Inbox. A failed one ran
+ * out of attempts, and its output stays in the thread of its last attempt.
+ */
+export type ScheduledBatchStatus = "pending" | "delivered" | "failed";
+
+/** What one run's check script found, saved before Staf asks the agent for a summary. */
+export interface ScheduledBatch {
+  id: string;
+  taskId: string;
+  /** The scheduled time of the run that found it, or the time of a Run now. */
+  occurrenceAt: number;
+  /** The message that Staf sends to the agent: the script output and the task's prompt. */
+  message: string;
+  status: ScheduledBatchStatus;
+  /** Summary attempts so far. */
+  attempts: number;
+  /** When a pending batch may be tried again. */
+  nextAttemptAt: number | null;
+  /** The Inbox thread of the latest attempt. Retries reuse it. */
+  threadId: string | null;
+  lastError: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface StoredMemoryEntry extends MemoryEntry {
@@ -302,6 +342,29 @@ export class Store {
     if (version < 13) this.migrateToV13();
     if (version < 14) this.migrateToV14();
     if (version < 15) this.migrateToV15();
+    if (version < 16) this.migrateToV16();
+  }
+
+  private migrateToV16(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE scheduled_batches (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL REFERENCES scheduled_tasks(id) ON DELETE CASCADE,
+          occurrence_at INTEGER NOT NULL,
+          message TEXT NOT NULL,
+          status TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at INTEGER,
+          thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL,
+          last_error TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          UNIQUE (task_id, occurrence_at)
+        )`);
+      this.db.run("CREATE INDEX scheduled_batches_due ON scheduled_batches(status, next_attempt_at)");
+      this.db.run("PRAGMA user_version = 16");
+    })();
   }
 
   private migrateToV15(): void {
@@ -1216,6 +1279,25 @@ export class Store {
     return rows.map(toScheduledTask);
   }
 
+  /**
+   * Advances a task's schedule past one occurrence, but only while the task is still enabled
+   * and still due at that time. Returns the task as it is now, or null when an edit, a pause,
+   * a deletion, or another tick changed it first.
+   */
+  claimScheduledOccurrence(
+    id: string,
+    occurrenceAt: number,
+    next: { enabled: boolean; nextRunAt: number | null },
+  ): StoredScheduledTask | null {
+    const claimed = this.db
+      .query(
+        `UPDATE scheduled_tasks SET enabled = $enabled, next_run_at = $nextRunAt, updated_at = $now
+         WHERE id = $id AND enabled = 1 AND next_run_at = $occurrenceAt`,
+      )
+      .run({ id, occurrenceAt, enabled: next.enabled ? 1 : 0, nextRunAt: next.nextRunAt, now: Date.now() });
+    return claimed.changes === 1 ? this.getScheduledTask(id) : null;
+  }
+
   updateScheduledTask(
     id: string,
     patch: {
@@ -1287,6 +1369,93 @@ export class Store {
 
   deleteScheduledTask(id: string): boolean {
     return this.db.query("DELETE FROM scheduled_tasks WHERE id = $id").run({ id }).changes > 0;
+  }
+
+  createScheduledBatch(input: { taskId: string; occurrenceAt: number; message: string; now: number }): ScheduledBatch {
+    const batch: ScheduledBatch = {
+      id: crypto.randomUUID(),
+      taskId: input.taskId,
+      occurrenceAt: input.occurrenceAt,
+      message: input.message,
+      status: "pending",
+      attempts: 0,
+      nextAttemptAt: input.now,
+      threadId: null,
+      lastError: null,
+      createdAt: input.now,
+      updatedAt: input.now,
+    };
+    this.db
+      .query(
+        `INSERT INTO scheduled_batches (
+           id, task_id, occurrence_at, message, status, attempts, next_attempt_at, thread_id, last_error,
+           created_at, updated_at
+         ) VALUES (
+           $id, $taskId, $occurrenceAt, $message, $status, 0, $nextAttemptAt, NULL, NULL, $createdAt, $updatedAt
+         )`,
+      )
+      .run({
+        id: batch.id,
+        taskId: batch.taskId,
+        occurrenceAt: batch.occurrenceAt,
+        message: batch.message,
+        status: batch.status,
+        nextAttemptAt: batch.nextAttemptAt,
+        createdAt: batch.createdAt,
+        updatedAt: batch.updatedAt,
+      });
+    return batch;
+  }
+
+  getScheduledBatch(id: string): ScheduledBatch | null {
+    const row = this.db.query("SELECT * FROM scheduled_batches WHERE id = $id").get({ id }) as ScheduledBatchRow | null;
+    return row ? toScheduledBatch(row) : null;
+  }
+
+  listScheduledBatches(taskId: string): ScheduledBatch[] {
+    const rows = this.db
+      .query("SELECT * FROM scheduled_batches WHERE task_id = $taskId ORDER BY occurrence_at")
+      .all({ taskId }) as ScheduledBatchRow[];
+    return rows.map(toScheduledBatch);
+  }
+
+  /** Pending batches whose next attempt is due, oldest first. */
+  listDueScheduledBatches(now: number): ScheduledBatch[] {
+    const rows = this.db
+      .query(
+        `SELECT * FROM scheduled_batches
+         WHERE status = 'pending' AND next_attempt_at <= $now
+         ORDER BY next_attempt_at, occurrence_at`,
+      )
+      .all({ now }) as ScheduledBatchRow[];
+    return rows.map(toScheduledBatch);
+  }
+
+  updateScheduledBatch(
+    id: string,
+    patch: Partial<Pick<ScheduledBatch, "status" | "attempts" | "nextAttemptAt" | "threadId" | "lastError">>,
+    now = Date.now(),
+  ): ScheduledBatch | null {
+    const current = this.getScheduledBatch(id);
+    if (!current) return null;
+    const next: ScheduledBatch = { ...current, ...patch, updatedAt: now };
+    this.db
+      .query(
+        `UPDATE scheduled_batches SET
+           status = $status, attempts = $attempts, next_attempt_at = $nextAttemptAt, thread_id = $threadId,
+           last_error = $lastError, updated_at = $updatedAt
+         WHERE id = $id`,
+      )
+      .run({
+        id,
+        status: next.status,
+        attempts: next.attempts,
+        nextAttemptAt: next.nextAttemptAt,
+        threadId: next.threadId,
+        lastError: next.lastError,
+        updatedAt: next.updatedAt,
+      });
+    return next;
   }
 
   deleteScheduledTasksForAgent(agentId: string, personId = DEFAULT_PERSON_ID): number {
@@ -2194,6 +2363,22 @@ function toScheduledTask(row: ScheduledTaskRow): StoredScheduledTask {
     lastRunThreadId: row.last_run_thread_id,
     lastRunStatus: row.last_run_status,
     lastRunError: row.last_run_error,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    occurrenceAt: row.occurrence_at,
+    message: row.message,
+    status: row.status,
+    attempts: row.attempts,
+    nextAttemptAt: row.next_attempt_at,
+    threadId: row.thread_id,
+    lastError: row.last_error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

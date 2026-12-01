@@ -7,6 +7,8 @@
 #                                       $STAF_VERIFY_REAL_HOME/harness (default ~/.staf-verify)
 #   staf-verify.sh login codex          sign the real-mode Codex home in to ChatGPT (once)
 #   staf-verify.sh doctor               read-only health check of this run's host
+#   staf-verify.sh restart [NAME=VALUE ...]
+#                                       restart the host on the same data and port, with optional settings
 #   staf-verify.sh cli <staf args...>   run the staf CLI against this run's host, saving a transcript
 #   staf-verify.sh browser <cmd ...>    drive this run's headless Chrome (see cdp.ts)
 #   staf-verify.sh down                 stop what this run started and remove its data, keeping evidence
@@ -45,40 +47,24 @@ done
 
 free_port() { bun -e 'const s=Bun.listen({hostname:"127.0.0.1",port:0,socket:{data(){}}});console.log(s.port);s.stop(true)'; }
 
-cmd_up() {
-  local mode=fake
-  if [ "${1:-}" = "--real" ]; then mode=real; shift; fi
-  local id="${1:-$(date +%Y%m%d-%H%M%S)-$$}"
-  local run="$ROOT/$id"
-  [ -e "$run" ] && die "run folder $run already exists; pick another run id"
-  mkdir -p "$run/home" "$run/evidence" "$run/logs"
-  chmod 700 "$run/home"
+# Starts this run's host in the background from the current source and writes its PID to
+# <run>/server.pid. Arguments after the mode are extra NAME=VALUE settings for the host.
+start_host() {
+  local run="$1" port="$2" mode="$3"; shift 3
   local harness_env=(STAF_HARNESS=fake)
-  if [ "$mode" = real ]; then
-    # Link, never copy, the persistent harness homes. `down` removes only the link.
-    mkdir -p "$REAL_HOME/harness"
-    chmod 700 "$REAL_HOME" "$REAL_HOME/harness"
-    ln -s "$REAL_HOME/harness" "$run/home/harness"
-    harness_env=()
-  fi
-  local port; port="$(free_port)"
+  [ "$mode" = real ] && harness_env=()
   (
     cd "$REPO"
-    env -i "${CLEAN_ENV[@]}" STAF_HOME="$run/home" STAF_PORT="$port" STAF_HOST=127.0.0.1 ${harness_env[@]+"${harness_env[@]}"} \
-      nohup bun apps/server/src/main.ts serve >"$run/logs/server.log" 2>&1 &
+    env -i "${CLEAN_ENV[@]}" STAF_HOME="$run/home" STAF_PORT="$port" STAF_HOST=127.0.0.1 ${harness_env[@]+"${harness_env[@]}"} "$@" \
+      nohup bun apps/server/src/main.ts serve >>"$run/logs/server.log" 2>&1 &
     echo $! >"$run/server.pid"
   )
-  local pid; pid="$(cat "$run/server.pid")"
-  cat >"$run/state.env" <<EOF
-RUN_DIR='$run'
-STAF_HOME_DIR='$run/home'
-STAF_PORT_NUM='$port'
-STAF_BASE_URL='http://127.0.0.1:$port'
-SERVER_PID='$pid'
-EVIDENCE_DIR='$run/evidence'
-GIT_REV='$(current_rev)'
-MODE='$mode'
-EOF
+}
+
+# Ready means usable: the API answers (listing the fake harness in fake mode), the default agent
+# exists, and the web app's HTML is served. Real harnesses report their own readiness in doctor.
+wait_ready() {
+  local run="$1" port="$2" mode="$3" pid="$4"
   # Ready means usable: the API answers, the harness list answers (and names the fake harness in
   # fake mode), the default agent exists, and the web app's HTML is served. Real harnesses report
   # their own readiness in doctor. The harness list needs sign-in, which is off on a fresh host.
@@ -90,12 +76,73 @@ EOF
       && curl -fsS "$url/api/harnesses" 2>/dev/null | grep -q "$want" \
       && curl -fsS "$url/api/agents" 2>/dev/null | grep -q '"id":"default"' \
       && curl -fsS "$url/" 2>/dev/null | grep -qi '<div id="root"'; then
-      printf 'Staf is ready at %s\nexport STAF_VERIFY_RUN=%s\n' "$url" "$run"
       return 0
     fi
     sleep 0.2
   done
   die "the host did not become ready in 30 seconds; see $run/logs/server.log"
+}
+
+# Stops this run's host with SIGTERM, so it shuts down as it would for a person, and waits
+# up to 5 seconds before it uses SIGKILL.
+stop_host() {
+  if kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill "$SERVER_PID"
+    for _ in $(seq 1 50); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.1; done
+    kill -0 "$SERVER_PID" 2>/dev/null && kill -9 "$SERVER_PID"
+  fi
+  return 0
+}
+
+cmd_up() {
+  local mode=fake
+  if [ "${1:-}" = "--real" ]; then mode=real; shift; fi
+  local id="${1:-$(date +%Y%m%d-%H%M%S)-$$}"
+  local run="$ROOT/$id"
+  [ -e "$run" ] && die "run folder $run already exists; pick another run id"
+  mkdir -p "$run/home" "$run/evidence" "$run/logs"
+  chmod 700 "$run/home"
+  if [ "$mode" = real ]; then
+    # Link, never copy, the persistent harness homes. `down` removes only the link.
+    mkdir -p "$REAL_HOME/harness"
+    chmod 700 "$REAL_HOME" "$REAL_HOME/harness"
+    ln -s "$REAL_HOME/harness" "$run/home/harness"
+  fi
+  local port; port="$(free_port)"
+  start_host "$run" "$port" "$mode"
+  local pid; pid="$(cat "$run/server.pid")"
+  cat >"$run/state.env" <<EOF
+RUN_DIR='$run'
+STAF_HOME_DIR='$run/home'
+STAF_PORT_NUM='$port'
+STAF_BASE_URL='http://127.0.0.1:$port'
+SERVER_PID='$pid'
+EVIDENCE_DIR='$run/evidence'
+GIT_REV='$(current_rev)'
+MODE='$mode'
+EOF
+  wait_ready "$run" "$port" "$mode" "$pid"
+  printf 'Staf is ready at http://127.0.0.1:%s\nexport STAF_VERIFY_RUN=%s\n' "$port" "$run"
+}
+
+# Restarts the host on the same data folder and port, from the current source. Each argument is a
+# NAME=VALUE setting for the new host only, such as STAF_FAKE_FAIL="The model is unavailable."
+cmd_restart() {
+  need_run
+  local arg
+  for arg in "$@"; do
+    [[ "$arg" =~ ^[A-Z][A-Z0-9_]*= ]] || die "restart takes only NAME=VALUE settings, not '$arg'"
+  done
+  stop_host
+  start_host "$RUN_DIR" "$STAF_PORT_NUM" "${MODE:-fake}" "$@"
+  local pid; pid="$(cat "$RUN_DIR/server.pid")"
+  {
+    grep -v -e '^SERVER_PID=' -e '^GIT_REV=' "$RUN_DIR/state.env"
+    printf "SERVER_PID='%s'\nGIT_REV='%s'\n" "$pid" "$(current_rev)"
+  } >"$RUN_DIR/state.env.next"
+  mv "$RUN_DIR/state.env.next" "$RUN_DIR/state.env"
+  wait_ready "$RUN_DIR" "$STAF_PORT_NUM" "${MODE:-fake}" "$pid"
+  printf 'Staf restarted at %s (pid %s)%s\n' "$STAF_BASE_URL" "$pid" "${*:+ with $*}"
 }
 
 cmd_doctor() {
@@ -174,11 +221,7 @@ cmd_down() {
     kill "$(cat "$RUN_DIR/chrome.pid")" 2>/dev/null || true
     rm -f "$RUN_DIR/chrome.pid"
   fi
-  if kill -0 "$SERVER_PID" 2>/dev/null; then
-    kill "$SERVER_PID"
-    for _ in $(seq 1 50); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.1; done
-    kill -0 "$SERVER_PID" 2>/dev/null && kill -9 "$SERVER_PID"
-  fi
+  stop_host
   sleep 0.3
   # rm -rf removes the harness link itself, never the persistent folder that it points to.
   rm -rf "$RUN_DIR/home" "$RUN_DIR/chrome-profile"
@@ -189,8 +232,9 @@ case "${1:-}" in
   up) shift; cmd_up "$@" ;;
   login) shift; cmd_login "$@" ;;
   doctor) cmd_doctor ;;
+  restart) shift; cmd_restart "$@" ;;
   cli) shift; cmd_cli "$@" ;;
   browser) shift; cmd_browser "$@" ;;
   down) cmd_down ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
 esac

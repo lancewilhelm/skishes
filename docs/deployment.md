@@ -124,6 +124,9 @@ and `STAF_LAUNCHCTL` (default `/bin/launchctl`).
 - Run `staf serve` as a systemd user service, with the same data layout.
 - Sign in to harnesses with `staf login codex --device-auth`, which works without a
   browser on the server.
+- Scheduled tasks with a workspace script do not run on Linux unless you set
+  `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`, because Staf cannot sandbox them there yet.
+  See [Automations](automations.md#calling-staf-tools-from-scripts-staf-tool).
 
 ### Unraid (Planned)
 

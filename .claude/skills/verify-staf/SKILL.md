@@ -44,7 +44,20 @@ not carry between tool calls, so put it in front of each command, for example
 `STAF_VERIFY_RUN=/path/to/run $V doctor`.
 
 The host runs the source as it was at launch, with no file watching. After you change code, run
-`down` and `up` again. `doctor` reports a changed repo.
+`down` and `up` again, or `restart` to keep the run's data. `doctor` reports a changed repo.
+
+### Restart
+
+```sh
+$V restart                                         # same data folder, port, and browser
+$V restart STAF_FAKE_FAIL="The model is unavailable."
+```
+
+`restart` stops the host with SIGTERM, the way a person stops Staf, and starts it again from the
+current source on the same data folder and port. Each `NAME=VALUE` argument goes into the new
+host's environment only, until the next `restart`. Use it to check behavior across a restart,
+because `down` deletes the data folder. With `STAF_HARNESS=fake`, `STAF_FAKE_FAIL` makes every
+fake turn fail with that error.
 
 ### Real mode
 
@@ -94,6 +107,7 @@ $V browser start                                   # once per run
 $V browser open /                                  # a path joins the run's URL
 $V browser click --role button --name "New chat"
 $V browser fill --role textbox --name Message --value "hello"
+$V browser select --role combobox --name "Interval unit" --value minutes   # pick a <select> option
 $V browser press Enter                             # Enter, Escape, or Tab
 $V browser wait --text "You said: hello"           # waits up to 10 s (--timeout ms)
 $V browser wait-gone --text "Thinking"

@@ -4,7 +4,14 @@ import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { AuthService } from "./auth.ts";
 import { EventBus } from "./bus.ts";
 import { ChatService } from "./chat.ts";
-import { isLoopbackHost, normalizeHostEntry, type Paths, resolveAllowedHosts, resolvePublicUrl } from "./config.ts";
+import {
+  isLoopbackHost,
+  normalizeHostEntry,
+  type Paths,
+  resolveAllowedHosts,
+  resolvePublicUrl,
+  type ScriptRunner,
+} from "./config.ts";
 import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
@@ -39,6 +46,10 @@ export interface AppOptions {
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** How long one push delivery may take. Tests shorten it. */
   pushTimeoutMs?: number;
+  /** How long a scheduled script may run. Tests shorten it. */
+  scriptTimeoutMs?: number;
+  /** How scheduled scripts run. It defaults to what this platform and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  scriptRunner?: ScriptRunner;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -109,7 +120,10 @@ export function createApp(options: AppOptions): App {
       }),
       antigravityAdapter({ home: paths.antigravityHome }),
       new ClaudeAdapter({ stafHome: paths.home }),
-      ...(options.harnessOverride === "fake" ? [new FakeHarness({ delayMs: 40 })] : []),
+      // STAF_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
+      ...(options.harnessOverride === "fake"
+        ? [new FakeHarness({ delayMs: 40, ...(process.env.STAF_FAKE_FAIL ? { fail: process.env.STAF_FAKE_FAIL } : {}) })]
+        : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
   const runTokens = new RunTokenStore();
@@ -152,6 +166,8 @@ export function createApp(options: AppOptions): App {
     runTokens,
     getServerUrl: () => serverUrl,
     stafHome: paths.home,
+    ...(options.scriptRunner ? { scriptRunner: options.scriptRunner } : {}),
+    ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
   const auth = new AuthService({
     store,
@@ -228,8 +244,10 @@ export function createApp(options: AppOptions): App {
     async stop() {
       push.stop();
       requests.cancelAll("Staf is shutting down.");
-      await chat.stopAll();
+      // Stop the scheduler first, so that no tick starts a summary after the turns stop.
       await scheduler.stop();
+      await chat.stopAll();
+      await scheduler.idle();
       await server.stop(true);
       await Promise.all(list.map((harness) => harness.close()));
       store.close();

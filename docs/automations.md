@@ -24,13 +24,40 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
    Staf runs the script first.
    - If the script exits with code `0` and prints nothing to stdout, Staf records a quiet
      success and stops. It spends zero AI tokens and creates no Inbox thread.
-   - If the script exits with code `0` and prints non-empty stdout, Staf opens a new Inbox
-     thread, prepends the script's output to your prompt, and wakes the agent to act on it.
+   - If the script exits with code `0` and prints non-empty stdout, Staf saves the output
+     with the run's scheduled time first. Then it opens a new Inbox thread, prepends the
+     output to your prompt, and wakes the agent to act on it. See
+     [When a summary fails](#when-a-summary-fails).
    - If the script exits with a non-zero code or times out (60 seconds), Staf records the
      error on the task card and does not wake the agent.
 
 You can create or edit any of these from an agent's **Scheduled tasks** tab, or ask the
 agent in chat to write a script into its workspace and schedule it for you.
+
+Each scheduled time runs once. Just before a run starts, Staf moves the task to its next
+time and reads the task as it is at that moment. So an edit, a pause, or a deletion that
+you make while another task is running applies to the next run, and two overlapping checks
+never start the same scheduled time twice. **Run now** is a separate action. It runs the
+task once, even when the task is paused, and does not change the next scheduled time.
+
+### When a summary fails
+
+A check script often records what it has already reported, such as the mail monitor's
+list of seen messages below. So if the agent's summary fails, running the script again
+would find nothing new, and the match would never reach you. Staf therefore keeps the
+saved output and retries the summary instead of the script:
+
+- The summary counts as done when the agent's reply finishes in the Inbox thread. If you
+  stop the reply yourself, that also counts, because the thread is already in front of you.
+- After a failed summary, Staf tries again in the same thread after 1 minute, then after 5
+  more minutes, then after 15 more minutes. If Staf restarts or shuts down during a
+  summary, the retry happens after the restart.
+- After four failed attempts, Staf stops trying and records the error on the task card.
+  The script's output stays in the thread, so nothing is lost.
+- The script does not run again for a retry. The task's next scheduled run still runs the
+  script as usual, and a run that prints nothing stays quiet.
+- Pausing a task stops new runs but does not cancel a saved summary. Deleting the task
+  cancels it.
 
 ## Calling Staf tools from scripts (`staf tool`)
 
@@ -52,9 +79,14 @@ command, workspace files, schedule, and integration grants.
   **Scheduled tasks**. Staf records a failure. An integration check that needs Gmail
   should use `staf tool gmail_search`. **Planned:** per-job network destinations.
 
-On Linux, the runner supplies the host's executable search path, the workspace
-home, the Staf URL, and a scoped tool token. Linux scripts still run with the host
-user's file and network permissions. [Security design](spec.md#security)
+On Linux and other systems besides macOS, Staf has no sandbox for scripts yet, so a
+script would run with the host user's full file and network access. Staf therefore
+refuses to run a task's script there, and records that on the task card, unless the
+host owner opts in by starting Staf with `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`. Tasks
+with only a prompt keep working without it. Opt in only when you trust every script
+that household members and agents can save. With the opt-in, the runner supplies the
+host's executable search path, the workspace home, the Staf URL, and a scoped tool
+token. **Planned:** a confined runner for Linux. [Security design](spec.md#security)
 
 Inside the script, you can list or invoke any Staf MCP tool that is enabled for that agent:
 
@@ -79,10 +111,15 @@ Because scheduled scripts run unattended with no active chat thread:
   `gmail_modify_labels`. If a script detects something that needs a reply or a label
   change, print a summary to stdout so that the agent wakes up in an Inbox thread and asks
   for your approval there.
-- After 60 seconds, Staf asks the operating system to kill the direct child process.
-  Staf buffers stdout and stderr and shortens successful stdout to 32,000 characters
-  plus a truncation notice. A descendant can keep a pipe open after the timeout.
-  The repair tracker covers enforcing these limits while a script runs.
+- A run lasts at most 60 seconds. Each script starts in its own process group. When the
+  command exits, or when the 60 seconds run out, Staf stops every process in that group,
+  ends the run's tool token, and stops reading the run's output. So a process that the
+  script leaves in the background does not outlive the run.
+- Staf keeps the first 32,000 bytes of stdout, followed by a truncation notice, and only
+  the start and the end of stderr for the error message. It discards the rest as it
+  arrives, so a script that prints a lot cannot fill the host's memory.
+- When Staf shuts down, it stops running scripts and records those runs as interrupted
+  before it closes its database.
 
 ## Example: a quiet Gmail monitor script
 
@@ -133,7 +170,9 @@ Then the agent schedules a task with:
 
 When nothing new matches, `scripts/check-mail.py` prints nothing and exits `0` — zero AI
 tokens spent and zero clutter in your Inbox. When a matching email arrives, Staf wakes the
-agent with the JSON output from the script and opens a thread in your Inbox.
+agent with the JSON output from the script and opens a thread in your Inbox. The script
+marks the mail as seen before the summary exists, which is safe because Staf saves the
+output and retries a failed summary without running the script again.
 
 ## Secrets, Gmail OAuth, and approvals
 

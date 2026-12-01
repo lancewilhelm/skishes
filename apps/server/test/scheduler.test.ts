@@ -1,20 +1,24 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { resolvePaths, type ScriptRunner } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
+import { Store } from "../src/store.ts";
 
 const apps: App[] = [];
+// Test scripts run in the Mac sandbox, or directly on a test machine without one.
+const SCRIPT_RUNNER: ScriptRunner = process.platform === "darwin" ? "mac-sandbox" : "unsandboxed";
 
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
-function startSchedulerApp() {
+function startSchedulerApp(options: { scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {}) {
   const codex = new FakeHarness({ id: "codex" });
   const claude = new FakeHarness({ id: "claude" });
   const antigravity = new FakeHarness({ id: "antigravity" });
@@ -25,10 +29,22 @@ function startSchedulerApp() {
     hostname: "127.0.0.1",
     port: 0,
     harnesses: [codex, claude, antigravity],
+    scriptRunner: SCRIPT_RUNNER,
+    ...options,
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, codex, claude, antigravity, client: new StafClient(url), url };
+  const workspace = join(paths.people, "default", "agents", "default", "workspace");
+  return { app, paths, workspace, codex, claude, antigravity, client: new StafClient(url), url };
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 test("scheduled scripts receive a workspace home and an explicit environment", async () => {
@@ -88,6 +104,150 @@ test.if(process.platform === "darwin")("native Python jobs keep workspace state 
   expect(codex.requests).toHaveLength(0);
 });
 
+async function waitFor(check: () => boolean, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("Timed out waiting for the condition.");
+    await Bun.sleep(20);
+  }
+}
+
+describe("scheduled occurrences", () => {
+  // The first task blocks its tick until the test writes `release` into the workspace.
+  const BLOCKING_SCRIPT = "touch started; while [ ! -f release ]; do sleep 0.05; done";
+
+  test("overlapping ticks run each due occurrence once", async () => {
+    const { app, client, paths } = startSchedulerApp();
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    await client.createScheduledTask("default", { name: "Slow check", script: BLOCKING_SCRIPT, schedule });
+    const counted = await client.createScheduledTask("default", {
+      name: "Counted check", script: "echo run >> count.log", schedule,
+    });
+    const now = counted.nextRunAt! + 1000;
+
+    const first = app.scheduler.tick(now);
+    await waitFor(() => existsSync(join(workspace, "started")));
+    await app.scheduler.tick(now);
+    writeFileSync(join(workspace, "release"), "");
+    await first;
+    await app.scheduler.idle();
+
+    expect(readFileSync(join(workspace, "count.log"), "utf8")).toBe("run\n");
+  });
+
+  test("a tick respects an edit, a pause, or a deletion made while it waits", async () => {
+    const { app, client, paths, codex } = startSchedulerApp();
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    await client.createScheduledTask("default", { name: "Slow check", script: BLOCKING_SCRIPT, schedule });
+    const edited = await client.createScheduledTask("default", { name: "Edited", prompt: "old prompt", schedule });
+    const paused = await client.createScheduledTask("default", {
+      name: "Paused", script: "echo run >> paused.log", schedule,
+    });
+    const deleted = await client.createScheduledTask("default", {
+      name: "Deleted", script: "echo run >> deleted.log", schedule,
+    });
+    const now = deleted.nextRunAt! + 1000;
+
+    const tick = app.scheduler.tick(now);
+    await waitFor(() => existsSync(join(workspace, "started")));
+    await client.updateScheduledTask(edited.id, { prompt: "new prompt" });
+    await client.updateScheduledTask(paused.id, { enabled: false });
+    await client.deleteScheduledTask(deleted.id);
+    writeFileSync(join(workspace, "release"), "");
+    await tick;
+    await app.scheduler.idle();
+
+    expect(codex.requests.map((request) => request.input)).toEqual(["new prompt"]);
+    expect(existsSync(join(workspace, "paused.log"))).toBe(false);
+    expect(existsSync(join(workspace, "deleted.log"))).toBe(false);
+  });
+});
+
+describe("script limits", () => {
+  const schedule = { type: "interval", everyMinutes: 15 } as const;
+  // The background child inherits the script's output pipe, so it can hold the run open.
+  const BACKGROUND_CHILD = "sleep 5 & echo $! > child.pid; wait";
+  const readPid = (workspace: string) => Number(readFileSync(join(workspace, "child.pid"), "utf8"));
+
+  test("the deadline ends the script's whole process tree", async () => {
+    const { client, workspace } = startSchedulerApp({ scriptTimeoutMs: 500 });
+    const task = await client.createScheduledTask("default", { name: "Hung check", script: BACKGROUND_CHILD, schedule });
+
+    const startedAt = Date.now();
+    const run = await client.runScheduledTask(task.id);
+
+    expect(Date.now() - startedAt).toBeLessThan(2_500);
+    expect(run.task.lastRunStatus).toBe("failed");
+    expect(run.task.lastRunError).toContain("timed out");
+    const child = readPid(workspace);
+    await waitFor(() => !isAlive(child), 1_000);
+  }, 15_000);
+
+  test("retained output stays small while a script prints a lot", async () => {
+    const { app, client, codex } = startSchedulerApp();
+    const warmUp = await client.createScheduledTask("default", { name: "Warm up", script: "true", schedule });
+    await client.runScheduledTask(warmUp.id);
+    const task = await client.createScheduledTask("default", {
+      name: "Loud check",
+      script: "head -c 100000000 /dev/zero | tr '\\\\0' a",
+      prompt: "Summarize",
+      schedule,
+    });
+
+    Bun.gc(true);
+    const before = process.memoryUsage().rss;
+    await client.runScheduledTask(task.id);
+    const growth = process.memoryUsage().rss - before;
+    await app.scheduler.idle();
+
+    expect(growth).toBeLessThan(64 * 1024 * 1024);
+    const input = codex.requests[0]!.input;
+    expect(input).toContain("… [truncated]");
+    expect(input.length).toBeLessThan(33_000);
+  }, 30_000);
+
+  test("a run that fails to start its summary can run again", async () => {
+    const { client, workspace, paths } = startSchedulerApp();
+    const settings = join(paths.people, "default", "agents", "default", "agent.json");
+    const original = readFileSync(settings, "utf8");
+    const task = await client.createScheduledTask("default", {
+      name: "Gated check",
+      script: "touch started; while [ ! -f release ]; do sleep 0.05; done; echo match",
+      prompt: "Summarize",
+      schedule,
+    });
+
+    const first = client.runScheduledTask(task.id);
+    await waitFor(() => existsSync(join(workspace, "started")));
+    writeFileSync(settings, "{ not json");
+    writeFileSync(join(workspace, "release"), "");
+    await expect(first).rejects.toMatchObject({ status: 409 });
+    writeFileSync(settings, original);
+    expect((await client.listScheduledTasks("default"))[0]!.lastRunStatus).toBe("failed");
+
+    const second = await client.runScheduledTask(task.id);
+    expect(second.thread).not.toBeNull();
+  });
+
+  test("stopping the host ends a running script before the database closes", async () => {
+    const { app, client, workspace, paths } = startSchedulerApp();
+    const task = await client.createScheduledTask("default", { name: "Hung check", script: BACKGROUND_CHILD, schedule });
+    const tick = app.scheduler.tick(task.nextRunAt! + 1000);
+    await waitFor(() => existsSync(join(workspace, "child.pid")) && readPid(workspace) > 0);
+
+    apps.splice(apps.indexOf(app), 1);
+    await app.stop();
+
+    await waitFor(() => !isAlive(readPid(workspace)), 1_000);
+    expect((await tick).map((run) => run.lastRunStatus)).toEqual(["interrupted"]);
+    const store = new Store(paths.db);
+    expect(store.getScheduledTask(task.id)?.lastRunStatus).toBe("interrupted");
+    store.close();
+  }, 15_000);
+});
+
 async function collect(client: StafClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
   const events: StreamEvent[] = [];
   const controller = new AbortController();
@@ -103,6 +263,147 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
   controller.abort();
   return events;
 }
+
+describe("hosts without a script sandbox", () => {
+  test("refuse scripts unless the owner opted in, and still run prompt-only tasks", async () => {
+    // What a Linux host without STAF_ALLOW_UNSANDBOXED_SCRIPTS=1 resolves to.
+    const { app, client, workspace, codex } = startSchedulerApp({ scriptRunner: "refused" });
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    const scripted = await client.createScheduledTask("default", {
+      name: "Mail check", script: "touch ran; echo match", prompt: "Summarize", schedule,
+    });
+    const promptOnly = await client.createScheduledTask("default", { name: "Brief", prompt: "Brief me", schedule });
+
+    const refused = await client.runScheduledTask(scripted.id);
+    expect(refused.thread).toBeNull();
+    expect(refused.task.lastRunStatus).toBe("failed");
+    expect(refused.task.lastRunError).toContain("STAF_ALLOW_UNSANDBOXED_SCRIPTS=1");
+    expect(existsSync(join(workspace, "ran"))).toBe(false);
+
+    const prompted = await client.runScheduledTask(promptOnly.id);
+    await app.scheduler.idle();
+    expect(prompted.thread).not.toBeNull();
+    expect(codex.requests.map((request) => request.input)).toEqual(["Brief me"]);
+  });
+});
+
+describe("saved batches", () => {
+  // Like the mail monitor, it remembers what it has seen, so a second run finds nothing new.
+  const TRACKER = "echo run >> runs.log; if [ ! -f seen ]; then touch seen; echo 'New mail: Your flight tomorrow'; fi";
+  const PROMPT = "Summarize the new mail.";
+  const countLines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").length : 0);
+
+  function startHost(home: string, harness: FakeHarness) {
+    const paths = resolvePaths({ STAF_HOME: home });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], scriptRunner: SCRIPT_RUNNER });
+    apps.push(app);
+    const runs = join(paths.people, "default", "agents", "default", "workspace", "runs.log");
+    return { app, runs, client: new StafClient(app.url.href.replace(/\/$/, "")) };
+  }
+
+  async function restart(host: ReturnType<typeof startHost>, home: string, harness: FakeHarness) {
+    apps.splice(apps.indexOf(host.app), 1);
+    await host.app.stop();
+    return startHost(home, harness);
+  }
+
+  test("a match reaches the Inbox once after a failed summary and a restart", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
+    let host = startHost(home, failing);
+    const task = await host.client.createScheduledTask("default", {
+      name: "Mail tracker",
+      script: TRACKER,
+      prompt: PROMPT,
+      schedule: { type: "interval", everyMinutes: 15 },
+    });
+    const occurrence = task.nextRunAt! + 1000;
+    await host.app.scheduler.tick(occurrence);
+    await host.app.scheduler.idle();
+    expect(failing.requests).toHaveLength(1);
+
+    const working = new FakeHarness({ id: "codex" });
+    host = await restart(host, home, working);
+    await host.app.scheduler.tick(occurrence + 2 * 60_000);
+    await host.app.scheduler.idle();
+
+    expect(working.requests.map((request) => request.input)).toEqual([expect.stringContaining("Your flight tomorrow")]);
+    expect(countLines(host.runs)).toBe(1);
+    const threads = await host.client.listThreads();
+    expect(threads).toHaveLength(1);
+    const { messages } = await host.client.getThread(threads[0]!.id);
+    expect(messages.at(-1)).toMatchObject({ role: "assistant", status: "complete" });
+    expect((await host.client.listScheduledTasks("default"))[0]!.lastRunStatus).toBe("complete");
+
+    // The next poll finds nothing new, so it stays quiet.
+    const next = (await host.client.listScheduledTasks("default"))[0]!.nextRunAt!;
+    await host.app.scheduler.tick(next + 1000);
+    await host.app.scheduler.idle();
+    expect(countLines(host.runs)).toBe(2);
+    expect(await host.client.listThreads()).toHaveLength(1);
+    expect(working.requests).toHaveLength(1);
+  });
+
+  test("a summary that keeps failing gets four attempts in one thread, and the script runs once", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
+    const host = startHost(home, failing);
+    const runAt = Date.now() + 60_000;
+    await host.client.createScheduledTask("default", {
+      name: "Mail tracker",
+      script: TRACKER,
+      prompt: PROMPT,
+      schedule: { type: "once", runAt },
+    });
+
+    for (let hour = 0; hour < 6; hour += 1) {
+      await host.app.scheduler.tick(runAt + 1000 + hour * 60 * 60_000);
+      await host.app.scheduler.idle();
+    }
+
+    expect(failing.requests).toHaveLength(4);
+    expect(countLines(host.runs)).toBe(1);
+    expect(await host.client.listThreads()).toHaveLength(1);
+    const [task] = await host.client.listScheduledTasks("default");
+    expect(task!.lastRunStatus).toBe("failed");
+    expect(task!.lastRunError).toContain("The model is unavailable.");
+  });
+
+  test("the migration to saved batches keeps an existing host's tasks", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    const v15 = new Database(path);
+    v15.run(readFileSync(join(import.meta.dir, "fixtures", "schema-v15.sql"), "utf8"));
+    const insert = v15.query(
+      `INSERT INTO scheduled_tasks (id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model,
+         effort, fast, next_run_at, last_run_at, last_run_thread_id, last_run_status, last_run_error, created_at, updated_at)
+       VALUES ($id, 'default', 'default', $name, $prompt, $script, $schedule, 1, NULL, NULL, NULL, 0, $next, $last,
+         NULL, 'complete', NULL, 1000, 2000)`,
+    );
+    insert.run({
+      id: "mail", name: "Mail tracker", prompt: PROMPT, script: "python3 scripts/check-mail.py",
+      schedule: JSON.stringify({ type: "interval", everyMinutes: 15 }), next: 5000, last: 4000,
+    });
+    insert.run({
+      id: "brief", name: "Morning brief", prompt: "Brief me.", script: null,
+      schedule: JSON.stringify({ type: "daily", timeOfDay: "07:00" }), next: 6000, last: null,
+    });
+    const before = v15.query("SELECT * FROM scheduled_tasks ORDER BY id").all();
+    v15.close();
+
+    const store = new Store(path);
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 16 });
+    expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(before);
+    expect(store.listAllScheduledTasks().map((task) => [task.id, task.enabled, task.nextRunAt])).toEqual([
+      ["mail", true, 5000],
+      ["brief", true, 6000],
+    ]);
+    const batch = store.createScheduledBatch({ taskId: "mail", occurrenceAt: 5000, message: "m", now: 5001 });
+    expect(store.listDueScheduledBatches(5001)).toEqual([batch]);
+    store.deleteScheduledTask("mail");
+    expect(store.listScheduledBatches("mail")).toEqual([]);
+    store.close();
+  });
+});
 
 describe("schedule math and formatting", () => {
   test("computes next run times for daily, weekday, interval, and one-time schedules", () => {
