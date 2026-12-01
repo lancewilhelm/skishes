@@ -275,4 +275,19 @@ describe("ClaudeAdapter deletion", () => {
     expect(existsSync(join(project, "other.jsonl"))).toBe(true);
     await expect(new ClaudeAdapter({ configDir: root }).deleteSession("../x")).rejects.toThrow();
   });
+
+  test("removes a workspace folder that only held the deleted session", async () => {
+    const root = mkdtempSync(join(tmpdir(), "staf-claude-home-"));
+    const id = "05c6c067-4e8c-4cc6-bcf9-11af43785ca7";
+    const project = join(root, "projects", "-tmp-staf-agents-verify-workspace");
+    const unrelated = join(root, "projects", "-tmp-someone-else");
+    mkdirSync(project, { recursive: true });
+    mkdirSync(unrelated, { recursive: true });
+    writeFileSync(join(project, `${id}.jsonl`), "{}");
+
+    await new ClaudeAdapter({ command: ["true"], configDir: root }).deleteSession(id);
+
+    expect(existsSync(project)).toBe(false);
+    expect(existsSync(unrelated)).toBe(true);
+  });
 });

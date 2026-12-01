@@ -284,8 +284,10 @@ export class ChatService {
   checkHarness(harness: string, agentId: string | null): void {
     if (this.harnesses.has(harness)) return;
     const known = [...this.harnesses.keys()].join(", ");
-    const subject = agentId ? `The agent "${agentId}" uses the harness "${harness}"` : `The harness "${harness}"`;
-    throw new ChatError(409, `${subject}, which Staf does not have. Use one of: ${known}.`);
+    const problem = agentId
+      ? `The agent "${agentId}" uses the harness "${harness}", which Staf does not have.`
+      : `Staf does not have the harness "${harness}".`;
+    throw new ChatError(409, `${problem} Use one of: ${known}.`);
   }
 
   interrupt(id: string, personId = DEFAULT_PERSON_ID): void {

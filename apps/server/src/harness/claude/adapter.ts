@@ -292,8 +292,12 @@ export class ClaudeAdapter implements HarnessAdapter {
     const projects = join(root, "projects");
     if (existsSync(projects)) {
       for (const project of readdirSync(projects)) {
-        rmSync(join(projects, project, `${sessionId}.jsonl`), { force: true });
-        rmSync(join(projects, project, sessionId), { recursive: true, force: true });
+        const dir = join(projects, project);
+        const held = existsSync(join(dir, `${sessionId}.jsonl`)) || existsSync(join(dir, sessionId));
+        rmSync(join(dir, `${sessionId}.jsonl`), { force: true });
+        rmSync(join(dir, sessionId), { recursive: true, force: true });
+        // Claude makes one folder per workspace. A folder that held only this session is now empty.
+        if (held && readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true });
       }
     }
     rmSync(join(root, "session-env", sessionId), { recursive: true, force: true });

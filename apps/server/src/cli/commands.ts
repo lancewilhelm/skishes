@@ -103,8 +103,10 @@ export async function ask(args: string[]): Promise<number> {
   const choice: CliChoice = {};
   const words: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--thread") threadId = args[++i] ?? null;
-    else {
+    if (args[i] === "--thread") {
+      threadId = args[++i]?.trim() || null;
+      if (!threadId) throw new CliError("--thread needs a thread ID. Run staf threads to list them.");
+    } else {
       const next = readChoice(args, i, choice);
       if (next >= 0) i = next;
       else words.push(args[i]!);

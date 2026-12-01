@@ -4,7 +4,6 @@ import { agentInitial } from "../sidebar.ts";
 import {
   type AgentPanelSection,
   type AgentPanelView,
-  chooseAgent,
   closeAgentPanel,
   effortName,
   loadModels,
@@ -13,6 +12,7 @@ import {
   openSettings,
   removeAgent,
   saveAgent,
+  startChat,
   useHarnesses,
   useStore,
 } from "../store.ts";
@@ -128,7 +128,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
                 onSaved={(saved, created) => {
                   flashNotice(created ? "Created" : "Saved");
                   if (created) {
-                    chooseAgent(saved.id);
+                    startChat(saved.id);
                     openAgentPanel({ mode: "edit", agentId: saved.id, section: "profile" });
                   }
                 }}
