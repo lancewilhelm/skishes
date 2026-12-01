@@ -85,10 +85,15 @@ Because scheduled scripts run unattended with no active chat thread:
   `gmail_modify_labels`. If a script detects something that needs a reply or a label
   change, print a summary to stdout so that the agent wakes up in an Inbox thread and asks
   for your approval there.
-- After 60 seconds, Staf asks the operating system to kill the direct child process.
-  Staf buffers stdout and stderr and shortens successful stdout to 32,000 characters
-  plus a truncation notice. A descendant can keep a pipe open after the timeout.
-  The repair tracker covers enforcing these limits while a script runs.
+- A run lasts at most 60 seconds. Each script starts in its own process group. When the
+  command exits, or when the 60 seconds run out, Staf stops every process in that group,
+  ends the run's tool token, and stops reading the run's output. So a process that the
+  script leaves in the background does not outlive the run.
+- Staf keeps the first 32,000 bytes of stdout, followed by a truncation notice, and only
+  the start and the end of stderr for the error message. It discards the rest as it
+  arrives, so a script that prints a lot cannot fill the host's memory.
+- When Staf shuts down, it stops running scripts and records those runs as interrupted
+  before it closes its database.
 
 ## Example: a quiet Gmail monitor script
 

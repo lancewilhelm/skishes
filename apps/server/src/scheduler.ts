@@ -21,9 +21,13 @@ const MISSED_GRACE_MS = 5 * 60_000;
 const MAX_TASK_NAME = 80;
 const MAX_TASK_SCRIPT = 2_000;
 const SCRIPT_TIMEOUT_MS = 60_000;
+/** Bytes of a script's stdout that Staf keeps and passes to the agent. */
 const MAX_SCRIPT_OUTPUT = 32_000;
+/** An error shows short output whole, or its first and last bytes. */
+const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
 const ANTIGRAVITY_ERROR =
   "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
+const SHUTTING_DOWN = "Staf stopped before this run finished.";
 
 export interface SchedulerScriptOptions {
   handleScriptTool?: McpServer["handleMessage"];
@@ -33,10 +37,17 @@ export interface SchedulerScriptOptions {
   scriptTimeoutMs?: number;
 }
 
+type ScriptOutcome =
+  | { status: "complete"; stdout: string }
+  | { status: "failed" | "interrupted"; error: string };
+
 export class Scheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly activeRuns = new Set<string>();
   private readonly watchers = new Set<Promise<void>>();
+  /** Ticks and Run now calls in progress. Shutdown waits for them before SQLite closes. */
+  private readonly work = new Set<Promise<void>>();
+  private readonly stopping = new AbortController();
   private readonly runTokens: RunTokenStore | null;
   private readonly getServerUrl: (() => string | null) | null;
   private readonly stafHome: string | null;
@@ -64,12 +75,31 @@ export class Scheduler {
     }, pollMs);
   }
 
+  /**
+   * Starts no new runs, ends running scripts, and waits for ticks and Run now calls to record
+   * their results. Summaries that already started keep running until the chat service stops
+   * them, so call `idle()` after that to let their watchers record the final status.
+   */
   async stop(): Promise<void> {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
     }
-    await Promise.allSettled([...this.watchers]);
+    this.stopping.abort();
+    await Promise.all(this.work);
+  }
+
+  private async track<T>(work: Promise<T>): Promise<T> {
+    const settled = work.then(
+      () => {},
+      () => {},
+    );
+    this.work.add(settled);
+    try {
+      return await work;
+    } finally {
+      this.work.delete(settled);
+    }
   }
 
   /** Advances stale recurring schedules after downtime so waking a computer does not flood runs. */
@@ -213,27 +243,25 @@ export class Scheduler {
   runNow(id: string, now = Date.now(), personId = DEFAULT_PERSON_ID): Promise<RunScheduledTaskResponse> {
     const task = this.store.getScheduledTask(id);
     if (!task || task.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
-    return this.executeTask(task, now);
+    return this.track(this.executeTask(task, now));
   }
 
   /** Checks for due scheduled tasks and starts each one. Exposed for tests. */
-  async tick(now = Date.now()): Promise<ScheduledTask[]> {
+  tick(now = Date.now()): Promise<ScheduledTask[]> {
+    return this.track(this.runDueTasks(now));
+  }
+
+  private async runDueTasks(now: number): Promise<ScheduledTask[]> {
     const started: ScheduledTask[] = [];
     for (const { id } of this.store.listDueScheduledTasks(now)) {
+      if (this.stopping.signal.aborted) break;
       if (this.activeRuns.has(id)) continue;
       const task = this.claimOccurrence(id, now);
       if (!task) continue;
       try {
-        const result = await this.executeTask(task, now);
-        started.push(result.task);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.store.updateScheduledTask(task.id, {
-          lastRunAt: now,
-          lastRunStatus: "failed",
-          lastRunError: message,
-        });
-        this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, task.personId);
+        started.push((await this.executeTask(task, now)).task);
+      } catch {
+        // executeTask recorded the failure on the task.
       }
     }
     return started;
@@ -260,97 +288,93 @@ export class Scheduler {
   }
 
   private async executeTask(task: StoredScheduledTask, now: number): Promise<RunScheduledTaskResponse> {
+    if (this.stopping.signal.aborted) throw new ChatError(503, "Staf is shutting down.");
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
     }
     const personId = task.personId;
-    const agent = this.requireAgent(task.agentId, personId);
-    const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
-    if (task.prompt) this.checkScheduleHarness(effectiveHarness);
+    const record = (patch: Parameters<Store["updateScheduledTask"]>[1]) => {
+      const updated = this.store.updateScheduledTask(task.id, patch);
+      this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
+      return updated;
+    };
 
     this.activeRuns.add(task.id);
-    let scriptOutput = "";
+    // From here on, every exit clears the active run, unless a watcher takes it over.
+    let watched = false;
+    try {
+      const agent = this.requireAgent(task.agentId, personId);
+      const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
+      if (task.prompt) this.checkScheduleHarness(effectiveHarness);
+      let scriptOutput = "";
 
-    if (task.script) {
-      this.store.updateScheduledTask(task.id, {
+      if (task.script) {
+        record({ lastRunAt: now, lastRunStatus: "running", lastRunError: null });
+        const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
+        if (outcome.status !== "complete") {
+          const ended = record({ lastRunStatus: outcome.status, lastRunError: outcome.error })!;
+          return { task: publicScheduledTask(ended), thread: null };
+        }
+        scriptOutput = outcome.stdout.trim();
+
+        // Script-only task OR script-gated task whose check script exited quietly with no output:
+        // finish cleanly with zero AI calls and zero Inbox clutter.
+        if (!task.prompt || !scriptOutput) {
+          const completed = record({ lastRunStatus: "complete", lastRunError: null })!;
+          return { task: publicScheduledTask(completed), thread: null };
+        }
+        if (this.stopping.signal.aborted) {
+          const interrupted = record({ lastRunStatus: "interrupted", lastRunError: SHUTTING_DOWN })!;
+          return { task: publicScheduledTask(interrupted), thread: null };
+        }
+      }
+
+      const sameHarness = task.harness === null || task.harness === agent.harness;
+      const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
+      const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
+
+      const thread = this.chat.createThread(
+        agent.id,
+        {
+          title: formatRunThreadTitle(task.name, now),
+          harness: effectiveHarness,
+          model,
+          effort,
+          fast: task.fast,
+          source: "schedule",
+          taskId: task.id,
+        },
+        personId,
+      );
+
+      const runningTask = record({
         lastRunAt: now,
+        lastRunThreadId: thread.id,
         lastRunStatus: "running",
         lastRunError: null,
-      });
-      this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
+      })!;
 
-      const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
-      if (!outcome.ok) {
-        this.activeRuns.delete(task.id);
-        const failed = this.store.updateScheduledTask(task.id, {
-          lastRunStatus: "failed",
-          lastRunError: outcome.error,
-        })!;
-        this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
-        return { task: publicScheduledTask(failed), thread: null };
-      }
-      scriptOutput = outcome.stdout.trim();
-
-      // Script-only task OR script-gated task whose check script exited quietly with no output:
-      // finish cleanly with zero AI calls and zero Inbox clutter.
-      if (!task.prompt || !scriptOutput) {
-        this.activeRuns.delete(task.id);
-        const completed = this.store.updateScheduledTask(task.id, {
-          lastRunStatus: "complete",
-          lastRunError: null,
-        })!;
-        this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
-        return { task: publicScheduledTask(completed), thread: null };
-      }
-    }
-
-    const sameHarness = task.harness === null || task.harness === agent.harness;
-    const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
-    const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
-
-    const thread = this.chat.createThread(
-      agent.id,
-      {
-        title: formatRunThreadTitle(task.name, now),
-        harness: effectiveHarness,
-        model,
-        effort,
-        fast: task.fast,
-        source: "schedule",
-        taskId: task.id,
-      },
-      personId,
-    );
-
-    const runningTask = this.store.updateScheduledTask(task.id, {
-      lastRunAt: now,
-      lastRunThreadId: thread.id,
-      lastRunStatus: "running",
-      lastRunError: null,
-    })!;
-    this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
-
-    const fullPrompt = scriptOutput
-      ? `[Scheduled check script output]\n${scriptOutput}\n\nTask instructions:\n${task.prompt}`
-      : task.prompt;
-
-    let assistantMessageId: string;
-    try {
-      const sent = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule", personId });
-      assistantMessageId = sent.assistantMessage.id;
+      const fullPrompt = scriptOutput
+        ? `[Scheduled check script output]\n${scriptOutput}\n\nTask instructions:\n${task.prompt}`
+        : task.prompt;
+      const { assistantMessage } = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule", personId });
+      this.watchRun(task, assistantMessage.id, thread.id);
+      watched = true;
+      return { task: publicScheduledTask(runningTask), thread };
     } catch (error) {
-      this.activeRuns.delete(task.id);
-      const reason = error instanceof Error ? error.message : String(error);
-      this.store.updateScheduledTask(task.id, {
-        lastRunStatus: "failed",
-        lastRunError: reason,
-      });
-      this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
+      const message = error instanceof Error ? error.message : String(error);
+      record({ lastRunAt: now, lastRunStatus: "failed", lastRunError: message });
       throw error;
+    } finally {
+      if (!watched) this.activeRuns.delete(task.id);
     }
+  }
 
+  /** Records the summary's final status when its turn ends, then frees the task for its next run. */
+  private watchRun(task: StoredScheduledTask, assistantMessageId: string, threadId: string): void {
+    const personId = task.personId;
     const watch = this.chat
-      .waitForThread(thread.id)
+      .waitForThread(threadId)
       .then(() => {
         const finalMessage = this.store.getMessage(assistantMessageId);
         const status: ScheduledTaskRunStatus =
@@ -374,8 +398,6 @@ export class Scheduler {
         this.watchers.delete(watch);
       });
     this.watchers.add(watch);
-
-    return { task: publicScheduledTask(runningTask), thread };
   }
 
   private async runWorkspaceScript(
@@ -384,13 +406,12 @@ export class Scheduler {
     workspace: string,
     taskId: string,
     script: string,
-  ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
-    const serverUrl = this.getServerUrl?.() ?? null;
-    const tokenHandle =
-      this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
-
+  ): Promise<ScriptOutcome> {
+    let tokenHandle: { token: string; end: () => void } | null = null;
     let mac: Awaited<ReturnType<typeof startMacScriptRunner>> | undefined;
     try {
+      const serverUrl = this.getServerUrl?.() ?? null;
+      tokenHandle = this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
       if (process.platform === "darwin") {
         const handleMessage = this.scriptOptions.handleScriptTool;
         if (!this.stafHome || !tokenHandle || !handleMessage) {
@@ -408,6 +429,8 @@ export class Scheduler {
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
+        // The script leads a new process group, so one signal reaches every process it starts.
+        detached: true,
         env: mac?.env ?? {
           HOME: workspace,
           PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
@@ -415,44 +438,53 @@ export class Scheduler {
           ...(tokenHandle ? { STAF_RUN_TOKEN: tokenHandle.token } : {}),
         },
       });
+      const stdout = capture(proc.stdout, MAX_SCRIPT_OUTPUT);
+      const stderr = capture(proc.stderr, ERROR_DETAIL.whole);
 
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
+      let ended: "timeout" | "shutdown" | null = null;
+      const end = (reason: "timeout" | "shutdown") => {
+        ended ??= reason;
         tokenHandle?.end();
-        proc.kill("SIGKILL");
-      }, this.scriptTimeoutMs);
+        killProcessGroup(proc.pid);
+        // A process outside the group can still hold a pipe open, so stop reading too.
+        stdout.cancel();
+        stderr.cancel();
+      };
+      const timer = setTimeout(() => end("timeout"), this.scriptTimeoutMs);
+      const onStop = () => end("shutdown");
+      this.stopping.signal.addEventListener("abort", onStop);
+      if (this.stopping.signal.aborted) onStop();
+      let exitCode: number;
+      let out: Captured;
+      let err: Captured;
+      try {
+        exitCode = await proc.exited;
+        // The run ends with its command. Stop anything it left running in the background.
+        killProcessGroup(proc.pid);
+        [out, err] = await Promise.all([stdout.done, stderr.done]);
+      } finally {
+        clearTimeout(timer);
+        this.stopping.signal.removeEventListener("abort", onStop);
+      }
 
-      const [stdoutRaw, stderrRaw, exitCode] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited.finally(() => tokenHandle?.end()),
-      ]);
-      clearTimeout(timer);
-
-      if (timedOut) {
+      if (ended === "shutdown") return { status: "interrupted", error: SHUTTING_DOWN };
+      if (ended === "timeout") {
         return {
-          ok: false,
+          status: "failed",
           error: `Script timed out after ${Math.round(this.scriptTimeoutMs / 1000)} seconds.`,
         };
       }
       if (exitCode !== 0) {
-        const raw = stderrRaw.trim() || stdoutRaw.trim();
-        const detail =
-          raw.length <= 1600 ? raw : `${raw.slice(0, 900)}\n…\n${raw.slice(-600)}`;
+        const detail = errorDetail(err) || errorDetail(out);
         return {
-          ok: false,
+          status: "failed",
           error: detail ? `Script exited with code ${exitCode}: ${detail}` : `Script exited with code ${exitCode}.`,
         };
       }
-      const stdout =
-        stdoutRaw.length > MAX_SCRIPT_OUTPUT
-          ? `${stdoutRaw.slice(0, MAX_SCRIPT_OUTPUT)}\n… [truncated]`
-          : stdoutRaw;
-      return { ok: true, stdout };
+      return { status: "complete", stdout: out.bytes > MAX_SCRIPT_OUTPUT ? `${out.head}\n… [truncated]` : out.head };
     } catch (error) {
       return {
-        ok: false,
+        status: "failed",
         error: `Could not run script: ${error instanceof Error ? error.message : String(error)}`,
       };
     } finally {
@@ -478,6 +510,57 @@ export class Scheduler {
       throw error;
     }
   }
+}
+
+interface Captured {
+  /** The first bytes of the stream, up to the limit given to `capture`. */
+  head: string;
+  /** The last bytes of the stream. */
+  tail: string;
+  bytes: number;
+}
+
+/**
+ * Reads a script's output to its end, keeping only its first `limit` bytes and its last few
+ * bytes, so that a loud script cannot fill the host's memory.
+ */
+function capture(stream: ReadableStream<Uint8Array>, limit: number) {
+  const reader = stream.getReader();
+  const done = (async (): Promise<Captured> => {
+    const head = new Uint8Array(limit);
+    let headBytes = 0;
+    let tail = new Uint8Array(0);
+    let bytes = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      const take = Math.min(value.length, limit - headBytes);
+      head.set(value.subarray(0, take), headBytes);
+      headBytes += take;
+      const last = value.subarray(Math.max(0, value.length - ERROR_DETAIL.tail));
+      const joined = new Uint8Array(tail.length + last.length);
+      joined.set(tail);
+      joined.set(last, tail.length);
+      tail = joined.slice(-ERROR_DETAIL.tail);
+    }
+    const decoder = new TextDecoder();
+    return { head: decoder.decode(head.subarray(0, headBytes)), tail: decoder.decode(tail), bytes };
+  })();
+  return { done, cancel: () => void reader.cancel().catch(() => {}) };
+}
+
+function errorDetail(output: Captured): string {
+  const text =
+    output.bytes <= ERROR_DETAIL.whole ? output.head : `${output.head.slice(0, ERROR_DETAIL.head)}\n…\n${output.tail}`;
+  return text.trim();
+}
+
+/** Kills a script's process group. The group may already be gone. */
+function killProcessGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {}
 }
 
 function readTaskName(value: string): string {

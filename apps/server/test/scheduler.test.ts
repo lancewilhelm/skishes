@@ -7,6 +7,7 @@ import { createApp, type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
+import { Store } from "../src/store.ts";
 
 const apps: App[] = [];
 
@@ -14,7 +15,7 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
-function startSchedulerApp() {
+function startSchedulerApp(options: { scriptTimeoutMs?: number } = {}) {
   const codex = new FakeHarness({ id: "codex" });
   const claude = new FakeHarness({ id: "claude" });
   const antigravity = new FakeHarness({ id: "antigravity" });
@@ -25,10 +26,21 @@ function startSchedulerApp() {
     hostname: "127.0.0.1",
     port: 0,
     harnesses: [codex, claude, antigravity],
+    ...options,
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, codex, claude, antigravity, client: new StafClient(url), url };
+  const workspace = join(paths.people, "default", "agents", "default", "workspace");
+  return { app, paths, workspace, codex, claude, antigravity, client: new StafClient(url), url };
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 test("scheduled scripts receive a workspace home and an explicit environment", async () => {
@@ -147,6 +159,89 @@ describe("scheduled occurrences", () => {
     expect(existsSync(join(workspace, "paused.log"))).toBe(false);
     expect(existsSync(join(workspace, "deleted.log"))).toBe(false);
   });
+});
+
+describe("script limits", () => {
+  const schedule = { type: "interval", everyMinutes: 15 } as const;
+  // The background child inherits the script's output pipe, so it can hold the run open.
+  const BACKGROUND_CHILD = "sleep 5 & echo $! > child.pid; wait";
+  const readPid = (workspace: string) => Number(readFileSync(join(workspace, "child.pid"), "utf8"));
+
+  test("the deadline ends the script's whole process tree", async () => {
+    const { client, workspace } = startSchedulerApp({ scriptTimeoutMs: 500 });
+    const task = await client.createScheduledTask("default", { name: "Hung check", script: BACKGROUND_CHILD, schedule });
+
+    const startedAt = Date.now();
+    const run = await client.runScheduledTask(task.id);
+
+    expect(Date.now() - startedAt).toBeLessThan(2_500);
+    expect(run.task.lastRunStatus).toBe("failed");
+    expect(run.task.lastRunError).toContain("timed out");
+    const child = readPid(workspace);
+    await waitFor(() => !isAlive(child), 1_000);
+  }, 15_000);
+
+  test("retained output stays small while a script prints a lot", async () => {
+    const { app, client, codex } = startSchedulerApp();
+    const warmUp = await client.createScheduledTask("default", { name: "Warm up", script: "true", schedule });
+    await client.runScheduledTask(warmUp.id);
+    const task = await client.createScheduledTask("default", {
+      name: "Loud check",
+      script: "head -c 100000000 /dev/zero | tr '\\\\0' a",
+      prompt: "Summarize",
+      schedule,
+    });
+
+    Bun.gc(true);
+    const before = process.memoryUsage().rss;
+    await client.runScheduledTask(task.id);
+    const growth = process.memoryUsage().rss - before;
+    await app.scheduler.idle();
+
+    expect(growth).toBeLessThan(64 * 1024 * 1024);
+    const input = codex.requests[0]!.input;
+    expect(input).toContain("… [truncated]");
+    expect(input.length).toBeLessThan(33_000);
+  }, 30_000);
+
+  test("a run that fails to start its summary can run again", async () => {
+    const { client, workspace, paths } = startSchedulerApp();
+    const settings = join(paths.people, "default", "agents", "default", "agent.json");
+    const original = readFileSync(settings, "utf8");
+    const task = await client.createScheduledTask("default", {
+      name: "Gated check",
+      script: "touch started; while [ ! -f release ]; do sleep 0.05; done; echo match",
+      prompt: "Summarize",
+      schedule,
+    });
+
+    const first = client.runScheduledTask(task.id);
+    await waitFor(() => existsSync(join(workspace, "started")));
+    writeFileSync(settings, "{ not json");
+    writeFileSync(join(workspace, "release"), "");
+    await expect(first).rejects.toMatchObject({ status: 409 });
+    writeFileSync(settings, original);
+    expect((await client.listScheduledTasks("default"))[0]!.lastRunStatus).toBe("failed");
+
+    const second = await client.runScheduledTask(task.id);
+    expect(second.thread).not.toBeNull();
+  });
+
+  test("stopping the host ends a running script before the database closes", async () => {
+    const { app, client, workspace, paths } = startSchedulerApp();
+    const task = await client.createScheduledTask("default", { name: "Hung check", script: BACKGROUND_CHILD, schedule });
+    const tick = app.scheduler.tick(task.nextRunAt! + 1000);
+    await waitFor(() => existsSync(join(workspace, "child.pid")) && readPid(workspace) > 0);
+
+    apps.splice(apps.indexOf(app), 1);
+    await app.stop();
+
+    await waitFor(() => !isAlive(readPid(workspace)), 1_000);
+    expect((await tick).map((run) => run.lastRunStatus)).toEqual(["interrupted"]);
+    const store = new Store(paths.db);
+    expect(store.getScheduledTask(task.id)?.lastRunStatus).toBe("interrupted");
+    store.close();
+  }, 15_000);
 });
 
 async function collect(client: StafClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {

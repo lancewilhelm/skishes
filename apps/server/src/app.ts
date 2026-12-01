@@ -37,6 +37,8 @@ export interface AppOptions {
   gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** How long a scheduled script may run. Tests shorten it. */
+  scriptTimeoutMs?: number;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -149,6 +151,7 @@ export function createApp(options: AppOptions): App {
     runTokens,
     getServerUrl: () => serverUrl,
     stafHome: paths.home,
+    ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
   const auth = new AuthService({
     store,
@@ -225,8 +228,10 @@ export function createApp(options: AppOptions): App {
     async stop() {
       push.stop();
       requests.cancelAll("Staf is shutting down.");
-      await chat.stopAll();
+      // Stop the scheduler first, so that no tick starts a summary after the turns stop.
       await scheduler.stop();
+      await chat.stopAll();
+      await scheduler.idle();
       await server.stop(true);
       await Promise.all(list.map((harness) => harness.close()));
       store.close();
