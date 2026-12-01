@@ -11,8 +11,60 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
-/** Renders model-written Markdown to sanitized HTML. */
-export function renderMarkdown(text: string): string {
-  const html = marked.parse(text, { async: false });
-  return DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
+/** Marks a placeholder for an external image. Its value is the image URL. */
+export const EXTERNAL_IMAGE_ATTR = "data-external-image";
+
+const NO_IMAGES: ReadonlySet<string> = new Set();
+
+/**
+ * Renders model-written Markdown to sanitized HTML.
+ *
+ * Opening a reply must not contact another host, because a request reveals the reader's
+ * network address and when they read it. An external image becomes a button that loads it,
+ * unless its URL is in `loadedImages`. Images that Staf serves itself load as usual. Other
+ * passive resources (styles, `srcset`, media, and `background`) are removed.
+ */
+export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> = NO_IMAGES): string {
+  const html = DOMPurify.sanitize(marked.parse(text, { async: false }), {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["style"],
+    FORBID_ATTR: ["style", "srcset", "background"],
+  });
+  // DOMParser documents are inert, so nothing here fetches a resource.
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  for (const el of body.querySelectorAll("[src], [poster]")) {
+    for (const attr of ["src", "poster"]) {
+      const url = el.getAttribute(attr);
+      const host = url === null ? null : externalHost(url);
+      if (url === null || host === null) continue;
+      if (el.tagName !== "IMG" || attr !== "src") el.removeAttribute(attr);
+      else if (!loadedImages.has(url)) el.replaceWith(imagePlaceholder(el, url, host));
+    }
+  }
+  return body.innerHTML;
+}
+
+function imagePlaceholder(img: Element, url: string, host: string): HTMLElement {
+  const button = img.ownerDocument.createElement("button");
+  button.type = "button";
+  button.className = "external-image";
+  button.setAttribute(EXTERNAL_IMAGE_ATTR, url);
+  const alt = img.getAttribute("alt");
+  if (alt) button.title = alt;
+  button.textContent = `Load image from ${host}`;
+  return button;
+}
+
+/** The host that the browser would contact for this URL, or null when Staf serves it or no host is involved. */
+function externalHost(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, window.location.href);
+  } catch {
+    return null;
+  }
+  if (parsed.origin === window.location.origin || parsed.protocol === "data:" || parsed.protocol === "blob:") {
+    return null;
+  }
+  return parsed.host || parsed.protocol;
 }
