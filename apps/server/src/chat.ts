@@ -327,15 +327,14 @@ export class ChatService {
       return item;
     });
 
-    const earlier = this.store.listMessages(threadId);
-    const isFirst = earlier.length === 0;
+    const earlier = this.store.countMessages(threadId);
+    const isFirst = earlier.total === 0;
     let workspacePaths: string[];
     try {
       workspacePaths = deliverAttachments(this.attachmentsDir, pendingAttachments, agent.workspace);
     } catch {
       throw new ChatError(409, "Staf could not copy the attachments into the workspace. The uploads are still pending.");
     }
-    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments);
     const trigger = options.trigger ?? "chat";
     let promptText = text;
     if (workspacePaths.length) {
@@ -347,7 +346,7 @@ export class ChatService {
     }
 
     // Periodic memory reminder every N person messages in a chat thread.
-    const userMessageCount = earlier.filter((m) => m.role === "user").length + 1;
+    const userMessageCount = earlier.user + 1;
     if (
       trigger === "chat" &&
       this.memory &&
@@ -359,6 +358,11 @@ export class ChatService {
         "\n\n[Staf memory reminder: if the person shared durable preferences, facts, routines, or decisions worth keeping for future conversations, consider saving or updating them with the memory tool.]";
     }
 
+    // A harness that lost its session, or a thread that moved to another harness, gets the
+    // earlier conversation. Read it before the new message is saved.
+    const withHistory = isFirst ? undefined : handoffInput(this.store.recentMessageTexts(threadId), promptText);
+    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments);
+
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
     let memorySnapshot = thread.memorySnapshot;
     if (memorySnapshot === null && this.memory) {
@@ -367,7 +371,6 @@ export class ChatService {
     }
 
     // A thread without a session but with earlier messages has moved to another harness.
-    const withHistory = isFirst ? undefined : handoffInput(earlier, promptText);
     const input = !thread.sessionId && withHistory ? withHistory : promptText;
     const assistantMessage = this.store.addMessage({
       threadId,
@@ -607,10 +610,10 @@ function mergeActivity(activities: Activity[], next: Activity): Activity {
  * The first message to a new harness session in a conversation that started elsewhere:
  * the earlier conversation as text, newest kept when it is long, then the new message.
  */
-export function handoffInput(earlier: Message[], text: string): string {
+export function handoffInput(newestFirst: Iterable<Pick<Message, "role" | "text">>, text: string): string {
   const turns: string[] = [];
   let length = 0;
-  for (const message of [...earlier].reverse()) {
+  for (const message of newestFirst) {
     const body = message.text.trim();
     if (!body) continue;
     const tag = message.role === "user" ? "person" : "assistant";

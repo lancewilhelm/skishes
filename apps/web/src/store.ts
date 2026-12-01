@@ -273,6 +273,11 @@ export function usePeople(): PersonSummary[] {
   return useStore((s) => s.people);
 }
 
+/** The current state, for code outside React components. */
+export function getState(): State {
+  return state;
+}
+
 export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(
     (listener) => {
@@ -345,14 +350,31 @@ window.addEventListener("popstate", () => {
 
 // Loading
 
+/** The newest load of each kind. Starting a load makes every older load of that kind stale. */
+const newestLoad = new Map<string, symbol>();
+
+/**
+ * Marks the start of a load, and returns a check that is true while it is still the newest
+ * load of its kind. A response from a stale load is dropped, so an older snapshot that
+ * arrives late cannot replace a newer one.
+ */
+function startLoad(kind: string): () => boolean {
+  const token = Symbol(kind);
+  newestLoad.set(kind, token);
+  return () => newestLoad.get(kind) === token;
+}
+
 async function loadThreads(): Promise<void> {
+  const newest = startLoad("threads");
   const threads = await api.listThreads();
-  set({ threads: sortThreads(threads) });
+  if (newest()) set({ threads: sortThreads(threads) });
 }
 
 async function loadThread(id: string): Promise<void> {
+  const newest = startLoad(`thread:${id}`);
   try {
     const detail = await api.getThread(id);
+    if (!newest()) return;
     set((current) => ({
       messages: { ...current.messages, [id]: detail.messages },
       proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
@@ -373,9 +395,10 @@ export async function loadSecrets(): Promise<void> {
 }
 
 export async function loadIntegrations(): Promise<void> {
+  const newest = startLoad("integrations");
   try {
     const integrations = await api.getIntegrations();
-    set({ integrations });
+    if (newest()) set({ integrations });
   } catch (error) {
     report(error);
   }
@@ -494,7 +517,9 @@ export async function cancelPendingRequest(req: PendingRequest, note?: string): 
 }
 
 async function loadHarnesses(): Promise<void> {
-  set({ harnesses: await api.listHarnesses() });
+  const newest = startLoad("harnesses");
+  const harnesses = await api.listHarnesses();
+  if (newest()) set({ harnesses });
 }
 
 export async function loadModels(harness: string, options: { force?: boolean } = {}): Promise<void> {
@@ -595,7 +620,9 @@ function applyServerPreferences(preferences: UserPreferences): void {
 }
 
 async function loadPreferences(): Promise<void> {
+  const newest = startLoad("preferences");
   const server = await api.getPreferences();
+  if (!newest()) return;
   if (!preferencesMigrated) {
     preferencesMigrated = true;
     const patch = legacyPreferencesToMigrate(server, readCachedPreferences());
@@ -834,7 +861,9 @@ export async function signIn(harness: string): Promise<void> {
 }
 
 async function loadAgents(): Promise<void> {
+  const newest = startLoad("agents");
   const agents = await api.listAgents();
+  if (!newest()) return;
   set((current) => {
     const panel = current.agentPanel;
     return {
@@ -1111,6 +1140,8 @@ function stopEventStream(): void {
 
 function showSignIn(): void {
   stopEventStream();
+  // Responses for the signed-out session must not fill the cleared state.
+  newestLoad.clear();
   preferencesMigrated = false;
   set({
     auth: { authRequired: true, authenticated: false, ownerHasPassword: true, person: null, streamScope: null },
@@ -1157,7 +1188,6 @@ export async function loadAuthStatus(): Promise<AuthStatus | null> {
     set({ auth, bootError: null });
     if (auth.authenticated && !state.inviteToken) {
       startEventStream();
-      loadEverything();
     } else {
       stopEventStream();
     }
@@ -1176,10 +1206,7 @@ export function dismissInviteToken(): void {
     history.replaceState(null, "", "/");
   }
   set({ inviteToken: null });
-  if (state.auth?.authenticated) {
-    startEventStream();
-    loadEverything();
-  }
+  if (state.auth?.authenticated) startEventStream();
 }
 
 export async function loginWithPassword(username: string, password: string): Promise<string | null> {
@@ -1246,9 +1273,10 @@ export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok
 }
 
 export async function loadPeople(): Promise<void> {
+  const newest = startLoad("people");
   try {
     const people = await api.listPeople();
-    set({ people });
+    if (newest()) set({ people });
   } catch (error) {
     report(error);
   }
@@ -1340,7 +1368,12 @@ export async function sendTestPush(): Promise<TestPushResponse | null> {
   }
 }
 
-/** Loads the current state, after connecting or reconnecting, when events may have been missed. */
+/**
+ * Loads the current state. Only the event stream calls it: once the stream is open, or once
+ * this tab joins another tab's stream, and again after each reconnect, when events may have
+ * been missed. Loading after the stream opens leaves no gap between the snapshot and the
+ * events that follow it.
+ */
 function loadEverything(): void {
   void loadThreads().catch(report);
   void loadHarnesses().catch(() => {});

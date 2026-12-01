@@ -10,6 +10,7 @@ import {
   useThreadPendingRequests,
   useThreadProposals,
 } from "../store.ts";
+import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { ChatPill } from "./ChatPill.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon } from "./Icon.tsx";
@@ -30,6 +31,7 @@ export function ChatView() {
   const agentId = useStore((s) => s.agentId);
   const sidebarMode = useStore((s) => s.preferences.sidebarMode);
   const currentAgent = agents.find((agent) => agent.id === (thread?.agentId ?? agentId)) ?? null;
+  const switches = useSwitchPoints(messages);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -129,7 +131,7 @@ export function ChatView() {
         <div className="column">
           {messages.map((message, index) => (
             <Fragment key={message.id}>
-              <Switch messages={messages} index={index} />
+              {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
               <MessageView
                 message={message}
                 scheduledTrigger={thread?.source === "schedule" && index === 0}
@@ -168,24 +170,27 @@ export function ChatView() {
   );
 }
 
+/** Divider points for a transcript, kept while its message IDs stay the same, as they do while a reply streams. */
+function useSwitchPoints(messages: Message[]): Map<string, SwitchPoint> {
+  const cache = useRef<{ messages: Message[]; points: Map<string, SwitchPoint> } | null>(null);
+  if (!cache.current || !sameMessageIds(cache.current.messages, messages)) {
+    cache.current = { messages, points: switchPoints(messages) };
+  }
+  return cache.current.points;
+}
+
 /**
  * A divider before a user message whose answer came from another harness or model than
  * the answer before it.
  */
-function Switch({ messages, index }: { messages: Message[]; index: number }) {
+function Switch({ point }: { point: SwitchPoint }) {
   const harnesses = useHarnesses();
   const models = useStore((s) => s.models);
-  const message = messages[index]!;
-  if (message.role !== "user") return null;
-  const answer = messages.slice(index + 1).find((m) => m.role === "assistant");
-  const before = messages.slice(0, index).findLast((m) => m.role === "assistant");
-  if (!answer?.harness || !before?.harness) return null;
-  if (answer.harness === before.harness && (answer.model ?? null) === (before.model ?? null)) return null;
-  const label = harnesses.find((h) => h.id === answer.harness)?.label ?? answer.harness;
-  const model = modelName(models, answer.harness, answer.model);
+  const label = harnesses.find((h) => h.id === point.harness)?.label ?? point.harness;
+  const model = modelName(models, point.harness, point.model);
   return (
     <div className="switch" role="separator">
-      <span>Switched to {model && answer.harness === before.harness ? model : model ? `${label} · ${model}` : label}</span>
+      <span>Switched to {model && point.sameHarness ? model : model ? `${label} · ${model}` : label}</span>
     </div>
   );
 }
