@@ -355,7 +355,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     // Turning on `replies` for owner triggers push ONLY to owner's device.
     await ownerClient.updatePushPreferences({ replies: true });
     await ownerClient.sendMessage(chatThread.id, "Notify me now");
-    await Bun.sleep(60);
+    await until(() => sent.length >= 1);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe("https://fcm.googleapis.com/owner-device");
     const replyPayload = JSON.parse(decryptAes128Gcm(sent[0]!.body, ownerSub.ecdh, ownerSub.authBuf)) as {
@@ -424,14 +424,19 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
 
     const otherThread = await ownerClient.createThread();
     await ownerClient.sendMessage(otherThread.id, "In another thread");
-    await Bun.sleep(60);
+    await until(() => sent.length >= 1);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe("https://fcm.googleapis.com/owner-device");
 
     sent.length = 0;
     await ownerClient.reportPushPresence("tab-owner-1", null);
     await ownerClient.sendMessage(chatThread.id, "Away from thread now");
-    await Bun.sleep(60);
+    await until(() => sent.length >= 1);
     expect(sent).toHaveLength(1);
   });
 });
+
+/** Waits up to two seconds for a condition, for deliveries that run after a request returns. */
+async function until(done: () => boolean): Promise<void> {
+  for (let waited = 0; !done() && waited < 2_000; waited += 10) await Bun.sleep(10);
+}
