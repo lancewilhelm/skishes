@@ -1,6 +1,6 @@
 import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { memo, useEffect, useMemo, useState } from "react";
-import { renderMarkdown } from "../markdown.ts";
+import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { Activities } from "./Activities.tsx";
 import { Attachments } from "./Attachments.tsx";
@@ -123,7 +123,9 @@ function AssistantMessage({
   requests?: PendingRequest[];
 }) {
   const streaming = message.status === "streaming";
-  const html = useMemo(() => renderMarkdown(message.text), [message.text]);
+  // External images stay placeholders until the reader loads each one.
+  const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
+  const html = useMemo(() => renderMarkdown(message.text, loadedImages), [message.text, loadedImages]);
   const thinking = streaming && !message.text && !message.activities.some((a) => a.status === "running");
   const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
 
@@ -149,7 +151,17 @@ function AssistantMessage({
         </div>
       )}
       {message.text && (
-        <div className={`prose${streaming ? " streaming" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
+        <div
+          className={`prose${streaming ? " streaming" : ""}`}
+          onClick={(event) => {
+            const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);
+            if (!url) return;
+            // The placeholder may sit inside a link. Loading the image should not follow it.
+            event.preventDefault();
+            setLoadedImages((prev) => new Set(prev).add(url));
+          }}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
       )}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
       {requests && requests.length > 0 && (

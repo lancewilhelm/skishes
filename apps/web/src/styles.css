@@ -1408,6 +1408,30 @@ textarea:focus-visible {
   text-align: left;
 }
 
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+/* An external image that has not been loaded. Loading it contacts the image's host. */
+.prose .external-image {
+  font: inherit;
+  font-size: 0.88em;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--code);
+  border: 1px dashed var(--faint);
+  border-radius: 10px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.prose .external-image:hover {
+  color: var(--text);
+  border-style: solid;
+}
+
 .prose hr {
   border: 0;
   border-top: 1px solid var(--line);

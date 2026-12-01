@@ -39,6 +39,8 @@ interface PendingOAuthState {
   codeVerifier: string;
   redirectUri: string;
   createdAt: number;
+  /** The person's connection generation when this sign-in started. */
+  generation: number;
 }
 
 export interface GmailMessageSummary {
@@ -105,6 +107,11 @@ export class GmailService {
   private readonly pendingStates = new Map<string, PendingOAuthState>();
   private readonly fetchImpl: FetchLike;
   private readonly refreshing = new Map<string, Promise<StoredGmailTokens>>();
+  /**
+   * Counts each person's connection changes (sign-in, disconnect, revoked refresh). A request
+   * that started under an older generation must not write or delete that person's tokens.
+   */
+  private readonly generations = new Map<string, number>();
 
   constructor(private readonly options: GmailServiceOptions) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
@@ -228,6 +235,7 @@ export class GmailService {
       codeVerifier,
       redirectUri,
       createdAt: Date.now(),
+      generation: this.generationOf(personId),
     });
 
     const params = new URLSearchParams({
@@ -327,6 +335,13 @@ export class GmailService {
       email,
       connectedAt: Date.now(),
     };
+    if (this.generationOf(personId) !== pending.generation) {
+      throw new ChatError(
+        409,
+        "Gmail was disconnected or reconnected while this sign-in was finishing. Start connecting again.",
+      );
+    }
+    this.startGeneration(personId);
     this.writeTokens(stored, personId);
     this.options.bus.publish({ type: "secrets.changed" }, personId);
     this.options.bus.publish({ type: "integrations.changed" }, personId);
@@ -335,6 +350,10 @@ export class GmailService {
 
   /** Disconnects Gmail by deleting stored OAuth tokens (and optionally this person's own OAuth client credentials). */
   disconnect(clearCredentials = false, origin?: string | null, personId = DEFAULT_PERSON_ID): GmailIntegrationStatus {
+    this.startGeneration(personId);
+    for (const [state, pending] of this.pendingStates) {
+      if (pending.personId === personId) this.pendingStates.delete(state);
+    }
     this.options.secrets.delete(GMAIL_TOKENS_KEY, personId);
     if (clearCredentials) {
       this.options.secrets.delete(GMAIL_CLIENT_ID_KEY, personId);
@@ -646,6 +665,7 @@ export class GmailService {
   private async refreshAccessToken(current: StoredGmailTokens, personId: string): Promise<StoredGmailTokens> {
     const inflight = this.refreshing.get(personId);
     if (inflight) return inflight;
+    const generation = this.generationOf(personId);
     const promise = (async () => {
       const { clientId, clientSecret } = this.resolveClientCredentials(personId);
       if (!clientId || !clientSecret) {
@@ -663,8 +683,12 @@ export class GmailService {
         }).toString(),
       });
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (this.generationOf(personId) !== generation) {
+        throw new ChatError(409, "Gmail was disconnected or reconnected while this request was running. Try again.");
+      }
       if (!res.ok || typeof body.access_token !== "string") {
         if (body.error === "invalid_grant") {
+          this.startGeneration(personId);
           this.options.secrets.delete(GMAIL_TOKENS_KEY, personId);
           this.options.bus.publish({ type: "integrations.changed" }, personId);
           throw new ChatError(
@@ -695,8 +719,18 @@ export class GmailService {
     try {
       return await promise;
     } finally {
-      this.refreshing.delete(personId);
+      if (this.refreshing.get(personId) === promise) this.refreshing.delete(personId);
     }
+  }
+
+  private generationOf(personId: string): number {
+    return this.generations.get(personId) ?? 0;
+  }
+
+  /** Begins a new connection generation, so requests from the previous one cannot change tokens. */
+  private startGeneration(personId: string): void {
+    this.generations.set(personId, this.generationOf(personId) + 1);
+    this.refreshing.delete(personId);
   }
 
   private async fetchProfileEmail(accessToken: string): Promise<string | null> {
