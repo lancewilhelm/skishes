@@ -1,7 +1,7 @@
 # Running Staf
 
-This guide covers where Staf keeps its files, how to run it today, and the plan for an
-always-on server. Sections marked **Planned** describe work that is not built yet.
+This guide covers where Staf keeps its files, how to run it, and how to keep it running
+as a service. Sections marked **Planned** describe work that is not built yet.
 
 ## Where files live
 
@@ -17,6 +17,7 @@ different folder, for example on a server's data disk.
 | `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Staf |
 | `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions | You and Staf |
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
+| `logs/staf.log` | Output of the host when it runs as a service (`staf service install`) | Staf |
 | `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
 | `harness/codex/` | Staf's own Codex sign-in, Codex's session logs, and the cached list of apps | Codex and Staf |
 | `harness/antigravity/` | Antigravity's settings and conversations for Staf runs, and Staf's cached list of its models | Antigravity and Staf |
@@ -60,7 +61,7 @@ Staf listens on `http://127.0.0.1:4280`. While only the host owner exists with n
 password set, loopback requests sign in automatically. Once you set a password in
 **Settings → Account** or add another household member in **Settings → People**, Staf
 requires sign-in for both the web app and the CLI (`staf auth login`). It stops when you
-close the terminal.
+close the terminal. To keep it running, see [An always-on server](#an-always-on-server).
 
 Sign out on a shared computer to end that browser session in all of its tabs.
 Other browsers and devices stay signed in. A turn continues on the host even if
@@ -68,7 +69,10 @@ you close every tab or sign out everywhere. Sign back in and open the thread to
 see its current progress or finished reply. A password reset link ends all of
 that account’s previous sessions.
 
-## An always-on server (Planned)
+## An always-on server
+
+Scheduled tasks run only while the host runs. Run Staf as a service so that it starts at
+login and restarts after a crash.
 
 The harnesses run on the same machine as Staf, because Staf starts them as child
 processes. That machine therefore needs Staf, the harness command-line tools (`codex`,
@@ -78,17 +82,50 @@ testing.
 
 ### Mac (a Mac mini, or your Mac)
 
-- Run `staf serve` as a launchd agent that starts at login and restarts after a crash.
-- Keep data in `~/.staf`.
-- A future `staf service install` command will write the launchd file.
+```sh
+./dist/staf service install     # start now, at every login, and after a crash
+./dist/staf service status      # installed, running, and the process ID
+./dist/staf service uninstall   # stop it and remove the launchd file
+```
 
-### Linux desktop
+`staf service install` writes a launchd agent to
+`~/Library/LaunchAgents/dev.staf.host.plist` and loads it. The agent runs `staf serve`
+with these settings:
+
+- **Program.** It runs the same Staf that you ran `install` with. For `dist/staf`, that is
+  the binary's full path. From source (`bun apps/server/src/main.ts service install`), it
+  is Bun with that checkout's `main.ts`, so the service keeps using that checkout. If you
+  move or rebuild the binary somewhere else, run `install` again.
+- **Environment.** It copies `STAF_HOME`, `STAF_HOST`, `STAF_PORT`, `STAF_PUBLIC_URL`, and
+  `STAF_ALLOWED_HOSTS` from your terminal when they are set. To change one, set it and
+  run `install` again.
+- **PATH.** launchd's own `PATH` cannot find tools in places such as `~/.local/bin` or
+  Homebrew, so the agent gets your terminal's `PATH` plus the usual system folders.
+  `install` names any of `codex`, `claude`, or `agy` that it cannot find on that `PATH`.
+- **Restarts.** launchd starts Staf again when it stops for any reason. launchd waits at
+  least 10 seconds between starts.
+- **Log.** Output goes to `logs/staf.log` in `STAF_HOME`. The file grows until you delete
+  or truncate it.
+
+Running `install` again replaces the file and restarts the service, so it is safe to
+repeat. Do not also run `staf serve` in a terminal on the same port while the service is
+running.
+
+A launchd agent runs only while the host owner is signed in to the Mac. On a Mac mini
+that might restart on its own, such as after a power cut, turn on automatic login for
+that account.
+
+For testing, three variables change what `staf service` touches: `STAF_SERVICE_LABEL`
+(default `dev.staf.host`), `STAF_LAUNCH_AGENTS_DIR` (default `~/Library/LaunchAgents`),
+and `STAF_LAUNCHCTL` (default `/bin/launchctl`).
+
+### Linux desktop (Planned)
 
 - Run `staf serve` as a systemd user service, with the same data layout.
 - Sign in to harnesses with `staf login codex --device-auth`, which works without a
   browser on the server.
 
-### Unraid
+### Unraid (Planned)
 
 - Run Staf in a Docker container. The image would contain the `staf` binary and the
   harness command-line tools.
