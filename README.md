@@ -24,7 +24,7 @@ inline approvals).
 
 - [Agents](docs/agents.md): agent folders, settings, harness apps, and examples
 - [Automations, scripts, and integrations](docs/automations.md): scheduled scripts, `staf tool`, Gmail OAuth, secrets, and approvals
-- [Running Staf](docs/deployment.md): where files live, backups, and the server plan
+- [Running Staf](docs/deployment.md): where files live, backups, and running Staf as a service
 - [Specification](docs/spec.md): the design and the delivery slices
 - [Decisions](docs/decisions.md): what was decided, and why
 - [Memory](docs/memory.md): the planned design for agent memory
@@ -44,6 +44,10 @@ bun run build                 # writes dist/staf
 ./dist/staf serve             # http://127.0.0.1:4280
 ./dist/staf login codex       # or sign in under Settings → Providers in the web app
 ```
+
+To keep Staf running after you close the terminal, so that scheduled tasks keep firing,
+install it as a service on macOS with `./dist/staf service install`. See
+[Running Staf](docs/deployment.md#an-always-on-server).
 
 In another terminal:
 

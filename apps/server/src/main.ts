@@ -6,11 +6,14 @@ import { apps, ask, auth, chat, CliError, login, memory, status, threads } from 
 import { isLoopbackHost, resolveHost, resolvePaths, resolvePort, VERSION } from "./config.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
+import { service } from "./service.ts";
 
 const HELP = `Staf ${VERSION}: a personal agent host
 
 Usage:
   staf serve                 Run the host and the web app
+  staf service [install|uninstall|status]
+                             Keep the host running on macOS with launchd
   staf ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
                              --harness <id>   use another harness: codex, claude, antigravity
@@ -78,6 +81,8 @@ async function main(argv: string[]): Promise<number> {
   switch (command) {
     case "serve":
       return serve();
+    case "service":
+      return service(args);
     case "ask":
       return ask(args);
     case "chat":
