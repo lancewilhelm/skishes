@@ -10,6 +10,7 @@ import {
 import { type Agent, AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
+import { resolveScriptRunner, type ScriptRunner } from "./config.ts";
 import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
 import { startMacScriptRunner } from "./mac-script-runner.ts";
 import type { McpServer } from "./mcp/server.ts";
@@ -36,6 +37,10 @@ const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
 const ANTIGRAVITY_ERROR =
   "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
 const SHUTTING_DOWN = "Staf stopped before this run finished.";
+const SCRIPTS_REFUSED =
+  "Staf can sandbox scheduled scripts only on macOS for now, so it did not run this script. " +
+  "To run scripts on this computer with your user account's full access, start Staf with " +
+  "STAF_ALLOW_UNSANDBOXED_SCRIPTS=1. Tasks without a script still run.";
 /** Waits before the second, third, and fourth summary attempts for a saved batch. */
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
@@ -49,6 +54,8 @@ export interface SchedulerScriptOptions {
   getServerUrl?: (() => string | null) | null;
   stafHome?: string | null;
   scriptTimeoutMs?: number;
+  /** Defaults to what this platform and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  scriptRunner?: ScriptRunner;
 }
 
 /** A run starts at a scheduled time or from Run now, or it retries a batch that a run saved. */
@@ -69,6 +76,7 @@ export class Scheduler {
   private readonly getServerUrl: (() => string | null) | null;
   private readonly stafHome: string | null;
   private readonly scriptTimeoutMs: number;
+  private readonly scriptRunner: ScriptRunner;
 
   constructor(
     private readonly store: Store,
@@ -82,6 +90,7 @@ export class Scheduler {
     this.getServerUrl = scriptOptions.getServerUrl ?? null;
     this.stafHome = scriptOptions.stafHome ?? null;
     this.scriptTimeoutMs = scriptOptions.scriptTimeoutMs ?? SCRIPT_TIMEOUT_MS;
+    this.scriptRunner = scriptOptions.scriptRunner ?? resolveScriptRunner();
   }
 
   start(pollMs = TICK_MS): void {
@@ -495,12 +504,13 @@ export class Scheduler {
     taskId: string,
     script: string,
   ): Promise<ScriptOutcome> {
+    if (this.scriptRunner === "refused") return { status: "failed", error: SCRIPTS_REFUSED };
     let tokenHandle: { token: string; end: () => void } | null = null;
     let mac: Awaited<ReturnType<typeof startMacScriptRunner>> | undefined;
     try {
       const serverUrl = this.getServerUrl?.() ?? null;
       tokenHandle = this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
-      if (process.platform === "darwin") {
+      if (this.scriptRunner === "mac-sandbox") {
         const handleMessage = this.scriptOptions.handleScriptTool;
         if (!this.stafHome || !tokenHandle || !handleMessage) {
           throw new Error("The isolated Mac runner is unavailable.");

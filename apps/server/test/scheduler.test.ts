@@ -5,18 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { resolvePaths, type ScriptRunner } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
 import { Store } from "../src/store.ts";
 
 const apps: App[] = [];
+// Test scripts run in the Mac sandbox, or directly on a test machine without one.
+const SCRIPT_RUNNER: ScriptRunner = process.platform === "darwin" ? "mac-sandbox" : "unsandboxed";
 
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
-function startSchedulerApp(options: { scriptTimeoutMs?: number } = {}) {
+function startSchedulerApp(options: { scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {}) {
   const codex = new FakeHarness({ id: "codex" });
   const claude = new FakeHarness({ id: "claude" });
   const antigravity = new FakeHarness({ id: "antigravity" });
@@ -27,6 +29,7 @@ function startSchedulerApp(options: { scriptTimeoutMs?: number } = {}) {
     hostname: "127.0.0.1",
     port: 0,
     harnesses: [codex, claude, antigravity],
+    scriptRunner: SCRIPT_RUNNER,
     ...options,
   });
   apps.push(app);
@@ -261,6 +264,29 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
   return events;
 }
 
+describe("hosts without a script sandbox", () => {
+  test("refuse scripts unless the owner opted in, and still run prompt-only tasks", async () => {
+    // What a Linux host without STAF_ALLOW_UNSANDBOXED_SCRIPTS=1 resolves to.
+    const { app, client, workspace, codex } = startSchedulerApp({ scriptRunner: "refused" });
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    const scripted = await client.createScheduledTask("default", {
+      name: "Mail check", script: "touch ran; echo match", prompt: "Summarize", schedule,
+    });
+    const promptOnly = await client.createScheduledTask("default", { name: "Brief", prompt: "Brief me", schedule });
+
+    const refused = await client.runScheduledTask(scripted.id);
+    expect(refused.thread).toBeNull();
+    expect(refused.task.lastRunStatus).toBe("failed");
+    expect(refused.task.lastRunError).toContain("STAF_ALLOW_UNSANDBOXED_SCRIPTS=1");
+    expect(existsSync(join(workspace, "ran"))).toBe(false);
+
+    const prompted = await client.runScheduledTask(promptOnly.id);
+    await app.scheduler.idle();
+    expect(prompted.thread).not.toBeNull();
+    expect(codex.requests.map((request) => request.input)).toEqual(["Brief me"]);
+  });
+});
+
 describe("saved batches", () => {
   // Like the mail monitor, it remembers what it has seen, so a second run finds nothing new.
   const TRACKER = "echo run >> runs.log; if [ ! -f seen ]; then touch seen; echo 'New mail: Your flight tomorrow'; fi";
@@ -269,7 +295,7 @@ describe("saved batches", () => {
 
   function startHost(home: string, harness: FakeHarness) {
     const paths = resolvePaths({ STAF_HOME: home });
-    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness] });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], scriptRunner: SCRIPT_RUNNER });
     apps.push(app);
     const runs = join(paths.people, "default", "agents", "default", "workspace", "runs.log");
     return { app, runs, client: new StafClient(app.url.href.replace(/\/$/, "")) };

@@ -185,6 +185,8 @@ function startApp(gmailFetch: (input: string, init?: RequestInit) => Promise<Res
     port: 0,
     harnesses: [harness],
     gmailFetch,
+    // Test scripts run in the Mac sandbox, or directly on a test machine without one.
+    scriptRunner: process.platform === "darwin" ? "mac-sandbox" : "unsandboxed",
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");

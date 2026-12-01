@@ -27,6 +27,8 @@ function startApp(options?: {
     port: 0,
     harnesses: [fake],
     ...(options?.gmailFetch ? { gmailFetch: options.gmailFetch } : {}),
+    // Test scripts run in the Mac sandbox, or directly on a test machine without one.
+    scriptRunner: process.platform === "darwin" ? "mac-sandbox" : "unsandboxed",
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");

@@ -79,9 +79,14 @@ command, workspace files, schedule, and integration grants.
   **Scheduled tasks**. Staf records a failure. An integration check that needs Gmail
   should use `staf tool gmail_search`. **Planned:** per-job network destinations.
 
-On Linux, the runner supplies the host's executable search path, the workspace
-home, the Staf URL, and a scoped tool token. Linux scripts still run with the host
-user's file and network permissions. [Security design](spec.md#security)
+On Linux and other systems besides macOS, Staf has no sandbox for scripts yet, so a
+script would run with the host user's full file and network access. Staf therefore
+refuses to run a task's script there, and records that on the task card, unless the
+host owner opts in by starting Staf with `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`. Tasks
+with only a prompt keep working without it. Opt in only when you trust every script
+that household members and agents can save. With the opt-in, the runner supplies the
+host's executable search path, the workspace home, the Staf URL, and a scoped tool
+token. **Planned:** a confined runner for Linux. [Security design](spec.md#security)
 
 Inside the script, you can list or invoke any Staf MCP tool that is enabled for that agent:
 

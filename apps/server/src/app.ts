@@ -4,7 +4,14 @@ import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { AuthService } from "./auth.ts";
 import { EventBus } from "./bus.ts";
 import { ChatService } from "./chat.ts";
-import { isLoopbackHost, normalizeHostEntry, type Paths, resolveAllowedHosts, resolvePublicUrl } from "./config.ts";
+import {
+  isLoopbackHost,
+  normalizeHostEntry,
+  type Paths,
+  resolveAllowedHosts,
+  resolvePublicUrl,
+  type ScriptRunner,
+} from "./config.ts";
 import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
@@ -39,6 +46,8 @@ export interface AppOptions {
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** How long a scheduled script may run. Tests shorten it. */
   scriptTimeoutMs?: number;
+  /** How scheduled scripts run. It defaults to what this platform and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  scriptRunner?: ScriptRunner;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -154,6 +163,7 @@ export function createApp(options: AppOptions): App {
     runTokens,
     getServerUrl: () => serverUrl,
     stafHome: paths.home,
+    ...(options.scriptRunner ? { scriptRunner: options.scriptRunner } : {}),
     ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
   const auth = new AuthService({

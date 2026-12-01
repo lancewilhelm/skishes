@@ -36,6 +36,9 @@ Environment:
   STAF_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy
   STAF_URL            Address that CLI commands use to reach the host
   STAF_HARNESS        Run every thread on one harness, for example "fake" for offline work
+  STAF_ALLOW_UNSANDBOXED_SCRIPTS
+                      Set to 1 to run scheduled scripts on systems other than macOS, where
+                      Staf cannot sandbox them and they get your user account's access
 `;
 
 async function serve(): Promise<number> {

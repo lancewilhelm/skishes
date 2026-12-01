@@ -127,6 +127,21 @@ export function resolveAllowedHosts(env: Record<string, string | undefined> = pr
   return [...hosts];
 }
 
+/**
+ * How the host runs a scheduled task's script. macOS confines it with Apple's sandbox. Other
+ * systems have no confined runner yet, so a script would run with the host user's full access.
+ * There it runs only when the host owner sets STAF_ALLOW_UNSANDBOXED_SCRIPTS=1.
+ */
+export type ScriptRunner = "mac-sandbox" | "unsandboxed" | "refused";
+
+export function resolveScriptRunner(
+  platform: NodeJS.Platform = process.platform,
+  env: Record<string, string | undefined> = process.env,
+): ScriptRunner {
+  if (platform === "darwin") return "mac-sandbox";
+  return env.STAF_ALLOW_UNSANDBOXED_SCRIPTS === "1" ? "unsandboxed" : "refused";
+}
+
 /** The address that CLI commands use to reach the running host. */
 export function resolveServerUrl(env: Record<string, string | undefined> = process.env): string {
   return env.STAF_URL ?? `http://${DEFAULT_HOST}:${resolvePort(env)}`;
