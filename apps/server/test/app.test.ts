@@ -300,6 +300,38 @@ describe("agents over HTTP", () => {
   });
 });
 
+describe("recovering a lost harness session", () => {
+  test("a resumed turn carries the newest 40,000 characters of the conversation, oldest first", async () => {
+    const { app, client, harness } = start();
+    const thread = await client.createThread();
+    await ask(client, thread.id, "Start");
+    for (let i = 0; i < 200; i++) {
+      const role = i % 2 === 0 ? "user" : "assistant";
+      app.store.addMessage({ threadId: thread.id, role, text: `turn-${i} ${"x".repeat(1060)}`, status: "complete" });
+    }
+    // A reply that never produced text adds nothing to the copy.
+    app.store.addMessage({ threadId: thread.id, role: "assistant", text: "", status: "failed" });
+
+    await ask(client, thread.id, "What now?");
+    const request = harness.requests.at(-1)!;
+    expect(request.sessionId).toStartWith("fake-");
+    expect(request.input).toBe("What now?");
+
+    const history = request.inputWithHistory!;
+    expect(history.endsWith("[The person's new message follows.]\n\nWhat now?")).toBe(true);
+    const conversation = /<conversation>\n([\s\S]*)\n<\/conversation>/.exec(history)![1]!;
+    const turns = conversation.split(/(?<=<\/(?:person|assistant)>)\n/);
+    const numbers = turns.map((turn) => Number(/turn-(\d+)/.exec(turn)![1]));
+    const turnLength = (i: number) => `<${i % 2 === 0 ? "person" : "assistant"}>\n${`turn-${i} ${"x".repeat(1060)}`}\n</${i % 2 === 0 ? "person" : "assistant"}>`.length;
+    const kept = numbers.reduce((sum, i) => sum + turnLength(i), 0);
+    // The newest turns, in order, as many as fit, and the next older one would not fit.
+    expect(numbers).toEqual(Array.from({ length: numbers.length }, (_, k) => 200 - numbers.length + k));
+    expect(kept).toBeLessThanOrEqual(40_000);
+    expect(kept + turnLength(numbers[0]! - 1)).toBeGreaterThan(40_000);
+    expect(history).not.toContain("<person>\nWhat now?");
+  });
+});
+
 describe("changing the harness of a conversation", () => {
   test("hands the conversation to a new session and deletes every copy", async () => {
     const { client, alpha, beta } = startTwo();

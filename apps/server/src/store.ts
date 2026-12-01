@@ -943,6 +943,27 @@ export class Store {
     return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
   }
 
+  /** Counts a thread's messages, and how many of them the person wrote. */
+  countMessages(threadId: string): { total: number; user: number } {
+    return this.db
+      .query(
+        "SELECT COUNT(*) AS total, COALESCE(SUM(role = 'user'), 0) AS user FROM messages WHERE thread_id = $threadId",
+      )
+      .get({ threadId }) as { total: number; user: number };
+  }
+
+  /**
+   * A thread's messages that have text, newest first, with only their role and text. Rows are
+   * read as the caller asks for them, so a caller that stops early reads only the recent ones.
+   */
+  *recentMessageTexts(threadId: string): Generator<{ role: MessageRole; text: string }> {
+    yield* this.db
+      .query(
+        "SELECT role, text FROM messages WHERE thread_id = $threadId AND text != '' ORDER BY created_at DESC, rowid DESC",
+      )
+      .iterate({ threadId }) as IterableIterator<{ role: MessageRole; text: string }>;
+  }
+
   /** Searches one agent's past messages with SQLite FTS5. Never returns another agent's or person's messages. */
   searchMessages(
     agentId: string,
