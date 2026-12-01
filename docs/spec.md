@@ -2,13 +2,29 @@
 
 Slices 1–6 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
 What remains of it is confinement for scheduled scripts on Linux.
-The [product backlog](#product-backlog) records features for later slices.
+[Road to daily use](#road-to-daily-use) lists the next slices, and the
+[product backlog](#product-backlog) records features for later.
 
 ## Purpose
 
-Staf is a personal agent system for a household of two people. It
-is not a coding agent. It monitors email, produces a daily newspaper, answers everyday
-questions, and runs other recurring personal tasks.
+Staf is a private assistant staff for a household of two people. It has a few named
+agents, and each has its own job, memory, and schedule. You reach them in the Staf app,
+by voice in the app, or in Discord and Slack, where an agent can be its own bot. Staf runs
+on your own machine (a MacBook or a Linux box now, Docker on Unraid later) and uses the AI
+subscriptions that you already pay for.
+
+Staf replaces the general assistants that a household uses today, such as ChatGPT
+(including its always-on "dots"), a Grok-style bot, and Hermes Agent. The jobs it must do
+well are quick questions on the go, briefings and alerts, and long projects that span many
+conversations.
+
+Agents are quiet by default. An agent watches things or reaches out first only after a
+person asks it to, and each agent has a setting for how proactive it is. Riskier or newer
+options sit behind a **Labs** toggle with a clear warning.
+
+Staf is not a coding tool. Any person can still ask an agent to clone a repository into
+its workspace and have Codex or Claude Code work on it in the background. The agent then
+reports back with a summary and a pull request.
 
 Staf does not implement its own agent loop. Existing agent harnesses (Codex, Claude
 Code, Antigravity, and others) do the reasoning and the general work, such as shell
@@ -28,7 +44,11 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 4. **Live use before hardening.** Each slice ships as something that we use daily
    before the next slice starts. A feature that only exists as an offline preview is
    not finished.
-5. **Mac and Linux.** Windows is out of scope.
+5. **Mac and Linux.** Windows is out of scope. A Docker image for Unraid comes later.
+6. **Quiet by default, proactive on request.** Nothing watches a person's data or
+   messages them first unless that person turned it on for that agent.
+7. **Opt-in reach.** Every channel beyond the Staf app, such as a Discord or Slack bot, is
+   off until a person connects it, one agent at a time.
 
 ## Concepts
 
@@ -41,6 +61,10 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 | **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
 | **Plugin** | An integration, such as Gmail. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
+| **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. **Planned.** |
+| **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
+| **Labs** | A settings page of toggles for riskier or newer options, each with a plain warning. Only the host owner can turn on a Labs option that affects other people. **Planned.** |
+| **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
 
@@ -167,6 +191,11 @@ the same way whichever harness made the call.
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
   opens an interactive conversation.
+- **Messaging connections** (planned): an agent can have a Discord bot, a Slack bot, or
+  both. Each bot is a separate app that a person creates in the Discord or Slack developer
+  portal, and Staf gives step-by-step setup for each. A person talks to the agent in a
+  direct message, and each Discord or Slack thread maps to one Staf thread. Approvals,
+  briefings, and alerts can be delivered there as well as in the Inbox.
 
 ## Security
 
@@ -394,6 +423,42 @@ owner first makes the service available. An agent can request access, and a
 change that expands access requires a new approval. The existing Gmail
 integration continues to use its agent grant. [Automation guide](automations.md)
 
+### Road to daily use
+
+Both people in the household start using Staf every day after slices 7 and 8. At that
+point the host runs as a service on the owner's MacBook or Linux box.
+
+7. **Google Calendar.** Agents can read a person's calendar and propose changes, which
+   wait for approval like a Gmail send. It reuses the person's Google OAuth client from
+   Gmail and is off for each agent until a person allows it.
+8. **Discord and Slack connections.** A person can connect any agent to its own Discord
+   bot, Slack bot, or both, as described under **Messaging connections**. Nothing is
+   connected by default.
+
+After daily use starts, real use decides the order of the following work:
+
+- **Proactivity setting** for each agent (see **Proactivity** under Concepts).
+- **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
+  and push into its workspace and work on it in the background. Each person gives Staf
+  their own Git credentials. Staf shows no coding interface. The agent reports a summary
+  and a pull request in the thread.
+- **Labs**, with the first option: let other people in the household use the owner's
+  Antigravity sign-in. Google's terms forbid sharing one entitlement across people, so the
+  warning says plainly that the owner's account could be suspended.
+- **Per-person provider accounts.** The household mixes accounts: a shared family plan
+  where one exists, and each person's own sign-in otherwise.
+- **Voice in the app** (see the product backlog).
+- **Failover when a plan hits its limit.** Staf already switches providers during a
+  thread. It should do so on its own when a provider reports a usage limit, and say so in
+  the thread.
+- **Importing memory** from ChatGPT and Hermes Agent.
+- **More hosts.** A systemd service and confined scripts on Linux, then a Docker image for
+  Unraid.
+
+**Open question: what is a long project?** It could be its own agent, or a group of
+threads with shared files and notes, like ChatGPT Projects. Decide this from how the
+household uses agents during daily use.
+
 ### Product backlog
 
 **Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
@@ -421,16 +486,8 @@ The remaining ideas have no assigned slice or release date.
   views built from the stats already recorded in `staf.db`, plus opt-in context window
   stats and manual compaction or rollover controls — hidden by default so everyday chat
   stays simple, with admin and per-user toggles for people who want them).
-- **Optional per-person provider accounts** (letting household members sign in with their
-  own provider account — for example, a shared Google AI Pro family account — instead of
-  sharing the host owner's harness login, while staying strictly within each provider's
-  terms of service).
-- **Self-hosted Staf development** (evolving Staf's coding, diff, and workspace workflows
-  so that Staf can eventually be used to develop Staf itself through supported harness
-  protocols).
-- **Google Calendar and Google Drive integrations** (opt-in read and approval-gated write
-  tools per agent, reusing the same person-scoped Google Cloud OAuth client set up for
-  Gmail).
+- **Google Drive integration** (opt-in read and approval-gated write tools per agent,
+  reusing the Google OAuth client from Gmail and Calendar).
 - **Copy message and copy conversation** (per-message copy button on hover/tap plus a
   one-click "Copy conversation" Markdown export in the thread header or menu for sharing
   and debugging).

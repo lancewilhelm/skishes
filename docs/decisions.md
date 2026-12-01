@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-01 — Staf replaces the household's general assistants
+
+Staf's purpose widens from email, a newspaper, and recurring tasks to replacing ChatGPT,
+a Grok-style bot, and Hermes Agent for both people in the household. Google Calendar
+(slice 7) and Discord and Slack connections (slice 8) come before anything else, because
+the owner named those two as what must work before both people switch.
+
+Each agent connects to its own Discord or Slack bot, so that each agent is a separate
+contact. Connections are optional and off by default, because each bot is a separate app
+that a person sets up by hand. Agents stay quiet unless a person turns on proactive
+behavior for that agent. Riskier options, starting with sharing the owner's Antigravity
+sign-in, go behind a Labs toggle with a warning, rather than being left out, so that the
+owner decides on the risk to their own account.
+
+Coding stays out of the interface. Any person can ask an agent to clone a repository that
+they can pull and push and to work on it in the background, the same way that they would
+ask for anything else. A separate coding interface would pull Staf toward being a coding
+tool, which it is not.
+
 ## 2026-12-01 — Run the host as a launchd agent on macOS
 
 Staf's scheduled jobs, a Gmail poll every 15 minutes and a daily 05:30 brief, stopped for
