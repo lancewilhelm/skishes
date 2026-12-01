@@ -12,7 +12,7 @@ import {
   type CreatePersonRequest,
   type CreatePersonResponse,
   type CreateScheduledTaskRequest,
-  type HealthInfo,
+  type HarnessInfo,
   type IntegrationsSummary,
   type MemoryBlock,
   type MemoryEntry,
@@ -73,7 +73,7 @@ export interface State {
   integrations: IntegrationsSummary | null;
   /** Self-hosted Web Push notification status and registered devices for the current person. */
   push: PushStatus | null;
-  health: HealthInfo | null;
+  harnesses: HarnessInfo[] | null;
   agents: AgentSummary[];
   /** The agent that a new chat goes to. */
   agentId: string;
@@ -190,7 +190,7 @@ let state: State = {
   secrets: [],
   integrations: null,
   push: null,
-  health: null,
+  harnesses: null,
   agents: [],
   agentId: readSavedAgent(),
   draft: lastChoice(readSavedAgent()),
@@ -221,15 +221,15 @@ function set(patch: Partial<State> | ((current: State) => Partial<State>)): void
   }
 }
 
-const NO_HARNESSES: HealthInfo["harnesses"] = [];
+const NO_HARNESSES: HarnessInfo[] = [];
 const NO_TASKS: ScheduledTask[] = [];
 const NO_PROPOSALS: MemoryEntry[] = [];
 const NO_REQUESTS: PendingRequest[] = [];
 
-/** The harnesses from the last health check. The fallback is one shared array, because a
+/** The harnesses from the last status check. The fallback is one shared array, because a
  *  new array on every read makes useSyncExternalStore render forever. */
-export function useHarnesses(): HealthInfo["harnesses"] {
-  return useStore((s) => s.health?.harnesses ?? NO_HARNESSES);
+export function useHarnesses(): HarnessInfo[] {
+  return useStore((s) => s.harnesses ?? NO_HARNESSES);
 }
 
 /** Scheduled tasks for one agent, using a shared empty array fallback to keep selector identity stable. */
@@ -493,8 +493,8 @@ export async function cancelPendingRequest(req: PendingRequest, note?: string): 
   }
 }
 
-async function loadHealth(): Promise<void> {
-  set({ health: await api.health() });
+async function loadHarnesses(): Promise<void> {
+  set({ harnesses: await api.listHarnesses() });
 }
 
 export async function loadModels(harness: string, options: { force?: boolean } = {}): Promise<void> {
@@ -1020,7 +1020,7 @@ function apply(event: StreamEvent): void {
       void loadAgents().catch(() => {});
       return;
     case "harnesses.changed": {
-      void loadHealth().catch(() => {});
+      void loadHarnesses().catch(() => {});
       // A sign-in can change which models a harness offers, so reload the lists in use.
       const inUse = Object.keys(state.models);
       for (const harness of inUse) void loadModels(harness, { force: true });
@@ -1122,6 +1122,7 @@ function showSignIn(): void {
     secrets: [],
     integrations: null,
     push: null,
+    harnesses: null,
     agents: [],
     agentId: "default",
     draft: {},
@@ -1342,7 +1343,7 @@ export async function sendTestPush(): Promise<TestPushResponse | null> {
 /** Loads the current state, after connecting or reconnecting, when events may have been missed. */
 function loadEverything(): void {
   void loadThreads().catch(report);
-  void loadHealth().catch(() => {});
+  void loadHarnesses().catch(() => {});
   void loadAgents().catch(() => {});
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});

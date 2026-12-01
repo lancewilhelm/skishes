@@ -74,7 +74,7 @@ function Notices() {
     const thread = s.threads.find((t) => t.id === s.threadId);
     const agent = s.agents.find((a) => a.id === (thread?.agentId ?? s.agentId));
     const id = thread?.harness ?? s.draft.harness ?? agent?.harness;
-    return s.health?.harnesses.find((h) => h.id === id && !h.ready) ?? null;
+    return s.harnesses?.find((h) => h.id === id && !h.ready) ?? null;
   });
 
   return (

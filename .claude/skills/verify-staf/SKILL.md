@@ -35,8 +35,9 @@ $V up [run-id]
 - `STAF_HARNESS=fake`: every turn goes to the fake harness. It answers `You said: **<input>**`
   after one "search" step, with no model and no sign-in.
 
-It returns only when the host is usable: `/api/health` lists the `fake` harness, `/api/agents`
-has the `default` agent, and `/` serves the web app's HTML. On a failure it prints the server log.
+It returns only when the host is usable: `/api/health` answers with the version, `/api/harnesses`
+lists the `fake` harness, `/api/agents` has the `default` agent, and `/` serves the web app's
+HTML. `/api/harnesses` needs sign-in, which is off on a fresh run. On a failure it prints the server log.
 
 Every later command needs `STAF_VERIFY_RUN` set to the folder that `up` printed. Shell state does
 not carry between tool calls, so put it in front of each command, for example
@@ -73,7 +74,7 @@ $V doctor
 ```
 
 This is read-only. It checks that the host process is alive and holds the port, that
-`/api/health` answers, that the fake harness is ready (in real mode: that the harness folder is
+`/api/health` and `/api/harnesses` answer, that the fake harness is ready (in real mode: that the harness folder is
 the persistent link, and that Codex and Claude Code are ready), that the repo is unchanged since launch,
 that sign-in is off (it turns on once you set a password, which some journeys do on purpose),
 and that the data folder is this run's. It prints the mode, version, repo revision, and URL. Run it
@@ -180,12 +181,12 @@ through every entry point that the file lists.
   chat shows "ChatGPT isn't connected yet", and the agent model picker says ChatGPT cannot list
   models. Turns still run on the fake harness, and the thread records `harness: "fake"`. Do not
   treat that notice as a failure unless the change is about it.
-- In fake mode, `/api/health` and the model pickers ask the real Codex, Claude, and Antigravity
+- In fake mode, `/api/harnesses` and the model pickers ask the real Codex, Claude, and Antigravity
   adapters for their status, using harness homes under `<run>/home/harness/`. Codex is signed out
   there, and no turn ever reaches any of them.
 - Setting a password in Settings → Account turns on sign-in for the whole run. After that, the
-  API needs a session, the CLI needs `cli auth login`, and doctor reports sign-in as on. Run
-  sign-in journeys last, or in their own run.
+  API needs a session, the CLI needs `cli auth login`, and doctor reports sign-in as on and
+  cannot read `/api/harnesses`. Run sign-in journeys last, or in their own run.
 - Deleting a thread, an agent, a secret, or a scheduled task opens a native `confirm()`. Pass
   `--dialog accept` (or `dismiss`) to the click that opens it. Without that flag the click fails
   and dismisses the dialog, so the page never gets stuck.

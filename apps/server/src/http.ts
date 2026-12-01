@@ -9,6 +9,7 @@ import {
   type ApproveMemoryRequest,
   type CreateMemoryRequest,
   type CreateScheduledTaskRequest,
+  type HarnessInfo,
   type HealthInfo,
   type StafToolId,
   type StreamEvent,
@@ -126,14 +127,26 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       });
     };
 
+  // Callers that ask while a harness is already being checked share that check.
+  const probes = new Map<string, Promise<HarnessInfo>>();
+  const probeHarness = (harness: HarnessAdapter): Promise<HarnessInfo> => {
+    let probe = probes.get(harness.id);
+    if (!probe) {
+      probe = harness.status().finally(() => probes.delete(harness.id));
+      probes.set(harness.id, probe);
+    }
+    return probe;
+  };
+
   const routes: Record<string, unknown> = {
     "/api/health": {
-      GET: publicApi(async () => {
-        const harnesses = await Promise.all(
-          [...options.harnesses.values()].map((harness) => harness.status()),
-        );
-        const body: HealthInfo = { version: VERSION, harnesses };
-        return json(body);
+      GET: publicApi(() => json({ version: VERSION } satisfies HealthInfo)),
+    },
+    "/api/harnesses": {
+      GET: api(async (_req, _server, ctx) => {
+        const list = await Promise.all([...options.harnesses.values()].map(probeHarness));
+        // The provider account belongs to the host owner, so other people see readiness only.
+        return json(ctx.person.role === "owner" ? list : list.map(({ account: _account, ...rest }) => rest));
       }),
     },
     "/api/auth/status": {

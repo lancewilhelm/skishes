@@ -79,13 +79,15 @@ EVIDENCE_DIR='$run/evidence'
 GIT_REV='$(current_rev)'
 MODE='$mode'
 EOF
-  # Ready means usable: the API answers (listing the fake harness in fake mode), the default agent
-  # exists, and the web app's HTML is served. Real harnesses report their own readiness in doctor.
-  local url="http://127.0.0.1:$port" want='"harnesses"'
+  # Ready means usable: the API answers, the harness list answers (and names the fake harness in
+  # fake mode), the default agent exists, and the web app's HTML is served. Real harnesses report
+  # their own readiness in doctor. The harness list needs sign-in, which is off on a fresh host.
+  local url="http://127.0.0.1:$port" want='"id":'
   [ "$mode" = fake ] && want='"id":"fake"'
   for _ in $(seq 1 150); do
     kill -0 "$pid" 2>/dev/null || { cat "$run/logs/server.log" >&2; die "the host exited during startup"; }
-    if curl -fsS "$url/api/health" 2>/dev/null | grep -q "$want" \
+    if curl -fsS "$url/api/health" 2>/dev/null | grep -q '"version"' \
+      && curl -fsS "$url/api/harnesses" 2>/dev/null | grep -q "$want" \
       && curl -fsS "$url/api/agents" 2>/dev/null | grep -q '"id":"default"' \
       && curl -fsS "$url/" 2>/dev/null | grep -qi '<div id="root"'; then
       printf 'Staf is ready at %s\nexport STAF_VERIFY_RUN=%s\n' "$url" "$run"
@@ -106,18 +108,20 @@ cmd_doctor() {
   local health; health="$(curl -fsS "$STAF_BASE_URL/api/health" 2>/dev/null || true)"
   HEALTH="$health"
   check "/api/health answers" '[ -n "$HEALTH" ]'
+  HARNESSES="$(curl -fsS "$STAF_BASE_URL/api/harnesses" 2>/dev/null || true)"
+  check "/api/harnesses answers" '[ -n "$HARNESSES" ]'
   if [ "${MODE:-fake}" = fake ]; then
     check "the fake harness is ready" \
-      'printf "%s" "$HEALTH" | jq -e ".harnesses[] | select(.id == \"fake\") | .ready" >/dev/null'
+      'printf "%s" "$HARNESSES" | jq -e ".[] | select(.id == \"fake\") | .ready" >/dev/null'
   else
     check "harness homes link to $REAL_HOME/harness" '[ "$(readlink "$STAF_HOME_DIR/harness")" = "$REAL_HOME/harness" ]'
     # The real check covers Codex and Claude Code. Antigravity is out of scope.
     local h
     for h in codex claude; do
       check "the $h harness is ready" \
-        "printf '%s' \"\$HEALTH\" | jq -e '.harnesses[] | select(.id == \"$h\") | .ready' >/dev/null"
+        "printf '%s' \"\$HARNESSES\" | jq -e '.[] | select(.id == \"$h\") | .ready' >/dev/null"
     done
-    printf '%s' "$HEALTH" | jq -r '.harnesses[] | select(.ready | not) | "info  \(.id) is not ready: \(.detail // "no detail")"' 2>/dev/null
+    printf '%s' "$HARNESSES" | jq -r '.[] | select(.ready | not) | "info  \(.id) is not ready: \(.detail // "no detail")"' 2>/dev/null
   fi
   check "the repo has not changed since launch ($GIT_REV)" '[ "$(current_rev)" = "$GIT_REV" ]'
   check "sign-in is off (loopback, no password)" \

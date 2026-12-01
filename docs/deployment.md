@@ -112,6 +112,11 @@ access requires a password on the host owner's account and an allowed external h
    [Tailscale](https://tailscale.com) with `tailscale serve`, which gives your devices a
    private HTTPS address without opening any router ports.
 
+Before someone signs in, the host answers only a health check, the sign-in routes, and
+invite links. The health check at `/api/health` returns the Staf version and nothing about
+the AI providers. The provider status in Settings and in `staf status` needs sign-in, and
+only the host owner sees which provider account each harness uses.
+
 ### Tailscale Serve (recommended)
 
 Keep Staf listening on `127.0.0.1`, pass your Tailscale HTTPS address in

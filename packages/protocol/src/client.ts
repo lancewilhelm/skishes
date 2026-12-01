@@ -17,6 +17,7 @@ import type {
   CreateScheduledTaskRequest,
   CreateThreadRequest,
   GmailIntegrationStatus,
+  HarnessInfo,
   HealthInfo,
   IntegrationsSummary,
   LoginRequest,
@@ -84,6 +85,11 @@ export class StafClient {
 
   health(): Promise<HealthInfo> {
     return this.request("GET", "/api/health");
+  }
+
+  /** Each harness's readiness. Only the host owner sees which provider account is signed in. */
+  listHarnesses(): Promise<HarnessInfo[]> {
+    return this.request("GET", "/api/harnesses");
   }
 
   authStatus(): Promise<AuthStatus> {
