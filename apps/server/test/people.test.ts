@@ -152,6 +152,30 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(memberView).toEqual([{ id: "codex", label: "Fake codex", program: "Fake", signIn: "machine", ready: true }]);
   });
 
+  test("two requests that use the same reset link at once cannot both change the password", async () => {
+    const { url } = startApp();
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    const alex = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-0" });
+    const oldDevice = browserClient(url).client;
+    await oldDevice.login({ username: "alex", password: "alex-password-0" });
+    const reset = await owner.createPersonInvite(alex.person.id);
+
+    const passwords = ["alex-password-1", "alex-password-2"];
+    const results = await Promise.allSettled(
+      passwords.map((password) => new StafClient(url).acceptInvite(reset.inviteToken, { password })),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const lost = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(lost.reason).toMatchObject({ status: 404 });
+
+    const winner = passwords[results.findIndex((r) => r.status === "fulfilled")]!;
+    const loser = passwords.find((p) => p !== winner)!;
+    await expect(new StafClient(url).login({ username: "alex", password: loser })).rejects.toMatchObject({ status: 401 });
+    await new StafClient(url).login({ username: "alex", password: winner });
+    expect((await oldDevice.authStatus()).authenticated).toBe(false);
+  });
+
   test("replacing a shared browser cookie closes the prior stream and rejects its reconnect", async () => {
     const { url } = startApp();
     const client = browserClient(url).client;

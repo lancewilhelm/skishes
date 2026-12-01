@@ -311,15 +311,15 @@ export class AuthService {
     const nextName = input.name !== undefined && input.name.trim() ? validatePersonName(input.name) : undefined;
     const passwordHash = await Bun.password.hash(input.password);
 
-    const updated = this.options.store.updatePerson(person.id, {
-      ...(nextName ? { name: nextName } : {}),
+    // Another request may have used the link while the password was being hashed.
+    const updated = this.options.store.acceptPersonInvite({
+      invite,
       passwordHash,
-    })!;
-    this.options.store.markPersonInviteUsed(invite.id, now);
-    if (invite.kind === "reset") {
-      this.options.store.deleteAuthSessionsForPerson(updated.id);
-      this.closeStreams(ctx => ctx.person.id === updated.id);
-    }
+      ...(nextName ? { name: nextName } : {}),
+      now,
+    });
+    if (!updated) throw new AuthError(404, "That invite link has expired or was already used.");
+    if (invite.kind === "reset") this.closeStreams(ctx => ctx.person.id === updated.id);
     this.options.agents.ensureDefault(updated.id);
 
     const token = this.issueSession(updated.id, "browser", "Browser session");
