@@ -24,8 +24,10 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
    Staf runs the script first.
    - If the script exits with code `0` and prints nothing to stdout, Staf records a quiet
      success and stops. It spends zero AI tokens and creates no Inbox thread.
-   - If the script exits with code `0` and prints non-empty stdout, Staf opens a new Inbox
-     thread, prepends the script's output to your prompt, and wakes the agent to act on it.
+   - If the script exits with code `0` and prints non-empty stdout, Staf saves the output
+     with the run's scheduled time first. Then it opens a new Inbox thread, prepends the
+     output to your prompt, and wakes the agent to act on it. See
+     [When a summary fails](#when-a-summary-fails).
    - If the script exits with a non-zero code or times out (60 seconds), Staf records the
      error on the task card and does not wake the agent.
 
@@ -37,6 +39,25 @@ time and reads the task as it is at that moment. So an edit, a pause, or a delet
 you make while another task is running applies to the next run, and two overlapping checks
 never start the same scheduled time twice. **Run now** is a separate action. It runs the
 task once, even when the task is paused, and does not change the next scheduled time.
+
+### When a summary fails
+
+A check script often records what it has already reported, such as the mail monitor's
+list of seen messages below. So if the agent's summary fails, running the script again
+would find nothing new, and the match would never reach you. Staf therefore keeps the
+saved output and retries the summary instead of the script:
+
+- The summary counts as done when the agent's reply finishes in the Inbox thread. If you
+  stop the reply yourself, that also counts, because the thread is already in front of you.
+- After a failed summary, Staf tries again in the same thread after 1 minute, then after 5
+  more minutes, then after 15 more minutes. If Staf restarts or shuts down during a
+  summary, the retry happens after the restart.
+- After four failed attempts, Staf stops trying and records the error on the task card.
+  The script's output stays in the thread, so nothing is lost.
+- The script does not run again for a retry. The task's next scheduled run still runs the
+  script as usual, and a run that prints nothing stays quiet.
+- Pausing a task stops new runs but does not cancel a saved summary. Deleting the task
+  cancels it.
 
 ## Calling Staf tools from scripts (`staf tool`)
 
@@ -144,7 +165,9 @@ Then the agent schedules a task with:
 
 When nothing new matches, `scripts/check-mail.py` prints nothing and exits `0` — zero AI
 tokens spent and zero clutter in your Inbox. When a matching email arrives, Staf wakes the
-agent with the JSON output from the script and opens a thread in your Inbox.
+agent with the JSON output from the script and opens a thread in your Inbox. The script
+marks the mail as seen before the summary exists, which is safe because Staf saves the
+output and retries a failed summary without running the script again.
 
 ## Secrets, Gmail OAuth, and approvals
 

@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -259,6 +260,124 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
   controller.abort();
   return events;
 }
+
+describe("saved batches", () => {
+  // Like the mail monitor, it remembers what it has seen, so a second run finds nothing new.
+  const TRACKER = "echo run >> runs.log; if [ ! -f seen ]; then touch seen; echo 'New mail: Your flight tomorrow'; fi";
+  const PROMPT = "Summarize the new mail.";
+  const countLines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").length : 0);
+
+  function startHost(home: string, harness: FakeHarness) {
+    const paths = resolvePaths({ STAF_HOME: home });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness] });
+    apps.push(app);
+    const runs = join(paths.people, "default", "agents", "default", "workspace", "runs.log");
+    return { app, runs, client: new StafClient(app.url.href.replace(/\/$/, "")) };
+  }
+
+  async function restart(host: ReturnType<typeof startHost>, home: string, harness: FakeHarness) {
+    apps.splice(apps.indexOf(host.app), 1);
+    await host.app.stop();
+    return startHost(home, harness);
+  }
+
+  test("a match reaches the Inbox once after a failed summary and a restart", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
+    let host = startHost(home, failing);
+    const task = await host.client.createScheduledTask("default", {
+      name: "Mail tracker",
+      script: TRACKER,
+      prompt: PROMPT,
+      schedule: { type: "interval", everyMinutes: 15 },
+    });
+    const occurrence = task.nextRunAt! + 1000;
+    await host.app.scheduler.tick(occurrence);
+    await host.app.scheduler.idle();
+    expect(failing.requests).toHaveLength(1);
+
+    const working = new FakeHarness({ id: "codex" });
+    host = await restart(host, home, working);
+    await host.app.scheduler.tick(occurrence + 2 * 60_000);
+    await host.app.scheduler.idle();
+
+    expect(working.requests.map((request) => request.input)).toEqual([expect.stringContaining("Your flight tomorrow")]);
+    expect(countLines(host.runs)).toBe(1);
+    const threads = await host.client.listThreads();
+    expect(threads).toHaveLength(1);
+    const { messages } = await host.client.getThread(threads[0]!.id);
+    expect(messages.at(-1)).toMatchObject({ role: "assistant", status: "complete" });
+    expect((await host.client.listScheduledTasks("default"))[0]!.lastRunStatus).toBe("complete");
+
+    // The next poll finds nothing new, so it stays quiet.
+    const next = (await host.client.listScheduledTasks("default"))[0]!.nextRunAt!;
+    await host.app.scheduler.tick(next + 1000);
+    await host.app.scheduler.idle();
+    expect(countLines(host.runs)).toBe(2);
+    expect(await host.client.listThreads()).toHaveLength(1);
+    expect(working.requests).toHaveLength(1);
+  });
+
+  test("a summary that keeps failing gets four attempts in one thread, and the script runs once", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
+    const host = startHost(home, failing);
+    const runAt = Date.now() + 60_000;
+    await host.client.createScheduledTask("default", {
+      name: "Mail tracker",
+      script: TRACKER,
+      prompt: PROMPT,
+      schedule: { type: "once", runAt },
+    });
+
+    for (let hour = 0; hour < 6; hour += 1) {
+      await host.app.scheduler.tick(runAt + 1000 + hour * 60 * 60_000);
+      await host.app.scheduler.idle();
+    }
+
+    expect(failing.requests).toHaveLength(4);
+    expect(countLines(host.runs)).toBe(1);
+    expect(await host.client.listThreads()).toHaveLength(1);
+    const [task] = await host.client.listScheduledTasks("default");
+    expect(task!.lastRunStatus).toBe("failed");
+    expect(task!.lastRunError).toContain("The model is unavailable.");
+  });
+
+  test("the migration to saved batches keeps an existing host's tasks", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    const v15 = new Database(path);
+    v15.run(readFileSync(join(import.meta.dir, "fixtures", "schema-v15.sql"), "utf8"));
+    const insert = v15.query(
+      `INSERT INTO scheduled_tasks (id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model,
+         effort, fast, next_run_at, last_run_at, last_run_thread_id, last_run_status, last_run_error, created_at, updated_at)
+       VALUES ($id, 'default', 'default', $name, $prompt, $script, $schedule, 1, NULL, NULL, NULL, 0, $next, $last,
+         NULL, 'complete', NULL, 1000, 2000)`,
+    );
+    insert.run({
+      id: "mail", name: "Mail tracker", prompt: PROMPT, script: "python3 scripts/check-mail.py",
+      schedule: JSON.stringify({ type: "interval", everyMinutes: 15 }), next: 5000, last: 4000,
+    });
+    insert.run({
+      id: "brief", name: "Morning brief", prompt: "Brief me.", script: null,
+      schedule: JSON.stringify({ type: "daily", timeOfDay: "07:00" }), next: 6000, last: null,
+    });
+    const before = v15.query("SELECT * FROM scheduled_tasks ORDER BY id").all();
+    v15.close();
+
+    const store = new Store(path);
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 16 });
+    expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(before);
+    expect(store.listAllScheduledTasks().map((task) => [task.id, task.enabled, task.nextRunAt])).toEqual([
+      ["mail", true, 5000],
+      ["brief", true, 6000],
+    ]);
+    const batch = store.createScheduledBatch({ taskId: "mail", occurrenceAt: 5000, message: "m", now: 5001 });
+    expect(store.listDueScheduledBatches(5001)).toEqual([batch]);
+    store.deleteScheduledTask("mail");
+    expect(store.listScheduledBatches("mail")).toEqual([]);
+    store.close();
+  });
+});
 
 describe("schedule math and formatting", () => {
   test("computes next run times for daily, weekday, interval, and one-time schedules", () => {

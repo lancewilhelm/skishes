@@ -109,7 +109,10 @@ export function createApp(options: AppOptions): App {
       }),
       antigravityAdapter({ home: paths.antigravityHome }),
       new ClaudeAdapter({ stafHome: paths.home }),
-      ...(options.harnessOverride === "fake" ? [new FakeHarness({ delayMs: 40 })] : []),
+      // STAF_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
+      ...(options.harnessOverride === "fake"
+        ? [new FakeHarness({ delayMs: 40, ...(process.env.STAF_FAKE_FAIL ? { fail: process.env.STAF_FAKE_FAIL } : {}) })]
+        : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
   const runTokens = new RunTokenStore();

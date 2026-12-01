@@ -4,16 +4,24 @@ import {
   type RunScheduledTaskResponse,
   type ScheduledTask,
   type ScheduledTaskRunStatus,
+  type ThreadSummary,
   type UpdateScheduledTaskRequest,
 } from "@staf/protocol";
-import { AgentConfigError, type Agents } from "./agents.ts";
+import { type Agent, AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
 import { startMacScriptRunner } from "./mac-script-runner.ts";
 import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
-import { DEFAULT_PERSON_ID, publicScheduledTask, type Store, type StoredScheduledTask } from "./store.ts";
+import {
+  DEFAULT_PERSON_ID,
+  publicScheduledTask,
+  publicThread,
+  type ScheduledBatch,
+  type Store,
+  type StoredScheduledTask,
+} from "./store.ts";
 
 const TICK_MS = 15_000;
 /** Missed recurring runs older than this grace window advance to the next future slot on startup. */
@@ -28,6 +36,12 @@ const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
 const ANTIGRAVITY_ERROR =
   "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
 const SHUTTING_DOWN = "Staf stopped before this run finished.";
+/** Waits before the second, third, and fourth summary attempts for a saved batch. */
+const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
+
+const gaveUp = (error: string | null) =>
+  `${error ?? "The summary failed."} Staf stopped trying after ${MAX_SUMMARY_ATTEMPTS} attempts. The script output is in the thread.`;
 
 export interface SchedulerScriptOptions {
   handleScriptTool?: McpServer["handleMessage"];
@@ -36,6 +50,9 @@ export interface SchedulerScriptOptions {
   stafHome?: string | null;
   scriptTimeoutMs?: number;
 }
+
+/** A run starts at a scheduled time or from Run now, or it retries a batch that a run saved. */
+type RunStart = { kind: "fresh"; occurrenceAt: number } | { kind: "retry"; batch: ScheduledBatch };
 
 type ScriptOutcome =
   | { status: "complete"; stdout: string }
@@ -243,23 +260,26 @@ export class Scheduler {
   runNow(id: string, now = Date.now(), personId = DEFAULT_PERSON_ID): Promise<RunScheduledTaskResponse> {
     const task = this.store.getScheduledTask(id);
     if (!task || task.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
-    return this.track(this.executeTask(task, now));
+    return this.track(this.executeTask(task, now, { kind: "fresh", occurrenceAt: now }));
   }
 
-  /** Checks for due scheduled tasks and starts each one. Exposed for tests. */
+  /** Retries saved batches that are due, then starts due tasks. Exposed for tests. */
   tick(now = Date.now()): Promise<ScheduledTask[]> {
     return this.track(this.runDueTasks(now));
   }
 
   private async runDueTasks(now: number): Promise<ScheduledTask[]> {
+    const runs: Array<() => { task: StoredScheduledTask; start: RunStart } | null> = [
+      ...this.store.listDueScheduledBatches(now).map(({ id }) => () => this.claimRetry(id, now)),
+      ...this.store.listDueScheduledTasks(now).map(({ id }) => () => this.claimOccurrence(id, now)),
+    ];
     const started: ScheduledTask[] = [];
-    for (const { id } of this.store.listDueScheduledTasks(now)) {
+    for (const claim of runs) {
       if (this.stopping.signal.aborted) break;
-      if (this.activeRuns.has(id)) continue;
-      const task = this.claimOccurrence(id, now);
-      if (!task) continue;
+      const claimed = claim();
+      if (!claimed) continue;
       try {
-        started.push((await this.executeTask(task, now)).task);
+        started.push((await this.executeTask(claimed.task, now, claimed.start)).task);
       } catch {
         // executeTask recorded the failure on the task.
       }
@@ -271,14 +291,25 @@ export class Scheduler {
    * Claims a task's due occurrence just before its work starts. An earlier task in the same
    * tick can take a minute, so read the current definition here instead of the listed one.
    */
-  private claimOccurrence(id: string, now: number): StoredScheduledTask | null {
+  private claimOccurrence(id: string, now: number): { task: StoredScheduledTask; start: RunStart } | null {
+    if (this.activeRuns.has(id)) return null;
     const current = this.store.getScheduledTask(id);
     if (!current?.enabled || current.nextRunAt === null || current.nextRunAt > now) return null;
     const once = current.schedule.type === "once";
-    return this.store.claimScheduledOccurrence(id, current.nextRunAt, {
+    const task = this.store.claimScheduledOccurrence(id, current.nextRunAt, {
       enabled: !once,
       nextRunAt: once ? null : computeNextRunAt(current.schedule, now),
     });
+    return task && { task, start: { kind: "fresh", occurrenceAt: current.nextRunAt } };
+  }
+
+  /** Picks up a saved batch whose next attempt is due, unless its task is busy or another tick took it. */
+  private claimRetry(id: string, now: number): { task: StoredScheduledTask; start: RunStart } | null {
+    const batch = this.store.getScheduledBatch(id);
+    if (batch?.status !== "pending" || batch.nextAttemptAt === null || batch.nextAttemptAt > now) return null;
+    if (this.activeRuns.has(batch.taskId)) return null;
+    const task = this.store.getScheduledTask(batch.taskId);
+    return task && { task, start: { kind: "retry", batch } };
   }
 
   /** Waits for all in-flight task completion watchers to record their final status. */
@@ -287,7 +318,11 @@ export class Scheduler {
     await Promise.allSettled([...this.watchers]);
   }
 
-  private async executeTask(task: StoredScheduledTask, now: number): Promise<RunScheduledTaskResponse> {
+  private async executeTask(
+    task: StoredScheduledTask,
+    now: number,
+    start: RunStart,
+  ): Promise<RunScheduledTaskResponse> {
     if (this.stopping.signal.aborted) throw new ChatError(503, "Staf is shutting down.");
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
@@ -303,19 +338,38 @@ export class Scheduler {
     // From here on, every exit clears the active run, unless a watcher takes it over.
     let watched = false;
     try {
+      // Each attempt counts before anything that can fail, so a batch cannot retry forever.
+      const beginAttempt = (saved: ScheduledBatch) => {
+        const delay = RETRY_DELAYS_MS[Math.min(saved.attempts, RETRY_DELAYS_MS.length - 1)]!;
+        return this.store.updateScheduledBatch(
+          saved.id,
+          { attempts: saved.attempts + 1, nextAttemptAt: now + delay },
+          now,
+        )!;
+      };
+      let batch: ScheduledBatch | null = null;
+      if (start.kind === "retry") {
+        if (start.batch.attempts >= MAX_SUMMARY_ATTEMPTS) {
+          // Staf stopped during the last attempt, so this batch has no attempts left.
+          this.store.updateScheduledBatch(start.batch.id, { status: "failed", nextAttemptAt: null }, now);
+          const failed = record({ lastRunStatus: "failed", lastRunError: gaveUp(start.batch.lastError) })!;
+          return { task: publicScheduledTask(failed), thread: null };
+        }
+        batch = beginAttempt(start.batch);
+      }
+
       const agent = this.requireAgent(task.agentId, personId);
       const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
-      if (task.prompt) this.checkScheduleHarness(effectiveHarness);
-      let scriptOutput = "";
+      if (task.prompt || batch) this.checkScheduleHarness(effectiveHarness);
 
-      if (task.script) {
+      if (start.kind === "fresh" && task.script) {
         record({ lastRunAt: now, lastRunStatus: "running", lastRunError: null });
         const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
         if (outcome.status !== "complete") {
           const ended = record({ lastRunStatus: outcome.status, lastRunError: outcome.error })!;
           return { task: publicScheduledTask(ended), thread: null };
         }
-        scriptOutput = outcome.stdout.trim();
+        const scriptOutput = outcome.stdout.trim();
 
         // Script-only task OR script-gated task whose check script exited quietly with no output:
         // finish cleanly with zero AI calls and zero Inbox clutter.
@@ -323,29 +377,24 @@ export class Scheduler {
           const completed = record({ lastRunStatus: "complete", lastRunError: null })!;
           return { task: publicScheduledTask(completed), thread: null };
         }
+        // Save what the script found before asking for a summary. The script may already have
+        // marked it as seen, so a failed summary must not lose it.
+        const saved = this.store.createScheduledBatch({
+          taskId: task.id,
+          occurrenceAt: start.occurrenceAt,
+          message: `[Scheduled check script output]\n${scriptOutput}\n\nTask instructions:\n${task.prompt}`,
+          now,
+        });
         if (this.stopping.signal.aborted) {
           const interrupted = record({ lastRunStatus: "interrupted", lastRunError: SHUTTING_DOWN })!;
           return { task: publicScheduledTask(interrupted), thread: null };
         }
+        batch = beginAttempt(saved);
       }
 
-      const sameHarness = task.harness === null || task.harness === agent.harness;
-      const model = task.model !== null ? task.model : sameHarness ? agent.model : null;
-      const effort = task.effort !== null ? task.effort : sameHarness ? agent.effort : null;
-
-      const thread = this.chat.createThread(
-        agent.id,
-        {
-          title: formatRunThreadTitle(task.name, now),
-          harness: effectiveHarness,
-          model,
-          effort,
-          fast: task.fast,
-          source: "schedule",
-          taskId: task.id,
-        },
-        personId,
-      );
+      const savedThread = batch?.threadId ? this.store.getThread(batch.threadId) : null;
+      const thread = savedThread ? publicThread(savedThread) : this.startThread(task, agent, effectiveHarness, now);
+      if (batch) batch = this.store.updateScheduledBatch(batch.id, { threadId: thread.id }, now)!;
 
       const runningTask = record({
         lastRunAt: now,
@@ -354,11 +403,9 @@ export class Scheduler {
         lastRunError: null,
       })!;
 
-      const fullPrompt = scriptOutput
-        ? `[Scheduled check script output]\n${scriptOutput}\n\nTask instructions:\n${task.prompt}`
-        : task.prompt;
-      const { assistantMessage } = this.chat.send(thread.id, fullPrompt, [], { trigger: "schedule", personId });
-      this.watchRun(task, assistantMessage.id, thread.id);
+      const message = batch?.message ?? task.prompt;
+      const { assistantMessage } = this.chat.send(thread.id, message, [], { trigger: "schedule", personId });
+      this.watchRun(task, assistantMessage.id, thread.id, batch);
       watched = true;
       return { task: publicScheduledTask(runningTask), thread };
     } catch (error) {
@@ -370,8 +417,35 @@ export class Scheduler {
     }
   }
 
-  /** Records the summary's final status when its turn ends, then frees the task for its next run. */
-  private watchRun(task: StoredScheduledTask, assistantMessageId: string, threadId: string): void {
+  /** Opens the Inbox thread for a run, on the task's harness and model. */
+  private startThread(task: StoredScheduledTask, agent: Agent, harness: string, now: number): ThreadSummary {
+    const sameHarness = task.harness === null || task.harness === agent.harness;
+    return this.chat.createThread(
+      agent.id,
+      {
+        title: formatRunThreadTitle(task.name, now),
+        harness,
+        model: task.model !== null ? task.model : sameHarness ? agent.model : null,
+        effort: task.effort !== null ? task.effort : sameHarness ? agent.effort : null,
+        fast: task.fast,
+        source: "schedule",
+        taskId: task.id,
+      },
+      task.personId,
+    );
+  }
+
+  /**
+   * Records the summary's final status when its turn ends, then frees the task for its next run.
+   * For a saved batch, a summary that reached the Inbox completes the batch, and a failed one
+   * leaves it for the next attempt until no attempts are left.
+   */
+  private watchRun(
+    task: StoredScheduledTask,
+    assistantMessageId: string,
+    threadId: string,
+    batch: ScheduledBatch | null,
+  ): void {
     const personId = task.personId;
     const watch = this.chat
       .waitForThread(threadId)
@@ -383,7 +457,21 @@ export class Scheduler {
             : finalMessage?.status === "interrupted"
               ? "interrupted"
               : "failed";
-        const error = status === "complete" ? null : (finalMessage?.error ?? null);
+        let error = status === "complete" ? null : (finalMessage?.error ?? null);
+        if (batch) {
+          // A person who stops the summary already has the alert open, so it counts as delivered.
+          // A summary that shutdown stopped is tried again after the restart.
+          const delivered = status === "complete" || (status === "interrupted" && !this.stopping.signal.aborted);
+          if (delivered) {
+            this.store.updateScheduledBatch(batch.id, { status: "delivered", nextAttemptAt: null, lastError: null });
+          } else if (batch.attempts >= MAX_SUMMARY_ATTEMPTS) {
+            this.store.updateScheduledBatch(batch.id, { status: "failed", nextAttemptAt: null, lastError: error });
+            error = gaveUp(error);
+          } else {
+            this.store.updateScheduledBatch(batch.id, { lastError: error });
+            error = `${error ?? "The summary failed."} Staf saved the script output and will try the summary again.`;
+          }
+        }
         // Only update if the task still exists.
         if (this.store.getScheduledTask(task.id)) {
           this.store.updateScheduledTask(task.id, {
