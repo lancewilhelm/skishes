@@ -38,7 +38,7 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without opening a thread or starting an agent. |
 | **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
-| **Plugin** | An integration, such as Gmail. A plugin adds MCP tools, triggers, and a setup flow. |
+| **Plugin** | An integration, such as Gmail. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
 
 ## Architecture
@@ -54,7 +54,7 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
    ├─ CLI client (`staf ask`, `staf chat`) that talks to the running host
    ├─ Store: SQLite in ~/.staf/staf.db
    ├─ Threads, attachments, scheduled tasks, preferences, people
-   ├─ Plugins: MCP tools, triggers, setup flows
+   ├─ Plugins: MCP tools and setup flows
    ├─ Staf MCP server, reached through `staf mcp-bridge --token <run token>`
    └─ Runner: one adapter interface
         ├─ Codex      codex app-server (JSON-RPC over stdio)
@@ -77,6 +77,9 @@ staf/
 ```
 ~/.staf/                    (override with STAF_HOME)
 ├─ staf.db                  SQLite: threads, messages, jobs, inbox
+├─ secrets.json             each person's credentials and OAuth tokens (mode 0600)
+├─ attachments/<thread-id>/ files attached to messages
+├─ bin/staf                 the `staf` command on PATH during scheduled script runs
 ├─ harness/codex/           CODEX_HOME for Staf's own Codex sign-in and config
 └─ people/<person-id>/agents/<agent-id>/
    ├─ agent.json            settings; the agent cannot write here
@@ -121,7 +124,7 @@ inbox delivery, memory, and asking a person a question. Every harness reaches it
 
 Each run gets its own token. The token identifies the person, the agent, the job (if
 any), and the allowed plugins. The host checks the token on every call. This is how
-One person's jobs are kept away from the other person's mail.
+one person's jobs are kept away from the other person's mail.
 
 Approvals are enforced inside Staf's tools, not by the harness. A risky action, such as
 sending an email, creates an approval request in the owner's inbox and waits. This works
@@ -297,7 +300,7 @@ Each slice is used live before the next one starts.
        and live `message.attachment` events), attach files from the composer (copied into
        the agent workspace so the harness can read them), and display inline images,
        expandable PDF previews, and file download cards right in the thread.
-   - 2c: per-agent scheduled tasks. Done (code); next live step: port `morning-intel`.
+   - 2c: per-agent scheduled tasks. Done (code); `morning-intel` runs on it.
      - **Scheduled tasks:** Define, pause, edit, delete, and run scheduled tasks per agent
        inside the **Scheduled tasks** tab of that agent's panel (`daily` with optional
        weekdays, `interval`, or `once`, stored in `scheduled_tasks` in `staf.db`). Each run

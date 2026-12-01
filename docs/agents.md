@@ -6,12 +6,13 @@ belongs to one agent. Staf creates an agent named `default` on first run.
 ## Where agents live
 
 ```
-~/.staf/agents/<agent-id>/
+~/.staf/people/<person-id>/agents/<agent-id>/
 ├─ agent.json      settings (you edit this; the agent cannot)
 ├─ AGENTS.md       instructions (you edit this; the agent cannot)
 └─ workspace/      the agent's working folder
 ```
 
+Each person in the household has their own agents. The owner's person ID is `default`.
 The agent ID is the folder name. It uses lowercase letters, digits, and dashes, such as
 `travel` or `kids-homework`.
 
@@ -44,7 +45,7 @@ defaults shown.
 | `harnessApps` | `[]` | Apps that come with the harness account, by name or ID. See below. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf MCP tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`). All built-in tools start enabled by default; set any key to `false` to restrict it, or toggle them in the agent panel's **Tools** tab. |
+| `tools` | `{}` | Per-agent overrides for built-in Staf MCP tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `gmail_read`, `gmail_write`). The Gmail tools start disabled and need a connected Gmail account. All other built-in tools start enabled; set any key to `false` to restrict it, or toggle them in the agent panel's **Tools** tab. |
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
@@ -155,16 +156,16 @@ default provider, model, reasoning level, fast mode, and instructions. Staf name
 folder after the agent, for example `morning-paper` for "Morning Paper".
 
 **Access settings** (`network`, `writableFolders`, and `harnessApps`) are shown there but
-can only be changed in `agent.json`. Staf's web API has no sign-in yet, so a command that
-an agent runs could call it. If the API could change access, a prompt injection could make
-an agent widen its own access.
+can only be changed in `agent.json`. Until someone sets a password, Staf's web API has no
+sign-in, so a command that an agent runs could call it. If the API could change access, a
+prompt injection could make an agent widen its own access.
 
 You can also create an agent by hand:
 
 ```sh
-mkdir -p ~/.staf/agents/travel
-echo '{ "name": "Travel", "harnessApps": ["Expedia"] }' > ~/.staf/agents/travel/agent.json
-echo "You help plan trips. Prefer refundable options." > ~/.staf/agents/travel/AGENTS.md
+mkdir -p ~/.staf/people/default/agents/travel
+echo '{ "name": "Travel", "harnessApps": ["Expedia"] }' > ~/.staf/people/default/agents/travel/agent.json
+echo "You help plan trips. Prefer refundable options." > ~/.staf/people/default/agents/travel/AGENTS.md
 staf ask --agent travel "Find a hotel in Lisbon for December 12."
 ```
 
