@@ -221,6 +221,71 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     expect(restartedStatus.vapidPublicKey).toBe(savedVapidKey);
   });
 
+  test("sends pushes only to browser push services, never follows a redirect, and gives up on a slow service", async () => {
+    const contacted: string[] = [];
+    let service: "ok" | "redirect" | "hang" = "ok";
+    const app = createApp({
+      paths: makeTempPaths(),
+      hostname: "127.0.0.1",
+      port: 0,
+      harnesses: [new FakeHarness()],
+      harnessOverride: "fake",
+      pushTimeoutMs: 100,
+      // Behaves like fetch: it follows a redirect unless the caller says not to.
+      pushFetch: async (input, init) => {
+        contacted.push(input);
+        if (service === "hang") {
+          return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+        }
+        if (service === "redirect") {
+          if (init?.redirect === "error") throw new TypeError("redirect refused");
+          if (init?.redirect !== "manual") contacted.push("http://192.168.1.10/admin");
+          return new Response(null, { status: init?.redirect === "manual" ? 307 : 201 });
+        }
+        return new Response(null, { status: 201 });
+      },
+    });
+    apps.push(app);
+    const client = new StafClient(app.url.origin);
+    const keys = makeSubscriberKeys();
+
+    for (const endpoint of [
+      "https://192.168.1.10/admin",
+      "https://push.example.com/device",
+      "http://fcm.googleapis.com/fcm/send/device",
+      "https://fcm.googleapis.com.example.com/device",
+      "https://fcm.googleapis.com:8443/fcm/send/device",
+      "https://user:pass@fcm.googleapis.com/fcm/send/device",
+    ]) {
+      await expect(client.subscribePush({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } })).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+
+    // A subscription that an older host saved before the check existed.
+    app.store.upsertPushSubscription({
+      id: crypto.randomUUID(),
+      personId: "default",
+      endpoint: "https://192.168.1.10/admin",
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      label: null,
+    });
+    const valid = "https://fcm.googleapis.com/fcm/send/device-1";
+    await client.subscribePush({ endpoint: valid, keys: { p256dh: keys.p256dh, auth: keys.auth } });
+
+    expect(await client.testPush()).toEqual({ sent: 1, failed: 0, removed: 1 });
+    expect(contacted).toEqual([valid]);
+    expect((await client.pushStatus()).subscriptions.map((s) => s.endpoint)).toEqual([valid]);
+
+    service = "redirect";
+    expect(await client.testPush()).toEqual({ sent: 0, failed: 1, removed: 0 });
+    expect(contacted).not.toContain("http://192.168.1.10/admin");
+
+    service = "hang";
+    expect(await client.testPush()).toEqual({ sent: 0, failed: 1, removed: 0 });
+  });
+
   test("delivers scheduled, reply, and approval pushes strictly to the owning person according to preferences", async () => {
     const paths = makeTempPaths();
     const sent: CapturedPush[] = [];

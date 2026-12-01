@@ -171,6 +171,11 @@ Open **Settings → Notifications** on any device that is signed in over HTTPS (
   (mode `0600`). Notifications are encrypted end-to-end with RFC 8291 (`aes128gcm`) and
   sent directly from your host to each browser's standard push endpoint without any
   third-party relay or account.
+- Staf accepts only the push services of Chrome and other Chromium browsers
+  (`fcm.googleapis.com`), Firefox (`push.services.mozilla.com`), Safari (`push.apple.com`),
+  and Edge on Windows (`notify.windows.com`), over HTTPS on the standard port. It removes
+  any other saved device the next time it sends, never follows a redirect from a push
+  service, and gives up on a delivery after 10 seconds.
 - Signing out automatically unregisters that browser's push endpoint so that shared
   devices do not continue receiving alerts for the previous account.
 
