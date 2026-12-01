@@ -62,13 +62,15 @@ Preconditions:
   The sidebar has one thread, `Mail tracker · <date>`, and
   `$STAF_VERIFY_RUN/home/people/default/agents/default/workspace/runs.log` has one line.
 - **Restart and retry.** Before the next attempt time passes, run `$V restart` with no
-  settings. Within about a minute and a quarter, the batch reads `delivered|2`. Click
+  settings. Within about a minute and a quarter, the batch reads `delivered|2`. It may read
+  `pending|2` first, while the attempt runs. Click
   `button: Open last run` and run `$V browser wait --text "You said:"`. The same thread shows the
   failed reply and then the finished summary of `New mail: Your flight tomorrow (<run id>)`.
   `$V cli threads` lists one thread, and `runs.log` still has one line.
 - **Quiet poll.** Wait for the task's next scheduled time. `runs.log` gets a second line,
   because the script ran again. The batch count, the thread count, and the message count stay
-  the same, and the card shows a complete last run with no error.
+  the same, the card shows a new `Last run:` time and no error text, and the task's `last_run_status`
+  in `staf.db` is `complete`.
 - **Proof.** Save snapshots of the failed card, the delivered thread, and the card afterwards
   in `evidence/scheduled-tasks/`. Save the rows of `scheduled_batches`, `threads`, and `messages`,
   and the content of `runs.log`, as the second view.
