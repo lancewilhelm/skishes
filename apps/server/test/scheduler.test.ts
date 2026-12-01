@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
@@ -86,6 +86,67 @@ test.if(process.platform === "darwin")("native Python jobs keep workspace state 
   expect(scheduled?.lastRunStatus).toBe("complete");
   expect(readFileSync(join(workspace, "state.txt"), "utf8")).toBe("xx");
   expect(codex.requests).toHaveLength(0);
+});
+
+async function waitFor(check: () => boolean, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("Timed out waiting for the condition.");
+    await Bun.sleep(20);
+  }
+}
+
+describe("scheduled occurrences", () => {
+  // The first task blocks its tick until the test writes `release` into the workspace.
+  const BLOCKING_SCRIPT = "touch started; while [ ! -f release ]; do sleep 0.05; done";
+
+  test("overlapping ticks run each due occurrence once", async () => {
+    const { app, client, paths } = startSchedulerApp();
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    await client.createScheduledTask("default", { name: "Slow check", script: BLOCKING_SCRIPT, schedule });
+    const counted = await client.createScheduledTask("default", {
+      name: "Counted check", script: "echo run >> count.log", schedule,
+    });
+    const now = counted.nextRunAt! + 1000;
+
+    const first = app.scheduler.tick(now);
+    await waitFor(() => existsSync(join(workspace, "started")));
+    await app.scheduler.tick(now);
+    writeFileSync(join(workspace, "release"), "");
+    await first;
+    await app.scheduler.idle();
+
+    expect(readFileSync(join(workspace, "count.log"), "utf8")).toBe("run\n");
+  });
+
+  test("a tick respects an edit, a pause, or a deletion made while it waits", async () => {
+    const { app, client, paths, codex } = startSchedulerApp();
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    await client.createScheduledTask("default", { name: "Slow check", script: BLOCKING_SCRIPT, schedule });
+    const edited = await client.createScheduledTask("default", { name: "Edited", prompt: "old prompt", schedule });
+    const paused = await client.createScheduledTask("default", {
+      name: "Paused", script: "echo run >> paused.log", schedule,
+    });
+    const deleted = await client.createScheduledTask("default", {
+      name: "Deleted", script: "echo run >> deleted.log", schedule,
+    });
+    const now = deleted.nextRunAt! + 1000;
+
+    const tick = app.scheduler.tick(now);
+    await waitFor(() => existsSync(join(workspace, "started")));
+    await client.updateScheduledTask(edited.id, { prompt: "new prompt" });
+    await client.updateScheduledTask(paused.id, { enabled: false });
+    await client.deleteScheduledTask(deleted.id);
+    writeFileSync(join(workspace, "release"), "");
+    await tick;
+    await app.scheduler.idle();
+
+    expect(codex.requests.map((request) => request.input)).toEqual(["new prompt"]);
+    expect(existsSync(join(workspace, "paused.log"))).toBe(false);
+    expect(existsSync(join(workspace, "deleted.log"))).toBe(false);
+  });
 });
 
 async function collect(client: StafClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {

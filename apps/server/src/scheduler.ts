@@ -213,25 +213,22 @@ export class Scheduler {
   runNow(id: string, now = Date.now(), personId = DEFAULT_PERSON_ID): Promise<RunScheduledTaskResponse> {
     const task = this.store.getScheduledTask(id);
     if (!task || task.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
-    return this.executeTask(task, "manual", now);
+    return this.executeTask(task, now);
   }
 
   /** Checks for due scheduled tasks and starts each one. Exposed for tests. */
   async tick(now = Date.now()): Promise<ScheduledTask[]> {
-    const due = this.store.listDueScheduledTasks(now);
     const started: ScheduledTask[] = [];
-    for (const task of due) {
-      if (this.activeRuns.has(task.id)) continue;
+    for (const { id } of this.store.listDueScheduledTasks(now)) {
+      if (this.activeRuns.has(id)) continue;
+      const task = this.claimOccurrence(id, now);
+      if (!task) continue;
       try {
-        const result = await this.executeTask(task, "schedule", now);
+        const result = await this.executeTask(task, now);
         started.push(result.task);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        const nextRunAt =
-          task.schedule.type === "once" ? null : computeNextRunAt(task.schedule, now);
         this.store.updateScheduledTask(task.id, {
-          enabled: task.schedule.type === "once" ? false : task.enabled,
-          nextRunAt,
           lastRunAt: now,
           lastRunStatus: "failed",
           lastRunError: message,
@@ -242,17 +239,27 @@ export class Scheduler {
     return started;
   }
 
+  /**
+   * Claims a task's due occurrence just before its work starts. An earlier task in the same
+   * tick can take a minute, so read the current definition here instead of the listed one.
+   */
+  private claimOccurrence(id: string, now: number): StoredScheduledTask | null {
+    const current = this.store.getScheduledTask(id);
+    if (!current?.enabled || current.nextRunAt === null || current.nextRunAt > now) return null;
+    const once = current.schedule.type === "once";
+    return this.store.claimScheduledOccurrence(id, current.nextRunAt, {
+      enabled: !once,
+      nextRunAt: once ? null : computeNextRunAt(current.schedule, now),
+    });
+  }
+
   /** Waits for all in-flight task completion watchers to record their final status. */
   async idle(): Promise<void> {
     await this.chat.idle();
     await Promise.allSettled([...this.watchers]);
   }
 
-  private async executeTask(
-    task: StoredScheduledTask,
-    trigger: "schedule" | "manual",
-    now: number,
-  ): Promise<RunScheduledTaskResponse> {
+  private async executeTask(task: StoredScheduledTask, now: number): Promise<RunScheduledTaskResponse> {
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
     }
@@ -261,19 +268,11 @@ export class Scheduler {
     const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
     if (task.prompt) this.checkScheduleHarness(effectiveHarness);
 
-    const schedulePatch =
-      trigger === "schedule"
-        ? task.schedule.type === "once"
-          ? { enabled: false, nextRunAt: null }
-          : { nextRunAt: computeNextRunAt(task.schedule, now) }
-        : {};
-
     this.activeRuns.add(task.id);
     let scriptOutput = "";
 
     if (task.script) {
       this.store.updateScheduledTask(task.id, {
-        ...schedulePatch,
         lastRunAt: now,
         lastRunStatus: "running",
         lastRunError: null,
@@ -324,7 +323,6 @@ export class Scheduler {
     );
 
     const runningTask = this.store.updateScheduledTask(task.id, {
-      ...(task.script ? {} : schedulePatch),
       lastRunAt: now,
       lastRunThreadId: thread.id,
       lastRunStatus: "running",

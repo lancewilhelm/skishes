@@ -1195,6 +1195,25 @@ export class Store {
     return rows.map(toScheduledTask);
   }
 
+  /**
+   * Advances a task's schedule past one occurrence, but only while the task is still enabled
+   * and still due at that time. Returns the task as it is now, or null when an edit, a pause,
+   * a deletion, or another tick changed it first.
+   */
+  claimScheduledOccurrence(
+    id: string,
+    occurrenceAt: number,
+    next: { enabled: boolean; nextRunAt: number | null },
+  ): StoredScheduledTask | null {
+    const claimed = this.db
+      .query(
+        `UPDATE scheduled_tasks SET enabled = $enabled, next_run_at = $nextRunAt, updated_at = $now
+         WHERE id = $id AND enabled = 1 AND next_run_at = $occurrenceAt`,
+      )
+      .run({ id, occurrenceAt, enabled: next.enabled ? 1 : 0, nextRunAt: next.nextRunAt, now: Date.now() });
+    return claimed.changes === 1 ? this.getScheduledTask(id) : null;
+  }
+
   updateScheduledTask(
     id: string,
     patch: {

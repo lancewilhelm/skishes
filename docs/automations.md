@@ -32,6 +32,12 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
 You can create or edit any of these from an agent's **Scheduled tasks** tab, or ask the
 agent in chat to write a script into its workspace and schedule it for you.
 
+Each scheduled time runs once. Just before a run starts, Staf moves the task to its next
+time and reads the task as it is at that moment. So an edit, a pause, or a deletion that
+you make while another task is running applies to the next run, and two overlapping checks
+never start the same scheduled time twice. **Run now** is a separate action. It runs the
+task once, even when the task is paused, and does not change the next scheduled time.
+
 ## Calling Staf tools from scripts (`staf tool`)
 
 Use `staf tool` to call integrations. Staf supplies the integration credentials on the
