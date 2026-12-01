@@ -78,6 +78,8 @@ export interface HttpOptions {
 }
 
 const PING_MS = 15_000;
+/** A shared browser must not keep one person's files for the next person who uses it. */
+const PRIVATE_FILE_CACHE = "private, no-store";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export function startHttp(options: HttpOptions): Server<undefined> {
@@ -410,7 +412,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           "content-type": resolved.mimeType,
           "content-disposition": contentDisposition(resolved.name, inline),
           "x-content-type-options": "nosniff",
-          "cache-control": "no-cache",
+          "cache-control": PRIVATE_FILE_CACHE,
         };
         if (inline && resolved.mimeType !== "application/pdf") {
           headers["content-security-policy"] = "default-src 'none'";
@@ -664,7 +666,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           "content-type": attachment.mimeType,
           "content-disposition": contentDisposition(attachment.name, inline),
           "x-content-type-options": "nosniff",
-          "cache-control": "private, max-age=31536000, immutable",
+          "cache-control": PRIVATE_FILE_CACHE,
         };
         if (inline && attachment.mimeType !== "application/pdf") {
           headers["content-security-policy"] = "default-src 'none'";

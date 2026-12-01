@@ -516,13 +516,29 @@ describe("message attachments", () => {
     expect(inlineRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await inlineRes.text()).toBe("%PDF-1.4\n% minimal test pdf\n");
 
-    const downloadRes = await fetch(`${url}${uploaded.url}?download=1`);
+    const downloadRes = await fetch(`${url}${uploaded.url}&download=1`);
     expect(downloadRes.headers.get("content-disposition")).toStartWith("attachment;");
 
     // Deleting the thread deletes its attachment files on disk.
     await client.deleteThread(thread.id);
     expect(existsSync(join(paths.attachments, thread.id))).toBe(false);
     expect((await fetch(`${url}${uploaded.url}`)).status).toBe(404);
+  });
+
+  test("private files tell browsers not to store them, on attachment URLs that no browser cached before", async () => {
+    const { client, paths, url } = start();
+    const thread = await client.createThread();
+    const uploaded = await client.uploadAttachment(thread.id, new Blob(["private"], { type: "text/plain" }), "note.txt");
+    // Older hosts let browsers keep this URL for a year without asking again.
+    expect(uploaded.url).not.toBe(`/api/attachments/${uploaded.id}`);
+    const res = await fetch(`${url}${uploaded.url}`);
+    expect(await res.text()).toBe("private");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+
+    writeFileSync(join(paths.people, "default", "agents", "default", "workspace", "notes.md"), "# Notes\n");
+    const file = await fetch(`${url}/api/agents/default/workspace?path=notes.md`);
+    expect(await file.text()).toBe("# Notes\n");
+    expect(file.headers.get("cache-control")).toBe("private, no-store");
   });
 
   test("a failed multi-file delivery keeps the uploads pending and sends the full batch on retry", async () => {

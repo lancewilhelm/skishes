@@ -2115,7 +2115,8 @@ function publicMessageStats(meta: StoredMessageMeta): MessageStats {
 }
 
 function attachmentUrl(id: string): string {
-  return `/api/attachments/${encodeURIComponent(id)}`;
+  // Hosts before v=2 let browsers keep the bare URL for a year, so the app asks for a new one.
+  return `/api/attachments/${encodeURIComponent(id)}?v=2`;
 }
 
 function toAttachment(row: AttachmentRow): StoredAttachment {
