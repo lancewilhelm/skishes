@@ -1,0 +1,68 @@
+# Staf verification map
+
+This folder is the maintained source for verifying Staf's user-facing behavior. Read this index
+before you drive the app. Then use the matching feature file as the recipe.
+
+## Baseline preconditions
+
+- Start a run with `$V up <run-id>`, and set `STAF_VERIFY_RUN` to the folder that it printed.
+  `$V` is `.claude/skills/verify-staf/scripts/staf-verify.sh`.
+- The run has a fresh `STAF_HOME`, its own port, and `STAF_HARNESS=fake`.
+- Seed state from `up`: one person, `Owner` (`@owner`, host owner), with no password. There is
+  one agent, `Staf` (id `default`). There are no threads and no memory.
+- `$V doctor` passes every check before the first step.
+- Run `$V browser start` and `$V browser open /` before any browser step.
+- Never drive an instance that this run did not start.
+- The real-harness journey is the exception to this baseline. It starts with `$V up --real`,
+  and its file lists its own preconditions.
+
+## Driving conventions
+
+- Start each recipe from the baseline state unless its preconditions say otherwise. The
+  sign-in journey changes the baseline, so run it last or in its own run.
+- Target elements by role and accessible name, as in `--role button --name "New chat"`. Take a
+  `snapshot` to find a handle. Never use coordinates.
+- Treat every command as literal. Keep quoted names exactly as written, including the straight
+  quotes inside names such as `Delete "verify ping one"`.
+- Use text that is unique to the run, such as `verify ping one`, so that text waits cannot match
+  older content.
+- Pass `--dialog accept` to any click that opens a native confirmation.
+
+## Proof and skip reporting
+
+- Save artifacts under `$STAF_VERIFY_RUN/evidence/<feature-id>/`.
+- UI proof is an accessibility snapshot taken before and after the step that matters, plus a
+  screenshot when the visuals matter.
+- CLI proof is the transcript that `$V cli` saves: the command, stdout, stderr, and exit code.
+- Proof of a change includes a second, read-only view of the stored result: the other surface,
+  a file in `<run>/home`, or an API read.
+- Record the feature ID and entry point with each artifact.
+- Report an unreachable path with the command you tried and the missing precondition. Do not
+  report a skipped entry point as verified through a different path.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and one paragraph that describes the behavior a user
+sees. It then has exactly four H2 sections, in this order:
+
+1. `Sub-features` lists short IDs, with one line for each behavior.
+2. `How to get to it (user POV)` lists every entry point a user has.
+3. `Driving it with staf-verify` starts with `Preconditions:`, then pairs each user action with
+   an exact command and the result to observe.
+4. `Gotchas` lists traps that can waste or invalidate a run.
+
+Keep implementation details out of the map. Name only user paths, stable handles, required
+state, commands, and observable proof.
+
+## Features
+
+- [Chat](./chat.md): ask the agent from the web app and the CLI, and see the streamed answer
+  and the new thread.
+- [Threads](./threads.md): list, open, and delete conversations from the sidebar and the CLI.
+- [Agents](./agents.md): create an agent and edit its name and instructions.
+- [Memory](./memory.md): add an agent's memory from the CLI or the web app, and see it on both.
+- [Sign-in](./sign-in.md): set the owner's password, then sign out and back in on the web and
+  the CLI.
+- [Real harnesses](./real-harness.md): real Codex and Claude Code turns from the CLI and the
+  web app, an MCP tool call on each, and session cleanup. This one needs `$V up --real` and a
+  one-time Codex sign-in, so run it in its own run.

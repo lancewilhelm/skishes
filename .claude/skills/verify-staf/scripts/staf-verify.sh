@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Starts, checks, drives, and stops a disposable Staf host for verification.
+# Every run lives in its own folder, so runs never share data, ports, or browsers.
+#
+#   staf-verify.sh up [run-id]          start a host on the fake harness; prints STAF_VERIFY_RUN
+#   staf-verify.sh up --real [run-id]   start a host on the real harnesses, with sign-ins kept in
+#                                       $STAF_VERIFY_REAL_HOME/harness (default ~/.staf-verify)
+#   staf-verify.sh login codex          sign the real-mode Codex home in to ChatGPT (once)
+#   staf-verify.sh doctor               read-only health check of this run's host
+#   staf-verify.sh cli <staf args...>   run the staf CLI against this run's host, saving a transcript
+#   staf-verify.sh browser <cmd ...>    drive this run's headless Chrome (see cdp.ts)
+#   staf-verify.sh down                 stop what this run started and remove its data, keeping evidence
+#
+# Every command except `up` needs STAF_VERIFY_RUN set to the folder that `up` printed.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+ROOT="${STAF_VERIFY_ROOT:-${TMPDIR:-/tmp}}"
+ROOT="${ROOT%/}/staf-verify"
+[ -n "${STAF_VERIFY_ROOT:-}" ] && ROOT="${STAF_VERIFY_ROOT%/}"
+# Real mode keeps harness sign-ins here between runs. It is never the person's own ~/.staf.
+REAL_HOME="${STAF_VERIFY_REAL_HOME:-$HOME/.staf-verify}"
+REAL_HOME="${REAL_HOME%/}"
+
+die() { printf 'staf-verify: %s\n' "$*" >&2; exit 1; }
+
+need_run() {
+  [ -n "${STAF_VERIFY_RUN:-}" ] || die "set STAF_VERIFY_RUN to the folder that 'up' printed"
+  [ -f "$STAF_VERIFY_RUN/state.env" ] || die "no run at $STAF_VERIFY_RUN (state.env is missing)"
+  # shellcheck disable=SC1091
+  . "$STAF_VERIFY_RUN/state.env"
+}
+
+current_rev() { printf '%s%s' "$(git -C "$REPO" rev-parse --short HEAD)" "$(git -C "$REPO" diff --quiet HEAD -- || echo -dirty)"; }
+
+# Starts a command with a clean environment, as if from a new terminal. A host started inside an
+# agent session would otherwise pass that session's variables (such as CLAUDECODE) to the
+# harnesses that it runs.
+# Call it as `env -i "${CLEAN_ENV[@]}" ...`, not through a function, so `$!` is the real PID.
+CLEAN_ENV=()
+for _name in HOME USER LOGNAME PATH SHELL TMPDIR LANG LC_ALL TERM CLAUDE_CONFIG_DIR; do
+  [ -n "${!_name:-}" ] && CLEAN_ENV+=("$_name=${!_name}")
+done
+
+free_port() { bun -e 'const s=Bun.listen({hostname:"127.0.0.1",port:0,socket:{data(){}}});console.log(s.port);s.stop(true)'; }
+
+cmd_up() {
+  local mode=fake
+  if [ "${1:-}" = "--real" ]; then mode=real; shift; fi
+  local id="${1:-$(date +%Y%m%d-%H%M%S)-$$}"
+  local run="$ROOT/$id"
+  [ -e "$run" ] && die "run folder $run already exists; pick another run id"
+  mkdir -p "$run/home" "$run/evidence" "$run/logs"
+  chmod 700 "$run/home"
+  local harness_env=(STAF_HARNESS=fake)
+  if [ "$mode" = real ]; then
+    # Link, never copy, the persistent harness homes. `down` removes only the link.
+    mkdir -p "$REAL_HOME/harness"
+    chmod 700 "$REAL_HOME" "$REAL_HOME/harness"
+    ln -s "$REAL_HOME/harness" "$run/home/harness"
+    harness_env=()
+  fi
+  local port; port="$(free_port)"
+  (
+    cd "$REPO"
+    env -i "${CLEAN_ENV[@]}" STAF_HOME="$run/home" STAF_PORT="$port" STAF_HOST=127.0.0.1 ${harness_env[@]+"${harness_env[@]}"} \
+      nohup bun apps/server/src/main.ts serve >"$run/logs/server.log" 2>&1 &
+    echo $! >"$run/server.pid"
+  )
+  local pid; pid="$(cat "$run/server.pid")"
+  cat >"$run/state.env" <<EOF
+RUN_DIR='$run'
+STAF_HOME_DIR='$run/home'
+STAF_PORT_NUM='$port'
+STAF_BASE_URL='http://127.0.0.1:$port'
+SERVER_PID='$pid'
+EVIDENCE_DIR='$run/evidence'
+GIT_REV='$(current_rev)'
+MODE='$mode'
+EOF
+  # Ready means usable: the API answers (listing the fake harness in fake mode), the default agent
+  # exists, and the web app's HTML is served. Real harnesses report their own readiness in doctor.
+  local url="http://127.0.0.1:$port" want='"harnesses"'
+  [ "$mode" = fake ] && want='"id":"fake"'
+  for _ in $(seq 1 150); do
+    kill -0 "$pid" 2>/dev/null || { cat "$run/logs/server.log" >&2; die "the host exited during startup"; }
+    if curl -fsS "$url/api/health" 2>/dev/null | grep -q "$want" \
+      && curl -fsS "$url/api/agents" 2>/dev/null | grep -q '"id":"default"' \
+      && curl -fsS "$url/" 2>/dev/null | grep -qi '<div id="root"'; then
+      printf 'Staf is ready at %s\nexport STAF_VERIFY_RUN=%s\n' "$url" "$run"
+      return 0
+    fi
+    sleep 0.2
+  done
+  die "the host did not become ready in 30 seconds; see $run/logs/server.log"
+}
+
+cmd_doctor() {
+  need_run
+  local ok=1
+  check() { if eval "$2"; then printf 'ok    %s\n' "$1"; else printf 'FAIL  %s\n' "$1"; ok=0; fi; }
+  check "host process $SERVER_PID is running" "kill -0 $SERVER_PID 2>/dev/null"
+  check "port $STAF_PORT_NUM is held by this run's host" \
+    "lsof -nP -iTCP:$STAF_PORT_NUM -sTCP:LISTEN -t 2>/dev/null | grep -qx $SERVER_PID"
+  local health; health="$(curl -fsS "$STAF_BASE_URL/api/health" 2>/dev/null || true)"
+  HEALTH="$health"
+  check "/api/health answers" '[ -n "$HEALTH" ]'
+  if [ "${MODE:-fake}" = fake ]; then
+    check "the fake harness is ready" \
+      'printf "%s" "$HEALTH" | jq -e ".harnesses[] | select(.id == \"fake\") | .ready" >/dev/null'
+  else
+    check "harness homes link to $REAL_HOME/harness" '[ "$(readlink "$STAF_HOME_DIR/harness")" = "$REAL_HOME/harness" ]'
+    # The real check covers Codex and Claude Code. Antigravity is out of scope.
+    local h
+    for h in codex claude; do
+      check "the $h harness is ready" \
+        "printf '%s' \"\$HEALTH\" | jq -e '.harnesses[] | select(.id == \"$h\") | .ready' >/dev/null"
+    done
+    printf '%s' "$HEALTH" | jq -r '.harnesses[] | select(.ready | not) | "info  \(.id) is not ready: \(.detail // "no detail")"' 2>/dev/null
+  fi
+  check "the repo has not changed since launch ($GIT_REV)" '[ "$(current_rev)" = "$GIT_REV" ]'
+  check "sign-in is off (loopback, no password)" \
+    "curl -fsS $STAF_BASE_URL/api/auth/status | jq -e '.authRequired==false' >/dev/null"
+  check "STAF_HOME is this run's folder ($STAF_HOME_DIR)" "[ -f '$STAF_HOME_DIR/staf.db' ]"
+  printf 'info  mode %s, version %s, repo %s, url %s\n' "${MODE:-fake}" "$(printf '%s' "$health" | jq -r .version 2>/dev/null)" "$GIT_REV" "$STAF_BASE_URL"
+  [ "$ok" = 1 ] || exit 1
+}
+
+cmd_cli() {
+  need_run
+  local name; name="cli-$(date +%H%M%S)-$RANDOM"
+  local out="$EVIDENCE_DIR/$name"
+  local code=0
+  (cd "$REPO" && env -i "${CLEAN_ENV[@]}" STAF_URL="$STAF_BASE_URL" STAF_HOME="$STAF_HOME_DIR" bun apps/server/src/main.ts "$@") \
+    >"$out.stdout" 2>"$out.stderr" </dev/null || code=$?
+  # Keep passwords out of the saved command line.
+  local shown=() hide=0 arg
+  for arg in "$@"; do
+    if [ "$hide" = 1 ]; then shown+=("<redacted>"); hide=0; else shown+=("$arg"); fi
+    [ "$arg" = "--password" ] && hide=1
+  done
+  printf '%s\n' "staf ${shown[*]}" >"$out.cmd"
+  printf '%s\n' "$code" >"$out.exit"
+  cat "$out.stdout"
+  cat "$out.stderr" >&2
+  printf '[exit %s; transcript %s.{cmd,stdout,stderr,exit}]\n' "$code" "$out" >&2
+  return "$code"
+}
+
+cmd_browser() {
+  need_run
+  RUN_DIR="$RUN_DIR" STAF_BASE_URL="$STAF_BASE_URL" bun "$SCRIPT_DIR/cdp.ts" "$@"
+}
+
+cmd_login() {
+  [ "${1:-}" = codex ] || die "usage: staf-verify.sh login codex (Claude Code uses this machine's own sign-in)"
+  mkdir -p "$REAL_HOME/harness"
+  chmod 700 "$REAL_HOME" "$REAL_HOME/harness"
+  cd "$REPO" && env -i "${CLEAN_ENV[@]}" STAF_HOME="$REAL_HOME" bun apps/server/src/main.ts login codex
+}
+
+cmd_down() {
+  need_run
+  if [ "${MODE:-fake}" = real ] && [ -f "$STAF_HOME_DIR/staf.db" ]; then
+    local left; left="$(sqlite3 "$STAF_HOME_DIR/staf.db" 'select count(*) from threads' 2>/dev/null || echo '?')"
+    [ "$left" = 0 ] || printf 'warning: %s thread(s) remain. Harness sessions for them stay in the harness homes, such as ~/.claude/projects. Delete threads before down to remove them.\n' "$left" >&2
+  fi
+  if [ -f "$RUN_DIR/chrome.pid" ]; then
+    kill "$(cat "$RUN_DIR/chrome.pid")" 2>/dev/null || true
+    rm -f "$RUN_DIR/chrome.pid"
+  fi
+  if kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill "$SERVER_PID"
+    for _ in $(seq 1 50); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.1; done
+    kill -0 "$SERVER_PID" 2>/dev/null && kill -9 "$SERVER_PID"
+  fi
+  sleep 0.3
+  # rm -rf removes the harness link itself, never the persistent folder that it points to.
+  rm -rf "$RUN_DIR/home" "$RUN_DIR/chrome-profile"
+  printf 'stopped run %s; evidence kept in %s\n' "$RUN_DIR" "$EVIDENCE_DIR"
+}
+
+case "${1:-}" in
+  up) shift; cmd_up "$@" ;;
+  login) shift; cmd_login "$@" ;;
+  doctor) cmd_doctor ;;
+  cli) shift; cmd_cli "$@" ;;
+  browser) shift; cmd_browser "$@" ;;
+  down) cmd_down ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac

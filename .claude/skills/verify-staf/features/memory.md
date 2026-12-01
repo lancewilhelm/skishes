@@ -1,0 +1,52 @@
+# Memory
+
+Each agent keeps saved memory in two blocks: "About you" (the person) and "Agent notes" (the
+agent's own working notes). A person adds, edits, and deletes entries in the agent's Memory
+section or with `staf memory`. Both surfaces show the same entries.
+
+## Sub-features
+
+- `memory-cli-add` adds an entry with `staf memory add <notes|profile> "<text>"`.
+- `memory-cli-list` lists both blocks, with their usage against the character limits.
+- `memory-web-view` shows the entries in the agent's Memory section.
+- `memory-web-add` adds an entry with the `Add about you memory` or `Add agent notes memory` buttons.
+- `memory-web-edit-delete` edits or deletes an entry with `Edit memory` and `Delete memory`.
+- `memory-proposals` approves or rejects changes that an agent proposed during a scheduled run.
+  Not driven yet, because only a real agent run makes proposals.
+- `memory-limits` changes the character limits and the reminder interval. Not driven yet.
+
+## How to get to it (user POV)
+
+- `Edit <agent name>` in the sidebar, then `Memory` under Agent sections.
+- `staf memory`, `staf memory add`, `staf memory edit`, and `staf memory rm` in a terminal.
+- `staf memory approve`, `staf memory reject`, and `staf memory limits` in a terminal.
+- The Pending proposals card (Approve, Edit, Reject) and the `Limits and reminders` section in
+  the Memory section.
+
+## Driving it with staf-verify
+
+Preconditions:
+
+- Baseline state, with `$V doctor` passing and the browser open at `/`.
+- The `default` agent has no memory.
+
+- **Add from the CLI.** Run `$V cli memory add notes "Prefers metric units"`. The exit code is
+  `0`, and stdout is `Saved <id> in Agent notes.`
+- **List from the CLI.** Run `$V cli memory list`. The header starts with `Memory for default`
+  and shows `About you 0/1375 chars` and `Agent notes 20/2200 chars`. Under
+  `Agent notes` there is `<id>  Prefers metric units`, where `<id>` is the first 8 characters of
+  the entry's id. An empty block prints `(empty)`.
+- **View in the web app.** Run `$V browser click --role button --name "Edit Staf"`, then
+  `$V browser click --role button --name Memory`, then
+  `$V browser wait --text "Prefers metric units"`. Save a snapshot to
+  `evidence/memory/web.aria.txt`. Under `heading: Agent notes`, a `listitem` holds the text with
+  `button: Edit memory` and `button: Delete memory`. `About you` reads `Nothing saved in About you yet.`
+- **Proof.** The web snapshot and the CLI transcript show the same entry and the same counts.
+  The web app writes them as `0 / 1,375 chars` and `20 / 2,200 chars`, and the CLI as
+  `0/1375` and `20/2200`.
+
+## Gotchas
+
+- The CLI takes the block names `notes` and `profile`. The web app calls them "Agent notes" and
+  "About you".
+- Without `--agent`, `staf memory` uses the `default` agent.

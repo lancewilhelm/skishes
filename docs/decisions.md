@@ -3,6 +3,20 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-11-29 — Verify changes in the running app, with an opt-in real-harness check
+
+Agents prove changes with the `verify-staf` skill in `.claude/skills/verify-staf/`, which
+`.agents/skills/verify-staf` links to for Codex and Antigravity. It starts a disposable host
+with its own data folder and port, then drives the web app in headless Chrome and the CLI.
+Most journeys use the fake harness, so they need no model or sign-in.
+
+The fake harness cannot show that a newer Codex or Claude Code still works with Staf, or that
+the MCP bridge works with a real run. So the skill also has a real mode for those two harnesses.
+Tests still never start a real harness. Real mode runs only when someone asks for it. It keeps
+its own Codex sign-in in `~/.staf-verify/harness`, signed in separately and never copied from
+a person's own setup, and it uses the machine's Claude Code sign-in. Antigravity is not driven
+live.
+
 ## 2026-11-29 — Protect household files during Claude runs and attachment delivery
 
 Claude uses restricted file tools and requires a shell sandbox. Staf denies

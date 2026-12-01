@@ -34,6 +34,9 @@ bun run build          # compile the single binary to dist/staf
   host owner's machine.
 - Tests must not start a real harness. Use the fake harness, or recorded Codex messages.
 - Build in slices, as described in the spec, and use each slice live before the next.
+- Prove behavior changes in the running app with the `verify-staf` skill
+  (`.claude/skills/verify-staf/`). Its real mode runs real Codex and Claude Code turns. Use it
+  only when a change touches a harness adapter or the MCP bridge.
 
 ## Documentation
 
