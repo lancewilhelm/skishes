@@ -3,6 +3,93 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-01 — Run the host as a launchd agent on macOS
+
+Staf's scheduled jobs, a Gmail poll every 15 minutes and a daily 05:30 brief, stopped for
+days because nothing restarted the host after it stopped. `staf service install` writes a
+launchd agent labeled `dev.staf.host` to `~/Library/LaunchAgents`. It runs `staf serve` at
+login and restarts it whenever it exits, with its output in `logs/staf.log` under
+`STAF_HOME`. `staf service uninstall` and `staf service status` remove and inspect it.
+
+Why: a per-user agent rather than a system daemon, because the harnesses need the host
+owner's keychain and sign-ins, which exist only in that person's login session. The agent
+runs whichever Staf installed it, and it copies the installer's `PATH`, because launchd's
+default `PATH` cannot find `codex`, `claude`, or `agy`. Installing again replaces the file
+and reloads the agent. Linux (systemd) and Unraid (Docker) are still planned.
+
+## 2026-12-01 — Deliver each scheduled match once, and run scripts only where Staf can sandbox them
+
+Each scheduled time runs once. Just before a run starts, Staf reads the task again and moves
+it to its next time with a conditional update. An edit, a pause, or a deletion made during
+another run therefore applies, and two overlapping checks cannot start the same time twice.
+Run now stays a separate action that does not move the schedule.
+
+A script that prints a match is saved with its scheduled time before the agent writes a
+summary. Staf retries the saved output in the same Inbox thread after 1, 5, and 15 minutes,
+also after a restart, and stops after four attempts with the error on the task card. Retries
+never run the script again. A run that prints nothing stays quiet.
+
+Each script runs in its own process group with a 60-second limit. When the command exits or
+the limit passes, Staf kills the group, revokes the run's tool token, and stops reading
+output, which it caps as it arrives. Shutdown stops running scripts before the database
+closes.
+
+Outside macOS, Staf refuses to run a task's script unless the host owner starts Staf with
+`STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`. Tasks without a script work everywhere.
+
+Why: check scripts such as the mail monitor mark what they report as seen, so running the
+script again after a failed summary would find nothing new and lose the alert. Scripts can
+also have side effects. On Linux, Staf has no sandbox yet, and a script would get the host
+user's full access.
+
+## 2026-12-01 — Keep provider details behind sign-in, and limit what Staf sends to browsers and push services
+
+The public health check at `/api/health` returns only the Staf version. Harness readiness
+moved to the signed-in route `/api/harnesses`. Only the host owner sees which provider
+account a harness uses. Requests that arrive while a harness is being checked share that
+check. Attachments and workspace files tell browsers not to store them
+(`private, no-store`), and attachment URLs carry `?v=2`, because earlier hosts let browsers
+keep them for a year. Invite and password-reset links are used inside one database
+transaction, together with the password change and the session revocation. Push
+notifications go only to the push services of Chromium browsers, Firefox, Safari, and Edge
+on Windows. Staf removes any other saved device the next time it sends, never follows a
+redirect from a push service, and gives up on a delivery after 10 seconds.
+
+Why: a second household member now uses the host. Anyone who could reach it could read the
+owner's provider account before signing in, the next person on a shared browser could open
+cached files, two requests could both redeem one link, and the host could be made to send
+requests to addresses on its own network.
+
+## 2026-12-01 — Replies load external images only when the reader asks, and Gmail disconnect wins over requests in flight
+
+An image from another host shows as a "Load image from <host>" button, and it loads only
+after the reader uses it, for that message only. Images that Staf serves, and data and blob
+URLs, load as before. The renderer also removes other passive resources, such as style tags
+and attributes, `srcset`, and external media sources. The app shell's
+Content-Security-Policy allows images from Staf, data and blob URLs, and HTTPS only.
+
+Gmail counts each person's connection changes. Disconnect, a completed sign-in, and a
+revoked refresh each start a new generation, and disconnect cancels that person's pending
+sign-ins. A sign-in or token refresh that started under an older generation returns an
+error instead of writing or deleting tokens.
+
+Why: opening a reply told an image's host the reader's address and when they read it. A
+button rather than a block, because a reader sometimes wants the image. Before the Gmail
+change, a request that finished after Disconnect could reconnect Gmail, and a late failure
+could delete a newer connection.
+
+## 2026-12-01 — The event stream owns loading in the web app
+
+The web app loads its state only after the event stream opens, or after the tab joins
+another tab's stream, and again after each reconnect. Startup and sign-in no longer load the
+state themselves. Each load is tagged as the newest of its kind, and a response from an
+older load is dropped.
+
+Why: each start loaded everything twice, and a slow snapshot could replace a newer one.
+Loading after the stream opens also leaves no gap between the snapshot and the events that
+follow it. The cost is that the first data waits for the stream to connect, which Staf
+already needs.
+
 ## 2026-11-29 — Verify changes in the running app, with an opt-in real-harness check
 
 Agents prove changes with the `verify-staf` skill in `.claude/skills/verify-staf/`, which

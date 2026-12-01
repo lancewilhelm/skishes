@@ -1,6 +1,7 @@
 # Staf specification
 
-Slices 1–6 are complete. The next work is the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
+Slices 1–6 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
+What remains of it is confinement for scheduled scripts on Linux.
 The [product backlog](#product-backlog) records features for later slices.
 
 ## Purpose
@@ -189,7 +190,9 @@ its current state, including progress from a turn that is still running.
 - **Planned.** Linux script confinement and grants for network destinations. Each
   person can approve a public destination for a job. The host owner chooses which
   home-network services people can grant. Grants survive edits within the approved
-  destination and operation. Linux currently runs scripts with the host user's access.
+  destination and operation. Until then, Staf refuses to run a task's script outside macOS
+  unless the host owner sets `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`, which gives scripts the
+  host user's access.
 - The host listens on loopback by default. Remote access requires a password and
   an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
 - Harness runs use each harness's sandbox. For Codex, chat runs in `workspace-write`
@@ -363,33 +366,27 @@ Each slice is used live before the next one starts.
 
 ### Post-Slice 6 repair plan
 
-The Mac runner now isolates scheduled scripts. Claude runs with restricted file
-access, attachment delivery stages uploads outside the workspace, and signing out
-ends live updates for that browser session while the host continues the turn.
-The remaining work from the system review has the following proposed order.
+The [system review](reviews/2026-11-29-system-review.md) found 16 problems. Fifteen
+are fixed, each with a regression test and a check in the running app. The review
+records the commit and the check for each one. In short:
 
-1. **Finish Linux isolation for scheduled scripts (finding 1).** A Python job
-   should keep its workspace state and call its agent’s approved integration tools.
-   Verify both a quiet Gmail poll and a match that wakes the agent. Check that the
-   script can reach only its permitted files and connections. The Mac runner stays native.
-2. **Restrict push destinations (finding 4).** Check new and saved subscriptions
-   against the supported browser push services. A valid subscription should still
-   receive a notification, and delivery attempts should have a time limit.
-3. **Make scheduled alerts reliable (findings 11–13).** Claim each due occurrence
-   once using the current task definition. Bound runtime and output for the whole
-   script process tree. Save a detected batch until its summary reaches the Inbox.
-   For the email tracker, force the summary to fail and restart Staf. The same
-   match should produce one alert on retry without rerunning the detection script.
-   Empty polls should stay quiet.
-4. **Finish household privacy fixes (findings 6–10).** Keep private attachments
-   out of the browser cache, make Gmail disconnect and one-time invite redemption
-   reliable during concurrent requests, and keep provider details behind sign-in.
-   Loading a reply with an external image should require a choice before the
-   browser contacts the image host.
-5. **Reduce repeated work in long threads (findings 14–16).** Calculate message
-   dividers once per change, load the current view once on sign-in or reconnect,
-   and fetch only the history needed to send a turn. Check streaming and scrolling
-   on a phone with a long conversation.
+- **Scheduled alerts are reliable (findings 11–13).** Each scheduled time runs once
+  with the current task definition. A script's whole process tree is bounded in time
+  and output. A detected batch is saved until its summary reaches the Inbox, and a
+  failed summary is retried without running the script again.
+- **Household privacy (findings 4 and 6–10).** Push goes only to browser push
+  services. Private files stay out of the browser cache. Gmail disconnect and one-time
+  links hold under concurrent requests. Provider details need sign-in. External images
+  in a reply load only when the reader asks.
+- **Long threads (findings 14–16).** Dividers, startup loading, and sending a message
+  no longer repeat work in proportion to the thread's length.
+- **The host stays up on a Mac.** `staf service install` runs it as a launchd agent
+  that starts at login and restarts after a crash, so scheduled jobs keep running.
+
+What remains is finding 1 on Linux. Staf refuses scripts there unless the host owner
+opts in, and a confined runner comes with the move to a Linux server. A Python job
+should keep its workspace state and call its agent's approved integration tools, and
+the script should reach only its permitted files and connections.
 
 **Planned network permissions for jobs.** A person can approve a public
 destination and operation for one job. For a home-network service, the host
