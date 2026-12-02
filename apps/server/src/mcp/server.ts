@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
 import {
   formatScheduleSummary,
+  GOOGLE_SERVICES,
   isMcpToolEnabled,
   isMemoryBlock,
   type CreateScheduledTaskRequest,
@@ -16,7 +17,8 @@ import { MAX_ATTACHMENT_BYTES } from "../attachments.ts";
 import { ChatError, type ChatService } from "../chat.ts";
 import { VERSION } from "../config.ts";
 import type { MemoryBackend } from "../memory.ts";
-import { UNTRUSTED_EMAIL_NOTICE, type GmailService } from "../plugins/gmail.ts";
+import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "../plugins/gmail.ts";
+import type { GoogleAccount } from "../plugins/google.ts";
 import type { PendingRequestService } from "../requests.ts";
 import type { Scheduler } from "../scheduler.ts";
 import type { SecretStore } from "../secrets.ts";
@@ -335,7 +337,7 @@ export const STAF_TOOLS: McpToolDefinition[] = [
   {
     name: "gmail_setup_status",
     description:
-      "Check whether this person's Gmail integration has OAuth credentials saved and is connected, plus the exact OAuth callback URL to use during setup. Grants no access to email contents.",
+      "Check whether this person's Google connection has OAuth credentials saved, which services (Gmail, Google Calendar) are granted, and the exact OAuth callback URL to use during setup. Grants no access to mail or calendars.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -346,11 +348,17 @@ export const STAF_TOOLS: McpToolDefinition[] = [
   {
     name: "gmail_start_connect",
     description:
-      "Generate a fresh Google OAuth2 sign-in link so the person can connect their Gmail account to Staf after gmail.client_id and gmail.client_secret are saved.",
+      "Generate a fresh Google OAuth2 sign-in link so the person can connect Gmail or Google Calendar to Staf after gmail.client_id and gmail.client_secret are saved. Adding a service keeps the ones already granted.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        service: {
+          type: "string",
+          enum: ["gmail", "calendar"],
+          description: 'The Google service to connect. Defaults to "gmail".',
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -520,7 +528,8 @@ export interface McpServerDeps {
   memory: MemoryBackend;
   secrets: SecretStore;
   requests: PendingRequestService;
-  gmail: GmailService;
+  google: GoogleAccount;
+  gmail: Gmail;
 }
 
 export class McpAuthError extends Error {
@@ -640,7 +649,7 @@ export class McpServer {
         case "gmail_setup_status":
           return rpcResult(id, toolSuccess(this.handleGmailSetupStatus(run)));
         case "gmail_start_connect":
-          return rpcResult(id, toolSuccess(this.handleGmailStartConnect(run)));
+          return rpcResult(id, toolSuccess(this.handleGmailStartConnect(run, args)));
         case "gmail_search":
           return rpcResult(id, toolSuccess(await this.handleGmailSearch(run, args)));
         case "gmail_get_message":
@@ -893,7 +902,7 @@ export class McpServer {
   }
 
   private handleGmailSetupStatus(run: RunContext): Record<string, unknown> {
-    const status = this.deps.gmail.getStatus(undefined, run.personId);
+    const status = this.deps.google.getStatus(undefined, run.personId);
     const agent = this.deps.agents.get(run.agentId, run.personId);
     const agentAccess = {
       read: agent?.tools.gmail_read ?? false,
@@ -902,10 +911,11 @@ export class McpServer {
     let setupNote = status.usingSharedClient
       ? "The household Google OAuth app is already configured. Call gmail_start_connect to get a sign-in link for this person's Gmail account."
       : "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.";
-    if (status.connected && !agentAccess.read && !agentAccess.write) {
+    const gmailGranted = status.services.includes("gmail");
+    if (gmailGranted && !agentAccess.read && !agentAccess.write) {
       setupNote =
         "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.";
-    } else if (status.connected) {
+    } else if (gmailGranted) {
       setupNote = "Gmail is connected and enabled for this agent.";
     }
     return {
@@ -919,12 +929,15 @@ export class McpServer {
     };
   }
 
-  private handleGmailStartConnect(run: RunContext): Record<string, unknown> {
-    const started = this.deps.gmail.startConnect(undefined, run.personId);
+  private handleGmailStartConnect(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const service = args.service ?? "gmail";
+    const known = GOOGLE_SERVICES.find((item) => item.id === service);
+    if (!known) throw new ToolInputError('service must be "gmail" or "calendar".');
+    const started = this.deps.google.startConnect([known.id], undefined, run.personId);
     return {
       url: started.url,
       redirectUri: started.redirectUri,
-      note: "Share this link with the person so they can authorize Gmail in their browser. Once they finish, Gmail is connected across all of their agents that have Gmail tools enabled.",
+      note: `Share this link with the person so they can authorize ${known.name} in their browser. Google keeps the services that they already granted. Once they finish, ${known.name} is connected across all of their agents that have its tools enabled.`,
     };
   }
 
@@ -1037,8 +1050,8 @@ export class McpServer {
     const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
     const threadId = optionalString(args.threadId, "threadId");
 
-    const status = this.deps.gmail.getStatus(undefined, run.personId);
-    if (!status.connected) {
+    const status = this.deps.google.getStatus(undefined, run.personId);
+    if (!status.services.includes("gmail")) {
       throw new ToolInputError(
         "Gmail is not connected yet. Connect Gmail in Settings → Integrations before sending mail.",
       );
@@ -1101,8 +1114,8 @@ export class McpServer {
       throw new ToolInputError("Specify at least one label in addLabelIds or removeLabelIds.");
     }
 
-    const status = this.deps.gmail.getStatus(undefined, run.personId);
-    if (!status.connected) {
+    const status = this.deps.google.getStatus(undefined, run.personId);
+    if (!status.services.includes("gmail")) {
       throw new ToolInputError("Gmail is not connected yet. Connect Gmail in Settings → Integrations first.");
     }
 

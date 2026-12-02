@@ -175,7 +175,7 @@ function createFakeGoogleFetch() {
   return { calls, handler };
 }
 
-function startApp(gmailFetch: (input: string, init?: RequestInit) => Promise<Response>) {
+function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
   const harness = new GateHarness();
   const home = mkdtempSync(join(tmpdir(), "staf-gmail-"));
   const paths = resolvePaths({ STAF_HOME: home });
@@ -184,7 +184,7 @@ function startApp(gmailFetch: (input: string, init?: RequestInit) => Promise<Res
     hostname: "127.0.0.1",
     port: 0,
     harnesses: [harness],
-    gmailFetch,
+    googleFetch,
     // Test scripts run in the Mac sandbox, or directly on a test machine without one.
     scriptRunner: process.platform === "darwin" ? "mac-sandbox" : "unsandboxed",
   });
@@ -219,11 +219,11 @@ describe("Gmail integration (slice 4b)", () => {
 
     // Initially unconfigured.
     const initial = await client.getIntegrations();
-    expect(initial.gmail.configured).toBe(false);
-    expect(initial.gmail.connected).toBe(false);
+    expect(initial.google.configured).toBe(false);
+    expect(initial.google.connected).toBe(false);
 
     // Save credentials via Settings API (never exposed back in plaintext).
-    const configured = await client.saveGmailCredentials({
+    const configured = await client.saveGoogleCredentials({
       clientId: "test-oauth-client-id-12345",
       clientSecret: "test-oauth-secret-gmail-9999",
     });
@@ -233,7 +233,7 @@ describe("Gmail integration (slice 4b)", () => {
     expect(JSON.stringify(configured)).not.toContain("test-oauth-secret-gmail-9999");
 
     // Start OAuth and simulate Google's callback redirect.
-    const started = await client.startGmailConnect();
+    const started = await client.startGoogleConnect();
     const authUrl = new URL(started.url);
     expect(authUrl.origin).toBe("https://accounts.google.com");
     const state = authUrl.searchParams.get("state")!;
@@ -253,8 +253,8 @@ describe("Gmail integration (slice 4b)", () => {
     expect(replay.status).toBe(400);
 
     const status = await client.getIntegrations();
-    expect(status.gmail.connected).toBe(true);
-    expect(status.gmail.email).toBe("alex@example.com");
+    expect(status.google.connected).toBe(true);
+    expect(status.google.email).toBe("alex@example.com");
 
     // Default agent does NOT have gmail_read enabled yet.
     const tDefault = await client.createThread({ agentId: "default" });
@@ -317,7 +317,7 @@ describe("Gmail integration (slice 4b)", () => {
     await app.chat.idle();
 
     // Disconnect keeps credentials when clearCredentials=false.
-    const disconnected = await client.disconnectGmail(false);
+    const disconnected = await client.disconnectGoogle(false);
     expect(disconnected.connected).toBe(false);
     expect(disconnected.configured).toBe(true);
   });
@@ -327,11 +327,11 @@ describe("Gmail integration (slice 4b)", () => {
     const { app, harness, url, client } = startApp(fakeGoogle.handler);
 
     // Connect Gmail once.
-    await client.saveGmailCredentials({
+    await client.saveGoogleCredentials({
       clientId: "test-oauth-client-id-12345",
       clientSecret: "test-oauth-secret-gmail-9999",
     });
-    const started = await client.startGmailConnect();
+    const started = await client.startGoogleConnect();
     const state = new URL(started.url).searchParams.get("state")!;
     await fetch(`${url}/api/plugins/gmail/callback?code=code-1&state=${encodeURIComponent(state)}`);
 
@@ -425,11 +425,11 @@ describe("Gmail integration (slice 4b)", () => {
     const { app, paths, harness, url, client } = startApp(fake.handler);
 
     // Connect Gmail.
-    await client.saveGmailCredentials({
+    await client.saveGoogleCredentials({
       clientId: "test-oauth-client-id-12345",
       clientSecret: "test-oauth-secret-gmail-9999",
     });
-    const started = await client.startGmailConnect();
+    const started = await client.startGoogleConnect();
     const state = new URL(started.url).searchParams.get("state")!;
     await fetch(`${url}/api/plugins/gmail/callback?code=c1&state=${encodeURIComponent(state)}`);
 

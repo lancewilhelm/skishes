@@ -16,7 +16,7 @@ import type {
   CreatePersonResponse,
   CreateScheduledTaskRequest,
   CreateThreadRequest,
-  GmailIntegrationStatus,
+  GoogleIntegrationStatus,
   HarnessInfo,
   HealthInfo,
   IntegrationsSummary,
@@ -33,12 +33,13 @@ import type {
   PushStatus,
   PushSubscriptionSummary,
   RunScheduledTaskResponse,
-  SaveGmailCredentialsRequest,
+  SaveGoogleCredentialsRequest,
   ScheduledTask,
   SecretSummary,
   SendMessageResponse,
   SetSecretRequest,
-  StartGmailConnectResponse,
+  StartGoogleConnectRequest,
+  StartGoogleConnectResponse,
   StreamEvent,
   SubmitSecretRequestInput,
   SubscribePushRequest,
@@ -53,6 +54,7 @@ import type {
   UpdateThreadRequest,
   UserPreferences,
 } from "./types.ts";
+import type { GoogleServiceId } from "./tools.ts";
 
 export class StafApiError extends Error {
   constructor(
@@ -243,15 +245,17 @@ export class StafClient {
     return this.request("GET", "/api/integrations");
   }
 
-  saveGmailCredentials(input: SaveGmailCredentialsRequest): Promise<GmailIntegrationStatus> {
+  // The Google routes keep their /gmail/ paths, because live installs registered the callback URL.
+  saveGoogleCredentials(input: SaveGoogleCredentialsRequest): Promise<GoogleIntegrationStatus> {
     return this.request("PUT", "/api/plugins/gmail/credentials", input);
   }
 
-  startGmailConnect(): Promise<StartGmailConnectResponse> {
-    return this.request("POST", "/api/plugins/gmail/connect");
+  startGoogleConnect(services: GoogleServiceId[] = ["gmail"]): Promise<StartGoogleConnectResponse> {
+    const body: StartGoogleConnectRequest = { services };
+    return this.request("POST", "/api/plugins/gmail/connect", body);
   }
 
-  disconnectGmail(clearCredentials = false): Promise<GmailIntegrationStatus> {
+  disconnectGoogle(clearCredentials = false): Promise<GoogleIntegrationStatus> {
     const query = clearCredentials ? "?clearCredentials=1" : "";
     return this.request("POST", `/api/plugins/gmail/disconnect${query}`);
   }

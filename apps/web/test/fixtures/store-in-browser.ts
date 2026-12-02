@@ -105,7 +105,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     case "/api/preferences":
       return json(DEFAULT_PREFERENCES);
     case "/api/integrations":
-      return json({ gmail: { connected: false } });
+      return json({ google: { connected: false, services: [] } });
     case "/api/people":
       return json([]);
   }

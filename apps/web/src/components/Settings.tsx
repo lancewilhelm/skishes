@@ -2,11 +2,11 @@ import type { HarnessInfo, HeroFont, SecretSummary, SidebarMode, ThemePreference
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   closeSettings,
-  connectGmail,
+  connectGoogle,
   createHouseholdPerson,
   createInviteForPerson,
   deleteSecret,
-  disconnectGmail,
+  disconnectGoogle,
   loadIntegrations,
   loadPeople,
   loadPushStatus,
@@ -15,7 +15,7 @@ import {
   openSettings,
   removeHouseholdPerson,
   saveAgentTools,
-  saveGmailCredentials,
+  saveGoogleCredentials,
   saveSecret,
   sendTestPush,
   type SettingsView,
@@ -196,7 +196,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
 function IntegrationsPane() {
   const integrations = useIntegrations();
   const agents = useStore((s) => s.agents);
-  const gmail = integrations?.gmail ?? null;
+  const gmail = integrations?.google ?? null;
   const [editingCreds, setEditingCreds] = useState(false);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
@@ -221,7 +221,7 @@ function IntegrationsPane() {
     event.preventDefault();
     if (!clientId.trim() || !clientSecret.trim() || busy) return;
     setBusy(true);
-    const ok = await saveGmailCredentials({
+    const ok = await saveGoogleCredentials({
       clientId: clientId.trim(),
       clientSecret: clientSecret.trim(),
     });
@@ -246,7 +246,7 @@ function IntegrationsPane() {
 
   const handleConnect = async () => {
     setBusy(true);
-    await connectGmail();
+    await connectGoogle(["gmail"]);
     setBusy(false);
   };
 
@@ -256,7 +256,7 @@ function IntegrationsPane() {
       : "Disconnect Gmail? Your OAuth Client ID and Secret will stay saved so you can reconnect easily.";
     if (!confirm(msg)) return;
     setBusy(true);
-    await disconnectGmail(clearCredentials);
+    await disconnectGoogle(clearCredentials);
     setBusy(false);
   };
 

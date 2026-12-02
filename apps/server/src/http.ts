@@ -1,4 +1,6 @@
 import {
+  GOOGLE_SERVICES,
+  type GoogleServiceId,
   isHeroFont,
   isMemoryBlock,
   isSidebarMode,
@@ -44,7 +46,7 @@ import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
-import type { GmailService } from "./plugins/gmail.ts";
+import type { GoogleAccount } from "./plugins/google.ts";
 import type { PushService } from "./push.ts";
 import { pwaRoutes } from "./pwa.ts";
 import type { PendingRequestService } from "./requests.ts";
@@ -64,7 +66,7 @@ export interface HttpOptions {
   memory: MemoryBackend;
   secrets: SecretStore;
   requests: PendingRequestService;
-  gmail: GmailService;
+  google: GoogleAccount;
   push: PushService;
   agents: Agents;
   bus: EventBus;
@@ -520,7 +522,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/integrations": {
-      GET: api((req, _server, ctx) => json({ gmail: options.gmail.getStatus(requestOrigin(req), ctx.person.id) })),
+      GET: api((req, _server, ctx) => json({ google: options.google.getStatus(requestOrigin(req), ctx.person.id) })),
     },
     "/api/plugins/gmail/credentials": {
       PUT: api(async (req, _server, ctx) => {
@@ -528,7 +530,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (typeof body.clientId !== "string") throw new ChatError(400, "Provide your Google OAuth Client ID.");
         if (typeof body.clientSecret !== "string") throw new ChatError(400, "Provide your Google OAuth Client Secret.");
         return json(
-          options.gmail.saveCredentials(
+          options.google.saveCredentials(
             { clientId: body.clientId, clientSecret: body.clientSecret },
             requestOrigin(req),
             ctx.person.id,
@@ -537,13 +539,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/plugins/gmail/connect": {
-      POST: api((req, _server, ctx) => json(options.gmail.startConnect(requestOrigin(req), ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
+        const services = parseGoogleServices((await readJson(req)).services);
+        return json(options.google.startConnect(services, requestOrigin(req), ctx.person.id));
+      }),
     },
     "/api/plugins/gmail/disconnect": {
       POST: api((req, _server, ctx) => {
         const url = new URL(req.url);
         const clearCredentials = url.searchParams.get("clearCredentials") === "1";
-        return json(options.gmail.disconnect(clearCredentials, requestOrigin(req), ctx.person.id));
+        return json(options.google.disconnect(clearCredentials, requestOrigin(req), ctx.person.id));
       }),
     },
     "/api/plugins/gmail/callback": {
@@ -552,21 +557,23 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (rejected) return rejected;
         const url = new URL(req.url);
         try {
-          const result = await options.gmail.handleCallback({
+          const result = await options.google.handleCallback({
             code: url.searchParams.get("code"),
             state: url.searchParams.get("state"),
             error: url.searchParams.get("error"),
             errorDescription: url.searchParams.get("error_description"),
           });
           const who = result.email ? ` (${result.email})` : "";
+          const names = GOOGLE_SERVICES.filter((service) => result.services.includes(service.id)).map((s) => s.name);
+          const granted = names.length > 0 ? names.join(" and ") : "Google";
           return oauthHtmlPage(
-            "Gmail connected",
-            `Gmail${who} is now connected to Staf. You can close this tab and return to Staf.`,
+            "Google connected",
+            `${granted}${who} ${names.length > 1 ? "are" : "is"} now connected to Staf. You can close this tab and return to Staf.`,
             true,
           );
         } catch (error) {
-          const message = error instanceof Error ? error.message : "Could not connect Gmail.";
-          return oauthHtmlPage("Gmail connection failed", message, false);
+          const message = error instanceof Error ? error.message : "Could not connect Google.";
+          return oauthHtmlPage("Google connection failed", message, false);
         }
       },
     },
@@ -1089,6 +1096,16 @@ function readModel(value: unknown): string | null | undefined {
   if (value === null) return null;
   if (typeof value === "string" && value.trim()) return value.trim();
   throw new ChatError(400, "The model must be a model ID or null.");
+}
+
+/** Reads the Google services to connect. A request without a list asks for Gmail, as before Calendar. */
+function parseGoogleServices(raw: unknown): GoogleServiceId[] {
+  if (raw === undefined) return ["gmail"];
+  const known = new Set<string>(GOOGLE_SERVICES.map((service) => service.id));
+  if (!Array.isArray(raw) || raw.length === 0 || !raw.every((item) => typeof item === "string" && known.has(item))) {
+    throw new ChatError(400, `services must list one or more of: ${[...known].join(", ")}.`);
+  }
+  return raw as GoogleServiceId[];
 }
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {

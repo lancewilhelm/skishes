@@ -9,6 +9,15 @@ export type StafToolId =
   | "gmail_read"
   | "gmail_write";
 
+/** A Google service that a person can grant on their one Google connection. */
+export type GoogleServiceId = "gmail" | "calendar";
+
+/** The Google services that Staf can use, in the order that settings list them. */
+export const GOOGLE_SERVICES: readonly { id: GoogleServiceId; name: string }[] = [
+  { id: "gmail", name: "Gmail" },
+  { id: "calendar", name: "Google Calendar" },
+];
+
 export interface StafToolDefinition {
   id: StafToolId;
   name: string;
@@ -17,8 +26,8 @@ export interface StafToolDefinition {
   mcpTools: readonly string[];
   /** Whether new agents have this capability enabled by default. */
   defaultEnabled: boolean;
-  /** Optional integration required for this capability to operate, such as "gmail". */
-  integration?: "gmail";
+  /** The Google service that this capability needs, such as "gmail". */
+  integration?: GoogleServiceId;
 }
 
 /** Catalog of built-in Staf tools that every harness receives through `staf mcp-bridge`. */
@@ -68,7 +77,7 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     id: "integration_setup",
     name: "Integration setup",
     description:
-      "Check whether household integrations (such as Gmail) are connected and generate sign-in links during guided setup. Does not grant email access.",
+      "Check whether household integrations (such as Gmail and Google Calendar) are connected and generate sign-in links during guided setup. Does not grant access to mail or calendars.",
     mcpTools: ["gmail_setup_status", "gmail_start_connect"],
     defaultEnabled: true,
   },

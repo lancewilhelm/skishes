@@ -1,7 +1,7 @@
 // Types shared by the Staf host, the web app, and the CLI.
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
-import type { StafToolId } from "./tools.ts";
+import type { GoogleServiceId, StafToolId } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
 
@@ -240,8 +240,8 @@ export interface SubmitSecretRequestInput {
   values: Record<string, string>;
 }
 
-/** Public connection status for a person's Gmail integration. Never exposes tokens or secrets. */
-export interface GmailIntegrationStatus {
+/** Public status of a person's one Google connection. Never exposes tokens or secrets. */
+export interface GoogleIntegrationStatus {
   configured: boolean;
   connected: boolean;
   email: string | null;
@@ -253,6 +253,8 @@ export interface GmailIntegrationStatus {
   hasOwnCredentials?: boolean;
   redirectUri: string;
   scopes: string[];
+  /** The Google services that the person granted, derived from the token's scopes. */
+  services: GoogleServiceId[];
   connectedAt: number | null;
 }
 
@@ -335,18 +337,23 @@ export interface AcceptInviteRequest {
   name?: string;
 }
 
-export interface SaveGmailCredentialsRequest {
+export interface SaveGoogleCredentialsRequest {
   clientId: string;
   clientSecret: string;
 }
 
-export interface StartGmailConnectResponse {
+export interface StartGoogleConnectRequest {
+  /** The services to ask Google for. Google keeps the services that the person granted before. */
+  services: GoogleServiceId[];
+}
+
+export interface StartGoogleConnectResponse {
   url: string;
   redirectUri: string;
 }
 
 export interface IntegrationsSummary {
-  gmail: GmailIntegrationStatus;
+  google: GoogleIntegrationStatus;
 }
 
 export type MemoryBlock = "notes" | "profile";

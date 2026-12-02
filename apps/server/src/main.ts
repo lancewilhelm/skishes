@@ -42,6 +42,9 @@ Environment:
   STAF_ALLOW_UNSANDBOXED_SCRIPTS
                       Set to 1 to run scheduled scripts on systems other than macOS, where
                       Staf cannot sandbox them and they get your user account's access
+  STAF_GOOGLE_API_BASE
+                      Send Google sign-in and API calls to this address instead of Google,
+                      for testing against a fake Google server
 `;
 
 async function serve(): Promise<number> {
@@ -52,6 +55,7 @@ async function serve(): Promise<number> {
     hostname: resolveHost(),
     port: resolvePort(),
     harnessOverride: process.env.STAF_HARNESS ?? null,
+    googleApiBase: process.env.STAF_GOOGLE_API_BASE ?? null,
     web,
     development: process.env.NODE_ENV !== "production",
   });

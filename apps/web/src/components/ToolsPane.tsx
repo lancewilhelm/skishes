@@ -20,7 +20,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const integrationTools = STAF_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
   const hasCustom = STAF_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
   const harnessTools = harnessToolsForAgent(agent);
-  const gmail = integrations?.gmail ?? null;
+  const gmail = integrations?.google ?? null;
 
   const toggle = async (toolId: StafToolId, enabled: boolean) => {
     setBusyId(toolId);

@@ -16,7 +16,7 @@ afterEach(async () => {
 function startApp(options?: {
   home?: string;
   harness?: FakeHarness;
-  gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }) {
   const home = options?.home ?? mkdtempSync(join(tmpdir(), "staf-people-"));
   const paths = resolvePaths({ STAF_HOME: home });
@@ -26,7 +26,7 @@ function startApp(options?: {
     hostname: "127.0.0.1",
     port: 0,
     harnesses: [fake],
-    ...(options?.gmailFetch ? { gmailFetch: options.gmailFetch } : {}),
+    ...(options?.googleFetch ? { googleFetch: options.googleFetch } : {}),
     // Test scripts run in the Mac sandbox, or directly on a test machine without one.
     scriptRunner: process.platform === "darwin" ? "mac-sandbox" : "unsandboxed",
   });
@@ -429,7 +429,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
       return Response.json({ error: { message: `Unhandled: ${input}` } }, { status: 404 });
     };
 
-    const { paths, url } = startApp({ gmailFetch: customFetch });
+    const { paths, url } = startApp({ googleFetch: customFetch });
     const owner = browserClient(url);
     const alex = browserClient(url);
 
@@ -443,15 +443,15 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     await alex.client.login({ username: "alex", password: "alex-password-1" });
 
     // Owner saves Google OAuth client and connects Owner's Gmail.
-    await owner.client.saveGmailCredentials({
+    await owner.client.saveGoogleCredentials({
       clientId: "test-household-oauth-id-1234",
       clientSecret: "test-household-oauth-sec-9876",
     });
-    const ownerStart = await owner.client.startGmailConnect();
+    const ownerStart = await owner.client.startGoogleConnect();
     const ownerState = new URL(ownerStart.url).searchParams.get("state")!;
     await fetch(`${url}/api/plugins/gmail/callback?code=code-owner&state=${encodeURIComponent(ownerState)}`);
 
-    expect((await owner.client.getIntegrations()).gmail).toMatchObject({
+    expect((await owner.client.getIntegrations()).google).toMatchObject({
       configured: true,
       connected: true,
       email: "owner@example.com",
@@ -460,7 +460,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     });
 
     // Alex automatically inherits the shared Google OAuth client, but is NOT connected to Owner's Gmail!
-    expect((await alex.client.getIntegrations()).gmail).toMatchObject({
+    expect((await alex.client.getIntegrations()).google).toMatchObject({
       configured: true,
       connected: false,
       email: null,
@@ -469,16 +469,16 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     });
 
     // Alex connects their own Gmail using the shared household OAuth client.
-    const alexStart = await alex.client.startGmailConnect();
+    const alexStart = await alex.client.startGoogleConnect();
     const alexState = new URL(alexStart.url).searchParams.get("state")!;
     await fetch(`${url}/api/plugins/gmail/callback?code=code-alex&state=${encodeURIComponent(alexState)}`);
 
-    expect((await alex.client.getIntegrations()).gmail).toMatchObject({
+    expect((await alex.client.getIntegrations()).google).toMatchObject({
       connected: true,
       email: "alex@example.com",
       usingSharedClient: true,
     });
-    expect((await owner.client.getIntegrations()).gmail.email).toBe("owner@example.com");
+    expect((await owner.client.getIntegrations()).google.email).toBe("owner@example.com");
 
     // Alex's scheduled workspace script calling `staf tool gmail_search` hits Alex's Gmail, NEVER Owner's!
     await alex.client.updateAgent("default", { tools: { gmail_read: true } });

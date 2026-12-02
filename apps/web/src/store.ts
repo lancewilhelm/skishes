@@ -12,6 +12,7 @@ import {
   type CreatePersonRequest,
   type CreatePersonResponse,
   type CreateScheduledTaskRequest,
+  type GoogleServiceId,
   type HarnessInfo,
   type IntegrationsSummary,
   type MemoryBlock,
@@ -22,7 +23,7 @@ import {
   type PersonSummary,
   type PushPreferences,
   type PushStatus,
-  type SaveGmailCredentialsRequest,
+  type SaveGoogleCredentialsRequest,
   type ScheduledTask,
   type SecretSummary,
   type SetSecretRequest,
@@ -404,11 +405,11 @@ export async function loadIntegrations(): Promise<void> {
   }
 }
 
-export async function saveGmailCredentials(input: SaveGmailCredentialsRequest): Promise<boolean> {
+export async function saveGoogleCredentials(input: SaveGoogleCredentialsRequest): Promise<boolean> {
   set({ error: null });
   try {
-    const gmail = await api.saveGmailCredentials(input);
-    set({ integrations: { gmail } });
+    const google = await api.saveGoogleCredentials(input);
+    set({ integrations: { google } });
     return true;
   } catch (error) {
     report(error);
@@ -416,12 +417,13 @@ export async function saveGmailCredentials(input: SaveGmailCredentialsRequest): 
   }
 }
 
-export async function connectGmail(): Promise<boolean> {
+/** Opens Google's consent page for these services. Google keeps the services granted before. */
+export async function connectGoogle(services: GoogleServiceId[]): Promise<boolean> {
   set({ error: null });
   // Open synchronously inside the click gesture so mobile browsers do not block popups.
   const tab = window.open("", "_blank");
   try {
-    const { url } = await api.startGmailConnect();
+    const { url } = await api.startGoogleConnect(services);
     if (tab) tab.location.href = url;
     else window.location.href = url;
     return true;
@@ -432,11 +434,11 @@ export async function connectGmail(): Promise<boolean> {
   }
 }
 
-export async function disconnectGmail(clearCredentials = false): Promise<boolean> {
+export async function disconnectGoogle(clearCredentials = false): Promise<boolean> {
   set({ error: null });
   try {
-    const gmail = await api.disconnectGmail(clearCredentials);
-    set({ integrations: { gmail } });
+    const google = await api.disconnectGoogle(clearCredentials);
+    set({ integrations: { google } });
     return true;
   } catch (error) {
     report(error);

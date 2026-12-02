@@ -21,7 +21,8 @@ import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
-import { GmailService } from "./plugins/gmail.ts";
+import { Gmail } from "./plugins/gmail.ts";
+import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
 import { PushService } from "./push.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -40,8 +41,10 @@ export interface AppOptions {
   harnessOverride?: string | null;
   /** Replaces the default harnesses. Tests pass fakes here. */
   harnesses?: HarnessAdapter[];
-  /** Optional fetch implementation for the Gmail plugin (used in tests). */
-  gmailFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Optional fetch implementation for Google calls (used in tests). */
+  googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
+  googleApiBase?: string | null;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** How long one push delivery may take. Tests shorten it. */
@@ -64,7 +67,8 @@ export interface App {
   memory: MemoryService;
   secrets: SecretStore;
   requests: PendingRequestService;
-  gmail: GmailService;
+  google: GoogleAccount;
+  gmail: Gmail;
   push: PushService;
   store: Store;
   runTokens: RunTokenStore;
@@ -143,12 +147,14 @@ export function createApp(options: AppOptions): App {
   });
   let serverUrl: string | null = null;
   const getExternalOrigin = () => publicUrl ?? serverUrl;
-  const gmail = new GmailService({
+  const google = new GoogleAccount({
     secrets,
     bus,
     getServerOrigin: getExternalOrigin,
-    ...(options.gmailFetch ? { fetchImpl: options.gmailFetch } : {}),
+    endpoints: googleEndpoints(options.googleApiBase),
+    ...(options.googleFetch ? { fetchImpl: options.googleFetch } : {}),
   });
+  const gmail = new Gmail(google);
   const chat = new ChatService(
     store,
     agents,
@@ -196,6 +202,7 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
+    google,
     gmail,
   });
   scheduler.start();
@@ -212,7 +219,7 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
-    gmail,
+    google,
     push,
     agents,
     bus,
@@ -237,6 +244,7 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
+    google,
     gmail,
     push,
     store,

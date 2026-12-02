@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../src/bus.ts";
-import { GmailService } from "../src/plugins/gmail.ts";
+import { Gmail } from "../src/plugins/gmail.ts";
+import { GoogleAccount } from "../src/plugins/google.ts";
 import { SecretStore } from "../src/secrets.ts";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -62,23 +63,23 @@ function setup() {
   dirs.push(dir);
   const secrets = new SecretStore(join(dir, "secrets.json"));
   const google = createFakeGoogle();
-  const gmail = new GmailService({
+  const account = new GoogleAccount({
     secrets,
     bus: new EventBus(),
     getServerOrigin: () => "http://127.0.0.1:4280",
     fetchImpl: google.fetchImpl,
   });
-  gmail.saveCredentials({ clientId: "client-id", clientSecret: "client-secret" });
-  return { gmail, google, secrets };
+  account.saveCredentials({ clientId: "client-id", clientSecret: "client-secret" });
+  return { account, gmail: new Gmail(account), google, secrets };
 }
 
 function stateOf(url: string): string {
   return new URL(url).searchParams.get("state")!;
 }
 
-async function connect(gmail: GmailService): Promise<void> {
-  const { url } = gmail.startConnect();
-  await gmail.handleCallback({ code: "code", state: stateOf(url) });
+async function connect(account: GoogleAccount): Promise<void> {
+  const { url } = account.startConnect(["gmail"]);
+  await account.handleCallback({ code: "code", state: stateOf(url) });
 }
 
 /** Marks the stored access token as expired so the next Gmail call refreshes it. */
@@ -89,72 +90,72 @@ function expireAccessToken(secrets: SecretStore): void {
 
 describe("Gmail disconnect with requests in flight", () => {
   test("disconnect invalidates a sign-in that has not returned yet", async () => {
-    const { gmail } = setup();
-    const { url } = gmail.startConnect();
+    const { account } = setup();
+    const { url } = account.startConnect(["gmail"]);
 
-    gmail.disconnect();
+    account.disconnect();
 
-    await expect(gmail.handleCallback({ code: "code", state: stateOf(url) })).rejects.toThrow(/expired/);
-    expect(gmail.getStatus().connected).toBe(false);
+    await expect(account.handleCallback({ code: "code", state: stateOf(url) })).rejects.toThrow(/expired/);
+    expect(account.getStatus().connected).toBe(false);
   });
 
   test("a sign-in that finishes after disconnect does not store tokens", async () => {
-    const { gmail, google } = setup();
-    const { url } = gmail.startConnect();
+    const { account, google } = setup();
+    const { url } = account.startConnect(["gmail"]);
     google.holdNextTokenRequest();
-    const callback = gmail.handleCallback({ code: "code", state: stateOf(url) });
+    const callback = account.handleCallback({ code: "code", state: stateOf(url) });
     expect(await google.waitForHeld()).toBe("authorization_code");
 
-    gmail.disconnect();
+    account.disconnect();
     google.releaseHeld(Response.json({ access_token: "late-access", refresh_token: "late-refresh", expires_in: 3600 }));
 
     await expect(callback).rejects.toThrow(/disconnected/);
-    expect(gmail.getStatus().connected).toBe(false);
+    expect(account.getStatus().connected).toBe(false);
   });
 
   test("a token refresh that finishes after disconnect does not reconnect Gmail", async () => {
-    const { gmail, google, secrets } = setup();
-    await connect(gmail);
+    const { account, gmail, google, secrets } = setup();
+    await connect(account);
     expireAccessToken(secrets);
     google.holdNextTokenRequest();
     const request = gmail.listLabels();
     expect(await google.waitForHeld()).toBe("refresh_token");
 
-    gmail.disconnect();
+    account.disconnect();
     google.releaseHeld(Response.json({ access_token: "late-access", expires_in: 3600 }));
 
     await expect(request).rejects.toThrow(/disconnected/);
-    expect(gmail.getStatus().connected).toBe(false);
+    expect(account.getStatus().connected).toBe(false);
     expect(secrets.getValue("gmail.oauth_tokens")).toBeNull();
   });
 
   test("a late refresh failure does not delete a newer connection", async () => {
-    const { gmail, google, secrets } = setup();
-    await connect(gmail);
+    const { account, gmail, google, secrets } = setup();
+    await connect(account);
     expireAccessToken(secrets);
     google.holdNextTokenRequest();
     const request = gmail.listLabels();
     expect(await google.waitForHeld()).toBe("refresh_token");
 
-    gmail.disconnect();
-    await connect(gmail);
+    account.disconnect();
+    await connect(account);
     const newer = secrets.getValue("gmail.oauth_tokens");
     google.releaseHeld(Response.json({ error: "invalid_grant" }, { status: 400 }));
 
     await expect(request).rejects.toThrow();
-    expect(gmail.getStatus().connected).toBe(true);
+    expect(account.getStatus().connected).toBe(true);
     expect(secrets.getValue("gmail.oauth_tokens")).toBe(newer);
   });
 
   test("a late refresh does not overwrite tokens from a newer sign-in", async () => {
-    const { gmail, google, secrets } = setup();
-    await connect(gmail);
+    const { account, gmail, google, secrets } = setup();
+    await connect(account);
     expireAccessToken(secrets);
     google.holdNextTokenRequest();
     const request = gmail.listLabels();
     expect(await google.waitForHeld()).toBe("refresh_token");
 
-    await connect(gmail);
+    await connect(account);
     const newer = secrets.getValue("gmail.oauth_tokens");
     google.releaseHeld(Response.json({ access_token: "late-access", expires_in: 3600 }));
 
