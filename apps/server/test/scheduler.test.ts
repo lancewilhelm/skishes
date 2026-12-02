@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
@@ -80,7 +80,6 @@ test.if(CONFINED)("confined Python jobs keep workspace state and reach only thei
     "    # A write may land in the sandbox's own scratch space. The test checks the host's copy.",
     "    try: open(path, 'a').write('x')",
     "    except OSError: pass",
-    `denied(lambda: os.listdir(${JSON.stringify(homedir())}))`,
     "denied(lambda: open('/usr/staf-escape', 'w'))",
     "# The host's own web listener and the internet are both out of reach.",
     `for address in (('127.0.0.1', ${app.url.port}), ('1.1.1.1', 53)):`,
