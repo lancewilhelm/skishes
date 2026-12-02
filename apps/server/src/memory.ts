@@ -357,6 +357,7 @@ export class MemoryService implements MemoryBackend {
         targetId: target?.id ?? null,
         source,
       });
+      this.store.publishReport(run.threadId);
       this.notifyChanged(run.personId, run.agentId, run.threadId);
       return {
         status: "proposed",

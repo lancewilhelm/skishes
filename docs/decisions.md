@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-02 — Scheduled agents can finish without a report
+
+Scripts can already exit quietly when they find no new records. When they find
+records that need judgment, such as unread mail that may be routine, an agent can
+review them and finish quietly too. A task can opt into this behavior. Staf holds
+the result until the agent has a report or needs a person to act. This keeps the
+decision to deliver a report in Staf, where the Inbox and notification channels
+use the same result.
+
 ## 2026-12-01 — Staf runs under systemd and confines scheduled scripts with bubblewrap
 
 Linux uses a systemd user service so that a regular account can install and update

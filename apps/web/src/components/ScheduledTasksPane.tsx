@@ -76,7 +76,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
     <div className="drawer-scroll tasks-pane">
       <div className="tasks-head">
         <p className="tasks-intro">
-          Recurring or one-time runs for {agent.name}. Runs that wake the agent start a new thread in your Inbox.
+          Recurring or one-time runs for {agent.name}. Reports and requests that need your attention appear in your Inbox.
         </p>
         <button type="button" className="button primary tasks-new-btn" onClick={() => setEditor({ mode: "create" })}>
           <Icon name="plus" size={14} />
@@ -220,6 +220,7 @@ function TaskForm({
   const [name, setName] = useState(task?.name ?? "");
   const [script, setScript] = useState(task?.script ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
+  const [reportWhenNeeded, setReportWhenNeeded] = useState(task?.reporting === "when-needed");
   const [scheduleType, setScheduleType] = useState<TaskSchedule["type"]>(task?.schedule.type ?? "daily");
   const [timeOfDay, setTimeOfDay] = useState(
     task?.schedule.type === "daily" ? task.schedule.timeOfDay : "07:00",
@@ -335,6 +336,7 @@ function TaskForm({
       script: script.trim() || null,
       schedule,
       enabled: task?.enabled ?? true,
+      reporting: reportWhenNeeded ? "when-needed" : "always",
       harness: isScriptOnly || useAgentDefault ? null : harness,
       model: isScriptOnly || useAgentDefault ? null : model,
       effort: isScriptOnly || useAgentDefault ? null : effort,
@@ -511,6 +513,20 @@ function TaskForm({
             required={!hasScript}
           />
         </label>
+
+        {!isScriptOnly && (
+          <div className="field">
+            <label className="task-override-row">
+              <input
+                type="checkbox"
+                checked={reportWhenNeeded}
+                onChange={(event) => setReportWhenNeeded(event.target.checked)}
+              />
+              Report only when needed
+            </label>
+            <p className="field-note">The agent can finish quietly when it has nothing to report.</p>
+          </div>
+        )}
 
         {!isScriptOnly && (
           <div className="field">

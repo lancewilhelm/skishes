@@ -1,6 +1,7 @@
 import {
   SCHEDULE_BLOCKED_HARNESSES,
   type CreateScheduledTaskRequest,
+  type Message,
   type RunScheduledTaskResponse,
   type ScheduledTask,
   type ScheduledTaskRunStatus,
@@ -9,7 +10,7 @@ import {
 } from "@staf/protocol";
 import { type Agent, AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
-import { ChatError, type ChatService } from "./chat.ts";
+import { ChatError, NO_SCHEDULED_REPORT, type ChatService } from "./chat.ts";
 import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
 import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
@@ -186,6 +187,7 @@ export class Scheduler {
       model,
       effort,
       fast,
+      reporting: input.reporting,
       nextRunAt,
     });
     this.bus.publish({ type: "tasks.changed", agentId: agent.id }, personId);
@@ -241,6 +243,7 @@ export class Scheduler {
       model,
       effort,
       fast,
+      reporting: input.reporting,
       nextRunAt,
     })!;
     this.bus.publish({ type: "tasks.changed", agentId: updated.agentId }, current.personId);
@@ -353,8 +356,19 @@ export class Scheduler {
       };
       let batch: ScheduledBatch | null = null;
       if (start.kind === "retry") {
+        const threadId = start.batch.threadId;
+        const draft = threadId ? this.store.getThread(threadId)?.reportDraft : false;
+        const last = draft && threadId ? this.store.listMessages(threadId).at(-1) : undefined;
+        if (threadId && last?.role === "assistant" && last.status === "complete") {
+          this.finishRun(task, threadId, last, start.batch);
+          return { task: publicScheduledTask(this.store.getScheduledTask(task.id)!), thread: null };
+        }
         if (start.batch.attempts >= MAX_SUMMARY_ATTEMPTS) {
           // Staf stopped during the last attempt, so this batch has no attempts left.
+          if (threadId) {
+            this.finishRun(task, threadId, null, start.batch);
+            return { task: publicScheduledTask(this.store.getScheduledTask(task.id)!), thread: null };
+          }
           this.store.updateScheduledBatch(start.batch.id, { status: "failed", nextAttemptAt: null }, now);
           const failed = record({ lastRunStatus: "failed", lastRunError: gaveUp(start.batch.lastError) })!;
           return { task: publicScheduledTask(failed), thread: null };
@@ -367,7 +381,7 @@ export class Scheduler {
       if (task.prompt || batch) this.checkScheduleHarness(effectiveHarness);
 
       if (start.kind === "fresh" && task.script) {
-        record({ lastRunAt: now, lastRunStatus: "running", lastRunError: null });
+        record({ lastRunAt: now, lastRunThreadId: null, lastRunStatus: "running", lastRunError: null });
         const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
         if (outcome.status !== "complete") {
           const ended = record({ lastRunStatus: outcome.status, lastRunError: outcome.error })!;
@@ -400,9 +414,10 @@ export class Scheduler {
       const thread = savedThread ? publicThread(savedThread) : this.startThread(task, agent, effectiveHarness, now);
       if (batch) batch = this.store.updateScheduledBatch(batch.id, { threadId: thread.id }, now)!;
 
+      const draft = savedThread?.reportDraft ?? task.reporting === "when-needed";
       const runningTask = record({
         lastRunAt: now,
-        lastRunThreadId: thread.id,
+        lastRunThreadId: draft ? null : thread.id,
         lastRunStatus: "running",
         lastRunError: null,
       })!;
@@ -411,7 +426,7 @@ export class Scheduler {
       const { assistantMessage } = this.chat.send(thread.id, message, [], { trigger: "schedule", personId });
       this.watchRun(task, assistantMessage.id, thread.id, batch);
       watched = true;
-      return { task: publicScheduledTask(runningTask), thread };
+      return { task: publicScheduledTask(runningTask), thread: draft ? null : thread };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       record({ lastRunAt: now, lastRunStatus: "failed", lastRunError: message });
@@ -434,6 +449,7 @@ export class Scheduler {
         fast: task.fast,
         source: "schedule",
         taskId: task.id,
+        reportDraft: task.reporting === "when-needed",
       },
       task.personId,
     );
@@ -450,46 +466,59 @@ export class Scheduler {
     threadId: string,
     batch: ScheduledBatch | null,
   ): void {
-    const personId = task.personId;
     const watch = this.chat
       .waitForThread(threadId)
-      .then(() => {
-        const finalMessage = this.store.getMessage(assistantMessageId);
-        const status: ScheduledTaskRunStatus =
-          finalMessage?.status === "complete"
-            ? "complete"
-            : finalMessage?.status === "interrupted"
-              ? "interrupted"
-              : "failed";
-        let error = status === "complete" ? null : (finalMessage?.error ?? null);
-        if (batch) {
-          // A person who stops the summary already has the alert open, so it counts as delivered.
-          // A summary that shutdown stopped is tried again after the restart.
-          const delivered = status === "complete" || (status === "interrupted" && !this.stopping.signal.aborted);
-          if (delivered) {
-            this.store.updateScheduledBatch(batch.id, { status: "delivered", nextAttemptAt: null, lastError: null });
-          } else if (batch.attempts >= MAX_SUMMARY_ATTEMPTS) {
-            this.store.updateScheduledBatch(batch.id, { status: "failed", nextAttemptAt: null, lastError: error });
-            error = gaveUp(error);
-          } else {
-            this.store.updateScheduledBatch(batch.id, { lastError: error });
-            error = `${error ?? "The summary failed."} Staf saved the script output and will try the summary again.`;
-          }
-        }
-        // Only update if the task still exists.
-        if (this.store.getScheduledTask(task.id)) {
-          this.store.updateScheduledTask(task.id, {
-            lastRunStatus: status,
-            lastRunError: error,
-          });
-          this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
-        }
-      })
+      .then(() => this.finishRun(task, threadId, this.store.getMessage(assistantMessageId), batch))
       .finally(() => {
         this.activeRuns.delete(task.id);
         this.watchers.delete(watch);
       });
     this.watchers.add(watch);
+  }
+
+  private finishRun(
+    task: StoredScheduledTask,
+    threadId: string,
+    final: Message | null,
+    batch: ScheduledBatch | null,
+  ): void {
+    const thread = this.store.getThread(threadId);
+    const status: ScheduledTaskRunStatus =
+      final?.status === "complete" ? "complete" : final?.status === "interrupted" ? "interrupted" : "failed";
+    const interruptedByPerson = status === "interrupted" && !thread?.reportDraft && !this.stopping.signal.aborted;
+    const quiet = thread?.reportDraft && status === "complete" && final?.text.trim() === NO_SCHEDULED_REPORT;
+    const delivered = status === "complete" || interruptedByPerson;
+    const hasRetry = batch !== null && !delivered && batch.attempts < MAX_SUMMARY_ATTEMPTS;
+    const publish = thread?.reportDraft && !quiet && !hasRetry;
+    let error = status === "complete" ? null : (final?.error ?? batch?.lastError ?? null);
+    if (batch && !delivered) {
+      error = hasRetry
+        ? `${error ?? "The summary failed."} Staf saved the script output and will try the summary again.`
+        : gaveUp(error);
+    }
+
+    // Keep the report decision, retry state, and task link in sync across a restart.
+    const { published, updatedTask } = this.store.db.transaction(() => {
+      if (batch) {
+        this.store.updateScheduledBatch(batch.id, {
+          status: delivered ? "delivered" : hasRetry ? "pending" : "failed",
+          ...(hasRetry ? {} : { nextAttemptAt: null }),
+          lastError: delivered ? null : (final?.error ?? batch.lastError),
+        });
+      }
+      const published = publish ? this.store.publishReport(threadId) : null;
+      const updatedTask = this.store.updateScheduledTask(task.id, {
+        lastRunStatus: status,
+        lastRunError: error,
+        lastRunThreadId: published || (thread && !thread.reportDraft) ? threadId : null,
+      });
+      return { published, updatedTask };
+    })();
+    if (published) {
+      this.bus.publish({ type: "thread.upserted", thread: publicThread(published) }, task.personId);
+      if (final) this.bus.publish({ type: "message.completed", message: final }, task.personId);
+    }
+    if (updatedTask) this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, task.personId);
   }
 
   private async runWorkspaceScript(

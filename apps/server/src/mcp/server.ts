@@ -65,6 +65,12 @@ interface McpToolDefinition {
   };
 }
 
+const REPORTING_SCHEMA = {
+  type: "string",
+  enum: ["always", "when-needed"],
+  description: "Use when-needed to let the agent finish without sending a report when nothing needs attention.",
+} as const;
+
 const SCHEDULE_SCHEMA = {
   oneOf: [
     {
@@ -201,6 +207,7 @@ export const STAF_TOOLS: McpToolDefinition[] = [
             'Optional shell command run in this agent\'s workspace first (such as "python3 scripts/check_mail.py"). The script can call enabled Staf tools via `staf tool <name> \'{...}\'`. If prompt is also set and stdout is empty, the AI run is skipped quietly.',
         },
         schedule: SCHEDULE_SCHEMA,
+        reporting: REPORTING_SCHEMA,
         enabled: { type: "boolean", description: "Whether the task starts enabled. Defaults to true." },
         harness: {
           type: ["string", "null"],
@@ -227,6 +234,7 @@ export const STAF_TOOLS: McpToolDefinition[] = [
         prompt: { type: "string", description: "New prompt for the task (or empty string for script-only)." },
         script: { type: ["string", "null"], description: "New workspace script command, or null to remove." },
         schedule: SCHEDULE_SCHEMA,
+        reporting: REPORTING_SCHEMA,
         enabled: { type: "boolean", description: "Set false to pause the task or true to resume it." },
         harness: {
           type: ["string", "null"],
@@ -866,6 +874,7 @@ export class McpServer {
         bytes,
       },
       run.personId,
+      true,
     );
     return {
       attached: true,
@@ -894,6 +903,7 @@ export class McpServer {
       throw new ToolInputError("Include a schedule for the task.");
     }
     const schedule = parseToolSchedule(args.schedule);
+    const reporting = readTaskReporting(args.reporting);
     const enabled = optionalBoolean(args.enabled, "enabled");
     const harness = optionalNullableString(args.harness, "harness");
     const model = optionalNullableString(args.model, "model");
@@ -905,6 +915,7 @@ export class McpServer {
       prompt,
       ...(script !== undefined ? { script } : {}),
       schedule,
+      ...(reporting !== undefined ? { reporting } : {}),
       ...(enabled !== undefined ? { enabled } : {}),
       ...(harness !== undefined ? { harness } : {}),
       ...(model !== undefined ? { model } : {}),
@@ -931,6 +942,7 @@ export class McpServer {
     const script = optionalNullableString(args.script, "script");
     if (script !== undefined) patch.script = script;
     if (args.schedule !== undefined) patch.schedule = parseToolSchedule(args.schedule);
+    if (args.reporting !== undefined) patch.reporting = readTaskReporting(args.reporting);
     const enabled = optionalBoolean(args.enabled, "enabled");
     if (enabled !== undefined) patch.enabled = enabled;
     const harness = optionalNullableString(args.harness, "harness");
@@ -1532,6 +1544,7 @@ function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
     script: task.script,
     schedule: task.schedule,
     scheduleSummary: formatScheduleSummary(task.schedule),
+    reporting: task.reporting,
     enabled: task.enabled,
     harness: task.harness,
     model: task.model,
@@ -1544,6 +1557,11 @@ function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
     lastRunStatus: task.lastRunStatus,
     lastRunError: task.lastRunError,
   };
+}
+
+function readTaskReporting(value: unknown) {
+  if (value === undefined || value === "always" || value === "when-needed") return value;
+  throw new ToolInputError('Reporting must be "always" or "when-needed".');
 }
 
 /** Accepts ISO-8601 strings as well as Unix timestamps for `once.runAt`. */

@@ -7,6 +7,7 @@ import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/proto
 import { createApp, type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
+import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
 import type { ScriptRunner } from "../src/script-runner.ts";
 import { TEST_SCRIPT_RUNNER as SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
@@ -19,8 +20,10 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
-function startSchedulerApp(options: { scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {}) {
-  const codex = new FakeHarness({ id: "codex" });
+function startSchedulerApp(
+  { codex = new FakeHarness({ id: "codex" }), ...options }:
+    { codex?: FakeHarness; scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {},
+) {
   const claude = new FakeHarness({ id: "claude" });
   const antigravity = new FakeHarness({ id: "antigravity" });
   const home = mkdtempSync(join(tmpdir(), "staf-sched-"));
@@ -274,6 +277,114 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
   return events;
 }
 
+class ReportingHarness extends FakeHarness {
+  constructor(private readonly reply: (request: TurnRequest) => string | Promise<string>) {
+    super({ id: "codex" });
+  }
+
+  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    this.requests.push(request);
+    request.emit({ type: "text", text: "Checking the report." });
+    request.emit({
+      type: "activity",
+      activity: { id: "lookup", kind: "note", title: "Draft note", status: "done", startedAt: Date.now() },
+    });
+    request.emit({ type: "text.set", text: await this.reply(request) });
+    return { status: "completed" };
+  }
+}
+
+describe("optional scheduled reports", () => {
+  const schedule = { type: "interval", everyMinutes: 15 } as const;
+  const boundary = "SSE test boundary";
+  const end = (event: StreamEvent) => event.type === "thread.upserted" && event.thread.title === boundary;
+
+  test("a quiet decision keeps the run out of conversations, search, and events", async () => {
+    const codex = new ReportingHarness(() => "  STAF_NO_REPORT  ");
+    const { app, client } = startSchedulerApp({ codex });
+    const task = await client.createScheduledTask("default", {
+      name: "Mail check", prompt: "Only report a message that needs action.",
+      script: "echo 'Routine mail sample'", schedule,
+    });
+    expect(task.reporting).toBe("always");
+    expect((await client.updateScheduledTask(task.id, { reporting: "when-needed" })).reporting).toBe("when-needed");
+
+    const events = await collect(client, end, async () => {
+      expect(await client.runScheduledTask(task.id)).toMatchObject({ thread: null });
+      await app.scheduler.idle();
+      expect(await client.listThreads()).toEqual([]);
+      const [result] = await client.listScheduledTasks("default");
+      expect(result).toMatchObject({ reporting: "when-needed", lastRunStatus: "complete", lastRunThreadId: null });
+      const [batch] = app.store.listScheduledBatches(task.id);
+      expect(batch).toMatchObject({ status: "delivered", nextAttemptAt: null });
+      await expect(client.getThread(batch!.threadId!)).rejects.toMatchObject({ status: 404 });
+      expect(app.store.searchMessages("default", "Routine mail sample")).toEqual([]);
+      app.chat.createThread("default", { title: boundary });
+    });
+
+    expect(events.slice(0, -1).every((event) => event.type === "tasks.changed")).toBe(true);
+    expect(codex.requests[0]?.instructions).toContain("return exactly STAF_NO_REPORT");
+  });
+
+  test("an actionable report publishes once and a script marker cannot suppress it", async () => {
+    const text = "The script mentioned STAF_NO_REPORT, but the contract is due tomorrow.";
+    const codex = new ReportingHarness(() => text);
+    const { app, client } = startSchedulerApp({ codex });
+    const task = await client.createScheduledTask("default", {
+      name: "Mail check", prompt: "Summarize the new email.", reporting: "when-needed",
+      script: "if [ ! -f seen ]; then touch seen; echo STAF_NO_REPORT; fi", schedule,
+    });
+
+    const events = await collect(client, end, async () => {
+      expect(await client.runScheduledTask(task.id)).toMatchObject({ thread: null });
+      await app.scheduler.idle();
+      const [report] = await client.listThreads();
+      expect((await client.getThread(report!.id)).messages.at(-1)).toMatchObject({ text, status: "complete" });
+      expect((await client.listScheduledTasks("default"))[0]!.lastRunThreadId).toBe(report!.id);
+      await client.runScheduledTask(task.id);
+      expect((await client.listScheduledTasks("default"))[0]!.lastRunThreadId).toBeNull();
+      app.chat.createThread("default", { title: boundary });
+    });
+
+    expect(codex.requests).toHaveLength(1);
+    const reporting = events.slice(0, -1).filter((event) => event.type !== "tasks.changed");
+    expect(reporting.map((event) => event.type)).toEqual(["thread.upserted", "message.completed"]);
+  });
+
+  test("an approval reveals the thread and a later quiet decision sends no completion notification", async () => {
+    const codex = new ReportingHarness(async (request) => {
+      const run = app.runTokens.verifyActiveRun(request.mcp?.env.STAF_RUN_TOKEN ?? "");
+      if (!run) throw new Error("The request has no active Staf run.");
+      await app.requests.requestApproval(run, {
+        title: "Approve a change",
+        summary: "The scheduled task needs your decision.",
+        toolName: "test_action",
+      });
+      return "STAF_NO_REPORT";
+    });
+    const { app, client } = startSchedulerApp({ codex });
+    const task = await client.createScheduledTask("default", {
+      name: "Mail check", prompt: "Check for changes.", reporting: "when-needed", schedule,
+    });
+
+    const events = await collect(client, end, async () => {
+      expect(await client.runScheduledTask(task.id)).toMatchObject({ thread: null });
+      const [thread] = await client.listThreads();
+      const { pendingRequests = [], messages } = await client.getThread(thread!.id);
+      expect(pendingRequests[0]).toMatchObject({ status: "pending" });
+      expect(messages.at(-1)).toMatchObject({ text: "", activities: [] });
+      await client.approvePendingRequest(pendingRequests[0]!.id);
+      await app.scheduler.idle();
+      expect((await client.getThread(thread!.id)).messages.at(-1)).toMatchObject({ text: "", status: "complete" });
+      expect((await client.listScheduledTasks("default"))[0]!.lastRunThreadId).toBe(thread!.id);
+      app.chat.createThread("default", { title: boundary });
+    });
+
+    expect(events.find((event) => event.type === "message.completed")).toMatchObject({ notify: false });
+    expect(JSON.stringify(events)).not.toContain("STAF_NO_REPORT");
+  });
+});
+
 describe("hosts without a script sandbox", () => {
   test("refuse scripts unless the owner opted in, and still run prompt-only tasks", async () => {
     // What a Linux host without STAF_ALLOW_UNSANDBOXED_SCRIPTS=1 resolves to.
@@ -381,6 +492,33 @@ describe("saved batches", () => {
     expect(task!.lastRunError).toContain("The model is unavailable.");
   });
 
+  test("a private summary retries the saved output after restart and can finish quietly", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const failure = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
+    let host = startHost(home, failure);
+    const task = await host.client.createScheduledTask("default", {
+      name: "Mail tracker", script: TRACKER, prompt: PROMPT, reporting: "when-needed",
+      schedule: { type: "interval", everyMinutes: 15 },
+    });
+    const occurrence = task.nextRunAt! + 1000;
+    await host.app.scheduler.tick(occurrence);
+    await host.app.scheduler.idle();
+
+    expect(await host.client.listThreads()).toEqual([]);
+    expect(failure.requests).toHaveLength(1);
+    const working = new ReportingHarness(() => "STAF_NO_REPORT");
+    host = await restart(host, home, working);
+    await host.app.scheduler.tick(occurrence + 2 * 60_000);
+    await host.app.scheduler.idle();
+
+    expect(working.requests.map((request) => request.input)).toEqual([expect.stringContaining("Your flight tomorrow")]);
+    expect(countLines(host.runs)).toBe(1);
+    expect(await host.client.listThreads()).toEqual([]);
+    expect((await host.client.listScheduledTasks("default"))[0]).toMatchObject({
+      lastRunStatus: "complete", lastRunThreadId: null, lastRunError: null,
+    });
+  });
+
   test("the migration to saved batches keeps an existing host's tasks", () => {
     const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
     const v15 = new Database(path);
@@ -399,12 +537,14 @@ describe("saved batches", () => {
       id: "brief", name: "Morning brief", prompt: "Brief me.", script: null,
       schedule: JSON.stringify({ type: "daily", timeOfDay: "07:00" }), next: 6000, last: null,
     });
-    const before = v15.query("SELECT * FROM scheduled_tasks ORDER BY id").all();
+    const before = v15.query<Record<string, unknown>, []>("SELECT * FROM scheduled_tasks ORDER BY id").all();
     v15.close();
 
     const store = new Store(path);
-    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
-    expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(before);
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
+    expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(
+      before.map((task) => ({ ...task, reporting: "always" })),
+    );
     expect(store.listAllScheduledTasks().map((task) => [task.id, task.enabled, task.nextRunAt])).toEqual([
       ["mail", true, 5000],
       ["brief", true, 6000],

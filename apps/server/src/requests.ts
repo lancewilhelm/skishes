@@ -81,6 +81,7 @@ export class PendingRequestService {
         details,
       },
     });
+    this.store.publishReport(run.threadId);
     this.publishChange(run.personId, run.threadId, run.agentId);
     this.onCreated?.(publicPendingRequest(created), run.personId);
 
@@ -180,6 +181,7 @@ export class PendingRequestService {
         fields,
       },
     });
+    this.store.publishReport(run.threadId);
     this.publishChange(run.personId, run.threadId, run.agentId);
     this.onCreated?.(publicPendingRequest(created), run.personId);
 

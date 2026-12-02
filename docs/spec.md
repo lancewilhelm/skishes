@@ -56,7 +56,7 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 | **Person** | A member of the household. Each person owns their own threads, agents, scheduled tasks, preferences, and integrations. |
 | **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default harness and model, network access, harness apps, and extra writable folders. Each agent owns its own scheduled tasks and memory ([memory.md](memory.md)). See [agents.md](agents.md). |
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
-| **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without opening a thread or starting an agent. |
+| **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without starting an agent. A task with a prompt can also let the agent finish without publishing a report. |
 | **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
 | **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
@@ -418,6 +418,14 @@ destination and operation for one job. For a home-network service, the host
 owner first makes the service available. An agent can request access, and a
 change that expands access requires a new approval. The existing Gmail
 integration continues to use its agent grant. [Automation guide](automations.md)
+
+### Quiet reports from scheduled agents
+
+A task that uses a prompt can hold its report until the agent finishes. The host
+keeps the draft out of the Inbox and notification channels while the agent decides
+what needs attention. A successful quiet result completes the task without a report.
+Requests and proposals for the person can make the work visible before completion.
+Saved script output and retries follow the same reporting decision.
 
 ### Road to daily use
 

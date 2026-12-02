@@ -214,7 +214,7 @@ export class PushService {
     if (this.unsubscribeBus) return;
     this.unsubscribeBus = this.options.bus.subscribeAll((event, personId) => {
       if (!personId) return;
-      if (event.type === "message.completed") {
+      if (event.type === "message.completed" && event.notify !== false) {
         void this.handleMessageCompleted(personId, event.message);
       }
     });

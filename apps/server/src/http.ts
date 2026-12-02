@@ -994,6 +994,7 @@ function readCreateTask(body: Record<string, unknown>): CreateScheduledTaskReque
     ...(patch.model !== undefined ? { model: patch.model } : {}),
     ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
     ...(patch.fast !== undefined ? { fast: patch.fast } : {}),
+    ...(patch.reporting !== undefined ? { reporting: patch.reporting } : {}),
   };
 }
 
@@ -1032,6 +1033,12 @@ function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskReque
   if (effort !== undefined) patch.effort = effort;
   const fast = readFast(body.fast);
   if (fast !== undefined) patch.fast = fast;
+  if (body.reporting !== undefined) {
+    if (body.reporting !== "always" && body.reporting !== "when-needed") {
+      throw new ChatError(400, 'Reporting must be "always" or "when-needed".');
+    }
+    patch.reporting = body.reporting;
+  }
   return patch;
 }
 

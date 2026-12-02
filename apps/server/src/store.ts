@@ -24,6 +24,7 @@ import {
   type PushPreferences,
   type PushSubscriptionSummary,
   type ScheduledTask,
+  type ScheduledTaskReporting,
   type ScheduledTaskRunStatus,
   type SecretRequestField,
   type TaskSchedule,
@@ -34,7 +35,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -134,6 +135,7 @@ interface ThreadRow {
   running_since: number | null;
   created_at: number;
   updated_at: number;
+  report_draft: number;
   pending_proposals?: number;
   pending_requests?: number;
 }
@@ -183,6 +185,7 @@ interface ScheduledTaskRow {
   model: string | null;
   effort: string | null;
   fast: number;
+  reporting: ScheduledTaskReporting;
   next_run_at: number | null;
   last_run_at: number | null;
   last_run_thread_id: string | null;
@@ -251,6 +254,8 @@ export interface StoredThread extends ThreadSummary {
   sessionId: string | null;
   /** Frozen memory block copied into instructions when the thread started. */
   memorySnapshot: string | null;
+  /** An unpublished scheduled result, including a result that finished quietly. */
+  reportDraft: boolean;
 }
 
 export interface StoredScheduledTask extends ScheduledTask {
@@ -358,6 +363,16 @@ export class Store {
     if (version < 15) this.migrateToV15();
     if (version < 16) this.migrateToV16();
     if (version < 17) this.migrateToV17();
+    if (version < 18) this.migrateToV18();
+  }
+
+  private migrateToV18(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE threads ADD COLUMN report_draft INTEGER NOT NULL DEFAULT 0 CHECK (report_draft IN (0, 1))");
+      this.db.run(`ALTER TABLE scheduled_tasks ADD COLUMN reporting TEXT NOT NULL DEFAULT 'always'
+        CHECK (reporting IN ('always', 'when-needed'))`);
+      this.db.run("PRAGMA user_version = 18");
+    })();
   }
 
   private migrateToV17(): void {
@@ -781,6 +796,7 @@ export class Store {
     fast: boolean;
     source?: ThreadSource;
     taskId?: string | null;
+    reportDraft?: boolean;
   }): StoredThread {
     const now = Date.now();
     const personId = input.personId ?? DEFAULT_PERSON_ID;
@@ -795,6 +811,7 @@ export class Store {
       fast: input.fast,
       source: input.source ?? "chat",
       taskId: input.taskId ?? null,
+      reportDraft: input.reportDraft ?? false,
       settledAt: null,
       pendingProposals: 0,
       sessionId: null,
@@ -806,8 +823,8 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO threads (id, person_id, title, agent_id, harness, model, effort, fast, source, task_id, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
-         VALUES ($id, $personId, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
+        `INSERT INTO threads (id, person_id, title, agent_id, harness, model, effort, fast, source, task_id, report_draft, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
+         VALUES ($id, $personId, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, $reportDraft, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
       )
       .run({
         id: thread.id,
@@ -820,6 +837,7 @@ export class Store {
         fast: thread.fast ? 1 : 0,
         source: thread.source,
         taskId: thread.taskId,
+        reportDraft: thread.reportDraft ? 1 : 0,
         status: thread.status,
         createdAt: thread.createdAt,
         updatedAt: thread.updatedAt,
@@ -834,7 +852,7 @@ export class Store {
            (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
            (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
          FROM threads t
-         WHERE t.person_id = $personId
+         WHERE t.person_id = $personId AND t.report_draft = 0
          ORDER BY t.updated_at DESC`,
       )
       .all({ personId }) as ThreadRow[];
@@ -852,6 +870,14 @@ export class Store {
       )
       .get({ id }) as ThreadRow | null;
     return row ? toThread(row) : null;
+  }
+
+  /** Makes a draft available to the person once, including any pending decision. */
+  publishReport(id: string): StoredThread | null {
+    const { changes } = this.db
+      .query("UPDATE threads SET report_draft = 0 WHERE id = $id AND report_draft = 1")
+      .run({ id });
+    return changes === 1 ? this.getThread(id) : null;
   }
 
   updateThread(
@@ -1106,6 +1132,7 @@ export class Store {
          WHERE messages_fts MATCH $ftsQuery
            AND t.person_id = $personId
            AND t.agent_id = $agentId
+           AND t.report_draft = 0
            AND m.status != 'streaming'
            AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
          ORDER BY bm25(messages_fts), m.created_at DESC
@@ -1216,7 +1243,7 @@ export class Store {
          FROM attachments a
          JOIN messages m ON m.id = a.message_id
          JOIN threads t ON t.id = a.thread_id
-         WHERE t.person_id = $personId AND t.agent_id = $agentId AND m.role = 'assistant'
+         WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0 AND m.role = 'assistant'
          ORDER BY a.created_at DESC, a.rowid DESC`,
       )
       .all({ personId, agentId }) as Array<AttachmentRow & { thread_title: string }>;
@@ -1238,6 +1265,7 @@ export class Store {
     model: string | null;
     effort: string | null;
     fast: boolean;
+    reporting?: ScheduledTaskReporting;
     nextRunAt: number | null;
   }): StoredScheduledTask {
     const now = Date.now();
@@ -1255,6 +1283,7 @@ export class Store {
       model: input.model,
       effort: input.effort,
       fast: input.fast,
+      reporting: input.reporting ?? "always",
       nextRunAt: input.nextRunAt,
       lastRunAt: null,
       lastRunThreadId: null,
@@ -1266,10 +1295,10 @@ export class Store {
     this.db
       .query(
         `INSERT INTO scheduled_tasks (
-           id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast,
+           id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast, reporting,
            next_run_at, last_run_at, last_run_thread_id, last_run_status, last_run_error, created_at, updated_at
          ) VALUES (
-           $id, $personId, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast,
+           $id, $personId, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast, $reporting,
            $nextRunAt, NULL, NULL, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
@@ -1286,6 +1315,7 @@ export class Store {
         model: task.model,
         effort: task.effort,
         fast: task.fast ? 1 : 0,
+        reporting: task.reporting,
         nextRunAt: task.nextRunAt,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
@@ -1362,6 +1392,7 @@ export class Store {
       model?: string | null;
       effort?: string | null;
       fast?: boolean;
+      reporting?: ScheduledTaskReporting;
       nextRunAt?: number | null;
       lastRunAt?: number | null;
       lastRunThreadId?: string | null;
@@ -1382,6 +1413,7 @@ export class Store {
       model: patch.model === undefined ? current.model : patch.model,
       effort: patch.effort === undefined ? current.effort : patch.effort,
       fast: patch.fast ?? current.fast,
+      reporting: patch.reporting ?? current.reporting,
       nextRunAt: patch.nextRunAt === undefined ? current.nextRunAt : patch.nextRunAt,
       lastRunAt: patch.lastRunAt === undefined ? current.lastRunAt : patch.lastRunAt,
       lastRunThreadId: patch.lastRunThreadId === undefined ? current.lastRunThreadId : patch.lastRunThreadId,
@@ -1393,7 +1425,7 @@ export class Store {
       .query(
         `UPDATE scheduled_tasks SET
            name = $name, prompt = $prompt, script = $script, schedule = $schedule, enabled = $enabled,
-           harness = $harness, model = $model, effort = $effort, fast = $fast,
+           harness = $harness, model = $model, effort = $effort, fast = $fast, reporting = $reporting,
            next_run_at = $nextRunAt, last_run_at = $lastRunAt, last_run_thread_id = $lastRunThreadId,
            last_run_status = $lastRunStatus, last_run_error = $lastRunError, updated_at = $updatedAt
          WHERE id = $id`,
@@ -1409,6 +1441,7 @@ export class Store {
         model: next.model,
         effort: next.effort,
         fast: next.fast ? 1 : 0,
+        reporting: next.reporting,
         nextRunAt: next.nextRunAt,
         lastRunAt: next.lastRunAt,
         lastRunThreadId: next.lastRunThreadId,
@@ -2407,6 +2440,7 @@ function toThread(row: ThreadRow): StoredThread {
     fast: row.fast === 1,
     source: toThreadSource(row.source),
     taskId: row.task_id,
+    reportDraft: row.report_draft === 1,
     settledAt: row.settled_at,
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
@@ -2556,6 +2590,7 @@ function toScheduledTask(row: ScheduledTaskRow): StoredScheduledTask {
     model: row.model,
     effort: row.effort,
     fast: row.fast === 1,
+    reporting: row.reporting,
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at,
     lastRunThreadId: row.last_run_thread_id,
@@ -2584,7 +2619,7 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
 
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, ...summary } = thread;
   return summary;
 }
 

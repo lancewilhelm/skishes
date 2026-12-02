@@ -584,6 +584,8 @@ export type TaskSchedule =
 
 export type ScheduledTaskRunStatus = "running" | "complete" | "failed" | "interrupted";
 
+export type ScheduledTaskReporting = "always" | "when-needed";
+
 export interface ScheduledTask {
   id: string;
   agentId: string;
@@ -602,6 +604,7 @@ export interface ScheduledTask {
   effort: string | null;
   /** Fast mode is off by default so scheduled tasks do not silently spend extra credits. */
   fast: boolean;
+  reporting: ScheduledTaskReporting;
   nextRunAt: number | null;
   lastRunAt: number | null;
   lastRunThreadId: string | null;
@@ -621,13 +624,14 @@ export interface CreateScheduledTaskRequest {
   model?: string | null;
   effort?: string | null;
   fast?: boolean;
+  reporting?: ScheduledTaskReporting;
 }
 
 export type UpdateScheduledTaskRequest = Partial<CreateScheduledTaskRequest>;
 
 export interface RunScheduledTaskResponse {
   task: ScheduledTask;
-  /** The thread started for this run, or null for script-only runs or check scripts that exited quietly. */
+  /** The thread opened for an immediate report, or null if the run is quiet or still evaluating a draft. */
   thread: ThreadSummary | null;
 }
 
@@ -686,7 +690,7 @@ export type StreamEvent =
   | { type: "message.text"; threadId: string; messageId: string; text: string }
   | { type: "message.activity"; threadId: string; messageId: string; activity: Activity }
   | { type: "message.attachment"; threadId: string; messageId: string; attachment: Attachment }
-  | { type: "message.completed"; message: Message }
+  | { type: "message.completed"; message: Message; notify?: false }
   /** Agents were added, changed, or removed. */
   | { type: "agents.changed" }
   /** A harness signed in or out. */

@@ -81,7 +81,7 @@ export class ConnectionService {
           this.turns.get(event.threadId)?.reply.replace(event.text);
           return;
         case "message.completed":
-          void this.onCompleted(event.message, personId);
+          if (event.notify !== false) void this.onCompleted(event.message, personId);
           return;
         case "requests.changed":
           void this.syncCards(event.threadId);
