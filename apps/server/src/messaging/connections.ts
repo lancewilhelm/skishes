@@ -459,7 +459,8 @@ export class ConnectionService {
 
   private matchesLinkCode(connectionId: string, text: string): boolean {
     const code = this.linkCodes.get(connectionId);
-    return code !== undefined && text.trim().replace(/^`+|`+$/g, "").toLowerCase() === code;
+    // People paste the code with quotes or code marks around it.
+    return code !== undefined && text.trim().replace(/^[`"']+|[`"']+$/g, "").toLowerCase() === code;
   }
 
   private agentName(agentId: string, personId: string): string | null {
