@@ -445,7 +445,8 @@ export class GoogleAccount {
   }
 
   private async getValidAccessToken(personId: string): Promise<string> {
-    const tokens = this.readTokens(personId)!;
+    const tokens = this.readTokens(personId);
+    if (!tokens) throw new ChatError(409, "Google was disconnected. Connect it again in Settings → Integrations.");
     if (Date.now() < tokens.expiresAt - 60_000 && tokens.accessToken) {
       return tokens.accessToken;
     }
