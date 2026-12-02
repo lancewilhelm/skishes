@@ -4233,3 +4233,48 @@ button.link {
     transition: none !important;
   }
 }
+
+/* Agent connections: an agent's own Discord bot and Slack app. */
+.connection-card + .connection-card {
+  margin-top: 14px;
+}
+
+.connection-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.connection-code {
+  align-self: flex-start;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.connection-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.connection-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.connection-switch-text .field-note {
+  margin: 0;
+}

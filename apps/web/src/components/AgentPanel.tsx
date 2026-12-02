@@ -17,6 +17,7 @@ import {
   useStore,
 } from "../store.ts";
 import { ArtifactsPane } from "./ArtifactsPane.tsx";
+import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
@@ -28,6 +29,7 @@ const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> 
   { id: "tasks", label: "Scheduled tasks", icon: "clock" },
   { id: "memory", label: "Memory", icon: "bookmark" },
   { id: "tools", label: "Tools", icon: "tool" },
+  { id: "connections", label: "Connections", icon: "chat" },
   { id: "artifacts", label: "Artifacts", icon: "file" },
 ];
 
@@ -146,6 +148,10 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
 
             {view.mode === "edit" && view.section === "tools" && agent && (
               <ToolsPane key={agent.id} agent={agent} />
+            )}
+
+            {view.mode === "edit" && view.section === "connections" && agent && (
+              <ConnectionsPane key={agent.id} agent={agent} />
             )}
 
             {view.mode === "edit" && view.section === "artifacts" && agent && (

@@ -13,7 +13,7 @@ import {
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { ChatPill } from "./ChatPill.tsx";
 import { Composer } from "./Composer.tsx";
-import { Icon } from "./Icon.tsx";
+import { Icon, ThreadOrigin } from "./Icon.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -108,11 +108,7 @@ export function ChatView() {
         <div className="thread-bar">
           <div className="thread-bar-inner column">
             <div className="thread-bar-title">
-              {thread.source === "schedule" && (
-                <span className="schedule-mark" title="Scheduled task" aria-label="Scheduled task">
-                  <Icon name="clock" size={14} />
-                </span>
-              )}
+              <ThreadOrigin source={thread.source} size={14} />
               <span className="thread-bar-name">{thread.title}</span>
               {thread.settledAt !== null && <span className="settled-tag">Settled</span>}
             </div>

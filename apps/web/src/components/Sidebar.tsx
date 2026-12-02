@@ -20,7 +20,7 @@ import {
   useAuth,
   useStore,
 } from "../store.ts";
-import { Icon } from "./Icon.tsx";
+import { Icon, ThreadOrigin } from "./Icon.tsx";
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const auth = useAuth();
@@ -316,11 +316,7 @@ function ThreadRow({
     <div className={`thread-row${active ? " active" : ""}${muted ? " settled" : ""}`}>
       <button type="button" className="thread-link" onClick={() => onOpen(thread.id)}>
         {isRunning && <span className="live-dot" aria-label="Answering" />}
-        {thread.source === "schedule" && (
-          <span className="schedule-mark" title="Scheduled task" aria-label="Scheduled task">
-            <Icon name="clock" size={13} />
-          </span>
-        )}
+        <ThreadOrigin source={thread.source} size={13} />
         <span className="thread-meta">
           <span className="thread-title">{thread.title}</span>
           {owner && <span className="thread-agent">{owner}</span>}

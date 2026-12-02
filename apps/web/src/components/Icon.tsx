@@ -1,4 +1,4 @@
-import type { ActivityKind } from "@staf/protocol";
+import type { ActivityKind, ThreadSource } from "@staf/protocol";
 
 const paths = {
   plus: "M12 5v14M5 12h14",
@@ -39,9 +39,27 @@ const paths = {
   users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20a7 7 0 0 1 14 0M16 3.5a3.5 3.5 0 0 1 0 6.8M22 20a6 6 0 0 0-4.5-5.8",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
   bell: "M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0",
+  chat: "M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
 } as const;
 
 export type IconName = keyof typeof paths;
+
+const ORIGINS: Partial<Record<ThreadSource, { icon: IconName; label: string }>> = {
+  schedule: { icon: "clock", label: "Scheduled task" },
+  discord: { icon: "chat", label: "Started in Discord" },
+  slack: { icon: "chat", label: "Started in Slack" },
+};
+
+/** A small mark for a thread that did not start in Staf's own chat. */
+export function ThreadOrigin({ source, size }: { source: ThreadSource; size: number }) {
+  const origin = ORIGINS[source];
+  if (!origin) return null;
+  return (
+    <span className="schedule-mark" title={origin.label} aria-label={origin.label}>
+      <Icon name={origin.icon} size={size} />
+    </span>
+  );
+}
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (

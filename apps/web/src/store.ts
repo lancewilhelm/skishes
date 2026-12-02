@@ -8,6 +8,8 @@ import {
   type AgentSummary,
   type ApproveMemoryRequest,
   type AuthStatus,
+  type ConnectionSummary,
+  type CreateConnectionRequest,
   type CreateInviteResponse,
   type CreatePersonRequest,
   type CreatePersonResponse,
@@ -92,6 +94,8 @@ export interface State {
   memories: Record<string, AgentMemorySnapshot>;
   /** Delivered artifacts and workspace files loaded per agent ID. */
   artifacts: Record<string, AgentArtifactsResponse>;
+  /** Discord and Slack bots loaded per agent ID. */
+  botConnections: Record<string, ConnectionSummary[]>;
   preferences: UserPreferences;
   settings: SettingsView | null;
   agentPanel: AgentPanelView | null;
@@ -119,7 +123,7 @@ export type SettingsView =
   | { section: "people" }
   | { section: "account" };
 
-export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "artifacts";
+export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "connections" | "artifacts";
 
 export type AgentPanelView =
   | { mode: "create" }
@@ -199,6 +203,7 @@ let state: State = {
   tasks: {},
   memories: {},
   artifacts: {},
+  botConnections: {},
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
@@ -224,6 +229,7 @@ function set(patch: Partial<State> | ((current: State) => Partial<State>)): void
 
 const NO_HARNESSES: HarnessInfo[] = [];
 const NO_TASKS: ScheduledTask[] = [];
+const NO_CONNECTIONS: ConnectionSummary[] = [];
 const NO_PROPOSALS: MemoryEntry[] = [];
 const NO_REQUESTS: PendingRequest[] = [];
 
@@ -231,6 +237,11 @@ const NO_REQUESTS: PendingRequest[] = [];
  *  new array on every read makes useSyncExternalStore render forever. */
 export function useHarnesses(): HarnessInfo[] {
   return useStore((s) => s.harnesses ?? NO_HARNESSES);
+}
+
+/** An agent's Discord and Slack bots, with a shared empty array fallback to keep selector identity stable. */
+export function useAgentConnections(agentId: string): ConnectionSummary[] {
+  return useStore((s) => s.botConnections[agentId] ?? NO_CONNECTIONS);
 }
 
 /** Scheduled tasks for one agent, using a shared empty array fallback to keep selector identity stable. */
@@ -677,6 +688,46 @@ export async function removeAgent(id: string): Promise<boolean> {
   }
 }
 
+export async function loadAgentConnections(agentId: string): Promise<void> {
+  try {
+    const list = await api.listConnections(agentId);
+    set((current) => ({ botConnections: { ...current.botConnections, [agentId]: list } }));
+  } catch (error) {
+    report(error);
+  }
+}
+
+/** Runs one change to an agent's bots, then reloads them. Returns false if it failed. */
+async function changeConnection(agentId: string, change: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await change();
+    await loadAgentConnections(agentId);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export function createConnection(agentId: string, input: CreateConnectionRequest): Promise<boolean> {
+  return changeConnection(agentId, () => api.createConnection(agentId, input));
+}
+
+export function updateConnection(
+  connection: ConnectionSummary,
+  input: Parameters<typeof api.updateConnection>[1],
+): Promise<boolean> {
+  return changeConnection(connection.agentId, () => api.updateConnection(connection.id, input));
+}
+
+export function relinkConnection(connection: ConnectionSummary): Promise<boolean> {
+  return changeConnection(connection.agentId, () => api.relinkConnection(connection.id));
+}
+
+export function removeConnection(connection: ConnectionSummary): Promise<boolean> {
+  return changeConnection(connection.agentId, () => api.deleteConnection(connection.id));
+}
+
 export async function loadAgentTasks(agentId: string): Promise<void> {
   try {
     const list = await api.listScheduledTasks(agentId);
@@ -1060,6 +1111,14 @@ function apply(event: StreamEvent): void {
     case "preferences.changed":
       applyServerPreferences(event.preferences);
       return;
+    case "connections.changed":
+      if (
+        event.agentId in state.botConnections ||
+        (state.agentPanel?.mode === "edit" && state.agentPanel.agentId === event.agentId)
+      ) {
+        void loadAgentConnections(event.agentId);
+      }
+      return;
     case "tasks.changed":
       if (
         event.agentId in state.tasks ||
@@ -1163,6 +1222,7 @@ function showSignIn(): void {
     tasks: {},
     memories: {},
     artifacts: {},
+    botConnections: {},
     people: [],
     settings: null,
     agentPanel: null,
