@@ -1,6 +1,6 @@
 # Staf specification
 
-Slices 1–7 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
+Slices 1–8 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
 What remains of it is confinement for scheduled scripts on Linux.
 [Road to daily use](#road-to-daily-use) lists the next slices, and the
 [product backlog](#product-backlog) records features for later.
@@ -61,7 +61,7 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 | **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
 | **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
-| **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. **Planned.** |
+| **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
 | **Labs** | A settings page of toggles for riskier or newer options, each with a plain warning. Only the host owner can turn on a Labs option that affects other people. **Planned.** |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
@@ -101,8 +101,8 @@ staf/
 
 ```
 ~/.staf/                    (override with STAF_HOME)
-├─ staf.db                  SQLite: threads, messages, jobs, inbox
-├─ secrets.json             each person's credentials and OAuth tokens (mode 0600)
+├─ staf.db                  SQLite: threads, messages, jobs, inbox, bot connections
+├─ secrets.json             each person's credentials, OAuth tokens, and bot tokens (mode 0600)
 ├─ attachments/<thread-id>/ files attached to messages
 ├─ bin/staf                 the `staf` command on PATH during scheduled script runs
 ├─ harness/codex/           CODEX_HOME for Staf's own Codex sign-in and config
@@ -191,11 +191,12 @@ the same way whichever harness made the call.
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
   opens an interactive conversation.
-- **Messaging connections** (planned): an agent can have a Discord bot, a Slack bot, or
-  both. Each bot is a separate app that a person creates in the Discord or Slack developer
-  portal, and Staf gives step-by-step setup for each. A person talks to the agent in a
-  direct message, and each Discord or Slack thread maps to one Staf thread. Approvals,
-  briefings, and alerts can be delivered there as well as in the Inbox.
+- **Messaging connections**: an agent can have a Discord bot, a Slack bot, or both. Each
+  bot is a separate app that a person creates in the Discord or Slack developer portal,
+  and the agent's **Connections** settings give step-by-step setup for each. A person
+  talks to the agent in a direct message, and each conversation maps to one Staf thread.
+  Approvals arrive there as well as in the web app, and a connection can also receive the
+  agent's scheduled task results. [agents.md](agents.md#discord-and-slack) has the setup.
 
 ## Security
 
@@ -448,7 +449,42 @@ point the host runs as a service on the owner's MacBook or Linux box.
      real Codex turn that reads events and proposes one that waits for approval.
 8. **Discord and Slack connections.** A person can connect any agent to its own Discord
    bot, Slack bot, or both, as described under **Messaging connections**. Nothing is
-   connected by default.
+   connected by default. Done:
+   - A connection belongs to one person, one agent, and one platform. The `connections`
+     table holds its settings, `connection_conversations` maps each platform conversation
+     to a Staf thread, and `connection_events` records handled event IDs for seven days.
+     The bot tokens live in `secrets.json` under the person, never in the database.
+   - Staf opens its own connections, so the host needs no public address. Discord uses the
+     Gateway WebSocket with only the `DIRECT_MESSAGES` intent, plus REST through `fetch`.
+     Slack uses Socket Mode with an app-level token, plus the Web API with the bot token.
+     There is no Discord or Slack SDK. Both sit behind one `MessagingAdapter` interface
+     (`apps/server/src/messaging/`), and one `ConnectionService` turns their events into
+     turns.
+   - Only the linked account can use a bot. A new connection shows a one-time code, and
+     the account that sends the code in a direct message becomes the linked one. Staf
+     ignores everyone else and logs their user ID without the text.
+   - On Slack, a new direct message starts a thread, and replies in its Slack thread
+     continue it. On Discord, a plain message continues the latest thread, `/new` starts a
+     fresh one, and a reply to an older answer continues that answer's thread. Threads that
+     start in a bot show a Discord or Slack mark in the web app.
+   - Answers stream into one message that Staf edits at most every 1.5 seconds. The last
+     edit has the full answer and a one-line step summary, and long answers split at the
+     platform's limit. Inbound images and files become attachments.
+   - Approval cards in a bot conversation have **Approve** and **Reject** buttons and also
+     appear in the web app. Answering in either place settles both.
+   - **Send scheduled task results** delivers the agent's finished scheduled tasks to the
+     bot's direct message. It is off by default.
+   - Staf ignores events that it already handled, reconnects with backoff, and resumes the
+     Discord session. Turning a connection off, removing it, deleting its agent, or
+     deleting its person closes its socket.
+   - `STAF_DISCORD_API_BASE` and `STAF_SLACK_API_BASE` point a host at fake servers. The
+     tests use them, and so does the verify-staf skill's
+     [messaging recipe](../.claude/skills/verify-staf/features/messaging.md), which ran a
+     real Codex turn with a streamed reply and an approval answered from the bot.
+   - **Planned:** files that the agent sends with `attach_file` stay in the web app and do
+     not reach Discord or Slack. A message that arrives while the agent is still answering
+     gets a note to wait instead of joining a queue. A scheduled result that fails to
+     reach the bot is logged and not retried.
 
 After daily use starts, real use decides the order of the following work:
 

@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-01 — Discord and Slack bots connect outward, and only the linked account can use them
+
+Slice 8 lets a person give an agent its own Discord bot, Slack app, or both. Staf opens
+the connections itself. Discord uses the Gateway WebSocket for incoming direct messages
+and button presses, and REST through `fetch` for everything it sends. Slack uses Socket
+Mode with an app-level token (`xapp-`) for incoming events, and the Web API with the bot
+token (`xoxb-`) for everything it sends.
+
+Why outbound sockets: the host often runs on a laptop or a home server, so a webhook
+would need a public address, a tunnel, or port forwarding. Both platforms offer a socket
+that a bot opens itself, and it works behind any home router.
+
+Why no SDK: discord.js and Bolt are large, pull in many packages, and do much more than
+Staf needs. Staf uses a small part of each platform: direct messages, one slash command,
+buttons, and posting and editing messages. That fits in two small adapters behind one
+`MessagingAdapter` interface. Writing them also gives Staf one setting per platform
+(`STAF_DISCORD_API_BASE`, `STAF_SLACK_API_BASE`) that points the host at fake servers, so
+that the tests and the verify-staf skill never reach the real services.
+
+Only the linked account can use a bot. A new connection shows a one-time code, and the
+account that sends that code to the bot in a direct message becomes the linked one. Until
+then the bot answers nobody. Staf ignores every other account and logs only its user ID,
+not what it wrote. A bot token is a credential that anyone in the same server or
+workspace could reach, so the bot must not act for whoever finds it. The code proves that
+the account belongs to the person who set up the connection, without asking them to look
+up a numeric user ID.
+
+Discord's Message Content intent is not needed. Discord sends a bot the text of its direct
+messages without that privileged intent, so Staf asks only for `DIRECT_MESSAGES`.
+
 ## 2026-12-01 — One Google connection per person, with services added by incremental consent
 
 Google Calendar (slice 7) needs the same OAuth client, sign-in, and tokens as Gmail. Staf

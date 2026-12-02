@@ -10,8 +10,8 @@ different folder, for example on a server's data disk.
 
 | Path | Contents | Written by |
 |---|---|---|
-| `staf.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, and preferences (SQLite) | Staf |
-| `secrets.json` | Person-scoped credentials and OAuth tokens (mode `0600`) | Staf |
+| `staf.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, preferences, and Discord and Slack connections (SQLite) | Staf |
+| `secrets.json` | Person-scoped credentials, OAuth tokens, and Discord and Slack bot tokens (mode `0600`) | Staf |
 | `cli-session.json` | Saved CLI bearer token when sign-in is enabled (mode `0600`) | Staf CLI |
 | `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Staf |
 | `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Staf |

@@ -185,6 +185,97 @@ when its agent has **Read**. Scripts cannot propose changes, because nobody is t
 approve them. Disconnecting Google in **Settings → Integrations** stops Calendar and Gmail
 for every agent.
 
+## Discord and Slack
+
+An agent can have its own Discord bot, its own Slack app, or both, so that you can talk to
+it in a direct message. Nothing is connected by default. Each bot is an app that you create
+by hand, and it belongs to one person and one agent. Open the agent's window from the
+sidebar and choose **Connections**. Each card shows these steps too.
+
+Staf opens its own connections to Discord and Slack, so the host needs no public address,
+port forwarding, or webhook.
+
+### Set up a Discord bot
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications), click
+   **New Application**, and name it after the agent.
+2. On the **Bot** page, click **Reset Token** and copy the token. Leave **Presence Intent**,
+   **Server Members Intent**, and **Message Content Intent** off. Staf asks only for the
+   `DIRECT_MESSAGES` Gateway intent, and Discord sends a bot the text of its direct messages
+   without the privileged Message Content intent.
+3. On the **Installation** page, keep **Guild Install** with the scopes `bot` and
+   `applications.commands`. The bot needs no server permissions. Open the install link and
+   add the bot to a server that you are in. A private server of your own works. Discord
+   lets you message a bot only when you share a server with it.
+4. In Staf, paste the token under **Discord** and click **Connect Discord**.
+5. In Discord, open the bot from the server's member list, click **Message**, and send it the
+   one-time code that the card shows, such as `link-ab3cd4ef5g`.
+
+### Set up a Slack app
+
+1. Open [Slack apps](https://api.slack.com/apps), click **Create New App → From scratch**,
+   name it after the agent, and pick your workspace.
+2. Under **Socket Mode**, turn on **Enable Socket Mode**. Create an app-level token with the
+   `connections:write` scope and copy it. It starts with `xapp-`.
+3. Under **OAuth & Permissions → Bot Token Scopes**, add `chat:write` (to answer),
+   `im:history` (to read your direct messages), `im:write` (to open a direct message for
+   scheduled results), and `files:read` (to read files that you send).
+4. Under **Event Subscriptions**, turn events on and add the bot event `message.im`. Socket
+   Mode needs no request URL.
+5. Under **Interactivity & Shortcuts**, turn interactivity on, so that the **Approve** and
+   **Reject** buttons work.
+6. Under **App Home**, turn on the **Messages Tab** and check **Allow users to send Slash
+   commands and messages from the messages tab**.
+7. Click **Install App**, install it to the workspace, and copy the **Bot User OAuth Token**.
+   It starts with `xoxb-`.
+8. In Staf, paste both tokens under **Slack** and click **Connect Slack**.
+9. In Slack, open the app under **Apps** and send it the one-time code that the card shows.
+
+### Who can talk to the bot
+
+A bot answers only the account that sent it the link code. Until then, it answers nobody.
+It ignores messages and button presses from anyone else, and Staf's log records the other
+person's user ID but never what they wrote. **Link another account** forgets the linked
+account and shows a new code.
+
+Staf keeps the tokens in `~/.staf/secrets.json`, under your own person, and never in the
+database. **Replace tokens** saves new ones, and **Disconnect** removes the connection and
+its tokens. Turning a bot off keeps its settings and closes its connection. Deleting the
+agent or removing the person disconnects their bots too.
+
+### Conversations
+
+- **Slack:** a new direct message starts a new Staf thread, and the answer arrives in that
+  message's Slack thread. A reply in the Slack thread continues the same Staf thread.
+- **Discord:** direct messages have no threads. A plain message continues the latest Staf
+  thread in that direct message. Type `/new` to start a fresh one. Reply to an earlier answer
+  to continue that answer's thread.
+- Threads that start in a bot appear in the web app like any other thread, with a small
+  chat mark, so you can read the steps or continue them in Staf.
+- The answer appears as one message that Staf edits while the agent works, at most every
+  1.5 seconds, which stays inside Discord's and Slack's rate limits. The last edit adds a
+  short step line, such as "Searched the web · 4 steps". An answer that is longer than
+  Discord's 2,000 characters, or about 3,900 on Slack, continues in more messages.
+- Images and files that you send become attachments in the Staf thread, and the agent can
+  read them. Files must be 25 MB or smaller.
+- While the agent is still answering, a new message in the same conversation gets a note to
+  wait. Staf does not queue it.
+- **Planned:** files that the agent sends with `attach_file` appear in the web app only. They
+  do not reach Discord or Slack yet.
+
+### Approvals and scheduled results
+
+When the agent asks for approval during a bot conversation, such as a Google Calendar
+change, the card arrives in the conversation with **Approve** and **Reject** buttons and
+in the web app. Answering in either place settles both, and the bot's card changes to
+"Approved" or "Rejected". A request for a secret still needs the web app, and the bot says
+so.
+
+**Send scheduled task results to Discord** (or Slack) also sends each of the agent's finished
+scheduled tasks to the bot's direct message. It is off by default, because Staf stays quiet
+until you ask. On Discord, reply to the result to continue its thread. On Slack, reply in its
+thread.
+
 ## Creating and editing agents
 
 Click `+` next to **Agents** in the left sidebar to create an agent, or click the edit
