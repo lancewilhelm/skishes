@@ -5,8 +5,14 @@ import type { GoogleServiceId, StafToolId } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
 
-/** How a thread started: a person's chat or a scheduled task run. */
-export type ThreadSource = "chat" | "schedule";
+/** A messaging app that an agent can have its own bot in. */
+export type MessagingPlatform = "discord" | "slack";
+
+/**
+ * How a thread started: a person's chat in Staf, a scheduled task run, or a direct message to
+ * the agent's Discord or Slack bot.
+ */
+export type ThreadSource = "chat" | "schedule" | MessagingPlatform;
 
 export interface ThreadSummary {
   id: string;
@@ -20,7 +26,7 @@ export interface ThreadSummary {
   effort: string | null;
   /** Whether answers use the harness's faster, more expensive mode. */
   fast: boolean;
-  /** Whether this thread was started manually or by a scheduled task. */
+  /** Whether this thread started in Staf, from a scheduled task, or from a bot's direct message. */
   source: ThreadSource;
   /** The scheduled task that started this thread, if any. */
   taskId: string | null;
@@ -700,7 +706,49 @@ export type StreamEvent =
   /** Household people or invites changed. */
   | { type: "people.changed" }
   /** A person's Web Push subscriptions or notification preferences changed. */
-  | { type: "push.changed" };
+  | { type: "push.changed" }
+  /** An agent's Discord or Slack connection was added, changed, removed, or went on or offline. */
+  | { type: "connections.changed"; agentId: string };
+
+/** Whether a connection's bot is online. */
+export type ConnectionState = "off" | "connecting" | "connected" | "error";
+
+/** One agent's link to its own Discord or Slack bot. It never carries the bot's tokens. */
+export interface ConnectionSummary {
+  id: string;
+  agentId: string;
+  platform: MessagingPlatform;
+  /** A disabled connection keeps its settings and tokens but stays offline. */
+  enabled: boolean;
+  /** The Discord or Slack user ID of the one person who may talk to the bot, or null until linked. */
+  linkedUserId: string | null;
+  /** Whether this agent's scheduled task results also go to the bot's direct message. */
+  deliverScheduled: boolean;
+  state: ConnectionState;
+  /** Why the bot is offline, in plain words. */
+  error: string | null;
+  /** The bot's name, once Staf has connected. */
+  botName: string | null;
+  /** The one-time code that the person sends to the bot in a direct message to link their account. */
+  linkCode: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreateConnectionRequest {
+  platform: MessagingPlatform;
+  /** Discord's bot token, or Slack's bot token (`xoxb-`). */
+  botToken: string;
+  /** Slack's app-level token for Socket Mode (`xapp-`). Discord has none. */
+  appToken?: string;
+}
+
+export interface UpdateConnectionRequest {
+  enabled?: boolean;
+  deliverScheduled?: boolean;
+  botToken?: string;
+  appToken?: string;
+}
 
 export interface ApiErrorBody {
   error: string;

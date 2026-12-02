@@ -10,6 +10,8 @@ import type {
   ApproveMemoryRequest,
   Attachment,
   AuthStatus,
+  ConnectionSummary,
+  CreateConnectionRequest,
   CreateInviteResponse,
   CreateMemoryRequest,
   CreatePersonRequest,
@@ -48,6 +50,7 @@ import type {
   ThreadSummary,
   UnsubscribePushRequest,
   UpdateAccountRequest,
+  UpdateConnectionRequest,
   UpdateMemoryRequest,
   UpdatePreferencesRequest,
   UpdateScheduledTaskRequest,
@@ -176,6 +179,27 @@ export class StafClient {
 
   runScheduledTask(id: string): Promise<RunScheduledTaskResponse> {
     return this.request("POST", `/api/tasks/${encodeURIComponent(id)}/run`);
+  }
+
+  listConnections(agentId: string): Promise<ConnectionSummary[]> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/connections`);
+  }
+
+  createConnection(agentId: string, input: CreateConnectionRequest): Promise<ConnectionSummary> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(agentId)}/connections`, input);
+  }
+
+  updateConnection(id: string, input: UpdateConnectionRequest): Promise<ConnectionSummary> {
+    return this.request("PATCH", `/api/connections/${encodeURIComponent(id)}`, input);
+  }
+
+  /** Forgets the linked account and makes a new one-time link code. */
+  relinkConnection(id: string): Promise<ConnectionSummary> {
+    return this.request("POST", `/api/connections/${encodeURIComponent(id)}/relink`);
+  }
+
+  deleteConnection(id: string): Promise<void> {
+    return this.request("DELETE", `/api/connections/${encodeURIComponent(id)}`);
   }
 
   getAgentMemory(agentId: string): Promise<AgentMemorySnapshot> {

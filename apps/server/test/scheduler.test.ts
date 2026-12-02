@@ -391,7 +391,7 @@ describe("saved batches", () => {
     v15.close();
 
     const store = new Store(path);
-    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 16 });
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
     expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(before);
     expect(store.listAllScheduledTasks().map((task) => [task.id, task.enabled, task.nextRunAt])).toEqual([
       ["mail", true, 5000],

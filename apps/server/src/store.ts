@@ -17,6 +17,7 @@ import {
   type MessageRole,
   type MessageStats,
   type MessageStatus,
+  type MessagingPlatform,
   type PendingRequest,
   type PendingRequestStatus,
   type PersonRole,
@@ -33,7 +34,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -288,6 +289,19 @@ export interface StoredMemoryEntry extends MemoryEntry {
 
 export type StoredPendingRequest = PendingRequest & { personId: string };
 
+/** An agent's Discord or Slack bot. Its tokens live in `secrets.json`, never here. */
+export interface StoredConnection {
+  id: string;
+  personId: string;
+  agentId: string;
+  platform: MessagingPlatform;
+  enabled: boolean;
+  linkedUserId: string | null;
+  deliverScheduled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 /** One full-text search hit across an agent's past messages. */
 export interface ConversationSearchHit {
   threadId: string;
@@ -343,6 +357,44 @@ export class Store {
     if (version < 14) this.migrateToV14();
     if (version < 15) this.migrateToV15();
     if (version < 16) this.migrateToV16();
+    if (version < 17) this.migrateToV17();
+  }
+
+  private migrateToV17(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE connections (
+          id TEXT PRIMARY KEY,
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          platform TEXT NOT NULL CHECK (platform IN ('discord', 'slack')),
+          enabled INTEGER NOT NULL DEFAULT 1,
+          linked_user_id TEXT,
+          deliver_scheduled INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          UNIQUE (person_id, agent_id, platform)
+        )`);
+      // A Discord message, a Discord DM channel, or a Slack thread, and the Staf thread it continues.
+      this.db.run(`
+        CREATE TABLE connection_conversations (
+          connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+          conversation_key TEXT NOT NULL,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (connection_id, conversation_key)
+        )`);
+      this.db.run("CREATE INDEX connection_conversations_by_thread ON connection_conversations(thread_id)");
+      // Inbound events already handled, so that a redelivery never runs a turn twice.
+      this.db.run(`
+        CREATE TABLE connection_events (
+          connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+          event_id TEXT NOT NULL,
+          received_at INTEGER NOT NULL,
+          PRIMARY KEY (connection_id, event_id)
+        )`);
+      this.db.run("PRAGMA user_version = 17");
+    })();
   }
 
   private migrateToV16(): void {
@@ -1071,7 +1123,7 @@ export class Store {
     return rows.map((row) => ({
       threadId: row.thread_id,
       threadTitle: row.thread_title,
-      threadSource: row.thread_source === "schedule" ? "schedule" : "chat",
+      threadSource: toThreadSource(row.thread_source),
       messageId: row.message_id,
       role: row.role,
       snippet: row.snippet,
@@ -1799,6 +1851,7 @@ export class Store {
     let deleted = false;
     this.db.transaction(() => {
       this.db.query("DELETE FROM scheduled_tasks WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM connections WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM memories WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
@@ -1810,6 +1863,121 @@ export class Store {
       deleted = this.db.query("DELETE FROM people WHERE id = $id").run({ id }).changes > 0;
     })();
     return deleted;
+  }
+
+  createConnection(input: { personId: string; agentId: string; platform: MessagingPlatform }): StoredConnection {
+    const now = Date.now();
+    const connection: StoredConnection = {
+      id: crypto.randomUUID(),
+      personId: input.personId,
+      agentId: input.agentId,
+      platform: input.platform,
+      enabled: true,
+      linkedUserId: null,
+      deliverScheduled: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.db
+      .query(
+        `INSERT INTO connections (id, person_id, agent_id, platform, enabled, linked_user_id, deliver_scheduled, created_at, updated_at)
+         VALUES ($id, $personId, $agentId, $platform, 1, NULL, 0, $now, $now)`,
+      )
+      .run({ id: connection.id, personId: input.personId, agentId: input.agentId, platform: input.platform, now });
+    return connection;
+  }
+
+  getConnection(id: string): StoredConnection | null {
+    const row = this.db.query("SELECT * FROM connections WHERE id = $id").get({ id }) as ConnectionRow | null;
+    return row ? toConnection(row) : null;
+  }
+
+  /** Every connection, or one person's, or one agent's. */
+  listConnections(filter: { personId?: string; agentId?: string } = {}): StoredConnection[] {
+    const rows = this.db
+      .query(
+        `SELECT * FROM connections
+         WHERE ($personId IS NULL OR person_id = $personId) AND ($agentId IS NULL OR agent_id = $agentId)
+         ORDER BY created_at`,
+      )
+      .all({ personId: filter.personId ?? null, agentId: filter.agentId ?? null }) as ConnectionRow[];
+    return rows.map(toConnection);
+  }
+
+  updateConnection(
+    id: string,
+    patch: { enabled?: boolean; linkedUserId?: string | null; deliverScheduled?: boolean },
+  ): StoredConnection | null {
+    const current = this.getConnection(id);
+    if (!current) return null;
+    const next: StoredConnection = {
+      ...current,
+      enabled: patch.enabled ?? current.enabled,
+      linkedUserId: patch.linkedUserId === undefined ? current.linkedUserId : patch.linkedUserId,
+      deliverScheduled: patch.deliverScheduled ?? current.deliverScheduled,
+      updatedAt: Date.now(),
+    };
+    this.db
+      .query(
+        `UPDATE connections SET enabled = $enabled, linked_user_id = $linkedUserId,
+           deliver_scheduled = $deliverScheduled, updated_at = $updatedAt WHERE id = $id`,
+      )
+      .run({
+        id,
+        enabled: next.enabled ? 1 : 0,
+        linkedUserId: next.linkedUserId,
+        deliverScheduled: next.deliverScheduled ? 1 : 0,
+        updatedAt: next.updatedAt,
+      });
+    return next;
+  }
+
+  deleteConnection(id: string): boolean {
+    return this.db.query("DELETE FROM connections WHERE id = $id").run({ id }).changes > 0;
+  }
+
+  /** The Staf thread that a conversation key continues, if the thread still exists. */
+  findConversation(connectionId: string, key: string): string | null {
+    const row = this.db
+      .query(
+        `SELECT thread_id FROM connection_conversations
+         WHERE connection_id = $connectionId AND conversation_key = $key`,
+      )
+      .get({ connectionId, key }) as { thread_id: string } | null;
+    return row?.thread_id ?? null;
+  }
+
+  /** Points a conversation key at a thread, replacing what it pointed at before. */
+  bindConversation(connectionId: string, key: string, threadId: string): void {
+    this.db
+      .query(
+        `INSERT INTO connection_conversations (connection_id, conversation_key, thread_id, updated_at)
+         VALUES ($connectionId, $key, $threadId, $now)
+         ON CONFLICT (connection_id, conversation_key) DO UPDATE SET thread_id = $threadId, updated_at = $now`,
+      )
+      .run({ connectionId, key, threadId, now: Date.now() });
+  }
+
+  unbindConversation(connectionId: string, key: string): void {
+    this.db
+      .query("DELETE FROM connection_conversations WHERE connection_id = $connectionId AND conversation_key = $key")
+      .run({ connectionId, key });
+  }
+
+  /**
+   * Records an inbound event. Returns false when the connection already handled it, so that a
+   * reconnect or a retry never handles it twice. Events older than a week are forgotten.
+   */
+  recordConnectionEvent(connectionId: string, eventId: string, now = Date.now()): boolean {
+    this.db.query("DELETE FROM connection_events WHERE received_at < $cutoff").run({ cutoff: now - 7 * 86_400_000 });
+    return (
+      this.db
+        .query(
+          `INSERT OR IGNORE INTO connection_events (connection_id, event_id, received_at)
+           VALUES ($connectionId, $eventId, $now)`,
+        )
+        .run({ connectionId, eventId, now }).changes > 0
+    );
   }
 
   listPushSubscriptions(personId = DEFAULT_PERSON_ID): StoredPushSubscription[] {
@@ -2195,6 +2363,36 @@ function toPersonInvite(row: PersonInviteRow): StoredPersonInvite {
   };
 }
 
+function toThreadSource(source: string): ThreadSource {
+  return source === "schedule" || source === "discord" || source === "slack" ? source : "chat";
+}
+
+interface ConnectionRow {
+  id: string;
+  person_id: string;
+  agent_id: string;
+  platform: MessagingPlatform;
+  enabled: number;
+  linked_user_id: string | null;
+  deliver_scheduled: number;
+  created_at: number;
+  updated_at: number;
+}
+
+function toConnection(row: ConnectionRow): StoredConnection {
+  return {
+    id: row.id,
+    personId: row.person_id,
+    agentId: row.agent_id,
+    platform: row.platform,
+    enabled: row.enabled === 1,
+    linkedUserId: row.linked_user_id,
+    deliverScheduled: row.deliver_scheduled === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
@@ -2207,7 +2405,7 @@ function toThread(row: ThreadRow): StoredThread {
     model: row.model,
     effort: row.effort,
     fast: row.fast === 1,
-    source: row.source === "schedule" ? "schedule" : "chat",
+    source: toThreadSource(row.source),
     taskId: row.task_id,
     settledAt: row.settled_at,
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
