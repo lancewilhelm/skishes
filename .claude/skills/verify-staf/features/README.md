@@ -69,6 +69,10 @@ state, commands, and observable proof.
 - [Google Calendar](./calendar.md): connect Gmail and then add Calendar against a fake Google, let
   a real Codex turn read tomorrow's events and propose an event that waits for approval, and see
   that disconnecting stops Calendar. This one needs `$V up --real` and `$V google start`.
+- [Discord and Slack](./messaging.md): connect an agent's Discord bot and Slack app against fake
+  servers, link them with the one-time code, see a stranger ignored, stream an answer, continue a
+  Slack thread, and approve a Calendar change from the Discord card. This one needs
+  `$V messaging start`, and its approval step also needs `$V up --real` and `$V google start`.
 - [Real harnesses](./real-harness.md): real Codex and Claude Code turns from the CLI and the
   web app, an MCP tool call on each, and session cleanup. This one needs `$V up --real` and a
   one-time Codex sign-in, so run it in its own run.

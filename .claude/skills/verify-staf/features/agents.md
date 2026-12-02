@@ -9,7 +9,7 @@ settings window. Each agent gets its own folder, and its instructions are saved 
 - `agents-create` creates an agent from the `New agent` window.
 - `agents-select` picks an agent in the sidebar so that new chats go to it.
 - `agents-edit` changes an agent's name or instructions under Profile.
-- `agents-sections` opens the Profile, Scheduled tasks, Memory, Tools, and Artifacts sections.
+- `agents-sections` opens the Profile, Scheduled tasks, Memory, Tools, Connections, and Artifacts sections.
 - `agents-delete` deletes an agent other than the default one, after a confirmation.
 
 ## How to get to it (user POV)
@@ -37,7 +37,7 @@ Preconditions:
   `dialog: Verify Bot settings`, and the sidebar has `button: Verify Bot` and
   `button: Edit Verify Bot`.
 - **See the sections.** Take a snapshot. `navigation: Agent sections` lists `Profile`,
-  `Scheduled tasks`, `Memory`, `Tools`, and `Artifacts`.
+  `Scheduled tasks`, `Memory`, `Tools`, `Connections`, and `Artifacts`.
 - **Close and select.** Run `$V browser click --role button --name "Close agent settings"`.
   Any thread that was open closes. The main view's heading reads `Verify Bot`, the address is
   `/`, and the thread list says `No threads with Verify Bot yet.`

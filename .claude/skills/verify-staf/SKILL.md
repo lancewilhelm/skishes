@@ -13,7 +13,8 @@ host process over HTTP and server-sent events:
 
 Most journeys run on the fake harness, which needs no model. The real-harness journey runs real
 Codex and Claude Code turns, which also covers the MCP bridge that harnesses call. The Google
-Calendar journey runs real turns against a fake Google server. Antigravity, `staf tool` for
+Calendar journey runs real turns against a fake Google server, and the Discord and Slack journey
+runs against a fake Discord and a fake Slack. Antigravity, `staf tool` for
 scheduled scripts, Gmail's own tools, and Web Push are not covered yet.
 
 Everything goes through one helper, `scripts/staf-verify.sh`. Run it from anywhere. It finds the
@@ -78,7 +79,8 @@ $V up --real [run-id]
   check do not reach the harnesses.
 
 Use real mode only for [the real-harness journey](features/real-harness.md) and
-[the Google Calendar journey](features/calendar.md), and only when a change touches a harness
+[the Google Calendar journey](features/calendar.md), and the approval step of
+[the Discord and Slack journey](features/messaging.md), and only when a change touches a harness
 adapter, the MCP bridge, or anything else that the fake harness skips. Each turn uses a little
 real model time.
 
@@ -93,6 +95,25 @@ $V google calls     # print the Google API calls that it received, and save them
 `STAF_GOOGLE_API_BASE` set to it, so Google sign-in, tokens, Gmail's profile, and Google Calendar
 all go to the fake. Consent is automatic: the sign-in tab returns to Staf at once. Later `restart`s
 keep the setting, and `down` stops the fake. It works in fake and real mode. Nothing reaches Google.
+
+### Fake Discord and Slack
+
+```sh
+$V messaging start                                  # start both fakes and restart the host on them
+$V messaging dm discord "<text>" [--as <id>] [--reply-to <message id>]
+$V messaging dm slack "<text>" [--as <id>] [--thread <ts>]
+$V messaging command discord new                    # run the /new command
+$V messaging press <discord|slack> <approve|reject> # press a button on the newest approval card
+$V messaging wait <discord|slack> --text "<text>"   # wait for a bot message that contains the text
+$V messaging state <discord|slack>                  # print every message, with edit history
+```
+
+`messaging start` runs `scripts/fake-messaging.ts` on two free ports and restarts the host with
+`STAF_DISCORD_API_BASE` and `STAF_SLACK_API_BASE` set to them. The fakes serve the Discord Gateway
+and REST API, and Slack's Socket Mode and Web API. They accept the tokens `verify-discord-token`,
+`xoxb-verify-bot`, and `xapp-verify-app`. The other commands act as user `111`, or as `--as <id>`
+for a stranger, and save their output to `evidence/`. Later `restart`s keep the setting, and
+`down` stops the fakes. It works in fake and real mode. Nothing reaches Discord or Slack.
 
 ## Doctor
 
