@@ -66,6 +66,9 @@ state, commands, and observable proof.
   run once and the next poll quiet.
 - [Sign-in](./sign-in.md): set the owner's password, then sign out and back in on the web and
   the CLI.
+- [Google Calendar](./calendar.md): connect Gmail and then add Calendar against a fake Google, let
+  a real Codex turn read tomorrow's events and propose an event that waits for approval, and see
+  that disconnecting stops Calendar. This one needs `$V up --real` and `$V google start`.
 - [Real harnesses](./real-harness.md): real Codex and Claude Code turns from the CLI and the
   web app, an MCP tool call on each, and session cleanup. This one needs `$V up --real` and a
   one-time Codex sign-in, so run it in its own run.

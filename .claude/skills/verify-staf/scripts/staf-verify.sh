@@ -11,6 +11,8 @@
 #                                       restart the host on the same data and port, with optional settings
 #   staf-verify.sh cli <staf args...>   run the staf CLI against this run's host, saving a transcript
 #   staf-verify.sh browser <cmd ...>    drive this run's headless Chrome (see cdp.ts)
+#   staf-verify.sh google start|calls   start a fake Google for this run and restart the host on it,
+#                                       or print the Google API calls that the fake received
 #   staf-verify.sh down                 stop what this run started and remove its data, keeping evidence
 #
 # Every command except `up` needs STAF_VERIFY_RUN set to the folder that `up` printed.
@@ -53,6 +55,8 @@ start_host() {
   local run="$1" port="$2" mode="$3"; shift 3
   local harness_env=(STAF_HARNESS=fake)
   [ "$mode" = real ] && harness_env=()
+  # After `google start`, every host start talks to the run's fake Google.
+  [ -n "${GOOGLE_API_BASE:-}" ] && harness_env+=(STAF_GOOGLE_API_BASE="$GOOGLE_API_BASE")
   (
     cd "$REPO"
     env -i "${CLEAN_ENV[@]}" STAF_HOME="$run/home" STAF_PORT="$port" STAF_HOST=127.0.0.1 ${harness_env[@]+"${harness_env[@]}"} "$@" \
@@ -170,6 +174,9 @@ cmd_doctor() {
     done
     printf '%s' "$HARNESSES" | jq -r '.[] | select(.ready | not) | "info  \(.id) is not ready: \(.detail // "no detail")"' 2>/dev/null
   fi
+  if [ -n "${GOOGLE_API_BASE:-}" ]; then
+    check "the fake Google answers at $GOOGLE_API_BASE" "curl -fsS $GOOGLE_API_BASE/_calls >/dev/null"
+  fi
   check "the repo has not changed since launch ($GIT_REV)" '[ "$(current_rev)" = "$GIT_REV" ]'
   check "sign-in is off (loopback, no password)" \
     "curl -fsS $STAF_BASE_URL/api/auth/status | jq -e '.authRequired==false' >/dev/null"
@@ -204,6 +211,34 @@ cmd_browser() {
   RUN_DIR="$RUN_DIR" STAF_BASE_URL="$STAF_BASE_URL" bun "$SCRIPT_DIR/cdp.ts" "$@"
 }
 
+# Starts this run's fake Google (scripts/fake-google.ts) and restarts the host so that every Google
+# call goes to it. `google calls` prints and saves the API requests that the fake received.
+cmd_google() {
+  need_run
+  case "${1:-}" in
+    start)
+      [ -z "${GOOGLE_API_BASE:-}" ] || die "the fake Google already runs at $GOOGLE_API_BASE"
+      local port; port="$(free_port)"
+      env -i "${CLEAN_ENV[@]}" nohup bun "$SCRIPT_DIR/fake-google.ts" --port "$port" >>"$RUN_DIR/logs/fake-google.log" 2>&1 &
+      echo $! >"$RUN_DIR/google.pid"
+      local url="http://127.0.0.1:$port"
+      for _ in $(seq 1 50); do curl -fsS "$url/_calls" >/dev/null 2>&1 && break; sleep 0.1; done
+      curl -fsS "$url/_calls" >/dev/null 2>&1 || die "the fake Google did not start; see $RUN_DIR/logs/fake-google.log"
+      printf "GOOGLE_API_BASE='%s'\n" "$url" >>"$RUN_DIR/state.env"
+      GOOGLE_API_BASE="$url"
+      printf 'Fake Google is ready at %s\n' "$url"
+      cmd_restart
+      ;;
+    calls)
+      [ -n "${GOOGLE_API_BASE:-}" ] || die "no fake Google in this run; run 'google start' first"
+      local out; out="$EVIDENCE_DIR/google-calls-$(date +%H%M%S).json"
+      curl -fsS "$GOOGLE_API_BASE/_calls" | jq . | tee "$out"
+      printf '[saved %s]\n' "$out" >&2
+      ;;
+    *) die "usage: staf-verify.sh google start|calls" ;;
+  esac
+}
+
 cmd_login() {
   [ "${1:-}" = codex ] || die "usage: staf-verify.sh login codex (Claude Code uses this machine's own sign-in)"
   mkdir -p "$REAL_HOME/harness"
@@ -217,10 +252,12 @@ cmd_down() {
     local left; left="$(sqlite3 "$STAF_HOME_DIR/staf.db" 'select count(*) from threads' 2>/dev/null || echo '?')"
     [ "$left" = 0 ] || printf 'warning: %s thread(s) remain. Harness sessions for them stay in the harness homes, such as ~/.claude/projects. Delete threads before down to remove them.\n' "$left" >&2
   fi
-  if [ -f "$RUN_DIR/chrome.pid" ]; then
-    kill "$(cat "$RUN_DIR/chrome.pid")" 2>/dev/null || true
-    rm -f "$RUN_DIR/chrome.pid"
-  fi
+  local pidfile
+  for pidfile in "$RUN_DIR/chrome.pid" "$RUN_DIR/google.pid"; do
+    [ -f "$pidfile" ] || continue
+    kill "$(cat "$pidfile")" 2>/dev/null || true
+    rm -f "$pidfile"
+  done
   stop_host
   sleep 0.3
   # rm -rf removes the harness link itself, never the persistent folder that it points to.
@@ -235,6 +272,7 @@ case "${1:-}" in
   restart) shift; cmd_restart "$@" ;;
   cli) shift; cmd_cli "$@" ;;
   browser) shift; cmd_browser "$@" ;;
+  google) shift; cmd_google "$@" ;;
   down) cmd_down ;;
-  *) sed -n '2,16p' "$0"; exit 2 ;;
+  *) sed -n '2,18p' "$0"; exit 2 ;;
 esac

@@ -12,8 +12,9 @@ host process over HTTP and server-sent events:
 - **CLI**: `staf ask`, `staf chat`, `staf threads`, `staf memory`, `staf auth`, and others.
 
 Most journeys run on the fake harness, which needs no model. The real-harness journey runs real
-Codex and Claude Code turns, which also covers the MCP bridge that harnesses call. Antigravity,
-`staf tool` for scheduled scripts, Gmail, and Web Push are not covered yet.
+Codex and Claude Code turns, which also covers the MCP bridge that harnesses call. The Google
+Calendar journey runs real turns against a fake Google server. Antigravity, `staf tool` for
+scheduled scripts, Gmail's own tools, and Web Push are not covered yet.
 
 Everything goes through one helper, `scripts/staf-verify.sh`. Run it from anywhere. It finds the
 repo from its own path. Below, `$V` means
@@ -76,9 +77,22 @@ $V up --real [run-id]
 - The host starts with a clean environment, so variables from the agent session that runs the
   check do not reach the harnesses.
 
-Use real mode only for [the real-harness journey](features/real-harness.md), and only when a change
-touches a harness adapter, the MCP bridge, or anything else that the fake harness skips. Each
-turn uses a little real model time.
+Use real mode only for [the real-harness journey](features/real-harness.md) and
+[the Google Calendar journey](features/calendar.md), and only when a change touches a harness
+adapter, the MCP bridge, or anything else that the fake harness skips. Each turn uses a little
+real model time.
+
+### Fake Google
+
+```sh
+$V google start     # start this run's fake Google and restart the host on it
+$V google calls     # print the Google API calls that it received, and save them to evidence/
+```
+
+`google start` runs `scripts/fake-google.ts` on a free port and restarts the host with
+`STAF_GOOGLE_API_BASE` set to it, so Google sign-in, tokens, Gmail's profile, and Google Calendar
+all go to the fake. Consent is automatic: the sign-in tab returns to Staf at once. Later `restart`s
+keep the setting, and `down` stops the fake. It works in fake and real mode. Nothing reaches Google.
 
 ## Doctor
 
