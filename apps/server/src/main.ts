@@ -45,6 +45,9 @@ Environment:
   STAF_GOOGLE_API_BASE
                       Send Google sign-in and API calls to this address instead of Google,
                       for testing against a fake Google server
+  STAF_DISCORD_API_BASE, STAF_SLACK_API_BASE
+                      Send Discord or Slack bot traffic to this address instead, for testing
+                      against a fake Discord or Slack server
 `;
 
 async function serve(): Promise<number> {
@@ -56,6 +59,8 @@ async function serve(): Promise<number> {
     port: resolvePort(),
     harnessOverride: process.env.STAF_HARNESS ?? null,
     googleApiBase: process.env.STAF_GOOGLE_API_BASE ?? null,
+    discordApiBase: process.env.STAF_DISCORD_API_BASE ?? null,
+    slackApiBase: process.env.STAF_SLACK_API_BASE ?? null,
     web,
     development: process.env.NODE_ENV !== "production",
   });

@@ -46,6 +46,7 @@ import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
+import type { ConnectionService } from "./messaging/connections.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
 import type { PushService } from "./push.ts";
 import { pwaRoutes } from "./pwa.ts";
@@ -68,6 +69,7 @@ export interface HttpOptions {
   requests: PendingRequestService;
   google: GoogleAccount;
   push: PushService;
+  connections: ConnectionService;
   agents: Agents;
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
@@ -366,6 +368,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = req.params.id!;
         if (id === DEFAULT_AGENT_ID) throw new ChatError(400, "The default agent cannot be deleted.");
         if (!options.agents.get(id, ctx.person.id)) throw new AgentNotFoundError(id);
+        options.connections.removeForAgent(id, ctx.person.id);
         await chat.deleteThreadsOf(id, ctx.person.id);
         options.scheduler.deleteTasksForAgent(id, ctx.person.id);
         options.memory.deleteForAgent(id, ctx.person.id);
@@ -373,6 +376,48 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
+    },
+    "/api/agents/:id/connections": {
+      GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const platform = body.platform === "discord" || body.platform === "slack" ? body.platform : null;
+        if (!platform) throw new ChatError(400, 'Choose "discord" or "slack".');
+        const created = options.connections.create(
+          req.params.id!,
+          {
+            platform,
+            botToken: typeof body.botToken === "string" ? body.botToken : "",
+            ...(typeof body.appToken === "string" ? { appToken: body.appToken } : {}),
+          },
+          ctx.person.id,
+        );
+        return json(created, 201);
+      }),
+    },
+    "/api/connections/:id": {
+      PATCH: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        return json(
+          options.connections.update(
+            req.params.id!,
+            {
+              ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
+              ...(typeof body.deliverScheduled === "boolean" ? { deliverScheduled: body.deliverScheduled } : {}),
+              ...(typeof body.botToken === "string" ? { botToken: body.botToken } : {}),
+              ...(typeof body.appToken === "string" ? { appToken: body.appToken } : {}),
+            },
+            ctx.person.id,
+          ),
+        );
+      }),
+      DELETE: api((req, _server, ctx) => {
+        options.connections.delete(req.params.id!, ctx.person.id);
+        return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/connections/:id/relink": {
+      POST: api((req, _server, ctx) => json(options.connections.relink(req.params.id!, ctx.person.id))),
     },
     "/api/agents/:id/memories": {
       GET: api((req, _server, ctx) => json(options.memory.getSnapshot(req.params.id!, ctx.person.id))),

@@ -19,6 +19,7 @@ import { FakeHarness } from "./harness/fake.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
+import { ConnectionService } from "./messaging/connections.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
 import { Calendar } from "./plugins/calendar.ts";
@@ -46,6 +47,12 @@ export interface AppOptions {
   googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
   googleApiBase?: string | null;
+  /** Sends every Discord call to this REST base instead of Discord, for a fake Discord in checks. */
+  discordApiBase?: string | null;
+  /** Sends every Slack call to this Web API base instead of Slack, for a fake Slack in checks. */
+  slackApiBase?: string | null;
+  /** How often a bot may edit a streaming answer. Tests shorten it. */
+  messagingEditIntervalMs?: number;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** How long one push delivery may take. Tests shorten it. */
@@ -72,6 +79,7 @@ export interface App {
   gmail: Gmail;
   calendar: Calendar;
   push: PushService;
+  connections: ConnectionService;
   store: Store;
   runTokens: RunTokenStore;
   stop(): Promise<void>;
@@ -178,6 +186,17 @@ export function createApp(options: AppOptions): App {
     ...(options.scriptRunner ? { scriptRunner: options.scriptRunner } : {}),
     ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
+  const connections = new ConnectionService({
+    store,
+    secrets,
+    agents,
+    chat,
+    requests,
+    bus,
+    discordApiBase: options.discordApiBase ?? null,
+    slackApiBase: options.slackApiBase ?? null,
+    ...(options.messagingEditIntervalMs !== undefined ? { editIntervalMs: options.messagingEditIntervalMs } : {}),
+  });
   const auth = new AuthService({
     store,
     agents,
@@ -185,6 +204,7 @@ export function createApp(options: AppOptions): App {
     bus,
     getServerOrigin: getExternalOrigin,
     onBeforeDeletePerson: async (personId) => {
+      connections.removeForPerson(personId);
       await chat.deleteThreadsOfPerson(personId);
     },
   });
@@ -211,6 +231,7 @@ export function createApp(options: AppOptions): App {
   });
   scheduler.start();
   push.start();
+  connections.start();
 
   const server = startHttp({
     hostname: options.hostname,
@@ -225,6 +246,7 @@ export function createApp(options: AppOptions): App {
     requests,
     google,
     push,
+    connections,
     agents,
     bus,
     harnesses,
@@ -252,10 +274,12 @@ export function createApp(options: AppOptions): App {
     gmail,
     calendar,
     push,
+    connections,
     store,
     runTokens,
     async stop() {
       push.stop();
+      connections.stop();
       requests.cancelAll("Staf is shutting down.");
       // Stop the scheduler first, so that no tick starts a summary after the turns stop.
       await scheduler.stop();

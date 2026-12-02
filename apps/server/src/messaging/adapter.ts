@@ -1,0 +1,125 @@
+import type { ConnectionState } from "@staf/protocol";
+
+/** Where a bot posts: a channel, and for Slack a thread in it, or for Discord a message to reply to. */
+export interface ReplyTarget {
+  channelId: string;
+  /** Slack's thread (`thread_ts`). */
+  threadId?: string;
+  /** Discord's message that the post replies to. */
+  replyTo?: string;
+}
+
+export interface MessageRef {
+  channelId: string;
+  messageId: string;
+}
+
+export interface Posted extends MessageRef {
+  /** Conversation keys that lead back to this post's Staf thread when the person replies to it. */
+  keys: string[];
+  /** Where a long answer's next part goes. */
+  next: ReplyTarget;
+}
+
+export interface InboundFile {
+  name: string;
+  mimeType: string | null;
+  size: number | null;
+  url: string;
+}
+
+/**
+ * What a person did in a bot conversation, the same for every platform. Every event has the
+ * platform's own ID for it, which Staf records so that a redelivery is handled once.
+ */
+export type InboundEvent =
+  | {
+      kind: "message";
+      id: string;
+      userId: string;
+      text: string;
+      files: InboundFile[];
+      /** Conversation keys to try, in order, for the Staf thread that this message continues. */
+      continues: string[];
+      /** Keys that lead to this message's thread from now on. */
+      binds: string[];
+      /** Where the answer goes. */
+      reply: ReplyTarget;
+    }
+  | {
+      /** Start a fresh conversation, such as Discord's `/new`. */
+      kind: "new";
+      id: string;
+      userId: string;
+      /** Keys that stop leading to the current thread. */
+      forgets: string[];
+      respond(text: string): Promise<void>;
+    }
+  | {
+      /** The person pressed Approve or Reject on an approval card. */
+      kind: "decision";
+      id: string;
+      userId: string;
+      requestId: string;
+      approve: boolean;
+      /** Tells the platform that the press was received. */
+      acknowledge(): Promise<void>;
+    };
+
+export interface AdapterListener {
+  event(event: InboundEvent): void;
+  state(state: Exclude<ConnectionState, "off">, detail?: { error?: string; botName?: string }): void;
+}
+
+/**
+ * One messaging platform behind the same small interface. An adapter keeps its own socket
+ * open, reconnects with backoff, and turns the platform's events into `InboundEvent`s.
+ */
+export interface MessagingAdapter {
+  /** The longest message that the platform accepts, in characters. */
+  readonly maxLength: number;
+  /** How often a streaming answer may be edited, within the platform's rate limits. */
+  readonly editIntervalMs: number;
+  start(listener: AdapterListener): void;
+  /** Closes the socket. The adapter does not reconnect after this. */
+  stop(): void;
+  post(target: ReplyTarget, text: string): Promise<Posted>;
+  /** Posts an approval card with Approve and Reject buttons for a pending request. */
+  postApproval(target: ReplyTarget, text: string, requestId: string): Promise<Posted>;
+  /** Replaces a post's text and removes its buttons. */
+  edit(message: MessageRef, text: string): Promise<void>;
+  /** The person's direct message with the bot. */
+  direct(userId: string): Promise<ReplyTarget>;
+  download(file: InboundFile): Promise<Uint8Array>;
+  /** Formats the small step summary line under an answer. */
+  footnote(line: string): string;
+}
+
+/** An error that retrying cannot fix, such as a rejected token. */
+export class FatalConnectionError extends Error {}
+
+/** Waits before the next reconnect: 1 s, 2 s, 4 s, up to a minute, with some jitter. */
+export function backoffMs(attempt: number): number {
+  return Math.min(60_000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 500);
+}
+
+/** Splits text into parts no longer than `max`, at a line break or a space where it can. */
+export function splitText(text: string, max: number): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf("\n", max);
+    let skip = 1;
+    if (cut <= 0) {
+      cut = rest.lastIndexOf(" ", max);
+    }
+    if (cut <= 0) {
+      cut = max;
+      skip = 0;
+    }
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut + skip);
+  }
+  parts.push(rest);
+  return parts.filter((part) => part.trim() !== "");
+}
