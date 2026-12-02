@@ -4,7 +4,7 @@ Staf is a personal agent host for a household. It runs existing agent harnesses 
 through Codex, Gemini through Antigravity, and Claude through Claude Code) and gives them
 a simple chat interface in the browser and the terminal. Read the [specification](docs/spec.md) for the design and the delivery plan.
 
-Status: slices 1 through 5 are done. Chat works in the web app and the CLI on all three
+Status: slices 1 through 7 are done. Chat works in the web app and the CLI on all three
 harnesses. Households can add multiple people with Argon2id password sign-in, `HttpOnly`
 session cookies, CLI authentication (`staf auth`), one-time invite and password-reset
 links, and strict per-person isolation across agents, threads, scheduled tasks, memory,
@@ -17,13 +17,13 @@ reasoning level, and fast mode, and every harness connects to Staf's local MCP s
 through `staf mcp-bridge` with scoped run tokens (`attach_file`, agent-scoped scheduled
 tasks with optional workspace scripts and `staf tool`, FTS5 `conversation_search`,
 per-agent `memory` with scheduled-run proposals and `staf memory`, person-scoped secrets
-via `request_secret`, direct PKCE Gmail OAuth, and opt-in Gmail read/write tools with
-inline approvals).
+via `request_secret`, one direct PKCE Google connection per person, and opt-in Gmail and
+Google Calendar read/write tools with inline approvals).
 
 ## Documentation
 
-- [Agents](docs/agents.md): agent folders, settings, harness apps, and examples
-- [Automations, scripts, and integrations](docs/automations.md): scheduled scripts, `staf tool`, Gmail OAuth, secrets, and approvals
+- [Agents](docs/agents.md): agent folders, settings, harness apps, Google Calendar, and examples
+- [Automations, scripts, and integrations](docs/automations.md): scheduled scripts, `staf tool`, Google OAuth for Gmail and Calendar, secrets, and approvals
 - [Running Staf](docs/deployment.md): where files live, backups, and running Staf as a service
 - [Specification](docs/spec.md): the design and the delivery slices
 - [Decisions](docs/decisions.md): what was decided, and why

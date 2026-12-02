@@ -3,6 +3,31 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-01 — One Google connection per person, with services added by incremental consent
+
+Google Calendar (slice 7) needs the same OAuth client, sign-in, and tokens as Gmail. Staf
+now splits the old Gmail plugin in two layers. A person-scoped Google account owns the
+OAuth client (with the household fallback to the owner's client), the PKCE sign-in, the
+stored tokens, refresh, and the guard against requests that outlive a disconnect. Gmail
+and Calendar are thin API modules on top of it. What a person granted is a set of Google
+services, which Staf derives from the token's scopes, so code asks "does this person have
+Calendar?" in one place instead of checking scopes or flags everywhere.
+
+Adding a service asks Google for that service's scopes with `include_granted_scopes=true`.
+Google returns a token that carries the new scopes and the earlier ones, so a person who
+adds Calendar consents once more and keeps Gmail. A person can also connect Calendar
+without Gmail. Calendar asks for `calendar.readonly`, to list calendars and read events,
+and `calendar.events`, to change events.
+
+Why one connection and not a second one for Calendar: Google issues one refresh token per
+client and account, and a second sign-in would replace the first. One connection also
+means one Disconnect, which removes both services.
+
+The stored secret keys (`gmail.client_id`, `gmail.client_secret`, `gmail.oauth_tokens`) and
+the callback path `/api/plugins/gmail/callback` keep their Gmail names, because live
+installs already store them and registered that redirect URI with Google. Tokens saved
+before this change have Gmail's scopes, so they still read as a Gmail connection.
+
 ## 2026-12-01 — Staf replaces the household's general assistants
 
 Staf's purpose widens from email, a newspaper, and recurring tasks to replacing ChatGPT,

@@ -45,7 +45,7 @@ defaults shown.
 | `harnessApps` | `[]` | Apps that come with the harness account, by name or ID. See below. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf MCP tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `gmail_read`, `gmail_write`). The Gmail tools start disabled and need a connected Gmail account. All other built-in tools start enabled; set any key to `false` to restrict it, or toggle them in the agent panel's **Tools** tab. |
+| `tools` | `{}` | Per-agent overrides for built-in Staf MCP tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled; set any key to `false` to restrict it, or toggle them in the agent panel's **Tools** tab. |
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
@@ -147,6 +147,43 @@ A Gemini agent that thinks less, for faster answers:
   "effort": "low"
 }
 ```
+
+## Google Calendar
+
+An agent can read a person's Google Calendar and propose changes to it. Each change waits
+for the person's approval, like a Gmail send. Calendar uses the same Google connection
+and the same Google Cloud OAuth client as Gmail. It is off for every agent until a person
+allows it.
+
+**Set it up once per person:**
+
+1. In the Google Cloud project that holds your OAuth client, open **APIs & Services →
+   Library** and enable the **Google Calendar API**. (Gmail needs the **Gmail API**.) A new
+   project also needs the OAuth client and test users, as **Settings → Integrations**
+   explains under "How to create your Google Cloud OAuth credentials".
+2. Open **Settings → Integrations**. On the **Google** card, click **Connect Google
+   Calendar**, or **Add Google Calendar** when Gmail is already connected. Google asks for
+   consent once more and keeps Gmail.
+3. Under **Google Calendar**, check **Read** and, if you want, **Propose changes** for each
+   agent that should use your calendar. The agent's **Tools** tab has the same switches.
+
+You can also ask an agent in chat to connect Google Calendar. It calls
+`gmail_start_connect` with the service `calendar` and gives you the sign-in link.
+
+**Tools:**
+
+| Permission | Tools | What happens |
+|---|---|---|
+| **Read** (`calendar_read`) | `calendar_list_calendars`, `calendar_list_events`, `calendar_get_event` | Lists calendars, lists events in a time range (the next 7 days by default) with an optional text search, and reads one event. Event text comes back marked as untrusted, because other people write event titles and notes. |
+| **Propose changes** (`calendar_write`) | `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` | Shows an approval card with the event's title, its time in plain words, the calendar, and the guests. Staf changes the calendar only after you click **Approve**. |
+
+Google emails an event's guests only when the agent asks to notify them and the approval
+card says **Notify guests: Yes**. Otherwise Staf tells Google not to send updates.
+
+A scheduled task's script can read the calendar with `staf tool calendar_list_events`
+when its agent has **Read**. Scripts cannot propose changes, because nobody is there to
+approve them. Disconnecting Google in **Settings → Integrations** stops Calendar and Gmail
+for every agent.
 
 ## Creating and editing agents
 

@@ -1,7 +1,7 @@
 # Automations, scripts, and integrations
 
 Staf lets you combine time-based schedules, lightweight workspace scripts, and opt-in
-integrations (starting with Gmail) so that each agent can check for updates quietly and
+integrations (Gmail and Google Calendar) so that each agent can check for updates quietly and
 open a thread in your Inbox only when something actually needs attention.
 
 ## Three kinds of scheduled tasks
@@ -107,8 +107,9 @@ Because scheduled scripts run unattended with no active chat thread:
 - A script can only call tools that are enabled for its own agent in the agent's **Tools**
   tab (for example, `gmail_read` must be enabled before a script can call `gmail_search`).
 - Interactive or side-effecting tools that require a chat thread or human approval are
-  blocked during script runs: `attach_file`, `request_secret`, `gmail_send_message`, and
-  `gmail_modify_labels`. If a script detects something that needs a reply or a label
+  blocked during script runs: `attach_file`, `request_secret`, `gmail_send_message`,
+  `gmail_modify_labels`, `calendar_create_event`, `calendar_update_event`, and
+  `calendar_delete_event`. If a script detects something that needs a reply, a label, or a calendar
   change, print a summary to stdout so that the agent wakes up in an Inbox thread and asks
   for your approval there.
 - A run lasts at most 60 seconds. Each script starts in its own process group. When the
@@ -174,7 +175,7 @@ agent with the JSON output from the script and opens a thread in your Inbox. The
 marks the mail as seen before the summary exists, which is safe because Staf saves the
 output and retries a failed summary without running the script again.
 
-## Secrets, Gmail OAuth, and approvals
+## Secrets, Google OAuth, and approvals
 
 ### Person-scoped secrets
 
@@ -186,23 +187,30 @@ outside agent folders and outside SQLite chat transcripts.
   inline card inside the conversation. Values submitted in that card go straight to the
   host secret store and never appear in the chat transcript or in the model's context.
 
-### Connecting Gmail
+### Connecting Google (Gmail and Google Calendar)
 
-Gmail uses direct OAuth 2.0 with PKCE inside Staf — no external Gmail CLI is required.
-Each household member's Gmail connection and tokens are private to their own account and
-shared across the agents that they explicitly grant access to. Household members
-automatically inherit the host owner's Google Cloud OAuth Client ID and Secret (so one
-household Google Cloud project works for everyone listed under Test users), or they can
-override it with their own OAuth client credentials.
+Each person has one Google connection, which uses direct OAuth 2.0 with PKCE inside Staf.
+No external Gmail or Calendar CLI is required. The person grants Gmail, Google Calendar, or
+both on that connection. Each household member's connection and tokens are private to
+their own account and shared across the agents that they explicitly grant access to.
+Household members automatically inherit the host owner's Google Cloud OAuth Client ID and
+Secret (so one household Google Cloud project works for everyone listed under Test users),
+or they can override it with their own OAuth client credentials.
 
-1. Open **Settings → Integrations** (or ask any agent in chat to help you connect Gmail).
+1. Open **Settings → Integrations** (or ask any agent in chat to help you connect Gmail or
+   Google Calendar).
 2. Enter the Google Cloud OAuth Client ID and Client Secret for your personal Google Cloud
    project, with the redirect URI shown in **Settings → Integrations** (typically
-   `http://127.0.0.1:4280/api/plugins/gmail/callback`).
-3. Click **Connect Gmail** and finish Google's consent flow in your browser.
-4. Enable **Read Gmail** and/or **Draft, send, and label Gmail** for the specific agents
-   that should have access — either right on the **Settings → Integrations** card or in
-   each agent's **Tools** tab.
+   `http://127.0.0.1:4280/api/plugins/gmail/callback`). In that project, enable the
+   **Gmail API**, the **Google Calendar API**, or both.
+3. Click **Connect Gmail** or **Connect Google Calendar** and finish Google's consent flow
+   in your browser. To add the other service later, click **Add Gmail** or **Add Google
+   Calendar**. Google asks for consent once more and keeps what you granted before.
+4. Under each granted service, choose which agents may use it. You can also do this in each
+   agent's **Tools** tab.
+
+**Disconnect** removes the whole Google connection, so agents lose Gmail and Google
+Calendar together. Deleting a person deletes their connection with their other secrets.
 
 When you change an agent's enabled tools, Staf automatically resets idle harness sessions
 for that agent so that persistent-session harnesses such as Codex pick up the updated tool
@@ -219,6 +227,16 @@ Email access is off by default for every agent and splits into two independent t
   plus `gmail_send_message` and `gmail_modify_labels`, which pause and show an inline
   approval card in the thread before Staf touches Gmail.
 
+Google Calendar access is also off by default and splits the same way:
+
+- **Google Calendar (read) (`calendar_read`)**: enables `calendar_list_calendars`,
+  `calendar_list_events`, and `calendar_get_event`. Event text is returned with the same
+  untrusted-content marker as email, because other people write event titles and notes.
+- **Google Calendar (propose changes) (`calendar_write`)**: enables
+  `calendar_create_event`, `calendar_update_event`, and `calendar_delete_event`. Each one
+  pauses for an approval card before Staf changes the calendar.
+
 When an approval card appears, you can review the exact recipients, subject, body, or
-label changes and click **Approve** or **Reject**. Rejecting returns a clear denial to the
-agent without sending or modifying anything.
+label changes, or the event's title, time, calendar, and guests, and click **Approve** or
+**Reject**. Rejecting returns a clear denial to the agent without sending or modifying
+anything. Google emails an event's guests only when the card says **Notify guests: Yes**.

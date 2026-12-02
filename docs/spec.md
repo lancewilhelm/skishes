@@ -1,6 +1,6 @@
 # Staf specification
 
-Slices 1–6 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
+Slices 1–7 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
 What remains of it is confinement for scheduled scripts on Linux.
 [Road to daily use](#road-to-daily-use) lists the next slices, and the
 [product backlog](#product-backlog) records features for later.
@@ -59,7 +59,7 @@ lack: household integrations, schedules, an inbox, approvals, and a simple inter
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without opening a thread or starting an agent. |
 | **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
-| **Plugin** | An integration, such as Gmail. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
+| **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. **Planned.** |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
@@ -143,7 +143,7 @@ interrupted). The web app and the CLI only ever see these normalized events.
 
 ## Staf tools and approvals
 
-The Staf MCP server provides the tools that harnesses do not have, such as Gmail,
+The Staf MCP server provides the tools that harnesses do not have, such as Gmail, Google Calendar,
 inbox delivery, memory, and asking a person a question. Every harness reaches it through
 `staf mcp-bridge`, a small stdio process that forwards calls to the host.
 
@@ -430,7 +430,22 @@ point the host runs as a service on the owner's MacBook or Linux box.
 
 7. **Google Calendar.** Agents can read a person's calendar and propose changes, which
    wait for approval like a Gmail send. It reuses the person's Google OAuth client from
-   Gmail and is off for each agent until a person allows it.
+   Gmail and is off for each agent until a person allows it. Done:
+   - Each person has one Google connection. What they granted is a set of Google services
+     (Gmail, Google Calendar), which Staf derives from the token's scopes. Adding a service
+     uses incremental consent (`include_granted_scopes`), so the person keeps what they
+     granted before. **Settings → Integrations** shows one Google card with each service,
+     whether it is granted, and its agent checkboxes.
+   - `calendar_read` lists calendars, lists events in a time range with an optional text
+     search, and reads one event. Event text carries the untrusted-content notice.
+     `calendar_write` creates, changes, and deletes events. Each change waits for an
+     approval card with the event's title, time, calendar, and guests. Staf sends
+     `sendUpdates=none` unless the approved request says to notify the guests.
+   - Scheduled scripts can read Calendar through the agent's grant and cannot change it.
+     Disconnecting Google or deleting a person removes Calendar with Gmail.
+   - `STAF_GOOGLE_API_BASE` points a host at a fake Google. The verify-staf skill's
+     [Calendar recipe](../.claude/skills/verify-staf/features/calendar.md) uses it for a
+     real Codex turn that reads events and proposes one that waits for approval.
 8. **Discord and Slack connections.** A person can connect any agent to its own Discord
    bot, Slack bot, or both, as described under **Messaging connections**. Nothing is
    connected by default.
