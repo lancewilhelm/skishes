@@ -204,7 +204,9 @@ export function serviceStatus(options: ServiceOptions): string {
   }
   const lines = [`Service: ${options.label}`, `Service file: ${state.installed ? manager.file : "missing"}`];
   lines.push(`Running: ${runningText(manager.name, state)}`);
-  lines.push(`Log: ${logPath(options)}`, ...manager.notes());
+  const installed = manager.installedEnvironment();
+  const logOptions = installed ? { ...options, env: installed } : options;
+  lines.push(`Log: ${logPath(logOptions)}`, ...manager.notes());
   return lines.join("\n");
 }
 
@@ -333,7 +335,8 @@ function systemd(options: ServiceOptions): ServiceManager {
       systemctl("restart", unit);
     },
     unload() {
-      options.systemctl(["--user", "disable", "--now", unit]);
+      if (existsSync(file)) systemctl("disable", "--now", unit);
+      else systemctl("stop", unit);
       rmSync(file, { force: true });
       systemctl("daemon-reload");
     },

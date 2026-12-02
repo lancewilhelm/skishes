@@ -1,7 +1,6 @@
 # Staf specification
 
-Slices 1–8 are complete, and so is most of the [post-Slice 6 repair plan](#post-slice-6-repair-plan).
-What remains of it is confinement for scheduled scripts on Linux.
+Slices 1–8 and the [post-Slice 6 repair plan](#post-slice-6-repair-plan) are complete.
 [Road to daily use](#road-to-daily-use) lists the next slices, and the
 [product backlog](#product-backlog) records features for later.
 
@@ -211,18 +210,14 @@ expires or is revoked. Tabs share a stream only within the same session. The
 host runs turns independently of those connections. Reopening a thread loads
 its current state, including progress from a turn that is still running.
 
-- **Scheduled scripts on macOS.** Staf launches agent-written scripts under the native
-  OS sandbox. They can use Apple’s shell and Python tools, keep state in their agent
-  workspace, and use a private temporary directory. Staf gives each run a private
-  tool socket. The script can call its agent’s enabled integrations through that
-  socket. Direct network connections are blocked. A quiet poll finishes without
-  starting a harness. A sandbox setup failure records a failed task.
-- **Planned.** Linux script confinement and grants for network destinations. Each
-  person can approve a public destination for a job. The host owner chooses which
-  home-network services people can grant. Grants survive edits within the approved
-  destination and operation. Until then, Staf refuses to run a task's script outside macOS
-  unless the host owner sets `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`, which gives scripts the
-  host user's access.
+- **Scheduled scripts.** Staf uses the native sandbox on macOS and bubblewrap on
+  Linux. Scripts can use system tools, keep state in the agent's workspace, and use
+  a private temporary directory. Direct network access is blocked. A private socket
+  lets each script call its agent's enabled integrations. A quiet poll finishes
+  without starting a harness. A sandbox setup failure records a failed task.
+- **Planned.** A person can approve a public network destination for a job. The
+  host owner chooses which home-network services people can grant. Grants survive
+  edits within the approved destination and operation.
 - The host listens on loopback by default. Remote access requires a password and
   an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
 - Harness runs use each harness's sandbox. For Codex, chat runs in `workspace-write`
@@ -410,13 +405,13 @@ records the commit and the check for each one. In short:
   in a reply load only when the reader asks.
 - **Long threads (findings 14–16).** Dividers, startup loading, and sending a message
   no longer repeat work in proportion to the thread's length.
-- **The host stays up on a Mac.** `staf service install` runs it as a launchd agent
-  that starts at login and restarts after a crash, so scheduled jobs keep running.
-
-What remains is finding 1 on Linux. Staf refuses scripts there unless the host owner
-opts in, and a confined runner comes with the move to a Linux server. A Python job
-should keep its workspace state and call its agent's approved integration tools, and
-the script should reach only its permitted files and connections.
+- **The host stays running as a service.** `staf service install` uses launchd on macOS
+  and a systemd user unit on Linux. Both restart Staf after a crash. On Linux,
+  enable lingering to start at boot and keep running after logout.
+- **Scheduled scripts on Linux.** Bubblewrap gives a script its own filesystem and
+  network namespaces. It can write to its workspace and use a temporary folder.
+  Staf exposes its allowed tools through a socket for that run. Staf otherwise blocks
+  scheduled scripts unless the host owner explicitly allows unsandboxed scripts.
 
 **Planned network permissions for jobs.** A person can approve a public
 destination and operation for one job. For a home-network service, the host
@@ -503,8 +498,7 @@ After daily use starts, real use decides the order of the following work:
   thread. It should do so on its own when a provider reports a usage limit, and say so in
   the thread.
 - **Importing memory** from ChatGPT and Hermes Agent.
-- **More hosts.** A systemd service and confined scripts on Linux, then a Docker image for
-  Unraid.
+- **More hosts.** A Docker image for Unraid.
 
 **Open question: what is a long project?** It could be its own agent, or a group of
 threads with shared files and notes, like ChatGPT Projects. Decide this from how the
@@ -565,7 +559,8 @@ The remaining ideas have no assigned slice or release date.
   password in **Settings → Account** enforces session authentication and closes this gap.
 - Signing in to ChatGPT from the web app works only in a browser on the same computer,
   because Codex receives the answer on a local port.
-- How Antigravity and Claude sign in on a headless Linux server is untested.
+- Claude can use a sign-in that already exists on a Linux host. Setting up Claude and
+  Antigravity sign-ins on a fresh headless server still needs testing.
 
 - Codex sometimes runs commands through its `exec` tool ("code mode"), which runs a
   short script. The app server does not report those calls, so they do not appear in

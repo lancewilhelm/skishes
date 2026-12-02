@@ -4,7 +4,7 @@ Staf is a personal agent host for a household. It runs existing agent harnesses 
 through Codex, Gemini through Antigravity, and Claude through Claude Code) and gives them
 a simple chat interface in the browser and the terminal. Read the [specification](docs/spec.md) for the design and the delivery plan.
 
-Status: slices 1 through 7 are done. Chat works in the web app and the CLI on all three
+Status: slices 1 through 8 are done. Chat works in the web app and the CLI on all three
 harnesses. Households can add multiple people with Argon2id password sign-in, `HttpOnly`
 session cookies, CLI authentication (`staf auth`), one-time invite and password-reset
 links, and strict per-person isolation across agents, threads, scheduled tasks, memory,
@@ -46,7 +46,8 @@ bun run build                 # writes dist/staf
 ```
 
 To keep Staf running after you close the terminal, so that scheduled tasks keep firing,
-install it as a service on macOS with `./dist/staf service install`. See
+install it as a service on macOS or Linux with `./dist/staf service install`. Run
+`./dist/staf doctor` to check the host. See
 [Running Staf](docs/deployment.md#an-always-on-server).
 
 In another terminal:

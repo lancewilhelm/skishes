@@ -64,10 +64,10 @@ saved output and retries the summary instead of the script:
 Use `staf tool` to call integrations. Staf supplies the integration credentials on the
 host when it handles the call.
 
-On macOS, scheduled jobs start under Apple's native sandbox whenever Staf runs.
-Python jobs use the Python 3 installation from Xcode or Apple's Command Line Tools
-in their standard locations. Docker is unnecessary. An existing job keeps its
-command, workspace files, schedule, and integration grants.
+On macOS, scheduled jobs use Apple's native sandbox. Install Xcode or Apple's
+Command Line Tools to run Python jobs. On Linux, install `bubblewrap` and restart
+Staf. A Python job uses the system Python 3. An existing job keeps its command,
+workspace files, schedule, and integration grants.
 
 - The workspace is the working directory and the script's home. Put persistent
   files there. The runner also supplies a private temporary directory for each run.
@@ -79,14 +79,10 @@ command, workspace files, schedule, and integration grants.
   **Scheduled tasks**. Staf records a failure. An integration check that needs Gmail
   should use `staf tool gmail_search`. **Planned:** per-job network destinations.
 
-On Linux and other systems besides macOS, Staf has no sandbox for scripts yet, so a
-script would run with the host user's full file and network access. Staf therefore
-refuses to run a task's script there, and records that on the task card, unless the
-host owner opts in by starting Staf with `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`. Tasks
-with only a prompt keep working without it. Opt in only when you trust every script
-that household members and agents can save. With the opt-in, the runner supplies the
-host's executable search path, the workspace home, the Staf URL, and a scoped tool
-token. **Planned:** a confined runner for Linux. [Security design](spec.md#security)
+On platforms where the script sandbox is unavailable, Staf blocks scripts and records
+the reason on the task card. Tasks that only have a prompt still run. The host owner
+can set `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1` to let scripts run with the host account's
+full access when the platform has no working sandbox. [Security design](spec.md#security)
 
 Inside the script, you can list or invoke any Staf MCP tool that is enabled for that agent:
 

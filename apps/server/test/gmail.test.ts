@@ -6,6 +6,7 @@ import { StafClient } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
 const apps: App[] = [];
 
@@ -185,8 +186,7 @@ function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Re
     port: 0,
     harnesses: [harness],
     googleFetch,
-    // Test scripts run in the Mac sandbox, or directly on a test machine without one.
-    scriptRunner: process.platform === "darwin" ? "mac-sandbox" : "unsandboxed",
+    scriptRunner: TEST_SCRIPT_RUNNER,
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");

@@ -42,10 +42,11 @@ sandboxes allow.
 
 ### Backups
 
-Stop Staf, then copy the whole `STAF_HOME` folder. That captures conversations, agents
-and their workspaces, and Staf's Codex sign-in. Antigravity and Claude sign in again on
-a new machine. To restore, copy it back before
-starting Staf.
+Stop Staf, then copy the whole `STAF_HOME` folder. That captures conversations, agents,
+workspaces, and integration credentials. To restore on the same machine, copy it back
+before starting Staf. When moving to a new machine, leave out `harness/`, `bin/`, and
+`cli-session.json`. Sign in to the providers again on the destination. Keep the source
+host stopped so that both copies do not run the same scheduled tasks.
 
 ## Running on your Mac today
 
@@ -142,13 +143,25 @@ For testing, `STAF_SERVICE_LABEL` (default `staf`), `STAF_SYSTEMD_USER_DIR` (def
 `~/.config/systemd/user`), `STAF_SYSTEMCTL`, and `STAF_LOGINCTL` change what `staf service`
 touches.
 
-### Linux (still planned)
+#### Install on another machine over SSH
 
-- Sign in to harnesses with `staf login codex --device-auth`, which works without a
-  browser on the server.
-- Scheduled tasks with a workspace script do not run on Linux unless you set
-  `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1`, because Staf cannot sandbox them there yet.
-  See [Automations](automations.md#calling-staf-tools-from-scripts-staf-tool).
+1. On your build machine, run `bun install --frozen-lockfile` in the checkout.
+2. Run `scripts/deploy.sh user@host`. The script builds for the host's Linux
+   architecture and installs the binary in `~/.local/bin/staf`. It only copies the binary.
+3. On the Linux host, install the provider command you want to use. Install
+   `bubblewrap` if you run [scheduled scripts](automations.md#safety-limits-for-script-runs).
+4. Run `~/.local/bin/staf service install` as the account that will run Staf. To reach
+   it through Tailscale, set `STAF_PUBLIC_URL` when you run the install command.
+5. Run `~/.local/bin/staf login codex --device-auth` to sign in to Staf's own Codex
+   profile. Follow the sign-in instructions in your browser. Claude uses the service
+   account's Claude Code sign-in.
+6. Run `~/.local/bin/staf doctor` to check the running service, owner password,
+   configured URL, provider commands, and script sandbox. Open Staf and try a chat
+   with the provider you signed in to.
+
+To update, run the deploy script again, then run `systemctl --user restart staf.service`
+on the host. To check the new process, run `staf doctor`. If you change the public URL,
+port, or other service settings, rerun `staf service install` with those settings.
 
 ### Unraid (Planned)
 
@@ -195,6 +208,11 @@ tailscale serve --bg 4280
 Setting `STAF_PUBLIC_URL` automatically adds that hostname to Staf's allowed `Host` list,
 and it makes household invite links created from `127.0.0.1` use your Tailscale HTTPS
 address so that family members can open them on their phones.
+
+If another app already uses Tailscale HTTPS on port 443, you can give Staf its own
+port. For example, use `tailscale serve --bg --https=4280 http://127.0.0.1:4280`
+and set `STAF_PUBLIC_URL=https://your-machine.tail12345.ts.net:4280`. Include the
+port in the Google OAuth redirect URI if you connect Gmail or Calendar.
 
 If you use a separate reverse proxy on your home network (such as Caddy, Nginx, or
 Traefik), set `STAF_PUBLIC_URL` (and, if needed, a comma-separated `STAF_ALLOWED_HOSTS`

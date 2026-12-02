@@ -10,11 +10,10 @@ import {
 import { type Agent, AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
-import { resolveScriptRunner, type ScriptRunner } from "./config.ts";
 import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
-import { startMacScriptRunner } from "./mac-script-runner.ts";
 import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
+import { resolveScriptRunner, startConfinedScript, type ScriptRunner } from "./script-runner.ts";
 import {
   DEFAULT_PERSON_ID,
   publicScheduledTask,
@@ -37,10 +36,6 @@ const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
 const ANTIGRAVITY_ERROR =
   "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
 const SHUTTING_DOWN = "Staf stopped before this run finished.";
-const SCRIPTS_REFUSED =
-  "Staf can sandbox scheduled scripts only on macOS for now, so it did not run this script. " +
-  "To run scripts on this computer with your user account's full access, start Staf with " +
-  "STAF_ALLOW_UNSANDBOXED_SCRIPTS=1. Tasks without a script still run.";
 /** Waits before the second, third, and fourth summary attempts for a saved batch. */
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
@@ -54,7 +49,7 @@ export interface SchedulerScriptOptions {
   getServerUrl?: (() => string | null) | null;
   stafHome?: string | null;
   scriptTimeoutMs?: number;
-  /** Defaults to what this platform and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  /** Defaults to what this platform, bubblewrap, and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
 }
 
@@ -504,32 +499,33 @@ export class Scheduler {
     taskId: string,
     script: string,
   ): Promise<ScriptOutcome> {
-    if (this.scriptRunner === "refused") return { status: "failed", error: SCRIPTS_REFUSED };
+    const runner = this.scriptRunner;
+    if (runner.kind === "refused") return { status: "failed", error: runner.reason };
     let tokenHandle: { token: string; end: () => void } | null = null;
-    let mac: Awaited<ReturnType<typeof startMacScriptRunner>> | undefined;
+    let confined: Awaited<ReturnType<typeof startConfinedScript>> | undefined;
     try {
       const serverUrl = this.getServerUrl?.() ?? null;
       tokenHandle = this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
-      if (this.scriptRunner === "mac-sandbox") {
+      if (runner.kind !== "unsandboxed") {
         const handleMessage = this.scriptOptions.handleScriptTool;
         if (!this.stafHome || !tokenHandle || !handleMessage) {
-          throw new Error("The isolated Mac runner is unavailable.");
+          throw new Error("The script sandbox is unavailable.");
         }
-        mac = await startMacScriptRunner({
+        confined = await startConfinedScript(runner, {
           workspace, stafHome: this.stafHome, personId, agentId, script,
           token: tokenHandle.token, handleMessage,
         });
       }
-      const binDir = !mac && this.stafHome ? ensureStafBinShim(this.stafHome) : null;
+      const binDir = !confined && this.stafHome ? ensureStafBinShim(this.stafHome) : null;
       const executablePath = process.env.PATH || "/usr/bin:/bin";
-      const proc = Bun.spawn(mac?.command ?? ["/bin/sh", "-c", script], {
+      const proc = Bun.spawn(confined?.command ?? ["/bin/sh", "-c", script], {
         cwd: workspace,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
         // The script leads a new process group, so one signal reaches every process it starts.
         detached: true,
-        env: mac?.env ?? {
+        env: confined?.env ?? {
           HOME: workspace,
           PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
           ...(serverUrl ? { STAF_URL: serverUrl } : {}),
@@ -587,7 +583,7 @@ export class Scheduler {
       };
     } finally {
       tokenHandle?.end();
-      await mac?.close();
+      await confined?.close();
     }
   }
 

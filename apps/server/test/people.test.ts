@@ -6,6 +6,7 @@ import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
 import { resolvePaths, VERSION } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
 const apps: App[] = [];
 
@@ -27,8 +28,7 @@ function startApp(options?: {
     port: 0,
     harnesses: [fake],
     ...(options?.googleFetch ? { googleFetch: options.googleFetch } : {}),
-    // Test scripts run in the Mac sandbox, or directly on a test machine without one.
-    scriptRunner: process.platform === "darwin" ? "mac-sandbox" : "unsandboxed",
+    scriptRunner: TEST_SCRIPT_RUNNER,
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");

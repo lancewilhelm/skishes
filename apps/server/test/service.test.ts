@@ -297,7 +297,9 @@ WantedBy=default.target
     ]);
     expect(output).toContain("Lingering: on");
     expect(serviceState(options)).toEqual({ installed: true, loaded: true, pid: 200 });
-    expect(serviceStatus(options)).toContain("Running: yes, PID 200");
+    const status = serviceStatus({ ...options, env: {} });
+    expect(status).toContain("Running: yes, PID 200");
+    expect(status).toContain(`Log: ${options.env.STAF_HOME}/logs/staf.log`);
   });
 
   test("installing again converges on one unit that runs with the new settings", () => {
@@ -323,6 +325,14 @@ WantedBy=default.target
     expect(systemd.calls.at(-1)).toEqual(["--user", "daemon-reload"]);
     expect(serviceStatus(options)).toContain("is not installed");
     expect(uninstallService(options)).toContain("is not installed");
+  });
+
+  test("uninstall keeps the unit when systemctl cannot stop it", () => {
+    const { options, unit } = setupLinux();
+    installService(options);
+    options.systemctl = () => ({ code: 1, stdout: "", stderr: "Failed to connect to bus" });
+    expect(() => uninstallService(options)).toThrow("Failed to connect to bus");
+    expect(existsSync(unit)).toBe(true);
   });
 
   test("status says when lingering is off, and how to turn it on", () => {

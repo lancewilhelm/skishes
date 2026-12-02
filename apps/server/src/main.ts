@@ -4,6 +4,7 @@ import web from "../../web/index.html";
 import { createApp } from "./app.ts";
 import { apps, ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { isLoopbackHost, resolveHost, resolvePaths, resolvePort, VERSION } from "./config.ts";
+import { doctor } from "./doctor.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 import { service } from "./service.ts";
@@ -14,6 +15,7 @@ Usage:
   staf serve                 Run the host and the web app
   staf service [install|uninstall|status]
                              Keep the host running with launchd (macOS) or systemd (Linux)
+  staf doctor                Check the service, remote access, providers, and script sandbox
   staf ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
                              --harness <id>   use another harness: codex, claude, antigravity
@@ -40,8 +42,8 @@ Environment:
   STAF_URL            Address that CLI commands use to reach the host
   STAF_HARNESS        Run every thread on one harness, for example "fake" for offline work
   STAF_ALLOW_UNSANDBOXED_SCRIPTS
-                      Set to 1 to run scheduled scripts on systems other than macOS, where
-                      Staf cannot sandbox them and they get your user account's access
+                      Set to 1 to run scheduled scripts with your user account's access
+                      when the platform has no working script sandbox
   STAF_GOOGLE_API_BASE
                       Send Google sign-in and API calls to this address instead of Google,
                       for testing against a fake Google server
@@ -95,6 +97,8 @@ async function main(argv: string[]): Promise<number> {
       return serve();
     case "service":
       return service(args);
+    case "doctor":
+      return doctor();
     case "ask":
       return ask(args);
     case "chat":

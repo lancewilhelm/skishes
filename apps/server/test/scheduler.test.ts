@@ -1,18 +1,19 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
-import { resolvePaths, type ScriptRunner } from "../src/config.ts";
+import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
+import type { ScriptRunner } from "../src/script-runner.ts";
+import { TEST_SCRIPT_RUNNER as SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { Store } from "../src/store.ts";
 
 const apps: App[] = [];
-// Test scripts run in the Mac sandbox, or directly on a test machine without one.
-const SCRIPT_RUNNER: ScriptRunner = process.platform === "darwin" ? "mac-sandbox" : "unsandboxed";
+const CONFINED = SCRIPT_RUNNER.kind === "mac-sandbox" || SCRIPT_RUNNER.kind === "bubblewrap";
 
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
@@ -38,14 +39,6 @@ function startSchedulerApp(options: { scriptTimeoutMs?: number; scriptRunner?: S
   return { app, paths, workspace, codex, claude, antigravity, client: new StafClient(url), url };
 }
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 test("scheduled scripts receive a workspace home and an explicit environment", async () => {
   const { client } = startSchedulerApp();
@@ -67,23 +60,34 @@ test("scheduled scripts receive a workspace home and an explicit environment", a
   }
 });
 
-test.if(process.platform === "darwin")("native Python jobs keep workspace state and reach only their tool socket", async () => {
+test.if(CONFINED)("confined Python jobs keep workspace state and reach only their workspace and tool socket", async () => {
   const { client, app, paths, codex } = startSchedulerApp();
   const workspace = join(paths.people, "default", "agents", "default", "workspace");
   const privateFile = join(paths.home, "fixture.txt");
   writeFileSync(privateFile, "host fixture");
+  const settings = join(paths.people, "default", "agents", "default", "agent.json");
+  const hostFiles = () => [privateFile, settings, paths.secrets].map((path) => existsSync(path) && readFileSync(path, "utf8"));
+  const before = hostFiles();
   const script = [
-    "import errno, json, socket, subprocess, tempfile",
+    "import errno, json, os, socket, subprocess, tempfile",
     "from pathlib import Path",
-    `private = Path(${JSON.stringify(privateFile)})`,
-    "for mode in ('r', 'a'):",
-    "    try:",
-    "        with private.open(mode): pass",
-    "    except PermissionError: pass",
-    "    else: raise AssertionError('unexpected access to the host fixture')",
-    "with socket.socket() as connection:",
-    `    result = connection.connect_ex(('127.0.0.1', ${app.url.port}))`,
-    "    assert result in (errno.EPERM, errno.EACCES), result",
+    "def denied(action):",
+    "    try: action()",
+    "    except OSError: return",
+    "    raise AssertionError('unexpected access')",
+    `for path in (${JSON.stringify(privateFile)}, ${JSON.stringify(settings)}, ${JSON.stringify(paths.secrets)}):`,
+    "    denied(lambda: open(path).read())",
+    "    # A write may land in the sandbox's own scratch space. The test checks the host's copy.",
+    "    try: open(path, 'a').write('x')",
+    "    except OSError: pass",
+    `denied(lambda: os.listdir(${JSON.stringify(homedir())}))`,
+    "denied(lambda: open('/usr/staf-escape', 'w'))",
+    "# The host's own web listener and the internet are both out of reach.",
+    `for address in (('127.0.0.1', ${app.url.port}), ('1.1.1.1', 53)):`,
+    "    with socket.socket() as connection:",
+    "        connection.settimeout(3)",
+    "        result = connection.connect_ex(address)",
+    "        assert result in (errno.EPERM, errno.EACCES, errno.ECONNREFUSED, errno.ENETUNREACH), (address, result)",
     "with tempfile.TemporaryFile() as temp: temp.write(b'job scratch')",
     "tools = json.loads(subprocess.check_output(['staf', 'tool', 'list']))",
     "assert any(tool['name'] == 'list_scheduled_tasks' for tool in tools)",
@@ -101,6 +105,7 @@ test.if(process.platform === "darwin")("native Python jobs keep workspace state 
   const [scheduled] = await app.scheduler.tick(task.nextRunAt! + 1000);
   expect(scheduled?.lastRunStatus).toBe("complete");
   expect(readFileSync(join(workspace, "state.txt"), "utf8")).toBe("xx");
+  expect(hostFiles()).toEqual(before);
   expect(codex.requests).toHaveLength(0);
 });
 
@@ -167,9 +172,16 @@ describe("scheduled occurrences", () => {
 
 describe("script limits", () => {
   const schedule = { type: "interval", everyMinutes: 15 } as const;
-  // The background child inherits the script's output pipe, so it can hold the run open.
-  const BACKGROUND_CHILD = "sleep 5 & echo $! > child.pid; wait";
-  const readPid = (workspace: string) => Number(readFileSync(join(workspace, "child.pid"), "utf8"));
+  // The background child inherits the script's output pipe, so it can hold the run open. It
+  // counts in `beat` until something stops it. A process ID would not work, because a
+  // confined script can live in its own process namespace.
+  const BACKGROUND_CHILD = "(i=0; while :; do i=$((i+1)); echo $i > beat; sleep 0.05; done) & wait";
+  const expectStopped = async (workspace: string) => {
+    const beat = join(workspace, "beat");
+    const before = readFileSync(beat, "utf8");
+    await Bun.sleep(300);
+    expect(readFileSync(beat, "utf8")).toBe(before);
+  };
 
   test("the deadline ends the script's whole process tree", async () => {
     const { client, workspace } = startSchedulerApp({ scriptTimeoutMs: 500 });
@@ -181,8 +193,7 @@ describe("script limits", () => {
     expect(Date.now() - startedAt).toBeLessThan(2_500);
     expect(run.task.lastRunStatus).toBe("failed");
     expect(run.task.lastRunError).toContain("timed out");
-    const child = readPid(workspace);
-    await waitFor(() => !isAlive(child), 1_000);
+    await expectStopped(workspace);
   }, 15_000);
 
   test("retained output stays small while a script prints a lot", async () => {
@@ -235,12 +246,12 @@ describe("script limits", () => {
     const { app, client, workspace, paths } = startSchedulerApp();
     const task = await client.createScheduledTask("default", { name: "Hung check", script: BACKGROUND_CHILD, schedule });
     const tick = app.scheduler.tick(task.nextRunAt! + 1000);
-    await waitFor(() => existsSync(join(workspace, "child.pid")) && readPid(workspace) > 0);
+    await waitFor(() => existsSync(join(workspace, "beat")));
 
     apps.splice(apps.indexOf(app), 1);
     await app.stop();
 
-    await waitFor(() => !isAlive(readPid(workspace)), 1_000);
+    await expectStopped(workspace);
     expect((await tick).map((run) => run.lastRunStatus)).toEqual(["interrupted"]);
     const store = new Store(paths.db);
     expect(store.getScheduledTask(task.id)?.lastRunStatus).toBe("interrupted");
@@ -267,7 +278,9 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
 describe("hosts without a script sandbox", () => {
   test("refuse scripts unless the owner opted in, and still run prompt-only tasks", async () => {
     // What a Linux host without STAF_ALLOW_UNSANDBOXED_SCRIPTS=1 resolves to.
-    const { app, client, workspace, codex } = startSchedulerApp({ scriptRunner: "refused" });
+    const { app, client, workspace, codex } = startSchedulerApp({
+      scriptRunner: { kind: "refused", reason: "Staf cannot confine scripts here. Set STAF_ALLOW_UNSANDBOXED_SCRIPTS=1." },
+    });
     const schedule = { type: "interval", everyMinutes: 15 } as const;
     const scripted = await client.createScheduledTask("default", {
       name: "Mail check", script: "touch ran; echo match", prompt: "Summarize", schedule,

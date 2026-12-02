@@ -10,7 +10,6 @@ import {
   type Paths,
   resolveAllowedHosts,
   resolvePublicUrl,
-  type ScriptRunner,
 } from "./config.ts";
 import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
@@ -28,6 +27,7 @@ import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
 import { PushService } from "./push.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
+import type { ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
 import { Store } from "./store.ts";
 
@@ -59,7 +59,7 @@ export interface AppOptions {
   pushTimeoutMs?: number;
   /** How long a scheduled script may run. Tests shorten it. */
   scriptTimeoutMs?: number;
-  /** How scheduled scripts run. It defaults to what this platform and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
   web?: HTMLBundle;
   development?: boolean;

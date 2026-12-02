@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-01 — Staf runs under systemd and confines scheduled scripts with bubblewrap
+
+Linux uses a systemd user service so that a regular account can install and update
+Staf. Lingering makes the service start at boot and survive logout. `staf doctor`
+checks the installed service and explains which setup steps are still needed.
+
+Bubblewrap isolates Linux scheduled scripts from the host's home directory and
+network. The sandbox binds the agent's workspace and provides a temporary directory.
+A private socket lets the script call the same approved Staf tools as on macOS.
+The sandbox applies to scheduled scripts. Staf and the provider processes still run
+as the service account, so use a dedicated account when you need isolation between apps.
+
 ## 2026-12-01 — Discord and Slack bots connect outward, and only the linked account can use them
 
 Slice 8 lets a person give an agent its own Discord bot, Slack app, or both. Staf opens
