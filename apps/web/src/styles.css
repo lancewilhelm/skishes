@@ -3827,6 +3827,34 @@ button.link {
   font-size: 13px;
 }
 
+.integration-services {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.integration-service {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.integration-service-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.integration-service-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
 .integration-agents {
   display: flex;
   flex-direction: column;

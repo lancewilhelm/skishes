@@ -1,4 +1,14 @@
-import type { HarnessInfo, HeroFont, SecretSummary, SidebarMode, ThemePreference } from "@staf/protocol";
+import {
+  GOOGLE_SERVICES,
+  STAF_TOOL_CATALOG,
+  type GoogleServiceId,
+  type HarnessInfo,
+  type HeroFont,
+  type SecretSummary,
+  type SidebarMode,
+  type StafToolId,
+  type ThemePreference,
+} from "@staf/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   closeSettings,
@@ -193,10 +203,18 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
 
 // Integrations
 
+/** What each Google tool lets an agent do: a short label for the checkbox and a phrase for its accessible name. */
+const GOOGLE_ACCESS: Partial<Record<StafToolId, { label: string; allows: string }>> = {
+  gmail_read: { label: "Read", allows: "read Gmail" },
+  gmail_write: { label: "Draft & send", allows: "draft and send Gmail" },
+  calendar_read: { label: "Read", allows: "read Google Calendar" },
+  calendar_write: { label: "Propose changes", allows: "propose Google Calendar changes" },
+};
+
 function IntegrationsPane() {
   const integrations = useIntegrations();
   const agents = useStore((s) => s.agents);
-  const gmail = integrations?.google ?? null;
+  const google = integrations?.google ?? null;
   const [editingCreds, setEditingCreds] = useState(false);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
@@ -207,13 +225,13 @@ function IntegrationsPane() {
     void loadIntegrations();
   }, []);
 
-  const showCredForm = editingCreds || (gmail !== null && !gmail.configured);
+  const showCredForm = editingCreds || (google !== null && !google.configured);
 
-  const status = !gmail
+  const status = !google
     ? { label: "Loading", tone: "warn" }
-    : gmail.connected
+    : google.connected
       ? { label: "Connected", tone: "ok" }
-      : gmail.configured
+      : google.configured
         ? { label: "Ready to connect", tone: "warn" }
         : { label: "Not set up", tone: "neutral" };
 
@@ -234,9 +252,9 @@ function IntegrationsPane() {
   };
 
   const copyRedirect = async () => {
-    if (!gmail?.redirectUri) return;
+    if (!google?.redirectUri) return;
     try {
-      await navigator.clipboard.writeText(gmail.redirectUri);
+      await navigator.clipboard.writeText(google.redirectUri);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -244,16 +262,16 @@ function IntegrationsPane() {
     }
   };
 
-  const handleConnect = async () => {
+  const handleConnect = async (services: GoogleServiceId[]) => {
     setBusy(true);
-    await connectGoogle(["gmail"]);
+    await connectGoogle(services);
     setBusy(false);
   };
 
   const handleDisconnect = async (clearCredentials: boolean) => {
     const msg = clearCredentials
-      ? "Disconnect Gmail and delete your saved Google OAuth Client ID and Secret?"
-      : "Disconnect Gmail? Your OAuth Client ID and Secret will stay saved so you can reconnect easily.";
+      ? "Disconnect Google and delete your saved Google OAuth Client ID and Secret? Agents lose access to Gmail and Google Calendar."
+      : "Disconnect Google? Agents lose access to Gmail and Google Calendar. Your OAuth Client ID and Secret stay saved so you can reconnect easily.";
     if (!confirm(msg)) return;
     setBusy(true);
     await disconnectGoogle(clearCredentials);
@@ -265,100 +283,111 @@ function IntegrationsPane() {
       <div className="integrations-intro">
         <h3>Integrations</h3>
         <p className="field-note">
-          Connect an integration once for your account, then grant read or write access to individual agents in each
-          agent&apos;s <strong>Tools</strong> tab. You can also ask Staf in chat to guide you through Gmail setup.
+          Connect an integration once for your account, then choose which agents may use it, here or in each
+          agent&apos;s <strong>Tools</strong> tab. You can also ask Staf in chat to guide you through Google setup.
         </p>
       </div>
 
       <section className="provider integration-card">
         <header>
           <div>
-            <h3>Gmail</h3>
-            <p className="provider-sub">Direct Google OAuth · No external CLI required</p>
+            <h3>Google</h3>
+            <p className="provider-sub">Gmail and Google Calendar · Direct Google OAuth</p>
           </div>
           <span className={`status ${status.tone}`}>{status.label}</span>
         </header>
 
         <p>
-          Lets approved agents search and read mail, create drafts, update labels, and send emails (sending and label
-          changes always ask for your approval in chat).
+          One Google connection for your account. Grant Gmail, Google Calendar, or both. Sending mail, changing labels,
+          and every calendar change ask for your approval in chat.
         </p>
 
-        {gmail?.connected && (
-          <>
-            <div className="integration-connected-row">
-              <span className="account">
-                Connected{gmail.email ? ` as ${gmail.email}` : ""}
-              </span>
-              <div className="integration-actions">
-                <button type="button" className="button" disabled={busy} onClick={() => void handleConnect()}>
-                  Reconnect
-                </button>
-                <button type="button" className="button" disabled={busy} onClick={() => void handleDisconnect(false)}>
-                  Disconnect
-                </button>
-              </div>
-            </div>
-
-            {agents.length > 0 && (
-              <div className="integration-agents">
-                <span className="secret-field-label">Agents with Gmail access</span>
-                <div className="integration-agents-list">
-                  {agents.map((agent) => {
-                    const canRead = Boolean(agent.tools.gmail_read);
-                    const canWrite = Boolean(agent.tools.gmail_write);
-                    return (
-                      <div key={agent.id} className="integration-agent-row">
-                        <span className="integration-agent-name">{agent.name}</span>
-                        <div className="integration-agent-toggles">
-                          <label className="integration-check">
-                            <input
-                              type="checkbox"
-                              checked={canRead}
-                              disabled={busy}
-                              onChange={(event) => void saveAgentTools(agent.id, { gmail_read: event.target.checked })}
-                            />
-                            <span>Read</span>
-                          </label>
-                          <label className="integration-check">
-                            <input
-                              type="checkbox"
-                              checked={canWrite}
-                              disabled={busy}
-                              onChange={(event) => void saveAgentTools(agent.id, { gmail_write: event.target.checked })}
-                            />
-                            <span>Draft &amp; send</span>
-                          </label>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {gmail && gmail.configured && !gmail.connected && (
+        {google?.connected && (
           <div className="integration-connected-row">
-            <span className="field-note">
-              {gmail.usingSharedClient
-                ? "Using your household's Google OAuth app. Click below to connect your own private Gmail account."
-                : `OAuth credentials saved (${gmail.clientIdHint}). Click below to authorize Gmail in your browser.`}
-            </span>
+            <span className="account">Connected{google.email ? ` as ${google.email}` : ""}</span>
             <div className="integration-actions">
-              <button type="button" className="button primary" disabled={busy} onClick={() => void handleConnect()}>
-                Connect Gmail
+              <button
+                type="button"
+                className="button"
+                disabled={busy}
+                onClick={() => void handleConnect(google.services.length > 0 ? google.services : ["gmail"])}
+              >
+                Reconnect
+              </button>
+              <button type="button" className="button" disabled={busy} onClick={() => void handleDisconnect(false)}>
+                Disconnect
               </button>
             </div>
           </div>
         )}
 
-        {gmail?.redirectUri && (
+        {google?.configured && !google.connected && (
+          <p className="field-note">
+            {google.usingSharedClient
+              ? "Using your household's Google OAuth app. Connect a service below to sign in with your own Google account."
+              : `OAuth credentials saved (${google.clientIdHint}). Connect a service below to sign in with Google in your browser.`}
+          </p>
+        )}
+
+        {google?.configured && (
+          <div className="integration-services">
+            {GOOGLE_SERVICES.map((service) => {
+              const granted = google.services.includes(service.id);
+              const tools = STAF_TOOL_CATALOG.filter((tool) => tool.integration === service.id);
+              return (
+                <div key={service.id} className="integration-service">
+                  <div className="integration-service-head">
+                    <span className="integration-service-name">{service.name}</span>
+                    {granted ? (
+                      <span className="status ok">Granted</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={google.connected ? "button" : "button primary"}
+                        disabled={busy}
+                        onClick={() => void handleConnect([service.id])}
+                      >
+                        {google.connected ? `Add ${service.name}` : `Connect ${service.name}`}
+                      </button>
+                    )}
+                  </div>
+                  {granted && agents.length > 0 && (
+                    <div className="integration-agents">
+                      <span className="secret-field-label">Agents with {service.name} access</span>
+                      <div className="integration-agents-list">
+                        {agents.map((agent) => (
+                          <div key={agent.id} className="integration-agent-row">
+                            <span className="integration-agent-name">{agent.name}</span>
+                            <div className="integration-agent-toggles">
+                              {tools.map((tool) => (
+                                <label key={tool.id} className="integration-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(agent.tools[tool.id])}
+                                    disabled={busy}
+                                    aria-label={`Allow ${agent.name} to ${GOOGLE_ACCESS[tool.id]?.allows ?? tool.name}`}
+                                    onChange={(event) => void saveAgentTools(agent.id, { [tool.id]: event.target.checked })}
+                                  />
+                                  <span>{GOOGLE_ACCESS[tool.id]?.label ?? tool.name}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {google?.redirectUri && (
           <div className="integration-redirect">
             <span className="secret-field-label">OAuth redirect URI</span>
             <div className="integration-redirect-row">
-              <code>{gmail.redirectUri}</code>
+              <code>{google.redirectUri}</code>
               <button type="button" className="button proposal-btn" onClick={() => void copyRedirect()}>
                 {copied ? "Copied" : "Copy"}
               </button>
@@ -372,18 +401,19 @@ function IntegrationsPane() {
             <li>
               Open{" "}
               <a
-                href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+                href="https://console.cloud.google.com/apis/library"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="link"
               >
                 Google Cloud Console
               </a>
-              , pick or create a personal project, and enable the <strong>Gmail API</strong>.
+              , pick or create a personal project, and enable the <strong>Gmail API</strong> and the{" "}
+              <strong>Google Calendar API</strong> for the services that you want.
             </li>
             <li>
               Under <strong>Google Auth Platform → Audience</strong>, choose <strong>External</strong> (Testing mode)
-              and add your own Gmail address under <strong>Test users</strong>.
+              and add your own Google address under <strong>Test users</strong>.
             </li>
             <li>
               Under <strong>Clients → Create client</strong>, create a <strong>Web application</strong> client and add
@@ -428,7 +458,7 @@ function IntegrationsPane() {
               >
                 Save credentials
               </button>
-              {gmail?.configured && (
+              {google?.configured && (
                 <button
                   type="button"
                   className="button"
@@ -445,12 +475,12 @@ function IntegrationsPane() {
             </div>
           </form>
         ) : (
-          gmail?.configured && (
+          google?.configured && (
             <div className="integration-footer-actions">
               <button type="button" className="link" disabled={busy} onClick={() => setEditingCreds(true)}>
-                {gmail.usingSharedClient ? "Use my own Google OAuth client instead" : "Update OAuth credentials"}
+                {google.usingSharedClient ? "Use my own Google OAuth client instead" : "Update OAuth credentials"}
               </button>
-              {gmail.hasOwnCredentials !== false && (
+              {google.hasOwnCredentials !== false && (
                 <button
                   type="button"
                   className="link danger-link"

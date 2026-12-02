@@ -1,4 +1,5 @@
 import {
+  GOOGLE_SERVICES,
   harnessToolsForAgent,
   STAF_TOOL_CATALOG,
   type AgentSummary,
@@ -20,7 +21,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const integrationTools = STAF_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
   const hasCustom = STAF_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
   const harnessTools = harnessToolsForAgent(agent);
-  const gmail = integrations?.google ?? null;
+  const google = integrations?.google ?? null;
 
   const toggle = async (toolId: StafToolId, enabled: boolean) => {
     setBusyId(toolId);
@@ -39,6 +40,10 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const renderToolCard = (tool: StafToolDefinition) => {
     const enabled = agent.tools[tool.id] ?? tool.defaultEnabled;
     const isDefault = enabled === tool.defaultEnabled;
+    const missingService =
+      tool.integration && google && !google.services.includes(tool.integration)
+        ? GOOGLE_SERVICES.find((service) => service.id === tool.integration)?.name
+        : null;
     return (
       <article key={tool.id} className={`tool-card${enabled ? "" : " disabled"}`}>
         <div className="tool-card-top">
@@ -48,6 +53,9 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
               {!isDefault && <span className="proposal-pill subtle">{enabled ? "Custom" : "Restricted"}</span>}
             </h4>
             <p className="tool-card-desc">{tool.description}</p>
+            {missingService && (
+              <p className="field-note">Needs {missingService} on your Google connection in Settings → Integrations.</p>
+            )}
           </div>
           <button
             type="button"
@@ -115,9 +123,9 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
               and granted here per agent.
             </p>
           </div>
-          {gmail && (
-            <span className={`status ${gmail.connected ? "ok" : "warn"}`}>
-              {gmail.connected ? `Gmail: ${gmail.email ?? "Connected"}` : "Gmail not connected"}
+          {google && (
+            <span className={`status ${google.connected ? "ok" : "warn"}`}>
+              {google.connected ? `Google: ${google.email ?? "Connected"}` : "Google not connected"}
             </span>
           )}
         </div>
