@@ -13,7 +13,7 @@ const HELP = `Staf ${VERSION}: a personal agent host
 Usage:
   staf serve                 Run the host and the web app
   staf service [install|uninstall|status]
-                             Keep the host running on macOS with launchd
+                             Keep the host running with launchd (macOS) or systemd (Linux)
   staf ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
                              --harness <id>   use another harness: codex, claude, antigravity

@@ -119,9 +119,31 @@ For testing, three variables change what `staf service` touches: `STAF_SERVICE_L
 (default `dev.staf.host`), `STAF_LAUNCH_AGENTS_DIR` (default `~/Library/LaunchAgents`),
 and `STAF_LAUNCHCTL` (default `/bin/launchctl`).
 
-### Linux desktop (Planned)
+### Linux (a home server or desktop)
 
-- Run `staf serve` as a systemd user service, with the same data layout.
+```sh
+staf service install     # start now, at boot when lingering is on, and after a crash
+staf service status      # installed, running, the process ID, and lingering
+staf service uninstall   # stop it and remove the unit file
+```
+
+`staf service install` writes a systemd user unit to `~/.config/systemd/user/staf.service`,
+then runs `systemctl --user daemon-reload`, `enable staf.service`, and
+`restart staf.service`. The unit runs `staf serve` with the same program, settings, and
+`PATH` rules as the Mac service above, restarts it 5 seconds after it stops for any
+reason (`Restart=always`), and appends its output to `logs/staf.log` in `STAF_HOME`.
+Running `install` again rewrites the unit and restarts the service with the new settings.
+
+A user service stops when its owner logs out, unless lingering is on for that account.
+`staf service status` says whether it is. To turn it on, run
+`sudo loginctl enable-linger $USER` once.
+
+For testing, `STAF_SERVICE_LABEL` (default `staf`), `STAF_SYSTEMD_USER_DIR` (default
+`~/.config/systemd/user`), `STAF_SYSTEMCTL`, and `STAF_LOGINCTL` change what `staf service`
+touches.
+
+### Linux (still planned)
+
 - Sign in to harnesses with `staf login codex --device-auth`, which works without a
   browser on the server.
 - Scheduled tasks with a workspace script do not run on Linux unless you set

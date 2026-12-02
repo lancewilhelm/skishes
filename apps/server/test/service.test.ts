@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli/commands.ts";
 import {
+  installedServiceEnvironment,
   installService,
   serviceOptions,
   serviceState,
@@ -11,6 +12,10 @@ import {
   uninstallService,
   type ServiceOptions,
 } from "../src/service.ts";
+
+const unexpected = (args: string[]) => {
+  throw new Error(`unexpected call: ${args.join(" ")}`);
+};
 
 /** A stand-in for launchd that tracks which agents are loaded and records each call. */
 function fakeLaunchd() {
@@ -49,7 +54,8 @@ function setup(overrides: Partial<ServiceOptions> = {}) {
     platform: "darwin",
     uid: 501,
     label: "test.staf.host",
-    launchAgentsDir: join(root, "LaunchAgents"),
+    user: "me",
+    serviceDir: join(root, "LaunchAgents"),
     program: ["/opt/staf/dist/staf"],
     env: {
       STAF_HOME: join(root, "home"),
@@ -59,9 +65,11 @@ function setup(overrides: Partial<ServiceOptions> = {}) {
       SECRET_TOKEN: "do-not-copy",
     },
     launchctl: launchd.launchctl,
+    systemctl: unexpected,
+    loginctl: unexpected,
     ...overrides,
   };
-  const plist = join(options.launchAgentsDir, `${options.label}.plist`);
+  const plist = join(options.serviceDir, `${options.label}.plist`);
   return { root, launchd, options, plist };
 }
 
@@ -122,7 +130,7 @@ describe("staf service", () => {
     expect(reloaded.pid).toBe(101);
     expect(reloaded.plist).toContain("<string>5000</string>");
     expect(readFileSync(plist, "utf8")).toBe(reloaded.plist);
-    expect(readdirSync(options.launchAgentsDir)).toEqual(["test.staf.host.plist"]);
+    expect(readdirSync(options.serviceDir)).toEqual(["test.staf.host.plist"]);
   });
 
   test("uninstall unloads the agent and deletes its file", () => {
@@ -143,8 +151,8 @@ describe("staf service", () => {
     expect(serviceStatus(options)).toContain("Running: no (not loaded into launchd)");
   });
 
-  test("refuses to run on systems other than macOS", () => {
-    const { launchd, options, plist } = setup({ platform: "linux" });
+  test("refuses to run on systems without launchd or systemd", () => {
+    const { launchd, options, plist } = setup({ platform: "freebsd" });
     for (const command of [installService, uninstallService, serviceStatus]) {
       expect(() => command(options)).toThrow(CliError);
     }
@@ -163,15 +171,205 @@ describe("staf service", () => {
     const root = mkdtempSync(join(tmpdir(), "staf-service-env-"));
     const fake = join(root, "launchctl");
     writeFileSync(fake, `#!/bin/sh\necho "$@" >> ${join(root, "calls")}\nexit 113\n`, { mode: 0o755 });
-    const options = serviceOptions({
-      STAF_SERVICE_LABEL: "env.staf.host",
-      STAF_LAUNCH_AGENTS_DIR: join(root, "agents"),
-      STAF_LAUNCHCTL: fake,
-    });
+    const options = serviceOptions(
+      {
+        STAF_SERVICE_LABEL: "env.staf.host",
+        STAF_LAUNCH_AGENTS_DIR: join(root, "agents"),
+        STAF_LAUNCHCTL: fake,
+      },
+      "darwin",
+    );
     expect(options.label).toBe("env.staf.host");
-    expect(options.launchAgentsDir).toBe(join(root, "agents"));
+    expect(options.serviceDir).toBe(join(root, "agents"));
     expect(options.launchctl(["print", "gui/1/env.staf.host"]).code).toBe(113);
     expect(readFileSync(join(root, "calls"), "utf8")).toBe("print gui/1/env.staf.host\n");
     expect(options.program).toEqual([process.execPath, join(import.meta.dir, "..", "src", "main.ts")]);
+  });
+});
+
+/** A stand-in for a systemd user manager that reads unit files on daemon-reload, like systemd. */
+function fakeSystemd(dir: string) {
+  const calls: string[][] = [];
+  let known = new Map<string, string>();
+  const enabled = new Set<string>();
+  const active = new Map<string, { pid: number; unit: string }>();
+  let nextPid = 200;
+  const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
+  const systemctl = (args: string[]) => {
+    calls.push(args);
+    if (args[0] !== "--user") return { code: 1, stdout: "", stderr: "expected --user" };
+    const [verb, ...rest] = args.slice(1);
+    const unit = rest.find((arg) => arg.endsWith(".service"))!;
+    switch (verb) {
+      case "daemon-reload":
+        known = new Map(
+          (existsSync(dir) ? readdirSync(dir) : [])
+            .filter((name) => name.endsWith(".service"))
+            .map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+        );
+        return ok();
+      case "enable":
+        if (!known.has(unit)) return { code: 1, stdout: "", stderr: `Unit file ${unit} does not exist.` };
+        enabled.add(unit);
+        return ok();
+      case "restart":
+        if (!known.has(unit)) return { code: 5, stdout: "", stderr: `Unit ${unit} not found.` };
+        active.set(unit, { pid: nextPid++, unit: known.get(unit)! });
+        return ok();
+      case "disable":
+        enabled.delete(unit);
+        if (rest.includes("--now")) active.delete(unit);
+        return ok();
+      case "show": {
+        const running = active.get(unit);
+        return ok(`ActiveState=${running ? "active" : "inactive"}\nMainPID=${running?.pid ?? 0}\n`);
+      }
+    }
+    return { code: 1, stdout: "", stderr: `unexpected ${verb}` };
+  };
+  return { calls, enabled, active, systemctl };
+}
+
+function setupLinux(linger = "yes", overrides: Partial<ServiceOptions> = {}) {
+  const root = mkdtempSync(join(tmpdir(), "staf-systemd-"));
+  const serviceDir = join(root, "systemd", "user");
+  const systemd = fakeSystemd(serviceDir);
+  const lingerCalls: string[][] = [];
+  const options: ServiceOptions = {
+    platform: "linux",
+    uid: 1000,
+    user: "lance",
+    label: "staf",
+    serviceDir,
+    program: ["/home/lance/.local/bin/staf"],
+    env: {
+      STAF_HOME: join(root, "home"),
+      STAF_PORT: "4999",
+      STAF_PUBLIC_URL: "https://deepspace.example.ts.net:8443",
+      PATH: "/home/lance/.local/share/mise/shims:relative/bin:/usr/bin",
+      SECRET_TOKEN: "do-not-copy",
+    },
+    launchctl: unexpected,
+    systemctl: systemd.systemctl,
+    loginctl: (args) => {
+      lingerCalls.push(args);
+      return { code: 0, stdout: `${linger}\n`, stderr: "" };
+    },
+    ...overrides,
+  };
+  return { root, systemd, options, lingerCalls, unit: join(serviceDir, "staf.service") };
+}
+
+describe("staf service on Linux", () => {
+  test("writes a systemd user unit that runs staf serve, restarts it, and logs to STAF_HOME", () => {
+    const { root, options, unit } = setupLinux();
+    installService(options);
+    const home = join(root, "home");
+    expect(readFileSync(unit, "utf8")).toBe(`[Unit]
+Description=Staf personal agent host
+
+[Service]
+ExecStart="/home/lance/.local/bin/staf" "serve"
+Environment="STAF_HOME=${home}"
+Environment="STAF_PORT=4999"
+Environment="STAF_PUBLIC_URL=https://deepspace.example.ts.net:8443"
+Environment="PATH=/home/lance/.local/share/mise/shims:/usr/bin:/home/lance/.local/bin:/usr/local/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
+WorkingDirectory=${home}
+Restart=always
+RestartSec=5
+KillMode=mixed
+StandardOutput=append:${home}/logs/staf.log
+StandardError=append:${home}/logs/staf.log
+
+[Install]
+WantedBy=default.target
+`);
+    expect(existsSync(join(home, "logs"))).toBe(true);
+  });
+
+  test("starts the unit through systemctl --user and reports it running", () => {
+    const { systemd, options } = setupLinux();
+    const output = installService(options);
+    expect(systemd.calls).toEqual([
+      ["--user", "daemon-reload"],
+      ["--user", "enable", "staf.service"],
+      ["--user", "restart", "staf.service"],
+    ]);
+    expect(output).toContain("Lingering: on");
+    expect(serviceState(options)).toEqual({ installed: true, loaded: true, pid: 200 });
+    expect(serviceStatus(options)).toContain("Running: yes, PID 200");
+  });
+
+  test("installing again converges on one unit that runs with the new settings", () => {
+    const { systemd, options } = setupLinux();
+    installService(options);
+    options.env = { ...options.env, STAF_PORT: "5000" };
+    installService(options);
+    expect(readdirSync(options.serviceDir)).toEqual(["staf.service"]);
+    expect([...systemd.enabled]).toEqual(["staf.service"]);
+    expect(systemd.active.size).toBe(1);
+    const running = systemd.active.get("staf.service")!;
+    expect(running.pid).toBe(201);
+    expect(running.unit).toContain('Environment="STAF_PORT=5000"');
+  });
+
+  test("uninstall stops and disables the unit and deletes its file", () => {
+    const { systemd, options, unit } = setupLinux();
+    installService(options);
+    expect(uninstallService(options)).toContain("Removed");
+    expect(systemd.active.size).toBe(0);
+    expect(systemd.enabled.size).toBe(0);
+    expect(existsSync(unit)).toBe(false);
+    expect(systemd.calls.at(-1)).toEqual(["--user", "daemon-reload"]);
+    expect(serviceStatus(options)).toContain("is not installed");
+    expect(uninstallService(options)).toContain("is not installed");
+  });
+
+  test("status says when lingering is off, and how to turn it on", () => {
+    const { options, lingerCalls } = setupLinux("no");
+    installService(options);
+    const status = serviceStatus(options);
+    expect(status).toContain("Lingering: off, so the service stops when you log out.");
+    expect(status).toContain("sudo loginctl enable-linger lance");
+    expect(lingerCalls.at(-1)).toEqual(["show-user", "lance", "--property=Linger", "--value"]);
+  });
+
+  test("status reports a unit that systemd is not running", () => {
+    const { options, systemd } = setupLinux();
+    installService(options);
+    systemd.active.clear();
+    expect(serviceStatus(options)).toContain("Running: no (not loaded into systemd)");
+  });
+
+  test("reports a systemctl failure with a hint about the user session", () => {
+    const { options } = setupLinux("yes", {
+      systemctl: () => ({ code: 1, stdout: "", stderr: "Failed to connect to bus: No medium found" }),
+    });
+    expect(() => installService(options)).toThrow(/Failed to connect to bus.*login shell or an SSH session/);
+  });
+
+  test("quotes unusual paths so that systemd reads back the same settings", () => {
+    const { root, options, unit } = setupLinux();
+    const home = join(root, 'data 100% "staf"');
+    options.env = { ...options.env, STAF_HOME: home };
+    options.program = ["/opt/my $tools/staf"];
+    installService(options);
+    const text = readFileSync(unit, "utf8");
+    expect(text).toContain('ExecStart="/opt/my $$tools/staf" "serve"');
+    expect(text).toContain(`Environment="STAF_HOME=${root}/data 100%% \\"staf\\""`);
+    expect(installedServiceEnvironment(options)?.STAF_HOME).toBe(home);
+    expect(installedServiceEnvironment(options)?.STAF_PUBLIC_URL).toBe("https://deepspace.example.ts.net:8443");
+  });
+
+  test("reads its unit name, folder, and commands from the environment", () => {
+    const root = mkdtempSync(join(tmpdir(), "staf-systemd-env-"));
+    const fake = join(root, "systemctl");
+    writeFileSync(fake, `#!/bin/sh\necho "$@" >> ${join(root, "calls")}\nexit 3\n`, { mode: 0o755 });
+    const options = serviceOptions({ STAF_SYSTEMD_USER_DIR: join(root, "units"), STAF_SYSTEMCTL: fake }, "linux");
+    expect(options.label).toBe("staf");
+    expect(options.serviceDir).toBe(join(root, "units"));
+    expect(options.systemctl(["--user", "show", "staf.service"]).code).toBe(3);
+    expect(readFileSync(join(root, "calls"), "utf8")).toBe("--user show staf.service\n");
+    expect(serviceOptions({ XDG_CONFIG_HOME: "/cfg" }, "linux").serviceDir).toBe("/cfg/systemd/user");
   });
 });
