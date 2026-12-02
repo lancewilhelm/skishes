@@ -13,6 +13,10 @@
 #   staf-verify.sh browser <cmd ...>    drive this run's headless Chrome (see cdp.ts)
 #   staf-verify.sh google start|calls   start a fake Google for this run and restart the host on it,
 #                                       or print the Google API calls that the fake received
+#   staf-verify.sh messaging start      start a fake Discord and a fake Slack for this run and restart
+#                                       the host on them
+#   staf-verify.sh messaging <dm|command|press|wait|state> ...
+#                                       act as the person in the fake Discord or Slack (see fake-messaging.ts)
 #   staf-verify.sh down                 stop what this run started and remove its data, keeping evidence
 #
 # Every command except `up` needs STAF_VERIFY_RUN set to the folder that `up` printed.
@@ -57,6 +61,8 @@ start_host() {
   [ "$mode" = real ] && harness_env=()
   # After `google start`, every host start talks to the run's fake Google.
   [ -n "${GOOGLE_API_BASE:-}" ] && harness_env+=(STAF_GOOGLE_API_BASE="$GOOGLE_API_BASE")
+  # After `messaging start`, every host start talks to the run's fake Discord and fake Slack.
+  [ -n "${DISCORD_API_BASE:-}" ] && harness_env+=(STAF_DISCORD_API_BASE="$DISCORD_API_BASE" STAF_SLACK_API_BASE="$SLACK_API_BASE")
   (
     cd "$REPO"
     env -i "${CLEAN_ENV[@]}" STAF_HOME="$run/home" STAF_PORT="$port" STAF_HOST=127.0.0.1 ${harness_env[@]+"${harness_env[@]}"} "$@" \
@@ -177,6 +183,10 @@ cmd_doctor() {
   if [ -n "${GOOGLE_API_BASE:-}" ]; then
     check "the fake Google answers at $GOOGLE_API_BASE" "curl -fsS $GOOGLE_API_BASE/_calls >/dev/null"
   fi
+  if [ -n "${DISCORD_CONTROL:-}" ]; then
+    check "the fake Discord answers at $DISCORD_CONTROL" "curl -fsS $DISCORD_CONTROL/_control/state >/dev/null"
+    check "the fake Slack answers at $SLACK_CONTROL" "curl -fsS $SLACK_CONTROL/_control/state >/dev/null"
+  fi
   check "the repo has not changed since launch ($GIT_REV)" '[ "$(current_rev)" = "$GIT_REV" ]'
   check "sign-in is off (loopback, no password)" \
     "curl -fsS $STAF_BASE_URL/api/auth/status | jq -e '.authRequired==false' >/dev/null"
@@ -239,6 +249,45 @@ cmd_google() {
   esac
 }
 
+# Starts this run's fake Discord and fake Slack (scripts/fake-messaging.ts) and restarts the host so
+# that every bot connection talks to them. Other subcommands act as the person on the other side.
+cmd_messaging() {
+  need_run
+  case "${1:-}" in
+    start)
+      [ -z "${DISCORD_CONTROL:-}" ] || die "the fake Discord and Slack already run at $DISCORD_CONTROL and $SLACK_CONTROL"
+      local dport sport; dport="$(free_port)"; sport="$(free_port)"
+      [ "$dport" != "$sport" ] || sport="$(free_port)"
+      (
+        cd "$REPO"
+        env -i "${CLEAN_ENV[@]}" nohup bun "$SCRIPT_DIR/fake-messaging.ts" serve --discord-port "$dport" --slack-port "$sport" \
+          >>"$RUN_DIR/logs/fake-messaging.log" 2>&1 &
+        echo $! >"$RUN_DIR/messaging.pid"
+      )
+      local d="http://127.0.0.1:$dport" s="http://127.0.0.1:$sport"
+      for _ in $(seq 1 50); do
+        curl -fsS "$d/_control/state" >/dev/null 2>&1 && curl -fsS "$s/_control/state" >/dev/null 2>&1 && break
+        sleep 0.1
+      done
+      curl -fsS "$d/_control/state" >/dev/null 2>&1 || die "the fakes did not start; see $RUN_DIR/logs/fake-messaging.log"
+      printf "DISCORD_API_BASE='%s/api/v10'\nSLACK_API_BASE='%s/api'\nDISCORD_CONTROL='%s'\nSLACK_CONTROL='%s'\n" "$d" "$s" "$d" "$s" >>"$RUN_DIR/state.env"
+      DISCORD_API_BASE="$d/api/v10"; SLACK_API_BASE="$s/api"; DISCORD_CONTROL="$d"; SLACK_CONTROL="$s"
+      printf 'Fake Discord is ready at %s (bot token verify-discord-token)\n' "$d"
+      printf 'Fake Slack is ready at %s (bot token xoxb-verify-bot, app-level token xapp-verify-app)\n' "$s"
+      cmd_restart
+      ;;
+    dm|command|press|wait|state)
+      [ -n "${DISCORD_CONTROL:-}" ] || die "no fake Discord or Slack in this run; run 'messaging start' first"
+      local out; out="$EVIDENCE_DIR/messaging-$1-$(date +%H%M%S)-$RANDOM.json"
+      DISCORD_CONTROL="$DISCORD_CONTROL" SLACK_CONTROL="$SLACK_CONTROL" bun "$SCRIPT_DIR/fake-messaging.ts" "$@" | tee "$out"
+      local code="${PIPESTATUS[0]}"
+      printf '[saved %s]\n' "$out" >&2
+      return "$code"
+      ;;
+    *) die "usage: staf-verify.sh messaging start|dm|command|press|wait|state" ;;
+  esac
+}
+
 cmd_login() {
   [ "${1:-}" = codex ] || die "usage: staf-verify.sh login codex (Claude Code uses this machine's own sign-in)"
   mkdir -p "$REAL_HOME/harness"
@@ -253,7 +302,7 @@ cmd_down() {
     [ "$left" = 0 ] || printf 'warning: %s thread(s) remain. Harness sessions for them stay in the harness homes, such as ~/.claude/projects. Delete threads before down to remove them.\n' "$left" >&2
   fi
   local pidfile
-  for pidfile in "$RUN_DIR/chrome.pid" "$RUN_DIR/google.pid"; do
+  for pidfile in "$RUN_DIR/chrome.pid" "$RUN_DIR/google.pid" "$RUN_DIR/messaging.pid"; do
     [ -f "$pidfile" ] || continue
     kill "$(cat "$pidfile")" 2>/dev/null || true
     rm -f "$pidfile"
@@ -273,6 +322,7 @@ case "${1:-}" in
   cli) shift; cmd_cli "$@" ;;
   browser) shift; cmd_browser "$@" ;;
   google) shift; cmd_google "$@" ;;
+  messaging) shift; cmd_messaging "$@" ;;
   down) cmd_down ;;
-  *) sed -n '2,18p' "$0"; exit 2 ;;
+  *) sed -n '2,22p' "$0"; exit 2 ;;
 esac
