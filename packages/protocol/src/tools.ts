@@ -7,7 +7,9 @@ export type StafToolId =
   | "request_secret"
   | "integration_setup"
   | "gmail_read"
-  | "gmail_write";
+  | "gmail_write"
+  | "calendar_read"
+  | "calendar_write";
 
 /** A Google service that a person can grant on their one Google connection. */
 export type GoogleServiceId = "gmail" | "calendar";
@@ -97,6 +99,23 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     mcpTools: ["gmail_create_draft", "gmail_send_message", "gmail_modify_labels"],
     defaultEnabled: false,
     integration: "gmail",
+  },
+  {
+    id: "calendar_read",
+    name: "Google Calendar (read)",
+    description: "List your calendars and read events from your connected Google Calendar (read-only).",
+    mcpTools: ["calendar_list_calendars", "calendar_list_events", "calendar_get_event"],
+    defaultEnabled: false,
+    integration: "calendar",
+  },
+  {
+    id: "calendar_write",
+    name: "Google Calendar (propose changes)",
+    description:
+      "Propose new events, changes, and deletions on your connected Google Calendar. Every change waits for your approval.",
+    mcpTools: ["calendar_create_event", "calendar_update_event", "calendar_delete_event"],
+    defaultEnabled: false,
+    integration: "calendar",
   },
 ];
 

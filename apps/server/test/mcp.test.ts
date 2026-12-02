@@ -356,6 +356,8 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
       integration_setup: true,
       gmail_read: false,
       gmail_write: false,
+      calendar_read: false,
+      calendar_write: false,
     });
 
     // Reject unknown tool IDs.

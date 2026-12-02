@@ -150,6 +150,22 @@ export function describeStafTool(
     }
     case "gmail_modify_labels":
       return { kind: "tool", title: "Requested approval to update Gmail labels" };
+    case "calendar_list_calendars":
+      return { kind: "tool", title: "Listed calendars" };
+    case "calendar_list_events": {
+      const q = str("query");
+      return { kind: "search", title: q ? `Searched the calendar: ${q}` : "Checked the calendar" };
+    }
+    case "calendar_get_event":
+      return { kind: "tool", title: "Read a calendar event" };
+    case "calendar_create_event": {
+      const title = str("title");
+      return { kind: "tool", title: title ? `Requested approval to add "${title}"` : "Requested approval to add an event" };
+    }
+    case "calendar_update_event":
+      return { kind: "tool", title: "Requested approval to change a calendar event" };
+    case "calendar_delete_event":
+      return { kind: "tool", title: "Requested approval to delete a calendar event" };
     default:
       return null;
   }

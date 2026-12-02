@@ -5,6 +5,7 @@ import {
   GOOGLE_SERVICES,
   isMcpToolEnabled,
   isMemoryBlock,
+  type ApprovalDetailRow,
   type CreateScheduledTaskRequest,
   type MemoryBlock,
   type ScheduledTask,
@@ -17,6 +18,16 @@ import { MAX_ATTACHMENT_BYTES } from "../attachments.ts";
 import { ChatError, type ChatService } from "../chat.ts";
 import { VERSION } from "../config.ts";
 import type { MemoryBackend } from "../memory.ts";
+import {
+  type Calendar,
+  type CalendarEvent,
+  type CalendarEventInput,
+  describeWhen,
+  isDateTimeWithOffset,
+  parseEventWindow,
+  UNTRUSTED_CALENDAR_NOTICE,
+  windowOf,
+} from "../plugins/calendar.ts";
 import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "../plugins/gmail.ts";
 import type { GoogleAccount } from "../plugins/google.ts";
 import type { PendingRequestService } from "../requests.ts";
@@ -99,6 +110,39 @@ const SCHEDULE_SCHEMA = {
       additionalProperties: false,
     },
   ],
+};
+
+const CALENDAR_ID_PROPERTY = {
+  type: "string",
+  description: 'The calendar ID from calendar_list_calendars. Defaults to "primary", the person\'s own calendar.',
+};
+
+const NOTIFY_ATTENDEES_PROPERTY = {
+  type: "boolean",
+  description: "Whether Google emails the guests about this change. Set it only when the person asks. Defaults to false.",
+};
+
+/** The event fields that calendar_create_event and calendar_update_event share. */
+const EVENT_FIELD_PROPERTIES = {
+  calendarId: CALENDAR_ID_PROPERTY,
+  start: {
+    type: "string",
+    description:
+      'Start, as a date-time with an offset (such as "2026-12-08T15:00:00-05:00"), or a date (YYYY-MM-DD) for an all-day event. A change of time needs both start and end.',
+  },
+  end: {
+    type: "string",
+    description: "End, in the same form as start. For an all-day event, the day after the last day.",
+  },
+  timeZone: { type: "string", description: 'Optional IANA time zone for the event, such as "America/New_York".' },
+  location: { type: "string", description: "Optional place or address." },
+  description: { type: "string", description: "Optional notes for the event." },
+  attendees: {
+    type: "array",
+    items: { type: "string" },
+    description: "Guest email addresses. On a change, this is the full new guest list.",
+  },
+  notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
 };
 
 export const STAF_TOOLS: McpToolDefinition[] = [
@@ -517,6 +561,101 @@ export const STAF_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "calendar_list_calendars",
+    description: "List the calendars in the person's connected Google Calendar, with each calendar's ID, name, and time zone.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "calendar_list_events",
+    description:
+      "List events in a time range on one of the person's Google calendars, in start order, with recurring events expanded. Defaults to the primary calendar and the next 7 days.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        calendarId: CALENDAR_ID_PROPERTY,
+        timeMin: {
+          type: "string",
+          description: 'Start of the range, as a date-time with an offset, such as "2026-12-08T00:00:00-05:00". Defaults to now.',
+        },
+        timeMax: {
+          type: "string",
+          description: "End of the range, as a date-time with an offset. Defaults to 7 days after timeMin.",
+        },
+        query: { type: "string", description: "Optional text to search for in event titles, descriptions, locations, and guests." },
+        maxResults: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum number of events to return (1 to 100). Defaults to 25.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_get_event",
+    description: "Read one Google Calendar event by ID, with its time, place, description, and guests.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["eventId"],
+      properties: {
+        eventId: { type: "string", description: "The event ID." },
+        calendarId: CALENDAR_ID_PROPERTY,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_create_event",
+    description:
+      "Propose a new event on the person's Google Calendar. Always pauses for the person's approval in an inline card before Staf creates it. Google emails the guests only when notifyAttendees is true.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["title", "start", "end"],
+      properties: {
+        title: { type: "string", description: "The event title." },
+        ...EVENT_FIELD_PROPERTIES,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_update_event",
+    description:
+      "Propose a change to an event on the person's Google Calendar. Fields that you leave out stay as they are. Always pauses for the person's approval before Staf changes it.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["eventId"],
+      properties: {
+        eventId: { type: "string", description: "The event ID." },
+        title: { type: "string", description: "A new event title." },
+        ...EVENT_FIELD_PROPERTIES,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_delete_event",
+    description:
+      "Propose deleting an event from the person's Google Calendar. Always pauses for the person's approval before Staf deletes it.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["eventId"],
+      properties: {
+        eventId: { type: "string", description: "The event ID." },
+        calendarId: CALENDAR_ID_PROPERTY,
+        notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 export interface McpServerDeps {
@@ -530,6 +669,7 @@ export interface McpServerDeps {
   requests: PendingRequestService;
   google: GoogleAccount;
   gmail: Gmail;
+  calendar: Calendar;
 }
 
 export class McpAuthError extends Error {
@@ -664,6 +804,18 @@ export class McpServer {
           return rpcResult(id, toolSuccess(await this.handleGmailSendMessage(run, args)));
         case "gmail_modify_labels":
           return rpcResult(id, toolSuccess(await this.handleGmailModifyLabels(run, args)));
+        case "calendar_list_calendars":
+          return rpcResult(id, toolSuccess(await this.handleCalendarListCalendars(run)));
+        case "calendar_list_events":
+          return rpcResult(id, toolSuccess(await this.handleCalendarListEvents(run, args)));
+        case "calendar_get_event":
+          return rpcResult(id, toolSuccess(await this.handleCalendarGetEvent(run, args)));
+        case "calendar_create_event":
+          return rpcResult(id, toolSuccess(await this.handleCalendarCreateEvent(run, args)));
+        case "calendar_update_event":
+          return rpcResult(id, toolSuccess(await this.handleCalendarUpdateEvent(run, args)));
+        case "calendar_delete_event":
+          return rpcResult(id, toolSuccess(await this.handleCalendarDeleteEvent(run, args)));
         default:
           return rpcError(id, -32602, `Unknown tool: ${name}`);
       }
@@ -918,9 +1070,16 @@ export class McpServer {
     } else if (gmailGranted) {
       setupNote = "Gmail is connected and enabled for this agent.";
     }
+    if (status.connected && !status.services.includes("calendar")) {
+      setupNote += ' Google Calendar is not granted yet. Call gmail_start_connect with service "calendar" to add it; Google keeps the services already granted.';
+    }
     return {
       ...status,
       agentAccess,
+      calendarAccess: {
+        read: agent?.tools.calendar_read ?? false,
+        write: agent?.tools.calendar_write ?? false,
+      },
       secretKeys: {
         clientId: "gmail.client_id",
         clientSecret: "gmail.client_secret",
@@ -1150,6 +1309,169 @@ export class McpServer {
     );
     return { modified: true, approved: true, ...result };
   }
+
+  private async handleCalendarListCalendars(run: RunContext): Promise<Record<string, unknown>> {
+    const calendars = await this.deps.calendar.listCalendars(run.personId);
+    return { _untrustedExternalContent: UNTRUSTED_CALENDAR_NOTICE, count: calendars.length, calendars };
+  }
+
+  private async handleCalendarListEvents(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const timeMin = optionalString(args.timeMin, "timeMin");
+    const timeMax = optionalString(args.timeMax, "timeMax");
+    for (const [field, value] of [["timeMin", timeMin], ["timeMax", timeMax]] as const) {
+      if (value !== undefined && !isDateTimeWithOffset(value)) {
+        throw new ToolInputError(`${field} must be a date-time with an offset, such as "2026-12-08T00:00:00-05:00".`);
+      }
+    }
+    const query = optionalString(args.query, "query");
+    let maxResults = 25;
+    if (args.maxResults !== undefined) {
+      if (typeof args.maxResults !== "number" || !Number.isInteger(args.maxResults) || args.maxResults < 1 || args.maxResults > 100) {
+        throw new ToolInputError("maxResults must be an integer between 1 and 100.");
+      }
+      maxResults = args.maxResults;
+    }
+    const events = await this.deps.calendar.listEvents(
+      {
+        calendarId,
+        maxResults,
+        ...(timeMin ? { timeMin } : {}),
+        ...(timeMax ? { timeMax } : {}),
+        ...(query ? { query } : {}),
+      },
+      run.personId,
+    );
+    return { _untrustedExternalContent: UNTRUSTED_CALENDAR_NOTICE, calendarId, count: events.length, events };
+  }
+
+  private async handleCalendarGetEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const eventId = requireString(args.eventId, "Provide the eventId.");
+    const event = await this.deps.calendar.getEvent(calendarIdArg(args), eventId, run.personId);
+    return { _untrustedExternalContent: UNTRUSTED_CALENDAR_NOTICE, event };
+  }
+
+  private async handleCalendarCreateEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const input = parseEventInput(args, true);
+    const notify = optionalBoolean(args.notifyAttendees, "notifyAttendees") ?? false;
+    const target = await this.calendarForApproval(run, calendarId);
+    const when = describeWhen(input.window!, target.timeZone);
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "calendar_create_event",
+      title: "Add calendar event",
+      summary: `Add "${input.title}" to ${target.label} on ${when}.`,
+      details: [
+        { label: "Event", value: input.title! },
+        { label: "When", value: when },
+        { label: "Calendar", value: target.label },
+        { label: "Guests", value: guestList(input.attendees ?? []) },
+        ...(input.location ? [{ label: "Location", value: input.location }] : []),
+        ...(input.description ? [{ label: "Notes", value: preview(input.description) }] : []),
+        notifyRow(notify),
+      ],
+    });
+    if (decision.decision !== "approved") {
+      return {
+        created: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve adding this event.",
+      };
+    }
+    const event = await this.deps.calendar.createEvent(calendarId, input, notify, run.personId);
+    return { created: true, approved: true, event };
+  }
+
+  private async handleCalendarUpdateEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const eventId = requireString(args.eventId, "Provide the eventId of the event to change.");
+    const input = parseEventInput(args, false);
+    const notify = optionalBoolean(args.notifyAttendees, "notifyAttendees") ?? false;
+    const target = await this.calendarForApproval(run, calendarId);
+    const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
+    const changes = [
+      ...(input.title !== undefined ? [{ label: "New title", value: input.title }] : []),
+      ...(input.window ? [{ label: "New time", value: describeWhen(input.window, target.timeZone) }] : []),
+      ...(input.location !== undefined ? [{ label: "New location", value: input.location }] : []),
+      ...(input.description !== undefined ? [{ label: "New notes", value: preview(input.description) }] : []),
+      ...(input.attendees ? [{ label: "New guests", value: guestList(input.attendees) }] : []),
+    ];
+    if (changes.length === 0) {
+      throw new ToolInputError("Provide at least one field to change: title, start and end, location, description, or attendees.");
+    }
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "calendar_update_event",
+      title: "Change calendar event",
+      summary: `Change "${current.title}" on ${target.label}.`,
+      details: [...this.describeEvent(current, target), ...changes, notifyRow(notify)],
+    });
+    if (decision.decision !== "approved") {
+      return {
+        updated: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve changing this event.",
+      };
+    }
+    const event = await this.deps.calendar.updateEvent(calendarId, eventId, input, notify, run.personId);
+    return { updated: true, approved: true, event };
+  }
+
+  private async handleCalendarDeleteEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const eventId = requireString(args.eventId, "Provide the eventId of the event to delete.");
+    const notify = optionalBoolean(args.notifyAttendees, "notifyAttendees") ?? false;
+    const target = await this.calendarForApproval(run, calendarId);
+    const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "calendar_delete_event",
+      title: "Delete calendar event",
+      summary: `Delete "${current.title}" from ${target.label}.`,
+      details: [...this.describeEvent(current, target), notifyRow(notify)],
+    });
+    if (decision.decision !== "approved") {
+      return {
+        deleted: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve deleting this event.",
+      };
+    }
+    await this.deps.calendar.deleteEvent(calendarId, eventId, notify, run.personId);
+    return { deleted: true, approved: true, eventId, calendarId };
+  }
+
+  /** Names the calendar on an approval card. Fails before the card when Calendar is not connected. */
+  private async calendarForApproval(
+    run: RunContext,
+    calendarId: string,
+  ): Promise<{ label: string; timeZone: string | null }> {
+    if (!this.deps.google.hasService("calendar", run.personId)) {
+      throw new ToolInputError(
+        "Google Calendar is not connected yet. Add Google Calendar to your Google connection in Settings → Integrations.",
+      );
+    }
+    try {
+      const info = await this.deps.calendar.getCalendar(calendarId, run.personId);
+      return { label: info.primary ? `${info.name} (primary calendar)` : info.name, timeZone: info.timeZone };
+    } catch {
+      // The card can still name the calendar by its ID.
+      return { label: calendarId === "primary" ? "Primary calendar" : calendarId, timeZone: null };
+    }
+  }
+
+  private describeEvent(event: CalendarEvent, target: { label: string; timeZone: string | null }): ApprovalDetailRow[] {
+    return [
+      { label: "Event", value: event.title },
+      { label: "When", value: describeWhen(windowOf(event), target.timeZone) },
+      { label: "Calendar", value: target.label },
+      { label: "Guests", value: guestList(event.attendees.map((guest) => guest.email)) },
+    ];
+  }
 }
 
 const SCRIPT_BLOCKED_TOOLS = new Set([
@@ -1157,7 +1479,50 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "request_secret",
   "gmail_send_message",
   "gmail_modify_labels",
+  "calendar_create_event",
+  "calendar_update_event",
+  "calendar_delete_event",
 ]);
+
+function calendarIdArg(args: Record<string, unknown>): string {
+  return optionalString(args.calendarId, "calendarId") ?? "primary";
+}
+
+/** Reads the event fields of a create (which needs a title, start, and end) or a change. */
+function parseEventInput(args: Record<string, unknown>, isNew: boolean): CalendarEventInput {
+  const title = isNew ? requireString(args.title, "Provide the event title.") : optionalString(args.title, "title");
+  const start = optionalString(args.start, "start");
+  const end = optionalString(args.end, "end");
+  const timeZone = optionalString(args.timeZone, "timeZone");
+  if (isNew && (!start || !end)) throw new ToolInputError("Provide the event's start and end.");
+  if (Boolean(start) !== Boolean(end)) throw new ToolInputError("A change of time needs both start and end.");
+  if (timeZone && !start) throw new ToolInputError("timeZone needs start and end.");
+  const location = optionalString(args.location, "location");
+  const description = optionalString(args.description, "description");
+  const attendees = optionalStringArray(args.attendees, "attendees");
+  return {
+    ...(title !== undefined ? { title } : {}),
+    ...(start && end ? { window: parseEventWindow(start, end, timeZone) } : {}),
+    ...(location !== undefined ? { location } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(attendees ? { attendees } : {}),
+  };
+}
+
+function guestList(emails: string[]): string {
+  return emails.length > 0 ? emails.join(", ") : "None";
+}
+
+function notifyRow(notify: boolean): ApprovalDetailRow {
+  return {
+    label: "Notify guests",
+    value: notify ? "Yes. Google emails the guests about this change." : "No. Google does not email the guests.",
+  };
+}
+
+function preview(text: string): string {
+  return text.length > 2000 ? `${text.slice(0, 2000)}\n… [truncated in preview]` : text;
+}
 
 function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
   return {

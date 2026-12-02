@@ -21,6 +21,7 @@ import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
+import { Calendar } from "./plugins/calendar.ts";
 import { Gmail } from "./plugins/gmail.ts";
 import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
 import { PushService } from "./push.ts";
@@ -69,6 +70,7 @@ export interface App {
   requests: PendingRequestService;
   google: GoogleAccount;
   gmail: Gmail;
+  calendar: Calendar;
   push: PushService;
   store: Store;
   runTokens: RunTokenStore;
@@ -155,6 +157,7 @@ export function createApp(options: AppOptions): App {
     ...(options.googleFetch ? { fetchImpl: options.googleFetch } : {}),
   });
   const gmail = new Gmail(google);
+  const calendar = new Calendar(google);
   const chat = new ChatService(
     store,
     agents,
@@ -204,6 +207,7 @@ export function createApp(options: AppOptions): App {
     requests,
     google,
     gmail,
+    calendar,
   });
   scheduler.start();
   push.start();
@@ -246,6 +250,7 @@ export function createApp(options: AppOptions): App {
     requests,
     google,
     gmail,
+    calendar,
     push,
     store,
     runTokens,
