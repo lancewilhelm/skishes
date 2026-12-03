@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, type App } from "../src/app.ts";
@@ -312,6 +312,23 @@ describe("Slice 6a: installable PWA endpoints", () => {
         // Verify PNG magic header.
         expect(Array.from(bytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
       }
+    }
+  });
+
+  test("serves every bundled font, and index.html declares each one", async () => {
+    const app = startReachApp();
+    const web = join(import.meta.dir, "../../web");
+    const html = readFileSync(join(web, "index.html"), "utf8");
+    const paths = [...html.matchAll(/url\("(\/fonts\/[^"]+\.woff2)"\)/g)].map((match) => match[1]!);
+    const files = readdirSync(join(web, "public/fonts")).filter((name) => name.endsWith(".woff2"));
+    expect(paths.toSorted()).toEqual(files.map((name) => `/fonts/${name}`).toSorted());
+
+    for (const path of paths) {
+      const res = await fetch(`${app.url.origin}${path}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("font/woff2");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("wOF2");
     }
   });
 });

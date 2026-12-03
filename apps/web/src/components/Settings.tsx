@@ -1,9 +1,9 @@
 import {
   GOOGLE_SERVICES,
   STAF_TOOL_CATALOG,
+  type FontPreference,
   type GoogleServiceId,
   type HarnessInfo,
-  type HeroFont,
   type SecretSummary,
   type SidebarMode,
   type StafToolId,
@@ -679,11 +679,13 @@ const THEMES: Array<{ id: ThemePreference; label: string; hint: string }> = [
   { id: "dark", label: "Dark", hint: "Always dark" },
 ];
 
-const HERO_FONTS: Array<{ id: HeroFont; label: string; hint: string }> = [
+const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
+  { id: "sans", label: "System sans", hint: "Sans-serif · Neutral" },
   { id: "bricolage", label: "Bricolage Grotesque", hint: "Sans-serif · Expressive" },
   { id: "space-grotesk", label: "Space Grotesk", hint: "Sans-serif · Geometric" },
+  { id: "allo", label: "Allo", hint: "Sans-serif · Rounded" },
+  { id: "katagami-text", label: "Katagami Text", hint: "Sans-serif · Low x-height" },
   { id: "paper-mono", label: "Paper Mono", hint: "Monospace · Quiet" },
-  { id: "sans", label: "System sans", hint: "Sans-serif · Neutral" },
   { id: "fraunces", label: "Fraunces Soft", hint: "Serif · Warm display" },
   { id: "serif", label: "System serif", hint: "Serif · Classic" },
 ];
@@ -703,7 +705,7 @@ const SIDEBAR_MODE_OPTIONS: Array<{ id: SidebarMode; label: string; hint: string
 
 function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);
-  const font = useStore((s) => s.preferences.heroFont);
+  const font = useStore((s) => s.preferences.font);
   const sidebarMode = useStore((s) => s.preferences.sidebarMode);
   const sample = useStore((s) => {
     const thread = s.threads.find((t) => t.id === s.threadId);
@@ -739,16 +741,16 @@ function AppearancePane() {
         ))}
       </div>
 
-      <h3 className="appearance-heading">Heading font</h3>
-      <div className="font-options" role="radiogroup" aria-label="Heading font">
-        {HERO_FONTS.map((item) => (
+      <h3 className="appearance-heading">Font</h3>
+      <div className="font-options" role="radiogroup" aria-label="Font">
+        {FONTS.map((item) => (
           <button
             key={item.id}
             type="button"
             role="radio"
             aria-checked={font === item.id}
             className={`theme-option font-option${font === item.id ? " selected" : ""}`}
-            onClick={() => void updatePreferences({ heroFont: item.id })}
+            onClick={() => void updatePreferences({ font: item.id })}
           >
             <span className={`font-swatch font-sample-${item.id}`} aria-hidden="true">
               {sample}
@@ -780,7 +782,7 @@ function AppearancePane() {
       </div>
 
       <p className="field-note">
-        Theme, heading font, and sidebar mode are saved on your Staf host and sync across your browsers and devices.
+        Theme, font, and sidebar mode are saved on your Staf host and sync across your browsers and devices.
       </p>
     </div>
   );

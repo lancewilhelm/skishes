@@ -430,34 +430,46 @@ describe("preferences over HTTP", () => {
     const { client, paths } = start();
     expect(await client.getPreferences()).toEqual({
       theme: "system",
-      heroFont: "bricolage",
+      font: "sans",
       sidebarMode: "list",
     });
 
     const events = await collect(
       client,
       (event) => event.type === "preferences.changed",
-      () => client.updatePreferences({ theme: "dark", heroFont: "fraunces" }),
+      () => client.updatePreferences({ theme: "dark", font: "fraunces" }),
     );
     expect(events).toContainEqual({
       type: "preferences.changed",
-      preferences: { theme: "dark", heroFont: "fraunces", sidebarMode: "list" },
+      preferences: { theme: "dark", font: "fraunces", sidebarMode: "list" },
     });
 
     const updated = await client.updatePreferences({ sidebarMode: "inbox" });
-    expect(updated).toEqual({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" });
+    expect(updated).toEqual({ theme: "dark", font: "fraunces", sidebarMode: "inbox" });
 
     // Preferences stay persisted in staf.db across restarts.
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences()).toEqual({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" });
+    expect(reopened.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarMode: "inbox" });
     reopened.close();
   });
+
+  test.each(["sans", "bricolage", "space-grotesk", "allo", "katagami-text", "paper-mono", "fraunces", "serif"] as const)(
+    "accepts and stores the %s font",
+    async (font) => {
+      const { client, paths } = start();
+      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font, sidebarMode: "list" });
+      expect((await client.getPreferences()).font).toBe(font);
+      const reopened = new Store(paths.db);
+      expect(reopened.getPreferences().font).toBe(font);
+      reopened.close();
+    },
+  );
 
   test("validates preferences and requires the Staf client header on PATCH", async () => {
     const { client, url } = start();
     await expect(client.updatePreferences({ theme: "sepia" as never })).rejects.toMatchObject({ status: 400 });
-    await expect(client.updatePreferences({ heroFont: "comic-sans" as never })).rejects.toMatchObject({ status: 400 });
-    expect((await client.updatePreferences({ heroFont: "paper-mono" })).heroFont).toBe("paper-mono");
+    await expect(client.updatePreferences({ font: "comic-sans" as never })).rejects.toMatchObject({ status: 400 });
+    expect((await client.getPreferences()).font).toBe("sans");
     await expect(client.updatePreferences({ sidebarMode: "grid" as never })).rejects.toMatchObject({ status: 400 });
 
     const res = await fetch(`${url}/api/preferences`, {
@@ -466,6 +478,36 @@ describe("preferences over HTTP", () => {
       body: JSON.stringify({ theme: "dark" }),
     });
     expect(res.status).toBe(403);
+  });
+
+  test("moves a heading font saved by an older Staf to the app-wide font", async () => {
+    const { client, paths } = start();
+    const seeded = new Store(paths.db);
+    seeded.db
+      .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
+      .run({ data: JSON.stringify({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" }) });
+    seeded.close();
+
+    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarMode: "inbox" });
+    expect(await client.updatePreferences({ theme: "light" })).toEqual({
+      theme: "light",
+      font: "fraunces",
+      sidebarMode: "inbox",
+    });
+    const reopened = new Store(paths.db);
+    expect(reopened.getPreferences().font).toBe("fraunces");
+    reopened.close();
+  });
+
+  test("treats the old default heading font as the new default font", async () => {
+    const { client, paths } = start();
+    const seeded = new Store(paths.db);
+    seeded.db
+      .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
+      .run({ data: JSON.stringify({ theme: "dark", heroFont: "bricolage", sidebarMode: "list" }) });
+    seeded.close();
+
+    expect((await client.getPreferences()).font).toBe("sans");
   });
 });
 
@@ -726,10 +768,10 @@ describe("Store migration", () => {
     expect(assistant).toMatchObject({ harness: "codex", model: null, attachments: [] });
     expect(store.getThread("t1")!.runningSince).toBeNull();
     expect(assistant!.stats).toBeUndefined();
-    expect(store.getPreferences()).toEqual({ theme: "system", heroFont: "bricolage", sidebarMode: "list" });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarMode: "list" });
     expect(store.updatePreferences({ theme: "light" })).toEqual({
       theme: "light",
-      heroFont: "bricolage",
+      font: "sans",
       sidebarMode: "list",
     });
     store.close();
@@ -741,12 +783,12 @@ describe("Store migration", () => {
     store.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
       .run({ data: "{not json" });
-    expect(store.getPreferences()).toEqual({ theme: "system", heroFont: "bricolage", sidebarMode: "list" });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarMode: "list" });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
-      .run({ data: JSON.stringify({ theme: "dark", heroFont: "unknown", sidebarMode: 42 }) });
-    expect(store.getPreferences()).toEqual({ theme: "dark", heroFont: "bricolage", sidebarMode: "list" });
+      .run({ data: JSON.stringify({ theme: "dark", font: "unknown", heroFont: "unknown", sidebarMode: 42 }) });
+    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans", sidebarMode: "list" });
     store.close();
   });
 });

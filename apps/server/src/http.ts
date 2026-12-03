@@ -1,7 +1,7 @@
 import {
   GOOGLE_SERVICES,
   type GoogleServiceId,
-  isHeroFont,
+  isFontPreference,
   isMemoryBlock,
   isSidebarMode,
   isStafToolId,
@@ -44,6 +44,7 @@ import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthServ
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { normalizeHostEntry, VERSION } from "./config.ts";
+import { fontRoutes } from "./fonts.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
@@ -784,6 +785,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/*": publicApi(() => json({ error: "There is no such API route." }, 404)),
     ...pwaRoutes(),
+    ...fontRoutes(),
   };
   if (options.web) routes["/*"] = options.web;
 
@@ -1156,11 +1158,11 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     }
     patch.theme = body.theme;
   }
-  if (body.heroFont !== undefined) {
-    if (!isHeroFont(body.heroFont)) {
-      throw new ChatError(400, "Unknown heading font.");
+  if (body.font !== undefined) {
+    if (!isFontPreference(body.font)) {
+      throw new ChatError(400, "Unknown font.");
     }
-    patch.heroFont = body.heroFont;
+    patch.font = body.font;
   }
   if (body.sidebarMode !== undefined) {
     if (!isSidebarMode(body.sidebarMode)) {

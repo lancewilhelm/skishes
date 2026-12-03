@@ -185,8 +185,8 @@ the same way whichever harness made the call.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
   open in a dedicated modal window with a left navigation rail, matching global Settings.
-- **Synced preferences** (slice 2): Appearance and sidebar preferences (theme, heading
-  font, and Inbox vs. Thread list mode) are stored on the host per person and synced
+- **Synced preferences** (slice 2): Appearance and sidebar preferences (theme, font,
+  and Inbox vs. Thread list mode) are stored on the host per person and synced
   across all devices and sessions.
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
@@ -329,13 +329,20 @@ Each slice is used live before the next one starts.
        owning agent's name under each title.
      - The pill under the composer keeps only the provider, model, reasoning level, and
        fast mode. On a new chat, the hero shows the current agent's name instead of a
-       generic prompt. **Settings → Appearance** lets each browser pick the hero heading
-       font from six bundled and system options (Bricolage Grotesque, Space Grotesk,
-       Paper Mono, System sans, Fraunces Soft, and System serif).
+       generic prompt.
+     - **Settings → Appearance** sets one font for the whole app: the sidebar, chats,
+       settings, and the hero. The choices are System sans (the default), Bricolage
+       Grotesque, Space Grotesk, Allo, Katagami Text, Paper Mono, Fraunces Soft, and
+       System serif. The hero uses the chosen font with that font's own weight and
+       tracking, and each choice's preview card shows its own font. Code, commands, and
+       activity details always use Paper Mono, with system monospace fonts as fallbacks.
+       The fonts are bundled OFL webfonts with the weights that the app uses (see
+       `apps/web/public/fonts/LICENSES.txt`). The host serves them at `/fonts/`, and the
+       browser downloads only the fonts that a page uses.
      - On phones, the agents sit in the same slide-out sidebar above the conversations.
 2. **Scheduled tasks, unified Inbox, and agent settings.**
    - 2a: host-synced user preferences and the dedicated agent settings panel. Done.
-     - **User-scoped preferences:** Store theme, heading font, and sidebar mode in
+     - **User-scoped preferences:** Store theme, font, and sidebar mode in
        `staf.db` (`GET` and `PATCH /api/preferences`, plus `preferences.changed` live
        events) so that appearance settings sync across every browser and device, using
        `localStorage` only as a pre-paint cache and migrating older browser-local settings

@@ -233,7 +233,7 @@ let state: State = {
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
-    heroFont: initialPreferences.heroFont,
+    font: initialPreferences.font,
   },
   settings: takeReopenedSettings(),
   agentPanel: null,

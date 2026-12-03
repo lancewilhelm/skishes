@@ -14,25 +14,76 @@
     <link rel="icon" type="image/svg+xml" href="./public/icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./public/icons/apple-touch-icon.png" />
     <script>
-      // Applies the cached theme and heading font before the page draws so it does not flash.
+      // Applies the cached theme and font before the page draws so it does not flash.
       // Host preferences sync after the app connects, and theme.ts keeps this cache up to date.
       (function () {
         var setting = null;
         var font = null;
         try {
           setting = localStorage.getItem("staf.theme");
-          font = localStorage.getItem("staf.heroFont");
+          // Older builds cached only a heading font, whose default was Bricolage Grotesque.
+          var heading = localStorage.getItem("staf.heroFont");
+          font = localStorage.getItem("staf.font") || (heading === "bricolage" ? null : heading);
         } catch (e) {}
         var dark = setting === "dark" || (setting !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         var theme = dark ? "dark" : "light";
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme;
         document.querySelector('meta[name="theme-color"]').content = dark ? "#151515" : "#f7f7f5";
-        var fonts = { bricolage: 1, "space-grotesk": 1, "paper-mono": 1, sans: 1, fraunces: 1, serif: 1 };
-        document.documentElement.dataset.heroFont = font && fonts[font] ? font : "bricolage";
+        var fonts = ["sans", "bricolage", "space-grotesk", "allo", "katagami-text", "paper-mono", "fraunces", "serif"];
+        document.documentElement.dataset.font = fonts.indexOf(font) >= 0 ? font : "sans";
       })();
     </script>
     <title>Staf</title>
+    <!--
+      The host serves these fonts from apps/web/public/fonts (see apps/server/src/fonts.ts). They are
+      declared here, not in styles.css, because the bundler would inline them into the stylesheet.
+      The browser downloads only the fonts that the page uses.
+    -->
+    <style>
+      @font-face {
+        font-family: "Bricolage Grotesque";
+        font-weight: 200 800;
+        font-display: swap;
+        src: url("/fonts/bricolage-grotesque.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Space Grotesk";
+        font-weight: 300 700;
+        font-display: swap;
+        src: url("/fonts/space-grotesk.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Allo";
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/allo-regular.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Allo";
+        font-weight: 600;
+        font-display: swap;
+        src: url("/fonts/allo-semibold.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Katagami Text";
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("/fonts/katagami-text.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Paper Mono";
+        font-weight: 100 800;
+        font-display: swap;
+        src: url("/fonts/paper-mono.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Fraunces Soft";
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("/fonts/fraunces-soft.woff2") format("woff2");
+      }
+    </style>
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>

@@ -551,13 +551,22 @@ export interface SendMessageResponse {
 }
 
 export type ThemePreference = "system" | "light" | "dark";
-export type HeroFont = "bricolage" | "space-grotesk" | "paper-mono" | "sans" | "fraunces" | "serif";
+export type FontPreference =
+  | "sans"
+  | "bricolage"
+  | "space-grotesk"
+  | "allo"
+  | "katagami-text"
+  | "paper-mono"
+  | "fraunces"
+  | "serif";
 export type SidebarMode = "inbox" | "list";
 
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
   theme: ThemePreference;
-  heroFont: HeroFont;
+  /** The text font of the whole app. Code keeps a monospace font. */
+  font: FontPreference;
   sidebarMode: SidebarMode;
 }
 

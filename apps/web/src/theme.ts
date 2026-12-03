@@ -1,12 +1,12 @@
-// Applies the color theme and new-chat heading font, and maintains a localStorage pre-paint
+// Applies the color theme and the app font, and maintains a localStorage pre-paint
 // cache so index.html can draw the right colors and typeface before React mounts.
 // The host database is the source of truth; store.ts syncs preferences over HTTP and SSE.
 
 import {
   DEFAULT_PREFERENCES,
-  isHeroFont,
   isThemePreference,
-  type HeroFont,
+  readFontPreference,
+  type FontPreference,
   type ThemePreference,
   type UpdatePreferencesRequest,
   type UserPreferences,
@@ -14,12 +14,12 @@ import {
 
 export type ThemeSetting = ThemePreference;
 export type Theme = "light" | "dark";
-export type { HeroFont, ThemePreference };
-
-export const DEFAULT_HERO_FONT: HeroFont = DEFAULT_PREFERENCES.heroFont;
+export type { FontPreference, ThemePreference };
 
 const THEME_KEY = "staf.theme";
-const FONT_KEY = "staf.heroFont";
+const FONT_KEY = "staf.font";
+/** Older builds cached the new-chat heading font here. */
+const LEGACY_FONT_KEY = "staf.heroFont";
 const SYNCED_KEY = "staf.prefsSynced";
 const dark = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 /** The browser bar color of each theme, the same as `--bg`. */
@@ -29,7 +29,7 @@ let currentTheme: ThemePreference = "system";
 
 export interface CachedPreferences {
   theme: ThemePreference;
-  heroFont: HeroFont;
+  font: FontPreference;
   synced: boolean;
 }
 
@@ -37,32 +37,29 @@ export function parseThemePreference(value: string | null): ThemePreference {
   return isThemePreference(value) ? value : DEFAULT_PREFERENCES.theme;
 }
 
-export function parseHeroFont(value: string | null): HeroFont {
-  return isHeroFont(value) ? value : DEFAULT_HERO_FONT;
-}
-
 export function readCachedPreferences(): CachedPreferences {
   try {
     return {
       theme: parseThemePreference(localStorage.getItem(THEME_KEY)),
-      heroFont: parseHeroFont(localStorage.getItem(FONT_KEY)),
+      font: readFontPreference(localStorage.getItem(FONT_KEY), localStorage.getItem(LEGACY_FONT_KEY)),
       synced: localStorage.getItem(SYNCED_KEY) === "1",
     };
   } catch {
     return {
       theme: DEFAULT_PREFERENCES.theme,
-      heroFont: DEFAULT_PREFERENCES.heroFont,
+      font: DEFAULT_PREFERENCES.font,
       synced: false,
     };
   }
 }
 
-export function writeCachedPreferences(preferences: Pick<UserPreferences, "theme" | "heroFont">): void {
+export function writeCachedPreferences(preferences: Pick<UserPreferences, "theme" | "font">): void {
   try {
     if (preferences.theme === DEFAULT_PREFERENCES.theme) localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, preferences.theme);
-    if (preferences.heroFont === DEFAULT_PREFERENCES.heroFont) localStorage.removeItem(FONT_KEY);
-    else localStorage.setItem(FONT_KEY, preferences.heroFont);
+    if (preferences.font === DEFAULT_PREFERENCES.font) localStorage.removeItem(FONT_KEY);
+    else localStorage.setItem(FONT_KEY, preferences.font);
+    localStorage.removeItem(LEGACY_FONT_KEY);
     localStorage.setItem(SYNCED_KEY, "1");
   } catch {
     // Preferences still apply for this session even if localStorage is unavailable.
@@ -88,13 +85,13 @@ export function legacyPreferencesToMigrate(
   if (cached.synced) return null;
   const serverIsDefault =
     server.theme === DEFAULT_PREFERENCES.theme &&
-    server.heroFont === DEFAULT_PREFERENCES.heroFont &&
+    server.font === DEFAULT_PREFERENCES.font &&
     server.sidebarMode === DEFAULT_PREFERENCES.sidebarMode;
   if (!serverIsDefault) return null;
 
   const patch: UpdatePreferencesRequest = {};
   if (cached.theme !== DEFAULT_PREFERENCES.theme) patch.theme = cached.theme;
-  if (cached.heroFont !== DEFAULT_PREFERENCES.heroFont) patch.heroFont = cached.heroFont;
+  if (cached.font !== DEFAULT_PREFERENCES.font) patch.font = cached.font;
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
@@ -117,14 +114,14 @@ export function applyTheme(setting: ThemePreference = readCachedPreferences().th
   bar.content = BAR_COLORS[theme];
 }
 
-export function applyHeroFont(font: HeroFont = readCachedPreferences().heroFont): void {
+export function applyFont(font: FontPreference = readCachedPreferences().font): void {
   if (typeof document === "undefined") return;
-  document.documentElement.dataset.heroFont = font;
+  document.documentElement.dataset.font = font;
 }
 
-export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "heroFont">): void {
+export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "font">): void {
   applyTheme(preferences.theme);
-  applyHeroFont(preferences.heroFont);
+  applyFont(preferences.font);
 }
 
 if (typeof window !== "undefined") {

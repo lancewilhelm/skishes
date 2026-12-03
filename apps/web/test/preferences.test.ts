@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_PREFERENCES, type UserPreferences } from "@staf/protocol";
-import {
-  DEFAULT_HERO_FONT,
-  legacyPreferencesToMigrate,
-  parseHeroFont,
-  parseThemePreference,
-} from "../src/theme.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DEFAULT_PREFERENCES, FONT_PREFERENCES, readFontPreference, type UserPreferences } from "@staf/protocol";
+import { legacyPreferencesToMigrate, parseThemePreference } from "../src/theme.ts";
 
 const DEFAULTS: UserPreferences = { ...DEFAULT_PREFERENCES };
 
@@ -18,17 +15,32 @@ describe("preferences helpers", () => {
     expect(parseThemePreference(null)).toBe("system");
   });
 
-  test("parseHeroFont accepts known fonts and falls back to default", () => {
-    expect(parseHeroFont("fraunces")).toBe("fraunces");
-    expect(parseHeroFont("unknown")).toBe(DEFAULT_HERO_FONT);
-    expect(parseHeroFont(null)).toBe(DEFAULT_HERO_FONT);
+  test("readFontPreference accepts known fonts and falls back to System sans", () => {
+    expect(readFontPreference("allo", null)).toBe("allo");
+    expect(readFontPreference("katagami-text", "fraunces")).toBe("katagami-text");
+    expect(readFontPreference("unknown", null)).toBe("sans");
+    expect(readFontPreference(null, null)).toBe("sans");
+  });
+
+  test("readFontPreference carries over a heading font that an older Staf saved", () => {
+    expect(readFontPreference(null, "fraunces")).toBe("fraunces");
+    expect(readFontPreference(undefined, "paper-mono")).toBe("paper-mono");
+    // Bricolage Grotesque was the heading default, so it becomes the new default.
+    expect(readFontPreference(undefined, "bricolage")).toBe("sans");
+    expect(readFontPreference(null, "unknown")).toBe("sans");
+  });
+
+  test("the pre-paint script in index.html knows every font", () => {
+    const html = readFileSync(join(import.meta.dir, "../index.html"), "utf8");
+    const list = html.match(/var fonts = (\[[^\]]*\]);/)?.[1];
+    expect(list && JSON.parse(list)).toEqual([...FONT_PREFERENCES]);
   });
 
   test("legacyPreferencesToMigrate migrates unsynced non-default browser settings once", () => {
     expect(
       legacyPreferencesToMigrate(DEFAULTS, {
         theme: "dark",
-        heroFont: "bricolage",
+        font: "sans",
         synced: false,
       }),
     ).toEqual({ theme: "dark" });
@@ -36,39 +48,39 @@ describe("preferences helpers", () => {
     expect(
       legacyPreferencesToMigrate(DEFAULTS, {
         theme: "light",
-        heroFont: "fraunces",
+        font: "fraunces",
         synced: false,
       }),
-    ).toEqual({ theme: "light", heroFont: "fraunces" });
+    ).toEqual({ theme: "light", font: "fraunces" });
   });
 
   test("legacyPreferencesToMigrate skips migration when already synced, host is customized, or browser has defaults", () => {
     expect(
       legacyPreferencesToMigrate(DEFAULTS, {
         theme: "dark",
-        heroFont: "fraunces",
+        font: "fraunces",
         synced: true,
       }),
     ).toBeNull();
 
     expect(
       legacyPreferencesToMigrate(
-        { theme: "light", heroFont: "bricolage", sidebarMode: "list" },
-        { theme: "dark", heroFont: "fraunces", synced: false },
+        { theme: "light", font: "sans", sidebarMode: "list" },
+        { theme: "dark", font: "fraunces", synced: false },
       ),
     ).toBeNull();
 
     expect(
       legacyPreferencesToMigrate(
-        { theme: "system", heroFont: "bricolage", sidebarMode: "inbox" },
-        { theme: "dark", heroFont: "bricolage", synced: false },
+        { theme: "system", font: "sans", sidebarMode: "inbox" },
+        { theme: "dark", font: "sans", synced: false },
       ),
     ).toBeNull();
 
     expect(
       legacyPreferencesToMigrate(DEFAULTS, {
         theme: "system",
-        heroFont: "bricolage",
+        font: "sans",
         synced: false,
       }),
     ).toBeNull();

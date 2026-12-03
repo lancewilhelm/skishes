@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite";
 import {
   DEFAULT_PREFERENCES,
-  isHeroFont,
   isSidebarMode,
   isThemePreference,
+  readFontPreference,
   type Activity,
   type AgentArtifact,
   type ApprovalDetailRow,
@@ -1724,7 +1724,7 @@ export class Store {
     const current = this.getPreferences(personId);
     const next: UserPreferences = {
       theme: patch.theme ?? current.theme,
-      heroFont: patch.heroFont ?? current.heroFont,
+      font: patch.font ?? current.font,
       sidebarMode: patch.sidebarMode ?? current.sidebarMode,
     };
     this.db
@@ -2417,7 +2417,7 @@ function normalizePreferences(value: unknown): UserPreferences {
   const data = value as Record<string, unknown>;
   return {
     theme: isThemePreference(data.theme) ? data.theme : DEFAULT_PREFERENCES.theme,
-    heroFont: isHeroFont(data.heroFont) ? data.heroFont : DEFAULT_PREFERENCES.heroFont,
+    font: readFontPreference(data.font, data.heroFont),
     sidebarMode: isSidebarMode(data.sidebarMode) ? data.sidebarMode : DEFAULT_PREFERENCES.sidebarMode,
   };
 }

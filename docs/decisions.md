@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-02 — One font for the whole app, with Paper Mono for code
+
+**Settings → Appearance** now picks the font of the whole app, not only the new-chat
+heading. The preference is `font`, and it replaces `heroFont`. The choices are System sans
+(the default), Bricolage Grotesque, Space Grotesk, Allo, Katagami Text, Paper Mono,
+Fraunces Soft, and System serif. The hero keeps each font's own weight and tracking. Code,
+commands, and activity details always use Paper Mono.
+
+When Staf reads a saved `heroFont`, on the host or in a browser's cache, it moves the value
+to `font`. Bricolage Grotesque was the heading default, so a saved `bricolage` becomes System
+sans. Staf cannot tell that value apart from a person who never picked a font, and System
+sans keeps the look that most of the app already had. Any other heading font becomes the font
+of the whole app.
+
+Body text needs real regular and semibold weights, so the browser must not fake them. Each
+bundled font covers the weights that the app uses (400 to 700): Latin-subset variable fonts
+from Google Fonts for Bricolage Grotesque, Space Grotesk, and Fraunces, Allo Regular and
+SemiBold, and the authors' variable webfonts for Katagami Text and Paper Mono. The app also
+sets `font-synthesis-weight: none`. All are OFL fonts, recorded with their sources in
+`apps/web/public/fonts/LICENSES.txt`. They add about 490 KB to the binary, most of it
+Katagami Text (290 KB), which also covers Greek and Cyrillic.
+
+The host serves the fonts at `/fonts/`, and `index.html` declares them. The bundler inlines
+any font that `styles.css` references into the stylesheet, which had already put 125 KB of
+fonts into every page load. Now a page downloads only the fonts that it uses, and the web
+app's JavaScript and CSS are 147 KB gzipped.
+
+Why: the owner wants the font that they pick to be the app's font, not a heading accent.
+Paper Mono keeps code readable in any of the eight fonts.
+
 ## 2026-12-02 — Staf updates itself from signed GitHub releases, after the owner opts in
 
 The owner runs Staf every day as a service on a Linux box and wants it to notice new

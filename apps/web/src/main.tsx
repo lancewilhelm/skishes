@@ -2,10 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./components/App.tsx";
 import { openThread } from "./store.ts";
-import { applyHeroFont, applyTheme } from "./theme.ts";
+import { applyFont, applyTheme } from "./theme.ts";
 
 applyTheme();
-applyHeroFont();
+applyFont();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

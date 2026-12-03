@@ -1,11 +1,13 @@
-import type { HeroFont, SidebarMode, ThemePreference, UserPreferences } from "./types.ts";
+import type { FontPreference, SidebarMode, ThemePreference, UserPreferences } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
-export const HERO_FONT_PREFERENCES: readonly HeroFont[] = [
+export const FONT_PREFERENCES: readonly FontPreference[] = [
+  "sans",
   "bricolage",
   "space-grotesk",
+  "allo",
+  "katagami-text",
   "paper-mono",
-  "sans",
   "fraunces",
   "serif",
 ];
@@ -13,20 +15,30 @@ export const SIDEBAR_MODES: readonly SidebarMode[] = ["inbox", "list"];
 
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
-  heroFont: "bricolage",
+  font: "sans",
   sidebarMode: "list",
 };
 
 const THEME_SET = new Set<string>(THEME_PREFERENCES);
-const HERO_FONT_SET = new Set<string>(HERO_FONT_PREFERENCES);
+const FONT_SET = new Set<string>(FONT_PREFERENCES);
 const SIDEBAR_MODE_SET = new Set<string>(SIDEBAR_MODES);
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === "string" && THEME_SET.has(value);
 }
 
-export function isHeroFont(value: unknown): value is HeroFont {
-  return typeof value === "string" && HERO_FONT_SET.has(value);
+export function isFontPreference(value: unknown): value is FontPreference {
+  return typeof value === "string" && FONT_SET.has(value);
+}
+
+/**
+ * Reads a saved font. Staf used to save `heroFont`, which set only the new-chat heading.
+ * Its default, Bricolage Grotesque, maps to the new default, and any other choice carries over.
+ */
+export function readFontPreference(font: unknown, heroFont: unknown): FontPreference {
+  if (isFontPreference(font)) return font;
+  if (heroFont !== "bricolage" && isFontPreference(heroFont)) return heroFont;
+  return DEFAULT_PREFERENCES.font;
 }
 
 export function isSidebarMode(value: unknown): value is SidebarMode {
