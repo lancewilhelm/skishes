@@ -73,6 +73,9 @@ state, commands, and observable proof.
   servers, link them with the one-time code, see a stranger ignored, stream an answer, continue a
   Slack thread, and approve a Calendar change from the Discord card. This one needs
   `$V messaging start`, and its approval step also needs `$V up --real` and `$V google start`.
+- [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
+  Releases from Settings → Updates, click Update and restart, see the page come back on the new
+  build, and roll back from the CLI. This one needs `$V updates start`.
 - [Real harnesses](./real-harness.md): real Codex and Claude Code turns from the CLI and the
   web app, an MCP tool call on each, and session cleanup. This one needs `$V up --real` and a
   one-time Codex sign-in, so run it in its own run.

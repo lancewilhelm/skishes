@@ -115,6 +115,24 @@ and REST API, and Slack's Socket Mode and Web API. They accept the tokens `verif
 for a stranger, and save their output to `evidence/`. Later `restart`s keep the setting, and
 `down` stops the fakes. It works in fake and real mode. Nothing reaches Discord or Slack.
 
+### Updates as an installed service
+
+```sh
+$V updates start                         # old build as a disposable service, new build on a fake GitHub Releases
+$V updates publish dev <number>          # build, sign, and serve another dev build
+$V updates publish stable <x.y.z>        # or a stable release, which becomes the latest one
+$V updates cli update rollback           # run the installed binary with the service's settings
+$V updates wait-version <version>        # wait until the host answers on that version
+$V updates requests                      # print the requests that the fake release server received
+```
+
+`updates start` generates a test release key, builds dev build 1 of the current source into
+`<run>/install/bin/staf`, and installs it with `staf service install` under the label
+`dev.staf.verify-<run-id>` (or `staf-verify-<run-id>` on Linux), with its service file in
+`<run>/service`. The person's own service is untouched. It then builds dev build 2, signs its
+manifest with `scripts/release-manifest.ts`, and serves it from `scripts/fake-release.ts`, which the
+host reads through `STAF_UPDATE_BASE`. `down` uninstalls the service first. Nothing reaches GitHub.
+
 ## Doctor
 
 ```sh

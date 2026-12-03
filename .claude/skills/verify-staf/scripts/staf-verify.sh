@@ -17,6 +17,11 @@
 #                                       the host on them
 #   staf-verify.sh messaging <dm|command|press|wait|state> ...
 #                                       act as the person in the fake Discord or Slack (see fake-messaging.ts)
+#   staf-verify.sh updates start        replace the host with an old compiled build that runs as a
+#                                       disposable service, and serve a newer signed build from a
+#                                       fake GitHub Releases
+#   staf-verify.sh updates <publish|cli|wait-version|requests> ...
+#                                       publish another build, run the installed binary, wait for a version
 #   staf-verify.sh down                 stop what this run started and remove its data, keeping evidence
 #
 # Every command except `up` needs STAF_VERIFY_RUN set to the folder that `up` printed.
@@ -157,6 +162,13 @@ cmd_restart() {
 
 cmd_doctor() {
   need_run
+  if [ -n "${INSTALLED_BIN:-}" ]; then
+    # After `updates start`, the host is a compiled build under a service, not the source host.
+    printf 'info  the host runs as the service %s from %s\n' "$SERVICE_LABEL" "$INSTALLED_BIN"
+    curl -fsS "$STAF_BASE_URL/api/health" && printf '\n' || die "the host does not answer at $STAF_BASE_URL"
+    installed_cli service status
+    return
+  fi
   local ok=1
   check() { if eval "$2"; then printf 'ok    %s\n' "$1"; else printf 'FAIL  %s\n' "$1"; ok=0; fi; }
   check "host process $SERVER_PID is running" "kill -0 $SERVER_PID 2>/dev/null"
@@ -288,6 +300,131 @@ cmd_messaging() {
   esac
 }
 
+# The settings that this run's installed service and installed CLI share. The label and service
+# folder keep the person's own launchd or systemd entries untouched.
+service_env() {
+  SERVICE_ENV=(
+    STAF_HOME="$STAF_HOME_DIR" STAF_PORT="$STAF_PORT_NUM" STAF_HOST=127.0.0.1 STAF_URL="$STAF_BASE_URL"
+    STAF_UPDATE_BASE="$RELEASE_BASE" STAF_SERVICE_LABEL="$SERVICE_LABEL"
+    STAF_LAUNCH_AGENTS_DIR="$RUN_DIR/service" STAF_SYSTEMD_USER_DIR="$RUN_DIR/service"
+  )
+}
+
+# Builds Staf for this machine with a baked version and this run's test release key.
+build_release() {
+  local out="$1" channel="$2" value="$3"
+  local identity=(STAF_CHANNEL="$channel" STAF_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+    STAF_RELEASE_PUBLIC_KEY="$(cat "$RUN_DIR/release-key/public.pem")")
+  if [ "$channel" = dev ]; then identity+=(STAF_BUILD_NUMBER="$value"); else identity+=(STAF_VERSION="$value"); fi
+  (cd "$REPO" && env -i "${CLEAN_ENV[@]}" "${identity[@]}" bun scripts/build.ts --outfile "$out") \
+    >>"$RUN_DIR/logs/build.log" 2>&1 || die "the build failed; see $RUN_DIR/logs/build.log"
+}
+
+# Builds a release for this machine, signs its manifest with the CI script, and serves it.
+publish_release() {
+  local channel="$1" value="$2" tag
+  case "$channel" in
+    dev) [[ "$value" =~ ^[0-9]+$ ]] || die "usage: updates publish dev <build number>"; tag=dev ;;
+    stable) [[ "$value" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: updates publish stable <x.y.z>"; tag="v$value" ;;
+    *) die "usage: updates publish dev <build number> | stable <x.y.z>" ;;
+  esac
+  local dir="$RUN_DIR/release/$tag" target
+  target="$(bun -e 'console.log(`${process.platform}-${process.arch}`)')"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  build_release "$dir/staf-$target" "$channel" "$value"
+  (cd "$REPO" && env -i "${CLEAN_ENV[@]}" STAF_RELEASE_SIGNING_KEY="$(cat "$RUN_DIR/release-key/private.pem")" \
+    STAF_RELEASE_PUBLIC_KEY="$(cat "$RUN_DIR/release-key/public.pem")" bun scripts/release-manifest.ts "$dir") \
+    || die "signing the manifest failed"
+  [ "$channel" = stable ] && printf '%s\n' "$tag" >"$RUN_DIR/release/latest"
+  jq -c '{version, channel, schemaVersion}' "$dir/manifest.json"
+}
+
+# Waits until the host answers with the given version.
+wait_version() {
+  local want="$1" got=""
+  for _ in $(seq 1 300); do
+    got="$(curl -fsS "$STAF_BASE_URL/api/health" 2>/dev/null | jq -r .version 2>/dev/null || true)"
+    [ "$got" = "$want" ] && return 0
+    sleep 0.2
+  done
+  die "the host did not answer on $want within 60 seconds (last answer: ${got:-none}); see $STAF_HOME_DIR/logs/staf.log"
+}
+
+# Runs this run's installed binary (not the source) with the service's settings, saving a transcript.
+installed_cli() {
+  service_env
+  local out; out="$EVIDENCE_DIR/installed-$(date +%H%M%S)-$RANDOM"
+  local code=0
+  env -i "${CLEAN_ENV[@]}" "${SERVICE_ENV[@]}" "$INSTALLED_BIN" "$@" >"$out.stdout" 2>"$out.stderr" </dev/null || code=$?
+  printf '%s\n' "$INSTALLED_BIN $*" >"$out.cmd"
+  printf '%s\n' "$code" >"$out.exit"
+  cat "$out.stdout"
+  cat "$out.stderr" >&2
+  printf '[exit %s; transcript %s.{cmd,stdout,stderr,exit}]\n' "$code" "$out" >&2
+  return "$code"
+}
+
+# Replaces the source host with an old compiled build that runs as a disposable service, and
+# serves a newer signed build from a fake GitHub Releases.
+cmd_updates() {
+  need_run
+  case "${1:-}" in
+    start)
+      [ -z "${INSTALLED_BIN:-}" ] || die "this run already runs an installed build at $INSTALLED_BIN"
+      mkdir -p "$RUN_DIR/release" "$RUN_DIR/release-key" "$RUN_DIR/install/bin" "$RUN_DIR/service"
+      chmod 700 "$RUN_DIR/release-key"
+      STAF_KEY_DIR="$RUN_DIR/release-key" bun -e '
+        const { generateKeyPairSync } = require("node:crypto");
+        const { writeFileSync } = require("node:fs");
+        const pair = generateKeyPairSync("ed25519");
+        const dir = process.env.STAF_KEY_DIR;
+        writeFileSync(`${dir}/private.pem`, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+        writeFileSync(`${dir}/public.pem`, pair.publicKey.export({ type: "spki", format: "pem" }));'
+      local port; port="$(free_port)"
+      env -i "${CLEAN_ENV[@]}" nohup bun "$SCRIPT_DIR/fake-release.ts" --root "$RUN_DIR/release" --port "$port" \
+        >>"$RUN_DIR/logs/fake-release.log" 2>&1 &
+      echo $! >"$RUN_DIR/release.pid"
+      RELEASE_BASE="http://127.0.0.1:$port"
+      for _ in $(seq 1 50); do curl -fsS "$RELEASE_BASE/_requests" >/dev/null 2>&1 && break; sleep 0.1; done
+      local id; id="$(basename "$RUN_DIR" | tr -c 'A-Za-z0-9.\n-' '-')"
+      if [ "$(uname -s)" = Darwin ]; then SERVICE_LABEL="dev.staf.verify-$id"; else SERVICE_LABEL="staf-verify-$id"; fi
+      INSTALLED_BIN="$RUN_DIR/install/bin/staf"
+      printf "RELEASE_BASE='%s'\nSERVICE_LABEL='%s'\nINSTALLED_BIN='%s'\n" "$RELEASE_BASE" "$SERVICE_LABEL" "$INSTALLED_BIN" >>"$RUN_DIR/state.env"
+
+      printf 'Building the installed build (dev 1) and the release (dev 2)…\n'
+      build_release "$INSTALLED_BIN" dev 1
+      publish_release dev 2
+      stop_host
+      installed_cli service install
+      wait_version "$(env -i "${CLEAN_ENV[@]}" "$INSTALLED_BIN" version --json | jq -r .version)"
+      printf 'Staf %s runs as the service %s at %s, with releases at %s\n' \
+        "$(curl -fsS "$STAF_BASE_URL/api/health" | jq -r .version)" "$SERVICE_LABEL" "$STAF_BASE_URL" "$RELEASE_BASE"
+      ;;
+    publish)
+      [ -n "${INSTALLED_BIN:-}" ] || die "run 'updates start' first"
+      publish_release "${2:-}" "${3:-}"
+      ;;
+    cli)
+      [ -n "${INSTALLED_BIN:-}" ] || die "run 'updates start' first"
+      shift
+      installed_cli "$@"
+      ;;
+    wait-version)
+      [ -n "${2:-}" ] || die "usage: updates wait-version <version>"
+      wait_version "$2"
+      printf 'The host answers on %s\n' "$2"
+      ;;
+    requests)
+      [ -n "${RELEASE_BASE:-}" ] || die "run 'updates start' first"
+      local out; out="$EVIDENCE_DIR/release-requests-$(date +%H%M%S).json"
+      curl -fsS "$RELEASE_BASE/_requests" | jq . | tee "$out"
+      printf '[saved %s]\n' "$out" >&2
+      ;;
+    *) die "usage: staf-verify.sh updates start|publish|cli|wait-version|requests" ;;
+  esac
+}
+
 cmd_login() {
   [ "${1:-}" = codex ] || die "usage: staf-verify.sh login codex (Claude Code uses this machine's own sign-in)"
   mkdir -p "$REAL_HOME/harness"
@@ -301,8 +438,12 @@ cmd_down() {
     local left; left="$(sqlite3 "$STAF_HOME_DIR/staf.db" 'select count(*) from threads' 2>/dev/null || echo '?')"
     [ "$left" = 0 ] || printf 'warning: %s thread(s) remain. Harness sessions for them stay in the harness homes, such as ~/.claude/projects. Delete threads before down to remove them.\n' "$left" >&2
   fi
+  # An installed service would start the host again, so remove it first.
+  if [ -n "${INSTALLED_BIN:-}" ] && [ -x "$INSTALLED_BIN" ]; then
+    installed_cli service uninstall || true
+  fi
   local pidfile
-  for pidfile in "$RUN_DIR/chrome.pid" "$RUN_DIR/google.pid" "$RUN_DIR/messaging.pid"; do
+  for pidfile in "$RUN_DIR/chrome.pid" "$RUN_DIR/google.pid" "$RUN_DIR/messaging.pid" "$RUN_DIR/release.pid"; do
     [ -f "$pidfile" ] || continue
     kill "$(cat "$pidfile")" 2>/dev/null || true
     rm -f "$pidfile"
@@ -323,6 +464,7 @@ case "${1:-}" in
   browser) shift; cmd_browser "$@" ;;
   google) shift; cmd_google "$@" ;;
   messaging) shift; cmd_messaging "$@" ;;
+  updates) shift; cmd_updates "$@" ;;
   down) cmd_down ;;
-  *) sed -n '2,22p' "$0"; exit 2 ;;
+  *) sed -n '2,27p' "$0"; exit 2 ;;
 esac
