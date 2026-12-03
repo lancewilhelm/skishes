@@ -12,7 +12,15 @@ const PASSED_ENV = [
   "STAF_PUBLIC_URL",
   "STAF_ALLOWED_HOSTS",
   "STAF_ALLOW_UNSANDBOXED_SCRIPTS",
+  "STAF_DISABLE_UPDATES",
+  "STAF_UPDATE_BASE",
 ] as const;
+
+/**
+ * Set in the service's environment to the service manager's name. The updater installs an
+ * update only under a service, because it exits and relies on the manager to start it again.
+ */
+export const SERVICE_ENV = "STAF_SERVICE";
 
 const HARNESS_TOOLS = ["codex", "claude", "agy"];
 
@@ -94,6 +102,7 @@ export function serviceEnvironment(options: ServiceOptions): Record<string, stri
     const value = options.env[name];
     if (value) env[name] = name === "STAF_HOME" ? resolve(value) : value;
   }
+  env[SERVICE_ENV] = options.platform === "darwin" ? "launchd" : "systemd";
   // Service managers start with a short PATH that misses tools in places such as ~/.local/bin.
   const fallback =
     options.platform === "darwin"
@@ -125,6 +134,8 @@ interface ServiceManager {
   load(): void;
   /** Stops the service, if it runs, and makes the manager forget it. */
   unload(): void;
+  /** Stops the running service and starts it again from its file. */
+  restart(): void;
   state(): ServiceState;
   /** Status lines beyond the common ones, such as whether lingering is on. */
   notes(): string[];
@@ -182,6 +193,17 @@ export function installService(options: ServiceOptions): string {
     lines.push(`Not found on the service's PATH: ${missing.join(", ")}. Install them, then run this command again.`);
   }
   return lines.join("\n");
+}
+
+/** Restarts the installed service, so that it runs the binary that is on disk now. */
+export function restartService(options: ServiceOptions): string {
+  const manager = serviceManager(options);
+  const state = manager.state();
+  if (!state.installed || !state.loaded) {
+    throw new CliError(`The Staf service "${options.label}" is not running. Start it with \`staf service install\`.`);
+  }
+  manager.restart();
+  return `Restarted the Staf service "${options.label}".`;
 }
 
 /** Stops the service and deletes its file. */
@@ -246,6 +268,12 @@ function launchd(options: ServiceOptions): ServiceManager {
       }
     },
     unload,
+    restart() {
+      const result = options.launchctl(["kickstart", "-k", target]);
+      if (result.code !== 0) {
+        throw new CliError(`launchctl could not restart ${target}: ${(result.stderr || result.stdout).trim()}`);
+      }
+    },
     state() {
       const printed = loaded();
       const pid = printed.code === 0 ? /^\s*pid = (\d+)$/m.exec(printed.stdout)?.[1] : undefined;
@@ -339,6 +367,9 @@ function systemd(options: ServiceOptions): ServiceManager {
       else systemctl("stop", unit);
       rmSync(file, { force: true });
       systemctl("daemon-reload");
+    },
+    restart() {
+      systemctl("restart", unit);
     },
     state() {
       const shown = options.systemctl(["--user", "show", unit, "--property=ActiveState,MainPID"]);

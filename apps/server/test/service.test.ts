@@ -6,6 +6,7 @@ import { CliError } from "../src/cli/commands.ts";
 import {
   installedServiceEnvironment,
   installService,
+  restartService,
   serviceOptions,
   serviceState,
   serviceStatus,
@@ -40,6 +41,12 @@ function fakeLaunchd() {
       const target = `${arg}/${label}`;
       if (loaded.has(target)) return { code: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" };
       loaded.set(target, { plist, pid: nextPid++ });
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    if (verb === "kickstart" && arg === "-k") {
+      const service = loaded.get(args[2]!);
+      if (!service) return { code: 113, stdout: "", stderr: "Could not find service" };
+      service.pid = nextPid++;
       return { code: 0, stdout: "", stderr: "" };
     }
     return { code: 1, stdout: "", stderr: `unexpected ${verb}` };
@@ -92,6 +99,7 @@ describe("staf service", () => {
         STAF_HOME: join(root, "home"),
         STAF_PORT: "4999",
         STAF_HOST: "127.0.0.1",
+        STAF_SERVICE: "launchd",
         PATH: "/Users/me/.local/bin:/usr/bin:/opt/staf/dist:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
       },
       WorkingDirectory: join(root, "home"),
@@ -131,6 +139,13 @@ describe("staf service", () => {
     expect(reloaded.plist).toContain("<string>5000</string>");
     expect(readFileSync(plist, "utf8")).toBe(reloaded.plist);
     expect(readdirSync(options.serviceDir)).toEqual(["test.staf.host.plist"]);
+  });
+
+  test("restarts a running agent so that it runs the binary on disk again", () => {
+    const { options } = setup();
+    installService(options);
+    expect(restartService(options)).toContain("Restarted");
+    expect(serviceState(options).pid).toBe(101);
   });
 
   test("uninstall unloads the agent and deletes its file", () => {
@@ -273,6 +288,7 @@ ExecStart="/home/lance/.local/bin/staf" "serve"
 Environment="STAF_HOME=${home}"
 Environment="STAF_PORT=4999"
 Environment="STAF_PUBLIC_URL=https://deepspace.example.ts.net:8443"
+Environment="STAF_SERVICE=systemd"
 Environment="PATH=/home/lance/.local/share/mise/shims:/usr/bin:/home/lance/.local/bin:/usr/local/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
 WorkingDirectory=${home}
 Restart=always
@@ -313,6 +329,19 @@ WantedBy=default.target
     const running = systemd.active.get("staf.service")!;
     expect(running.pid).toBe(201);
     expect(running.unit).toContain('Environment="STAF_PORT=5000"');
+  });
+
+  test("restarts the unit so that it runs the binary on disk again", () => {
+    const { systemd, options } = setupLinux();
+    installService(options);
+    expect(restartService(options)).toContain("Restarted");
+    expect(systemd.calls.at(-1)).toEqual(["--user", "restart", "staf.service"]);
+    expect(serviceState(options).pid).toBe(201);
+  });
+
+  test("restarting a service that is not installed says how to start Staf", () => {
+    const { options } = setupLinux();
+    expect(() => restartService(options)).toThrow("staf service install");
   });
 
   test("uninstall stops and disables the unit and deletes its file", () => {
