@@ -11,7 +11,7 @@ import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
 import type { ScriptRunner } from "../src/script-runner.ts";
 import { TEST_SCRIPT_RUNNER as SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
-import { Store } from "../src/store.ts";
+import { SCHEMA_VERSION, Store } from "../src/store.ts";
 
 const apps: App[] = [];
 const CONFINED = SCRIPT_RUNNER.kind === "mac-sandbox" || SCRIPT_RUNNER.kind === "bubblewrap";
@@ -541,7 +541,7 @@ describe("saved batches", () => {
     v15.close();
 
     const store = new Store(path);
-    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(
       before.map((task) => ({ ...task, reporting: "always" })),
     );

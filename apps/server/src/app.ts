@@ -29,7 +29,10 @@ import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
 import type { ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
+import { BUILD, RELEASE_KEY } from "./build.ts";
+import { SERVICE_ENV } from "./service.ts";
 import { Store } from "./store.ts";
+import { Updater, type UpdaterOptions } from "./updater.ts";
 
 export interface AppOptions {
   paths: Paths;
@@ -61,6 +64,8 @@ export interface AppOptions {
   scriptTimeoutMs?: number;
   /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
+  /** Replaces parts of the updater, such as its build, release server, and restart. Tests and checks set them. */
+  updates?: Partial<Omit<UpdaterOptions, "store" | "home">>;
   web?: HTMLBundle;
   development?: boolean;
 }
@@ -82,6 +87,7 @@ export interface App {
   connections: ConnectionService;
   store: Store;
   runTokens: RunTokenStore;
+  updater: Updater;
   stop(): Promise<void>;
 }
 
@@ -229,9 +235,23 @@ export function createApp(options: AppOptions): App {
     gmail,
     calendar,
   });
+  const updater = new Updater({
+    store,
+    home: paths.home,
+    build: BUILD,
+    publicKey: RELEASE_KEY,
+    baseUrl: process.env.STAF_UPDATE_BASE,
+    service: process.env[SERVICE_ENV] || null,
+    disabled: process.env.STAF_DISABLE_UPDATES === "1",
+    // SIGTERM runs the same shutdown as a person stopping Staf. The short wait lets the
+    // web app read the "restarting" step first.
+    restart: () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 500),
+    ...options.updates,
+  });
   scheduler.start();
   push.start();
   connections.start();
+  updater.start();
 
   const server = startHttp({
     hostname: options.hostname,
@@ -251,6 +271,7 @@ export function createApp(options: AppOptions): App {
     bus,
     harnesses,
     mcp,
+    updater,
     allowedHosts,
     web: options.web,
     development: options.development,
@@ -277,7 +298,9 @@ export function createApp(options: AppOptions): App {
     connections,
     store,
     runTokens,
+    updater,
     async stop() {
+      updater.stop();
       push.stop();
       connections.stop();
       requests.cancelAll("Staf is shutting down.");

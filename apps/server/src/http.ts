@@ -5,6 +5,7 @@ import {
   isMemoryBlock,
   isSidebarMode,
   isStafToolId,
+  isReleaseChannel,
   isThemePreference,
   type AgentMemorySettings,
   type AgentSummary,
@@ -19,6 +20,7 @@ import {
   type UpdateMemoryRequest,
   type UpdatePreferencesRequest,
   type UpdateScheduledTaskRequest,
+  type UpdateSettingsPatch,
   type UpdateThreadRequest,
 } from "@staf/protocol";
 import type { HTMLBundle, Server } from "bun";
@@ -54,6 +56,7 @@ import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
 import type { Store } from "./store.ts";
+import { UpdateError, type Updater } from "./updater.ts";
 
 export interface HttpOptions {
   hostname: string;
@@ -74,6 +77,7 @@ export interface HttpOptions {
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
   mcp?: McpServer;
+  updater: Updater;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
   allowedHosts?: string[];
   /** The web app. Tests can leave it out. */
@@ -102,6 +106,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
+      if (error instanceof UpdateError) return json({ error: error.message }, error.status);
       if (error instanceof AgentInputError || error instanceof AgentConfigError) {
         return json({ error: error.message }, 400);
       }
@@ -144,6 +149,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return probe;
   };
 
+  /** Updates replace the host's binary, so only the host owner sees or changes them. */
+  const ownerApi = (
+    handler: (req: Bun.BunRequest, server: Server<undefined>, ctx: AuthContext) => Response | Promise<Response>,
+  ) =>
+    api((req, server, ctx) => {
+      if (ctx.person.role !== "owner") throw new AuthError(403, "Only the host owner can manage updates.");
+      return handler(req, server, ctx);
+    });
+
   const routes: Record<string, unknown> = {
     "/api/health": {
       GET: publicApi(() => json({ version: VERSION } satisfies HealthInfo)),
@@ -153,6 +167,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const list = await Promise.all([...options.harnesses.values()].map(probeHarness));
         // The provider account belongs to the host owner, so other people see readiness only.
         return json(ctx.person.role === "owner" ? list : list.map(({ account: _account, ...rest }) => rest));
+      }),
+    },
+    "/api/updates": {
+      GET: ownerApi(() => json(options.updater.status())),
+      PATCH: ownerApi(async (req) => json(options.updater.saveSettings(readUpdateSettings(await readJson(req))))),
+    },
+    "/api/updates/check": {
+      POST: ownerApi(async () => json(await options.updater.check())),
+    },
+    "/api/updates/apply": {
+      // The install continues after this answer. The web app and the CLI read its progress.
+      POST: ownerApi(async (req) => {
+        const body = await readJson(req);
+        void options.updater.apply({ allowOlder: body.allowOlder === true });
+        return json(options.updater.status(), 202);
       }),
     },
     "/api/auth/status": {
@@ -1158,6 +1187,19 @@ function parseGoogleServices(raw: unknown): GoogleServiceId[] {
     throw new ChatError(400, `services must list one or more of: ${[...known].join(", ")}.`);
   }
   return raw as GoogleServiceId[];
+}
+
+function readUpdateSettings(body: Record<string, unknown>): UpdateSettingsPatch {
+  const patch: UpdateSettingsPatch = {};
+  if (body.channel !== undefined) {
+    if (!isReleaseChannel(body.channel)) throw new UpdateError('The channel must be "stable" or "dev".', 400);
+    patch.channel = body.channel;
+  }
+  if (body.autoCheck !== undefined) {
+    if (typeof body.autoCheck !== "boolean") throw new UpdateError("autoCheck must be true or false.", 400);
+    patch.autoCheck = body.autoCheck;
+  }
+  return patch;
 }
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {

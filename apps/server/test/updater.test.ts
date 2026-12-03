@@ -4,9 +4,13 @@ import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BuildInfo } from "@staf/protocol";
+import { type BuildInfo, StafClient } from "@staf/protocol";
+import { createApp } from "../src/app.ts";
+import { resolvePaths } from "../src/config.ts";
+import { FakeHarness } from "../src/harness/fake.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { rollback, UpdateError, Updater, type UpdaterOptions } from "../src/updater.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { buildStaf, FakeReleaseServer, signingKey } from "./release-server.ts";
 
 const A = "a".repeat(40);
@@ -349,6 +353,57 @@ describe("rolling back", () => {
   test("says when there is nothing to roll back to", () => {
     const { execPath, home } = host();
     expect(() => rollback({ execPath, home, restart: () => "" })).toThrow("staf.previous");
+  });
+});
+
+describe("the Updates API", () => {
+  test("only the host owner can see and change updates, and nothing is fetched until a check", async () => {
+    const server = new FakeReleaseServer();
+    devRelease(server);
+    const home = mkdtempSync(join(root, "app-"));
+    const app = createApp({
+      paths: resolvePaths({ STAF_HOME: home }),
+      hostname: "127.0.0.1",
+      port: 0,
+      harnesses: [new FakeHarness({ id: "codex" })],
+      scriptRunner: TEST_SCRIPT_RUNNER,
+      updates: {
+        build: current,
+        publicKey: signingKey.publicKey,
+        baseUrl: server.url,
+        target: TARGET,
+        service: "systemd",
+        execPath: join(home, "staf"),
+        restart: () => {},
+        firstCheckDelayMs: 5,
+      },
+    });
+    try {
+      const url = app.url.href.replace(/\/$/, "");
+      const local = new StafClient(url);
+      const first = await local.getUpdates();
+      expect(first).toMatchObject({ build: current, settings: { channel: "dev", autoCheck: false }, available: null });
+      await local.updateUpdateSettings({ channel: "stable" });
+      await local.updateUpdateSettings({ channel: "dev" });
+      await Bun.sleep(50);
+      expect(server.requests).toHaveLength(0);
+
+      expect((await local.checkForUpdates()).available?.version).toBe("0.2.0-dev.2+bbbbbbb");
+      await expect(local.updateUpdateSettings({ channel: "nightly" as "dev" })).rejects.toMatchObject({ status: 400 });
+
+      await local.updateAccount({ newPassword: "owner-password" });
+      local.setToken((await local.login({ username: "owner", password: "owner-password", mode: "cli" })).token!);
+      await local.createPerson({ name: "Member", username: "member", password: "member-password" });
+      const member = new StafClient(url);
+      const { token } = await member.login({ username: "member", password: "member-password", mode: "cli" });
+      member.setToken(token!);
+      await expect(member.getUpdates()).rejects.toMatchObject({ status: 403 });
+      await expect(member.checkForUpdates()).rejects.toMatchObject({ status: 403 });
+      await expect(member.applyUpdate()).rejects.toMatchObject({ status: 403 });
+    } finally {
+      await app.stop();
+      server.stop();
+    }
   });
 });
 

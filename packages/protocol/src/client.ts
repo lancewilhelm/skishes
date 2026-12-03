@@ -57,6 +57,7 @@ import type {
   UpdateThreadRequest,
   UserPreferences,
 } from "./types.ts";
+import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
 import type { GoogleServiceId } from "./tools.ts";
 
 export class StafApiError extends Error {
@@ -119,6 +120,24 @@ export class StafClient {
 
   acceptInvite(token: string, input: AcceptInviteRequest): Promise<LoginResponse> {
     return this.request("POST", `/api/auth/invite/${encodeURIComponent(token)}`, input);
+  }
+
+  /** The host owner's view of this build, the update settings, and any update in progress. */
+  getUpdates(): Promise<UpdateStatus> {
+    return this.request("GET", "/api/updates");
+  }
+
+  updateUpdateSettings(patch: UpdateSettingsPatch): Promise<UpdateStatus> {
+    return this.request("PATCH", "/api/updates", patch);
+  }
+
+  checkForUpdates(): Promise<UpdateStatus> {
+    return this.request("POST", "/api/updates/check");
+  }
+
+  /** Starts installing the channel's build. The host restarts when it finishes. */
+  applyUpdate(input: ApplyUpdateRequest = {}): Promise<UpdateStatus> {
+    return this.request("POST", "/api/updates/apply", input);
   }
 
   listPeople(): Promise<PersonSummary[]> {
