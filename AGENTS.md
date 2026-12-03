@@ -10,15 +10,18 @@ bun install            # install dependencies
 bun run dev            # run the host with the web app on http://127.0.0.1:4280
 bun test               # run all tests
 bun run typecheck      # type-check every package
-bun run build          # compile the single binary to dist/staf
+bun run build          # compile the single binary to dist/staf (a local dev build 0)
 ```
 
 ## Layout
 
 - `packages/protocol`: types shared by the server, the web app, and the CLI, plus the
   platform-neutral API client. It must not import Bun or Node modules.
-- `apps/server`: the host, the harness adapters, and the CLI.
+- `apps/server`: the host, the harness adapters, the updater, and the CLI.
 - `apps/web`: the React web app. Bun bundles it, and the binary embeds it.
+- `scripts/`: `build.ts` (every build, with its version baked in), `release-manifest.ts`
+  (signs a release), `release-key.sh` (makes the signing key once), and `deploy.sh`.
+- `.github/workflows/release.yml`: dev builds of `main` and stable releases.
 
 ## Rules
 
@@ -32,6 +35,14 @@ bun run build          # compile the single binary to dist/staf
 - Never add telemetry, analytics, error-reporting SDKs, phone-home update checks, or
   third-party CDN assets (such as remote fonts). All stats and logs stay strictly on the
   host owner's machine.
+- The one exception is the update check (`apps/server/src/updater.ts`). It stays off until
+  the host owner turns on **Check automatically** or presses **Check now** in Settings →
+  Updates. It sends only plain GET requests for public release files on GitHub, with the
+  user agent `staf/<version> (<channel>)` and an `If-None-Match` header. It sends no IDs,
+  counts, cookies, or anything else about the household. `STAF_DISABLE_UPDATES=1` turns it
+  off completely. Do not add anything to these requests or add another network call.
+- The release workflow signs each `manifest.json` with Ed25519. Do not ship an updater path
+  that skips the signature, size, or SHA-256 checks.
 - Tests must not start a real harness. Use the fake harness, or recorded Codex messages.
 - Build in slices, as described in the spec, and use each slice live before the next.
 - Prove behavior changes in the running app with the `verify-staf` skill

@@ -18,6 +18,8 @@ different folder, for example on a server's data disk.
 | `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions | You and Staf |
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
 | `logs/staf.log` | Output of the host when it runs as a service (`staf service install`) | Staf |
+| `updates/` | A downloaded update while Staf installs it | Staf |
+| `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |
 | `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
 | `harness/codex/` | Staf's own Codex sign-in, Codex's session logs, and the cached list of apps | Codex and Staf |
 | `harness/antigravity/` | Antigravity's settings and conversations for Staf runs, and Staf's cached list of its models | Antigravity and Staf |
@@ -97,9 +99,11 @@ with these settings:
   the binary's full path. From source (`bun apps/server/src/main.ts service install`), it
   is Bun with that checkout's `main.ts`, so the service keeps using that checkout. If you
   move or rebuild the binary somewhere else, run `install` again.
-- **Environment.** It copies `STAF_HOME`, `STAF_HOST`, `STAF_PORT`, `STAF_PUBLIC_URL`, and
-  `STAF_ALLOWED_HOSTS` from your terminal when they are set. To change one, set it and
-  run `install` again.
+- **Environment.** It copies `STAF_HOME`, `STAF_HOST`, `STAF_PORT`, `STAF_PUBLIC_URL`,
+  `STAF_ALLOWED_HOSTS`, `STAF_ALLOW_UNSANDBOXED_SCRIPTS`, `STAF_DISABLE_UPDATES`, and
+  `STAF_UPDATE_BASE` from your terminal when they are set. To change one, set it and run
+  `install` again. It also sets `STAF_SERVICE=launchd`, which tells Staf that launchd starts
+  it again after an update.
 - **PATH.** launchd's own `PATH` cannot find tools in places such as `~/.local/bin` or
   Homebrew, so the agent gets your terminal's `PATH` plus the usual system folders.
   `install` names any of `codex`, `claude`, or `agy` that it cannot find on that `PATH`.
@@ -131,7 +135,7 @@ staf service uninstall   # stop it and remove the unit file
 `staf service install` writes a systemd user unit to `~/.config/systemd/user/staf.service`,
 then runs `systemctl --user daemon-reload`, `enable staf.service`, and
 `restart staf.service`. The unit runs `staf serve` with the same program, settings, and
-`PATH` rules as the Mac service above, restarts it 5 seconds after it stops for any
+`PATH` rules as the Mac service above (with `STAF_SERVICE=systemd`), restarts it 5 seconds after it stops for any
 reason (`Restart=always`), and appends its output to `logs/staf.log` in `STAF_HOME`.
 Running `install` again rewrites the unit and restarts the service with the new settings.
 
@@ -159,8 +163,10 @@ touches.
    configured URL, provider commands, and script sandbox. Open Staf and try a chat
    with the provider you signed in to.
 
-To update, run the deploy script again, then run `systemctl --user restart staf.service`
-on the host. To check the new process, run `staf doctor`. If you change the public URL,
+To update, use [Updating Staf](#updating-staf). You can also run the deploy script again
+and then run `systemctl --user restart staf.service` on the host. A binary from the deploy
+script is a local build, which counts as dev build 0, so either channel replaces it with
+its next build. To check the new process, run `staf doctor`. If you change the public URL,
 port, or other service settings, rerun `staf service install` with those settings.
 
 ### Unraid (Planned)
@@ -173,6 +179,103 @@ port, or other service settings, rerun `staf service install` with those setting
 - Sign in from the Unraid terminal: `docker exec -it staf staf login codex --device-auth`.
 - **Open question:** the Codex sandbox on Linux uses kernel features that may need extra
   container privileges. This needs testing before Unraid is a supported target.
+
+## Updating Staf
+
+Each copy of Staf knows its version, its channel, and the commit that it was built from.
+`staf --version` prints all three, for example
+`Staf 0.2.0-dev.57+1a2b3c4 (dev, commit 1a2b3c4d5e6f)`.
+
+### Channels
+
+- **Stable** is a release, such as `v0.2.0`, that the host owner publishes on purpose.
+- **Dev** is a build of every push to `main` that changes more than docs. Its version looks
+  like `0.2.0-dev.<build number>+<short commit>`.
+
+A host offers the channel's current build whenever that build is not the one that it runs.
+If that build is older, such as after switching from Dev to Stable, Staf asks before it
+installs it. A host that runs from source (`bun run dev`) never checks or updates.
+
+### Turning on checks
+
+Staf fetches nothing until the host owner asks. Open **Settings → Updates**, which only the
+host owner sees, and do one of these:
+
+- Press **Check now** to check once.
+- Turn on **Check automatically**. Staf then checks about 10 seconds after it starts, and
+  every hour on Stable or every 15 minutes on Dev. After a failed check, it tries again
+  after 5 minutes, then waits twice as long each time, up to the normal interval.
+
+A check downloads `manifest.json` and `manifest.json.sig` from the channel's GitHub release.
+The request carries only the user agent `staf/<version> (<channel>)` and the last `ETag`,
+and nothing about your household. Set `STAF_DISABLE_UPDATES=1` and rerun
+`staf service install` to turn the updater off completely.
+
+### Updating from the app
+
+When a newer build exists, **Settings → Updates** shows its version, a link to its release
+notes, and **Update and restart**. Staf then:
+
+1. Reads the manifest again and checks its Ed25519 signature against the public key in the
+   build. It refuses a build whose database schema is older than your database.
+2. Downloads the build for this system to `updates/` and checks its size and SHA-256.
+3. Copies `staf.db` to `backups/before-<version>/` while the host runs.
+4. Runs the new binary with `version --json` and checks that it reports the expected
+   version, channel, and commit.
+5. Keeps the old binary as `staf.previous` next to it, renames the new one into place, and
+   exits. launchd or systemd starts the new build.
+
+The page shows each step, waits for the host to come back, reloads, and shows
+"Updated to <version>". Clicks during an install join the same install.
+
+Staf installs updates only when it runs under `staf service`, because it relies on the
+service manager to start it again. Its binary and the binary's folder must be writable by
+the account that runs Staf. **A service installed before version 0.2.0 needs
+`staf service install` once more**, so that the service sets `STAF_SERVICE`.
+
+### Updating from the CLI
+
+Sign in as the host owner (`staf auth login`) if sign-in is on, then:
+
+```sh
+staf update status                 # this build, the channel, and the last check
+staf update check                  # check the channel now
+staf update check --channel dev    # switch to the dev channel and check it
+staf update apply                  # install the channel's build and wait for the restart
+staf update apply --allow-older    # install it even though it is older than this build
+```
+
+`status`, `check`, and `apply` ask the running host, so they use the same updater as the
+web app.
+
+### Rolling back
+
+Run the installed binary, such as `~/.local/bin/staf update rollback`. It swaps
+`staf.previous` back into place, keeps the build that it replaced as the new
+`staf.previous`, and restarts the service. Running it again goes forward again.
+
+Rollback refuses when the newer build migrated the database past what the previous build
+reads. It then names the backup to restore. To go back in that case, stop Staf
+(`staf service uninstall`, or `systemctl --user stop staf.service`), copy
+`backups/before-<version>/staf.db` over `staf.db`, delete `staf.db-wal` and `staf.db-shm`,
+run `staf update rollback`, and start the service again. Changes made after the update are
+lost.
+
+### Cutting a stable release
+
+Releases come from the **Release** workflow in GitHub Actions
+(`.github/workflows/release.yml`). It signs each manifest with the private key in the
+Actions secret `STAF_RELEASE_SIGNING_KEY`. `scripts/release-key.sh` creates that key once
+and writes its public key into `apps/server/src/release-key.ts`.
+
+1. On `main`, set `version` in `apps/server/package.json` to the release version, such as
+   `0.2.0`, and push. Dev builds then carry that version, such as `0.2.0-dev.57`.
+2. In GitHub, open **Actions → Release → Run workflow**, pick `main`, set **channel** to
+   `stable`, and enter the version.
+3. The workflow runs the tests, builds the four targets, signs the manifest, and publishes
+   release `v0.2.0`, which creates the tag. Hosts on Stable find it at their next check.
+4. Set `apps/server/package.json` to the next version, such as `0.3.0`, and push, so that
+   later dev builds sort after the release.
 
 ## Reaching Staf from other devices
 

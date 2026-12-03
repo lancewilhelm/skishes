@@ -104,6 +104,8 @@ staf/
 ├─ secrets.json             each person's credentials, OAuth tokens, and bot tokens (mode 0600)
 ├─ attachments/<thread-id>/ files attached to messages
 ├─ bin/staf                 the `staf` command on PATH during scheduled script runs
+├─ updates/                 a downloaded update while it installs
+├─ backups/before-<version>/ the database as it was before each update
 ├─ harness/codex/           CODEX_HOME for Staf's own Codex sign-in and config
 └─ people/<person-id>/agents/<agent-id>/
    ├─ agent.json            settings; the agent cannot write here
@@ -229,6 +231,37 @@ its current state, including progress from a turn that is still running.
   see plugin credentials; they only call Staf tools.
 - Email and web content can contain prompt injection. Tools that act on the outside
   world require approval unless a person has granted a standing rule.
+- **Updates.** The host contacts GitHub only after the host owner turns on update checks
+  or presses Check now, and then sends only `staf/<version> (<channel>)` as its user
+  agent. Each release manifest is signed with Ed25519, and a download must match the
+  signed size and SHA-256. See [Updates](#updates).
+
+## Updates
+
+Each build carries its version, channel, and commit, which `scripts/build.ts` bakes in.
+Dev builds (`0.2.0-dev.<number>+<short commit>`) come from each push to `main` that changes
+more than docs, and stable builds (`0.2.0`) from a Release workflow run that the owner
+starts. Both publish four builds, `manifest.json`, and its Ed25519 signature to a GitHub
+release. A host reads the dev manifest from `releases/download/dev/` and the stable one
+from `releases/latest/download/`.
+
+- **Check.** Off by default. The host owner turns on **Check automatically** (10 seconds
+  after start, then hourly on Stable and every 15 minutes on Dev, with backoff after a
+  failure) or presses **Check now** in **Settings → Updates**. A check sends `If-None-Match`
+  and treats 304 as no change. It offers the channel's build whenever that build is not the
+  running one, and asks first when it is older. `STAF_DISABLE_UPDATES=1` and source runs
+  turn the updater off.
+- **Install.** Only under `staf service` (`STAF_SERVICE` is set), with a writable binary,
+  and never to a build whose schema is older than the database. Staf downloads to
+  `updates/`, checks size and SHA-256, backs up `staf.db` to `backups/before-<version>/`,
+  checks the new binary's `version --json`, keeps the old binary as `staf.previous`,
+  renames the new one into place, and exits so that the service manager starts it.
+- **CLI.** `staf update status|check|apply` go through the host. `staf update rollback`
+  runs on the installed binary, swaps `staf.previous` back, and restarts the service. It
+  refuses when the database is newer than the previous build reads, and names the backup.
+
+The updater is `apps/server/src/updater.ts`, and the release format is
+`apps/server/src/release.ts`. [deployment.md](deployment.md#updating-staf) has the steps.
 
 ## Delivery slices
 

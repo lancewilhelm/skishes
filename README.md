@@ -24,7 +24,7 @@ Google Calendar read/write tools with inline approvals).
 
 - [Agents](docs/agents.md): agent folders, settings, harness apps, Google Calendar, and examples
 - [Automations, scripts, and integrations](docs/automations.md): scheduled scripts, `staf tool`, Google OAuth for Gmail and Calendar, secrets, and approvals
-- [Running Staf](docs/deployment.md): where files live, backups, and running Staf as a service
+- [Running Staf](docs/deployment.md): where files live, backups, running Staf as a service, and updates
 - [Specification](docs/spec.md): the design and the delivery slices
 - [Decisions](docs/decisions.md): what was decided, and why
 - [Memory](docs/memory.md): the planned design for agent memory
@@ -49,6 +49,10 @@ To keep Staf running after you close the terminal, so that scheduled tasks keep 
 install it as a service on macOS or Linux with `./dist/staf service install`. Run
 `./dist/staf doctor` to check the host. See
 [Running Staf](docs/deployment.md#an-always-on-server).
+
+`./dist/staf --version` prints the version, channel, and commit. A host that runs as a
+service can update itself from **Settings → Updates** or `staf update`, once the host owner
+turns on checks. See [Updating Staf](docs/deployment.md#updating-staf).
 
 In another terminal:
 

@@ -3,6 +3,41 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-02 — Staf updates itself from signed GitHub releases, after the owner opts in
+
+The owner runs Staf every day as a service on a Linux box and wants it to notice new
+versions and offer an **Update** button. There are two channels. **Dev** is a build of
+every push to `main` that changes more than docs, published to a rolling `dev` prerelease.
+**Stable** is a release that the owner publishes on purpose by running the Release workflow
+with a version. The workflow creates the `v<version>` tag after the build and signature pass.
+
+This is an exception to the rule against phone-home update checks. The check is off until
+the host owner turns on **Check automatically** or presses **Check now**. It is a plain GET
+of public files on GitHub's download links, so it needs no token and has no rate limit. It
+sends only the user agent `staf/<version> (<channel>)` and an `If-None-Match` header, and
+nothing about the household. `STAF_DISABLE_UPDATES=1` turns the updater off completely.
+
+Detection asks "is the channel's current build this build?" by comparing the manifest's
+commit and version with the running build, not by ordering versions. Ordering decides only
+whether to ask first, because the offered build is older, such as after a switch from Dev
+to Stable.
+
+Each release carries a `manifest.json` signed with Ed25519, with the private key in an
+Actions secret and the public key in the source. Staf binaries have no operating-system
+code signature to check, so this signature is what ties a download to the release
+workflow. The host and CI use Node's built-in `crypto`, so no dependency was added.
+
+Installing refuses from source, outside `staf service`, when the binary is not writable,
+and when the build's schema is older than the database. It backs up the database with
+`VACUUM INTO`, a consistent copy that SQLite makes while the host keeps running, checks the
+new binary's reported version, keeps the old binary as `staf.previous`, renames the new one
+into place, and exits so that launchd or systemd starts it. Both service files now set
+`STAF_SERVICE`, so that Staf knows that a service manager will start it again.
+
+Why a host updates only under a service: Staf exits to restart, and only a service manager
+starts it again. Why `staf update rollback` runs locally instead of through the host: a
+build that does not start cannot answer a request to roll it back.
+
 ## 2026-12-02 — Scheduled agents can finish without a report
 
 Scripts can already exit quietly when they find no new records. When they find
