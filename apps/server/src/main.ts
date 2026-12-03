@@ -8,6 +8,7 @@ import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config
 import { doctor } from "./doctor.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
+import { update } from "./cli/update.ts";
 import { service } from "./service.ts";
 
 const HELP = `${versionText()}: a personal agent host
@@ -16,6 +17,9 @@ Usage:
   staf serve                 Run the host and the web app
   staf service [install|uninstall|status]
                              Keep the host running with launchd (macOS) or systemd (Linux)
+  staf update [status|check|apply|rollback] [--channel dev|stable]
+                             Check for a new build, install it and restart, or go back to
+                             the previous build (the host owner turns updates on in Settings)
   staf doctor                Check the service, remote access, providers, and script sandbox
   staf ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
@@ -48,6 +52,10 @@ Environment:
   STAF_GOOGLE_API_BASE
                       Send Google sign-in and API calls to this address instead of Google,
                       for testing against a fake Google server
+  STAF_DISABLE_UPDATES
+                      Set to 1 to turn the updater off, even when checks are on in Settings
+  STAF_UPDATE_BASE    Read releases from this address instead of GitHub, for testing
+                      against a fake release server
   STAF_DISCORD_API_BASE, STAF_SLACK_API_BASE
                       Send Discord or Slack bot traffic to this address instead, for testing
                       against a fake Discord or Slack server
@@ -98,6 +106,8 @@ async function main(argv: string[]): Promise<number> {
       return serve();
     case "service":
       return service(args);
+    case "update":
+      return update(args);
     case "doctor":
       return doctor();
     case "ask":

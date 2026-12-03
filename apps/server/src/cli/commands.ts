@@ -51,7 +51,7 @@ function client(): StafClient {
 }
 
 /** Fails with a helpful message when the host is not running. */
-async function connect(): Promise<StafClient> {
+export async function connect(): Promise<StafClient> {
   const api = client();
   try {
     await api.health();
