@@ -1,0 +1,361 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { generateKeyPairSync } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { BuildInfo } from "@staf/protocol";
+import { SCHEMA_VERSION, Store } from "../src/store.ts";
+import { rollback, UpdateError, Updater, type UpdaterOptions } from "../src/updater.ts";
+import { buildStaf, FakeReleaseServer, signingKey } from "./release-server.ts";
+
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const C = "c".repeat(40);
+const TARGET = "linux-x64";
+
+const current: BuildInfo = { version: "0.2.0-dev.1+aaaaaaa", channel: "dev", commit: A, schemaVersion: SCHEMA_VERSION };
+
+const root = mkdtempSync(join(tmpdir(), "staf-updater-"));
+let devBinary: string;
+let stableBinary: string;
+beforeAll(() => {
+  devBinary = buildStaf(join(root, "builds", "dev"), { channel: "dev", number: "2", commit: B });
+  stableBinary = buildStaf(join(root, "builds", "stable"), { channel: "stable", version: "0.1.5", commit: C });
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const open: { store: Store; updater: Updater; server: FakeReleaseServer }[] = [];
+afterEach(() => {
+  for (const { store, updater, server } of open.splice(0)) {
+    updater.stop();
+    store.close();
+    server.stop();
+  }
+});
+
+/** A host on the dev channel, installed as a service at <dir>/bin/staf, with a release server. */
+function host(overrides: Partial<UpdaterOptions> = {}) {
+  const dir = mkdtempSync(join(root, "host-"));
+  const home = join(dir, "home");
+  const bin = join(dir, "bin");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(bin);
+  const execPath = join(bin, "staf");
+  writeFileSync(execPath, "#!/bin/sh\necho old build\n", { mode: 0o755 });
+  const store = new Store(join(home, "staf.db"));
+  const server = new FakeReleaseServer();
+  const restarts: number[] = [];
+  const updater = new Updater({
+    store,
+    home,
+    build: current,
+    publicKey: signingKey.publicKey,
+    baseUrl: server.url,
+    target: TARGET,
+    execPath,
+    service: "systemd",
+    disabled: false,
+    restart: () => restarts.push(Date.now()),
+    ...overrides,
+  });
+  open.push({ store, updater, server });
+  return { dir, home, bin, execPath, store, server, updater, restarts };
+}
+
+function devRelease(server: FakeReleaseServer, binary = devBinary) {
+  server.publish({ channel: "dev", version: "0.2.0-dev.2+bbbbbbb", commit: B, target: TARGET, binary });
+}
+
+describe("checking for updates", () => {
+  test("offers the dev channel's newer build and links to its release", async () => {
+    const { server, updater } = host();
+    devRelease(server);
+    const status = await updater.check();
+    expect(status.lastCheck?.error).toBeNull();
+    expect(status.available).toMatchObject({
+      version: "0.2.0-dev.2+bbbbbbb",
+      channel: "dev",
+      commit: B,
+      releaseUrl: `${server.url}/tag/dev`,
+      older: false,
+    });
+  });
+
+  test("sends only the version and channel as its user agent, and nothing about the household", async () => {
+    const { server, updater } = host();
+    devRelease(server);
+    await updater.check();
+    expect(server.requests.length).toBeGreaterThan(0);
+    for (const request of server.requests) {
+      expect(request.method).toBe("GET");
+      expect(request.userAgent).toBe("staf/0.2.0-dev.1+aaaaaaa (dev)");
+      expect(request.search).toBe("");
+      expect(request.cookie).toBeNull();
+    }
+  });
+
+  test("says the host is up to date when the channel's build is this build", async () => {
+    const { server, updater } = host();
+    server.publish({ channel: "dev", version: current.version, commit: A, target: TARGET, binary: devBinary });
+    const status = await updater.check();
+    expect(status.lastCheck?.error).toBeNull();
+    expect(status.available).toBeNull();
+  });
+
+  test("rejects a manifest whose signature does not match the release key", async () => {
+    const { server, updater } = host();
+    devRelease(server);
+    server.tamperManifest("dev", (manifest) => ({ ...manifest, commit: C }));
+    const status = await updater.check();
+    expect(status.available).toBeNull();
+    expect(status.lastCheck?.error).toContain("signature");
+  });
+
+  test("rejects a manifest signed by another key", async () => {
+    const other = generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString();
+    const { server, updater } = host({ publicKey: other });
+    devRelease(server);
+    expect((await updater.check()).lastCheck?.error).toContain("signature");
+  });
+
+  test("the stable channel ignores dev builds", async () => {
+    const { server, updater, store } = host({ build: { ...current, channel: "stable", version: "0.1.0", commit: C } });
+    devRelease(server);
+    server.publish({ channel: "stable", version: "0.1.0", commit: C, target: TARGET, binary: stableBinary });
+    expect(store.getUpdateSettings("stable").channel).toBe("stable");
+    const status = await updater.check();
+    expect(status.settings.channel).toBe("stable");
+    expect(status.available).toBeNull();
+    expect(server.requests.length).toBeGreaterThan(0);
+    expect(server.requests.filter((request) => request.path.includes("/dev/"))).toEqual([]);
+  });
+
+  test("switching from dev to stable offers the older stable build and marks it older", async () => {
+    const { server, updater } = host();
+    devRelease(server);
+    server.publish({ channel: "stable", version: "0.1.5", commit: C, target: TARGET, binary: stableBinary });
+    expect((await updater.check()).available?.version).toBe("0.2.0-dev.2+bbbbbbb");
+    updater.saveSettings({ channel: "stable" });
+    const status = await updater.check();
+    expect(status.available).toMatchObject({ version: "0.1.5", channel: "stable", older: true });
+  });
+
+  test("asks the server whether the manifest changed, and keeps the answer when it did not", async () => {
+    const { server, updater } = host();
+    devRelease(server);
+    await updater.check();
+    const status = await updater.check();
+    const manifests = server.requests.filter((request) => request.path === "/download/dev/manifest.json");
+    expect(manifests).toHaveLength(2);
+    expect(manifests[1]!.ifNoneMatch).toBe(manifests[0]!.etag);
+    expect(manifests[1]!.status).toBe(304);
+    expect(status.available?.version).toBe("0.2.0-dev.2+bbbbbbb");
+  });
+
+  test("does not fetch anything until the owner turns on checks or presses Check now", async () => {
+    const { server, updater } = host({ firstCheckDelayMs: 5 });
+    devRelease(server);
+    updater.start();
+    updater.status();
+    updater.saveSettings({ channel: "stable" });
+    updater.saveSettings({ channel: "dev" });
+    await Bun.sleep(60);
+    expect(server.requests).toHaveLength(0);
+
+    updater.saveSettings({ autoCheck: true });
+    await waitFor(() => server.requests.length > 0);
+    await waitFor(() => updater.status().available !== null);
+  });
+
+  test("checks again sooner after a failure, then at the channel's interval", async () => {
+    const { server, updater } = host({
+      firstCheckDelayMs: 5,
+      intervals: { stable: 10_000, dev: 10_000, retry: 40 },
+    });
+    server.failNext(1);
+    devRelease(server);
+    updater.start();
+    updater.saveSettings({ autoCheck: true });
+    await waitFor(() => updater.status().available !== null, 1_000);
+    const manifests = server.requests.filter((request) => request.path.endsWith("manifest.json"));
+    expect(manifests.map((request) => request.status)).toEqual([500, 200]);
+  });
+
+  test("STAF_DISABLE_UPDATES turns the updater off even when checks are on", async () => {
+    const { server, updater, store } = host({ disabled: true, firstCheckDelayMs: 5 });
+    devRelease(server);
+    store.saveUpdateSettings({ channel: "dev", autoCheck: true });
+    updater.start();
+    await Bun.sleep(60);
+    expect(server.requests).toHaveLength(0);
+    expect(updater.status().disabled).toContain("STAF_DISABLE_UPDATES");
+    expect(() => updater.check()).toThrow(UpdateError);
+  });
+
+  test("a host that runs from source never checks", () => {
+    const { updater } = host({ build: { ...current, channel: "source", commit: null } });
+    expect(updater.status().disabled).toContain("source");
+    expect(() => updater.check()).toThrow(UpdateError);
+  });
+});
+
+describe("installing an update", () => {
+  test("replaces the binary, keeps the old one as staf.previous, backs up the database, and restarts", async () => {
+    const { server, updater, execPath, bin, home, store, restarts } = host();
+    devRelease(server);
+    const old = readFileSync(execPath);
+
+    const status = await updater.apply();
+    expect(status.progress).toEqual({ phase: "restarting", version: "0.2.0-dev.2+bbbbbbb", error: null });
+    expect(restarts).toHaveLength(1);
+
+    expect(readFileSync(join(bin, "staf.previous"))).toEqual(old);
+    expect(readFileSync(execPath)).toEqual(readFileSync(devBinary));
+    const reported = Bun.spawnSync([execPath, "version", "--json"]).stdout.toString();
+    expect(JSON.parse(reported)).toMatchObject({ version: "0.2.0-dev.2+bbbbbbb", commit: B });
+
+    const backup = new Database(join(home, "backups", "before-0.2.0-dev.2+bbbbbbb", "staf.db"), { readonly: true });
+    const people = store.db.query("SELECT id, username FROM people").all();
+    expect(people.length).toBeGreaterThan(0);
+    expect(backup.query("SELECT id, username FROM people").all()).toEqual(people);
+    backup.close();
+    expect(store.getLastAppliedUpdate()).toMatchObject({ from: current.version, to: "0.2.0-dev.2+bbbbbbb" });
+  });
+
+  test("two clicks at once install the update once", async () => {
+    const { server, updater, restarts } = host();
+    devRelease(server);
+    const [first, second] = await Promise.all([updater.apply(), updater.apply()]);
+    expect(first.progress?.phase).toBe("restarting");
+    expect(second.progress?.phase).toBe("restarting");
+    expect(restarts).toHaveLength(1);
+    expect(server.requests.filter((request) => request.path.endsWith(`/staf-${TARGET}`))).toHaveLength(1);
+    expect((await updater.apply()).progress?.phase).toBe("restarting");
+    expect(restarts).toHaveLength(1);
+  });
+
+  test("refuses a download whose checksum does not match the manifest", async () => {
+    const { server, updater, execPath, bin, restarts } = host();
+    devRelease(server);
+    server.tamperAsset(`staf-${TARGET}`, (bytes) => Buffer.concat([bytes, Buffer.from("extra")]));
+    const before = readFileSync(execPath);
+    const status = await updater.apply();
+    expect(status.progress?.phase).toBe("failed");
+    expect(status.progress?.error).toMatch(/size|checksum/);
+    expect(readFileSync(execPath)).toEqual(before);
+    expect(existsSync(join(bin, "staf.previous"))).toBe(false);
+    expect(restarts).toHaveLength(0);
+  });
+
+  test("refuses a build that reports another version than its manifest", async () => {
+    const { server, updater, execPath, restarts } = host();
+    server.publish({ channel: "dev", version: "0.2.0-dev.3+ccccccc", commit: C, target: TARGET, binary: devBinary });
+    const before = readFileSync(execPath);
+    const status = await updater.apply();
+    expect(status.progress?.error).toContain("0.2.0-dev.2+bbbbbbb");
+    expect(readFileSync(execPath)).toEqual(before);
+    expect(restarts).toHaveLength(0);
+  });
+
+  test("refuses a build whose database schema is older than this database", async () => {
+    const { server, updater, execPath, restarts } = host();
+    server.publish({
+      channel: "dev",
+      version: "0.2.0-dev.2+bbbbbbb",
+      commit: B,
+      target: TARGET,
+      binary: devBinary,
+      schemaVersion: SCHEMA_VERSION - 1,
+    });
+    const before = readFileSync(execPath);
+    const status = await updater.apply();
+    expect(status.progress?.phase).toBe("failed");
+    expect(status.progress?.error).toContain("schema");
+    expect(server.requests.some((request) => request.path.endsWith(`/staf-${TARGET}`))).toBe(false);
+    expect(readFileSync(execPath)).toEqual(before);
+    expect(restarts).toHaveLength(0);
+  });
+
+  test("installs an older build only when the owner confirms it", async () => {
+    const { server, updater, execPath, restarts } = host();
+    server.publish({ channel: "stable", version: "0.1.5", commit: C, target: TARGET, binary: stableBinary });
+    updater.saveSettings({ channel: "stable" });
+    const refused = await updater.apply();
+    expect(refused.progress?.phase).toBe("failed");
+    expect(refused.progress?.error).toContain("older");
+    expect(restarts).toHaveLength(0);
+
+    const confirmed = await updater.apply({ allowOlder: true });
+    expect(confirmed.progress?.phase).toBe("restarting");
+    expect(readFileSync(execPath)).toEqual(readFileSync(stableBinary));
+  });
+
+  test("refuses to install from source", () => {
+    const { updater } = host({ build: { ...current, channel: "source", commit: null } });
+    expect(() => updater.apply()).toThrow(UpdateError);
+  });
+
+  test("refuses to install outside a service, and says how to fix it", () => {
+    const { updater } = host({ service: null });
+    expect(updater.status().cannotInstall).toContain("staf service install");
+    expect(() => updater.apply()).toThrow(UpdateError);
+  });
+
+  test.skipIf(process.getuid?.() === 0)("refuses to install when the binary's folder is not writable", () => {
+    const { updater, bin } = host();
+    chmodSync(bin, 0o555);
+    try {
+      expect(updater.status().cannotInstall).toContain(bin);
+      expect(() => updater.apply()).toThrow(UpdateError);
+    } finally {
+      chmodSync(bin, 0o755);
+    }
+  });
+});
+
+describe("rolling back", () => {
+  test("swaps staf.previous back and restarts the service", async () => {
+    const { server, updater, execPath, bin, home } = host();
+    server.publish({ channel: "stable", version: "0.1.5", commit: C, target: TARGET, binary: stableBinary });
+    updater.saveSettings({ channel: "stable" });
+    await updater.apply({ allowOlder: true });
+    const restarted: string[] = [];
+    // The previous build here is a shell script, so give it the answer that a real build gives.
+    writeFileSync(join(bin, "staf.previous"), `#!/bin/sh\necho '${JSON.stringify(current)}'\n`, { mode: 0o755 });
+
+    const output = rollback({ execPath, home, restart: () => (restarted.push("yes"), "Restarted.") });
+    expect(output).toContain(current.version);
+    expect(restarted).toEqual(["yes"]);
+    expect(Bun.spawnSync([execPath, "version", "--json"]).stdout.toString()).toContain(current.version);
+    expect(readFileSync(join(bin, "staf.previous"))).toEqual(readFileSync(stableBinary));
+  });
+
+  test("refuses when the database was migrated past the previous build, and names the backup", () => {
+    const { execPath, bin, home, store } = host();
+    store.db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+    writeFileSync(join(bin, "staf.previous"), `#!/bin/sh\necho '${JSON.stringify(current)}'\n`, { mode: 0o755 });
+    const backup = join(home, "backups", `before-${current.version}`);
+    mkdirSync(backup, { recursive: true });
+    const before = readFileSync(execPath);
+    const restarted: string[] = [];
+    expect(() =>
+      rollback({ execPath, home, build: current, restart: () => (restarted.push("yes"), "") }),
+    ).toThrow(backup);
+    expect(readFileSync(execPath)).toEqual(before);
+    expect(restarted).toHaveLength(0);
+  });
+
+  test("says when there is nothing to roll back to", () => {
+    const { execPath, home } = host();
+    expect(() => rollback({ execPath, home, restart: () => "" })).toThrow("staf.previous");
+  });
+});
+
+async function waitFor(condition: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(5);
+  }
+}

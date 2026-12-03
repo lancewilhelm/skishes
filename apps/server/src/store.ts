@@ -31,11 +31,13 @@ import {
   type ThreadSource,
   type ThreadStatus,
   type ThreadSummary,
+  type ReleaseChannel,
   type UpdatePreferencesRequest,
+  type UpdateSettings,
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -364,6 +366,24 @@ export class Store {
     if (version < 16) this.migrateToV16();
     if (version < 17) this.migrateToV17();
     if (version < 18) this.migrateToV18();
+    if (version < 19) this.migrateToV19();
+  }
+
+  private migrateToV19(): void {
+    this.db.transaction(() => {
+      // One row of host settings for updates, which only the host owner changes.
+      this.db.run(`
+        CREATE TABLE update_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          channel TEXT NOT NULL CHECK (channel IN ('stable', 'dev')),
+          auto_check INTEGER NOT NULL DEFAULT 0 CHECK (auto_check IN (0, 1)),
+          applied_from TEXT,
+          applied_to TEXT,
+          applied_at INTEGER,
+          updated_at INTEGER NOT NULL
+        )`);
+      this.db.run("PRAGMA user_version = 19");
+    })();
   }
 
   private migrateToV18(): void {
@@ -1719,6 +1739,49 @@ export class Store {
         updatedAt: Date.now(),
       });
     return next;
+  }
+
+  /** The update settings, or the defaults (the given channel, checks off) when the owner never saved any. */
+  getUpdateSettings(defaultChannel: ReleaseChannel): UpdateSettings {
+    const row = this.db.query("SELECT channel, auto_check FROM update_settings WHERE id = 1").get() as {
+      channel: ReleaseChannel;
+      auto_check: number;
+    } | null;
+    return row ? { channel: row.channel, autoCheck: row.auto_check === 1 } : { channel: defaultChannel, autoCheck: false };
+  }
+
+  saveUpdateSettings(settings: UpdateSettings): void {
+    this.db
+      .query(
+        `INSERT INTO update_settings (id, channel, auto_check, updated_at) VALUES (1, $channel, $autoCheck, $now)
+         ON CONFLICT(id) DO UPDATE SET channel = excluded.channel, auto_check = excluded.auto_check,
+           updated_at = excluded.updated_at`,
+      )
+      .run({ channel: settings.channel, autoCheck: settings.autoCheck ? 1 : 0, now: Date.now() });
+  }
+
+  getLastAppliedUpdate(): { from: string; to: string; at: number } | null {
+    const row = this.db
+      .query("SELECT applied_from, applied_to, applied_at FROM update_settings WHERE id = 1 AND applied_to IS NOT NULL")
+      .get() as { applied_from: string; applied_to: string; applied_at: number } | null;
+    return row ? { from: row.applied_from, to: row.applied_to, at: row.applied_at } : null;
+  }
+
+  recordAppliedUpdate(settings: UpdateSettings, from: string, to: string, at = Date.now()): void {
+    this.saveUpdateSettings(settings);
+    this.db
+      .query("UPDATE update_settings SET applied_from = $from, applied_to = $to, applied_at = $at WHERE id = 1")
+      .run({ from, to, at });
+  }
+
+  /** The schema version of the database file, which a newer Staf may have raised past SCHEMA_VERSION. */
+  schemaVersionOnDisk(): number {
+    return (this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  }
+
+  /** Writes a consistent copy of the database to a new file while the host keeps running. */
+  backupTo(path: string): void {
+    this.db.query("VACUUM INTO $path").run({ path });
   }
 
   createPendingRequest(input: {

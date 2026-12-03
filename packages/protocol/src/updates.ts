@@ -36,11 +36,12 @@ export interface AvailableUpdate {
 }
 
 /** One step of installing an update, in order. */
-export type UpdatePhase = "downloading" | "backing-up" | "verifying" | "installing" | "restarting" | "failed";
+export type UpdatePhase = "checking" | "downloading" | "backing-up" | "verifying" | "installing" | "restarting" | "failed";
 
 export interface UpdateProgress {
   phase: UpdatePhase;
-  version: string;
+  /** The version being installed, once Staf has read the channel's manifest. */
+  version: string | null;
   /** What went wrong and what to do, when the phase is "failed". */
   error: string | null;
 }
