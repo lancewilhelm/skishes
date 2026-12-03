@@ -72,7 +72,7 @@ export class Updater {
   private readonly fetchImpl: (input: string, init?: RequestInit) => Promise<Response>;
   private readonly intervals: { stable: number; dev: number; retry: number };
   private readonly cache = new Map<ReleaseChannel, CachedManifest>();
-  private checking: Promise<UpdateStatus> | null = null;
+  private checking: Promise<void> | null = null;
   private applying: Promise<UpdateStatus> | null = null;
   private lastCheck: { at: number; error: string | null } | null = null;
   private available: AvailableUpdate | null = null;
@@ -192,10 +192,11 @@ export class Updater {
     this.checking ??= this.runCheck().finally(() => {
       this.checking = null;
     });
-    return this.checking;
+    // Callers that ask during a check share it, and each reads the status after it ends.
+    return this.checking.then(() => this.status());
   }
 
-  private async runCheck(): Promise<UpdateStatus> {
+  private async runCheck(): Promise<void> {
     const channel = this.settings().channel;
     try {
       const manifest = await this.fetchManifest(channel);
@@ -208,7 +209,6 @@ export class Updater {
         this.lastCheck = { at: Date.now(), error: errorText(error) };
       }
     }
-    return this.status();
   }
 
   /** The channel's build, unless it is the build that runs now. */

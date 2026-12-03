@@ -76,6 +76,7 @@ describe("checking for updates", () => {
     const { server, updater } = host();
     devRelease(server);
     const status = await updater.check();
+    expect(status.checking).toBe(false);
     expect(status.lastCheck?.error).toBeNull();
     expect(status.available).toMatchObject({
       version: "0.2.0-dev.2+bbbbbbb",
