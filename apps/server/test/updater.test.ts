@@ -210,8 +210,11 @@ describe("installing an update", () => {
     const { server, updater, execPath, bin, home, store, restarts } = host();
     devRelease(server);
     const old = readFileSync(execPath);
+    // An install that stopped halfway leaves a staged file behind.
+    writeFileSync(join(bin, ".staf.new-dead"), "partial");
 
     const status = await updater.apply();
+    expect(existsSync(join(bin, ".staf.new-dead"))).toBe(false);
     expect(status.progress).toEqual({ phase: "restarting", version: "0.2.0-dev.2+bbbbbbb", error: null });
     expect(restarts).toHaveLength(1);
 

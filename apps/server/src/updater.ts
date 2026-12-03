@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
-import { constants, accessSync, chmodSync, copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type {
@@ -294,6 +294,10 @@ export class Updater {
   private async install(allowOlder: boolean): Promise<UpdateStatus> {
     const folder = dirname(this.execPath);
     const name = basename(this.execPath);
+    // Only one install runs at a time, so temporary files from an earlier, interrupted one are stale.
+    for (const entry of readdirSync(folder)) {
+      if (entry.startsWith(`.${name}.new-`) || entry.startsWith(`.${name}.previous-`)) rmSync(join(folder, entry), { force: true });
+    }
     const staged = join(folder, `.${name}.new-${randomBytes(4).toString("hex")}`);
     let version: string | null = null;
     try {
