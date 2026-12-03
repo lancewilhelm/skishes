@@ -22,6 +22,14 @@
   src: url("./fonts/fraunces-soft.woff2") format("woff2");
 }
 
+@font-face {
+  font-family: "Paper Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/paper-mono.woff2") format("woff2");
+}
+
 :root {
   color-scheme: light;
   --bg: #f7f7f5;
@@ -88,6 +96,12 @@
   --hero-font: "Space Grotesk", var(--font);
   --hero-weight: 500;
   --hero-tracking: -0.035em;
+}
+
+:root[data-hero-font="paper-mono"] {
+  --hero-font: "Paper Mono", var(--mono);
+  --hero-weight: 500;
+  --hero-tracking: -0.02em;
 }
 
 :root[data-hero-font="sans"] {
@@ -2675,6 +2689,12 @@ button.link {
   font-family: "Space Grotesk", var(--font);
   font-weight: 500;
   letter-spacing: -0.035em;
+}
+
+.font-sample-paper-mono {
+  font-family: "Paper Mono", var(--mono);
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
 .font-sample-sans {

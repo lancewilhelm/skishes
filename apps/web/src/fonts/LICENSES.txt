@@ -5,3 +5,7 @@ from Google Fonts, each licensed under the SIL Open Font License, Version 1.1
 - bricolage-grotesque.woff2 — Bricolage Grotesque (opsz 96, weight 600), Mathieu Triay
 - space-grotesk.woff2       — Space Grotesk (weight 500), Florian Karsten
 - fraunces-soft.woff2       — Fraunces (opsz 144, weight 520, SOFT 100, WONK 1), Undercase Type
+
+From its authors, also under the SIL Open Font License, Version 1.1:
+
+- paper-mono.woff2 — Paper Mono, upright variable webfont, https://github.com/paper-design/paper-mono/blob/74fc5537cc1f7b39aa8cccfa7dd3822e17143cca/fonts/webfonts/PaperMono%5Bwght%5D.woff2 (paper-mono-OFL.txt)

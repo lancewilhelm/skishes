@@ -551,7 +551,7 @@ export interface SendMessageResponse {
 }
 
 export type ThemePreference = "system" | "light" | "dark";
-export type HeroFont = "bricolage" | "space-grotesk" | "sans" | "fraunces" | "serif";
+export type HeroFont = "bricolage" | "space-grotesk" | "paper-mono" | "sans" | "fraunces" | "serif";
 export type SidebarMode = "inbox" | "list";
 
 /** Appearance and interface preferences synced per person on the host. */

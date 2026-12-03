@@ -28,7 +28,7 @@
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme;
         document.querySelector('meta[name="theme-color"]').content = dark ? "#151515" : "#f7f7f5";
-        var fonts = { bricolage: 1, "space-grotesk": 1, sans: 1, fraunces: 1, serif: 1 };
+        var fonts = { bricolage: 1, "space-grotesk": 1, "paper-mono": 1, sans: 1, fraunces: 1, serif: 1 };
         document.documentElement.dataset.heroFont = font && fonts[font] ? font : "bricolage";
       })();
     </script>

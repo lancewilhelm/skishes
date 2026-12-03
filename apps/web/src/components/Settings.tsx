@@ -682,6 +682,7 @@ const THEMES: Array<{ id: ThemePreference; label: string; hint: string }> = [
 const HERO_FONTS: Array<{ id: HeroFont; label: string; hint: string }> = [
   { id: "bricolage", label: "Bricolage Grotesque", hint: "Sans-serif · Expressive" },
   { id: "space-grotesk", label: "Space Grotesk", hint: "Sans-serif · Geometric" },
+  { id: "paper-mono", label: "Paper Mono", hint: "Monospace · Quiet" },
   { id: "sans", label: "System sans", hint: "Sans-serif · Neutral" },
   { id: "fraunces", label: "Fraunces Soft", hint: "Serif · Warm display" },
   { id: "serif", label: "System serif", hint: "Serif · Classic" },

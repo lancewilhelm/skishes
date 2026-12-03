@@ -4,6 +4,7 @@ export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light",
 export const HERO_FONT_PREFERENCES: readonly HeroFont[] = [
   "bricolage",
   "space-grotesk",
+  "paper-mono",
   "sans",
   "fraunces",
   "serif",

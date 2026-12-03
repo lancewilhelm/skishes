@@ -330,8 +330,8 @@ Each slice is used live before the next one starts.
      - The pill under the composer keeps only the provider, model, reasoning level, and
        fast mode. On a new chat, the hero shows the current agent's name instead of a
        generic prompt. **Settings → Appearance** lets each browser pick the hero heading
-       font from five bundled and system options (Bricolage Grotesque, Space Grotesk,
-       System sans, Fraunces Soft, and System serif).
+       font from six bundled and system options (Bricolage Grotesque, Space Grotesk,
+       Paper Mono, System sans, Fraunces Soft, and System serif).
      - On phones, the agents sit in the same slide-out sidebar above the conversations.
 2. **Scheduled tasks, unified Inbox, and agent settings.**
    - 2a: host-synced user preferences and the dedicated agent settings panel. Done.

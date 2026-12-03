@@ -457,6 +457,7 @@ describe("preferences over HTTP", () => {
     const { client, url } = start();
     await expect(client.updatePreferences({ theme: "sepia" as never })).rejects.toMatchObject({ status: 400 });
     await expect(client.updatePreferences({ heroFont: "comic-sans" as never })).rejects.toMatchObject({ status: 400 });
+    expect((await client.updatePreferences({ heroFont: "paper-mono" })).heroFont).toBe("paper-mono");
     await expect(client.updatePreferences({ sidebarMode: "grid" as never })).rejects.toMatchObject({ status: 400 });
 
     const res = await fetch(`${url}/api/preferences`, {
