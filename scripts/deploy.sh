@@ -22,8 +22,7 @@ esac
 binary=$(mktemp)
 trap 'rm -f "$binary"' EXIT
 printf 'Building Staf for %s\n' "$target"
-(cd apps/server && NODE_ENV=production bun build src/main.ts --compile --minify \
-  --define process.env.NODE_ENV='"production"' --target="$target" --outfile "$binary")
+bun scripts/build.ts --target "$target" --outfile "$binary"
 
 # Stage on the same filesystem as the destination. An interrupted upload leaves
 # the old executable in place, and a running service can finish using it.

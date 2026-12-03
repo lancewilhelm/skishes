@@ -11,7 +11,7 @@
     },
     "apps/server": {
       "name": "@staf/server",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "bin": {
         "staf": "./src/main.ts",
       },
@@ -21,7 +21,7 @@
     },
     "apps/web": {
       "name": "@staf/web",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@staf/protocol": "workspace:*",
         "dompurify": "3.5.0",
@@ -37,7 +37,7 @@
     },
     "packages/protocol": {
       "name": "@staf/protocol",
-      "version": "0.1.0",
+      "version": "0.2.0",
     },
   },
   "packages": {

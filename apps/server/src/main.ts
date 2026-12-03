@@ -3,13 +3,14 @@ import { mkdirSync } from "node:fs";
 import web from "../../web/index.html";
 import { createApp } from "./app.ts";
 import { apps, ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
-import { isLoopbackHost, resolveHost, resolvePaths, resolvePort, VERSION } from "./config.ts";
+import { BUILD, versionText } from "./build.ts";
+import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 import { service } from "./service.ts";
 
-const HELP = `Staf ${VERSION}: a personal agent host
+const HELP = `${versionText()}: a personal agent host
 
 Usage:
   staf serve                 Run the host and the web app
@@ -121,7 +122,8 @@ async function main(argv: string[]): Promise<number> {
       return runMcpBridge(args);
     case "version":
     case "--version":
-      process.stdout.write(`${VERSION}\n`);
+      // `--json` is what the updater reads from a downloaded build before it installs it.
+      process.stdout.write(args.includes("--json") ? `${JSON.stringify(BUILD)}\n` : `${versionText()}\n`);
       return 0;
     case undefined:
     case "help":

@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { BUILD } from "./build.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = BUILD.version;
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4280;
 
