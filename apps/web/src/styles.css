@@ -4225,6 +4225,62 @@ button.link {
   flex-wrap: wrap;
 }
 
+.update-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+
+.update-facts dt {
+  color: var(--muted);
+}
+
+.update-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.update-done {
+  margin-top: 12px;
+}
+
+.update-channels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.updates-pane .connection-switch {
+  margin-bottom: 16px;
+}
+
+.update-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.update-check-row .field-note {
+  margin: 0;
+}
+
+.update-progress {
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .update-channels {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

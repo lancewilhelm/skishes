@@ -44,6 +44,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { UpdatesPane } from "./UpdatesPane.tsx";
 
 /** The global settings window: providers, integrations, secrets, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
@@ -61,7 +62,9 @@ export function Settings({ view }: { view: SettingsView }) {
   }, []);
 
   const activeSection =
-    !isOwner && (view.section === "providers" || view.section === "people") ? "integrations" : view.section;
+    !isOwner && (view.section === "providers" || view.section === "people" || view.section === "updates")
+      ? "integrations"
+      : view.section;
 
   return (
     <div className="modal-scrim" onPointerDown={(event) => event.target === event.currentTarget && closeSettings()}>
@@ -126,6 +129,16 @@ export function Settings({ view }: { view: SettingsView }) {
                 People
               </button>
             )}
+            {isOwner && (
+              <button
+                type="button"
+                className={activeSection === "updates" ? "active" : ""}
+                onClick={() => openSettings({ section: "updates" })}
+              >
+                <Icon name="download" size={16} />
+                Updates
+              </button>
+            )}
             <button
               type="button"
               className={activeSection === "account" ? "active" : ""}
@@ -142,6 +155,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "people" && isOwner && <PeoplePane />}
+            {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "account" && <AccountPane />}
           </div>
         </div>

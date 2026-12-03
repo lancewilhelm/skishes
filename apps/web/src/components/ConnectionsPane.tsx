@@ -259,7 +259,7 @@ function TokenField(props: { label: string; placeholder: string; value: string; 
   );
 }
 
-function Switch(props: {
+export function Switch(props: {
   label: string;
   on: boolean;
   disabled: boolean;

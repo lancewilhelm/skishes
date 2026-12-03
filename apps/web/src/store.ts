@@ -121,7 +121,29 @@ export type SettingsView =
   | { section: "secrets" }
   | { section: "appearance" }
   | { section: "people" }
+  | { section: "updates" }
   | { section: "account" };
+
+const REOPEN_SETTINGS_KEY = "staf.reopenSettings";
+
+/** Opens this settings section once after the next page load, such as after an update restarts the host. */
+export function reopenSettingsAfterReload(section: "updates"): void {
+  try {
+    sessionStorage.setItem(REOPEN_SETTINGS_KEY, section);
+  } catch {
+    // The page then opens without the settings window.
+  }
+}
+
+function takeReopenedSettings(): SettingsView | null {
+  try {
+    const section = sessionStorage.getItem(REOPEN_SETTINGS_KEY);
+    sessionStorage.removeItem(REOPEN_SETTINGS_KEY);
+    return section === "updates" ? { section } : null;
+  } catch {
+    return null;
+  }
+}
 
 export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "connections" | "artifacts";
 
@@ -209,7 +231,7 @@ let state: State = {
     theme: initialPreferences.theme,
     heroFont: initialPreferences.heroFont,
   },
-  settings: null,
+  settings: takeReopenedSettings(),
   agentPanel: null,
   connection: "connecting",
   error: null,
