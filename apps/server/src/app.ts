@@ -31,7 +31,7 @@ import type { ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
 import { BUILD, RELEASE_KEY } from "./build.ts";
 import { SERVICE_ENV } from "./service.ts";
-import { Store } from "./store.ts";
+import { DEFAULT_PERSON_ID, Store } from "./store.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
 
 export interface AppOptions {
@@ -246,6 +246,8 @@ export function createApp(options: AppOptions): App {
     // SIGTERM runs the same shutdown as a person stopping Staf. The short wait lets the
     // web app read the "restarting" step first.
     restart: () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 500),
+    // Only the host owner (the default person) sees updates.
+    onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
     ...options.updates,
   });
   scheduler.start();

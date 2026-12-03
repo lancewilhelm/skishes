@@ -213,8 +213,11 @@ and nothing about your household. Set `STAF_DISABLE_UPDATES=1` and rerun
 
 ### Updating from the app
 
-When a newer build exists, **Settings → Updates** shows its version, a link to its release
-notes, and **Update and restart**. Staf then:
+When a check finds a newer build, the host owner sees **Update ready** with the new version
+above **Settings** at the bottom of the sidebar. It appears in every open tab as soon as the
+check finishes, and other people in the household never see it. Clicking it opens
+**Settings → Updates**, which shows the version, a link to its release notes, and **Update and
+restart**. Staf then:
 
 1. Reads the manifest again and checks its Ed25519 signature against the public key in the
    build. It refuses a build whose database schema is older than your database.

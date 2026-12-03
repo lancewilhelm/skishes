@@ -100,6 +100,16 @@ describe("checking for updates", () => {
     }
   });
 
+  test("tells the owner's tabs when a check finishes or the settings change", async () => {
+    let changes = 0;
+    const { server, updater } = host({ onChange: () => changes++ });
+    devRelease(server);
+    await updater.check();
+    expect(changes).toBe(1);
+    updater.saveSettings({ autoCheck: false });
+    expect(changes).toBe(2);
+  });
+
   test("says the host is up to date when the channel's build is this build", async () => {
     const { server, updater } = host();
     server.publish({ channel: "dev", version: current.version, commit: A, target: TARGET, binary: devBinary });

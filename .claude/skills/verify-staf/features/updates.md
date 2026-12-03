@@ -39,7 +39,9 @@ systemd entries are untouched. Below, `E=$STAF_VERIFY_RUN/evidence/updates`.
    commit, with **Check automatically** off.
 3. `updates-check`: `$V browser click --role button --name "Check now"`, then
    `$V browser wait --text "is available"`. The pane names `0.2.0-dev.2+<commit>` with a
-   **Release notes** link and an **Update and restart** button. `$V updates requests` now lists
+   **Release notes** link and an **Update and restart** button. The sidebar shows **Update ready**
+   with that version above **Settings** without a reload, and clicking it opens Settings → Updates.
+   `$V updates requests` now lists
    `manifest.json` and `manifest.json.sig`, each with the user agent `staf/<version> (dev)`.
 4. `updates-apply`: `$V browser click --role button --name "Update and restart"`, then
    `$V browser wait --text "Updated to 0.2.0-dev.2" --timeout 90000`. Save the `04-after` snapshot

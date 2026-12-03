@@ -57,6 +57,8 @@ export interface UpdaterOptions {
   /** How long after start, or after the owner turns checks on, the first automatic check waits. */
   firstCheckDelayMs?: number;
   intervals?: { stable: number; dev: number; retry: number };
+  /** Called after each check finishes and after the settings change, so the owner's tabs can refresh. */
+  onChange?: () => void;
 }
 
 interface CachedManifest {
@@ -147,6 +149,7 @@ export class Updater {
       this.failures = 0;
       this.plan(this.options.firstCheckDelayMs ?? 10_000);
     }
+    this.options.onChange?.();
     return this.status();
   }
 
@@ -191,6 +194,7 @@ export class Updater {
     if (disabled) throw new UpdateError(disabled);
     this.checking ??= this.runCheck().finally(() => {
       this.checking = null;
+      this.options.onChange?.();
     });
     // Callers that ask during a check share it, and each reads the status after it ends.
     return this.checking.then(() => this.status());

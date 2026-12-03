@@ -6,6 +6,7 @@ import {
   type AgentMemorySettings,
   type AgentMemorySnapshot,
   type AgentSummary,
+  type AvailableUpdate,
   type ApproveMemoryRequest,
   type AuthStatus,
   type ConnectionSummary,
@@ -61,6 +62,8 @@ export interface State {
   inviteToken: string | null;
   /** Household members list (loaded for the host owner). */
   people: PersonSummary[];
+  /** A newer build that the host owner can install, shown in the sidebar. Always null for members. */
+  updateReady: AvailableUpdate | null;
   /** The open thread, or null for a new chat. */
   threadId: string | null;
   threads: ThreadSummary[];
@@ -209,6 +212,7 @@ let state: State = {
   bootError: null,
   inviteToken: inviteFromSearch(location.search),
   people: [],
+  updateReady: null,
   threadId: threadFromPath(location.pathname),
   threads: [],
   messages: {},
@@ -1176,6 +1180,9 @@ function apply(event: StreamEvent): void {
     case "people.changed":
       if (state.auth?.person?.role === "owner") void loadPeople();
       return;
+    case "updates.changed":
+      if (state.auth?.person?.role === "owner") void loadUpdateReady();
+      return;
     case "push.changed":
       if (state.settings?.section === "notifications" || state.push !== null) {
         void loadPushStatus();
@@ -1246,6 +1253,7 @@ function showSignIn(): void {
     artifacts: {},
     botConnections: {},
     people: [],
+    updateReady: null,
     settings: null,
     agentPanel: null,
     connection: "connecting",
@@ -1353,6 +1361,17 @@ export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Reads whether a newer build is ready to install. A failure leaves the sidebar without the notice. */
+export async function loadUpdateReady(): Promise<void> {
+  const newest = startLoad("updates");
+  try {
+    const status = await api.getUpdates();
+    if (newest()) set({ updateReady: status.progress ? null : status.available });
+  } catch {
+    if (newest()) set({ updateReady: null });
   }
 }
 
@@ -1466,6 +1485,7 @@ function loadEverything(): void {
   void loadIntegrations().catch(() => {});
   if (state.auth?.person?.role === "owner") {
     void loadPeople().catch(() => {});
+    void loadUpdateReady();
   }
   if (state.threadId) void loadThread(state.threadId);
 }

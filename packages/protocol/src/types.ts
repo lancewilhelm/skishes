@@ -712,7 +712,9 @@ export type StreamEvent =
   /** A person's Web Push subscriptions or notification preferences changed. */
   | { type: "push.changed" }
   /** An agent's Discord or Slack connection was added, changed, removed, or went on or offline. */
-  | { type: "connections.changed"; agentId: string };
+  | { type: "connections.changed"; agentId: string }
+  /** Sent only to the host owner when an update check finishes or the update settings change. */
+  | { type: "updates.changed" };
 
 /** Whether a connection's bot is online. */
 export type ConnectionState = "off" | "connecting" | "connected" | "error";

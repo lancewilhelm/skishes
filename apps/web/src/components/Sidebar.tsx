@@ -28,6 +28,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const current = useStore((s) => s.threadId);
   const agents = useStore((s) => s.agents);
   const selectedAgent = useStore((s) => s.agentId);
+  const updateReady = useStore((s) => s.updateReady);
   const sidebarMode = useStore((s) => s.preferences.sidebarMode);
   const [showAll, setShowAll] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
@@ -247,6 +248,23 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
       </nav>
 
       <div className="sidebar-foot">
+        {updateReady && (
+          <button
+            type="button"
+            className="sidebar-button sidebar-update"
+            title={`Staf ${updateReady.version} is ready to install`}
+            onClick={() => {
+              onClose();
+              openSettings({ section: "updates" });
+            }}
+          >
+            <span className="sidebar-update-dot" aria-hidden="true" />
+            <span className="sidebar-update-text">
+              Update ready
+              <span className="sidebar-update-version">{updateReady.version}</span>
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className="sidebar-button"
