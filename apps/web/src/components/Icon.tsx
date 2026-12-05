@@ -30,6 +30,7 @@ import {
   Shield,
   Sparkles,
   Square,
+  SquarePen,
   Terminal,
   Trash2,
   TriangleAlert,
@@ -78,6 +79,7 @@ const icons = {
   logout: LogOut,
   bell: Bell,
   chat: MessageSquare,
+  compose: SquarePen,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

@@ -219,21 +219,8 @@ textarea:focus-visible {
   flex-direction: column;
 }
 
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 12px 8px 18px;
-}
-
-.wordmark {
-  font-weight: 650;
-  font-size: 18px;
-  letter-spacing: -0.02em;
-}
-
 .sidebar-agents {
-  padding: 6px 8px 10px;
+  padding: 8px 8px 10px;
   border-bottom: 1px solid var(--line);
   max-height: 36vh;
   overflow-y: auto;
@@ -267,9 +254,34 @@ textarea:focus-visible {
   color: var(--faint);
 }
 
-.sidebar-action:hover {
+.sidebar-action:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
+}
+
+.sidebar-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sidebar-action.large {
+  width: 32px;
+  height: 32px;
+  margin-right: 0;
+  border-radius: 9px;
+}
+
+.sidebar-top-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-bottom: 4px;
+}
+
+.sidebar-section-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .sidebar-filter {
@@ -1764,6 +1776,28 @@ button.activity-head:hover {
 .sidebar-button:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.account-menu {
+  position: relative;
+}
+
+.account-menu-list {
+  width: 100%;
+}
+
+.account-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
 }
 
 .sidebar-update {
@@ -4181,33 +4215,6 @@ button.link {
 .auth-submit {
   width: 100%;
   justify-content: center;
-}
-
-.sidebar-person-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-
-.sidebar-person-btn {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 13.5px;
-  text-align: left;
-}
-
-.sidebar-person-btn:hover {
-  background: var(--hover);
-  color: var(--text);
 }
 
 .sidebar-person-name {

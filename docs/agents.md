@@ -278,7 +278,7 @@ thread.
 
 ## Creating and editing agents
 
-Click `+` next to **Agents** in the left sidebar to create an agent, or click the edit
+Click `+` at the top of the left sidebar to create an agent, or click the edit
 button on an agent row to open its agent panel. There you can change an agent's name,
 default provider, model, reasoning level, fast mode, and instructions. Staf names the
 folder after the agent, for example `morning-paper` for "Morning Paper".
@@ -326,8 +326,11 @@ The left sidebar lists your agents above your threads. On phones, open the menu 
 the top-left corner to reach the same sidebar.
 
 - **Pick an agent** in the sidebar to start a new chat with it and view its threads. Click
-  `+` next to **Agents** to create one, or click the edit icon on an agent to open its
+  `+` at the top of the sidebar to create one, or click the edit icon on an agent to open its
   agent panel.
+- **Start a new chat** with the current agent with the pen icon at the right of the
+  **Inbox** or **Threads** heading.
+- **Open Settings or sign out** from your name at the bottom of the sidebar.
 - **Find threads across agents.** By default, the thread list shows only the current
   agent's threads. Once there is more than one agent, click **All agents** at the top of
   the list to show threads from every agent, with each agent's name under the thread title.

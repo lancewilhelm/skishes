@@ -171,6 +171,10 @@ the same way whichever harness made the call.
   - **Thread list mode:** a typical chat list. Every thread, whether manual or scheduled,
     running or idle, appears in one list sorted by last activity. Settling does not apply
     in this mode, so the list has no Inbox or Settled sections.
+- **Sidebar layout:** the agents sit at the top. Above them, a `+` creates an agent, and a
+  search icon beside it waits for search (**Planned**). The **Inbox** or **Threads** heading has a pen icon that starts a new chat. The
+  bottom of the sidebar shows the signed-in person, and their menu opens **Settings** and
+  **Sign out** (when sign-in is on).
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a thread, the step summary and the thinking indicator show the

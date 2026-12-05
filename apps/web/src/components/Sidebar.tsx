@@ -1,5 +1,5 @@
 import type { ThreadSummary } from "@staf/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   activeAgentId,
   agentInitial,
@@ -24,7 +24,6 @@ import { Icon, ThreadOrigin } from "./Icon.tsx";
 import { confirmAction } from "../confirm.ts";
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const auth = useAuth();
   const threads = useStore((s) => s.threads);
   const current = useStore((s) => s.threadId);
   const agents = useStore((s) => s.agents);
@@ -73,19 +72,14 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
   return (
     <aside className={`sidebar${open ? " open" : ""}`}>
-      <div className="sidebar-head">
-        <span className="wordmark">Staf</span>
-        <button type="button" className="icon-button" onClick={newChat} aria-label="New chat" title="New chat">
-          <Icon name="plus" />
-        </button>
-      </div>
-
       <section className="sidebar-agents" aria-label="Agents">
-        <div className="sidebar-section-head">
-          <h2>Agents</h2>
+        <div className="sidebar-top-actions">
+          <button type="button" className="sidebar-action large" disabled aria-label="Search" title="Search is coming soon">
+            <Icon name="search" size={18} />
+          </button>
           <button
             type="button"
-            className="sidebar-action"
+            className="sidebar-action large"
             onClick={() => {
               onClose();
               openAgentPanel({ mode: "create" });
@@ -93,7 +87,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
             aria-label="New agent"
             title="New agent"
           >
-            <Icon name="plus" size={14} />
+            <Icon name="plus" size={20} />
           </button>
         </div>
         <div className="agent-nav">
@@ -138,21 +132,26 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
               {isInboxMode ? "Inbox" : "Threads"}
               {isInboxMode && main.length > 0 && <span className="sidebar-count">{main.length}</span>}
             </h2>
-            {agents.length > 1 && (
-              <button
-                type="button"
-                className={`sidebar-filter${showingAll ? " active" : ""}`}
-                aria-pressed={showingAll}
-                onClick={() => setShowAll((value) => !value)}
-                title={
-                  showingAll
-                    ? `Show only ${currentAgent?.name ?? "this agent"}'s threads`
-                    : "Show threads from all agents"
-                }
-              >
-                All agents
+            <div className="sidebar-section-tools">
+              {agents.length > 1 && (
+                <button
+                  type="button"
+                  className={`sidebar-filter${showingAll ? " active" : ""}`}
+                  aria-pressed={showingAll}
+                  onClick={() => setShowAll((value) => !value)}
+                  title={
+                    showingAll
+                      ? `Show only ${currentAgent?.name ?? "this agent"}'s threads`
+                      : "Show threads from all agents"
+                  }
+                >
+                  All agents
+                </button>
+              )}
+              <button type="button" className="sidebar-action" onClick={newChat} aria-label="New chat" title="New chat">
+                <Icon name="compose" size={16} />
               </button>
-            )}
+            </div>
           </div>
 
           {main.length === 0 ? (
@@ -266,49 +265,70 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
             </span>
           </button>
         )}
-        <button
-          type="button"
-          className="sidebar-button"
-          onClick={() => {
-            onClose();
-            openSettings();
-          }}
-        >
-          <Icon name="settings" size={17} />
-          Settings
-        </button>
-        {auth?.person && (
-          <div className="sidebar-person-row">
-            <button
-              type="button"
-              className="sidebar-person-btn"
-              title="Account settings"
-              onClick={() => {
-                onClose();
-                openSettings({ section: "account" });
-              }}
-            >
-              <Icon name="user" size={15} />
-              <span className="sidebar-person-name">{auth.person.name}</span>
-            </button>
-            {auth.authRequired && (
-              <button
-                type="button"
-                className="icon-button small"
-                aria-label="Sign out"
-                title="Sign out"
-                onClick={() => {
-                  onClose();
-                  void logoutAccount();
-                }}
-              >
-                <Icon name="logout" size={15} />
-              </button>
-            )}
-          </div>
-        )}
+        <AccountMenu onClose={onClose} />
       </div>
     </aside>
+  );
+}
+
+/** The signed-in person, with a menu that opens Settings or signs out. */
+function AccountMenu({ onClose }: { onClose: () => void }) {
+  const auth = useAuth();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const choose = (action: () => void) => {
+    setOpen(false);
+    onClose();
+    action();
+  };
+  const name = auth?.person?.name ?? "Staf";
+
+  return (
+    <div className="account-menu" ref={root}>
+      <button
+        type="button"
+        className="sidebar-button account-button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="account-avatar" aria-hidden="true">
+          {agentInitial(name)}
+        </span>
+        <span className="sidebar-person-name">{name}</span>
+      </button>
+      {open && (
+        <div className="menu up account-menu-list" role="menu">
+          <button type="button" role="menuitem" className="menu-item" onClick={() => choose(() => openSettings())}>
+            <Icon name="settings" size={16} />
+            <span className="menu-label">Settings</span>
+          </button>
+          {auth?.authRequired && (
+            <button type="button" role="menuitem" className="menu-item" onClick={() => choose(() => void logoutAccount())}>
+              <Icon name="logout" size={16} />
+              <span className="menu-label">Sign out</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
