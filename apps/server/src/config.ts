@@ -24,6 +24,8 @@ export interface Paths {
   codexHome: string;
   /** Staf's own Antigravity data folder (agy's --gemini-dir). */
   antigravityHome: string;
+  /** Staf's own ChatGPT sign-in for its agent loop (mode 0600). */
+  chatgptAuth: string;
 }
 
 export function resolvePaths(env: Record<string, string | undefined> = process.env): Paths {
@@ -38,6 +40,7 @@ export function resolvePaths(env: Record<string, string | undefined> = process.e
     cliSession: join(home, "cli-session.json"),
     codexHome: join(home, "harness", "codex"),
     antigravityHome: join(home, "harness", "antigravity"),
+    chatgptAuth: join(home, "auth", "chatgpt.json"),
   };
 }
 

@@ -537,6 +537,8 @@ export interface UpdateThreadRequest {
 export interface LoginStart {
   /** The page to open in a browser to sign in. */
   url: string;
+  /** A code to enter on that page, for a device-code sign-in. */
+  code?: string;
 }
 
 export interface SendMessageRequest {

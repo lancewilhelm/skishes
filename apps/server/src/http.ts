@@ -45,7 +45,6 @@ import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService } from "./chat.ts";
 import { normalizeHostEntry, VERSION } from "./config.ts";
 import { fontRoutes } from "./fonts.ts";
-import { CodexAdapter } from "./harness/codex/adapter.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
@@ -690,8 +689,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           throw new AuthError(403, "Only the host owner can manage shared AI provider logins.");
         }
         const harness = options.harnesses.get(req.params.id!);
-        if (!(harness instanceof CodexAdapter)) {
-          throw new ChatError(400, "Only ChatGPT signs in through Staf. The other harnesses use this computer's sign-in.");
+        if (!harness?.startLogin) {
+          throw new ChatError(400, "This provider uses this computer's sign-in, not one that Staf keeps.");
         }
         return json(await harness.startLogin());
       }),

@@ -13,6 +13,8 @@ import {
 } from "./config.ts";
 import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
+import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
+import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
 import { FakeHarness } from "./harness/fake.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
@@ -136,6 +138,11 @@ export function createApp(options: AppOptions): App {
     [
       new CodexAdapter({
         codexHome: paths.codexHome,
+        onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
+      }),
+      new ChatGptLoopAdapter({
+        auth: new ChatGptAuth({ file: paths.chatgptAuth }),
+        history: store,
         onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
       }),
       antigravityAdapter({ home: paths.antigravityHome }),

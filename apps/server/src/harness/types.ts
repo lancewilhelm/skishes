@@ -1,4 +1,4 @@
-import type { Activity, HarnessInfo, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
+import type { Activity, HarnessInfo, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
 import type { AgentAccess } from "../agents.ts";
 import type { McpBridgeConfig } from "../mcp/tokens.ts";
 
@@ -72,6 +72,8 @@ export interface HarnessAdapter {
   listModels(): Promise<ModelInfo[]>;
   /** Runs one turn. The promise settles when the turn ends; it never rejects. */
   runTurn(request: TurnRequest): Promise<TurnOutcome>;
+  /** Starts a sign-in that Staf keeps for this harness. Absent when the harness uses this computer's sign-in. */
+  startLogin?(): Promise<LoginStart>;
   /** Deletes the harness's own copy of a conversation. Throws if it exists and cannot be deleted. */
   deleteSession(sessionId: string): Promise<void>;
   /** Stops any process that the adapter started. */

@@ -4411,3 +4411,7 @@ button.link {
 .connection-switch-text .field-note {
   margin: 0;
 }
+
+.provider .field-note code {
+  white-space: nowrap;
+}

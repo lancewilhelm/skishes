@@ -22,6 +22,7 @@ different folder, for example on a server's data disk.
 | `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |
 | `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
 | `harness/codex/` | Staf's own Codex sign-in, Codex's session logs, and the cached list of apps | Codex and Staf |
+| `auth/chatgpt.json` | The ChatGPT sign-in of Staf's own agent loop (mode `0600`) | Staf |
 | `harness/antigravity/` | Antigravity's settings and conversations for Staf runs, and Staf's cached list of its models | Antigravity and Staf |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Staf |
 
@@ -33,6 +34,9 @@ private, like `staf.db`:
 - Claude: **outside `STAF_HOME`**, in `~/.claude/projects/`, in a folder named after the
   agent's workspace path. Claude runs use your own Claude Code sign-in, which lives with
   your Claude Code settings.
+
+Staf's own agent loop (`chatgpt`) keeps no transcript outside Staf. Its history is in
+`staf.db`.
 
 Deleting a conversation in Staf deletes the harness's copy too. If a harness cannot delete
 its copy, for example because Codex is signed out, Staf keeps the conversation and says

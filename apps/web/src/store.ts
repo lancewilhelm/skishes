@@ -18,6 +18,7 @@ import {
   type GoogleServiceId,
   type HarnessInfo,
   type IntegrationsSummary,
+  type LoginStart,
   type MemoryBlock,
   type MemoryEntry,
   type Message,
@@ -930,12 +931,15 @@ export async function deleteAgentWorkspaceFile(agentId: string, path: string): P
   }
 }
 
-export async function signIn(harness: string): Promise<void> {
+/** Starts a provider sign-in and opens its page. A device-code sign-in returns the code to show. */
+export async function signIn(harness: string): Promise<LoginStart | null> {
   try {
-    const { url } = await api.startLogin(harness);
-    window.open(url, "_blank", "noopener");
+    const start = await api.startLogin(harness);
+    window.open(start.url, "_blank", "noopener");
+    return start;
   } catch (error) {
     report(error);
+    return null;
   }
 }
 

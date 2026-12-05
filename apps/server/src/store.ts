@@ -37,7 +37,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -367,6 +367,21 @@ export class Store {
     if (version < 17) this.migrateToV17();
     if (version < 18) this.migrateToV18();
     if (version < 19) this.migrateToV19();
+    if (version < 20) this.migrateToV20();
+  }
+
+  private migrateToV20(): void {
+    this.db.transaction(() => {
+      // The model-facing history of each session in Staf's own agent loop, one row per item.
+      this.db.run(`
+        CREATE TABLE loop_items (
+          session_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          item TEXT NOT NULL,
+          PRIMARY KEY (session_id, seq)
+        )`);
+      this.db.run("PRAGMA user_version = 20");
+    })();
   }
 
   private migrateToV19(): void {
@@ -963,6 +978,27 @@ export class Store {
          VALUES ($harness, $sessionId, $threadId, $createdAt)`,
       )
       .run({ ...input, createdAt: Date.now() });
+  }
+
+  /** The saved items of a session in Staf's own loop, oldest first. Empty when the session is unknown. */
+  loopItems(sessionId: string): unknown[] {
+    return (
+      this.db.query("SELECT item FROM loop_items WHERE session_id = $sessionId ORDER BY seq").all({ sessionId }) as Array<{ item: string }>
+    ).map((row) => JSON.parse(row.item));
+  }
+
+  appendLoopItems(sessionId: string, items: unknown[]): void {
+    const insert = this.db.query(
+      `INSERT INTO loop_items (session_id, seq, item)
+       VALUES ($sessionId, (SELECT COALESCE(MAX(seq), -1) + 1 FROM loop_items WHERE session_id = $sessionId), $item)`,
+    );
+    this.db.transaction(() => {
+      for (const item of items) insert.run({ sessionId, item: JSON.stringify(item) });
+    })();
+  }
+
+  deleteLoopItems(sessionId: string): void {
+    this.db.query("DELETE FROM loop_items WHERE session_id = $sessionId").run({ sessionId });
   }
 
   listSessions(threadId: string): HarnessSession[] {

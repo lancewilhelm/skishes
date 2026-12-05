@@ -37,7 +37,7 @@ defaults shown.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `"Staf"` | The name shown for the agent. |
-| `harness` | `"codex"` | The default harness for new conversations: `codex`, `antigravity`, or `claude`. See below. |
+| `harness` | `"codex"` | The default harness for new conversations: `codex`, `antigravity`, `claude`, or `chatgpt`. See below. |
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"`, `"sonnet"`, or `"gemini-4-neon"`, or `null` for the harness's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the harness's fast mode. It costs more; see below. |
@@ -57,6 +57,7 @@ says what is wrong.
 | `codex` | ChatGPT through `codex app-server` | Staf's own: `staf login codex` |
 | `antigravity` | Gemini through `agy acp` | Your Antigravity sign-in (run `agy` once) |
 | `claude` | Claude through `claude -p` | Your Claude Code sign-in (run `claude` once) |
+| `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental:** plain chat only, with no commands, files, web search, or Staf tools yet. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
 
 The harnesses do not support every setting in the same way:
 

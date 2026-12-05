@@ -4,6 +4,7 @@ import {
   type FontPreference,
   type GoogleServiceId,
   type HarnessInfo,
+  type LoginStart,
   type SecretSummary,
   type SidebarMode,
   type StafToolId,
@@ -179,6 +180,10 @@ function ProvidersPane() {
 }
 
 function ProviderCard({ harness }: { harness: HarnessInfo }) {
+  // A device-code sign-in in progress. The card shows its code until the sign-in changes.
+  const [login, setLogin] = useState<LoginStart | null>(null);
+  useEffect(() => setLogin(null), [harness.signedIn, harness.account]);
+  const pendingCode = login?.code ? login : null;
   // Stoplight: green when ready, yellow when a sign-in would fix it, red otherwise.
   const status = harness.ready
     ? { label: "Ready", tone: "ok" }
@@ -202,7 +207,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       {harness.signIn === "staf" ? (
         <div className="provider-actions">
           {harness.account && <span className="account">Signed in as {harness.account}</span>}
-          <button type="button" className="button" onClick={() => void signIn(harness.id)}>
+          <button type="button" className="button" onClick={() => void signIn(harness.id).then(setLogin)}>
             {harness.signedIn ? "Sign in again" : "Sign in"}
           </button>
         </div>
@@ -210,6 +215,12 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
         <p className="field-note">
           Uses this computer's {harness.program} sign-in. To sign in or switch accounts, run{" "}
           <code>{harness.id === "claude" ? "claude" : "agy"}</code> once in a terminal.
+        </p>
+      )}
+      {pendingCode && (
+        <p className="field-note">
+          In the page that opened (<a href={pendingCode.url} target="_blank" rel="noreferrer">{pendingCode.url}</a>), enter
+          the code <code>{pendingCode.code}</code>. This card updates when you finish.
         </p>
       )}
     </section>

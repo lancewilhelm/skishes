@@ -136,6 +136,7 @@ and the harness adapters retire once it can replace them.
 | Codex | `codex app-server`, JSON-RPC lines over stdio | `developerInstructions` on `thread/start` and `thread/resume` | Per-thread `config.mcp_servers.staf` running `staf mcp-bridge` |
 | Antigravity | `agy acp --sandbox --gemini-dir <Staf's folder>` | `_meta.antigravity.systemPrompt.append` on `session/new` | `mcpServers` in ACP `session/new` and `session/load` |
 | Claude | `claude -p --output-format stream-json --setting-sources "" --strict-mcp-config`, one process per turn | `--append-system-prompt` | `--mcp-config` with `mcp__staf__*` pre-approved (note: `--safe-mode` ignores `--mcp-config`) |
+| ChatGPT (Staf), Staf's own loop | HTTPS to ChatGPT's Codex Responses endpoint, with Staf's own ChatGPT sign-in | `instructions` on each request | None yet (slice 3) |
 
 Agent settings reach the harness as one neutral `access` value (network, harness apps,
 writable folders), and each adapter turns it into harness settings. For Codex, harness
@@ -566,13 +567,20 @@ harness, as Hermes Agent does (see [decisions.md](decisions.md)). The loop arriv
 new runtime next to the harness adapters, so an agent can switch to it and back while it
 matures. Each slice is used daily before the next one starts.
 
-1. **Sign-in and plain chat.** Staf signs in to ChatGPT with a device code, keeps the
-   tokens in `secrets.json`, and refreshes them itself. The sign-in, the endpoint, and the
-   request shape follow Hermes Agent's ChatGPT backend. A turn sends the thread to the
-   model and streams the answer and the reasoning summary. The model, the reasoning
-   level, and interruption work. There are no tools yet. A test on the household's
-   sign-in already showed that the endpoint works for Staf (see
-   [decisions.md](decisions.md)).
+1. **Sign-in and plain chat.** Done:
+   - The `chatgpt` harness, labeled "ChatGPT (Staf)", is Staf's own loop. It signs in with
+     a device code under **Settings → Providers** or with `staf login chatgpt`. The tokens
+     live in `auth/chatgpt.json` (mode `0600`), outside `secrets.json`, so that no agent
+     can list or use them. Staf refreshes them itself, with one refresh at a time, and
+     saves the new refresh token that OpenAI returns each time.
+   - The sign-in, the endpoint, and the request shape follow Hermes Agent's ChatGPT
+     backend, with `originator: staf`. A turn sends the whole session with `store: false`
+     and streams the answer and the reasoning summary. The model, the reasoning level,
+     fast mode, and interruption work. There are no tools yet.
+   - Each session's items, including the model's encrypted reasoning, are rows in the
+     `loop_items` table of `staf.db`, so a follow-up replays the whole session. Deleting
+     the conversation deletes them. A session whose items are gone starts over with the
+     conversation as text.
 2. **Commands and files.** A shell tool runs each command in Staf's sandbox: bubblewrap
    on Linux and Seatbelt on macOS, as for scheduled scripts. Inside it, the agent sees
    system files (read-only), its workspace, its own home folder, and the folders that it

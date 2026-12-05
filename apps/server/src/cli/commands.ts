@@ -11,6 +11,7 @@ import {
   StafClient,
 } from "@staf/protocol";
 import { resolvePaths, resolveServerUrl } from "../config.ts";
+import { ChatGptAuth } from "../harness/chatgpt/auth.ts";
 import { CodexAdapter } from "../harness/codex/adapter.ts";
 import { streamAnswer, type AnswerOutput } from "./stream.ts";
 
@@ -227,7 +228,8 @@ export async function status(): Promise<number> {
 
 export async function login(args: string[]): Promise<number> {
   const harness = args[0];
-  if (harness !== "codex") throw new CliError("Usage: staf login codex");
+  if (harness === "chatgpt") return loginChatGpt();
+  if (harness !== "codex") throw new CliError("Usage: staf login chatgpt | staf login codex");
   const { codexHome } = resolvePaths();
   if (!Bun.which("codex")) throw new CliError("Install the Codex CLI first: https://github.com/openai/codex");
   process.stdout.write(`Signing Staf in to ChatGPT. Staf keeps this login in ${codexHome}.\n`);
@@ -236,6 +238,21 @@ export async function login(args: string[]): Promise<number> {
     stdio: ["inherit", "inherit", "inherit"],
   });
   return await proc.exited;
+}
+
+/** Signs Staf's own agent loop in to ChatGPT with a device code, which works over SSH too. */
+async function loginChatGpt(): Promise<number> {
+  const auth = new ChatGptAuth({ file: resolvePaths().chatgptAuth });
+  const { url, code, done } = await auth.startLogin();
+  process.stdout.write(`To sign Staf in to ChatGPT, open ${url}\nand enter the code ${code}\n\nWaiting for you to finish…\n`);
+  try {
+    await done;
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : String(error));
+  }
+  const account = auth.account();
+  process.stdout.write(`Signed in${account ? ` as ${account}` : ""}.\n`);
+  return 0;
 }
 
 export async function apps(args: string[]): Promise<number> {

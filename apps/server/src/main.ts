@@ -33,6 +33,7 @@ Usage:
   staf memory [list|add|...] View and edit an agent's saved memory and proposals
   staf status                Show whether the host and harnesses are ready
   staf auth [whoami|login|logout]  Sign the CLI in or out when household sign-in is enabled
+  staf login chatgpt         Sign Staf's own agent loop in to ChatGPT
   staf login codex           Sign Staf in to ChatGPT through Codex
   staf apps [--all]          List the ChatGPT apps that agents can be given
   staf tool <name> [json]    Call an enabled Staf MCP tool (used by scheduled workspace scripts)

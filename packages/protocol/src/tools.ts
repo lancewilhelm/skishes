@@ -307,6 +307,14 @@ export function harnessToolsForAgent(agent: {
         disabledNote: "Off in Staf: sandbox bypass and personal GEMINI.md, hooks, or skills.",
       };
 
+    case "chatgpt":
+      return {
+        harness: agent.harness,
+        harnessLabel: agent.harnessLabel,
+        capabilities: [],
+        disabledNote: "Staf's own agent loop answers in plain chat for now. Commands, files, web search, and Staf's tools come in later slices.",
+      };
+
     default:
       return {
         harness: agent.harness,
