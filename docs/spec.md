@@ -570,8 +570,9 @@ matures. Each slice is used daily before the next one starts.
    tokens in `secrets.json`, and refreshes them itself. The sign-in, the endpoint, and the
    request shape follow Hermes Agent's ChatGPT backend. A turn sends the thread to the
    model and streams the answer and the reasoning summary. The model, the reasoning
-   level, and interruption work. There are no tools yet. This slice settles whether the
-   ChatGPT endpoint works for Staf (see [open questions](open-questions.md)).
+   level, and interruption work. There are no tools yet. A test on the household's
+   sign-in already showed that the endpoint works for Staf (see
+   [decisions.md](decisions.md)).
 2. **Commands and files.** A shell tool runs each command in Staf's sandbox: bubblewrap
    on Linux and Seatbelt on macOS, as for scheduled scripts. Inside it, the agent sees
    system files (read-only), its workspace, its own home folder, and the folders that it

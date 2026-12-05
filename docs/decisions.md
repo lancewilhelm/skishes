@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Staf's loop calls ChatGPT's Codex endpoint directly
+
+A throwaway test settled the open question of whether Staf's own loop can use the ChatGPT
+sign-in. It followed Hermes Agent's backend: the device-code sign-in at `auth.openai.com`
+with Codex's client ID, then `POST https://chatgpt.com/backend-api/codex/responses` with
+`originator: staf`, the `ChatGPT-Account-ID` header from the token, `store: false`, and
+streaming. On the household's ChatGPT sign-in with `gpt-6.2-sol`:
+
+- A turn called a Staf-defined `read_file` function tool, took its result, and answered.
+- A follow-up message replayed the earlier items, including a reasoning item with
+  encrypted content, and the model used the earlier answer.
+- Reasoning summaries streamed with the answer.
+- OpenAI's built-in web search (`{"type": "web_search"}`) searched and answered with a
+  cited source, and the prompt cache was used.
+- Refreshing the token worked and returned a new refresh token, so Staf must save the
+  new refresh token after every refresh.
+
+So slice 1 calls the endpoint directly, and keeping `codex app-server` as the connection
+to the model is not needed.
+
 ## 2026-12-05 — Staf will run its own agent loop and handle sign-ins itself
 
 Until now, Staf has handed every turn to a harness: Codex, Claude Code, or Antigravity.
