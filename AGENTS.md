@@ -56,6 +56,8 @@ Docs are part of each change, not a later task:
 - `docs/spec.md`: the design. Update it when the design changes.
 - `docs/decisions.md`: add a dated entry, newest first, when a decision changes how Staf
   is built or used. Say what was decided and why.
+- `docs/open-questions.md`: concerns and questions that are not settled yet. When one
+  is settled, record it in `docs/decisions.md` and delete it here.
 - Guides (`docs/agents.md`, `docs/deployment.md`, and new ones as features land): update
   them in the same commit as the behavior they describe. Mark work that is not built yet
   as **Planned**.

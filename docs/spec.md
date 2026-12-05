@@ -548,9 +548,8 @@ After daily use starts, real use decides the order of the following work:
 - **Importing memory** from ChatGPT and Hermes Agent.
 - **More hosts.** A Docker image for Unraid.
 
-**Open question: what is a long project?** It could be its own agent, or a group of
-threads with shared files and notes, like ChatGPT Projects. Decide this from how the
-household uses agents during daily use.
+[Open questions](open-questions.md) lists the questions that daily use should settle,
+such as what a long project is.
 
 ### Product backlog
 
@@ -590,10 +589,20 @@ The remaining ideas have no assigned slice or release date.
   with their agents to create personal UI views inside Staf — such as a single-person
   Twitter-style personal feed where you and your agents post, like, and reply, or a custom
   personal dashboard — scoped to that person rather than forced onto every user).
+- **Lucide icons** (replacing the hand-drawn paths in `apps/web/src/components/Icon.tsx`
+  with the Lucide set, and keeping the `<Icon name>` component so that its callers do not
+  change).
 - **An Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps
 
+- Codex's `workspace-write` sandbox limits where commands write, but not what they read.
+  A command that Codex runs can read any file that the host user can read. That includes
+  `~/.staf/secrets.json`, `staf.db`, other people's agent folders, and the host user's
+  SSH keys. On macOS with Codex 0.174, `codex sandbox -P :workspace` read a file outside
+  the workspace and was refused a write there. Claude's sandbox denies reads of the Staf
+  data folder. Antigravity's reads have not been checked. This breaks the promise that
+  one person's agents cannot reach the other person's mail.
 - On Antigravity, commands cannot reach the network and the agent cannot write to
   `writableFolders`, because the only way past agy's sandbox is a bypass that also lifts
   the file limits.

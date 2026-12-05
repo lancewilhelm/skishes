@@ -27,6 +27,7 @@ Google Calendar read/write tools with inline approvals).
 - [Running Staf](docs/deployment.md): where files live, backups, running Staf as a service, and updates
 - [Specification](docs/spec.md): the design and the delivery slices
 - [Decisions](docs/decisions.md): what was decided, and why
+- [Open questions](docs/open-questions.md): concerns and questions that are not settled yet
 - [Memory](docs/memory.md): the planned design for agent memory
 
 ## Requirements
