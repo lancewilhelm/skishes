@@ -133,14 +133,19 @@ class Cdp {
     const port = devtoolsPort();
     if (!chromeAlive() || !port) fail("Chrome is not running for this run; run `browser start` first");
     const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as any[];
-    const page = targets.find((t) => t.type === "page");
+    // Chrome can open its own pages, such as chrome://settings/help after an update. Drive a web page.
+    const pages = targets.filter((t) => t.type === "page");
+    const page = pages.find((t) => /^https?:/.test(t.url)) ?? pages.find((t) => t.url === "about:blank") ?? pages[0];
     if (!page) fail("Chrome has no open page");
     const ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise<void>((ok, bad) => {
       ws.onopen = () => ok();
       ws.onerror = () => bad(new Error("could not connect to Chrome"));
     });
-    return new Cdp(ws);
+    const cdp = new Cdp(ws);
+    // A page behind another tab is throttled, and clicks on it can stall.
+    await cdp.send("Page.bringToFront");
+    return cdp;
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<any> {
