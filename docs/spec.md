@@ -25,19 +25,22 @@ Staf is not a coding tool. Any person can still ask an agent to clone a reposito
 its workspace and have Codex or Claude Code work on it in the background. The agent then
 reports back with a summary and a pull request.
 
-Staf does not implement its own agent loop. Existing agent harnesses (Codex, Claude
-Code, Antigravity, and others) do the reasoning and the general work, such as shell
-commands, files, web search, and skills. Staf hosts those harnesses and adds what they
-lack: household integrations, schedules, an inbox, approvals, and a simple interface.
+Staf is moving to its own agent loop (**Planned**, see
+[Staf's own agent loop](#stafs-own-agent-loop)). Staf will sign in to the model provider,
+send the conversation to the model, and run the tools that the model asks for, in a
+sandbox that Staf controls. Until that loop is ready, existing agent harnesses (Codex,
+Claude Code, and Antigravity) do the reasoning and the general work, such as shell
+commands, files, web search, and skills. Either way, Staf adds household integrations,
+schedules, an inbox, approvals, and a simple interface.
 
 ## Principles
 
 1. **Simple on the surface.** Every screen shows the result first. Technical details,
    such as tool calls, sources, token use, and the choice of harness, stay collapsed
    until someone opens them.
-2. **Harness-agnostic.** Any supported harness can run any agent or job. Anything that
-   Staf depends on (memory, approvals, schedules, identity) lives in Staf, not in a
-   harness.
+2. **Provider-agnostic.** Any supported model provider or harness can run any agent or
+   job. Anything that Staf depends on (memory, approvals, schedules, identity) lives in
+   Staf, not in a provider or harness.
 3. **Small and light.** One compiled binary and one SQLite file. The host should idle
    at well under 100 MB of memory. Harness processes start only when work needs them.
 4. **Live use before hardening.** Each slice ships as something that we use daily
@@ -125,13 +128,14 @@ runs. It also avoids sharing a refresh token between two copies of a credentials
 
 Each adapter turns one harness into the same small interface: run a turn in a session,
 stream normalized events, interrupt the turn, and report whether the harness is ready.
+Staf's own agent loop (**Planned**) arrives as one more runtime behind this interface,
+and the harness adapters retire once it can replace them.
 
 | Harness | Transport | Instructions | Staf tools |
 |---|---|---|---|
 | Codex | `codex app-server`, JSON-RPC lines over stdio | `developerInstructions` on `thread/start` and `thread/resume` | Per-thread `config.mcp_servers.staf` running `staf mcp-bridge` |
 | Antigravity | `agy acp --sandbox --gemini-dir <Staf's folder>` | `_meta.antigravity.systemPrompt.append` on `session/new` | `mcpServers` in ACP `session/new` and `session/load` |
 | Claude | `claude -p --output-format stream-json --setting-sources "" --strict-mcp-config`, one process per turn | `--append-system-prompt` | `--mcp-config` with `mcp__staf__*` pre-approved (note: `--safe-mode` ignores `--mcp-config`) |
-| Hermes (optional) | `hermes acp` | `AGENTS.md` | ACP `mcpServers` |
 
 Agent settings reach the harness as one neutral `access` value (network, harness apps,
 writable folders), and each adapter turns it into harness settings. For Codex, harness
@@ -555,6 +559,44 @@ After daily use starts, real use decides the order of the following work:
 [Open questions](open-questions.md) lists the questions that daily use should settle,
 such as what a long project is.
 
+### Staf's own agent loop
+
+**Planned.** Staf will run the agent loop itself instead of handing each turn to a
+harness, as Hermes Agent does (see [decisions.md](decisions.md)). The loop arrives as a
+new runtime next to the harness adapters, so an agent can switch to it and back while it
+matures. Each slice is used daily before the next one starts.
+
+1. **Sign-in and plain chat.** Staf signs in to ChatGPT with a device code, keeps the
+   tokens in `secrets.json`, and refreshes them itself. The sign-in, the endpoint, and the
+   request shape follow Hermes Agent's ChatGPT backend. A turn sends the thread to the
+   model and streams the answer and the reasoning summary. The model, the reasoning
+   level, and interruption work. There are no tools yet. This slice settles whether the
+   ChatGPT endpoint works for Staf (see [open questions](open-questions.md)).
+2. **Commands and files.** A shell tool runs each command in Staf's sandbox: bubblewrap
+   on Linux and Seatbelt on macOS, as for scheduled scripts. Inside it, the agent sees
+   system files (read-only), its workspace, its own home folder, and the folders that it
+   was granted. Staf's data, other agents, and the host user's files are absent. File
+   tools read, write, edit, and search within the same limits. Packages that the agent
+   installs (`pip install --user`, `uv`, `npm`) go to its home folder and stay there.
+   `/tmp` and running processes end with the turn.
+3. **Staf's tools in the loop.** The tools that the MCP server offers today (attachments,
+   scheduled tasks, conversation search, memory, secrets, Gmail, and Calendar) become
+   native tools with the same approval cards. This runtime needs no MCP bridge.
+4. **Web, images, and long threads.** Web search and page contents through Exa, with the
+   host owner's Exa API key. Image input, parallel tool calls, and compaction when a
+   thread nears the model's context limit.
+5. **Access and network.** The host owner can grant full access to chosen people. Their
+   agents can then run commands outside the sandbox, after a plain warning. When an
+   agent's network is on, its commands reach the internet through a Staf proxy that
+   refuses private addresses, so they cannot reach the home network unless a grant
+   allows it.
+6. **More providers.** OpenAI, Anthropic, and OpenRouter API keys, and local models.
+   Claude Pro and Max sign-ins are not supported, because Anthropic's terms forbid their
+   use outside Anthropic's own apps.
+7. **The default runtime.** New agents use Staf's loop. The harness adapters stay
+   available for a while. Then they retire, along with the MCP bridge, the harness homes,
+   and the second copy of each conversation.
+
 ### Product backlog
 
 **Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
@@ -593,7 +635,7 @@ The remaining ideas have no assigned slice or release date.
   with their agents to create personal UI views inside Staf — such as a single-person
   Twitter-style personal feed where you and your agents post, like, and reply, or a custom
   personal dashboard — scoped to that person rather than forced onto every user).
-- **An Expo app, Hermes as a harness, and more plugins.**
+- **An Expo app and more plugins.**
 
 ## Known gaps
 
@@ -627,7 +669,6 @@ The remaining ideas have no assigned slice or release date.
 
 ## Out of scope
 
-- Writing an agent loop or calling model APIs directly.
 - Windows.
 - Multi-tenant hosting beyond one household.
 

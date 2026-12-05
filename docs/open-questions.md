@@ -52,3 +52,39 @@ Staf is not a coding tool, and it lists coding jobs only after daily use starts.
 
 **What settles it.** Whether daily use shows a need to start coding work from a phone or
 a Discord message, away from a coding tool.
+
+## Can Staf's own loop use the ChatGPT sign-in?
+
+**Why it matters.** The first slice of [Staf's own agent loop](spec.md#stafs-own-agent-loop)
+depends on it. Without it, the household's ChatGPT plan reaches Staf only through Codex.
+
+**What we know.**
+
+- Hermes Agent and OpenClaw call OpenAI's Responses API at the endpoint that Codex uses,
+  with the token from a ChatGPT sign-in.
+- OpenAI staff have said that ChatGPT plans may be used from other harnesses, and they
+  pointed builders to `codex app-server`.
+- The endpoint is not a public API. It may expect Codex's own client details or
+  instructions, and it can change without notice.
+
+**Options.**
+
+1. Call the endpoint directly, as Hermes does. This is the plan.
+2. Keep `codex app-server` only as the connection to the model, with Codex's own tools
+   turned off and Staf's tools offered as app-server dynamic tools. Nobody has checked
+   whether app-server allows this.
+
+**What settles it.** A prototype turn with one tool against the endpoint, on the
+household's sign-in.
+
+## How close can Staf's loop get to Codex's quality?
+
+**Why it matters.** Codex and Claude Code are well-tuned loops. If Staf's loop answers
+worse, the household will not switch to it.
+
+**What we know.** Much of their quality comes from their instructions, the design of
+their file-editing and shell tools, compaction of long threads, and prompt caching.
+Hermes Agent reached everyday quality with its own loop.
+
+**What settles it.** Using Staf's loop next to Codex on the same agents during slices 2
+to 4, and comparing the answers with Codex's and with Hermes Agent's on the same tasks.

@@ -3,6 +3,52 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Staf will run its own agent loop and handle sign-ins itself
+
+Until now, Staf has handed every turn to a harness: Codex, Claude Code, or Antigravity.
+Each harness runs its own loop, its own tools, and its own sandbox, and Staf can only
+configure them from outside. Those costs grew with the household:
+
+- Each harness limits files differently. Codex's sandbox does not limit what commands
+  read, so a Codex agent can read `secrets.json` and other people's agents. Antigravity
+  cannot write to granted folders or let commands reach the network.
+- Every conversation is stored twice, in Staf and in the harness. A missing harness copy
+  blocked deleting an agent after the move to deepspace.
+- Tools, approvals, and memory work differently in each harness, and Staf's own tools
+  reach the harnesses only through an MCP bridge.
+
+Staf will run the loop itself, as Hermes Agent does. Staf signs in to the model provider,
+sends the conversation to the model, and runs the tools that the model asks for. Commands
+run in a sandbox that Staf controls, so one set of rules covers every model, and the host
+owner can grant full access to chosen people. The conversation lives only in `staf.db`.
+
+Other options that were considered:
+
+- **Wrapping Hermes Agent.** Hermes keeps one person's setup in `~/.hermes` and repeats
+  much of Staf: memory, schedules, messaging, and sessions. Staf would need one Hermes
+  setup for each person, and conversations would be stored twice again.
+- **Hermes as another harness over ACP.** That would be cheap, but it keeps every problem
+  above.
+- **Setting each harness's sandbox more tightly.** Codex 0.174's permission profiles can
+  limit reads (a `codex sandbox` test blocked `~/.ssh` and `~/.staf`), which fixes the
+  worst gap. The other costs stay.
+
+Staf follows Hermes Agent's backend wherever it can, because Hermes has run it for many
+people for months. ChatGPT sign-in uses the same device-code flow as Codex and Hermes. Turns
+go to the same Responses endpoint with the same request shape. Like Hermes, Staf sends its
+own client name (`originator: staf`), because OpenAI asks other harnesses to identify
+themselves. OpenAI staff have said publicly that ChatGPT plans may be used from other
+harnesses. Anthropic's terms forbid other programs from using Claude Pro or Max sign-ins,
+so Claude in Staf's loop will need an API key. The household keeps one shared sign-in for
+each provider, as today.
+
+Web search and page contents come from Exa first, one of the search providers that Hermes
+supports. The host owner adds an Exa API key. OpenAI's built-in web search on the ChatGPT
+endpoint, which Hermes also offers, can follow.
+
+The harness adapters stay until Staf's loop can replace them. The slices are in the
+[spec](spec.md#stafs-own-agent-loop).
+
 ## 2026-12-05 — The web app's icons come from Lucide
 
 The web app used 37 hand-drawn icons in `apps/web/src/components/Icon.tsx`. They now come
