@@ -2558,6 +2558,53 @@ button.link {
   color: var(--error-text);
 }
 
+.button.primary.danger {
+  border-color: var(--error-text);
+  background: var(--error-text);
+  color: var(--surface);
+}
+
+/* Confirm dialog */
+
+.confirm-dialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.confirm-content {
+  padding: 20px;
+}
+
+.confirm-content h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.confirm-content p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 .providers-pane {
   display: flex;
   flex-direction: column;

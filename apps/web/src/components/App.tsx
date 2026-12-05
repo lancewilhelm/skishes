@@ -3,6 +3,7 @@ import { dismissError, loadAuthStatus, openSettings, startChat, useAuth, useStor
 import { AgentPanel } from "./AgentPanel.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
+import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon } from "./Icon.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -60,6 +61,7 @@ export function App() {
       </div>
       {settings && <Settings view={settings} />}
       {agentPanel && <AgentPanel view={agentPanel} />}
+      <ConfirmDialog />
     </div>
   );
 }

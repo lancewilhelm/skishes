@@ -170,8 +170,8 @@ $V browser text                                    # the page's visible text
 $V browser snapshot --path "$STAF_VERIFY_RUN/evidence/<feature>/<step>.aria.txt"
 $V browser screenshot --path "$STAF_VERIFY_RUN/evidence/<feature>/<step>.png"
 $V browser eval 'location.pathname'
-$V browser click --role button --name 'Delete "x"' --dialog accept   # native confirm()
-$V browser dialog dismiss                          # answer a dialog that is already open
+$V browser click --role button --name 'Delete "x"' --dialog accept   # a native confirm(), if one ever opens
+$V browser dialog dismiss                          # answer a native dialog that is already open
 ```
 
 Targets are accessibility roles and accessible names (an `aria-label` or the visible text),
@@ -254,9 +254,12 @@ through every entry point that the file lists.
 - Setting a password in Settings → Account turns on sign-in for the whole run. After that, the
   API needs a session, the CLI needs `cli auth login`, and doctor reports sign-in as on and
   cannot read `/api/harnesses`. Run sign-in journeys last, or in their own run.
-- Deleting a thread, an agent, a secret, or a scheduled task opens a native `confirm()`. Pass
-  `--dialog accept` (or `dismiss`) to the click that opens it. Without that flag the click fails
-  and dismisses the dialog, so the page never gets stuck.
+- Deleting or disconnecting something opens Staf's confirm dialog, `dialog: <question>`, such as
+  `dialog: Delete "thread drop"?`. While it is open, the page behind it is inert, so
+  `$V browser click --role button --name Delete` (or `Cancel`, or `press Escape`) answers it,
+  even when the page behind has its own Delete button. A native `confirm()` no longer opens.
+  If one ever does, a click without `--dialog` fails and dismisses it, so the page never gets
+  stuck.
 - The sidebar has two modes. In Inbox mode, threads have "Settle" buttons and the heading reads
   `INBOX`. In Thread list mode they do not. A fresh home starts in Thread list mode. The mode is
   saved on the host, so a journey that switches it changes it for every later journey in the run.

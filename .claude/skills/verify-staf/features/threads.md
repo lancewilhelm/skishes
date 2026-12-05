@@ -35,10 +35,12 @@ Preconditions:
   `button: thread keep now`, newest first. `$V cli threads` lists the same two titles.
 - **Open.** Run `$V browser click --role button --name "thread keep now"`, then
   `$V browser wait --text "You said: thread keep"`. The top bar title reads `thread keep`.
-- **Cancel delete.** Run `$V browser click --role button --name 'Delete "thread drop"' --dialog dismiss`.
-  The output shows `dialog (confirm): Delete "thread drop"?`, and `thread drop` stays in the list.
-- **Delete.** Run `$V browser click --role button --name 'Delete "thread drop"' --dialog accept`,
-  then `$V browser wait-gone --text "thread drop"`.
+- **Cancel delete.** Run `$V browser click --role button --name 'Delete "thread drop"'`, then
+  `$V browser wait-role --role dialog --name 'Delete "thread drop"?'`. Run
+  `$V browser press Escape`. The dialog closes, and `thread drop` stays in the list.
+- **Delete.** Run `$V browser click --role button --name 'Delete "thread drop"'`, then
+  `$V browser click --role button --name Delete`, then
+  `$V browser wait-role --role button --name 'Delete "thread drop"' --gone`.
 - **Proof.** Run `$V browser snapshot --path "$STAF_VERIFY_RUN/evidence/threads/after.aria.txt"`
   and `$V cli threads`. Both show only `thread keep`.
 - **Inbox mode.** Run `$V browser click --role button --name Settings`, then
@@ -54,8 +56,8 @@ Preconditions:
 
 ## Gotchas
 
-- Without `--dialog`, the delete click fails and dismisses the confirmation. That is on purpose.
-  A confirmation that is left open blocks the page for every later command.
+- A confirm dialog that is left open makes the rest of the page inert for every later command.
+  Answer it with **Delete**, **Cancel**, or Escape before you go on.
 - When there is more than one agent, the list shows only the selected agent's threads, with
   "No threads with <name> yet." when it has none. Choose `All agents` to see the rest. In that
   view, each row's name also includes the agent's name, such as `seed thread Staf now`.

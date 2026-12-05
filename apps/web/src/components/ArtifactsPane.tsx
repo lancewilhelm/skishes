@@ -9,6 +9,7 @@ import {
 } from "../store.ts";
 import { downloadUrl, formatFileSize } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
+import { confirmAction } from "../confirm.ts";
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const INLINE_MIMES = new Set([
@@ -254,7 +255,13 @@ function WorkspaceFileCard({ agentId, file }: { agentId: string; file: Workspace
   const folder = slash >= 0 ? file.path.slice(0, slash + 1) : "";
 
   const remove = async () => {
-    if (!confirm(`Delete "${file.path}" from this agent's workspace?`)) return;
+    const ok = await confirmAction({
+      title: `Delete "${file.path}"?`,
+      body: "Staf deletes the file from this agent's workspace.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     await deleteAgentWorkspaceFile(agentId, file.path);
     setBusy(false);

@@ -21,6 +21,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon, ThreadOrigin } from "./Icon.tsx";
+import { confirmAction } from "../confirm.ts";
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const auth = useAuth();
@@ -383,8 +384,14 @@ function ThreadRow({
           className="thread-delete"
           aria-label={`Delete "${thread.title}"`}
           title="Delete"
-          onClick={() => {
-            if (confirm(`Delete "${thread.title}"?`)) void deleteThread(thread.id);
+          onClick={async () => {
+            const ok = await confirmAction({
+              title: `Delete "${thread.title}"?`,
+              body: "Staf deletes the conversation and its attachments.",
+              confirmLabel: "Delete",
+              danger: true,
+            });
+            if (ok) void deleteThread(thread.id);
           }}
         >
           <Icon name="trash" size={15} />

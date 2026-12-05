@@ -75,13 +75,14 @@ Preconditions:
   `/calendar/v3/calendars/primary/events` with `sendUpdates` `none` and the summary
   `Staf verify lunch`.
 - **Disconnect.** Open Settings → Integrations again and run
-  `$V browser click --role button --name Disconnect --dialog accept`, then wait for
+  `$V browser click --role button --name Disconnect`, then answer the confirm dialog with
+  `$V browser click --role button --name Disconnect` again, then wait for
   `Ready to connect`. Both services show a `Connect` button again. Note the length of
   `$V google calls`, then run
   `$V cli ask --harness codex --effort low "real calendar after disconnect: list my calendar events for tomorrow. If the calendar tool fails, quote its error message exactly."`.
   Stdout quotes `Google Calendar is not connected yet`, stderr has `✗ Checked the calendar`, and
   the number of Google calls stays the same.
-- **Clean up.** Delete both threads from the sidebar with `--dialog accept`, as in the
+- **Clean up.** Delete both threads from the sidebar and confirm each one, as in the
   real-harness journey, before `$V down`. `down` also stops the fake Google.
 
 ## Gotchas

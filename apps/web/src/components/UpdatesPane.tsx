@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, reopenSettingsAfterReload } from "../store.ts";
 import { Switch } from "./ConnectionsPane.tsx";
 import { Icon } from "./Icon.tsx";
+import { confirmAction } from "../confirm.ts";
 
 const CHANNELS: { id: ReleaseChannel; label: string; hint: string }[] = [
   { id: "stable", label: "Stable", hint: "Releases that the owner publishes on purpose." },
@@ -55,9 +56,11 @@ export function UpdatesPane() {
     if (available.older) {
       const verb =
         status.settings.channel !== status.build.channel ? `Switch to ${channelLabel(status.settings.channel)}` : "This";
-      const ok = confirm(
-        `${verb} installs ${available.version}, which is older than this build (${status.build.version}). Install it?`,
-      );
+      const ok = await confirmAction({
+        title: "Install an older build?",
+        body: `${verb} installs ${available.version}, which is older than this build (${status.build.version}).`,
+        confirmLabel: "Install",
+      });
       if (!ok) return;
     }
     setError(null);

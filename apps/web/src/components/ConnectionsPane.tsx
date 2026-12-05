@@ -8,6 +8,7 @@ import {
   updateConnection,
   useAgentConnections,
 } from "../store.ts";
+import { confirmAction } from "../confirm.ts";
 
 const PLATFORMS: Array<{ id: MessagingPlatform; name: string; app: string }> = [
   { id: "discord", name: "Discord", app: "bot" },
@@ -140,10 +141,14 @@ function PlatformCard({
                   type="button"
                   className="button"
                   disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Unlink your ${platform.name} account? The ${platform.app} answers nobody until you send it the new code.`)) {
-                      void run(() => relinkConnection(connection));
-                    }
+                  onClick={async () => {
+                    const ok = await confirmAction({
+                      title: `Unlink your ${platform.name} account?`,
+                      body: `The ${platform.app} answers nobody until you send it the new code.`,
+                      confirmLabel: "Unlink",
+                      danger: true,
+                    });
+                    if (ok) void run(() => relinkConnection(connection));
                   }}
                 >
                   Link another account
@@ -153,10 +158,14 @@ function PlatformCard({
                 type="button"
                 className="button"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(`Disconnect ${agent.name}'s ${platform.name} ${platform.app}? Staf forgets its tokens.`)) {
-                    void run(() => removeConnection(connection));
-                  }
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: `Disconnect ${agent.name}'s ${platform.name} ${platform.app}?`,
+                    body: "Staf forgets its tokens.",
+                    confirmLabel: "Disconnect",
+                    danger: true,
+                  });
+                  if (ok) void run(() => removeConnection(connection));
                 }}
               >
                 Disconnect

@@ -23,6 +23,7 @@ import { MemoryPane } from "./MemoryPane.tsx";
 import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
+import { confirmAction } from "../confirm.ts";
 
 const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> = [
   { id: "profile", label: "Profile", icon: "user" },
@@ -269,11 +270,16 @@ function AgentProfileForm({
 
   const remove = async () => {
     if (!agent) return;
-    const what =
-      threadCount > 0
-        ? `Delete ${agent.name} and its ${threadCount} thread${threadCount === 1 ? "" : "s"}? Its workspace moves to Staf's trash folder.`
-        : `Delete ${agent.name}? Its workspace moves to Staf's trash folder.`;
-    if (!confirm(what)) return;
+    const ok = await confirmAction({
+      title:
+        threadCount > 0
+          ? `Delete ${agent.name} and its ${threadCount} thread${threadCount === 1 ? "" : "s"}?`
+          : `Delete ${agent.name}?`,
+      body: "Its workspace moves to Staf's trash folder.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     const removed = await removeAgent(agent.id);
     setBusy(false);

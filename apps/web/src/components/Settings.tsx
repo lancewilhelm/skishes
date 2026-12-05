@@ -45,6 +45,7 @@ import {
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
+import { confirmAction } from "../confirm.ts";
 
 /** The global settings window: providers, integrations, secrets, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
@@ -283,10 +284,15 @@ function IntegrationsPane() {
   };
 
   const handleDisconnect = async (clearCredentials: boolean) => {
-    const msg = clearCredentials
-      ? "Disconnect Google and delete your saved Google OAuth Client ID and Secret? Agents lose access to Gmail and Google Calendar."
-      : "Disconnect Google? Agents lose access to Gmail and Google Calendar. Your OAuth Client ID and Secret stay saved so you can reconnect easily.";
-    if (!confirm(msg)) return;
+    const ok = await confirmAction({
+      title: clearCredentials ? "Disconnect Google and delete your OAuth client?" : "Disconnect Google?",
+      body: clearCredentials
+        ? "Agents lose access to Gmail and Google Calendar, and Staf deletes your saved Google OAuth Client ID and Secret."
+        : "Agents lose access to Gmail and Google Calendar. Your OAuth Client ID and Secret stay saved so that you can reconnect.",
+      confirmLabel: "Disconnect",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     await disconnectGoogle(clearCredentials);
     setBusy(false);
@@ -551,7 +557,13 @@ function SecretsPane() {
   };
 
   const remove = async (item: SecretSummary) => {
-    if (!confirm(`Delete saved secret "${item.label}" (${item.key})?`)) return;
+    const ok = await confirmAction({
+      title: `Delete the secret "${item.label}"?`,
+      body: `Staf deletes the saved value for ${item.key}.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     await deleteSecret(item.key);
     setBusy(false);
@@ -905,13 +917,13 @@ function PeoplePane() {
   };
 
   const handleRemove = async (personId: string, personName: string) => {
-    if (
-      !confirm(
-        `Remove ${personName} from Staf? Their conversations, agents, scheduled tasks, memories, and saved secrets will be deleted.`,
-      )
-    ) {
-      return;
-    }
+    const ok = await confirmAction({
+      title: `Remove ${personName} from Staf?`,
+      body: "Staf deletes their conversations, agents, scheduled tasks, memories, and saved secrets.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     await removeHouseholdPerson(personId);
     setBusy(false);

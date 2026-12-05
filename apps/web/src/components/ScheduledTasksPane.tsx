@@ -25,6 +25,7 @@ import {
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
+import { confirmAction } from "../confirm.ts";
 
 const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
   { id: 0, short: "S", full: "Sunday" },
@@ -183,8 +184,13 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                   <button
                     type="button"
                     className="task-btn danger"
-                    onClick={() => {
-                      if (confirm(`Delete scheduled task "${task.name}"?`)) void removeScheduledTask(task);
+                    onClick={async () => {
+                      const ok = await confirmAction({
+                        title: `Delete the scheduled task "${task.name}"?`,
+                        confirmLabel: "Delete",
+                        danger: true,
+                      });
+                      if (ok) void removeScheduledTask(task);
                     }}
                   >
                     Delete

@@ -59,7 +59,8 @@ Preconditions:
   screenshot. They show the answer `done`, a steps button such as `Took 2 steps · 3s`, the file
   `mcp-proof.txt` (`12 B`), and the links `Open mcp-proof.txt` and `Download mcp-proof.txt`.
 - **Delete the threads.** For each `Delete "<title>"` button in a fresh snapshot, run
-  `$V browser click --role button --name '<that name>' --dialog accept`. Then `$V cli threads`
+  `$V browser click --role button --name '<that name>'`, then
+  `$V browser click --role button --name Delete`. Then `$V cli threads`
   prints `No conversations yet.`
 - **Proof of session cleanup.** Run
   `ls -d ~/.claude/projects/*"$(basename "$STAF_VERIFY_RUN")"*`. It finds nothing, because Staf
