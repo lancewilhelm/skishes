@@ -11,6 +11,7 @@ bun run dev            # run the host with the web app on http://127.0.0.1:4280
 bun test               # run all tests
 bun run typecheck      # type-check every package
 bun run build          # compile the single binary to dist/staf (a local dev build 0)
+bun run demo           # run the web app on synthetic data at http://127.0.0.1:4290 (--reset to refill)
 ```
 
 ## Layout
