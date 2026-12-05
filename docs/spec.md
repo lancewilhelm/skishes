@@ -583,9 +583,10 @@ matures. Each slice is used daily before the next one starts.
 3. **Staf's tools in the loop.** The tools that the MCP server offers today (attachments,
    scheduled tasks, conversation search, memory, secrets, Gmail, and Calendar) become
    native tools with the same approval cards. This runtime needs no MCP bridge.
-4. **Web, images, and long threads.** Web search and page contents through Exa, with the
-   host owner's Exa API key. Image input, parallel tool calls, and compaction when a
-   thread nears the model's context limit.
+4. **Web, images, and long threads.** Web search and page contents through Exa's free
+   hosted service, which needs no key. The host owner can add an Exa API key for heavier
+   use. Image input, parallel tool calls, and compaction when a thread nears the model's
+   context limit.
 5. **Access and network.** The host owner can grant full access to chosen people. Their
    agents can then run commands outside the sandbox, after a plain warning. When an
    agent's network is on, its commands reach the internet through a Staf proxy that

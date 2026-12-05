@@ -62,9 +62,12 @@ harnesses. Anthropic's terms forbid other programs from using Claude Pro or Max 
 so Claude in Staf's loop will need an API key. The household keeps one shared sign-in for
 each provider, as today.
 
-Web search and page contents come from Exa first, one of the search providers that Hermes
-supports. The host owner adds an Exa API key. OpenAI's built-in web search on the ChatGPT
-endpoint, which Hermes also offers, can follow.
+Web search and page contents come from Exa first, as in Hermes. Exa's hosted MCP service
+(`https://mcp.exa.ai/mcp`, tools `web_search_exa` and `web_fetch_exa`) works without an
+API key on a free tier that Exa rate-limits under heavy use, and a test from the Mac
+returned results and page text with no key. An Exa API key is optional, for when the free
+tier is too slow. OpenAI's built-in web search on the ChatGPT endpoint, which Hermes also
+offers, can follow.
 
 The harness adapters stay until Staf's loop can replace them. The slices are in the
 [spec](spec.md#stafs-own-agent-loop).
