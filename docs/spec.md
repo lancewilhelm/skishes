@@ -589,9 +589,6 @@ The remaining ideas have no assigned slice or release date.
   with their agents to create personal UI views inside Staf — such as a single-person
   Twitter-style personal feed where you and your agents post, like, and reply, or a custom
   personal dashboard — scoped to that person rather than forced onto every user).
-- **Lucide icons** (replacing the hand-drawn paths in `apps/web/src/components/Icon.tsx`
-  with the Lucide set, and keeping the `<Icon name>` component so that its callers do not
-  change).
 - **An Expo app, Hermes as a harness, and more plugins.**
 
 ## Known gaps

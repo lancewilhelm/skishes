@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — The web app's icons come from Lucide
+
+The web app used 37 hand-drawn icons in `apps/web/src/components/Icon.tsx`. They now come
+from `lucide-react`, a large icon set with one consistent style. A new icon is one
+import, and nobody has to draw it. The `<Icon name>` component and its names stay the same,
+so its callers did not change. The bundle includes only the icons that `Icon.tsx` imports,
+and the switch added 3.4 KB of gzipped JavaScript. Lucide is ISC-licensed and ships in the
+bundle, so the browser makes no outside request.
+
 ## 2026-12-02 — One font for the whole app, with Paper Mono for code
 
 **Settings → Appearance** now picks the font of the whole app, not only the new-chat
