@@ -19,7 +19,7 @@ feed.
 
 - The `New agent` button next to the sidebar's `AGENTS` heading.
 - The agent's row in `navigation: Agents`. Its name joins the agent's name, the time of its
-  latest update, and a preview, such as `Staf now Feed`.
+  feed's latest message, and that message, such as `Staf now You: verify ping one`.
 - The `Edit <name>` button next to each agent's row.
 - The `Delete` button at the bottom of an agent's Profile section. The default agent has none.
 
@@ -50,7 +50,7 @@ Preconditions:
   `$V browser wait --text "No threads with Verify Bot yet. A message below starts one."`. The
   address is `/a/verify-bot/threads`.
 - **Select another agent.** Take a snapshot and read the `Staf` row's name, such as
-  `Staf now Feed`. Click it with `--role button --name "<that name>"`. The address is
+  `Staf No messages yet` or `Staf now You said: …`. Click it with `--role button --name "<that name>"`. The address is
   `/a/default`, and the header's heading reads `Staf`.
 - **Proof.** Save a snapshot to `evidence/agents/created.aria.txt`. Then read the second view:
   `cat "$STAF_VERIFY_RUN/home/people/default/agents/verify-bot/AGENTS.md"` prints
@@ -67,9 +67,10 @@ Preconditions:
 
 - The id comes from the name, so `Verify Bot` becomes `verify-bot`. A second agent with the same
   name becomes `verify-bot-2`.
-- An agent row's name changes with its latest update. Before its feed loads, a new agent's row
-  reads `<name> No messages yet`. After that, it reads `<name> now Feed`, and later it names the
-  newest thread, such as `Staf now verify ping one`. Take a fresh snapshot before you click a row.
+- An agent row's name changes with its feed's latest message. While the feed is empty, the row
+  names the newest thread, such as `Staf now verify ping one`, or reads `<name> No messages yet`
+  when there is none. After a message, it reads `<name> now You: <message>` and then the start
+  of the answer. Take a fresh snapshot before you click a row.
 - The delete dialog does not count the agent's feed. An agent with no other threads shows
   `Delete <name>?`, and one with threads shows `Delete <name> and its <n> threads?`.
 - The Default model picker shows "ChatGPT could not list its models. Not signed in." because the

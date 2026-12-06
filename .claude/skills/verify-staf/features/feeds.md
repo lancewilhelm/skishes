@@ -47,7 +47,7 @@ Preconditions:
   has `heading: Staf` and `tablist: Staf` with `tab: Feed` and `tab: Threads`. The page shows
   `heading: Staf` again above `textbox: Message`. The sidebar has `button: Search` (disabled),
   `button: New thread with Staf`, and `navigation: Agents` with `heading: AGENTS`,
-  `button: New agent`, the agent row `button: Staf now Feed`, `button: Edit Staf`, and
+  `button: New agent`, the agent row `button: Staf No messages yet`, `button: Edit Staf`, and
   `group: Staf's open threads` with only `button: All threads · 0`. The account button
   `button: Owner` is at the bottom. `$V cli threads` lists one line, titled `Feed`.
 - **Send in the feed.** Run `$V browser fill --role textbox --name Message --value "verify feed one"`,
@@ -122,8 +122,8 @@ Preconditions:
   that has nothing to report posts no card. Leave it unchecked in this recipe.
 - A scheduled run's thread is hidden from the sidebar's open threads unless it waits for the
   person. It is still on the Threads tab and in `All threads · N`.
-- The agent row's name changes with its latest update. It reads `Staf now Feed` when the feed is
-  the newest, and posting a card makes the feed the newest. Take a fresh snapshot before you
-  click a row.
+- The agent row's name changes with the feed's latest message. It reads `Staf <time> You: verify
+  feed one` while a turn runs, then the start of the answer, such as `Staf now You said: …`.
+  A posted card becomes the preview too. Take a fresh snapshot before you click a row.
 - `STAF_FAKE_FAIL` lasts until the next `restart`. Restart without it before you run other
   recipes in the same run.
