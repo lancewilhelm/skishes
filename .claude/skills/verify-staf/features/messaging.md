@@ -2,11 +2,12 @@
 
 A person connects an agent to its own Discord bot, its own Slack app, or both, from the agent's
 Connections section. Each card shows a one-time link code until the person sends that code to the
-bot in a direct message. After that, the bot answers only that person. A direct message becomes a
-turn in a Staf thread that shows a "Started in Discord" or "Started in Slack" mark. The answer
-streams into one bot message that Staf edits, and the last edit adds a step line. Approval cards
-reach the bot with Approve and Reject buttons and also appear in the web app, and answering in
-either place settles both.
+bot in a direct message. After that, the bot answers only that person. Each bot conversation is
+its own Staf thread, which shows a "Started on Discord" or "Started on Slack" mark. When a bot
+conversation starts a new thread, the agent's feed gets a one-line notice that links to it. The
+answer streams into one bot message that Staf edits, and the last edit adds a step line. Approval
+cards reach the bot with Approve and Reject buttons and also appear in the web app, and answering
+in either place settles both.
 
 ## Sub-features
 
@@ -19,6 +20,8 @@ either place settles both.
   with the full answer and a `-# ` step line on Discord.
 - `messaging-thread` shows the bot's thread in the sidebar with its platform mark. On Slack, a reply
   in the Slack thread continues the same Staf thread.
+- `messaging-feed-notice` posts `You started <title> on Discord` (or `on Slack`) in the agent's feed
+  once for each new bot thread, and nothing for a message that continues one.
 - `messaging-approval` posts an approval card with buttons in the bot conversation and in the web
   app. Pressing Approve in the bot settles the web card, and the bot card loses its buttons.
 
@@ -31,7 +34,8 @@ either place settles both.
   `Replace tokens`, `Link another account`, and `Disconnect`.
 - The bot's direct message in Discord or Slack. Here that is the run's fake Discord and fake Slack,
   driven with `$V messaging`.
-- The sidebar thread and the chat view, which show the platform mark and the approval card.
+- The sidebar thread and the thread page, which show the platform mark and the approval card.
+- The notice in the agent's feed, whose title opens the thread.
 
 ## Driving it with staf-verify
 
@@ -66,8 +70,21 @@ Preconditions:
 - **Stream an answer (Discord).** In fake mode, run `$V messaging dm discord "verify discord ping"`,
   then `$V messaging wait discord --text "-# "`. The saved message's `history` starts with
   `Working on it…` and ends with the answer and a `-# ` step line. Close the agent window with
-  `--role button --name "Close agent settings"`. The sidebar thread's name starts with
-  `Started in Discord`.
+  `--role button --name "Close agent settings"`. In `group: Staf's open threads`, the thread's
+  row has `image: Started on Discord`, and its name starts with that label, such as
+  `Started on Discord verify discord ping now`.
+- **See the feed notice.** The agent's feed is open after the window closes. Run
+  `$V browser wait --text "You started verify discord ping on Discord"`. Save a snapshot. The
+  notice's title is `button: verify discord ping`. Click it. The address becomes `/t/<thread id>`,
+  and the header has `image: Started on Discord` and `heading: verify discord ping`.
+- **Continue without a notice.** Run `$V messaging dm discord "verify discord again"`, then
+  `$V messaging wait discord --text "verify discord again"`. Go back to the feed with
+  `--role button --name "Back to Staf"`. The feed still has one `You started` notice, and the
+  bot thread shows both turns.
+- **A new conversation posts another notice.** Run `$V messaging command discord new`, then
+  `$V messaging dm discord "verify discord fresh"`, then
+  `$V browser wait --text "You started verify discord fresh on Discord"`. The feed now has two
+  notices, and the sidebar has two `Started on Discord` rows.
 - **Approve from the bot (real mode).** Run `$V messaging dm discord "real discord: what is on my
   calendar tomorrow? Then propose adding an event titled Staf verify lunch tomorrow from 12:00 to
   13:00 my local time on my primary calendar, with no guests."`, then
@@ -81,16 +98,21 @@ Preconditions:
   prints. Repeat `$V messaging state slack` until the bot's reply in that thread no longer reads
   `Working on it…`. Run
   `$V messaging dm slack "verify slack follow-up" --thread <ts>`. `$V messaging state slack` shows
-  both answers with `thread_ts` equal to `<ts>`, and the sidebar still has one `Started in Slack`
-  thread.
-- **Clean up.** Delete the bot threads from the sidebar with `--dialog accept` before `$V down`.
-  `down` also stops the fakes.
+  both answers with `thread_ts` equal to `<ts>`, the sidebar has one `Started on Slack` row, and
+  the feed has one `You started verify slack ping on Slack` notice.
+- **Clean up.** Delete each bot thread before `$V down`: click its
+  `More actions for "<title>"` button, then `--role menuitem --name Delete`, then
+  `--role button --name Delete` in Staf's confirm dialog. `down` also stops the fakes.
 
 ## Gotchas
 
 - While a turn runs, the thread's sidebar name includes a running timer, such as `… 12s`. A click
   by that exact name fails a second later. Take a fresh snapshot right before the click, or wait for
   the answer to finish first.
+- The feed notice names the thread by its current title, so a renamed thread shows its new title.
+  The notice's title is a `button`, not a `link`.
+- Only a message that starts a new bot thread posts a notice. Threads made in the web app or with
+  `staf ask` post nothing to the feed.
 - The link code changes after `Link another account`, and the fakes keep their state in memory. A
   restart of the host shows a new code for a connection that is not linked yet.
 - `$V messaging press` presses the newest card that still has buttons. Answer older cards first,

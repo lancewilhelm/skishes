@@ -11,17 +11,19 @@ section or with `staf memory`. Both surfaces show the same entries.
 - `memory-web-view` shows the entries in the agent's Memory section.
 - `memory-web-add` adds an entry with the `Add about you memory` or `Add agent notes memory` buttons.
 - `memory-web-edit-delete` edits or deletes an entry with `Edit memory` and `Delete memory`.
-- `memory-proposals` approves or rejects changes that an agent proposed during a scheduled run.
-  Not driven yet, because only a real agent run makes proposals.
+- `memory-proposals` approves or rejects changes that an agent proposed. The card appears in the
+  conversation that raised the proposal, and that thread's row and its agent's row in the sidebar
+  show a blue dot named `Memory proposals to review`. Not driven yet, because only a real agent
+  run makes proposals.
 - `memory-limits` changes the character limits and the reminder interval. Not driven yet.
 
 ## How to get to it (user POV)
 
-- `Edit <agent name>` in the sidebar, then `Memory` under Agent sections.
+- `Edit <agent name>` next to the agent's row in the sidebar, then `Memory` under Agent sections.
 - `staf memory`, `staf memory add`, `staf memory edit`, and `staf memory rm` in a terminal.
 - `staf memory approve`, `staf memory reject`, and `staf memory limits` in a terminal.
-- The Pending proposals card (Approve, Edit, Reject) and the `Limits and reminders` section in
-  the Memory section.
+- The `Pending proposals` list and the `Limits and reminders` section in the Memory section.
+- A proposal card (Approve, Edit, Reject) in the thread or feed that raised it.
 
 ## Driving it with staf-verify
 

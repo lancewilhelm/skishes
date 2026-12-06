@@ -1,21 +1,27 @@
 # Chat
 
-A person types a question to an agent in the web app or the CLI. The answer streams back, with
-the agent's steps shown above it. The first message creates a thread, named after that message,
-that both surfaces list.
+A person starts a thread with an agent in the web app or the CLI. In the web app, the
+`New thread with <agent>` button opens an empty page, and the first message there creates a
+thread that is named after that message. The answer streams back, with the agent's steps shown
+above it. Both surfaces list the new thread. Messages in the agent's feed do not create threads.
+The [feed recipe](./feeds.md) covers them.
 
 ## Sub-features
 
-- `chat-web-send` sends a message from the web composer and shows the streamed answer.
+- `chat-web-new` opens the new thread page from the sidebar and creates the thread on the first send.
 - `chat-web-steps` shows the agent's steps (a "Searched" step on the fake harness) above the answer.
 - `chat-web-followup` continues the same thread from the composer.
-- `chat-cli-ask` asks one question with `staf ask` and prints the answer and the thread ID.
+- `chat-cli-ask` asks one question with `staf ask`, which starts a new thread, and prints the
+  answer and the thread ID.
 - `chat-cli-continue` continues a thread with `staf ask --thread <id>`.
 
 ## How to get to it (user POV)
 
-- Open Staf. The empty main view has a `Message` box. Type and choose `Send`, or press Enter.
-- Choose `New chat` (in the sidebar or the top bar) to start another conversation.
+- The `New thread with <agent>` button at the top of the sidebar. It opens `/a/<agent id>/new`,
+  which shows `heading: New thread with <agent>` in the header and a `Message` box. Type and
+  choose `Send`, or press Enter.
+- The message box on the agent's Threads tab, which also starts a new thread. The
+  [threads recipe](./threads.md) drives it.
 - Run `staf ask "<question>"` in a terminal. Add `--thread <id>` to continue a conversation.
   `staf ask` also reads the question from stdin when stdin is not a terminal.
 - Choose `Stop the answer` in the composer while an answer streams. Not driven yet.
@@ -29,16 +35,20 @@ Preconditions:
 - Baseline state, with `$V doctor` passing and the browser open at `/`.
 - No thread is titled `verify ping one` or `cli ping two`.
 
-- **Send from the web.** Type a message and send it. Run
+- **Open the new thread page.** Run `$V browser click --role button --name "New thread with Staf"`.
+  `$V browser eval 'location.pathname'` prints `/a/default/new`. The header has
+  `button: Back to Staf` and `heading: New thread with Staf`.
+- **Send the first message.** Run
   `$V browser fill --role textbox --name Message --value "verify ping one"` and
   `$V browser click --role button --name Send`. Then run
   `$V browser wait --text "You said: verify ping one"`. The answer appears below the message.
+  The address is now `/t/<thread id>`, and the header's heading reads `verify ping one`.
 - **See the steps.** Run `$V browser snapshot --path "$STAF_VERIFY_RUN/evidence/chat/web-answer.aria.txt"`.
-  The snapshot has `button: Searched the web · 1 step` in `main`, and the sidebar's
-  `navigation: Threads` has `button: verify ping one now`.
+  The snapshot has `button: Searched the web · 1 step` in `main`. In `navigation: Agents`, the
+  group `group: Staf's open threads` has `button: verify ping one now` and `button: All threads · 1`.
 - **Follow up.** Run `$V browser fill --role textbox --name Message --value "verify ping three"`,
   then `$V browser press Enter`, then `$V browser wait --text "You said: verify ping three"`.
-  The sidebar still has one thread, titled `verify ping one`.
+  The group still has one thread, titled `verify ping one`.
 - **Ask from the CLI.** Run `$V cli ask "cli ping two"`. The exit code is `0`. Stdout has
   `You said: **cli ping two**`. Stderr has a `· Searched: cli ping two` line and
   `Continue with: staf chat <thread-id>`. Read the ID from stderr, or from the transcript's
@@ -46,19 +56,25 @@ Preconditions:
 - **Continue from the CLI.** Run `$V cli ask --thread <thread-id> "cli ping four"`. The exit
   code is `0`, and the answer echoes `cli ping four`.
 - **Proof.** Run `$V cli threads`. Each line is `<id>  <date>  <title>`. It lists
-  `verify ping one` and `cli ping two`, and nothing else. (With no threads, it prints
-  `No conversations yet.`) Then run `$V browser open /`, then `$V browser click --role button --name "cli ping two now"`,
+  `verify ping one`, `cli ping two`, and the agent's `Feed`, and nothing else. Then run
+  `$V browser open /`, then `$V browser click --role button --name "cli ping two now"`,
   then `$V browser wait --text "You said: cli ping four"`. Take a snapshot and a screenshot into
   `evidence/chat/`. The thread that the CLI made shows both CLI turns in the web app.
 
 ## Gotchas
 
-- "ChatGPT isn't connected yet" shows above an empty chat because the default agent names
-  ChatGPT. Turns still run on the fake harness. The notice goes away once the thread has run.
+- "ChatGPT isn't connected yet" can show above an empty new thread, because the default agent
+  names ChatGPT. Turns still run on the fake harness. The notice goes away once the thread has run.
 - The model button under the composer reads `ChatGPT` before the first turn and `Fake Small`
   after it.
-- A thread's sidebar button name includes its age, such as `verify ping one now`. After a
-  minute it becomes `1m`. Use `wait --text` or `find` when the exact age is not known.
+- A thread row's name ends with its age, such as `verify ping one now`. After a minute it
+  becomes `1m`, and while a turn runs it shows a timer instead, such as `3s`. Use `wait --text`,
+  `find`, or a fresh snapshot when the exact name is not known.
+- `staf threads` lists the agent's feed as `Feed` once the web app has opened it. Opening `/`
+  opens the default agent's feed, so a run that opened the browser always has it. With no
+  threads and no feed, the CLI prints `No conversations yet.`
+- Typing in the feed's `Message` box sends to the feed and creates no thread. To make a thread
+  in the web app, start from `New thread with Staf` or the Threads tab.
 - `staf ask --thread ""` (an empty ID, for example from a failed capture) exits `1` with
   `--thread needs a thread ID. Run staf threads to list them.` and starts no turn.
 - Under the fake harness, `--harness` is ignored, so an unknown name such as `--harness nope`

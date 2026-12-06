@@ -1,26 +1,35 @@
 # Threads
 
-A person sees their conversations in the sidebar, grouped by day, and can open, rename, or delete one.
-The CLI lists the same conversations.
+Every conversation other than the feed is a thread under one agent. The sidebar lists the current
+agent's open threads under its row, and `All threads · N` opens the agent's Threads tab, which
+lists every thread, open and settled, with a search box. Each row's ⋯ menu renames, settles,
+moves back to open, or deletes the thread. The CLI lists the same threads.
 
 ## Sub-features
 
-- `threads-list` lists threads in the sidebar under a day heading, and with `staf threads`.
-- `threads-open` opens a thread from the sidebar and shows its messages.
-- `threads-rename` changes a thread's title in the sidebar and the CLI.
-- `threads-all-agents` toggles between one agent's threads and every agent's threads.
-- `threads-delete` deletes a thread after a confirmation.
-- `threads-inbox` settles a thread and moves it back to the Inbox, in Inbox mode.
+- `threads-sidebar` lists the current agent's open threads, newest first, under its row, at most
+  eight, with `All threads · N` below them.
+- `threads-open` opens a thread from the sidebar and shows its messages, its title, and a way
+  back to the agent.
+- `threads-rename` changes a thread's title in the `Rename thread` dialog, which the CLI then lists.
+- `threads-settle` settles a thread, which leaves the sidebar and moves to the Threads tab's
+  Settled group, and `Move back to open` reverses it.
+- `threads-tab` lists the agent's threads under `Open · n` and `Settled · n`, with where each one
+  started, and its search box filters them by title.
+- `threads-tab-new` starts a new thread from the Threads tab's message box.
+- `threads-delete` deletes a thread after Staf's confirm dialog.
+- `threads-cli` lists every thread, and each agent's feed, with `staf threads`.
 
 ## How to get to it (user POV)
 
-- The sidebar's `Threads` section (or `Inbox`, in Inbox mode).
-- The `All agents` toggle in that section, shown when there is more than one agent. Choose it
-  again to return to the selected agent's threads.
-- Settings → Appearance → `Sidebar mode`, which switches between Thread list and Inbox.
-- In Inbox mode, the `Settle "<title>"` button on each thread, the `Settled <n>` section, and
-  `Move "<title>" to Inbox` inside it.
-- The `Rename "<title>"` and `Delete "<title>"` buttons next to each thread.
+- The `group: <agent>'s open threads` under the current agent's row in the sidebar's
+  `navigation: Agents`. Choosing another agent's row shows that agent's threads instead.
+- `All threads · N` below that group, or the header's `tab: Threads`. Both open
+  `/a/<agent id>/threads`. N counts every thread except the feed, settled ones included.
+- The `More actions for "<title>"` button on each row, in the sidebar and in the Threads tab. It
+  opens `menu: Actions for "<title>"` with `Rename`, `Settle` (or `Move back to open` on a
+  settled thread), and `Delete`. On a touch screen, a long press on the row also opens it.
+- The `Search <agent>'s threads` box and the `Message` box on the Threads tab.
 - `staf threads` in a terminal.
 
 ## Driving it with staf-verify
@@ -32,41 +41,66 @@ Preconditions:
   Then run `$V browser open /` to load them.
 
 - **List.** Run `$V browser snapshot --path "$STAF_VERIFY_RUN/evidence/threads/before.aria.txt"`.
-  Under `navigation: Threads` there is `heading: Today`, then `button: thread drop now` and
-  `button: thread keep now`, newest first. `$V cli threads` lists the same two titles.
+  Under `navigation: Agents` there is `heading: AGENTS`, the `Staf` row, and
+  `group: Staf's open threads` with `button: thread drop now` and `button: thread keep now`,
+  newest first, and then `button: All threads · 2`. `$V cli threads` lists `thread drop`,
+  `thread keep`, and `Feed`.
 - **Open.** Run `$V browser click --role button --name "thread keep now"`, then
-  `$V browser wait --text "You said: thread keep"`. The top bar title reads `thread keep`.
-- **Rename.** Click `Rename "thread keep"`, fill the `Thread title` field with
-  `thread renamed`, and choose **Save**. Check that `$V cli threads` lists the new title
-  and that the open conversation still contains its original messages. Rename it back
-  to `thread keep` before the remaining steps.
-- **Cancel delete.** Run `$V browser click --role button --name 'Delete "thread drop"'`, then
+  `$V browser wait --text "You said: thread keep"`. The address is `/t/<thread id>`. The header
+  has `button: Back to Staf` and `heading: thread keep`.
+- **Rename.** Run `$V browser click --role button --name 'More actions for "thread keep"'`, then
+  `$V browser click --role menuitem --name Rename`. A `dialog: Rename thread` opens with
+  `textbox: Thread title`, `Cancel`, and `Save`. Run
+  `$V browser fill --role textbox --name "Thread title" --value "thread renamed"`, then
+  `$V browser click --role button --name Save`. `$V cli threads` lists `thread renamed`, and the
+  open thread still shows its first message. Rename it back to `thread keep` the same way.
+- **Settle.** Run `$V browser click --role button --name 'More actions for "thread keep"'`, then
+  `$V browser click --role menuitem --name Settle`, then
+  `$V browser wait-role --role button --name "thread keep now" --gone`. The row leaves the
+  sidebar, `All threads · 2` stays, and the open thread's header shows a `Settled` tag.
+- **Threads tab.** Run `$V browser click --role button --name "All threads · 2"`. The address is
+  `/a/default/threads`, and `tab: Threads` is selected. Take a snapshot. It has
+  `searchbox: Search Staf's threads`, `heading: Open · 1` with the `thread drop` row, and
+  `heading: Settled · 1` with the `thread keep` row. Each row's name adds where it started,
+  such as `thread drop Started in Staf now`.
+- **Move back to open.** Run `$V browser click --role button --name 'More actions for "thread keep"'`,
+  then `$V browser click --role menuitem --name "Move back to open"`. The tab shows `Open · 2`,
+  and `button: thread keep now` is back in the sidebar.
+- **Search.** Run `$V browser fill --role searchbox --name "Search Staf's threads" --value drop`.
+  Only the `thread drop` row remains. Fill it with `nomatch`, and the tab reads
+  `No threads match “nomatch”.` The next step does not depend on the search.
+- **Start a thread from the tab.** Run
+  `$V browser fill --role textbox --name Message --value "thread from tab"`, then
+  `$V browser press Enter`, then `$V browser wait --text "You said: thread from tab"`. The
+  address is `/t/<new thread id>`, and the sidebar has `button: thread from tab now` and
+  `button: All threads · 3`.
+- **Cancel delete.** Run `$V browser click --role button --name 'More actions for "thread drop"'`,
+  then `$V browser click --role menuitem --name Delete`, then
   `$V browser wait-role --role dialog --name 'Delete "thread drop"?'`. Run
   `$V browser press Escape`. The dialog closes, and `thread drop` stays in the list.
-- **Delete.** Run `$V browser click --role button --name 'Delete "thread drop"'`, then
+- **Delete.** Open the same menu, choose `menuitem: Delete` again, then run
   `$V browser click --role button --name Delete`, then
-  `$V browser wait-role --role button --name 'Delete "thread drop"' --gone`.
+  `$V browser wait-role --role button --name 'More actions for "thread drop"' --gone`.
 - **Proof.** Run `$V browser snapshot --path "$STAF_VERIFY_RUN/evidence/threads/after.aria.txt"`
-  and `$V cli threads`. Both show only `thread keep`.
-- **Inbox mode.** Run `$V browser click --role button --name Settings`, then
-  `$V browser click --role button --name Appearance`, then
-  `$V browser click --role radio --name "Inbox Unaddressed threads stay up top in your Inbox; Working and Settled sit at the bottom"`,
-  then `$V browser click --role button --name "Close settings"`. The sidebar section becomes
-  `navigation: Inbox`, and the row has `button: Settle "thread keep"`.
-- **Settle.** Run `$V browser click --role button --name 'Settle "thread keep"'`, then
-  `$V browser wait-role --role button --name "Settled 1"`. The thread leaves the Inbox, which
-  reads `Inbox is clear.` when no other thread is waiting. Run
-  `$V browser click --role button --name "Settled 1"`. The row has
-  `button: Move "thread keep" to Inbox`. Choose it, and `Settle "thread keep"` is back.
+  and `$V cli threads`. Both show `thread keep` and `thread from tab`, and the CLI also lists
+  `Feed`. Neither shows `thread drop`.
 
 ## Gotchas
 
-- A confirm dialog that is left open makes the rest of the page inert for every later command.
-  Answer it with **Delete**, **Cancel**, or Escape before you go on.
-- When there is more than one agent, the list shows only the selected agent's threads, with
-  "No threads with <name> yet." when it has none. Choose `All agents` to see the rest. In that
-  view, each row's name also includes the agent's name, such as `seed thread Staf now`.
-- A row's name ends with its age, such as `now`, which becomes `1m` after a minute.
-- A fresh home starts in Thread list mode. Inbox mode has no day headings, and its heading reads
-  `INBOX` instead of `THREADS`. The sidebar mode is saved on the host, so it lasts for the rest of
-  the run and affects later journeys.
+- Staf's confirm dialog makes the rest of the page inert while it is open. Answer it with
+  `--role button --name Delete`, `Cancel`, or Escape before you go on. Always pass
+  `--role button`, because the thread menu also has a `menuitem: Delete`.
+- On the Threads tab, an open thread has two rows, one in the sidebar and one in the tab, so
+  `More actions for "<title>"` matches twice. Add `--nth 1` for the tab's row, or drive the menu
+  from a page that is not the Threads tab, as the delete steps do.
+- A row's name ends with its age, such as `now`, which becomes `1m` after a minute. While a turn
+  runs, it shows a timer instead, such as `4s`. A row also adds `Waiting for you` or
+  `Memory proposals to review` when it has a status dot.
+- A row for a thread that started on Discord or Slack, or from a scheduled task, starts with its
+  origin, such as `Started on Discord`, because its origin icon is an `image` with that name.
+  Threads that started in Staf have no icon.
+- The sidebar hides scheduled runs unless they wait for the person, and settled threads. The
+  Threads tab shows them all, and `All threads · N` counts them.
+- The search keeps the threads whose title contains the text, ignoring case. The search box
+  shows only when the agent has at least one thread. `fill` cannot clear a field, because an
+  empty `--value` inserts nothing, so fill it with new text instead.

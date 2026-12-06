@@ -2,26 +2,32 @@
 
 A person schedules a task for an agent in the agent's Scheduled tasks section. A task with a
 workspace script and a prompt runs the script on its schedule. When the script prints
-something, Staf saves that output and opens one Inbox thread with the agent's summary. When the
-summary fails, Staf retries the saved output after a delay, also across a restart, without
-running the script again. A run whose script prints nothing stays quiet.
+something, Staf saves that output, keeps the run as a thread, and posts the agent's summary to the
+agent's feed as a report card. When the summary fails, Staf posts no card and retries the saved
+output after a delay, also across a restart, without running the script again. A run whose
+script prints nothing stays quiet and posts nothing. There is no Inbox.
 
 ## Sub-features
 
 - `tasks-create` creates a task with a schedule, a workspace script, and a prompt.
 - `tasks-quiet` finishes a run whose script prints nothing, with no thread and no agent turn.
-- `tasks-alert` opens one Inbox thread when the script prints a match.
-- `tasks-retry` keeps a match whose summary failed and delivers it after a restart, in the same
-  thread, without running the script again.
-- `tasks-run-now`, `tasks-pause`, `tasks-edit`, and `tasks-delete` use the buttons on each task
-  card. Not driven in this recipe.
+- `tasks-report` keeps one run thread and posts one report card to the feed when the script
+  prints a match.
+- `tasks-retry` keeps a match whose summary failed, posts no card for the failure, and delivers
+  it after a restart, in the same thread, without running the script again.
+- `tasks-run-now` runs a task at once. The [feed recipe](./feeds.md) drives it with a
+  prompt-only task.
+- `tasks-pause`, `tasks-edit`, and `tasks-delete` use the controls on each task card. Not driven
+  in this recipe.
 
 ## How to get to it (user POV)
 
-- `Edit <agent name>` in the sidebar, then `Scheduled tasks` under Agent sections, then
-  `New task`.
+- `Edit <agent name>` next to the agent's row in the sidebar, then `Scheduled tasks` under
+  Agent sections, then `New task`.
 - Each task card's `Open last run`, `Run now`, `Edit`, `Delete`, and `Pause <name>` controls.
-- The run's thread in the sidebar, titled `<task name> · <date>`.
+- The report card in the agent's feed, with `Open run` and `Settle`.
+- The run's thread, titled `<task name> · <date>`, on the agent's Threads tab. The sidebar's open
+  threads do not list scheduled runs unless one waits for the person.
 - An agent can also create tasks with its scheduling tools during a chat. That path needs a real
   harness and is not driven here.
 
@@ -59,20 +65,24 @@ Preconditions:
   Then run `$V browser open /`, open the Scheduled tasks section again, and run
   `$V browser wait --text "will try the summary again"`. The card's error reads
   `The fake model is unavailable (<run id>). Staf saved the script output and will try the summary again.`
-  The sidebar has one thread, `Mail tracker · <date>`, and
+  Close the window with `--role button --name "Close agent settings"`. The feed has no report
+  card, the sidebar's `group: Staf's open threads` does not list the run, and the Threads tab
+  (`--role tab --name Threads`) lists one `Mail tracker · <date>` row under `Open · 1`.
   `$STAF_VERIFY_RUN/home/people/default/agents/default/workspace/runs.log` has one line.
 - **Restart and retry.** Before the next attempt time passes, run `$V restart` with no
   settings. Within about a minute and a quarter, the batch reads `delivered|2`. It may read
-  `pending|2` first, while the attempt runs. Click
-  `button: Open last run` and run `$V browser wait --text "You said:"`. The same thread shows the
-  failed reply and then the finished summary of `New mail: Your flight tomorrow (<run id>)`.
-  `$V cli threads` lists one thread, and `runs.log` still has one line.
+  `pending|2` first, while the attempt runs. Run `$V browser open /`. The feed has one report
+  card titled `Mail tracker · <date>`, with the summary, `Open run`, and `Settle`. Click
+  `--role button --name "Open run"` and run `$V browser wait --text "You said:"`. The same
+  thread shows the failed reply and then the finished summary of
+  `New mail: Your flight tomorrow (<run id>)`. `$V cli threads` lists that thread and `Feed`,
+  and `runs.log` still has one line.
 - **Quiet poll.** Wait for the task's next scheduled time. `runs.log` gets a second line,
   because the script ran again. The batch count, the thread count, and the message count stay
-  the same, the card shows a new `Last run:` time and no error text, and the task's `last_run_status`
-  in `staf.db` is `complete`.
-- **Proof.** Save snapshots of the failed card, the delivered thread, and the card afterwards
-  in `evidence/scheduled-tasks/`. Save the rows of `scheduled_batches`, `threads`, and `messages`,
+  the same, the feed still has one report card, the task card shows a new `Last run:` time and
+  no error text, and the task's `last_run_status` in `staf.db` is `complete`.
+- **Proof.** Save snapshots of the failed task card, the feed's report card, the delivered
+  thread, and the task card afterwards in `evidence/scheduled-tasks/`. Save the rows of `scheduled_batches`, `threads`, and `messages`,
   and the content of `runs.log`, as the second view.
 
 ## Gotchas
@@ -89,3 +99,6 @@ Preconditions:
   does not match. The prompt field's name changes to
   `Prompt (optional when a script is set)` once the script field has text.
 - The retry reuses the first thread. Its prompt appears as a second message in that thread.
+- The feed itself is a thread in `staf.db`, and each report card is a message in it with the
+  role `card`. Count the run's thread and messages by the run thread's id, not across the whole
+  table.

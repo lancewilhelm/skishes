@@ -9,7 +9,8 @@ before you drive the app. Then use the matching feature file as the recipe.
   `$V` is `.claude/skills/verify-staf/scripts/staf-verify.sh`.
 - The run has a fresh `STAF_HOME`, its own port, and `STAF_HARNESS=fake`.
 - Seed state from `up`: one person, `Owner` (`@owner`, host owner), with no password. There is
-  one agent, `Staf` (id `default`). There are no threads and no memory.
+  one agent, `Staf` (id `default`). There are no threads and no memory. Opening the web app
+  opens the agent's feed, which Staf then keeps as a conversation titled `Feed`.
 - `$V doctor` passes every check before the first step.
 - Run `$V browser start` and `$V browser open /` before any browser step.
 - Never drive an instance that this run did not start.
@@ -20,13 +21,15 @@ before you drive the app. Then use the matching feature file as the recipe.
 
 - Start each recipe from the baseline state unless its preconditions say otherwise. The
   sign-in journey changes the baseline, so run it last or in its own run.
-- Target elements by role and accessible name, as in `--role button --name "New chat"`. Take a
+- Target elements by role and accessible name, as in `--role button --name "New thread with Staf"`. Take a
   `snapshot` to find a handle. Never use coordinates.
 - Treat every command as literal. Keep quoted names exactly as written, including the straight
   quotes inside names such as `Delete "verify ping one"`.
 - Use text that is unique to the run, such as `verify ping one`, so that text waits cannot match
   older content.
-- Pass `--dialog accept` to any click that opens a native confirmation.
+- Staf's own confirm dialogs are `dialog: <question>`. Answer them with
+  `--role button --name <label>`. Pass `--dialog accept` only to a click that opens a native
+  confirmation, if one ever does.
 
 ## Proof and skip reporting
 
@@ -56,22 +59,28 @@ state, commands, and observable proof.
 
 ## Features
 
-- [Chat](./chat.md): ask the agent from the web app and the CLI, and see the streamed answer
-  and the new thread.
-- [Threads](./threads.md): list, open, and delete conversations from the sidebar and the CLI.
-- [Agents](./agents.md): create an agent and edit its name and instructions.
+- [Feeds](./feeds.md): open an agent's feed, send a feed turn that carries Staf's context and
+  makes no thread, switch the Feed and Threads tabs, and see a scheduled run's report card with
+  Open run and Settle, and a failed card.
+- [Chat](./chat.md): start a thread with `New thread with Staf` and with the CLI, and see the
+  streamed answer and the new thread.
+- [Threads](./threads.md): list, open, rename, settle, search, and delete threads from the
+  sidebar, the Threads tab, and the CLI.
+- [Agents](./agents.md): create an agent, see its empty feed and Threads tab, and edit and
+  delete it.
 - [Memory](./memory.md): add an agent's memory from the CLI or the web app, and see it on both.
 - [Scheduled tasks](./scheduled-tasks.md): create a script task in the web app, force its
-  summary to fail, restart the host, and see one Inbox alert after the retry, with the script
-  run once and the next poll quiet.
+  summary to fail, restart the host, and see one report card in the feed after the retry, with
+  the script run once and the next poll quiet.
 - [Sign-in](./sign-in.md): set the owner's password, then sign out and back in on the web and
   the CLI.
 - [Google Calendar](./calendar.md): connect Gmail and then add Calendar against a fake Google, let
   a real Codex turn read tomorrow's events and propose an event that waits for approval, and see
   that disconnecting stops Calendar. This one needs `$V up --real` and `$V google start`.
 - [Discord and Slack](./messaging.md): connect an agent's Discord bot and Slack app against fake
-  servers, link them with the one-time code, see a stranger ignored, stream an answer, continue a
-  Slack thread, and approve a Calendar change from the Discord card. This one needs
+  servers, link them with the one-time code, see a stranger ignored, stream an answer, see the
+  feed's notice for each new bot thread, continue a Slack thread, and approve a Calendar change
+  from the Discord card. This one needs
   `$V messaging start`, and its approval step also needs `$V up --real` and `$V google start`.
 - [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
   Releases from Settings → Updates, click Update and restart, see the page come back on the new
