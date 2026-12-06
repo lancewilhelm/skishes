@@ -75,6 +75,45 @@ test.each([
   }
 });
 
+test("a provider's model list gives the context window, and complete() sends one request without tools", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-provider-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("openrouter", { apiKey: "fixture-key", model: "fixture" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+    const bodies: Array<Record<string, unknown>> = [];
+    const provider = new ApiModelProvider("openrouter", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) {
+        return Response.json({ data: [{ id: "fixture", context_length: 8_000, supported_parameters: ["tools"] }] });
+      }
+      bodies.push(JSON.parse(String(init?.body)));
+      return events([
+        { model: "fixture", choices: [{ index: 0, delta: { content: "Short summary." }, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+        { choices: [], usage: { prompt_tokens: 120, completion_tokens: 6 } },
+        "[DONE]",
+      ]);
+    }) as typeof fetch);
+    const loop = new ChatGptLoopAdapter({ provider, history: store });
+    const outcome = await loop.runTurn({
+      sessionId: null, input: "Hello", cwd: workspace, instructions: "Answer briefly.", model: null, effort: null, fast: false,
+      access: { network: false, writableFolders: [], harnessApps: [] }, signal: new AbortController().signal, emit: () => {},
+    });
+    expect(outcome).toMatchObject({ status: "completed", report: { usage: { contextTokens: 126, contextWindow: 8_000 } } });
+
+    const signal = new AbortController().signal;
+    expect(await loop.complete({ model: null, instructions: "Summarize.", input: "The talk.", signal })).toBe("Short summary.");
+    expect(bodies[1]).toMatchObject({ model: "fixture", messages: [{ role: "system", content: "Summarize." }, { role: "user" }] });
+    expect(JSON.stringify(bodies[1]!.messages)).toContain("The talk.");
+    expect(bodies[1]!.tools).toBeUndefined();
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 function wireAnswer(id: ModelProviderId): () => Response {
   if (id === "openai") return () => events([
     { type: "response.output_text.delta", delta: "Ready." },

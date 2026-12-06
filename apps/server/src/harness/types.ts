@@ -84,6 +84,11 @@ export interface HarnessAdapter {
   listModels(): Promise<ModelInfo[]>;
   /** Runs one turn. The promise settles when the turn ends; it never rejects. */
   runTurn(request: TurnRequest): Promise<TurnOutcome>;
+  /**
+   * Sends one request with no tools and returns the answer's text, without a session. Staf's
+   * own loop has it, and Staf uses it to summarize a feed when it compacts.
+   */
+  complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
   /** Starts a sign-in that Staf keeps for this harness. Absent when the harness uses this computer's sign-in. */
   startLogin?(): Promise<LoginStart>;
   /** Deletes the harness's own copy of a conversation. Throws if it exists and cannot be deleted. */

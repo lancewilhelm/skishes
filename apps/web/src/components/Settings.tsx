@@ -47,6 +47,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { ConversationsPane } from "./ConversationsPane.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { confirmAction } from "../confirm.ts";
 
@@ -66,7 +67,7 @@ export function Settings({ view }: { view: SettingsView }) {
   }, []);
 
   const activeSection =
-    !isOwner && (view.section === "providers" || view.section === "people" || view.section === "updates")
+    !isOwner && (view.section === "providers" || view.section === "people" || view.section === "updates" || view.section === "conversations")
       ? "integrations"
       : view.section;
 
@@ -126,6 +127,16 @@ export function Settings({ view }: { view: SettingsView }) {
             {isOwner && (
               <button
                 type="button"
+                className={activeSection === "conversations" ? "active" : ""}
+                onClick={() => openSettings({ section: "conversations" })}
+              >
+                <Icon name="chat" size={16} />
+                Conversations
+              </button>
+            )}
+            {isOwner && (
+              <button
+                type="button"
                 className={activeSection === "people" ? "active" : ""}
                 onClick={() => openSettings({ section: "people" })}
               >
@@ -160,6 +171,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
+            {activeSection === "conversations" && isOwner && <ConversationsPane />}
             {activeSection === "account" && <AccountPane />}
           </div>
         </div>

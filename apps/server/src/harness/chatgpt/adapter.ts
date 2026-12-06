@@ -6,12 +6,13 @@ import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
 import { AnswerText, describeError } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
-import type { ApiModelProvider } from "./api-provider.ts";
+import type { StoredModelProvider } from "../../model-provider-settings.ts";
+import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
 import type { ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages } from "./images.ts";
-import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelRound } from "./model-codec.ts";
+import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -48,6 +49,16 @@ type LoopOptions = {
   | { provider: ApiModelProvider; auth?: never; subscription?: never }
   | { subscription: ClaudeSubscription; auth?: never; provider?: never }
 );
+
+/** The model that a request goes to, as `target()` resolves it. */
+interface Target {
+  model: string;
+  modelInfo: CatalogModel | undefined;
+  apiModel: AvailableModel | undefined;
+  configuration: StoredModelProvider | undefined;
+  codec: ModelCodec | null | undefined;
+  contextWindow?: number;
+}
 
 interface CatalogModel {
   slug: string;
@@ -159,23 +170,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         writable: request.access.writableFolders,
         network: request.access.network,
       }, access);
-      const api = this.options.provider;
-      const subscription = this.options.subscription;
-      const configuration = api?.configuration();
-      const apiModels = api && configuration ? await api.models(configuration, request.signal) : undefined;
-      const models = apiModels?.map(({ info }) => info) ?? await this.listModels(request.signal).catch((error: unknown) => {
-        if (subscription || !request.model || request.signal.aborted) throw error;
-        return [];
-      });
-      const model = request.model ?? models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
-      if (!model) throw new Error(`${this.label} offered no models.`);
-      const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
-      const apiModel = apiModels?.find(({ info }) => info.id === model);
-      const codec = await api?.codec();
-      const allowTools = apiModel?.tools ?? (api?.id === "local" ? configuration?.tools === true : true);
-      const fast = request.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
+      const target = await this.target(request.model, request.signal);
+      const { modelInfo, apiModel } = target;
+      const allowTools = apiModel?.tools ?? (this.options.provider?.id === "local" ? target.configuration?.tools === true : true);
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
-      const compactThreshold = compactionThreshold(modelInfo);
+      let contextTokens: number | undefined;
       const folders = shell.paths();
       const tools: ToolContext = {
         shell,
@@ -189,7 +188,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
         const stafTools = request.stafTools?.list() ?? [];
         const modelRequest = {
-          model,
+          model: target.model,
           instructions: [
             request.instructions,
             environment(folders, access?.fullAccess === true && folders.network),
@@ -215,29 +214,16 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           toolStarted: () => answer.toolStarted(),
           item: (item) => turn.push(item),
         };
-        let response: ModelRound;
-        if (subscription) {
-          response = await subscription.respond({ ...modelRequest, allowTools }, request.signal, callbacks);
-        } else {
-          const body = codec ? codec.encode({ ...modelRequest, allowTools }) : {
-            ...modelRequest,
-            tool_choice: "auto",
-            parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
-            ...(compactThreshold ? { context_management: [{ type: "compaction", compact_threshold: compactThreshold }] } : {}),
-            store: false,
-            stream: true,
-            include: ["reasoning.encrypted_content"],
-            prompt_cache_key: sessionId,
-            ...(!api ? { reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" } } : {}),
-            ...(fast ? { service_tier: FAST_TIER } : {}),
-          };
-          const res = api && configuration
-            ? await api.respond(configuration, request.signal, body)
-            : await this.call("POST", "/responses", { body, sessionId, signal: request.signal });
-          if (!res.ok) return { status: "failed", error: api ? `${this.label} returned HTTP ${res.status}.` : await describeFailure(res), report };
-          response = codec ? await codec.read(res, callbacks) : await streamResponse(res, request.emit, answer, turn, api?.label);
-        }
+        const response = await this.send(target, { ...modelRequest, allowTools }, {
+          sessionId,
+          effort: request.effort,
+          fast: request.fast,
+          signal: request.signal,
+          callbacks,
+          stream: { emit: request.emit, answer, turn },
+        });
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
+        if (response.usage?.inputTokens !== undefined) contextTokens = response.usage.inputTokens + (response.usage.outputTokens ?? 0);
         if (response.calls.length > 0) {
           if (!allowTools) throw new Error(`${this.label} returned tool calls for a model that has tools disabled.`);
           const parallelReads = new Set([
@@ -254,7 +240,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           saved = [];
           replaceHistory = true;
         }
-        if (response.calls.length === 0) return { status: "completed", report };
+        if (response.calls.length === 0) {
+          // The last request shows how full the model's context is, which decides when Staf compacts.
+          if (report.usage && contextTokens !== undefined) {
+            report.usage = { ...report.usage, contextTokens, ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}) };
+          }
+          return { status: "completed", report };
+        }
       }
     } catch (error) {
       if (request.signal.aborted) return { status: "interrupted", report };
@@ -264,6 +256,88 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       // Save the turn even after a failure, so the next turn still has it.
       this.options.history.appendLoopItems(sessionId, answerEveryCall(turn), { replace: replaceHistory });
     }
+  }
+
+  /**
+   * Sends one request with no tools and returns the answer's text. Staf uses it for its own
+   * work, such as summarizing a feed before it compacts. Nothing is saved to a session.
+   */
+  async complete(input: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string> {
+    const target = await this.target(input.model, input.signal);
+    const answer = new AnswerText(() => {});
+    const turn: Item[] = [];
+    await this.send(target, {
+      model: target.model,
+      instructions: input.instructions,
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: input.input }] }],
+      tools: [],
+      allowTools: false,
+    }, {
+      sessionId: crypto.randomUUID(),
+      effort: null,
+      fast: false,
+      signal: input.signal,
+      callbacks: { text: (delta) => answer.append(delta), toolStarted: () => {}, item: () => {} },
+      stream: { emit: () => {}, answer, turn },
+    });
+    return answer.text.trim();
+  }
+
+  /** The model that a request uses, and what Staf knows about it from the provider. */
+  private async target(requested: string | null, signal: AbortSignal): Promise<Target> {
+    const api = this.options.provider;
+    const subscription = this.options.subscription;
+    const configuration = api?.configuration();
+    const apiModels = api && configuration ? await api.models(configuration, signal) : undefined;
+    const models = apiModels?.map(({ info }) => info) ?? await this.listModels(signal).catch((error: unknown) => {
+      if (subscription || !requested || signal.aborted) throw error;
+      return [];
+    });
+    const model = requested ?? models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
+    if (!model) throw new Error(`${this.label} offered no models.`);
+    const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
+    const apiModel = apiModels?.find(({ info }) => info.id === model);
+    const contextWindow = modelInfo?.context_window ?? apiModel?.contextWindow;
+    return { model, modelInfo, apiModel, configuration, codec: await api?.codec(), ...(contextWindow ? { contextWindow } : {}) };
+  }
+
+  /** Sends one request to the model and reads its answer. Throws when the provider refuses it. */
+  private async send(target: Target, modelRequest: ModelRequest, options: {
+    sessionId: string;
+    effort: string | null;
+    fast: boolean;
+    signal: AbortSignal;
+    callbacks: ModelCallbacks;
+    stream: { emit: (event: HarnessEvent) => void; answer: AnswerText; turn: Item[] };
+  }): Promise<ModelRound> {
+    const { signal, callbacks } = options;
+    const subscription = this.options.subscription;
+    if (subscription) return subscription.respond(modelRequest, signal, callbacks);
+    const api = this.options.provider;
+    const { codec, configuration, modelInfo } = target;
+    const compactThreshold = compactionThreshold(modelInfo);
+    const fast = options.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
+    const { allowTools: _allowTools, ...responsesRequest } = modelRequest;
+    const body = codec ? codec.encode(modelRequest) : {
+      ...responsesRequest,
+      ...(modelRequest.tools.length ? {
+        tool_choice: "auto",
+        parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
+      } : {}),
+      ...(compactThreshold ? { context_management: [{ type: "compaction", compact_threshold: compactThreshold }] } : {}),
+      store: false,
+      stream: true,
+      include: ["reasoning.encrypted_content"],
+      prompt_cache_key: options.sessionId,
+      ...(!api ? { reasoning: { ...(options.effort ? { effort: options.effort } : {}), summary: "auto" } } : {}),
+      ...(fast ? { service_tier: FAST_TIER } : {}),
+    };
+    const res = api && configuration
+      ? await api.respond(configuration, signal, body)
+      : await this.call("POST", "/responses", { body, sessionId: options.sessionId, signal });
+    if (!res.ok) throw new Error(api ? `${this.label} returned HTTP ${res.status}.` : await describeFailure(res));
+    const { emit, answer, turn } = options.stream;
+    return codec ? codec.read(res, callbacks) : streamResponse(res, emit, answer, turn, api?.label);
   }
 
   private sandbox(): ScriptRunner {

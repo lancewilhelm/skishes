@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Staf compacts the feed itself with a rolling summary
+
+A feed never ends, so its model context fills up. Staf now compacts it in its own code
+instead of relying on each harness: past a budget, Staf writes a summary with the feed's
+own model, and the next turn starts a new session from the summary, the most recent
+messages, and a fresh memory block. The summary rolls: each one merges the previous summary
+with the messages since it. Every message stays in the feed. This is how Hermes, Codex,
+Claude Code, Letta, and OpenHands keep long sessions going, and it works the same on every
+provider of Staf's loop, which matters as Staf moves off outside harnesses. ChatGPT's
+encrypted checkpoints stay as a safety net at 80% of the window, because Staf can neither
+read them nor carry them to another provider. The budget is a host setting (60% of the
+window, or 100,000 tokens when the window is unknown), because it trades cost against how
+much the model sees verbatim. A new session's first turn never compacts, so a small budget
+cannot cause a summary on every turn. When the summary fails, the new session starts from
+the recent messages alone rather than failing the feed. Threads do not compact yet.
+
 ## 2026-12-06 — Give each agent one feed, and make everything else a thread
 
 Each agent opens to one ongoing conversation, its feed, and every other conversation is

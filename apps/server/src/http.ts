@@ -1,4 +1,7 @@
 import {
+  COMPACTION_FALLBACK_RANGE,
+  COMPACTION_PERCENT_RANGE,
+  type CompactionSettingsPatch,
   GOOGLE_SERVICES,
   MAX_THREAD_TITLE_LENGTH,
   type GoogleServiceId,
@@ -173,6 +176,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/updates": {
       GET: ownerApi(() => json(options.updater.status())),
       PATCH: ownerApi(async (req) => json(options.updater.saveSettings(readUpdateSettings(await readJson(req))))),
+    },
+    "/api/settings/compaction": {
+      GET: ownerApi(() => json(options.store.getCompactionSettings())),
+      PATCH: ownerApi(async (req) => {
+        const next = { ...options.store.getCompactionSettings(), ...readCompactionSettings(await readJson(req)) };
+        options.store.saveCompactionSettings(next);
+        return json(next);
+      }),
     },
     "/api/updates/check": {
       POST: ownerApi(async () => json(await options.updater.check())),
@@ -782,6 +793,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return new Response(Bun.file(fullPath), { headers });
       }),
     },
+    "/api/threads/:id/compact": {
+      POST: api(async (req, _server, ctx) => json(await chat.compact(req.params.id!, ctx.person.id))),
+    },
     "/api/threads/:id/interrupt": {
       POST: api((req, _server, ctx) => {
         chat.interrupt(req.params.id!, ctx.person.id);
@@ -1231,6 +1245,23 @@ function parseGoogleServices(raw: unknown): GoogleServiceId[] {
     throw new ChatError(400, `services must list one or more of: ${[...known].join(", ")}.`);
   }
   return raw as GoogleServiceId[];
+}
+
+function readCompactionSettings(body: Record<string, unknown>): CompactionSettingsPatch {
+  const patch: CompactionSettingsPatch = {};
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== "boolean") throw new ChatError(400, "enabled must be true or false.");
+    patch.enabled = body.enabled;
+  }
+  const whole = (value: unknown, range: { min: number; max: number }, what: string) => {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < range.min || value > range.max) {
+      throw new ChatError(400, `${what} must be a whole number from ${range.min.toLocaleString("en-US")} to ${range.max.toLocaleString("en-US")}.`);
+    }
+    return value;
+  };
+  if (body.percent !== undefined) patch.percent = whole(body.percent, COMPACTION_PERCENT_RANGE, "The percentage");
+  if (body.fallbackTokens !== undefined) patch.fallbackTokens = whole(body.fallbackTokens, COMPACTION_FALLBACK_RANGE, "The token budget");
+  return patch;
 }
 
 function readUpdateSettings(body: Record<string, unknown>): UpdateSettingsPatch {
