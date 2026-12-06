@@ -166,6 +166,7 @@ the same way whichever harness made the call.
   above one large input. Answers stream in as Markdown. A single collapsed line, such as
   "Searched the web · 4 steps", opens to show the activity.
 - **Threads and Inbox** (slice 2): Every chat and every scheduled task run is a thread.
+  A person can rename a thread from its sidebar row.
   Scheduled task runs carry a small schedule icon (such as a clock) so that they stand
   apart from threads that a person started. In **Settings → Appearance**, each person
   chooses between two sidebar modes:
@@ -637,6 +638,12 @@ runs alongside the harness adapters, so an agent can switch between them. See
    show ready providers and the current assignment. Settings offers the old Codex setup
    until Staf has its own ChatGPT sign-in. Removing retired adapters and their stored sessions
    is planned.
+
+### Daily-use conversations
+
+Start by using Staf's own loop on the live host for regular chats and quiet checks.
+Check that routine email polls stay quiet and actionable reports reach the Inbox.
+Thread renaming makes it easier to find conversations that are worth keeping.
 
 ### Product backlog
 

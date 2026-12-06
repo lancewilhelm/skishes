@@ -385,6 +385,8 @@ the top-left corner to reach the same sidebar.
 - **Start a new chat** with the current agent with the pen icon at the right of the
   **Inbox** or **Threads** heading.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
+- **Rename a thread** with the pencil button on its sidebar row. Enter a title and
+  choose **Save**. The conversation stays in the same place in the list.
 - **Find threads across agents.** By default, the thread list shows only the current
   agent's threads. Once there is more than one agent, click **All agents** at the top of
   the list to show threads from every agent, with each agent's name under the thread title.

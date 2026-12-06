@@ -1,5 +1,6 @@
 import {
   GOOGLE_SERVICES,
+  MAX_THREAD_TITLE_LENGTH,
   type GoogleServiceId,
   isFontPreference,
   isMemoryBlock,
@@ -1118,6 +1119,15 @@ function readSource(value: unknown): ThreadSource | undefined {
 
 function readThreadPatch(body: Record<string, unknown>): UpdateThreadRequest {
   const patch: UpdateThreadRequest = readChoice(body);
+  if (body.title !== undefined) {
+    if (typeof body.title !== "string") throw new ChatError(400, "Enter a thread title.");
+    const title = body.title.replace(/\s+/g, " ").trim();
+    if (!title || /\p{Cc}/u.test(title)) throw new ChatError(400, "Enter a thread title.");
+    if (title.length > MAX_THREAD_TITLE_LENGTH) {
+      throw new ChatError(400, `Use ${MAX_THREAD_TITLE_LENGTH} characters or fewer for the thread title.`);
+    }
+    patch.title = title;
+  }
   if (body.settled !== undefined) {
     if (typeof body.settled !== "boolean") throw new ChatError(400, "Settled must be true or false.");
     patch.settled = body.settled;

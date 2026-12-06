@@ -546,8 +546,11 @@ export interface CreateThreadRequest {
   source?: ThreadSource;
 }
 
-/** Changes how a thread is answered from the next message on, or settles/unsettles it. */
+export const MAX_THREAD_TITLE_LENGTH = 120;
+
+/** Changes a thread's title, model choices, or settled state. */
 export interface UpdateThreadRequest {
+  title?: string;
   harness?: string;
   model?: string | null;
   effort?: string | null;

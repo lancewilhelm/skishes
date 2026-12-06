@@ -37,7 +37,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -123,6 +123,7 @@ interface ThreadRow {
   id: string;
   person_id: string;
   title: string;
+  title_edited: number;
   agent_id: string;
   harness: string;
   model: string | null;
@@ -252,6 +253,8 @@ export interface HarnessSession {
 export interface StoredThread extends ThreadSummary {
   /** Owning person ID (default "default" for the host owner). */
   personId: string;
+  /** Even a thread named "New chat" keeps its title after the person edits it. */
+  titleEdited: boolean;
   /** The harness's own session ID, used to resume the conversation. */
   sessionId: string | null;
   /** Frozen memory block copied into instructions when the thread started. */
@@ -368,6 +371,14 @@ export class Store {
     if (version < 18) this.migrateToV18();
     if (version < 19) this.migrateToV19();
     if (version < 20) this.migrateToV20();
+    if (version < 21) this.migrateToV21();
+  }
+
+  private migrateToV21(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE threads ADD COLUMN title_edited INTEGER NOT NULL DEFAULT 0");
+      this.db.run("PRAGMA user_version = 21");
+    })();
   }
 
   private migrateToV20(): void {
@@ -839,6 +850,7 @@ export class Store {
       id: crypto.randomUUID(),
       personId,
       title: input.title,
+      titleEdited: false,
       agentId: input.agentId,
       harness: input.harness,
       model: input.model,
@@ -919,6 +931,7 @@ export class Store {
     id: string,
     patch: {
       title?: string;
+      titleEdited?: boolean;
       harness?: string;
       model?: string | null;
       effort?: string | null;
@@ -936,6 +949,7 @@ export class Store {
     const next: StoredThread = {
       ...current,
       title: patch.title ?? current.title,
+      titleEdited: patch.titleEdited ?? current.titleEdited,
       harness: patch.harness ?? current.harness,
       model: patch.model === undefined ? current.model : patch.model,
       effort: patch.effort === undefined ? current.effort : patch.effort,
@@ -949,13 +963,14 @@ export class Store {
     };
     this.db
       .query(
-        `UPDATE threads SET title = $title, harness = $harness, model = $model, effort = $effort, fast = $fast,
+        `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
            settled_at = $settledAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
            status = $status, running_since = $runningSince, updated_at = $updatedAt WHERE id = $id`,
       )
       .run({
         id,
         title: next.title,
+        titleEdited: next.titleEdited ? 1 : 0,
         harness: next.harness,
         model: next.model,
         effort: next.effort,
@@ -2533,6 +2548,7 @@ function toThread(row: ThreadRow): StoredThread {
     id: row.id,
     personId: row.person_id ?? DEFAULT_PERSON_ID,
     title: row.title,
+    titleEdited: row.title_edited === 1,
     agentId: row.agent_id,
     harness: row.harness,
     model: row.model,
@@ -2719,7 +2735,7 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
 
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, ...summary } = thread;
   return summary;
 }
 

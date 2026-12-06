@@ -984,6 +984,13 @@ export async function sendMessage(text: string, files: File[] = []): Promise<voi
   }
 }
 
+export async function renameThread(id: string, title: string): Promise<void> {
+  const updated = await api.updateThread(id, { title });
+  set((current) => ({
+    threads: current.threads.map((thread) => thread.id === id ? { ...thread, title: updated.title } : thread),
+  }));
+}
+
 export async function settleThread(id: string, settled: boolean): Promise<void> {
   const previous = state.threads;
   const optimisticAt = settled ? Date.now() : null;

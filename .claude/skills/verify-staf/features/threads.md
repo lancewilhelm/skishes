@@ -1,12 +1,13 @@
 # Threads
 
-A person sees their conversations in the sidebar, grouped by day, and can open one or delete it.
+A person sees their conversations in the sidebar, grouped by day, and can open, rename, or delete one.
 The CLI lists the same conversations.
 
 ## Sub-features
 
 - `threads-list` lists threads in the sidebar under a day heading, and with `staf threads`.
 - `threads-open` opens a thread from the sidebar and shows its messages.
+- `threads-rename` changes a thread's title in the sidebar and the CLI.
 - `threads-all-agents` toggles between one agent's threads and every agent's threads.
 - `threads-delete` deletes a thread after a confirmation.
 - `threads-inbox` settles a thread and moves it back to the Inbox, in Inbox mode.
@@ -19,7 +20,7 @@ The CLI lists the same conversations.
 - Settings → Appearance → `Sidebar mode`, which switches between Thread list and Inbox.
 - In Inbox mode, the `Settle "<title>"` button on each thread, the `Settled <n>` section, and
   `Move "<title>" to Inbox` inside it.
-- The `Delete "<title>"` button next to each thread.
+- The `Rename "<title>"` and `Delete "<title>"` buttons next to each thread.
 - `staf threads` in a terminal.
 
 ## Driving it with staf-verify
@@ -35,6 +36,10 @@ Preconditions:
   `button: thread keep now`, newest first. `$V cli threads` lists the same two titles.
 - **Open.** Run `$V browser click --role button --name "thread keep now"`, then
   `$V browser wait --text "You said: thread keep"`. The top bar title reads `thread keep`.
+- **Rename.** Click `Rename "thread keep"`, fill the `Thread title` field with
+  `thread renamed`, and choose **Save**. Check that `$V cli threads` lists the new title
+  and that the open conversation still contains its original messages. Rename it back
+  to `thread keep` before the remaining steps.
 - **Cancel delete.** Run `$V browser click --role button --name 'Delete "thread drop"'`, then
   `$V browser wait-role --role dialog --name 'Delete "thread drop"?'`. Run
   `$V browser press Escape`. The dialog closes, and `thread drop` stays in the list.

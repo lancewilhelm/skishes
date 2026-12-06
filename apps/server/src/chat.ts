@@ -161,8 +161,8 @@ export class ChatService {
   }
 
   /**
-   * Changes the harness, model, reasoning level, or fast mode of a thread from the next
-   * message on, or updates its settled state. A new harness starts a new session, which
+   * Renames or settles a thread, or changes its model choices from the next message on.
+   * A new harness starts a new session, which
    * receives the earlier conversation with the next message.
    */
   updateThread(id: string, change: UpdateThreadRequest, personId = DEFAULT_PERSON_ID): ThreadSummary {
@@ -183,6 +183,7 @@ export class ChatService {
     const settledAt =
       change.settled === undefined ? undefined : change.settled ? (thread.settledAt ?? Date.now()) : null;
     const updated = this.store.updateThread(id, {
+      ...(change.title !== undefined ? { title: change.title, titleEdited: true } : {}),
       harness,
       model: change.model !== undefined ? change.model : switching ? null : thread.model,
       effort: change.effort !== undefined ? change.effort : switching ? null : thread.effort,
@@ -446,7 +447,8 @@ export class ChatService {
       runningSince: assistantMessage.createdAt,
       settledAt: null,
       touch: true,
-      ...(isFirst && thread.title === "New chat" ? { title: titleFrom(text || pendingAttachments[0]!.name) } : {}),
+      ...(isFirst && !thread.titleEdited && thread.title === "New chat"
+        ? { title: titleFrom(text || pendingAttachments[0]!.name) } : {}),
     })!;
     if (!thread.reportDraft) {
       this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);

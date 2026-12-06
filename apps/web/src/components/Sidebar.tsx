@@ -1,4 +1,4 @@
-import type { ThreadSummary } from "@staf/protocol";
+import { MAX_THREAD_TITLE_LENGTH, type ThreadSummary } from "@staf/protocol";
 import { useEffect, useRef, useState } from "react";
 import {
   activeAgentId,
@@ -15,6 +15,7 @@ import {
   openAgentPanel,
   openSettings,
   openThread,
+  renameThread,
   settleThread,
   startChat,
   useAuth,
@@ -32,6 +33,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const sidebarMode = useStore((s) => s.preferences.sidebarMode);
   const [showAll, setShowAll] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
+  const [renaming, setRenaming] = useState<ThreadSummary | null>(null);
 
   const currentAgentId = activeAgentId(threads, current, selectedAgent);
   const currentAgent = agents.find((agent) => agent.id === currentAgentId) ?? null;
@@ -166,6 +168,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                 showSettle
                 now={now}
                 onOpen={go}
+                onRename={setRenaming}
               />
             ))
           ) : (
@@ -181,6 +184,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                     showSettle={false}
                     now={now}
                     onOpen={go}
+                    onRename={setRenaming}
                   />
                 ))}
               </section>
@@ -206,6 +210,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                     showSettle={false}
                     now={now}
                     onOpen={go}
+                    onRename={setRenaming}
                   />
                 ))}
               </section>
@@ -237,6 +242,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                         muted
                         now={now}
                         onOpen={go}
+                        onRename={setRenaming}
                       />
                     ))}
                   </div>
@@ -246,6 +252,10 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
           </div>
         )}
       </nav>
+
+      {renaming && (
+        <RenameThreadDialog key={renaming.id} thread={renaming} onClose={() => setRenaming(null)} />
+      )}
 
       <div className="sidebar-foot">
         {updateReady && (
@@ -340,6 +350,7 @@ function ThreadRow({
   muted,
   now,
   onOpen,
+  onRename,
 }: {
   thread: ThreadSummary;
   active: boolean;
@@ -348,6 +359,7 @@ function ThreadRow({
   muted?: boolean;
   now: number;
   onOpen: (id: string) => void;
+  onRename: (thread: ThreadSummary) => void;
 }) {
   const isSettled = thread.settledAt !== null;
   const isRunning = thread.status === "running";
@@ -401,6 +413,15 @@ function ThreadRow({
         )}
         <button
           type="button"
+          className="thread-action"
+          aria-label={`Rename "${thread.title}"`}
+          title="Rename"
+          onClick={() => onRename(thread)}
+        >
+          <Icon name="edit" size={14} />
+        </button>
+        <button
+          type="button"
           className="thread-delete"
           aria-label={`Delete "${thread.title}"`}
           title="Delete"
@@ -418,6 +439,62 @@ function ThreadRow({
         </button>
       </span>
     </div>
+  );
+}
+
+function RenameThreadDialog({ thread, onClose }: { thread: ThreadSummary; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState(thread.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    field.current?.select();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="confirm-dialog"
+      aria-labelledby="rename-thread-title"
+      onClose={onClose}
+      onCancel={(event) => { if (saving) event.preventDefault(); }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <form className="confirm-content rename-thread-form" onSubmit={async (event) => {
+        event.preventDefault();
+        if (saving || !title.trim()) return;
+        setSaving(true);
+        setError(undefined);
+        try {
+          await renameThread(thread.id, title);
+          dialog.current?.close();
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "Staf could not rename the thread.");
+          setSaving(false);
+        }
+      }}>
+        <h2 id="rename-thread-title">Rename thread</h2>
+        <label className="field">
+          <span>Thread title</span>
+          <input
+            ref={field}
+            value={title}
+            maxLength={MAX_THREAD_TITLE_LENGTH}
+            onChange={(event) => setTitle(event.target.value)}
+            disabled={saving}
+            required
+          />
+        </label>
+        {error && <p className="field-note error" role="alert">{error}</p>}
+        <div className="confirm-actions">
+          <button type="button" className="button" onClick={() => dialog.current?.close()} disabled={saving}>Cancel</button>
+          <button type="submit" className="button primary" disabled={saving || !title.trim()}>Save</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 

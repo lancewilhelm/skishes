@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { StafClient, type StreamEvent } from "@staf/protocol";
+import { MAX_THREAD_TITLE_LENGTH, StafClient, type StreamEvent } from "@staf/protocol";
 import { Agents } from "../src/agents.ts";
 import { createApp, type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -45,6 +45,30 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
 }
 
 describe("chat over HTTP", () => {
+  test("renames a thread without changing the conversation or last activity", async () => {
+    const { client, app } = start();
+    const thread = await client.createThread();
+    await client.updateThread(thread.id, { title: "New chat" });
+    await client.sendMessage(thread.id, "First message");
+    await app.chat.idle();
+
+    const before = await client.getThread(thread.id);
+    expect(before.thread.title).toBe("New chat");
+    const title = "Weekly planning";
+    const events = await collect(
+      client,
+      (event) => event.type === "thread.upserted" && event.thread.id === thread.id,
+      () => client.updateThread(thread.id, { title: "  Weekly planning  " }),
+    );
+    const renamed = { ...before.thread, title };
+    expect(events).toContainEqual({ type: "thread.upserted", thread: renamed });
+    expect(await client.getThread(thread.id)).toEqual({ ...before, thread: renamed });
+    expect(await client.listThreads()).toContainEqual(renamed);
+    await expect(client.updateThread(thread.id, { title: "  " })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updateThread(thread.id, { title: "x".repeat(MAX_THREAD_TITLE_LENGTH + 1) }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
   test("creates a thread, streams an answer, and saves it", async () => {
     const { client, harness } = start();
     const thread = await client.createThread();

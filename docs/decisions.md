@@ -3,6 +3,11 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Let people name their conversations
+
+Each thread has a Rename action in the sidebar. An edited title stays with the
+conversation, and editing it does not count as a new message or move the thread.
+
 ## 2026-12-05 — Run Claude subscriptions through Staf's loop
 
 Offer Claude Subscription alongside the existing Claude Code and Anthropic API providers.
