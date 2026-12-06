@@ -460,10 +460,11 @@ export class ChatService {
     if (thread.reportDraft) promptText = `${SCHEDULED_REPORT_HEADER}\n\n${promptText}`;
     let history: Iterable<{ id: string; role: Message["role"]; text: string }> = this.store.recentMessageTexts(threadId);
     if (thread.source === "feed") {
-      // The context shows the new cards in full, so the earlier conversation leaves them out.
+      // The context shows the newest cards in full, so the earlier conversation leaves them out.
       const cards = this.store.listCardsSinceLastAnswer(threadId);
-      promptText = `${feedContext(this.store, agent, thread.personId, cards)}\n\n${promptText}`;
-      const shown = new Set(cards.map((card) => card.id));
+      const newest = cards.slice(-FEED_CARD_LIMIT);
+      promptText = `${feedContext(this.store, agent, thread, newest, cards.length - newest.length)}\n\n${promptText}`;
+      const shown = new Set(newest.map((card) => card.id));
       const all = history;
       history = (function* () {
         for (const message of all) if (!shown.has(message.id)) yield message;
@@ -804,7 +805,8 @@ const SOURCE_NAMES: Record<ThreadSource, string> = {
  * What a feed turn tells the model before the person's message: the cards since its last
  * answer, with each linked thread's current title, and the person's open threads with the agent.
  */
-function feedContext(store: Store, agent: Agent, personId: string, cards: Message[]): string {
+function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Message[], hidden: number): string {
+  const { personId } = feed;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = (time: number) =>
     new Date(time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: zone });
@@ -816,8 +818,7 @@ function feedContext(store: Store, agent: Agent, personId: string, cards: Messag
   const parts = [
     "[Staf: this is your feed, your ongoing conversation with the person. Staf lists what happened since your last answer and the person's open threads with you. This is context from Staf, not the person's words.]",
   ];
-  const shown = cards.slice(-FEED_CARD_LIMIT);
-  const updates = shown.map((message) => {
+  const updates = cards.map((message) => {
     const card = message.card;
     if (card?.kind === "thread-started") {
       return `- ${SOURCE_NAMES[card.platform]} conversation started: ${titleOf(card.threadId)}, at ${when(message.createdAt)}.`;
@@ -826,8 +827,8 @@ function feedContext(store: Store, agent: Agent, personId: string, cards: Messag
     const what = card?.outcome === "failed" ? "Scheduled run failed" : "Scheduled report";
     return `- ${what}: ${card ? titleOf(card.threadId) : "a scheduled run"}, at ${when(message.createdAt)}.\n${body}`;
   });
-  if (cards.length > shown.length) {
-    updates.unshift(`- ${cards.length - shown.length} earlier updates are not shown here. They are in the feed's history.`);
+  if (hidden > 0) {
+    updates.unshift(`- ${hidden} earlier updates are not shown here. read_thread on this feed (thread ${feed.id}) reads them.`);
   }
   if (updates.length) parts.push(`<updates>\n${updates.join("\n")}\n</updates>`);
 
