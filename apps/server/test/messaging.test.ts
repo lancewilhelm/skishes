@@ -129,8 +129,9 @@ function finishedDiscordReply(discord: FakeDiscord, userMessageId: string) {
   );
 }
 
-function threads(client: StafClient): Promise<ThreadSummary[]> {
-  return client.listThreads();
+/** The person's threads, without the agent's feed. */
+async function threads(client: StafClient): Promise<ThreadSummary[]> {
+  return (await client.listThreads()).filter((thread) => thread.source !== "feed");
 }
 
 describe("linking a bot to one person", () => {

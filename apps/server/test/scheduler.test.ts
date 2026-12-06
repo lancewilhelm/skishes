@@ -111,6 +111,11 @@ test.if(CONFINED)("confined Python jobs keep workspace state and reach only thei
   expect(codex.requests).toHaveLength(0);
 });
 
+/** The person's threads, without the agent's feed. */
+async function runThreads(client: StafClient) {
+  return (await client.listThreads()).filter((thread) => thread.source !== "feed");
+}
+
 async function waitFor(check: () => boolean, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   while (!check()) {
@@ -338,7 +343,7 @@ describe("optional scheduled reports", () => {
     const events = await collect(client, end, async () => {
       expect(await client.runScheduledTask(task.id)).toMatchObject({ thread: null });
       await app.scheduler.idle();
-      const [report] = await client.listThreads();
+      const [report] = await runThreads(client);
       expect((await client.getThread(report!.id)).messages.at(-1)).toMatchObject({ text, status: "complete" });
       expect((await client.listScheduledTasks("default"))[0]!.lastRunThreadId).toBe(report!.id);
       await client.runScheduledTask(task.id);
@@ -348,7 +353,11 @@ describe("optional scheduled reports", () => {
 
     expect(codex.requests).toHaveLength(1);
     const reporting = events.slice(0, -1).filter((event) => event.type !== "tasks.changed");
-    expect(reporting.map((event) => event.type)).toEqual(["thread.upserted", "message.completed"]);
+    const inFeed = (event: StreamEvent) =>
+      (event.type === "thread.upserted" && event.thread.source === "feed") ||
+      (event.type === "message.created" && event.message.role === "card");
+    expect(reporting.filter((event) => !inFeed(event)).map((event) => event.type)).toEqual(["thread.upserted", "message.completed"]);
+    expect(reporting.filter((event) => event.type === "message.created")).toHaveLength(1);
   });
 
   test("an approval reveals the thread and a later quiet decision sends no completion notification", async () => {
@@ -452,7 +461,7 @@ describe("saved batches", () => {
 
     expect(working.requests.map((request) => request.input)).toEqual([expect.stringContaining("Your flight tomorrow")]);
     expect(countLines(host.runs)).toBe(1);
-    const threads = await host.client.listThreads();
+    const threads = await runThreads(host.client);
     expect(threads).toHaveLength(1);
     const { messages } = await host.client.getThread(threads[0]!.id);
     expect(messages.at(-1)).toMatchObject({ role: "assistant", status: "complete" });
@@ -463,7 +472,7 @@ describe("saved batches", () => {
     await host.app.scheduler.tick(next + 1000);
     await host.app.scheduler.idle();
     expect(countLines(host.runs)).toBe(2);
-    expect(await host.client.listThreads()).toHaveLength(1);
+    expect(await runThreads(host.client)).toHaveLength(1);
     expect(working.requests).toHaveLength(1);
   });
 
@@ -486,7 +495,7 @@ describe("saved batches", () => {
 
     expect(failing.requests).toHaveLength(4);
     expect(countLines(host.runs)).toBe(1);
-    expect(await host.client.listThreads()).toHaveLength(1);
+    expect(await runThreads(host.client)).toHaveLength(1);
     const [task] = await host.client.listScheduledTasks("default");
     expect(task!.lastRunStatus).toBe("failed");
     expect(task!.lastRunError).toContain("The model is unavailable.");

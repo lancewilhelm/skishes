@@ -17,7 +17,6 @@ import {
   type HealthInfo,
   type StafToolId,
   type StreamEvent,
-  type ThreadSource,
   type UpdateMemoryRequest,
   type UpdatePreferencesRequest,
   type UpdateScheduledTaskRequest,
@@ -413,6 +412,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
       }),
+    },
+    "/api/agents/:id/feed": {
+      GET: api((req, _server, ctx) => json(chat.getFeed(req.params.id!, ctx.person.id))),
     },
     "/api/agents/:id/connections": {
       GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
@@ -1111,7 +1113,7 @@ function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskReque
   return patch;
 }
 
-function readSource(value: unknown): ThreadSource | undefined {
+function readSource(value: unknown): "chat" | "schedule" | undefined {
   if (value === undefined) return undefined;
   if (value === "chat" || value === "schedule") return value;
   throw new ChatError(400, 'Thread source must be "chat" or "schedule".');
