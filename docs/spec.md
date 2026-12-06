@@ -136,7 +136,7 @@ and the harness adapters retire once it can replace them.
 | Codex | `codex app-server`, JSON-RPC lines over stdio | `developerInstructions` on `thread/start` and `thread/resume` | Per-thread `config.mcp_servers.staf` running `staf mcp-bridge` |
 | Antigravity | `agy acp --sandbox --gemini-dir <Staf's folder>` | `_meta.antigravity.systemPrompt.append` on `session/new` | `mcpServers` in ACP `session/new` and `session/load` |
 | Claude | `claude -p --output-format stream-json --setting-sources "" --strict-mcp-config`, one process per turn | `--append-system-prompt` | `--mcp-config` with `mcp__staf__*` pre-approved (note: `--safe-mode` ignores `--mcp-config`) |
-| ChatGPT (Staf), Staf's own loop | HTTPS to ChatGPT's Codex Responses endpoint, with Staf's own ChatGPT sign-in | `instructions` on each request | None yet (slice 3) |
+| ChatGPT (Staf), Staf's own loop | HTTPS to ChatGPT's Codex Responses endpoint, with Staf's own ChatGPT sign-in | `instructions` on each request | Native function calls to the shared Staf tool service |
 
 Agent settings reach the harness as one neutral `access` value (network, harness apps,
 writable folders), and each adapter turns it into harness settings. For Codex, harness
@@ -149,13 +149,15 @@ interrupted). The web app and the CLI only ever see these normalized events.
 
 ## Staf tools and approvals
 
-The Staf MCP server provides the tools that harnesses do not have, such as Gmail, Google Calendar,
-inbox delivery, memory, and asking a person a question. Every harness reaches it through
-`staf mcp-bridge`, a small stdio process that forwards calls to the host.
+Staf provides tools for attachments, scheduled tasks, conversation search, memory, secret
+requests, Gmail, and Google Calendar. Staf's own agent loop calls the tools inside the
+host process. External harnesses use `staf mcp-bridge`, a small stdio process that
+forwards tool calls to the host.
 
-Each run gets its own token. The token identifies the person, the agent, the job (if
-any), and the allowed plugins. The host checks the token on every call. This is how
-one person's jobs are kept away from the other person's mail.
+For bridged calls, the host checks the run token and looks up the active turn. For
+native calls, the host supplies the active turn directly. In both cases, the tool
+service identifies the person, agent, and any scheduled task from that turn. It uses
+the agent's current tool settings to decide which calls it can run.
 
 Approvals are enforced inside Staf's tools, not by the harness. A risky action, such as
 sending an email, creates an approval request in the owner's inbox and waits. This works
@@ -602,9 +604,11 @@ matures. Each slice is used daily before the next one starts.
      outside. `patch` replaces exact text that must be unique unless `replace_all` is set.
    - If the host has no sandbox (Linux without a working bubblewrap), `terminal` refuses
      each command and says why. The file tools still work.
-3. **Staf's tools in the loop.** The tools that the MCP server offers today (attachments,
-   scheduled tasks, conversation search, memory, secrets, Gmail, and Calendar) become
-   native tools with the same approval cards. This runtime needs no MCP bridge.
+3. **Staf's tools in the loop.** Done. The loop offers attachments, scheduled tasks,
+   conversation search, memory, private secret requests, Gmail, and Google Calendar as
+   native tools. Both runtimes use the same tool definitions, permissions, and approval
+   cards. The host passes the current turn to native tools directly. A tool that asks
+   for approval or a secret pauses the answer until the person responds or stops the turn.
 4. **Web, images, and long threads.** Web search and page contents through Exa's free
    hosted service, which needs no key. The host owner can add an Exa API key for heavier
    use. Image input, parallel tool calls, and compaction when a thread nears the model's

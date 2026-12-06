@@ -20,9 +20,9 @@ import { FakeHarness } from "./harness/fake.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
-import { ConnectionService } from "./messaging/connections.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
+import { ConnectionService } from "./messaging/connections.ts";
 import { Calendar } from "./plugins/calendar.ts";
 import { Gmail } from "./plugins/gmail.ts";
 import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
@@ -33,6 +33,7 @@ import type { ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
 import { BUILD, RELEASE_KEY } from "./build.ts";
 import { SERVICE_ENV } from "./service.ts";
+import { StafTools } from "./staf-tools.ts";
 import { DEFAULT_PERSON_ID, Store } from "./store.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
 
@@ -191,6 +192,7 @@ export function createApp(options: AppOptions): App {
     () => serverUrl,
     memory,
     requests,
+    () => stafTools,
   );
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
@@ -230,8 +232,7 @@ export function createApp(options: AppOptions): App {
     );
   }
 
-  const mcp = new McpServer({
-    tokens: runTokens,
+  const stafTools = new StafTools({
     store,
     agents,
     chat,
@@ -243,6 +244,7 @@ export function createApp(options: AppOptions): App {
     gmail,
     calendar,
   });
+  const mcp = new McpServer(runTokens, stafTools);
   const updater = new Updater({
     store,
     home: paths.home,

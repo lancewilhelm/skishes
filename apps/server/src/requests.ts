@@ -34,7 +34,7 @@ const MAX_FIELDS = 8;
 const FIELD_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 /**
- * Coordinates blocking interactive requests initiated by Staf MCP tools:
+ * Coordinates blocking interactive requests initiated by Staf tools:
  * - Approval requests (risky external actions such as sending email)
  * - Secret requests (`request_secret` private cards that save directly to the host secret store)
  */
@@ -65,6 +65,7 @@ export class PendingRequestService {
       details?: ApprovalDetailRow[];
     },
   ): Promise<ApprovalDecision> {
+    run.signal?.throwIfAborted();
     const id = crypto.randomUUID();
     const details = (input.details ?? []).slice(0, 16);
     const created = this.store.createPendingRequest({
@@ -108,6 +109,7 @@ export class PendingRequestService {
       fields: SecretRequestField[];
     },
   ): Promise<SecretRequestOutcome> {
+    run.signal?.throwIfAborted();
     if (run.trigger !== "chat") {
       throw new ChatError(
         403,
@@ -195,7 +197,7 @@ export class PendingRequestService {
     });
   }
 
-  /** Approves a pending approval request and resumes the waiting MCP tool call. */
+  /** Approves a pending approval request and resumes the waiting tool call. */
   approve(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
     const req = this.requirePending(id, "approval", personId);
     const cleanNote = note?.trim() || null;
@@ -208,7 +210,7 @@ export class PendingRequestService {
     return publicPendingRequest(updated);
   }
 
-  /** Rejects a pending approval request and notifies the waiting MCP tool call. */
+  /** Rejects a pending approval request and notifies the waiting tool call. */
   reject(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
     const req = this.requirePending(id, "approval", personId);
     const cleanNote = note?.trim() || null;

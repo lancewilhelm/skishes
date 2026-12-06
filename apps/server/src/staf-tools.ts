@@ -1,0 +1,1554 @@
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, resolve, sep } from "node:path";
+import {
+  formatScheduleSummary,
+  GOOGLE_SERVICES,
+  isMcpToolEnabled,
+  isMemoryBlock,
+  type ApprovalDetailRow,
+  type CreateScheduledTaskRequest,
+  type MemoryBlock,
+  type ScheduledTask,
+  type SecretRequestField,
+  type TaskSchedule,
+  type UpdateScheduledTaskRequest,
+} from "@staf/protocol";
+import type { Agents } from "./agents.ts";
+import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
+import type { ChatService } from "./chat.ts";
+import type { MemoryBackend } from "./memory.ts";
+import {
+  type Calendar,
+  type CalendarEvent,
+  type CalendarEventInput,
+  describeWhen,
+  isDateTimeWithOffset,
+  parseEventWindow,
+  UNTRUSTED_CALENDAR_NOTICE,
+  windowOf,
+} from "./plugins/calendar.ts";
+import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "./plugins/gmail.ts";
+import type { GoogleAccount } from "./plugins/google.ts";
+import type { PendingRequestService } from "./requests.ts";
+import type { Scheduler } from "./scheduler.ts";
+import type { SecretStore } from "./secrets.ts";
+import type { Store } from "./store.ts";
+import { isScriptRun, type RunContext } from "./mcp/tokens.ts";
+
+interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: {
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
+}
+
+const REPORTING_SCHEMA = {
+  type: "string",
+  enum: ["always", "when-needed"],
+  description: "Use when-needed to let the agent finish without sending a report when nothing needs attention.",
+} as const;
+
+const SCHEDULE_SCHEMA = {
+  oneOf: [
+    {
+      type: "object",
+      required: ["type", "timeOfDay"],
+      properties: {
+        type: { const: "daily" },
+        timeOfDay: {
+          type: "string",
+          description: '24-hour local time in HH:MM format, such as "05:30" or "18:00".',
+        },
+        weekdays: {
+          type: "array",
+          items: { type: "integer", minimum: 0, maximum: 6 },
+          description: "Optional list of weekdays (0 = Sunday through 6 = Saturday). Omit for every day.",
+        },
+      },
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      required: ["type", "everyMinutes"],
+      properties: {
+        type: { const: "interval" },
+        everyMinutes: {
+          type: "integer",
+          minimum: 5,
+          maximum: 10080,
+          description: "Minutes between runs (5 to 10080).",
+        },
+      },
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      required: ["type", "runAt"],
+      properties: {
+        type: { const: "once" },
+        runAt: {
+          description: 'When to run once, either an ISO-8601 date-time string (such as "2026-11-27T08:00:00-05:00") or a Unix timestamp in milliseconds.',
+        },
+      },
+      additionalProperties: false,
+    },
+  ],
+};
+
+const CALENDAR_ID_PROPERTY = {
+  type: "string",
+  description: 'The calendar ID from calendar_list_calendars. Defaults to "primary", the person\'s own calendar.',
+};
+
+const NOTIFY_ATTENDEES_PROPERTY = {
+  type: "boolean",
+  description: "Whether Google emails the guests about this change. Set it only when the person asks. Defaults to false.",
+};
+
+/** The event fields that calendar_create_event and calendar_update_event share. */
+const EVENT_FIELD_PROPERTIES = {
+  calendarId: CALENDAR_ID_PROPERTY,
+  start: {
+    type: "string",
+    description:
+      'Start, as a date-time with an offset (such as "2026-12-08T15:00:00-05:00"), or a date (YYYY-MM-DD) for an all-day event. A change of time needs both start and end.',
+  },
+  end: {
+    type: "string",
+    description: "End, in the same form as start. For an all-day event, the day after the last day.",
+  },
+  timeZone: { type: "string", description: 'Optional IANA time zone for the event, such as "America/New_York".' },
+  location: { type: "string", description: "Optional place or address." },
+  description: { type: "string", description: "Optional notes for the event." },
+  attendees: {
+    type: "array",
+    items: { type: "string" },
+    description: "Guest email addresses. On a change, this is the full new guest list.",
+  },
+  notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
+};
+
+const STAF_TOOLS = [
+  {
+    name: "attach_file",
+    description:
+      "Attach a file from your workspace directly to your current reply so the person can preview or download it in Staf (for example, a generated PDF, image, CSV, or report).",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: {
+          type: "string",
+          description: "Path to the file inside your workspace (relative to your workspace root, or an absolute path inside it).",
+        },
+        name: {
+          type: "string",
+          description: "Optional display filename shown to the person. Defaults to the file's basename.",
+        },
+        mimeType: {
+          type: "string",
+          description: "Optional MIME type, such as application/pdf or image/png. Inferred from the filename if omitted.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_scheduled_tasks",
+    description: "List all scheduled tasks that belong to this agent, including their schedules, status, and last run outcome.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_scheduled_task",
+    description:
+      "Create a new scheduled task for this agent. Provide a prompt (runs the AI in a new Inbox thread), a workspace script (runs deterministically with `staf tool` access and zero AI tokens), or both (runs the script first and wakes the AI only if the script prints output). AI scheduled tasks run on Codex or Claude (never Antigravity) and keep fast mode off by default.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["name", "schedule"],
+      properties: {
+        name: { type: "string", description: "Short name for the task (up to 80 characters)." },
+        prompt: {
+          type: "string",
+          description: "The prompt sent to the agent when it runs. Omit or leave empty for a script-only task.",
+        },
+        script: {
+          type: ["string", "null"],
+          description:
+            'Optional shell command run in this agent\'s workspace first (such as "python3 scripts/check_mail.py"). The script can call enabled Staf tools via `staf tool <name> \'{...}\'`. If prompt is also set and stdout is empty, the AI run is skipped quietly.',
+        },
+        schedule: SCHEDULE_SCHEMA,
+        reporting: REPORTING_SCHEMA,
+        enabled: { type: "boolean", description: "Whether the task starts enabled. Defaults to true." },
+        harness: {
+          type: ["string", "null"],
+          enum: ["codex", "claude", null],
+          description: 'Optional provider override ("codex" or "claude"). Omit or pass null to use this agent\'s default harness.',
+        },
+        model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
+        effort: { type: ["string", "null"], description: "Optional reasoning level override, such as low or high." },
+        fast: { type: "boolean", description: "Whether to use fast mode (costs more). Defaults to false." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_scheduled_task",
+    description: "Update one of this agent's scheduled tasks, such as changing its schedule, prompt, script, or pausing and resuming it.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["taskId"],
+      properties: {
+        taskId: { type: "string", description: "The ID of the scheduled task to update." },
+        name: { type: "string", description: "New short name for the task." },
+        prompt: { type: "string", description: "New prompt for the task (or empty string for script-only)." },
+        script: { type: ["string", "null"], description: "New workspace script command, or null to remove." },
+        schedule: SCHEDULE_SCHEMA,
+        reporting: REPORTING_SCHEMA,
+        enabled: { type: "boolean", description: "Set false to pause the task or true to resume it." },
+        harness: {
+          type: ["string", "null"],
+          enum: ["codex", "claude", null],
+          description: 'Optional provider override ("codex" or "claude"), or null to use the agent\'s default.',
+        },
+        model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
+        effort: { type: ["string", "null"], description: "Optional reasoning level override, or null for the default." },
+        fast: { type: "boolean", description: "Whether to use fast mode." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_scheduled_task",
+    description: "Delete one of this agent's scheduled tasks by ID.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["taskId"],
+      properties: {
+        taskId: { type: "string", description: "The ID of the scheduled task to delete." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "conversation_search",
+    description:
+      "Search this agent's past conversations using full-text search to recall earlier discussions, facts, or decisions.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["query"],
+      properties: {
+        query: { type: "string", description: "Keywords or quoted phrases to search for." },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 25,
+          description: "Maximum number of matching messages to return. Defaults to 10.",
+        },
+        excludeCurrentThread: {
+          type: "boolean",
+          description: "Set true to skip matches from the current thread. Defaults to false.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "memory",
+    description:
+      'Manage this agent\'s saved memory across conversations in two small blocks: "profile" (about the person: preferences, routines, people, places) and "notes" (agent operational notes: how tasks are done, where things live, lessons learned). In scheduled runs, changes are saved as proposals for the person to review.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: {
+          type: "string",
+          enum: ["list", "add", "replace", "remove"],
+          description: "What to do with saved memory.",
+        },
+        block: {
+          type: "string",
+          enum: ["notes", "profile"],
+          description: 'Which memory block to target (required for add, replace, and remove; optional filter for list).',
+        },
+        text: {
+          type: "string",
+          description: "The concise entry text to save (required for add and replace).",
+        },
+        match: {
+          type: "string",
+          description: "Entry ID or a unique substring of the existing entry to update or remove (required for replace and remove).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "request_secret",
+    description:
+      "Ask the person for one or more secrets (such as an API key, OAuth client ID and secret, or password) in a private inline card. Values go straight into Staf's local host secret store and never appear in chat messages or model transcripts. Interactive chats only.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["title", "reason", "fields"],
+      properties: {
+        title: {
+          type: "string",
+          description: 'Short heading for the private card, such as "Gmail OAuth credentials".',
+        },
+        reason: {
+          type: "string",
+          description: "One or two plain sentences explaining why these values are needed.",
+        },
+        url: {
+          type: "string",
+          description: "Optional https:// URL to a setup or sign-in page, shown as a button on the card.",
+        },
+        fields: {
+          type: "array",
+          minItems: 1,
+          maxItems: 8,
+          description: "One entry per single-line input field. Never ask the person to combine two secrets into one field.",
+          items: {
+            type: "object",
+            required: ["name", "label"],
+            properties: {
+              name: {
+                type: "string",
+                description: 'Machine identifier for this field in the result, such as "client_id".',
+              },
+              label: {
+                type: "string",
+                description: 'Human-readable field label shown to the person, such as "Google OAuth Client ID".',
+              },
+              placeholder: {
+                type: "string",
+                description: "Optional placeholder text.",
+              },
+              secret: {
+                type: "boolean",
+                description: "Defaults to true (masked password input). Set false for non-secret identifiers such as an email address or client ID.",
+              },
+              saveAs: {
+                type: "string",
+                description:
+                  'Optional person-scoped key in Staf\'s secret store (such as "gmail.client_id" or "gmail.client_secret"). When set, Staf saves the value persistently across all of this person\'s agents; when omitted, Staf issues a short-lived one-use secretRef.',
+              },
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_secrets",
+    description:
+      "List the keys and labels of secrets currently saved in this person's Staf secret store. Never returns plaintext secret values.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_setup_status",
+    description:
+      "Check whether this person's Google connection has OAuth credentials saved, which services (Gmail, Google Calendar) are granted, and the exact OAuth callback URL to use during setup. Grants no access to mail or calendars.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_start_connect",
+    description:
+      "Generate a fresh Google OAuth2 sign-in link so the person can connect Gmail or Google Calendar to Staf after gmail.client_id and gmail.client_secret are saved. Adding a service keeps the ones already granted.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        service: {
+          type: "string",
+          enum: ["gmail", "calendar"],
+          description: 'The Google service to connect. Defaults to "gmail".',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_search",
+    description:
+      "Search messages in the person's connected Gmail account using Gmail search syntax (such as 'from:boss newer_than:7d' or 'is:unread label:inbox'). Returns headers and snippets.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Gmail search query, such as 'newer_than:2d' or 'from:newsletters@example.com'. Omit for recent messages.",
+        },
+        maxResults: {
+          type: "integer",
+          minimum: 1,
+          maximum: 25,
+          description: "Maximum number of messages to return (1 to 25). Defaults to 10.",
+        },
+        labelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: 'Optional Gmail label IDs to filter by, such as ["INBOX", "UNREAD"].',
+        },
+        includeSpamTrash: {
+          type: "boolean",
+          description: "Include Spam and Trash in results. Defaults to false.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_get_message",
+    description: "Read the full headers, body text, and attachment metadata of one Gmail message by ID.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["messageId"],
+      properties: {
+        messageId: { type: "string", description: "The Gmail message ID." },
+        maxBodyChars: {
+          type: "integer",
+          minimum: 200,
+          maximum: 40000,
+          description: "Maximum body characters to return. Defaults to 12000.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_get_thread",
+    description: "Read all messages in a Gmail thread by thread ID.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["threadId"],
+      properties: {
+        threadId: { type: "string", description: "The Gmail thread ID." },
+        maxBodyCharsPerMessage: {
+          type: "integer",
+          minimum: 200,
+          maximum: 40000,
+          description: "Maximum body characters per message. Defaults to 6000.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_list_labels",
+    description: "List all Gmail labels in the connected account.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_create_draft",
+    description:
+      "Create a draft email in the person's Gmail account without sending it. Safe for preparing replies for review.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["to", "subject", "body"],
+      properties: {
+        to: { type: "string", description: "Recipient email address(es), comma-separated." },
+        cc: { type: "string", description: "Optional CC address(es)." },
+        bcc: { type: "string", description: "Optional BCC address(es)." },
+        subject: { type: "string", description: "Email subject line." },
+        body: { type: "string", description: "Plain-text email body." },
+        replyToMessageId: {
+          type: "string",
+          description: "Optional Gmail message ID being replied to, so Gmail threads the draft properly.",
+        },
+        threadId: { type: "string", description: "Optional Gmail thread ID." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_send_message",
+    description:
+      "Send an email from the person's connected Gmail account. Always pauses for the person's explicit approval in an inline card before sending.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["to", "subject", "body"],
+      properties: {
+        to: { type: "string", description: "Recipient email address(es), comma-separated." },
+        cc: { type: "string", description: "Optional CC address(es)." },
+        bcc: { type: "string", description: "Optional BCC address(es)." },
+        subject: { type: "string", description: "Email subject line." },
+        body: { type: "string", description: "Plain-text email body." },
+        replyToMessageId: {
+          type: "string",
+          description: "Optional Gmail message ID being replied to.",
+        },
+        threadId: { type: "string", description: "Optional Gmail thread ID." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "gmail_modify_labels",
+    description:
+      'Add or remove Gmail labels on one or more messages (for example, remove "INBOX" to archive or remove "UNREAD" to mark read). Always pauses for the person\'s approval before modifying mail.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["messageIds"],
+      properties: {
+        messageIds: {
+          type: "array",
+          minItems: 1,
+          maxItems: 50,
+          items: { type: "string" },
+          description: "Gmail message IDs to update.",
+        },
+        addLabelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Label IDs to add.",
+        },
+        removeLabelIds: {
+          type: "array",
+          items: { type: "string" },
+          description: 'Label IDs to remove, such as ["INBOX"] or ["UNREAD"].',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_list_calendars",
+    description: "List the calendars in the person's connected Google Calendar, with each calendar's ID, name, and time zone.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "calendar_list_events",
+    description:
+      "List events in a time range on one of the person's Google calendars, in start order, with recurring events expanded. Defaults to the primary calendar and the next 7 days.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        calendarId: CALENDAR_ID_PROPERTY,
+        timeMin: {
+          type: "string",
+          description: 'Start of the range, as a date-time with an offset, such as "2026-12-08T00:00:00-05:00". Defaults to now.',
+        },
+        timeMax: {
+          type: "string",
+          description: "End of the range, as a date-time with an offset. Defaults to 7 days after timeMin.",
+        },
+        query: { type: "string", description: "Optional text to search for in event titles, descriptions, locations, and guests." },
+        maxResults: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum number of events to return (1 to 100). Defaults to 25.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_get_event",
+    description: "Read one Google Calendar event by ID, with its time, place, description, and guests.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["eventId"],
+      properties: {
+        eventId: { type: "string", description: "The event ID." },
+        calendarId: CALENDAR_ID_PROPERTY,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_create_event",
+    description:
+      "Propose a new event on the person's Google Calendar. Always pauses for the person's approval in an inline card before Staf creates it. Google emails the guests only when notifyAttendees is true.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["title", "start", "end"],
+      properties: {
+        title: { type: "string", description: "The event title." },
+        ...EVENT_FIELD_PROPERTIES,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_update_event",
+    description:
+      "Propose a change to an event on the person's Google Calendar. Fields that you leave out stay as they are. Always pauses for the person's approval before Staf changes it.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["eventId"],
+      properties: {
+        eventId: { type: "string", description: "The event ID." },
+        title: { type: "string", description: "A new event title." },
+        ...EVENT_FIELD_PROPERTIES,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "calendar_delete_event",
+    description:
+      "Propose deleting an event from the person's Google Calendar. Always pauses for the person's approval before Staf deletes it.",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["eventId"],
+      properties: {
+        eventId: { type: "string", description: "The event ID." },
+        calendarId: CALENDAR_ID_PROPERTY,
+        notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
+      },
+      additionalProperties: false,
+    },
+  },
+] as const satisfies readonly ToolDefinition[];
+
+interface StafToolsDeps {
+  store: Store;
+  agents: Agents;
+  chat: ChatService;
+  scheduler: Scheduler;
+  memory: MemoryBackend;
+  secrets: SecretStore;
+  requests: PendingRequestService;
+  google: GoogleAccount;
+  gmail: Gmail;
+  calendar: Calendar;
+}
+
+type ToolArguments = Record<string, unknown>;
+type ToolName = (typeof STAF_TOOLS)[number]["name"];
+
+type ToolResult =
+  | { kind: "success"; data: Record<string, unknown> }
+  | { kind: "error"; message: string }
+  | { kind: "unknown-tool"; message: string };
+
+const success = (data: Record<string, unknown>): ToolResult => ({ kind: "success", data });
+
+class ToolInputError extends Error {}
+
+/** Owns the built-in tools and their permissions across runtimes. */
+export class StafTools {
+  constructor(private readonly deps: StafToolsDeps) {}
+
+  forTurn(run: RunContext) {
+    return {
+      list: () => this.list(run),
+      call: (name: string, args: ToolArguments) => this.call(run, name, args),
+    };
+  }
+
+  list(scope: Pick<RunContext, "agentId" | "personId">): readonly ToolDefinition[] {
+    const agent = this.deps.agents.get(scope.agentId, scope.personId);
+    return agent ? STAF_TOOLS.filter(({ name }) => isMcpToolEnabled(name, agent.tools)) : [];
+  }
+
+  async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
+    const name = STAF_TOOLS.find((tool) => tool.name === requestedName)?.name;
+    if (!name) return { kind: "unknown-tool", message: `Unknown tool: ${requestedName}` };
+
+    try {
+      this.requireToolAccess(run, name);
+      if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name)) {
+        throw new ToolInputError(
+          `The tool "${name}" requires an active conversation thread and cannot be called from a background script. Print output from your script so Staf wakes the agent in a thread instead.`,
+        );
+      }
+      switch (name) {
+        case "attach_file":
+          return success(this.attachFile(run, args));
+        case "list_scheduled_tasks":
+          return success(this.listScheduledTasks(run));
+        case "create_scheduled_task":
+          return success(this.createScheduledTask(run, args));
+        case "update_scheduled_task":
+          return success(this.updateScheduledTask(run, args));
+        case "delete_scheduled_task":
+          return success(this.deleteScheduledTask(run, args));
+        case "conversation_search":
+          return success(this.conversationSearch(run, args));
+        case "memory":
+          return success(this.handleMemory(run, args));
+        case "request_secret":
+          return success(await this.handleRequestSecret(run, args));
+        case "list_secrets":
+          return success(this.handleListSecrets(run));
+        case "gmail_setup_status":
+          return success(this.handleGmailSetupStatus(run));
+        case "gmail_start_connect":
+          return success(this.handleGmailStartConnect(run, args));
+        case "gmail_search":
+          return success(await this.handleGmailSearch(run, args));
+        case "gmail_get_message":
+          return success(await this.handleGmailGetMessage(run, args));
+        case "gmail_get_thread":
+          return success(await this.handleGmailGetThread(run, args));
+        case "gmail_list_labels":
+          return success(await this.handleGmailListLabels(run));
+        case "gmail_create_draft":
+          return success(await this.handleGmailCreateDraft(run, args));
+        case "gmail_send_message":
+          return success(await this.handleGmailSendMessage(run, args));
+        case "gmail_modify_labels":
+          return success(await this.handleGmailModifyLabels(run, args));
+        case "calendar_list_calendars":
+          return success(await this.handleCalendarListCalendars(run));
+        case "calendar_list_events":
+          return success(await this.handleCalendarListEvents(run, args));
+        case "calendar_get_event":
+          return success(await this.handleCalendarGetEvent(run, args));
+        case "calendar_create_event":
+          return success(await this.handleCalendarCreateEvent(run, args));
+        case "calendar_update_event":
+          return success(await this.handleCalendarUpdateEvent(run, args));
+        case "calendar_delete_event":
+          return success(await this.handleCalendarDeleteEvent(run, args));
+      }
+    } catch (error) {
+      return { kind: "error", message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private requireToolAccess(run: RunContext, name: ToolName): void {
+    run.signal?.throwIfAborted();
+    const agent = this.deps.agents.get(run.agentId, run.personId);
+    if (!agent || !isMcpToolEnabled(name, agent.tools)) {
+      throw new ToolInputError(`The tool "${name}" is disabled for this agent.`);
+    }
+  }
+
+  private attachFile(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const rawPath = requireString(args.path, "Provide a file path inside your workspace.");
+    const customName = optionalString(args.name, "name");
+    const customMime = optionalString(args.mimeType, "mimeType");
+
+    const agent = this.deps.agents.get(run.agentId, run.personId);
+    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+
+    const workspaceReal = realpathSync(agent.workspace);
+    const candidate = resolve(workspaceReal, rawPath);
+    if (!existsSync(candidate)) {
+      throw new ToolInputError(`The file "${rawPath}" does not exist in your workspace.`);
+    }
+    const targetReal = realpathSync(candidate);
+    if (targetReal !== workspaceReal && !targetReal.startsWith(workspaceReal + sep)) {
+      throw new ToolInputError("You can only attach files that live inside your workspace.");
+    }
+    const stat = statSync(targetReal);
+    if (!stat.isFile()) {
+      throw new ToolInputError(`"${rawPath}" is not a regular file.`);
+    }
+    if (stat.size === 0) {
+      throw new ToolInputError("The file is empty.");
+    }
+    if (stat.size > MAX_ATTACHMENT_BYTES) {
+      throw new ToolInputError("Attachments must be 25 MB or smaller.");
+    }
+
+    const bytes = new Uint8Array(readFileSync(targetReal));
+    const attachment = this.deps.chat.attachToMessage(
+      run.threadId,
+      run.messageId,
+      {
+        name: customName ?? basename(targetReal),
+        mimeType: customMime ?? null,
+        bytes,
+      },
+      run.personId,
+      true,
+    );
+    return {
+      attached: true,
+      id: attachment.id,
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+    };
+  }
+
+  private listScheduledTasks(run: RunContext): Record<string, unknown> {
+    const tasks = this.deps.scheduler.listTasks(run.agentId, run.personId);
+    return {
+      tasks: tasks.map(formatTaskForTool),
+    };
+  }
+
+  private createScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const name = requireString(args.name, "Give the scheduled task a name.");
+    const prompt = typeof args.prompt === "string" ? args.prompt : "";
+    const script = optionalNullableString(args.script, "script");
+    if (!prompt.trim() && !script) {
+      throw new ToolInputError("Provide a prompt, a workspace script, or both for this scheduled task.");
+    }
+    if (args.schedule === undefined) {
+      throw new ToolInputError("Include a schedule for the task.");
+    }
+    const schedule = parseToolSchedule(args.schedule);
+    const reporting = readTaskReporting(args.reporting);
+    const enabled = optionalBoolean(args.enabled, "enabled");
+    const harness = optionalNullableString(args.harness, "harness");
+    const model = optionalNullableString(args.model, "model");
+    const effort = optionalEffort(args.effort);
+    const fast = optionalBoolean(args.fast, "fast");
+
+    const input: CreateScheduledTaskRequest = {
+      name,
+      prompt,
+      ...(script !== undefined ? { script } : {}),
+      schedule,
+      ...(reporting !== undefined ? { reporting } : {}),
+      ...(enabled !== undefined ? { enabled } : {}),
+      ...(harness !== undefined ? { harness } : {}),
+      ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
+      ...(fast !== undefined ? { fast } : {}),
+    };
+    const task = this.deps.scheduler.createTask(run.agentId, input, Date.now(), run.personId);
+    return { task: formatTaskForTool(task) };
+  }
+
+  private updateScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to update.");
+    const existing = this.deps.store.getScheduledTask(taskId);
+    if (!existing || existing.personId !== run.personId || existing.agentId !== run.agentId) {
+      throw new ToolInputError("That scheduled task does not exist for this agent.");
+    }
+
+    const patch: UpdateScheduledTaskRequest = {};
+    if (args.name !== undefined) patch.name = requireString(args.name, "The task name must be non-empty text.");
+    if (args.prompt !== undefined) {
+      if (typeof args.prompt !== "string") throw new ToolInputError("The task prompt must be text.");
+      patch.prompt = args.prompt;
+    }
+    const script = optionalNullableString(args.script, "script");
+    if (script !== undefined) patch.script = script;
+    if (args.schedule !== undefined) patch.schedule = parseToolSchedule(args.schedule);
+    if (args.reporting !== undefined) patch.reporting = readTaskReporting(args.reporting);
+    const enabled = optionalBoolean(args.enabled, "enabled");
+    if (enabled !== undefined) patch.enabled = enabled;
+    const harness = optionalNullableString(args.harness, "harness");
+    if (harness !== undefined) patch.harness = harness;
+    const model = optionalNullableString(args.model, "model");
+    if (model !== undefined) patch.model = model;
+    const effort = optionalEffort(args.effort);
+    if (effort !== undefined) patch.effort = effort;
+    const fast = optionalBoolean(args.fast, "fast");
+    if (fast !== undefined) patch.fast = fast;
+
+    const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
+    return { task: formatTaskForTool(updated) };
+  }
+
+  private deleteScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to delete.");
+    const existing = this.deps.store.getScheduledTask(taskId);
+    if (!existing || existing.personId !== run.personId || existing.agentId !== run.agentId) {
+      throw new ToolInputError("That scheduled task does not exist for this agent.");
+    }
+    this.deps.scheduler.deleteTask(taskId, run.personId);
+    return { deleted: true, taskId };
+  }
+
+  private conversationSearch(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const query = requireString(args.query, "Provide a search query.");
+    let limit = 10;
+    if (args.limit !== undefined) {
+      if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 25) {
+        throw new ToolInputError("limit must be an integer between 1 and 25.");
+      }
+      limit = args.limit;
+    }
+    const excludeCurrentThread = optionalBoolean(args.excludeCurrentThread, "excludeCurrentThread") ?? false;
+    const results = this.deps.store.searchMessages(run.agentId, query, {
+      limit,
+      personId: run.personId,
+      ...(excludeCurrentThread ? { excludeThreadId: run.threadId } : {}),
+    });
+    return {
+      query,
+      count: results.length,
+      results: results.map((hit) => ({
+        threadId: hit.threadId,
+        threadTitle: hit.threadTitle,
+        threadSource: hit.threadSource,
+        messageId: hit.messageId,
+        role: hit.role,
+        createdAt: hit.createdAt,
+        createdAtIso: new Date(hit.createdAt).toISOString(),
+        snippet: hit.snippet,
+      })),
+    };
+  }
+
+  private handleMemory(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const action = args.action;
+    if (action !== "list" && action !== "add" && action !== "replace" && action !== "remove") {
+      throw new ToolInputError('action must be "list", "add", "replace", or "remove".');
+    }
+    let block: MemoryBlock | undefined;
+    if (args.block !== undefined) {
+      if (!isMemoryBlock(args.block)) {
+        throw new ToolInputError('block must be "notes" or "profile".');
+      }
+      block = args.block;
+    }
+    const text = optionalString(args.text, "text");
+    const match = optionalString(args.match, "match");
+    return this.deps.memory.applyToolCall(run, {
+      action,
+      ...(block ? { block } : {}),
+      ...(text !== undefined ? { text } : {}),
+      ...(match !== undefined ? { match } : {}),
+    });
+  }
+
+  private async handleRequestSecret(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const title = requireString(args.title, "Give the secret request a title.");
+    const reason = requireString(args.reason, "Explain why this secret is needed.");
+    const url = optionalString(args.url, "url");
+    if (!Array.isArray(args.fields) || args.fields.length === 0) {
+      throw new ToolInputError("Include at least one field in fields.");
+    }
+    const fields: SecretRequestField[] = args.fields.map((item, idx) => {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) {
+        throw new ToolInputError(`fields[${idx}] must be an object.`);
+      }
+      const obj = item as Record<string, unknown>;
+      const name = requireString(obj.name, `fields[${idx}].name must be a non-empty string.`);
+      const label = requireString(obj.label, `fields[${idx}].label must be a non-empty string.`);
+      const placeholder = optionalString(obj.placeholder, `fields[${idx}].placeholder`);
+      const secret = optionalBoolean(obj.secret, `fields[${idx}].secret`) ?? true;
+      const saveAs = optionalString(obj.saveAs, `fields[${idx}].saveAs`);
+      return {
+        name,
+        label,
+        ...(placeholder ? { placeholder } : {}),
+        secret,
+        ...(saveAs ? { saveAs } : {}),
+      };
+    });
+
+    const outcome = await this.deps.requests.requestSecret(run, {
+      title,
+      reason,
+      ...(url ? { url } : {}),
+      fields,
+    });
+    return { ...outcome };
+  }
+
+  private handleListSecrets(run: RunContext): Record<string, unknown> {
+    return {
+      secrets: this.deps.secrets.listSummaries(run.personId),
+    };
+  }
+
+  private handleGmailSetupStatus(run: RunContext): Record<string, unknown> {
+    const status = this.deps.google.getStatus(undefined, run.personId);
+    const agent = this.deps.agents.get(run.agentId, run.personId);
+    const agentAccess = {
+      read: agent?.tools.gmail_read ?? false,
+      write: agent?.tools.gmail_write ?? false,
+    };
+    let setupNote = status.usingSharedClient
+      ? "The household Google OAuth app is already configured. Call gmail_start_connect to get a sign-in link for this person's Gmail account."
+      : "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.";
+    const gmailGranted = status.services.includes("gmail");
+    if (gmailGranted && !agentAccess.read && !agentAccess.write) {
+      setupNote =
+        "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.";
+    } else if (gmailGranted) {
+      setupNote = "Gmail is connected and enabled for this agent.";
+    }
+    if (status.connected && !status.services.includes("calendar")) {
+      setupNote += ' Google Calendar is not granted yet. Call gmail_start_connect with service "calendar" to add it; Google keeps the services already granted.';
+    }
+    return {
+      ...status,
+      agentAccess,
+      calendarAccess: {
+        read: agent?.tools.calendar_read ?? false,
+        write: agent?.tools.calendar_write ?? false,
+      },
+      secretKeys: {
+        clientId: "gmail.client_id",
+        clientSecret: "gmail.client_secret",
+      },
+      setupNote,
+    };
+  }
+
+  private handleGmailStartConnect(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const service = args.service ?? "gmail";
+    const known = GOOGLE_SERVICES.find((item) => item.id === service);
+    if (!known) throw new ToolInputError('service must be "gmail" or "calendar".');
+    const started = this.deps.google.startConnect([known.id], undefined, run.personId);
+    return {
+      url: started.url,
+      redirectUri: started.redirectUri,
+      note: `Share this link with the person so they can authorize ${known.name} in their browser. Google keeps the services that they already granted. Once they finish, ${known.name} is connected across all of their agents that have its tools enabled.`,
+    };
+  }
+
+  private async handleGmailSearch(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const query = optionalString(args.query, "query");
+    let maxResults = 10;
+    if (args.maxResults !== undefined) {
+      if (typeof args.maxResults !== "number" || !Number.isInteger(args.maxResults) || args.maxResults < 1 || args.maxResults > 25) {
+        throw new ToolInputError("maxResults must be an integer between 1 and 25.");
+      }
+      maxResults = args.maxResults;
+    }
+    const labelIds = optionalStringArray(args.labelIds, "labelIds");
+    const includeSpamTrash = optionalBoolean(args.includeSpamTrash, "includeSpamTrash") ?? false;
+    const result = await this.deps.gmail.searchMessages(
+      {
+        ...(query ? { query } : {}),
+        maxResults,
+        ...(labelIds ? { labelIds } : {}),
+        includeSpamTrash,
+      },
+      run.personId,
+    );
+    return {
+      _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
+      query: query ?? "",
+      count: result.messages.length,
+      resultSizeEstimate: result.resultSizeEstimate,
+      messages: result.messages,
+    };
+  }
+
+  private async handleGmailGetMessage(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const messageId = requireString(args.messageId, "Provide a Gmail messageId.");
+    let maxBodyChars = 12_000;
+    if (args.maxBodyChars !== undefined) {
+      if (typeof args.maxBodyChars !== "number" || !Number.isInteger(args.maxBodyChars) || args.maxBodyChars < 200 || args.maxBodyChars > 40_000) {
+        throw new ToolInputError("maxBodyChars must be an integer between 200 and 40000.");
+      }
+      maxBodyChars = args.maxBodyChars;
+    }
+    const message = await this.deps.gmail.getMessage(messageId, maxBodyChars, run.personId);
+    return {
+      _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
+      message,
+    };
+  }
+
+  private async handleGmailGetThread(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const threadId = requireString(args.threadId, "Provide a Gmail threadId.");
+    let maxBodyCharsPerMessage = 6000;
+    if (args.maxBodyCharsPerMessage !== undefined) {
+      if (
+        typeof args.maxBodyCharsPerMessage !== "number" ||
+        !Number.isInteger(args.maxBodyCharsPerMessage) ||
+        args.maxBodyCharsPerMessage < 200 ||
+        args.maxBodyCharsPerMessage > 40_000
+      ) {
+        throw new ToolInputError("maxBodyCharsPerMessage must be an integer between 200 and 40000.");
+      }
+      maxBodyCharsPerMessage = args.maxBodyCharsPerMessage;
+    }
+    const thread = await this.deps.gmail.getThread(threadId, maxBodyCharsPerMessage, run.personId);
+    return {
+      _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
+      ...thread,
+    };
+  }
+
+  private async handleGmailListLabels(run: RunContext): Promise<Record<string, unknown>> {
+    const labels = await this.deps.gmail.listLabels(run.personId);
+    return { count: labels.length, labels };
+  }
+
+  private async handleGmailCreateDraft(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const to = requireString(args.to, "Provide a recipient in to.");
+    const subject = requireString(args.subject, "Provide an email subject.");
+    const body = typeof args.body === "string" ? args.body : "";
+    if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
+    const cc = optionalString(args.cc, "cc");
+    const bcc = optionalString(args.bcc, "bcc");
+    const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
+    const threadId = optionalString(args.threadId, "threadId");
+
+    const draft = await this.deps.gmail.createDraft(
+      {
+        to,
+        subject,
+        body,
+        ...(cc ? { cc } : {}),
+        ...(bcc ? { bcc } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+        ...(threadId ? { threadId } : {}),
+      },
+      run.personId,
+    );
+    return { created: true, ...draft };
+  }
+
+  private async handleGmailSendMessage(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const to = requireString(args.to, "Provide a recipient in to.");
+    const subject = requireString(args.subject, "Provide an email subject.");
+    const body = typeof args.body === "string" ? args.body : "";
+    if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
+    const cc = optionalString(args.cc, "cc");
+    const bcc = optionalString(args.bcc, "bcc");
+    const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
+    const threadId = optionalString(args.threadId, "threadId");
+
+    const status = this.deps.google.getStatus(undefined, run.personId);
+    if (!status.services.includes("gmail")) {
+      throw new ToolInputError(
+        "Gmail is not connected yet. Connect Gmail in Settings → Integrations before sending mail.",
+      );
+    }
+
+    const previewBody = body.length > 2000 ? `${body.slice(0, 2000)}\n… [truncated in preview]` : body;
+    const details = [
+      ...(status.email ? [{ label: "From", value: status.email }] : []),
+      { label: "To", value: to },
+      ...(cc ? [{ label: "Cc", value: cc }] : []),
+      ...(bcc ? [{ label: "Bcc", value: bcc }] : []),
+      { label: "Subject", value: subject },
+      { label: "Message", value: previewBody },
+    ];
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "gmail_send_message",
+      title: "Send email",
+      summary: `Send an email to ${to} via Gmail.`,
+      details,
+    });
+    if (decision.decision !== "approved") {
+      return {
+        sent: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve sending this email.",
+      };
+    }
+
+    this.requireToolAccess(run, "gmail_send_message");
+    const sent = await this.deps.gmail.sendMessage(
+      {
+        to,
+        subject,
+        body,
+        ...(cc ? { cc } : {}),
+        ...(bcc ? { bcc } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+        ...(threadId ? { threadId } : {}),
+      },
+      run.personId,
+    );
+    return { sent: true, approved: true, ...sent };
+  }
+
+  private async handleGmailModifyLabels(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const messageIds = optionalStringArray(args.messageIds, "messageIds");
+    if (!messageIds || messageIds.length === 0) {
+      throw new ToolInputError("Provide at least one Gmail messageId in messageIds.");
+    }
+    if (messageIds.length > 50) {
+      throw new ToolInputError("You can modify at most 50 messages at once.");
+    }
+    const addLabelIds = optionalStringArray(args.addLabelIds, "addLabelIds") ?? [];
+    const removeLabelIds = optionalStringArray(args.removeLabelIds, "removeLabelIds") ?? [];
+    if (addLabelIds.length === 0 && removeLabelIds.length === 0) {
+      throw new ToolInputError("Specify at least one label in addLabelIds or removeLabelIds.");
+    }
+
+    const status = this.deps.google.getStatus(undefined, run.personId);
+    if (!status.services.includes("gmail")) {
+      throw new ToolInputError("Gmail is not connected yet. Connect Gmail in Settings → Integrations first.");
+    }
+
+    const details = [
+      { label: "Messages", value: `${messageIds.length} message${messageIds.length === 1 ? "" : "s"}` },
+      ...(addLabelIds.length > 0 ? [{ label: "Add labels", value: addLabelIds.join(", ") }] : []),
+      ...(removeLabelIds.length > 0 ? [{ label: "Remove labels", value: removeLabelIds.join(", ") }] : []),
+    ];
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "gmail_modify_labels",
+      title: "Update Gmail labels",
+      summary: `Modify labels on ${messageIds.length} Gmail message${messageIds.length === 1 ? "" : "s"}.`,
+      details,
+    });
+    if (decision.decision !== "approved") {
+      return {
+        modified: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve modifying these Gmail labels.",
+      };
+    }
+
+    this.requireToolAccess(run, "gmail_modify_labels");
+    const result = await this.deps.gmail.modifyLabels(
+      {
+        messageIds,
+        addLabelIds,
+        removeLabelIds,
+      },
+      run.personId,
+    );
+    return { modified: true, approved: true, ...result };
+  }
+
+  private async handleCalendarListCalendars(run: RunContext): Promise<Record<string, unknown>> {
+    const calendars = await this.deps.calendar.listCalendars(run.personId);
+    return { _untrustedExternalContent: UNTRUSTED_CALENDAR_NOTICE, count: calendars.length, calendars };
+  }
+
+  private async handleCalendarListEvents(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const timeMin = optionalString(args.timeMin, "timeMin");
+    const timeMax = optionalString(args.timeMax, "timeMax");
+    for (const [field, value] of [["timeMin", timeMin], ["timeMax", timeMax]] as const) {
+      if (value !== undefined && !isDateTimeWithOffset(value)) {
+        throw new ToolInputError(`${field} must be a date-time with an offset, such as "2026-12-08T00:00:00-05:00".`);
+      }
+    }
+    const query = optionalString(args.query, "query");
+    let maxResults = 25;
+    if (args.maxResults !== undefined) {
+      if (typeof args.maxResults !== "number" || !Number.isInteger(args.maxResults) || args.maxResults < 1 || args.maxResults > 100) {
+        throw new ToolInputError("maxResults must be an integer between 1 and 100.");
+      }
+      maxResults = args.maxResults;
+    }
+    const events = await this.deps.calendar.listEvents(
+      {
+        calendarId,
+        maxResults,
+        ...(timeMin ? { timeMin } : {}),
+        ...(timeMax ? { timeMax } : {}),
+        ...(query ? { query } : {}),
+      },
+      run.personId,
+    );
+    return { _untrustedExternalContent: UNTRUSTED_CALENDAR_NOTICE, calendarId, count: events.length, events };
+  }
+
+  private async handleCalendarGetEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const eventId = requireString(args.eventId, "Provide the eventId.");
+    const event = await this.deps.calendar.getEvent(calendarIdArg(args), eventId, run.personId);
+    return { _untrustedExternalContent: UNTRUSTED_CALENDAR_NOTICE, event };
+  }
+
+  private async handleCalendarCreateEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const input = parseEventInput(args, true);
+    const notify = optionalBoolean(args.notifyAttendees, "notifyAttendees") ?? false;
+    const target = await this.calendarForApproval(run, calendarId);
+    const when = describeWhen(input.window!, target.timeZone);
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "calendar_create_event",
+      title: "Add calendar event",
+      summary: `Add "${input.title}" to ${target.label} on ${when}.`,
+      details: [
+        { label: "Event", value: input.title! },
+        { label: "When", value: when },
+        { label: "Calendar", value: target.label },
+        { label: "Guests", value: guestList(input.attendees ?? []) },
+        ...(input.location ? [{ label: "Location", value: input.location }] : []),
+        ...(input.description ? [{ label: "Notes", value: preview(input.description) }] : []),
+        notifyRow(notify),
+      ],
+    });
+    if (decision.decision !== "approved") {
+      return {
+        created: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve adding this event.",
+      };
+    }
+    this.requireToolAccess(run, "calendar_create_event");
+    const event = await this.deps.calendar.createEvent(calendarId, input, notify, run.personId);
+    return { created: true, approved: true, event };
+  }
+
+  private async handleCalendarUpdateEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const eventId = requireString(args.eventId, "Provide the eventId of the event to change.");
+    const input = parseEventInput(args, false);
+    const notify = optionalBoolean(args.notifyAttendees, "notifyAttendees") ?? false;
+    const target = await this.calendarForApproval(run, calendarId);
+    const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
+    const changes = [
+      ...(input.title !== undefined ? [{ label: "New title", value: input.title }] : []),
+      ...(input.window ? [{ label: "New time", value: describeWhen(input.window, target.timeZone) }] : []),
+      ...(input.location !== undefined ? [{ label: "New location", value: input.location }] : []),
+      ...(input.description !== undefined ? [{ label: "New notes", value: preview(input.description) }] : []),
+      ...(input.attendees ? [{ label: "New guests", value: guestList(input.attendees) }] : []),
+    ];
+    if (changes.length === 0) {
+      throw new ToolInputError("Provide at least one field to change: title, start and end, location, description, or attendees.");
+    }
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "calendar_update_event",
+      title: "Change calendar event",
+      summary: `Change "${current.title}" on ${target.label}.`,
+      details: [...this.describeEvent(current, target), ...changes, notifyRow(notify)],
+    });
+    if (decision.decision !== "approved") {
+      return {
+        updated: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve changing this event.",
+      };
+    }
+    this.requireToolAccess(run, "calendar_update_event");
+    const event = await this.deps.calendar.updateEvent(calendarId, eventId, input, notify, run.personId);
+    return { updated: true, approved: true, event };
+  }
+
+  private async handleCalendarDeleteEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const calendarId = calendarIdArg(args);
+    const eventId = requireString(args.eventId, "Provide the eventId of the event to delete.");
+    const notify = optionalBoolean(args.notifyAttendees, "notifyAttendees") ?? false;
+    const target = await this.calendarForApproval(run, calendarId);
+    const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
+
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "calendar_delete_event",
+      title: "Delete calendar event",
+      summary: `Delete "${current.title}" from ${target.label}.`,
+      details: [...this.describeEvent(current, target), notifyRow(notify)],
+    });
+    if (decision.decision !== "approved") {
+      return {
+        deleted: false,
+        approved: false,
+        decision: decision.decision,
+        reason: decision.note ?? "The person did not approve deleting this event.",
+      };
+    }
+    this.requireToolAccess(run, "calendar_delete_event");
+    await this.deps.calendar.deleteEvent(calendarId, eventId, notify, run.personId);
+    return { deleted: true, approved: true, eventId, calendarId };
+  }
+
+  /** Names the calendar on an approval card. Fails before the card when Calendar is not connected. */
+  private async calendarForApproval(
+    run: RunContext,
+    calendarId: string,
+  ): Promise<{ label: string; timeZone: string | null }> {
+    if (!this.deps.google.hasService("calendar", run.personId)) {
+      throw new ToolInputError(
+        "Google Calendar is not connected yet. Add Google Calendar to your Google connection in Settings → Integrations.",
+      );
+    }
+    try {
+      const info = await this.deps.calendar.getCalendar(calendarId, run.personId);
+      return { label: info.primary ? `${info.name} (primary calendar)` : info.name, timeZone: info.timeZone };
+    } catch {
+      // The card can still name the calendar by its ID.
+      return { label: calendarId === "primary" ? "Primary calendar" : calendarId, timeZone: null };
+    }
+  }
+
+  private describeEvent(event: CalendarEvent, target: { label: string; timeZone: string | null }): ApprovalDetailRow[] {
+    return [
+      { label: "Event", value: event.title },
+      { label: "When", value: describeWhen(windowOf(event), target.timeZone) },
+      { label: "Calendar", value: target.label },
+      { label: "Guests", value: guestList(event.attendees.map((guest) => guest.email)) },
+    ];
+  }
+}
+
+const SCRIPT_BLOCKED_TOOLS = new Set([
+  "attach_file",
+  "request_secret",
+  "gmail_send_message",
+  "gmail_modify_labels",
+  "calendar_create_event",
+  "calendar_update_event",
+  "calendar_delete_event",
+]);
+
+function calendarIdArg(args: Record<string, unknown>): string {
+  return optionalString(args.calendarId, "calendarId") ?? "primary";
+}
+
+/** Reads the event fields of a create (which needs a title, start, and end) or a change. */
+function parseEventInput(args: Record<string, unknown>, isNew: boolean): CalendarEventInput {
+  const title = isNew ? requireString(args.title, "Provide the event title.") : optionalString(args.title, "title");
+  const start = optionalString(args.start, "start");
+  const end = optionalString(args.end, "end");
+  const timeZone = optionalString(args.timeZone, "timeZone");
+  if (isNew && (!start || !end)) throw new ToolInputError("Provide the event's start and end.");
+  if (Boolean(start) !== Boolean(end)) throw new ToolInputError("A change of time needs both start and end.");
+  if (timeZone && !start) throw new ToolInputError("timeZone needs start and end.");
+  const location = optionalString(args.location, "location");
+  const description = optionalString(args.description, "description");
+  const attendees = optionalStringArray(args.attendees, "attendees");
+  return {
+    ...(title !== undefined ? { title } : {}),
+    ...(start && end ? { window: parseEventWindow(start, end, timeZone) } : {}),
+    ...(location !== undefined ? { location } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(attendees ? { attendees } : {}),
+  };
+}
+
+function guestList(emails: string[]): string {
+  return emails.length > 0 ? emails.join(", ") : "None";
+}
+
+function notifyRow(notify: boolean): ApprovalDetailRow {
+  return {
+    label: "Notify guests",
+    value: notify ? "Yes. Google emails the guests about this change." : "No. Google does not email the guests.",
+  };
+}
+
+function preview(text: string): string {
+  return text.length > 2000 ? `${text.slice(0, 2000)}\n… [truncated in preview]` : text;
+}
+
+function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
+  return {
+    id: task.id,
+    name: task.name,
+    prompt: task.prompt,
+    script: task.script,
+    schedule: task.schedule,
+    scheduleSummary: formatScheduleSummary(task.schedule),
+    reporting: task.reporting,
+    enabled: task.enabled,
+    harness: task.harness,
+    model: task.model,
+    effort: task.effort,
+    fast: task.fast,
+    nextRunAt: task.nextRunAt,
+    nextRunAtIso: task.nextRunAt ? new Date(task.nextRunAt).toISOString() : null,
+    lastRunAt: task.lastRunAt,
+    lastRunAtIso: task.lastRunAt ? new Date(task.lastRunAt).toISOString() : null,
+    lastRunStatus: task.lastRunStatus,
+    lastRunError: task.lastRunError,
+  };
+}
+
+function readTaskReporting(value: unknown) {
+  if (value === undefined || value === "always" || value === "when-needed") return value;
+  throw new ToolInputError('Reporting must be "always" or "when-needed".');
+}
+
+/** Accepts ISO-8601 strings as well as Unix timestamps for `once.runAt`. */
+function parseToolSchedule(raw: unknown): TaskSchedule {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ToolInputError("The schedule must be an object.");
+  }
+  const data = raw as Record<string, unknown>;
+  if (data.type === "once" && typeof data.runAt === "string") {
+    const parsed = Date.parse(data.runAt);
+    if (!Number.isFinite(parsed)) {
+      throw new ToolInputError(`"${data.runAt}" is not a valid date and time.`);
+    }
+    return { type: "once", runAt: parsed };
+  }
+  return data as unknown as TaskSchedule;
+}
+
+function requireString(value: unknown, message: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new ToolInputError(message);
+  return value.trim();
+}
+
+function optionalString(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim()) {
+    throw new ToolInputError(`${field} must be a non-empty string.`);
+  }
+  return value.trim();
+}
+
+function optionalNullableString(value: unknown, field: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === "string" && value.trim()) return value.trim();
+  throw new ToolInputError(`${field} must be a non-empty string or null.`);
+}
+
+function optionalEffort(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === "string" && /^[a-z]{1,16}$/.test(value)) return value;
+  throw new ToolInputError('effort must be a word such as "low" or "high", or null.');
+}
+
+function optionalBoolean(value: unknown, field: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "boolean") return value;
+  throw new ToolInputError(`${field} must be true or false.`);
+}
+
+function optionalStringArray(value: unknown, field: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+    throw new ToolInputError(`${field} must be an array of non-empty strings.`);
+  }
+  return (value as string[]).map((item) => item.trim());
+}

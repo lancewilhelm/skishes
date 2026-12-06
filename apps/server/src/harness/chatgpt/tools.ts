@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity } from "@staf/protocol";
 import type { AgentShell } from "../../agent-shell.ts";
-import { firstLine, truncate } from "../activities.ts";
+import { describeStafTool, firstLine, truncate } from "../activities.ts";
 
 // The tools of Staf's agent loop. The names and arguments follow Hermes Agent's core tools,
 // so that models see what they already know. Commands run in the agent's sandbox. File
@@ -124,7 +124,7 @@ export function describeCall(name: string, args: Record<string, unknown>): Pick<
     case "search_files":
       return { kind: "search", title: `Searched files: ${firstLine(text("pattern"))}` };
     default:
-      return { kind: "tool", title: `Used ${name}` };
+      return describeStafTool(name, args) ?? { kind: "tool", title: `Used ${name}` };
   }
 }
 

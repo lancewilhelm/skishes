@@ -6,7 +6,7 @@ import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
 import { AnswerText } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
-import { describeCall, parseArguments, runTool, TOOLS, type ToolContext } from "./tools.ts";
+import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
 // API at ChatGPT's Codex endpoint, with `store: false`, so Staf keeps the whole history.
@@ -68,7 +68,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       program: "Staf's own agent loop",
       signIn: "staf",
       experimental: true,
-      note: "Runs commands and works with files in Staf's sandbox. Web search and Staf's tools come in later slices.",
+      note: "Runs commands and works with files in Staf's sandbox, and uses the Staf tools enabled for the agent.",
       ready: true,
     };
     if (!this.options.auth.signedIn()) {
@@ -131,12 +131,22 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       };
       const answer = new AnswerText(request.emit);
       for (let round = 1; ; round++) {
+        request.signal.throwIfAborted();
         if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
         const body = {
           model,
           instructions: `${request.instructions}\n\n${environment(folders)}`,
           input: [...saved, ...turn],
-          tools: TOOLS,
+          tools: [
+            ...TOOLS,
+            ...(request.stafTools?.list().map(({ name, description, inputSchema }) => ({
+              type: "function",
+              name,
+              description,
+              parameters: inputSchema,
+              strict: false,
+            })) ?? []),
+          ],
           tool_choice: "auto",
           parallel_tool_calls: false,
           store: false,
@@ -152,8 +162,9 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
         if (response.calls.length === 0) return { status: "completed", report };
         for (const call of response.calls) {
-          turn.push({ type: "function_call_output", call_id: call.call_id, output: await runCall(call, tools, request.emit) });
-          if (request.signal.aborted) throw new Error("Interrupted.");
+          request.signal.throwIfAborted();
+          const output = await runCall(call, tools, request);
+          turn.push({ type: "function_call_output", call_id: call.call_id, output });
         }
       }
     } catch (error) {
@@ -262,7 +273,7 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
 }
 
 /** Runs one tool call and shows it as a step. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, emit: (event: HarnessEvent) => void): Promise<string> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest): Promise<string> {
   const args = parseArguments(call.arguments);
   const step: Activity = {
     id: call.call_id,
@@ -270,13 +281,28 @@ async function runCall(call: FunctionCall, context: ToolContext, emit: (event: H
     status: "running",
     startedAt: Date.now(),
   };
-  emit({ type: "activity", activity: step });
-  const result = typeof args === "string" ? { output: `Error: ${args}`, detail: args, failed: true } : await runTool(call.name, args, context);
-  emit({
+  request.emit({ type: "activity", activity: step });
+  const result = typeof args === "string"
+    ? { output: `Error: ${args}`, detail: args, failed: true }
+    : await executeTool(call.name, args, context, request.stafTools);
+  request.emit({
     type: "activity",
     activity: { ...step, status: result.failed ? "failed" : "done", completedAt: Date.now(), ...(result.detail ? { detail: result.detail } : {}) },
   });
   return result.output;
+}
+
+async function executeTool(
+  name: string,
+  args: Record<string, unknown>,
+  context: ToolContext,
+  stafTools: TurnRequest["stafTools"],
+): Promise<ToolResult> {
+  if (!stafTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
+  const result = await stafTools.call(name, args);
+  return result.kind === "success"
+    ? { output: JSON.stringify(result.data), failed: false }
+    : { output: `Error: ${result.message}`, failed: true };
 }
 
 /**

@@ -21,9 +21,10 @@ import {
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
-import { defaultBridgeConfig, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
+import { defaultBridgeConfig, type RunContext, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
+import type { StafTools } from "./staf-tools.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta } from "./store.ts";
 
 export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
@@ -70,6 +71,7 @@ export class ChatService {
     private readonly getServerUrl: (() => string | null) | null = null,
     private readonly memory: MemoryBackend | null = null,
     private readonly requests: PendingRequestService | null = null,
+    private readonly getStafTools: (() => StafTools) | null = null,
   ) {}
 
   listThreads(personId = DEFAULT_PERSON_ID): ThreadSummary[] {
@@ -535,16 +537,21 @@ export class ChatService {
     };
 
     const harness = this.harnesses.get(input.harnessId);
+    const run: RunContext = {
+      personId,
+      agentId: input.agentId,
+      threadId,
+      messageId: message.id,
+      trigger: input.trigger,
+      taskId: input.taskId,
+      signal: input.signal,
+    };
+    const native = input.harnessId === "chatgpt";
     const serverUrl = this.getServerUrl?.() ?? null;
     const runToken =
-      harness && this.runTokens && serverUrl
+      !native && harness && this.runTokens && serverUrl
         ? this.runTokens.beginRun({
-            personId,
-            agentId: input.agentId,
-            threadId,
-            messageId: message.id,
-            trigger: input.trigger,
-            taskId: input.taskId,
+            ...run,
             harnessId: input.harnessId,
             singleTurn: input.harnessId === "claude",
           })
@@ -552,6 +559,7 @@ export class ChatService {
     const mcp = runToken && serverUrl ? defaultBridgeConfig(serverUrl, runToken.token) : undefined;
     let outcome: TurnOutcome;
     try {
+      const stafTools = native ? this.getStafTools?.().forTurn(run) : undefined;
       outcome = harness
         ? await harness.runTurn({
             sessionId: input.sessionId,
@@ -562,6 +570,7 @@ export class ChatService {
             effort: input.effort,
             fast: input.fast,
             ...(mcp ? { mcp } : {}),
+            ...(stafTools ? { stafTools } : {}),
             input: input.input,
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
             signal: input.signal,

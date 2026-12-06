@@ -12,7 +12,7 @@ export function isScriptRun(context: Pick<RunContext, "threadId">): boolean {
   return context.threadId.startsWith(SCRIPT_THREAD_PREFIX);
 }
 
-/** Metadata for one currently active agent turn, verified by the Staf host on every MCP tool call. */
+/** Metadata that the host supplies for one active agent turn. */
 export interface RunContext {
   personId: string;
   agentId: string;
@@ -20,6 +20,7 @@ export interface RunContext {
   messageId: string;
   trigger: RunTrigger;
   taskId: string | null;
+  signal?: AbortSignal;
 }
 
 /** Configuration passed to a harness adapter so it can launch `staf mcp-bridge`. */
@@ -63,6 +64,7 @@ export class RunTokenStore {
       messageId: input.messageId,
       trigger: input.trigger,
       taskId: input.taskId,
+      ...(input.signal ? { signal: input.signal } : {}),
     };
     this.activeByThread.set(input.threadId, context);
 

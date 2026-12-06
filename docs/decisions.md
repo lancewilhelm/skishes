@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Staf's loop and MCP share one tool service
+
+The host uses one set of tool definitions and handlers for the native loop and the
+MCP bridge. Both check the current agent permissions and use the same service for
+approval and private input cards. The host passes the current turn directly to the
+native tools. It issues run tokens for the MCP bridge and scheduled scripts.
+
+This keeps ownership, approvals, and the tools themselves in one place as Staf adds
+more providers. Stopping a turn cancels its open requests and prevents a tool from
+opening an approval card after a provider lookup finishes.
+
 ## 2026-12-05 — Each command in Staf's loop runs on its own, in the script sandbox
 
 Slice 2 gives Staf's loop a `terminal` tool and four file tools, with Hermes Agent's names
