@@ -650,8 +650,8 @@ Inbox and the two sidebar modes.
 
 - **Feed.** Choosing an agent opens its feed. The feed is a chat, and it also collects the
   agent's updates as cards, so it reads like an interactive feed. The feed is never
-  settled. When it grows long, it starts a fresh model session and keeps its visible
-  history.
+  settled. When it grows long, Staf compacts it (see **Compaction** below) and keeps its
+  visible history.
 - **Threads.** A thread records where it started: fresh in Staf, from a Discord or Slack
   conversation, from a scheduled task, or from a message in another conversation. A
   thread that started from a message links back to that message, and the message links
@@ -691,6 +691,35 @@ Inbox and the two sidebar modes.
     **Tools** tab turns both on or off.
 - **Existing threads** stay threads under their agent, and each feed starts empty. The
   Inbox and Thread list preference is retired.
+- **Compaction.** Staf, not the harness, keeps a feed going after its model context fills
+  up:
+  - Staf's own loop reports how full the context is after each turn: the last request's
+    input and output tokens, and the model's context window when the provider says it
+    (ChatGPT's catalog, or a model list's `context_length`, `max_input_tokens`,
+    `max_model_len`, or `max_context_length`).
+  - After a feed turn that resumed its session, Staf compares that count with the budget:
+    a share of the window (60% by default), or a token count (100,000 by default) when the
+    window is unknown. A new session's first turn never compacts, because it already
+    carries the summary and the recent messages.
+  - Past the budget, Staf writes a summary in the background with the feed's own model, in
+    one request without tools. The summary merges the previous summary with the messages
+    since it. Staf posts it as a summary card, which the feed shows as an **Earlier messages
+    summarized** divider that opens to the text. Summary cards stay out of the sidebar
+    preview, the feed's updates, and the earlier conversation that a new session receives.
+  - Then the feed's next turn starts a new session with a fresh memory block. Its first
+    message holds the summary, then the most recent messages (up to 40,000 characters, or
+    about a quarter of the budget when that is smaller, and always the newest one, cut to
+    fit), then the new message. The old session's copy is deleted. A summary that finishes
+    while a turn runs takes effect after that turn.
+  - When the summary fails or the harness cannot write one, the card is empty, the divider
+    reads **Started fresh from the recent messages**, and the new session starts from the
+    recent messages alone.
+  - **Start fresh** in the feed's ⋯ menu compacts the feed on request. It is off while an
+    answer runs or when nothing is new since the last summary.
+  - The host owner sets the budget under **Settings → Conversations**: on or off, the share
+    of the window, and the token count. Threads do not compact yet. Codex and Claude Code
+    still compact inside their own sessions, and they report no context count, so Staf
+    compacts their feeds only through Start fresh.
 
 Build it in two stages:
 
@@ -720,10 +749,10 @@ The remaining ideas have no assigned slice or release date.
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).
-- **Usage, context stats, and compaction controls** (per-provider token, cost, and timing
-  views built from the stats already recorded in `staf.db`, plus opt-in context window
-  stats and manual compaction or rollover controls — hidden by default so everyday chat
-  stays simple, with admin and per-user toggles for people who want them).
+- **Usage and context stats** (per-provider token, cost, and timing views built from the
+  stats already recorded in `staf.db`, plus opt-in context window stats — hidden by default
+  so everyday chat stays simple, with admin and per-user toggles for people who want them).
+  Feed compaction and Start fresh are built; see **Agent feeds and threads**.
 - **Google Drive integration** (opt-in read and approval-gated write tools per agent,
   reusing the Google OAuth client from Gmail and Calendar).
 - **Copy message and copy conversation** (per-message copy button on hover/tap plus a

@@ -9,10 +9,12 @@ const PROVIDERS = {
   local: { label: "Local model", base: null, path: "/chat/completions" },
 } as const;
 
-interface AvailableModel {
+export interface AvailableModel {
   info: ModelInfo;
   tools: boolean;
   images: boolean;
+  /** The model's context window in tokens, when the provider's model list says. */
+  contextWindow?: number;
 }
 
 export class ApiModelProvider {
@@ -86,7 +88,8 @@ export class ApiModelProvider {
     const routerImages = architecture && typeof architecture === "object" && "input_modalities" in architecture &&
       Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes("image");
     const images = this.id === "openrouter" ? Boolean(routerImages) : this.id !== "local";
-    return { info: { id: value.id, name }, tools, images };
+    const contextWindow = contextWindowOf(value);
+    return { info: { id: value.id, name }, tools, images, ...(contextWindow ? { contextWindow } : {}) };
   }
 
   private call(path: string, config: StoredModelProvider, signal: AbortSignal, body?: Record<string, unknown>): Promise<Response> {
@@ -109,4 +112,17 @@ export class ApiModelProvider {
       signal,
     });
   }
+}
+
+/**
+ * The context window that a model list entry states. Providers name it differently: OpenRouter
+ * says `context_length`, Anthropic `max_input_tokens`, vLLM `max_model_len`, and LM Studio
+ * `max_context_length`.
+ */
+function contextWindowOf(entry: object): number | undefined {
+  for (const key of ["context_length", "max_input_tokens", "max_model_len", "max_context_length", "context_window"]) {
+    const value = (entry as Record<string, unknown>)[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
+  }
+  return undefined;
 }

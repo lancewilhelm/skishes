@@ -40,6 +40,7 @@ import type {
   SaveGoogleCredentialsRequest,
   ScheduledTask,
   SecretSummary,
+  Message,
   SendMessageResponse,
   SetSecretRequest,
   StartGoogleConnectRequest,
@@ -60,6 +61,7 @@ import type {
   UserPreferences,
 } from "./types.ts";
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
+import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { GoogleServiceId } from "./tools.ts";
 
 export class StafApiError extends Error {
@@ -148,6 +150,15 @@ export class StafClient {
   /** Starts installing the channel's build. The host restarts when it finishes. */
   applyUpdate(input: ApplyUpdateRequest = {}): Promise<UpdateStatus> {
     return this.request("POST", "/api/updates/apply", input);
+  }
+
+  /** The host owner's compaction settings. */
+  getCompactionSettings(): Promise<CompactionSettings> {
+    return this.request("GET", "/api/settings/compaction");
+  }
+
+  updateCompactionSettings(patch: CompactionSettingsPatch): Promise<CompactionSettings> {
+    return this.request("PATCH", "/api/settings/compaction", patch);
   }
 
   listPeople(): Promise<PersonSummary[]> {
@@ -332,6 +343,14 @@ export class StafClient {
   /** The agent's feed, which the host creates the first time that it is asked for. */
   getFeed(agentId: string): Promise<ThreadDetail> {
     return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/feed`);
+  }
+
+  /**
+   * Compacts the feed now: Staf writes a summary, and the next message starts a fresh session
+   * from it. Resolves with the summary card when it is posted.
+   */
+  compactThread(id: string): Promise<Message> {
+    return this.request("POST", `/api/threads/${encodeURIComponent(id)}/compact`);
   }
 
   getThread(id: string): Promise<ThreadDetail> {

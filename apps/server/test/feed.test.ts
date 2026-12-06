@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
 import { createApp, type App } from "../src/app.ts";
+import { handoffInput } from "../src/chat.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
@@ -24,6 +25,8 @@ class ModelHarness extends FakeHarness {
   url = "";
   answer: (request: TurnRequest) => string | Error = (request) => `Answered: ${request.input.slice(-40)}`;
   onTurn: ((callTool: CallTool) => Promise<void>) | null = null;
+  /** How full the model's context is after each turn, or undefined to report nothing. */
+  contextTokens: number | undefined = undefined;
 
   override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     this.requests.push(request);
@@ -35,7 +38,8 @@ class ModelHarness extends FakeHarness {
     const answer = this.answer(request);
     if (answer instanceof Error) return { status: "failed", error: answer.message };
     request.emit({ type: "text", text: answer });
-    return { status: "completed" };
+    const contextTokens = this.contextTokens;
+    return { status: "completed", ...(contextTokens === undefined ? {} : { report: { usage: { contextTokens } } }) };
   }
 }
 
@@ -361,5 +365,233 @@ describe("read_thread", () => {
     for (const name of ["otherAgent", "otherPerson", "draft", "missing"]) {
       expect(replies[name]).toMatchObject({ isError: true, text: "That thread does not exist for this agent." });
     }
+  });
+});
+
+/** A promise that the test settles when it chooses. */
+function gate<T = void>() {
+  let open!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (open = resolve));
+  return { promise, open };
+}
+
+/** Starts the feed's session with one short turn, since only a resumed session can compact. */
+async function warmUp(ctx: ReturnType<typeof start>, feedId: string, text = "Hello") {
+  const saved = ctx.model.contextTokens;
+  ctx.model.contextTokens = 100;
+  await ctx.client.sendMessage(feedId, text);
+  await ctx.app.chat.idle();
+  ctx.model.contextTokens = saved;
+}
+
+describe("compaction", () => {
+  test("a feed turn past the budget writes a summary, and the next turn starts fresh from it", async () => {
+    const { app, client, model } = start();
+    expect(await client.getCompactionSettings()).toEqual({ enabled: true, percent: 60, fallbackTokens: 100_000 });
+    await client.updateCompactionSettings({ fallbackTokens: 4_000 });
+    const { thread: feed } = await client.getFeed("default");
+    // A new session's first turn never compacts, even past the budget.
+    model.contextTokens = 5_000;
+    await client.sendMessage(feed.id, `An old note: ${"x".repeat(5_000)}`);
+    await app.chat.idle();
+    expect(model.completions).toEqual([]);
+
+    // The next turn resumes the session, so it compacts.
+    model.contextTokens = 5_000;
+    await client.sendMessage(feed.id, "Plan the vegetable garden");
+    await app.chat.idle();
+
+    const detail = await client.getFeed("default");
+    expect(detail.messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "card"]);
+    const card = detail.messages.at(-1)!;
+    expect(card.card).toEqual({ kind: "summary" });
+    expect(card.text).toStartWith("**Fake summary**");
+    expect(model.completions).toHaveLength(1);
+    expect(model.completions[0]!.instructions).toStartWith("You summarize a long conversation");
+    expect(model.completions[0]!.input).toContain("Plan the vegetable garden");
+    expect(model.completions[0]!.input).not.toContain("<earlier-summary>");
+    // The old session is gone, and the next turn renders the memory block again.
+    expect(model.deleted).toHaveLength(1);
+    expect(app.store.getThread(feed.id)).toMatchObject({ sessionId: null, memorySnapshot: null });
+    // The sidebar still previews the conversation, not the summary.
+    expect(detail.thread.lastMessage?.role).toBe("assistant");
+
+    model.contextTokens = 50_000;
+    await client.sendMessage(feed.id, "What should I plant first?");
+    await app.chat.idle();
+    const next = model.requests.at(-1)!;
+    expect(next.sessionId).toBeNull();
+    expect(next.input).toStartWith("[Staf: this conversation continues in a new session. Here is Staf's summary");
+    expect(next.input).toContain(`<summary>\n${card.text}\n</summary>`);
+    expect(next.input).toContain("Plan the vegetable garden");
+    // The recent messages fit in a quarter of the 4,000-token budget, so the long old note is left out.
+    expect(next.input).not.toContain("An old note");
+    // The summary card is not repeated as a feed update or as an earlier message.
+    expect(next.input).not.toContain("<staf-update>");
+    expect(next.input).not.toContain("<updates>");
+    expect(model.completions).toHaveLength(1);
+  });
+
+  test("Staf leaves the feed alone while it is under budget or compaction is off, and never compacts a thread", async () => {
+    const { app, client, model } = start();
+    await client.updateCompactionSettings({ fallbackTokens: 4_000 });
+    const { thread: feed } = await client.getFeed("default");
+
+    model.contextTokens = 3_999;
+    await client.sendMessage(feed.id, "First");
+    await app.chat.idle();
+    await client.updateCompactionSettings({ enabled: false });
+    model.contextTokens = 50_000;
+    await client.sendMessage(feed.id, "Second");
+    await app.chat.idle();
+    await client.updateCompactionSettings({ enabled: true });
+    const thread = await client.createThread({ agentId: "default" });
+    await client.sendMessage(thread.id, "A side question");
+    await app.chat.idle();
+
+    expect(model.completions).toEqual([]);
+    expect((await client.getFeed("default")).messages.some((message) => message.role === "card")).toBe(false);
+    expect(model.deleted).toEqual([]);
+  });
+
+  test("the budget is a share of the model's context window when the harness reports one", async () => {
+    const ctx = start();
+    const { app, client, model } = ctx;
+    await client.updateCompactionSettings({ percent: 50 });
+    const { thread: feed } = await client.getFeed("default");
+    await warmUp(ctx, feed.id);
+    const runTurn = model.runTurn.bind(model);
+    model.runTurn = async (request) => {
+      const outcome = await runTurn(request);
+      return { ...outcome, report: { usage: { contextTokens: 5_000, contextWindow: 10_000 } } };
+    };
+    await client.sendMessage(feed.id, "Half full");
+    await app.chat.idle();
+    expect(model.completions).toHaveLength(1);
+  });
+
+  test("a summary that fails still starts a fresh session from the recent messages", async () => {
+    const ctx = start();
+    const { app, client, model } = ctx;
+    await client.updateCompactionSettings({ fallbackTokens: 4_000 });
+    const { thread: feed } = await client.getFeed("default");
+    await warmUp(ctx, feed.id);
+    model.completion = () => new Error("The model is unavailable.");
+    model.contextTokens = 5_000;
+    await client.sendMessage(feed.id, "Book the dentist");
+    await app.chat.idle();
+
+    const card = (await client.getFeed("default")).messages.at(-1)!;
+    expect(card).toMatchObject({ role: "card", card: { kind: "summary" }, text: "" });
+    model.contextTokens = undefined;
+    await client.sendMessage(feed.id, "Did you book it?");
+    await app.chat.idle();
+    const next = model.requests.at(-1)!;
+    expect(next.sessionId).toBeNull();
+    expect(next.input).toStartWith("[Staf: this conversation continues in a new session. Here are the most recent messages");
+    expect(next.input).not.toContain("<summary>");
+    expect(next.input).toContain("Book the dentist");
+  });
+
+  test("Start fresh compacts the feed on request, and a later summary builds on the earlier one", async () => {
+    const { app, client, model } = start();
+    const { thread: feed } = await client.getFeed("default");
+    await expect(client.compactThread(feed.id)).rejects.toMatchObject({
+      status: 409,
+      message: "The feed has no new messages since it last started fresh.",
+    });
+    const thread = await client.createThread({ agentId: "default" });
+    await expect(client.compactThread(thread.id)).rejects.toMatchObject({ status: 400 });
+
+    await client.sendMessage(feed.id, "Remember the plumber on Tuesday");
+    await app.chat.idle();
+    const first = await client.compactThread(feed.id);
+    expect(first).toMatchObject({ role: "card", card: { kind: "summary" } });
+    expect(app.store.getThread(feed.id)!.sessionId).toBeNull();
+    await expect(client.compactThread(feed.id)).rejects.toMatchObject({ status: 409 });
+
+    model.completion = (input) => `Second summary of ${input.length} characters.`;
+    await client.sendMessage(feed.id, "Also the electrician on Friday");
+    await app.chat.idle();
+    await client.compactThread(feed.id);
+    const second = model.completions[1]!.input;
+    expect(second).toContain(`<earlier-summary>\n${first.text}\n</earlier-summary>`);
+    expect(second).toContain("Also the electrician on Friday");
+    expect(second).not.toContain("Remember the plumber on Tuesday");
+    expect(second).toEndWith("Write the updated summary.");
+  });
+
+  test("a summary that finishes during a turn takes effect after that turn", async () => {
+    const ctx = start();
+    const { app, client, model } = ctx;
+    await client.updateCompactionSettings({ fallbackTokens: 4_000 });
+    const { thread: feed } = await client.getFeed("default");
+    await warmUp(ctx, feed.id);
+    const summary = gate<string>();
+    model.complete = async () => summary.promise;
+
+    model.contextTokens = 5_000;
+    await client.sendMessage(feed.id, "First message");
+    await app.chat.waitForThread(feed.id);
+
+    // The summary is still being written when the next message arrives, so that turn keeps the old session.
+    const turn = gate();
+    model.onTurn = () => turn.promise;
+    model.contextTokens = 100;
+    await client.sendMessage(feed.id, "Second message");
+    const session = app.store.getThread(feed.id)!.sessionId;
+    expect(session).not.toBeNull();
+    expect(model.requests.at(-1)!.sessionId).toBe(session);
+
+    summary.open("Late summary.");
+    await Bun.sleep(20);
+    expect((await client.getFeed("default")).messages.at(-1)).toMatchObject({ card: { kind: "summary" }, text: "Late summary." });
+    expect(app.store.getThread(feed.id)!.sessionId).toBe(session);
+
+    turn.open();
+    await app.chat.idle();
+    expect(app.store.getThread(feed.id)!.sessionId).toBeNull();
+    expect(model.deleted).toContain(session!);
+    model.onTurn = null;
+    await client.sendMessage(feed.id, "Third message");
+    await app.chat.idle();
+    expect(model.requests.at(-1)!.input).toContain("<summary>\nLate summary.\n</summary>");
+  });
+
+  test("a new session after a compaction gets the summary and as many recent messages as fit", () => {
+    const newestFirst = [
+      { role: "assistant" as const, text: "a".repeat(500) },
+      { role: "user" as const, text: "Older question" },
+    ];
+    const roomy = handoffInput(newestFirst, "Next?", { summary: "The summary.", length: 1_000 });
+    expect(roomy).toContain("<summary>\nThe summary.\n</summary>");
+    expect(roomy).toContain("<person>\nOlder question\n</person>");
+    expect(roomy).toEndWith("[The person's new message follows.]\n\nNext?");
+
+    // The newest message always comes along, cut to fit, even when it alone is too long.
+    const tight = handoffInput(newestFirst, "Next?", { summary: "", length: 200 });
+    expect(tight).toStartWith("[Staf: this conversation continues in a new session. Here are the most recent messages");
+    expect(tight).not.toContain("<summary>");
+    expect(tight).not.toContain("Older question");
+    expect(tight).toContain(`<assistant>\n${"a".repeat(160)}… [cut]\n</assistant>`);
+  });
+
+  test("only the host owner changes the compaction settings, within their limits", async () => {
+    const { client, url } = start();
+    await expect(client.updateCompactionSettings({ percent: 5 })).rejects.toMatchObject({
+      status: 400,
+      message: "The percentage must be a whole number from 20 to 90.",
+    });
+    await expect(client.updateCompactionSettings({ fallbackTokens: 1.5 })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updateCompactionSettings({ enabled: "yes" as unknown as boolean })).rejects.toMatchObject({ status: 400 });
+    expect(await client.updateCompactionSettings({ percent: 75 })).toEqual({ enabled: true, percent: 75, fallbackTokens: 100_000 });
+
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
+    const member = browserClient(url).client;
+    await member.login({ username: "member", password: "member-password" });
+    await expect(member.getCompactionSettings()).rejects.toMatchObject({ status: 403 });
+    await expect(member.updateCompactionSettings({ enabled: false })).rejects.toMatchObject({ status: 403 });
   });
 });

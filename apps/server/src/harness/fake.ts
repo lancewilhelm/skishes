@@ -11,6 +11,13 @@ export class FakeHarness implements HarnessAdapter {
   readonly requests: TurnRequest[] = [];
   /** Sessions that Staf asked this harness to delete. */
   readonly deleted: string[] = [];
+  /** The requests that `complete` received, such as summaries. */
+  readonly completions: Array<{ model: string | null; instructions: string; input: string }> = [];
+  /** What `complete` answers. An error makes it fail. */
+  completion: (input: string) => string | Error = (input) =>
+    `**Fake summary** of ${input.length.toLocaleString("en-US")} characters of conversation.`;
+  /** Characters that each session has sent and received, which stand in for its context tokens. */
+  private readonly context = new Map<string, number>();
 
   constructor(
     private readonly options: { id?: string; delayMs?: number; fail?: string; commentary?: boolean } = {},
@@ -32,6 +39,14 @@ export class FakeHarness implements HarnessAdapter {
 
   async deleteSession(sessionId: string): Promise<void> {
     this.deleted.push(sessionId);
+    this.context.delete(sessionId);
+  }
+
+  async complete(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string> {
+    this.completions.push({ model: request.model, instructions: request.instructions, input: request.input });
+    const answer = this.completion(request.input);
+    if (answer instanceof Error) throw answer;
+    return answer;
   }
 
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
@@ -66,17 +81,21 @@ export class FakeHarness implements HarnessAdapter {
 
     if (this.options.fail) return { status: "failed", error: this.options.fail };
 
-    const words = `You said: **${request.input}**`.split(/(?<= )/);
+    const answer = `You said: **${request.input}**`;
+    const words = answer.split(/(?<= )/);
     for (const word of words) {
       if (await this.wait(delay, request.signal)) return { status: "interrupted" };
       request.emit({ type: "text", text: word });
     }
+    // Like a real session, the context holds every earlier turn, one token per character here.
+    const contextTokens = (this.context.get(sessionId) ?? 0) + request.input.length + answer.length;
+    this.context.set(sessionId, contextTokens);
     return {
       status: "completed",
       report: {
         resolvedModel: request.model ?? "fake-small",
         stopReason: "end_turn",
-        usage: { inputTokens: request.input.length, outputTokens: words.length, totalTokens: request.input.length + words.length },
+        usage: { inputTokens: request.input.length, outputTokens: words.length, totalTokens: request.input.length + words.length, contextTokens },
         providerMeta: { fake: true },
       },
     };

@@ -53,7 +53,12 @@ export interface ThreadSummary {
 /** "card" is an update that Staf posts into an agent's feed. It always has `card` set. */
 export type MessageRole = "user" | "assistant" | "card";
 
-/** What a feed card is about. Each card links to the thread that it describes. */
+/**
+ * What a feed card is about. A report or a notice links to the thread that it describes. A
+ * summary marks where Staf compacted the feed: its text is the summary that the next session
+ * started from, or empty when Staf could not write one and the session started from the recent
+ * messages alone.
+ */
 export type MessageCard =
   | {
       kind: "report";
@@ -68,7 +73,8 @@ export type MessageCard =
       /** The new thread that a bot conversation started. */
       threadId: string;
       platform: MessagingPlatform;
-    };
+    }
+  | { kind: "summary" };
 
 export type MessageStatus = "streaming" | "complete" | "failed" | "interrupted";
 
@@ -144,6 +150,11 @@ export interface TokenUsage {
   reasoningTokens?: number;
   totalTokens?: number;
   contextWindow?: number;
+  /**
+   * How many tokens the model's context held at the end of the turn: the last request's input
+   * and output. Staf's own loop reports it, and Staf compacts the feed when it passes the budget.
+   */
+  contextTokens?: number;
 }
 
 /** How a turn obtained its harness session. */

@@ -62,6 +62,9 @@ state, commands, and observable proof.
 - [Feeds](./feeds.md): open an agent's feed, send a feed turn that carries Staf's context and
   makes no thread, switch the Feed and Threads tabs, and see a scheduled run's report card with
   Open run and Settle, and a failed card.
+- [Compaction](./compaction.md): lower the budget in Settings → Conversations, see the feed
+  compact after its session passes it, read the summary divider, see the next turn start a new
+  session from the summary, and press Start fresh.
 - [Chat](./chat.md): start a thread with `New thread with Staf` and with the CLI, and see the
   streamed answer and the new thread.
 - [Threads](./threads.md): list, open, rename, settle, search, and delete threads from the

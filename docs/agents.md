@@ -391,6 +391,13 @@ menu button in the top-left corner to reach the same sidebar.
 - **Read the feed.** The feed is a chat with the agent. It also shows a card for each
   scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
   The notice links to that thread.
+- **Keep a long feed going.** When the model's memory of the feed fills up, Staf writes a
+  summary and starts a fresh session from it and the most recent messages. The feed shows
+  an **Earlier messages summarized** divider there. Click it to read the summary. Every
+  message stays in the feed. To do this sooner, choose **Start fresh** from the ⋯ button in
+  the feed's header. The host owner turns this on or off, and sets when it happens, under
+  **Settings → Conversations**. It works on the providers of Staf's own loop. Codex and
+  Claude Code compact inside their own sessions, so on those only **Start fresh** applies.
 - **See the agent's threads.** The current agent's open threads sit under its row, newest
   first, with up to eight of them. **All threads** opens the agent's **Threads** tab, which
   lists every thread, open and settled, with where each one started. Its search box finds

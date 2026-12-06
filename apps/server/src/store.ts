@@ -1,10 +1,12 @@
 import { Database } from "bun:sqlite";
 import {
+  DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_PREFERENCES,
   isThemePreference,
   readFontPreference,
   type Activity,
   type AgentArtifact,
+  type CompactionSettings,
   type ApprovalDetailRow,
   type Attachment,
   type MemoryBlock,
@@ -37,7 +39,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 22;
+export const SCHEMA_VERSION = 23;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -119,10 +121,12 @@ export interface StoredMessageMeta extends MessageStats {
   providerMeta?: Record<string, unknown>;
 }
 
+/** A condition for a message query that leaves out the summary cards that mark a compaction. */
+const NOT_SUMMARY = "(card IS NULL OR json_extract(card, '$.kind') != 'summary')";
 /** The most characters of a thread's latest message that a summary carries, for the sidebar preview. */
 const LAST_MESSAGE_LENGTH = 200;
 /** The columns that every thread summary adds to `threads`, for a query that names the table `t`. */
-const LATEST_MESSAGE = "FROM messages m WHERE m.thread_id = t.id AND m.text != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1";
+const LATEST_MESSAGE = `FROM messages m WHERE m.thread_id = t.id AND m.text != '' AND ${NOT_SUMMARY} ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`;
 const THREAD_EXTRAS = `(SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
   (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
@@ -386,6 +390,15 @@ export class Store {
     if (version < 20) this.migrateToV20();
     if (version < 21) this.migrateToV21();
     if (version < 22) this.migrateToV22();
+    if (version < 23) this.migrateToV23();
+  }
+
+  private migrateToV23(): void {
+    this.db.transaction(() => {
+      // Host settings that only the owner changes, one JSON value per key, such as "compaction".
+      this.db.run("CREATE TABLE host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+      this.db.run("PRAGMA user_version = 23");
+    })();
   }
 
   private migrateToV22(): void {
@@ -1244,9 +1257,50 @@ export class Store {
   *recentMessageTexts(threadId: string): Generator<{ id: string; role: MessageRole; text: string }> {
     yield* this.db
       .query(
-        "SELECT id, role, text FROM messages WHERE thread_id = $threadId AND text != '' ORDER BY created_at DESC, rowid DESC",
+        `SELECT id, role, text FROM messages WHERE thread_id = $threadId AND text != '' AND ${NOT_SUMMARY}
+         ORDER BY created_at DESC, rowid DESC`,
       )
       .iterate({ threadId }) as IterableIterator<{ id: string; role: MessageRole; text: string }>;
+  }
+
+  /** The context window that the thread's newest answer reported, if any did. */
+  lastContextWindow(threadId: string): number | undefined {
+    const row = this.db
+      .query(
+        `SELECT json_extract(meta, '$.usage.contextWindow') AS window FROM messages
+         WHERE thread_id = $threadId AND role = 'assistant' AND json_extract(meta, '$.usage.contextWindow') > 0
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get({ threadId }) as { window: number } | null;
+    return row?.window ?? undefined;
+  }
+
+  /** The newest summary card in a thread, which marks its latest compaction. */
+  latestSummary(threadId: string): Message | null {
+    const row = this.db
+      .query(
+        `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary'
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get({ threadId }) as MessageRow | null;
+    return row ? toMessage(row, []) : null;
+  }
+
+  /**
+   * The finished messages with text that came after a thread's latest summary card, oldest
+   * first: what the next summary has to cover. Leaves out other summary cards.
+   */
+  messagesSinceSummary(threadId: string): Array<Pick<Message, "role" | "text" | "createdAt">> {
+    const rows = this.db
+      .query(
+        `SELECT role, text, created_at FROM messages
+         WHERE thread_id = $threadId AND text != '' AND status != 'streaming' AND ${NOT_SUMMARY}
+           AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
+                        WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary')
+         ORDER BY created_at, rowid`,
+      )
+      .all({ threadId }) as Array<{ role: MessageRole; text: string; created_at: number }>;
+    return rows.map((row) => ({ role: row.role, text: row.text, createdAt: row.created_at }));
   }
 
   /** A thread's cards that came after its last completed answer, oldest first. */
@@ -1254,7 +1308,7 @@ export class Store {
     const rows = this.db
       .query(
         `SELECT * FROM messages
-         WHERE thread_id = $threadId AND role = 'card'
+         WHERE thread_id = $threadId AND role = 'card' AND ${NOT_SUMMARY}
            AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
                         WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete')
          ORDER BY created_at, rowid`,
@@ -1909,6 +1963,26 @@ export class Store {
         updatedAt: Date.now(),
       });
     return next;
+  }
+
+  /** The owner's compaction settings, or the defaults when the owner never saved any. */
+  getCompactionSettings(): CompactionSettings {
+    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'compaction'").get() as { value: string } | null;
+    if (!row) return { ...DEFAULT_COMPACTION_SETTINGS };
+    try {
+      return { ...DEFAULT_COMPACTION_SETTINGS, ...(JSON.parse(row.value) as Partial<CompactionSettings>) };
+    } catch {
+      return { ...DEFAULT_COMPACTION_SETTINGS };
+    }
+  }
+
+  saveCompactionSettings(settings: CompactionSettings): void {
+    this.db
+      .query(
+        `INSERT INTO host_settings (key, value, updated_at) VALUES ('compaction', $value, $now)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run({ value: JSON.stringify(settings), now: Date.now() });
   }
 
   /** The update settings, or the defaults (the given channel, checks off) when the owner never saved any. */
@@ -2790,6 +2864,7 @@ function parseMessageCard(raw: string | null): MessageCard | null {
     if (card?.kind === "thread-started" && typeof card.threadId === "string") {
       return { kind: "thread-started", threadId: card.threadId, platform: card.platform === "slack" ? "slack" : "discord" };
     }
+    if (card?.kind === "summary") return { kind: "summary" };
   } catch {
     // A malformed card reads as a plain message.
   }

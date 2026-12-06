@@ -21,6 +21,7 @@ export const MessageView = memo(function MessageView({
   requests?: PendingRequest[];
 }) {
   if (message.role === "card") {
+    if (message.card?.kind === "summary") return <SummaryDivider message={message} />;
     return message.card ? <FeedCard message={message} card={message.card} /> : null;
   }
   if (message.role === "user") {
@@ -189,6 +190,33 @@ function AssistantMessage({
         </div>
       )}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
+    </div>
+  );
+}
+
+/**
+ * Where Staf compacted the feed. The summary that the next session started from opens below
+ * it. An empty summary means that the session started from the recent messages alone.
+ */
+function SummaryDivider({ message }: { message: Message }) {
+  const [open, setOpen] = useState(false);
+  const html = useMemo(() => renderMarkdown(message.text), [message.text]);
+  if (!message.text.trim()) {
+    return (
+      <div className="switch" role="separator">
+        <span>Started fresh from the recent messages</span>
+      </div>
+    );
+  }
+  return (
+    <div className="summary-divider">
+      <div className="switch" role="separator">
+        <button type="button" className="summary-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Earlier messages summarized
+          <Icon name="down" size={13} />
+        </button>
+      </div>
+      {open && <div className="prose summary-body" dangerouslySetInnerHTML={{ __html: html }} />}
     </div>
   );
 }

@@ -325,6 +325,37 @@ describe("Staf's agent loop on ChatGPT", () => {
     ]);
     expect(calls[0]!.path).toBe("/backend-api/codex/models?client_version=99.0.0");
   });
+
+  test("reports how full the context is after the turn's last request, with the model's window", async () => {
+    const { adapter } = setup({
+      "/backend-api/codex/models": () => Response.json({ models: [{ slug: "gpt-test", visibility: "list", context_window: 1_000 }] }),
+      "/backend-api/codex/responses": (_body, call) => sse(call === 1 ? callTool("list_files", { path: "." }) : answer("Done.")),
+    });
+    const outcome = await adapter.runTurn(turn().request);
+    // The turn's usage adds both requests, but the context is what the last one held.
+    expect(outcome).toMatchObject({
+      status: "completed",
+      report: { usage: { inputTokens: 20, outputTokens: 10, contextTokens: 15, contextWindow: 1_000 } },
+    });
+  });
+
+  test("completes one request without tools or a session, for a summary", async () => {
+    const { adapter, calls, store } = setup({
+      "/backend-api/codex/responses": () => sse(answer("  The person likes fried rice.  ")),
+    });
+    const text = await adapter.complete({
+      model: "gpt-test",
+      instructions: "Summarize.",
+      input: "<conversation>…</conversation>",
+      signal: new AbortController().signal,
+    });
+    expect(text).toBe("The person likes fried rice.");
+    const body = calls[0]!.body;
+    expect(body).toMatchObject({ model: "gpt-test", instructions: "Summarize.", tools: [], store: false });
+    expect(body.tool_choice).toBeUndefined();
+    expect(body.input).toEqual([{ type: "message", role: "user", content: [{ type: "input_text", text: "<conversation>…</conversation>" }] }]);
+    expect(store.loopItems(calls[0]!.headers.get("session_id")!)).toEqual([]);
+  });
 });
 
 /** A response in which the model says something and then calls one tool. */

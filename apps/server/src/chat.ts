@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { isMcpToolEnabled } from "@staf/protocol";
+import { compactionBudget, isMcpToolEnabled, type TokenUsage } from "@staf/protocol";
 import type {
   Activity,
   Attachment,
@@ -24,6 +24,7 @@ import {
   writeAttachmentFile,
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
+import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput } from "./compaction.ts";
 import { NATIVE_CHATGPT_DEFAULTS } from "./harness/chatgpt/migration.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
 import { defaultBridgeConfig, type RunContext, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
@@ -60,11 +61,26 @@ type ThreadChoice = { title?: string; harness?: string; model?: string | null; e
 
 /** How much of the earlier conversation a new harness session receives, in characters. */
 const HANDOFF_LENGTH = 40_000;
+
+interface RunningTurn {
+  controller: AbortController;
+  done: Promise<void>;
+  /** Start a new session after this turn, because the harness or its settings changed. */
+  resetSession?: boolean;
+  /** A summary was posted during this turn, so the next turn starts a new session from it. */
+  compacted?: boolean;
+  /** The turn left the feed's context over the compaction budget. */
+  overBudget?: boolean;
+}
 /** How often streamed text is written to the database while an answer runs. */
 const SAVE_INTERVAL_MS = 1000;
 
 export class ChatService {
-  private readonly running = new Map<string, { controller: AbortController; done: Promise<void>; resetSession?: boolean }>();
+  private readonly running = new Map<string, RunningTurn>();
+  /** Feeds whose summary Staf is writing now. */
+  private readonly compacting = new Map<string, Promise<Message>>();
+  /** Aborts summaries that are still being written when Staf shuts down. */
+  private readonly closing = new AbortController();
   private codexRetired = false;
   /** Text and steps of answers that are still streaming, which the store saves only now and then. */
   private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean }>();
@@ -383,6 +399,83 @@ export class ChatService {
     throw new ChatError(409, `${problem} Use one of: ${known}.`);
   }
 
+  /**
+   * Compacts a feed now, as Start fresh does: Staf writes a summary, and the next message starts
+   * a new session from it. Resolves with the summary card.
+   */
+  async compact(id: string, personId = DEFAULT_PERSON_ID): Promise<Message> {
+    const thread = this.store.getThread(id);
+    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    if (thread.source !== "feed") throw new ChatError(400, "Only an agent's feed can start fresh.");
+    if (this.running.has(id)) throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
+    if (!this.compacting.has(id) && this.store.messagesSinceSummary(id).length === 0) {
+      throw new ChatError(409, "The feed has no new messages since it last started fresh.");
+    }
+    return this.startCompaction(id);
+  }
+
+  /** Writes a feed's summary, unless one is being written already. */
+  private startCompaction(threadId: string): Promise<Message> {
+    const current = this.compacting.get(threadId);
+    if (current) return current;
+    const job = this.writeSummary(threadId).finally(() => this.compacting.delete(threadId));
+    this.compacting.set(threadId, job);
+    return job;
+  }
+
+  /**
+   * Summarizes what the feed said since its last summary with the feed's own model, and posts
+   * the summary as a card. A harness that cannot write one, or a request that fails, leaves the
+   * card empty, and the next session starts from the recent messages alone.
+   */
+  private async writeSummary(threadId: string): Promise<Message> {
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new ChatError(404, "That conversation does not exist.");
+    const harness = this.harnesses.get(thread.harness);
+    let summary = "";
+    if (harness?.complete) {
+      try {
+        summary = await harness.complete({
+          model: thread.model,
+          instructions: SUMMARY_INSTRUCTIONS,
+          input: summaryInput(this.store.latestSummary(threadId)?.text ?? "", this.store.messagesSinceSummary(threadId)),
+          signal: AbortSignal.any([this.closing.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
+        });
+      } catch (error) {
+        if (this.closing.signal.aborted) throw error;
+        console.error(`Staf could not summarize thread ${threadId}:`, error);
+      }
+    }
+    const card = this.postCard(thread.agentId, thread.personId, { kind: "summary" }, summary);
+    const run = this.running.get(threadId);
+    if (run) run.compacted = true;
+    else this.rollover(threadId);
+    return card;
+  }
+
+  /**
+   * Starts the thread's next turn in a new session, with a fresh memory block. The old
+   * session's copy of the conversation is deleted, and Staf's messages stay.
+   */
+  private rollover(threadId: string): void {
+    const thread = this.store.getThread(threadId);
+    if (!thread) return;
+    this.resetSession(threadId);
+    this.store.updateThread(threadId, { memorySnapshot: null });
+    if (thread.sessionId) {
+      this.harnesses.get(thread.harness)?.deleteSession(thread.sessionId).catch((error: unknown) =>
+        console.error(`Staf could not delete session ${thread.sessionId}:`, error)
+      );
+    }
+  }
+
+  /** Whether a finished turn left the feed's context over the owner's compaction budget. */
+  private overBudget(usage: TokenUsage | undefined): boolean {
+    if (usage?.contextTokens === undefined) return false;
+    const settings = this.store.getCompactionSettings();
+    return settings.enabled && usage.contextTokens >= compactionBudget(settings, usage.contextWindow);
+  }
+
   interrupt(id: string, personId = DEFAULT_PERSON_ID): void {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
@@ -470,7 +563,12 @@ export class ChatService {
         for (const message of all) if (!shown.has(message.id)) yield message;
       })();
     }
-    const handoff = isFirst ? promptText : handoffInput(history, promptText);
+    const summary = thread.source === "feed" ? this.store.latestSummary(threadId) : null;
+    // After a compaction, the recent messages take at most about a quarter of the budget (four characters a token).
+    const compacted = summary
+      ? { summary: summary.text, length: Math.min(HANDOFF_LENGTH, compactionBudget(this.store.getCompactionSettings(), this.store.lastContextWindow(threadId))) }
+      : undefined;
+    const handoff = isFirst ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
     const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments);
 
@@ -519,6 +617,7 @@ export class ChatService {
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
       ].join("\n\n"),
       reportDraft: thread.reportDraft,
+      feed: thread.source === "feed",
       model: thread.model,
       effort: thread.effort,
       fast: thread.fast,
@@ -534,6 +633,8 @@ export class ChatService {
         const run = this.running.get(threadId);
         this.running.delete(threadId);
         if (run?.resetSession) this.resetSession(threadId);
+        if (run?.compacted) this.rollover(threadId);
+        else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Staf could not compact thread ${threadId}:`, error));
         if (this.codexRetired && thread.harness === "codex") this.switchIdleCodexThread(threadId);
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
@@ -556,15 +657,21 @@ export class ChatService {
     await this.running.get(threadId)?.done;
   }
 
-  /** Waits for every running answer to end. Used by tests and shutdown. */
+  /** Waits for every running answer, and every summary that they started, to end. Used by tests and shutdown. */
   async idle(): Promise<void> {
-    await Promise.all([...this.running.values()].map((run) => run.done));
+    while (this.running.size || this.compacting.size) {
+      await Promise.all([
+        ...[...this.running.values()].map((run) => run.done),
+        ...[...this.compacting.values()].map((job) => job.catch(() => {})),
+      ]);
+    }
   }
 
   /** Stops every running answer and waits for them to end. */
   async stopAll(): Promise<void> {
     this.requests?.cancelAll("Staf is shutting down.");
     for (const run of this.running.values()) run.controller.abort();
+    this.closing.abort();
     await this.idle();
     this.runTokens?.revokeAll();
   }
@@ -579,6 +686,8 @@ export class ChatService {
     access: AgentAccess;
     instructions: string;
     reportDraft: boolean;
+    /** Whether the thread is the agent's feed, which Staf compacts when its context fills up. */
+    feed: boolean;
     model: string | null;
     effort: string | null;
     fast: boolean;
@@ -725,6 +834,11 @@ export class ChatService {
       ...(report?.usage ? { usage: report.usage } : {}),
       ...(report?.providerMeta ? { providerMeta: report.providerMeta } : {}),
     };
+    // A new session's first turn holds the summary and the recent messages, so only a resumed session can compact.
+    const turn = this.running.get(threadId);
+    if (turn && input.feed && outcome.status === "completed" && sessionAction === "resumed" && this.overBudget(report?.usage)) {
+      turn.overBudget = true;
+    }
     const stillDraft = input.reportDraft && this.store.getThread(threadId)?.reportDraft;
     const stripMarker = input.reportDraft && !stillDraft && text.trim() === NO_SCHEDULED_REPORT;
     const failedDraft = stillDraft && outcome.status !== "completed";
@@ -764,9 +878,15 @@ function mergeActivity(activities: Activity[], next: Activity): Activity {
 
 /**
  * The first message to a new harness session in a conversation that started elsewhere:
- * the earlier conversation as text, newest kept when it is long, then the new message.
+ * the earlier conversation as text, newest kept when it is long, then the new message. After a
+ * compaction, the feed's summary comes first, and the messages are the most recent ones.
  */
-export function handoffInput(newestFirst: Iterable<Pick<Message, "role" | "text">>, text: string): string {
+export function handoffInput(
+  newestFirst: Iterable<Pick<Message, "role" | "text">>,
+  text: string,
+  compacted?: { summary: string; length: number },
+): string {
+  const limit = compacted?.length ?? HANDOFF_LENGTH;
   const turns: string[] = [];
   let length = 0;
   for (const message of newestFirst) {
@@ -774,9 +894,25 @@ export function handoffInput(newestFirst: Iterable<Pick<Message, "role" | "text"
     if (!body) continue;
     const tag = message.role === "user" ? "person" : message.role === "card" ? "staf-update" : "assistant";
     const turn = `<${tag}>\n${body}\n</${tag}>`;
-    if (length + turn.length > HANDOFF_LENGTH) break;
+    if (length + turn.length > limit) {
+      // The newest message always comes along, cut to fit, so the new session knows where things stand.
+      if (turns.length === 0) turns.push(`<${tag}>\n${body.slice(0, Math.max(0, limit - 40))}… [cut]\n</${tag}>`);
+      break;
+    }
     turns.unshift(turn);
     length += turn.length;
+  }
+  if (compacted) {
+    const summary = compacted.summary.trim();
+    return [
+      summary
+        ? "[Staf: this conversation continues in a new session. Here is Staf's summary of the earlier conversation, then the most recent messages, oldest first. Continue it naturally. You do not need to mention the new session.]"
+        : "[Staf: this conversation continues in a new session. Here are the most recent messages, oldest first. Continue it naturally. You do not need to mention the new session.]",
+      ...(summary ? [`<summary>\n${summary}\n</summary>`] : []),
+      ...(turns.length ? [`<conversation>\n${turns.join("\n")}\n</conversation>`] : []),
+      "[The person's new message follows.]",
+      text,
+    ].join("\n\n");
   }
   if (turns.length === 0) return text;
   return [
@@ -824,8 +960,9 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
       return `- ${SOURCE_NAMES[card.platform]} conversation started: ${titleOf(card.threadId)}, at ${when(message.createdAt)}.`;
     }
     const body = message.text.length > FEED_CARD_LENGTH ? `${message.text.slice(0, FEED_CARD_LENGTH)}… [cut]` : message.text;
-    const what = card?.outcome === "failed" ? "Scheduled run failed" : "Scheduled report";
-    return `- ${what}: ${card ? titleOf(card.threadId) : "a scheduled run"}, at ${when(message.createdAt)}.\n${body}`;
+    const report = card?.kind === "report" ? card : null;
+    const what = report?.outcome === "failed" ? "Scheduled run failed" : "Scheduled report";
+    return `- ${what}: ${report ? titleOf(report.threadId) : "a scheduled run"}, at ${when(message.createdAt)}.\n${body}`;
   });
   if (hidden > 0) {
     updates.unshift(`- ${hidden} earlier updates are not shown here. read_thread on this feed (thread ${feed.id}) reads them.`);

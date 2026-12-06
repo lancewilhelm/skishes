@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon, ThreadOrigin } from "./Icon.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { FeedActions } from "./FeedActions.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 
 export function App() {
@@ -74,6 +75,7 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
     const id = s.view.page.kind === "thread" ? s.view.page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
   });
+  const feedId = useStore((s) => s.feeds[s.view.agentId] ?? null);
   const { page } = view;
   const back = (
     <button
@@ -133,6 +135,7 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
               Threads
             </button>
           </div>
+          {page.kind === "feed" && feedId && <FeedActions threadId={feedId} name={name} />}
         </>
       )}
     </header>
