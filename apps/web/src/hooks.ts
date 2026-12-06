@@ -1,0 +1,86 @@
+import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef, useState } from "react";
+
+/** The current time, refreshed on an interval so that relative labels stay current. */
+export function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+/** Closes a popup when the person presses Escape or presses outside `root`. */
+export function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, close: () => void): void {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: globalThis.PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) latest.current();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") latest.current();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, root]);
+}
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+
+/**
+ * Handlers that call `onLongPress` when a finger rests on an element. The click that ends a
+ * long press is dropped, so the element's own click does not run as well. A mouse never
+ * long-presses.
+ */
+export function useLongPress(onLongPress: () => void) {
+  const timer = useRef<number | null>(null);
+  const origin = useRef({ x: 0, y: 0 });
+  const fired = useRef(false);
+  const latest = useRef(onLongPress);
+  latest.current = onLongPress;
+
+  const cancel = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => cancel, []);
+
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      fired.current = false;
+      if (event.pointerType === "mouse") return;
+      origin.current = { x: event.clientX, y: event.clientY };
+      cancel();
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        fired.current = true;
+        latest.current();
+      }, LONG_PRESS_MS);
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const dx = event.clientX - origin.current.x;
+      const dy = event.clientY - origin.current.y;
+      if (dx * dx + dy * dy > LONG_PRESS_SLOP * LONG_PRESS_SLOP) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onClickCapture: (event: SyntheticEvent) => {
+      if (!fired.current) return;
+      fired.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    onContextMenu: (event: SyntheticEvent) => {
+      // Touch browsers open their own menu on a long press. Staf's menu replaces it.
+      if (fired.current || timer.current !== null) event.preventDefault();
+    },
+  };
+}

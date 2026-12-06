@@ -10,9 +10,9 @@ session cookies, CLI authentication (`staf auth`), one-time invite and password-
 links, and strict per-person isolation across agents, threads, scheduled tasks, memory,
 secrets, SSE streams, and Gmail (while optionally sharing the host owner's Google Cloud
 OAuth app client). Agents are managed from the sidebar in their own settings window
-(Profile, Scheduled tasks, Memory, Tools, and Artifacts), appearance and sidebar
-preferences sync on the host per person, threads support message attachments and either
-an Inbox mode or a plain Thread list mode, each thread can switch provider, model,
+(Profile, Scheduled tasks, Memory, Tools, and Artifacts), appearance
+preferences sync on the host per person, each agent has a feed with report cards
+and its threads under it, threads support message attachments, each thread can switch provider, model,
 reasoning level, and fast mode, and every harness connects to Staf's local MCP server
 through `staf mcp-bridge` with scoped run tokens (`attach_file`, agent-scoped scheduled
 tasks with optional workspace scripts and `staf tool`, FTS5 `conversation_search`,

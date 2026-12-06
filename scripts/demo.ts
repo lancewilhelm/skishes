@@ -105,8 +105,6 @@ async function seed(): Promise<void> {
     { agent: "Atlas", messages: ["Check-in reminders for the Portland trip"], ago: 9 * day, source: "schedule", settled: true },
   ];
 
-  await call("PATCH", "/api/preferences", { sidebarMode: "inbox" });
-
   const db = new Database(join(home, "staf.db"));
   const now = Date.now();
   for (const thread of threads) {

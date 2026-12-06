@@ -65,15 +65,8 @@ describe("preferences helpers", () => {
 
     expect(
       legacyPreferencesToMigrate(
-        { theme: "light", font: "sans", sidebarMode: "list" },
+        { theme: "light", font: "sans" },
         { theme: "dark", font: "fraunces", synced: false },
-      ),
-    ).toBeNull();
-
-    expect(
-      legacyPreferencesToMigrate(
-        { theme: "system", font: "sans", sidebarMode: "inbox" },
-        { theme: "dark", font: "sans", synced: false },
       ),
     ).toBeNull();
 

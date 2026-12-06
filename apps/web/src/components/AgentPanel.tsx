@@ -8,11 +8,11 @@ import {
   effortName,
   loadModels,
   modelName,
+  openAgent,
   openAgentPanel,
   openSettings,
   removeAgent,
   saveAgent,
-  startChat,
   useAuth,
   useHarnesses,
   useStore,
@@ -133,7 +133,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
                 onSaved={(saved, created) => {
                   flashNotice(created ? "Created" : "Saved");
                   if (created) {
-                    startChat(saved.id);
+                    openAgent(saved.id);
                     openAgentPanel({ mode: "edit", agentId: saved.id, section: "profile" });
                   }
                 }}

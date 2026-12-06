@@ -1,4 +1,4 @@
-import type { FontPreference, SidebarMode, ThemePreference, UserPreferences } from "./types.ts";
+import type { FontPreference, ThemePreference, UserPreferences } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 export const FONT_PREFERENCES: readonly FontPreference[] = [
@@ -11,17 +11,13 @@ export const FONT_PREFERENCES: readonly FontPreference[] = [
   "fraunces",
   "serif",
 ];
-export const SIDEBAR_MODES: readonly SidebarMode[] = ["inbox", "list"];
-
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
   font: "sans",
-  sidebarMode: "list",
 };
 
 const THEME_SET = new Set<string>(THEME_PREFERENCES);
 const FONT_SET = new Set<string>(FONT_PREFERENCES);
-const SIDEBAR_MODE_SET = new Set<string>(SIDEBAR_MODES);
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === "string" && THEME_SET.has(value);
@@ -39,8 +35,4 @@ export function readFontPreference(font: unknown, heroFont: unknown): FontPrefer
   if (isFontPreference(font)) return font;
   if (heroFont !== "bricolage" && isFontPreference(heroFont)) return heroFont;
   return DEFAULT_PREFERENCES.font;
-}
-
-export function isSidebarMode(value: unknown): value is SidebarMode {
-  return typeof value === "string" && SIDEBAR_MODE_SET.has(value);
 }

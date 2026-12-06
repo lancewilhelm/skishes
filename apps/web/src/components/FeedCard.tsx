@@ -1,0 +1,78 @@
+import type { Message, MessageCard, MessagingPlatform } from "@staf/protocol";
+import { useMemo } from "react";
+import { renderMarkdown } from "../markdown.ts";
+import { openThread, settleThread, useStore } from "../store.ts";
+import { Icon } from "./Icon.tsx";
+
+const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
+
+/** An update that Staf posted into an agent's feed. */
+export function FeedCard({ message, card }: { message: Message; card: MessageCard }) {
+  // The card shows the thread's current title and state, which can change after it was posted.
+  const thread = useStore((s) => s.threads.find((t) => t.id === card.threadId) ?? null);
+  const time = cardTime(message.createdAt);
+
+  if (card.kind === "thread-started") {
+    return (
+      <div className="message feed-notice">
+        <Icon name="chat" size={14} />
+        <span>
+          You started{" "}
+          {thread ? (
+            <button type="button" className="link" onClick={() => openThread(thread.id)}>
+              {thread.title}
+            </button>
+          ) : (
+            "a thread"
+          )}{" "}
+          on {PLATFORM_NAMES[card.platform]}
+          <span className="feed-card-time"> · {time}</span>
+        </span>
+      </div>
+    );
+  }
+
+  const failed = card.outcome === "failed";
+  const settled = thread?.settledAt != null;
+  return (
+    <article className={`message feed-card${failed ? " failed" : ""}`}>
+      <div className="feed-card-head">
+        <Icon name={failed ? "alert" : "clock"} size={14} />
+        <span className="feed-card-title">{thread?.title ?? "Scheduled run"}</span>
+        <span className="feed-card-time">· {time}</span>
+      </div>
+      {failed && <p className="feed-card-failed">This run failed.</p>}
+      <CardText text={message.text} />
+      {thread && (
+        <div className="feed-card-actions">
+          <button type="button" className="button" onClick={() => openThread(thread.id)}>
+            Open run
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={settled}
+            onClick={() => void settleThread(thread.id, true)}
+          >
+            {settled ? "Settled" : "Settle"}
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function CardText({ text }: { text: string }) {
+  const html = useMemo(() => renderMarkdown(text), [text]);
+  if (!text.trim()) return null;
+  return <div className="prose feed-card-body" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** The time of day for a card from today, and the date as well for an older one. */
+function cardTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const today = new Date().toDateString() === date.toDateString();
+  return today
+    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}

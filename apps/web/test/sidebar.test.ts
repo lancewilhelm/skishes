@@ -1,22 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import type { ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, ThreadSummary } from "@staf/protocol";
 import {
-  activeAgentId,
   agentInitial,
   formatElapsedVerbose,
   formatThreadAge,
   formatWorkingDuration,
-  groupThreads,
-  partitionThreads,
-  runningAgents,
+  sidebarModel,
+  threadGroups,
+  threadOriginLabel,
   threadTimeLabel,
-  visibleThreads,
 } from "../src/sidebar.ts";
 
 function makeThread(overrides: Partial<ThreadSummary> & { id: string }): ThreadSummary {
   return {
-    title: "Chat",
-    agentId: "default",
+    title: overrides.id,
+    agentId: "staf",
     harness: "codex",
     model: null,
     effort: null,
@@ -32,87 +30,123 @@ function makeThread(overrides: Partial<ThreadSummary> & { id: string }): ThreadS
   };
 }
 
-describe("sidebar helpers", () => {
-  test("activeAgentId follows the open thread's agent and falls back to the selected agent", () => {
+function makeAgent(id: string, name = id): AgentSummary {
+  return { id, name } as AgentSummary;
+}
+
+const AGENTS = [makeAgent("staf", "Staf"), makeAgent("travel", "Travel"), makeAgent("homework", "Homework")];
+const ids = (threads: ThreadSummary[]) => threads.map((thread) => thread.id);
+
+describe("sidebar model", () => {
+  test("lists the current agent's open threads newest first, without the feed or settled threads", () => {
     const threads = [
-      makeThread({ id: "t1", agentId: "default" }),
-      makeThread({ id: "t2", agentId: "travel" }),
+      makeThread({ id: "older", updatedAt: 10 }),
+      makeThread({ id: "feed", source: "feed", updatedAt: 90 }),
+      makeThread({ id: "newer", updatedAt: 50 }),
+      makeThread({ id: "settled", settledAt: 60, updatedAt: 60 }),
+      makeThread({ id: "discord", source: "discord", updatedAt: 30 }),
+      makeThread({ id: "other agent", agentId: "travel", updatedAt: 80 }),
     ];
-    expect(activeAgentId(threads, null, "default")).toBe("default");
-    expect(activeAgentId(threads, "t2", "default")).toBe("travel");
-    expect(activeAgentId(threads, "missing", "travel")).toBe("travel");
+    expect(ids(sidebarModel(threads, AGENTS, "staf").openThreads)).toEqual(["newer", "discord", "older"]);
+    expect(ids(sidebarModel(threads, AGENTS, "travel").openThreads)).toEqual(["other agent"]);
   });
 
-  test("visibleThreads filters to one agent unless showAll is set", () => {
+  test("shows a scheduled run among open threads only while it waits for the person", () => {
     const threads = [
-      makeThread({ id: "t1", agentId: "default" }),
-      makeThread({ id: "t2", agentId: "travel" }),
-      makeThread({ id: "t3", agentId: "default" }),
+      makeThread({ id: "quiet run", source: "schedule", updatedAt: 20 }),
+      makeThread({ id: "run with a proposal", source: "schedule", pendingProposals: 2, updatedAt: 30 }),
+      makeThread({ id: "waiting run", source: "schedule", pendingRequests: 1, updatedAt: 10 }),
     ];
-    expect(visibleThreads(threads, "default", false).map((t) => t.id)).toEqual(["t1", "t3"]);
-    expect(visibleThreads(threads, "travel", false).map((t) => t.id)).toEqual(["t2"]);
-    expect(visibleThreads(threads, "paper", false)).toEqual([]);
-    expect(visibleThreads(threads, "travel", true).map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+    expect(ids(sidebarModel(threads, AGENTS, "staf").openThreads)).toEqual(["waiting run"]);
   });
 
-  test("runningAgents collects only agents with a running thread", () => {
-    const threads = [
-      makeThread({ id: "t1", agentId: "default", status: "idle" }),
-      makeThread({ id: "t2", agentId: "travel", status: "running" }),
-      makeThread({ id: "t3", agentId: "paper", status: "running" }),
-    ];
-    expect(runningAgents(threads)).toEqual(new Set(["travel", "paper"]));
+  test("lists at most 8 open threads under the agent", () => {
+    const threads = Array.from({ length: 11 }, (_, i) => makeThread({ id: `t${i}`, updatedAt: i }));
+    const { openThreads } = sidebarModel(threads, AGENTS, "staf");
+    expect(ids(openThreads)).toEqual(["t10", "t9", "t8", "t7", "t6", "t5", "t4", "t3"]);
   });
 
+  test("counts every thread of the current agent for All threads, but not its feed", () => {
+    const threads = [
+      makeThread({ id: "feed", source: "feed" }),
+      makeThread({ id: "open" }),
+      makeThread({ id: "settled", settledAt: 5 }),
+      makeThread({ id: "run", source: "schedule" }),
+      makeThread({ id: "elsewhere", agentId: "travel" }),
+    ];
+    expect(sidebarModel(threads, AGENTS, "staf").threadCount).toBe(3);
+    expect(sidebarModel(threads, AGENTS, "homework").threadCount).toBe(0);
+  });
+
+  test("gives each agent an amber dot when any thread waits, otherwise a blue dot for proposals", () => {
+    const threads = [
+      makeThread({ id: "staf proposals", pendingProposals: 1 }),
+      makeThread({ id: "staf feed approval", source: "feed", pendingRequests: 1 }),
+      makeThread({ id: "travel proposals", agentId: "travel", pendingProposals: 3 }),
+      makeThread({ id: "settled travel thread", agentId: "travel", settledAt: 1 }),
+      makeThread({ id: "homework", agentId: "homework" }),
+    ];
+    const dots = sidebarModel(threads, AGENTS, "staf").agents.map((row) => [row.agent.id, row.dot]);
+    expect(dots).toEqual([
+      ["staf", "waiting"],
+      ["travel", "proposals"],
+      ["homework", null],
+    ]);
+  });
+
+  test("previews each agent's most recently active thread, or the feed, in the agents' own order", () => {
+    const threads = [
+      makeThread({ id: "staf thread", title: "Plumber quote", updatedAt: 10 }),
+      makeThread({ id: "staf feed", source: "feed", updatedAt: 40 }),
+      makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 5 }),
+      makeThread({ id: "travel thread", agentId: "travel", title: "Asheville cabin", updatedAt: 50 }),
+    ];
+    const rows = sidebarModel(threads, AGENTS, "staf").agents;
+    expect(rows.map((row) => [row.agent.name, row.preview, row.latest?.id ?? null])).toEqual([
+      ["Staf", "Feed", "staf feed"],
+      ["Travel", "Asheville cabin", "travel thread"],
+      ["Homework", "No messages yet", null],
+    ]);
+  });
+});
+
+describe("Threads tab", () => {
+  const threads = [
+    makeThread({ id: "feed", source: "feed", title: "Feed", updatedAt: 99 }),
+    makeThread({ id: "plumber", title: "Plumber quote for the sink", updatedAt: 50 }),
+    makeThread({ id: "gmail", title: "Gmail filter cleanup", settledAt: 1, updatedAt: 30 }),
+    makeThread({ id: "brief", title: "Morning brief", source: "schedule", updatedAt: 40 }),
+    makeThread({ id: "printer", title: "Fix the printer", settledAt: 1, updatedAt: 45 }),
+    makeThread({ id: "travel", agentId: "travel", title: "Plumber in Asheville", updatedAt: 60 }),
+  ];
+
+  test("groups the agent's threads into open and settled, newest first, without the feed", () => {
+    const groups = threadGroups(threads, "staf");
+    expect(ids(groups.open)).toEqual(["plumber", "brief"]);
+    expect(ids(groups.settled)).toEqual(["printer", "gmail"]);
+  });
+
+  test("filters by title, ignoring case and surrounding spaces", () => {
+    const groups = threadGroups(threads, "staf", "  PLUMBER ");
+    expect(ids(groups.open)).toEqual(["plumber"]);
+    expect(groups.settled).toEqual([]);
+    expect(ids(threadGroups(threads, "staf", "i").settled)).toEqual(["printer", "gmail"]);
+    expect(threadGroups(threads, "staf", "feed")).toEqual({ open: [], settled: [] });
+  });
+
+  test("says where each thread started", () => {
+    expect(threadOriginLabel("chat")).toBe("Started in Staf");
+    expect(threadOriginLabel("discord")).toBe("Started on Discord");
+    expect(threadOriginLabel("slack")).toBe("Started on Slack");
+    expect(threadOriginLabel("schedule")).toBe("Scheduled run");
+  });
+});
+
+describe("sidebar labels", () => {
   test("agentInitial returns the first uppercase character or a fallback", () => {
     expect(agentInitial("Staf")).toBe("S");
     expect(agentInitial("  travel")).toBe("T");
     expect(agentInitial("")).toBe("?");
-  });
-
-  test("groupThreads buckets conversations by recency and drops empty buckets", () => {
-    const noon = new Date(2026, 10, 25, 12, 0, 0).getTime();
-    const day = 24 * 60 * 60 * 1000;
-    const threads = [
-      makeThread({ id: "today", updatedAt: noon - 60_000 }),
-      makeThread({ id: "yesterday", updatedAt: noon - day }),
-      makeThread({ id: "week", updatedAt: noon - 4 * day }),
-      makeThread({ id: "older", updatedAt: noon - 14 * day }),
-    ];
-    expect(groupThreads(threads, noon).map(([label, items]) => [label, items.map((t) => t.id)])).toEqual([
-      ["Today", ["today"]],
-      ["Yesterday", ["yesterday"]],
-      ["Previous 7 days", ["week"]],
-      ["Older", ["older"]],
-    ]);
-    expect(groupThreads([threads[0]!, threads[3]!], noon).map(([label]) => label)).toEqual(["Today", "Older"]);
-  });
-
-  test("partitionThreads splits Inbox mode into Working, Inbox, and Settled", () => {
-    const threads = [
-      makeThread({ id: "chat-active", source: "chat", settledAt: null }),
-      makeThread({ id: "chat-running", source: "chat", status: "running", runningSince: 5 }),
-      makeThread({ id: "chat-settled", source: "chat", settledAt: 100 }),
-      makeThread({ id: "sched-active", source: "schedule", settledAt: null }),
-      makeThread({ id: "sched-settled", source: "schedule", settledAt: 200 }),
-    ];
-    const inbox = partitionThreads(threads, "inbox");
-    expect(inbox.working.map((t) => t.id)).toEqual(["chat-running"]);
-    expect(inbox.main.map((t) => t.id)).toEqual(["chat-active", "sched-active"]);
-    expect(inbox.settled.map((t) => t.id)).toEqual(["chat-settled", "sched-settled"]);
-  });
-
-  test("partitionThreads keeps every thread in one list in Thread list mode", () => {
-    const threads = [
-      makeThread({ id: "chat-running", status: "running", runningSince: 5 }),
-      makeThread({ id: "chat-settled", settledAt: 100 }),
-      makeThread({ id: "sched-active", source: "schedule" }),
-      makeThread({ id: "sched-settled", source: "schedule", settledAt: 200 }),
-    ];
-    const list = partitionThreads(threads, "list");
-    expect(list.working).toEqual([]);
-    expect(list.settled).toEqual([]);
-    expect(list.main.map((t) => t.id)).toEqual(["chat-running", "chat-settled", "sched-active", "sched-settled"]);
   });
 
   test("time formatters give compact and verbose durations", () => {

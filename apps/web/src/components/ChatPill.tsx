@@ -5,6 +5,7 @@ import {
   effortName,
   loadModels,
   modelInfo,
+  openConversation,
   openSettings,
   useHarnesses,
   useStore,
@@ -22,9 +23,9 @@ export function ChatPill({ direction }: { direction: "up" | "down" }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
-  const thread = useStore((s) => s.threads.find((t) => t.id === s.threadId) ?? null);
+  const thread = useStore((s) => s.threads.find((t) => t.id === openConversation(s)) ?? null);
   const agents = useStore((s) => s.agents);
-  const agentId = useStore((s) => s.agentId);
+  const agentId = useStore((s) => s.view.agentId);
   const draft = useStore((s) => s.draft);
   const harnesses = useHarnesses();
   const models = useStore((s) => s.models);

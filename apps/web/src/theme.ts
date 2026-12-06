@@ -85,8 +85,7 @@ export function legacyPreferencesToMigrate(
   if (cached.synced) return null;
   const serverIsDefault =
     server.theme === DEFAULT_PREFERENCES.theme &&
-    server.font === DEFAULT_PREFERENCES.font &&
-    server.sidebarMode === DEFAULT_PREFERENCES.sidebarMode;
+    server.font === DEFAULT_PREFERENCES.font;
   if (!serverIsDefault) return null;
 
   const patch: UpdatePreferencesRequest = {};

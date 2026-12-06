@@ -4,7 +4,6 @@ import {
   type GoogleServiceId,
   isFontPreference,
   isMemoryBlock,
-  isSidebarMode,
   isStafToolId,
   isReleaseChannel,
   isThemePreference,
@@ -1212,12 +1211,6 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
       throw new ChatError(400, "Unknown font.");
     }
     patch.font = body.font;
-  }
-  if (body.sidebarMode !== undefined) {
-    if (!isSidebarMode(body.sidebarMode)) {
-      throw new ChatError(400, 'Sidebar mode must be "inbox" or "list".');
-    }
-    patch.sidebarMode = body.sidebarMode;
   }
   return patch;
 }

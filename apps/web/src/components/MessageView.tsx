@@ -4,6 +4,7 @@ import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { Activities } from "./Activities.tsx";
 import { Attachments } from "./Attachments.tsx";
+import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -19,6 +20,9 @@ export const MessageView = memo(function MessageView({
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
 }) {
+  if (message.role === "card") {
+    return message.card ? <FeedCard message={message} card={message.card} /> : null;
+  }
   if (message.role === "user") {
     if (scheduledTrigger) {
       return <ScheduledTriggerMessage message={message} />;
