@@ -372,13 +372,13 @@ export class ChatService {
   }
 
   /**
-   * Compacts a feed now, as Start fresh does: Staf writes a summary, and the next message starts
+   * Compacts a feed now: Staf writes a summary, and the next message starts
    * a new session from it. Resolves with the summary card.
    */
   async compact(id: string, personId = DEFAULT_PERSON_ID): Promise<Message> {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
-    if (thread.source !== "feed") throw new ChatError(400, "Only an agent's feed can start fresh.");
+    if (thread.source !== "feed") throw new ChatError(400, "Only an agent's feed can be summarized.");
     if (this.running.has(id)) throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
     if (!this.compacting.has(id) && this.store.messagesSinceSummary(id).length === 0) {
       throw new ChatError(409, "The feed has no new messages since it last started fresh.");

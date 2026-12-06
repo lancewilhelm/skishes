@@ -649,10 +649,10 @@ Inbox and the two sidebar modes.
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
 - **Threads tab.** The agent's header has **Feed** and **Threads** tabs. The Threads tab
   lists every thread for the agent, open and settled, with where each one started, and
-  has a search box. Its message box starts a new thread.
-- **Starting a thread.** The compose button at the top of the sidebar starts a new
-  thread with the current agent, and so does the Threads tab's message box. A new thread
-  starts empty and leaves nothing in the feed.
+  has a search box. The tabs stay in the same position as the header's actions change.
+- **Starting a thread.** Choose **New thread** in the Threads header or use the compose
+  button at the top of the sidebar. Sending a message from the Threads list also starts
+  a thread. A new thread starts empty and leaves nothing in the feed.
 - **Scheduled reports.** A run that reports posts a card to the feed with **Open run**
   and **Settle**. A reply in the feed's message box continues the conversation about it. The run is still kept as a thread that
   the card opens, but it does not appear among the open threads. Quiet runs post nothing.
@@ -674,7 +674,7 @@ Inbox and the two sidebar modes.
     **Tools** tab turns both on or off.
 - **Existing threads** stay threads under their agent, and each feed starts empty. The
   Inbox and Thread list preference is retired.
-- **Compaction.** Staf keeps a feed going after its model context fills up.
+- **Compaction.** Staf keeps a feed going as it approaches the model's context limit.
   - Staf's own loop reports how full the context is after each turn: the last request's
     input and output tokens, and the model's context window when the provider says it
     (ChatGPT's catalog, or a model list's `context_length`, `max_input_tokens`,
@@ -696,8 +696,9 @@ Inbox and the two sidebar modes.
   - When the provider cannot write a summary, the card is empty, the divider
     reads **Started fresh from the recent messages**, and the new session starts from the
     recent messages alone.
-  - **Start fresh** in the feed's ⋯ menu compacts the feed on request. It is off while an
-    answer runs or when nothing is new since the last summary.
+  - The feed's model picker shows the context tokens that the last reply used and the
+    model's context limit when the provider reports it. After compaction, the picker waits
+    for a new reply before showing a count.
   - The host owner sets the budget under **Settings → Conversations**: on or off, the share
     of the window, and the token count. Rolling summaries currently apply to feeds.
 
@@ -728,7 +729,7 @@ The remaining ideas have no assigned slice or release date.
 - **Usage and context stats** (per-provider token, cost, and timing views built from the
   stats already recorded in `staf.db`, plus opt-in context window stats — hidden by default
   so everyday chat stays simple, with admin and per-user toggles for people who want them).
-  Feed compaction and Start fresh are built; see **Agent feeds and threads**.
+  The feed's model picker already shows the last reply's context usage.
 - **Google Drive integration** (opt-in read and approval-gated write tools per agent,
   reusing the Google OAuth client from Gmail and Calendar).
 - **Copy message and copy conversation** (per-message copy button on hover/tap plus a

@@ -1,3 +1,4 @@
+import type { ThreadSummary } from "@staf/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatChatPillLabel } from "../pill.ts";
 import {
@@ -112,21 +113,47 @@ export function ChatPill({ direction }: { direction: "up" | "down" }) {
             switching={thread !== null}
             onChange={(change) => void choose(change)}
             footer={
-              <button
-                type="button"
-                className="menu-footer"
-                onClick={() => {
-                  setOpen(false);
-                  openSettings({ section: "providers" });
-                }}
-              >
-                <Icon name="settings" size={15} />
-                Provider settings
-              </button>
+              <>
+                {thread?.source === "feed" && <FeedContext thread={thread} />}
+                <button
+                  type="button"
+                  className="menu-footer"
+                  onClick={() => {
+                    setOpen(false);
+                    openSettings({ section: "providers" });
+                  }}
+                >
+                  <Icon name="settings" size={15} />
+                  Provider settings
+                </button>
+              </>
             }
           />
         </div>
       )}
     </div>
+  );
+}
+
+function FeedContext({ thread }: { thread: ThreadSummary }) {
+  const last = useStore((s) => s.messages[thread.id]?.findLast(
+    (message) => message.role === "assistant" || message.card?.kind === "summary",
+  ));
+
+  if (last?.card?.kind === "summary") {
+    return <p className="menu-status">Feed compacted. Usage updates after the model reports it again.</p>;
+  }
+  if (last?.status !== "complete" || last.harness !== thread.harness || (last.model ?? null) !== thread.model) return null;
+  const usage = last.stats?.usage;
+  if (usage?.contextTokens === undefined) return null;
+
+  const tokens = usage.contextTokens.toLocaleString();
+  const limit = usage.contextWindow?.toLocaleString();
+  return (
+    <p className="menu-status">
+      {limit
+        ? `Last reply used ${tokens} of ${limit} context tokens.`
+        : `Last reply used ${tokens} context tokens. The provider did not report a limit.`}
+    </p>
   );
 }

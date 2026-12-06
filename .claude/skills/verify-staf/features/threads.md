@@ -16,7 +16,8 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
   Settled group, and `Move back to open` reverses it.
 - `threads-tab` lists the agent's threads under `Open · n` and `Settled · n`, with where each one
   started, and its search box filters them by title.
-- `threads-tab-new` starts a new thread from the Threads tab's message box.
+- `threads-tab-new` starts a new thread from the header's `New thread` button or the Threads
+  tab's message box.
 - `threads-delete` deletes a thread after Staf's confirm dialog.
 - `threads-cli` lists every thread, and each agent's feed, with `staf threads`.
 
@@ -29,7 +30,7 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
 - The `More actions for "<title>"` button on each row, in the sidebar and in the Threads tab. It
   opens `menu: Actions for "<title>"` with `Rename`, `Settle` (or `Move back to open` on a
   settled thread), and `Delete`. On a touch screen, a long press on the row also opens it.
-- The `Search <agent>'s threads` box and the `Message` box on the Threads tab.
+- The `New thread` button in the Threads header, and the search and message boxes below it.
 - `staf threads` in a terminal.
 
 ## Driving it with staf-verify
@@ -70,7 +71,10 @@ Preconditions:
   Only the `thread drop` row remains. Fill it with `nomatch`, and the tab reads
   `No threads match “nomatch”.` The next step does not depend on the search.
 - **Start a thread from the tab.** Run
-  `$V browser fill --role textbox --name Message --value "thread from tab"`, then
+  `$V browser click --role tab --name Feed`, then `$V browser click --role tab --name Threads`.
+  Check that the tabs stay in the same place. Run
+  `$V browser click --role button --name "New thread"`, wait for `New thread with Staf`, then
+  run `$V browser fill --role textbox --name Message --value "thread from tab"` and
   `$V browser press Enter`, then `$V browser wait --text "You said: thread from tab"`. The
   address is `/t/<new thread id>`, and the sidebar has `button: thread from tab now` and
   `button: All threads · 3`.

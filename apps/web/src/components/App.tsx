@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { agentInitial } from "../sidebar.ts";
-import { dismissError, loadAuthStatus, openAgent, openConversation, openSettings, useAuth, useStore } from "../store.ts";
+import { dismissError, loadAuthStatus, openAgent, openConversation, openSettings, startThread, useAuth, useStore } from "../store.ts";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
@@ -8,7 +8,6 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon, ThreadOrigin } from "./Icon.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-import { FeedActions } from "./FeedActions.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 
@@ -88,7 +87,6 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
     const id = s.view.page.kind === "thread" ? s.view.page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
   });
-  const feedId = useStore((s) => s.feeds[s.view.agentId] ?? null);
   const { page } = view;
   const back = (
     <button
@@ -148,7 +146,20 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
               Threads
             </button>
           </div>
-          {page.kind === "feed" && feedId && <FeedActions threadId={feedId} name={name} />}
+          <div className="view-head-actions">
+            {page.kind === "threads" && (
+              <button
+                type="button"
+                className="icon-button view-head-new-thread"
+                onClick={() => startThread(view.agentId)}
+                aria-label="New thread"
+                title="New thread"
+              >
+                <Icon name="compose" size={16} />
+                <span>New thread</span>
+              </button>
+            )}
+          </div>
         </>
       )}
     </header>

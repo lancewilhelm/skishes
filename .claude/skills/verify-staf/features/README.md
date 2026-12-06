@@ -69,7 +69,7 @@ state, commands, and observable proof.
   Open run and Settle, and a failed card.
 - [Compaction](./compaction.md): lower the budget in Settings → Conversations, see the feed
   compact after its session passes it, read the summary divider, see the next turn start a new
-  session from the summary, and press Start fresh.
+  session from the summary, and check the context readout in the model picker.
 - [Chat](./chat.md): start a thread with `New thread with Staf` and with the CLI, and see the
   streamed answer and the new thread.
 - [Threads](./threads.md): list, open, rename, settle, search, and delete threads from the

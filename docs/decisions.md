@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Keep the Feed and Threads tabs in place
+
+Both views reserve the same space for their header actions so the tabs stay where
+people expect them. The Threads header offers **New thread**. The feed compacts
+automatically as it approaches the budget. People can check the previous reply's
+context usage in the feed's model picker.
+
 ## 2026-12-06 — Use subscription provider names in the picker
 
 Name the subscription providers ChatGPT and Claude Subscription. The ChatGPT label

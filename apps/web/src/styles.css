@@ -664,17 +664,23 @@ textarea:focus-visible {
   color: var(--accent-text);
 }
 
-.feed-actions {
-  position: relative;
+.view-head-actions {
   display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
+  flex: 0 0 112px;
+  min-height: 36px;
+  justify-content: flex-end;
 }
 
-.feed-actions-status {
-  font-size: 12.5px;
-  color: var(--muted);
+.view-head-new-thread {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
 }
 
 .compaction-form {
@@ -3147,6 +3153,19 @@ button.link {
 
   .view-tabs button {
     padding: 3px 10px;
+  }
+
+  .view-head-actions {
+    flex-basis: 36px;
+  }
+
+  .view-head-new-thread {
+    width: 36px;
+    padding-inline: 0;
+  }
+
+  .view-head-new-thread span {
+    display: none;
   }
 
   .attachment-pdf {

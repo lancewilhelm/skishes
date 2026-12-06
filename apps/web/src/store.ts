@@ -1154,23 +1154,6 @@ export async function renameThread(id: string, title: string): Promise<void> {
   }));
 }
 
-/**
- * Start fresh on a feed: Staf summarizes it, and the next message starts a new session from the
- * summary. Resolves when the summary card is in the feed. Errors appear in the notices.
- */
-export async function startFresh(threadId: string): Promise<void> {
-  try {
-    const card = await api.compactThread(threadId);
-    set((current) => {
-      const list = current.messages[threadId];
-      if (!list || list.some((message) => message.id === card.id)) return {};
-      return { messages: { ...current.messages, [threadId]: [...list, card] } };
-    });
-  } catch (error) {
-    report(error);
-  }
-}
-
 export async function settleThread(id: string, settled: boolean): Promise<void> {
   const previous = state.threads;
   const optimisticAt = settled ? Date.now() : null;

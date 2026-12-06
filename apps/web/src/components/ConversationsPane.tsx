@@ -53,9 +53,9 @@ export function ConversationsPane() {
       <div className="secrets-intro">
         <h3>Conversations</h3>
         <p className="field-note">
-          Each agent's feed is one long conversation. When the model's context fills up, Staf writes a summary with the
-          feed's own model, and the next message starts a fresh session from the summary and the most recent messages.
-          Every message stays in the feed, and anyone can press Start fresh in a feed's ⋯ menu to do this sooner.
+          When a feed reaches its context budget, Staf can write a summary. The next reply uses that summary and the
+          most recent messages. Every message stays in the feed. The model picker shows the last reply's context
+          usage when the provider reports it.
         </p>
       </div>
 

@@ -3,10 +3,9 @@
 When an agent's feed fills its model context, Staf writes a summary and starts the feed's next
 turn in a fresh session, from the summary and the most recent messages. The feed shows an
 `Earlier messages summarized` divider that opens to the summary, and every message stays. The
-host owner sets the budget under Settings → Conversations. Anyone can press `Start fresh` in the
-feed's ⋯ menu to compact sooner. On the fake harness, each character that a session sends or
-receives counts as one token, and the summary reads `**Fake summary** of N characters of
-conversation.`
+host owner sets the budget under Settings → Conversations. The model picker shows the last
+reply's context usage. On the fake harness, each character that a session sends or receives
+counts as one token, and the summary reads `**Fake summary** of N characters of conversation.`
 
 ## Sub-features
 
@@ -18,14 +17,14 @@ conversation.`
 - `compaction-next-turn` starts the next turn in a new session whose input begins with
   `[Staf: this conversation continues in a new session.` and holds `<summary>` and the recent
   messages.
-- `compaction-start-fresh` compacts on request from the feed's ⋯ menu, after a confirm dialog.
-  The menu item is disabled when the newest message is already a summary.
+- `compaction-context-usage` shows the last reply's context count in the feed's model picker
+  and clears it when compaction starts a new session.
 
 ## How to get to it (user POV)
 
 - `Owner` → `Settings` → `Conversations` (host owner only).
 - Send messages in a feed until its context passes the budget.
-- `More actions for <agent>'s feed` → `Start fresh` → `Start fresh` in `dialog: Start fresh?`.
+- Open the model picker below the feed's message box to see context usage.
 
 ## Driving it with staf-verify
 
@@ -44,7 +43,10 @@ Preconditions:
   prints `{"enabled":true,"percent":60,"fallbackTokens":1000}`.
 - **Pass the budget.** Send `verify compact one` in the feed and wait for
   `verify compact one**`. The first turn starts the session and stays under 1,000 (about 860), so no
-  divider shows. Send `verify compact two` and wait for `Earlier messages summarized`. Second view:
+  divider shows. Open the model picker and check that it shows the first reply's context tokens
+  and says that the provider did not report a limit. Close it with Escape. Send
+  `verify compact two` and wait for `Earlier messages summarized`. In the model picker,
+  `Feed compacted` replaces the old count. Second view:
   `sqlite3 "$STAF_VERIFY_RUN/home/staf.db" "select session_id is null, memory_snapshot is null from threads where source='feed'"`
   prints `1|1`. The agent row's name still ends with the answer, not the summary.
 - **Read the summary.** Run `$V browser click --role button --name "Earlier messages summarized"`
@@ -53,12 +55,6 @@ Preconditions:
   echoes `[Staf: this conversation continues in a new session. Here is Staf's summary`, then the
   summary, `<conversation>`, and the feed's context. No new divider follows, even though this
   turn is past 1,000: a new session's first turn never compacts.
-- **Start fresh.** Run `$V browser click --role button --name "More actions for Staf's feed"`,
-  then `$V browser click --role menuitem --name "Start fresh"`. The snapshot has
-  `dialog: Start fresh?`. Run `$V browser click --role button --name "Start fresh"`. A new
-  divider shows at the bottom. Open the menu again: `$V browser eval` on
-  `[...document.querySelectorAll("[role=menuitem]")].map(b => b.disabled)` prints `[true]`.
-
 ## Gotchas
 
 - The fake harness counts characters as tokens and echoes its whole input, so each feed turn adds

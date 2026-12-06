@@ -331,19 +331,19 @@ menu button in the top-left corner to reach the same sidebar.
 - **Read the feed.** The feed is a chat with the agent. It also shows a card for each
   scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
   The notice links to that thread.
-- **Keep a long feed going.** When the model's memory of the feed fills up, Staf writes a
+- **Keep a long feed going.** When the feed reaches its context budget, Staf writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
-  message stays in the feed. To do this sooner, choose **Start fresh** from the ⋯ button in
-  the feed's header. The host owner turns this on or off, and sets when it happens, under
-  **Settings → Conversations**.
+  message stays in the feed. To see the last reply's context usage and the model's
+  reported limit, open the model picker below the feed's message box. The host owner
+  can change when Staf compacts the feed in **Settings → Conversations**.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread, open and settled, with where each one started. In **Settings →
   Appearance**, you can also show up to eight open threads under the agent's row.
-- **Start a new thread** with the current agent with the pen icon at the top of the
-  sidebar, or with the message box in the **Threads** tab. A new thread starts empty and
-  leaves nothing in the feed. In a thread, the button next to its title goes back to the
-  agent's feed.
+- **Start a new thread** with the compose button in the **Threads** header or at the top
+  of the sidebar. You can also send a message from the **Threads** list. A new thread starts
+  empty and leaves nothing in the feed. In a thread, the button next to its title goes back
+  to the agent's feed.
 - **Rename, settle, or delete a thread** from its ⋯ button, which shows when you point at
   the row or move to it with the keyboard. On a touch screen, press and hold the row
   instead. **Settle** takes the thread out of the sidebar, and **Move back to open**, in the

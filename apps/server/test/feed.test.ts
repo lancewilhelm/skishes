@@ -480,7 +480,7 @@ describe("compaction", () => {
     expect(next.input).toContain("Book the dentist");
   });
 
-  test("Start fresh compacts the feed on request, and a later summary builds on the earlier one", async () => {
+  test("summarizes a feed on request, and a later summary builds on the earlier one", async () => {
     const { app, client, model } = start();
     const { thread: feed } = await client.getFeed("default");
     await expect(client.compactThread(feed.id)).rejects.toMatchObject({
