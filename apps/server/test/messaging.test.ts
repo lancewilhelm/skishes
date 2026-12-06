@@ -129,8 +129,9 @@ function finishedDiscordReply(discord: FakeDiscord, userMessageId: string) {
   );
 }
 
-function threads(client: StafClient): Promise<ThreadSummary[]> {
-  return client.listThreads();
+/** The person's threads, without the agent's feed. */
+async function threads(client: StafClient): Promise<ThreadSummary[]> {
+  return (await client.listThreads()).filter((thread) => thread.source !== "feed");
 }
 
 describe("linking a bot to one person", () => {
@@ -224,6 +225,26 @@ describe("Discord conversations", () => {
       "follow up",
       "back to the first",
     ]);
+  });
+
+  test("a new bot thread posts one notice to the feed, and continuing it posts none", async () => {
+    const ctx = start();
+    await linkDiscord(ctx);
+    const first = ctx.discord.sendDm(PERSON, "first question");
+    await finishedDiscordReply(ctx.discord, first.id);
+    const second = ctx.discord.sendDm(PERSON, "follow up");
+    await finishedDiscordReply(ctx.discord, second.id);
+
+    const [thread] = await threads(ctx.client);
+    const { messages } = await ctx.client.getFeed("default");
+    expect(messages).toEqual([
+      expect.objectContaining({
+        role: "card",
+        text: "New Discord conversation: first question",
+        card: { kind: "thread-started", threadId: thread!.id, platform: "discord" },
+      }),
+    ]);
+    expect(ctx.discord.botMessages().some((m) => m.content.includes("New Discord conversation"))).toBe(false);
   });
 
   test("an image in a DM becomes a Staf attachment that the agent can read", async () => {

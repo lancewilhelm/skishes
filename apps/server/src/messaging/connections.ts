@@ -340,6 +340,7 @@ export class ConnectionService {
   ): Promise<void> {
     const { store, chat } = this.options;
     let threadId: string | null = null;
+    let started = false;
     for (const key of event.continues) {
       const found = store.findConversation(connection.id, key);
       const thread = found ? store.getThread(found) : null;
@@ -351,7 +352,10 @@ export class ConnectionService {
     if (!threadId && !event.text.trim() && event.files.length === 0) return;
 
     try {
-      threadId ??= chat.createThread(connection.agentId, { source: connection.platform }, connection.personId).id;
+      if (!threadId) {
+        threadId = chat.createThread(connection.agentId, { source: connection.platform }, connection.personId).id;
+        started = true;
+      }
       for (const key of event.binds) store.bindConversation(connection.id, key, threadId);
 
       const attachmentIds: string[] = [];
@@ -388,10 +392,28 @@ export class ConnectionService {
       } catch (error) {
         this.turns.delete(threadId);
         await reply.finish(error instanceof Error ? error.message : String(error));
+        return;
       }
+      // The first message gave the new thread its title, so the feed's notice can show it.
+      if (started) this.postThreadStarted(connection, threadId);
     } catch (error) {
       if (!(error instanceof ChatError)) throw error;
       await adapter.post(event.reply, error.message);
+    }
+  }
+
+  /** Tells the agent's feed that a bot conversation started a new thread. */
+  private postThreadStarted(connection: StoredConnection, threadId: string): void {
+    const title = this.options.store.getThread(threadId)?.title ?? "New chat";
+    try {
+      this.options.chat.postCard(
+        connection.agentId,
+        connection.personId,
+        { kind: "thread-started", threadId, platform: connection.platform },
+        `New ${PLATFORM_NAMES[connection.platform]} conversation: ${title}`,
+      );
+    } catch (error) {
+      console.error(`Staf could not post a feed notice for thread ${threadId}:`, error);
     }
   }
 

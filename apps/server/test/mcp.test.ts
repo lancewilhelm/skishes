@@ -280,6 +280,7 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
         "update_scheduled_task",
         "delete_scheduled_task",
         "conversation_search",
+        "read_thread",
         "memory",
         "request_secret",
         "list_secrets",
@@ -380,6 +381,7 @@ describe("Staf MCP bridge and attach_file end-to-end", () => {
       expect(listed.result.tools.map((t: { name: string }) => t.name)).toEqual([
         "attach_file",
         "conversation_search",
+        "read_thread",
         "request_secret",
         "list_secrets",
         "gmail_setup_status",

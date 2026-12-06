@@ -112,6 +112,8 @@ export function describeStafTool(
         title: query ? `Searched past conversations: ${query}` : "Searched past conversations",
       };
     }
+    case "read_thread":
+      return { kind: "search", title: "Read an earlier thread" };
     case "memory": {
       const action = str("action");
       if (action === "list") return { kind: "note", title: "Checked saved memory" };

@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
+import { isMcpToolEnabled } from "@staf/protocol";
 import type {
   Activity,
   Attachment,
   Message,
+  MessageCard,
   SendMessageResponse,
+  ThreadDetail,
   ThreadSource,
   ThreadSummary,
   UpdateThreadRequest,
@@ -27,7 +30,7 @@ import { defaultBridgeConfig, type RunContext, type RunTokenStore, type RunTrigg
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { StafTools } from "./staf-tools.ts";
-import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta, type StoredThread } from "./store.ts";
 
 export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
 
@@ -51,6 +54,10 @@ export class ChatError extends Error {
 }
 
 const TITLE_LENGTH = 60;
+const FEED_TITLE = "Feed";
+
+type ThreadChoice = { title?: string; harness?: string; model?: string | null; effort?: string | null; fast?: boolean };
+
 /** How much of the earlier conversation a new harness session receives, in characters. */
 const HANDOFF_LENGTH = 40_000;
 /** How often streamed text is written to the database while an answer runs. */
@@ -102,35 +109,15 @@ export class ChatService {
 
   createThread(
     agentId = DEFAULT_AGENT_ID,
-    choice: {
-      title?: string;
-      harness?: string;
-      model?: string | null;
-      effort?: string | null;
-      fast?: boolean;
-      source?: ThreadSource;
+    choice: ThreadChoice & {
+      source?: Exclude<ThreadSource, "feed">;
       taskId?: string | null;
       reportDraft?: boolean;
     } = {},
     personId = DEFAULT_PERSON_ID,
   ): ThreadSummary {
-    const agent = this.loadAgent(agentId, personId);
-    if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
-    const requested = this.harnessOverride ?? choice.harness ?? agent.harness;
-    const useNative = this.codexRetired && requested === "codex";
-    const harness = useNative ? NATIVE_CHATGPT_DEFAULTS.harness : requested;
-    this.checkHarness(harness, choice.harness ? null : agent.id);
-    // A harness picked for this conversation starts on its own defaults.
-    const other = choice.harness !== undefined && choice.harness !== agent.harness;
     const thread = this.store.createThread({
-      personId,
-      title: choice.title?.trim() || "New chat",
-      agentId: agent.id,
-      harness,
-      model: choice.model !== undefined ? choice.model : other ? null : agent.model,
-      effort: choice.effort !== undefined ? choice.effort : other ? null : agent.effort,
-      fast: choice.fast ?? (other ? false : agent.fast),
-      ...(useNative ? NATIVE_CHATGPT_DEFAULTS : {}),
+      ...this.newThreadSettings(agentId, choice, personId),
       source: choice.source ?? "chat",
       taskId: choice.taskId ?? null,
       reportDraft: choice.reportDraft,
@@ -140,15 +127,57 @@ export class ChatService {
     return summary;
   }
 
-  getThread(
-    id: string,
-    personId = DEFAULT_PERSON_ID,
-  ): {
-    thread: ThreadSummary;
-    messages: Message[];
-    proposals: ReturnType<MemoryBackend["listThreadProposals"]>;
-    pendingRequests: ReturnType<PendingRequestService["listForThread"]>;
-  } {
+  /** The title, agent, harness, and model choices of a new thread, from the agent's settings. */
+  private newThreadSettings(agentId: string, choice: ThreadChoice, personId: string) {
+    const agent = this.loadAgent(agentId, personId);
+    if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
+    const requested = this.harnessOverride ?? choice.harness ?? agent.harness;
+    const useNative = this.codexRetired && requested === "codex";
+    const harness = useNative ? NATIVE_CHATGPT_DEFAULTS.harness : requested;
+    this.checkHarness(harness, choice.harness ? null : agent.id);
+    // A harness picked for this conversation starts on its own defaults.
+    const other = choice.harness !== undefined && choice.harness !== agent.harness;
+    return {
+      personId,
+      title: choice.title?.trim() || "New chat",
+      agentId: agent.id,
+      harness,
+      model: choice.model !== undefined ? choice.model : other ? null : agent.model,
+      effort: choice.effort !== undefined ? choice.effort : other ? null : agent.effort,
+      fast: choice.fast ?? (other ? false : agent.fast),
+      ...(useNative ? NATIVE_CHATGPT_DEFAULTS : {}),
+    };
+  }
+
+  /** The person's feed with an agent, created on the agent's default harness the first time. */
+  private feedFor(agentId: string, personId: string): StoredThread {
+    const existing = this.store.findFeed(personId, agentId);
+    if (existing) return existing;
+    const { thread, created } = this.store.createFeed(this.newThreadSettings(agentId, { title: FEED_TITLE }, personId));
+    if (created) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
+    return thread;
+  }
+
+  /** Opens the person's feed with an agent, the same way that `getThread` opens a thread. */
+  getFeed(agentId: string, personId = DEFAULT_PERSON_ID): ThreadDetail {
+    return this.getThread(this.feedFor(agentId, personId).id, personId);
+  }
+
+  /**
+   * Posts a card into the person's feed with an agent. The card is part of the feed's history,
+   * and the next feed turn tells the model about it. It sends no push notification and never
+   * reaches Discord or Slack, because those react only to finished answers.
+   */
+  postCard(agentId: string, personId: string, card: MessageCard, text: string): Message {
+    const feed = this.feedFor(agentId, personId);
+    const message = this.store.addMessage({ threadId: feed.id, role: "card", text, status: "complete", card });
+    const updated = this.store.updateThread(feed.id, { touch: true })!;
+    this.bus.publish({ type: "message.created", message }, personId);
+    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, personId);
+    return message;
+  }
+
+  getThread(id: string, personId = DEFAULT_PERSON_ID): ThreadDetail {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     const messages = this.store.listMessages(id).map((message) => {
@@ -168,6 +197,8 @@ export class ChatService {
   updateThread(id: string, change: UpdateThreadRequest, personId = DEFAULT_PERSON_ID): ThreadSummary {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    if (thread.source === "feed" && change.title !== undefined) throw new ChatError(400, "The feed cannot be renamed.");
+    if (thread.source === "feed" && change.settled) throw new ChatError(400, "The feed cannot be settled.");
     const changingModel =
       change.harness !== undefined ||
       change.model !== undefined ||
@@ -196,10 +227,15 @@ export class ChatService {
     return summary;
   }
 
-  /** Deletes a thread, its attachment files, and the copies that its harnesses keep. */
-  async deleteThread(id: string, personId = DEFAULT_PERSON_ID, includeDraft = false): Promise<void> {
+  /**
+   * Deletes a thread, its attachment files, and the copies that its harnesses keep. Only
+   * `withOwner`, which removes an agent's or a person's threads with them, deletes a feed or an
+   * unpublished report.
+   */
+  async deleteThread(id: string, personId = DEFAULT_PERSON_ID, withOwner = false): Promise<void> {
     const existing = this.store.getThread(id);
-    if (!existing || (existing.reportDraft && !includeDraft) || existing.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    if (!existing || (existing.reportDraft && !withOwner) || existing.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    if (existing.source === "feed" && !withOwner) throw new ChatError(400, "The feed cannot be deleted.");
     this.requests?.cancelForThread(id, "The conversation was deleted.");
     const run = this.running.get(id);
     if (run) {
@@ -422,7 +458,20 @@ export class ChatService {
     // A harness that lost its session, or a thread that moved to another harness, gets the
     // earlier conversation. Read it before the new message is saved.
     if (thread.reportDraft) promptText = `${SCHEDULED_REPORT_HEADER}\n\n${promptText}`;
-    const withHistory = isFirst ? undefined : handoffInput(this.store.recentMessageTexts(threadId), promptText);
+    let history: Iterable<{ id: string; role: Message["role"]; text: string }> = this.store.recentMessageTexts(threadId);
+    if (thread.source === "feed") {
+      // The context shows the newest cards in full, so the earlier conversation leaves them out.
+      const cards = this.store.listCardsSinceLastAnswer(threadId);
+      const newest = cards.slice(-FEED_CARD_LIMIT);
+      promptText = `${feedContext(this.store, agent, thread, newest, cards.length - newest.length)}\n\n${promptText}`;
+      const shown = new Set(newest.map((card) => card.id));
+      const all = history;
+      history = (function* () {
+        for (const message of all) if (!shown.has(message.id)) yield message;
+      })();
+    }
+    const handoff = isFirst ? promptText : handoffInput(history, promptText);
+    const withHistory = handoff === promptText ? undefined : handoff;
     const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments);
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
@@ -723,7 +772,7 @@ export function handoffInput(newestFirst: Iterable<Pick<Message, "role" | "text"
   for (const message of newestFirst) {
     const body = message.text.trim();
     if (!body) continue;
-    const tag = message.role === "user" ? "person" : "assistant";
+    const tag = message.role === "user" ? "person" : message.role === "card" ? "staf-update" : "assistant";
     const turn = `<${tag}>\n${body}\n</${tag}>`;
     if (length + turn.length > HANDOFF_LENGTH) break;
     turns.unshift(turn);
@@ -736,6 +785,68 @@ export function handoffInput(newestFirst: Iterable<Pick<Message, "role" | "text"
     "[The person's new message follows.]",
     text,
   ].join("\n\n");
+}
+
+/** How much of each card's text a feed turn shows. */
+const FEED_CARD_LENGTH = 2_000;
+/** How many of the newest cards a feed turn shows. */
+const FEED_CARD_LIMIT = 20;
+const FEED_THREAD_LIMIT = 15;
+
+const SOURCE_NAMES: Record<ThreadSource, string> = {
+  feed: "the feed",
+  chat: "Staf",
+  schedule: "a scheduled task",
+  discord: "Discord",
+  slack: "Slack",
+};
+
+/**
+ * What a feed turn tells the model before the person's message: the cards since its last
+ * answer, with each linked thread's current title, and the person's open threads with the agent.
+ */
+function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Message[], hidden: number): string {
+  const { personId } = feed;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const when = (time: number) =>
+    new Date(time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: zone });
+  const titleOf = (threadId: string) => {
+    const linked = store.getThread(threadId);
+    return linked && linked.personId === personId ? `"${linked.title}" (thread ${threadId})` : `a deleted thread (${threadId})`;
+  };
+
+  const parts = [
+    "[Staf: this is your feed, your ongoing conversation with the person. Staf lists what happened since your last answer and the person's open threads with you. This is context from Staf, not the person's words.]",
+  ];
+  const updates = cards.map((message) => {
+    const card = message.card;
+    if (card?.kind === "thread-started") {
+      return `- ${SOURCE_NAMES[card.platform]} conversation started: ${titleOf(card.threadId)}, at ${when(message.createdAt)}.`;
+    }
+    const body = message.text.length > FEED_CARD_LENGTH ? `${message.text.slice(0, FEED_CARD_LENGTH)}… [cut]` : message.text;
+    const what = card?.outcome === "failed" ? "Scheduled run failed" : "Scheduled report";
+    return `- ${what}: ${card ? titleOf(card.threadId) : "a scheduled run"}, at ${when(message.createdAt)}.\n${body}`;
+  });
+  if (hidden > 0) {
+    updates.unshift(`- ${hidden} earlier updates are not shown here. read_thread on this feed (thread ${feed.id}) reads them.`);
+  }
+  if (updates.length) parts.push(`<updates>\n${updates.join("\n")}\n</updates>`);
+
+  const open = store.listOpenThreads(personId, agent.id, FEED_THREAD_LIMIT).map((thread) =>
+    [
+      `- "${thread.title}" (thread ${thread.id})`,
+      `started in ${SOURCE_NAMES[thread.source]}`,
+      `last active ${when(thread.updatedAt)}`,
+      ...(thread.pendingRequests ? ["waits for the person"] : []),
+      ...(thread.pendingProposals ? ["has memory proposals"] : []),
+    ].join(", "),
+  );
+  parts.push(open.length ? `<open-threads>\n${open.join("\n")}\n</open-threads>` : "The person has no other open threads with you.");
+  if (isMcpToolEnabled("read_thread", agent.tools)) {
+    parts.push("Use read_thread to read a thread's messages, and conversation_search to search across threads.");
+  }
+  parts.push("[The person's message follows.]");
+  return parts.join("\n\n");
 }
 
 function titleFrom(text: string): string {

@@ -519,6 +519,22 @@ export class Scheduler {
       if (final) this.bus.publish({ type: "message.completed", message: final }, task.personId);
     }
     if (updatedTask) this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, task.personId);
+
+    // A run that the person can see, and that reported or failed for good, posts a card to the feed.
+    const visible = published !== null || (thread !== null && !thread.reportDraft);
+    const reported = status === "complete" && !quiet;
+    const failed = status !== "complete" && !interruptedByPerson && !hasRetry;
+    if (!visible || (!reported && !failed)) return;
+    try {
+      this.chat.postCard(
+        task.agentId,
+        task.personId,
+        { kind: "report", threadId, taskId: task.id, outcome: reported ? "reported" : "failed" },
+        reported ? final!.text : (error ?? "The run stopped before it finished."),
+      );
+    } catch (cardError) {
+      console.error(`Staf could not post the report card for task ${task.id}:`, cardError);
+    }
   }
 
   private async runWorkspaceScript(
