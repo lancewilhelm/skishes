@@ -609,10 +609,11 @@ matures. Each slice is used daily before the next one starts.
    native tools. Both runtimes use the same tool definitions, permissions, and approval
    cards. The host passes the current turn to native tools directly. A tool that asks
    for approval or a secret pauses the answer until the person responds or stops the turn.
-4. **Web, images, and long threads.** Web search and page contents through Exa's free
-   hosted service, which needs no key. The host owner can add an Exa API key for heavier
-   use. Image input, parallel tool calls, and compaction when a thread nears the model's
-   context limit.
+4. **Web, images, and long threads.** Web search and page reading use Exa's free hosted
+   service. The host owner can save `exa.api_key` in Settings → Secrets to use their
+   Exa plan. This works independently of the command sandbox's network setting.
+   Image input, parallel tool calls, and compaction when a thread nears the model's
+   context limit are planned.
 5. **Access and network.** The host owner can grant full access to chosen people. Their
    agents can then run commands outside the sandbox, after a plain warning. When an
    agent's network is on, its commands reach the internet through a Staf proxy that

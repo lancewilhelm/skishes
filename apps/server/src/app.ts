@@ -15,6 +15,7 @@ import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
+import { ExaWeb } from "./harness/chatgpt/exa.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
 import { FakeHarness } from "./harness/fake.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
@@ -107,6 +108,7 @@ export function createApp(options: AppOptions): App {
   const agents = new Agents(paths.people, paths.home);
   agents.ensureDefault();
   const bus = new EventBus();
+  const secrets = new SecretStore(paths.secrets);
 
   const publicUrl =
     options.publicUrl !== undefined
@@ -145,6 +147,7 @@ export function createApp(options: AppOptions): App {
       new ChatGptLoopAdapter({
         auth: new ChatGptAuth({ file: paths.chatgptAuth }),
         history: store,
+        web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID) }),
         onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
       }),
       antigravityAdapter({ home: paths.antigravityHome }),
@@ -157,7 +160,6 @@ export function createApp(options: AppOptions): App {
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
-  const secrets = new SecretStore(paths.secrets);
   const push = new PushService({
     store,
     secrets,

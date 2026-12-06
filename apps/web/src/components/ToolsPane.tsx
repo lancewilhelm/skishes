@@ -170,7 +170,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
           </div>
         )}
 
-        <p className="field-note">{harnessTools.disabledNote}</p>
+        {harnessTools.disabledNote && <p className="field-note">{harnessTools.disabledNote}</p>}
         <p className="field-note">
           Harness access settings (<code>network</code>, <code>writableFolders</code>, and <code>harnessApps</code>)
           are edited in <code>~/.staf/agents/{agent.id}/agent.json</code>.

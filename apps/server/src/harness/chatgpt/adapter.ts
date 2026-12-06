@@ -3,9 +3,10 @@ import type { Activity, HarnessInfo, LoginStart, ModelInfo, TokenUsage } from "@
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
-import { AnswerText } from "../activities.ts";
+import { AnswerText, describeError } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
+import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -32,6 +33,7 @@ export interface LoopHistory {
 export interface ChatGptLoopOptions {
   auth: ChatGptAuth;
   history: LoopHistory;
+  web?: ExaWeb;
   fetch?: typeof fetch;
   /** Called when a sign-in finishes, so the app can show the new status. */
   onStatusChange?: () => void;
@@ -68,7 +70,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       program: "Staf's own agent loop",
       signIn: "staf",
       experimental: true,
-      note: "Runs commands and works with files in Staf's sandbox, and uses the Staf tools enabled for the agent.",
+      note: "Searches the web with Exa, runs sandboxed commands, and uses the Staf tools enabled for the agent.",
       ready: true,
     };
     if (!this.options.auth.signedIn()) {
@@ -135,10 +137,17 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
         const body = {
           model,
-          instructions: `${request.instructions}\n\n${environment(folders)}`,
+          instructions: [
+            request.instructions,
+            environment(folders),
+            ...(this.options.web ? [
+              "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
+            ] : []),
+          ].join("\n\n"),
           input: [...saved, ...turn],
           tools: [
             ...TOOLS,
+            ...(this.options.web ? EXA_TOOLS : []),
             ...(request.stafTools?.list().map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
@@ -163,7 +172,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (response.calls.length === 0) return { status: "completed", report };
         for (const call of response.calls) {
           request.signal.throwIfAborted();
-          const output = await runCall(call, tools, request);
+          const output = await runCall(call, tools, request, this.options.web);
           turn.push({ type: "function_call_output", call_id: call.call_id, output });
         }
       }
@@ -273,7 +282,7 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
 }
 
 /** Runs one tool call and shows it as a step. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest): Promise<string> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<string> {
   const args = parseArguments(call.arguments);
   const step: Activity = {
     id: call.call_id,
@@ -284,7 +293,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
   request.emit({ type: "activity", activity: step });
   const result = typeof args === "string"
     ? { output: `Error: ${args}`, detail: args, failed: true }
-    : await executeTool(call.name, args, context, request.stafTools);
+    : await executeTool(call.name, args, context, request.stafTools, web);
   request.emit({
     type: "activity",
     activity: { ...step, status: result.failed ? "failed" : "done", completedAt: Date.now(), ...(result.detail ? { detail: result.detail } : {}) },
@@ -297,7 +306,16 @@ async function executeTool(
   args: Record<string, unknown>,
   context: ToolContext,
   stafTools: TurnRequest["stafTools"],
+  web: ExaWeb | undefined,
 ): Promise<ToolResult> {
+  if (web && isExaTool(name)) {
+    try {
+      return { output: await web.call(name, args, context.signal), failed: false };
+    } catch (error) {
+      const detail = describeError(error);
+      return { output: `Error: ${detail}`, detail, failed: true };
+    }
+  }
   if (!stafTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
   const result = await stafTools.call(name, args);
   return result.kind === "success"

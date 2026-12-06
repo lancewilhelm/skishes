@@ -67,7 +67,12 @@ says what is wrong.
 
 The **Tools** tab controls Staf tools for both **ChatGPT (Staf)** and external harnesses.
 When a tool needs approval or private input, Staf shows a card in the conversation and
-pauses the answer until you respond. Built-in web search for **ChatGPT (Staf)** is planned.
+pauses the answer until you respond.
+
+**ChatGPT (Staf)** uses Exa to search the web and read public pages. Staf sends the search
+queries and page URLs to Exa. The tools work even when the agent's command sandbox is
+offline. The free service works without a key. To use your Exa plan's limits, save an
+API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
 
 The harnesses do not support every setting in the same way:
 

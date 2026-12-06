@@ -313,6 +313,14 @@ export function harnessToolsForAgent(agent: {
         harnessLabel: agent.harnessLabel,
         capabilities: [
           {
+            id: "web",
+            name: "Web search and page reading",
+            description: "Sends search queries and page URLs to Exa. Works when the command sandbox is offline.",
+            names: ["web_search", "web_fetch"],
+            status: "enabled",
+            statusLabel: "On",
+          },
+          {
             id: "shell",
             name: "Shell commands",
             description: agent.network
@@ -331,7 +339,7 @@ export function harnessToolsForAgent(agent: {
             statusLabel: "On",
           },
         ],
-        disabledNote: "Web search in Staf's own agent loop is planned.",
+        disabledNote: "",
       };
 
     default:

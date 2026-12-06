@@ -113,6 +113,10 @@ export function describeCall(name: string, args: Record<string, unknown>): Pick<
   const text = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : "");
   const file = basename(text("path")) || "a file";
   switch (name) {
+    case "web_search":
+      return { kind: "search", title: "Searched the web" };
+    case "web_fetch":
+      return { kind: "search", title: "Read a web page" };
     case "terminal":
       return { kind: "command", title: `Ran ${firstLine(text("command"))}` };
     case "read_file":
