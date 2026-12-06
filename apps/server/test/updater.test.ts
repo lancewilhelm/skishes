@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BuildInfo, StafClient } from "@staf/protocol";
-import { createApp } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
@@ -375,7 +375,7 @@ describe("the Updates API", () => {
     const server = new FakeReleaseServer();
     devRelease(server);
     const home = mkdtempSync(join(root, "app-"));
-    const app = createApp({
+    const app = createTestApp({
       paths: resolvePaths({ STAF_HOME: home }),
       hostname: "127.0.0.1",
       port: 0,

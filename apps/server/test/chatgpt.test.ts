@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { createApp } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { ChatGptLoopAdapter } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
@@ -195,7 +195,7 @@ describe("Staf's agent loop on ChatGPT", () => {
       "/backend-api/codex/responses": () => sse(answer("I see the image.")),
     });
     const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
-    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
     const client = new StafClient(app.url.href);
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
     try {
@@ -447,7 +447,7 @@ describe("Staf's agent loop tools", () => {
       },
     });
     const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
-    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
     const client = new StafClient(app.url.href);
     const testSecret = "staf-native-secret-should-stay-private-9876";
     try {

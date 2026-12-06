@@ -5,6 +5,8 @@
 #   staf-verify.sh up [run-id]          start a host on the fake harness; prints STAF_VERIFY_RUN
 #   staf-verify.sh up --real [run-id]   start a host on the real harnesses, with sign-ins kept in
 #                                       $STAF_VERIFY_REAL_HOME/harness and /auth (default ~/.staf-verify)
+#   staf-verify.sh up --empty [run-id]  start with no agents, so the web app shows the first-run walkthrough.
+#                                       Without it, the host owner gets the agent "Staf" with the ID "default".
 #   staf-verify.sh login codex          sign the real-mode Codex home in to ChatGPT (once)
 #   staf-verify.sh doctor               read-only health check of this run's host
 #   staf-verify.sh restart [NAME=VALUE ...]
@@ -76,20 +78,18 @@ start_host() {
   )
 }
 
-# Ready means usable: the API answers (listing the fake harness in fake mode), the default agent
-# exists, and the web app's HTML is served. Real harnesses report their own readiness in doctor.
+# Ready means usable: the API answers, the harness list answers (and names the fake harness in
+# fake mode), and the web app's HTML is served. Real harnesses report their own readiness in
+# doctor. The harness list needs sign-in, which is off on a fresh host.
 wait_ready() {
   local run="$1" port="$2" mode="$3" pid="$4"
-  # Ready means usable: the API answers, the harness list answers (and names the fake harness in
-  # fake mode), the default agent exists, and the web app's HTML is served. Real harnesses report
-  # their own readiness in doctor. The harness list needs sign-in, which is off on a fresh host.
   local url="http://127.0.0.1:$port" want='"id":'
   [ "$mode" = fake ] && want='"id":"fake"'
   for _ in $(seq 1 150); do
     kill -0 "$pid" 2>/dev/null || { cat "$run/logs/server.log" >&2; die "the host exited during startup"; }
     if curl -fsS "$url/api/health" 2>/dev/null | grep -q '"version"' \
       && curl -fsS "$url/api/harnesses" 2>/dev/null | grep -q "$want" \
-      && curl -fsS "$url/api/agents" 2>/dev/null | grep -q '"id":"default"' \
+      && curl -fsS "$url/api/agents" >/dev/null 2>&1 \
       && curl -fsS "$url/" 2>/dev/null | grep -qi '<div id="root"'; then
       return 0
     fi
@@ -109,14 +109,38 @@ stop_host() {
   return 0
 }
 
+# Gives the host owner the agent "Staf" with the ID "default", which the recipes use. Staf makes
+# no first agent by itself, and the API names a new agent after its name, so this writes the
+# agent's folder before the host starts.
+seed_agent() {
+  local run="$1" mode="$2" dir="$1/home/people/default/agents/default"
+  mkdir -p "$dir"
+  chmod 700 "$run/home/people" "$run/home/people/default" "$run/home/people/default/agents" "$dir"
+  # Real mode uses ChatGPT (Staf) once it is signed in, and Codex before that.
+  local harness=fake
+  if [ "$mode" = real ]; then
+    harness=codex
+    [ -f "$REAL_HOME/auth/chatgpt.json" ] && harness=chatgpt
+  fi
+  printf '{\n  "name": "Staf",\n  "harness": "%s"\n}\n' "$harness" >"$dir/agent.json"
+  printf '# Staf\n\nYou are Staf, a personal assistant for a household.\n' >"$dir/AGENTS.md"
+}
+
 cmd_up() {
-  local mode=fake
-  if [ "${1:-}" = "--real" ]; then mode=real; shift; fi
+  local mode=fake empty=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --real) mode=real; shift ;;
+      --empty) empty=1; shift ;;
+      *) break ;;
+    esac
+  done
   local id="${1:-$(date +%Y%m%d-%H%M%S)-$$}"
   local run="$ROOT/$id"
   [ -e "$run" ] && die "run folder $run already exists; pick another run id"
   mkdir -p "$run/home" "$run/evidence" "$run/logs"
   chmod 700 "$run/home"
+  [ "$empty" = 1 ] || seed_agent "$run" "$mode"
   if [ "$mode" = real ]; then
     # Link, never copy, the persistent harness homes and Staf's own sign-ins. `down` removes
     # only the links.
@@ -139,6 +163,13 @@ GIT_REV='$(current_rev)'
 MODE='$mode'
 EOF
   wait_ready "$run" "$port" "$mode" "$pid"
+  # The recipes read the agent's open threads in the sidebar, which is off by default. An empty
+  # run keeps every default, as a new household member sees it.
+  if [ "$empty" = 0 ]; then
+    curl -fsS -X PATCH -H 'content-type: application/json' -H 'x-staf-client: 1' \
+      -d '{"sidebarThreads":true}' "http://127.0.0.1:$port/api/preferences" >/dev/null \
+      || die "could not turn on the sidebar's open threads"
+  fi
   printf 'Staf is ready at http://127.0.0.1:%s\nexport STAF_VERIFY_RUN=%s\n' "$port" "$run"
 }
 

@@ -86,6 +86,13 @@ export interface State {
   push: PushStatus | null;
   harnesses: HarnessInfo[] | null;
   agents: AgentSummary[];
+  /** Whether the agent list has loaded once, so an empty list means the person has no agents. */
+  agentsLoaded: boolean;
+  /**
+   * The first-run walkthrough's last step, after its agent is made. The walkthrough also
+   * shows whenever the person has no agents.
+   */
+  onboarding: { agentId: string } | null;
   /**
    * A harness and model picked for the current agent's next new thread instead of the
    * agent's defaults. Undefined fields use the agent's setting.
@@ -131,6 +138,7 @@ export type SettingsView =
   | { section: "account" };
 
 const REOPEN_SETTINGS_KEY = "staf.reopenSettings";
+const ONBOARDING_KEY = "staf.onboarding";
 
 /** Opens this settings section once after the next page load, such as after an update restarts the host. */
 export function reopenSettingsAfterReload(section: "updates"): void {
@@ -228,6 +236,8 @@ let state: State = {
   push: null,
   harnesses: null,
   agents: [],
+  agentsLoaded: false,
+  onboarding: readOnboarding(),
   draft: lastChoice(initialView.agentId),
   models: {},
   tasks: {},
@@ -335,17 +345,39 @@ export function useStore<T>(select: (state: State) => T): T {
   );
 }
 
+/** The walkthrough's last step survives a reload in this tab, such as after a Google sign-in. */
+function readOnboarding(): State["onboarding"] {
+  try {
+    const agentId = sessionStorage.getItem(ONBOARDING_KEY);
+    return agentId ? { agentId } : null;
+  } catch {
+    return null;
+  }
+}
+
+function setOnboarding(onboarding: State["onboarding"]): void {
+  try {
+    if (onboarding) sessionStorage.setItem(ONBOARDING_KEY, onboarding.agentId);
+    else sessionStorage.removeItem(ONBOARDING_KEY);
+  } catch {
+    // The step still shows until the page reloads.
+  }
+  set({ onboarding });
+}
+
+/** The agent that this browser last opened, or "" until the agent list names one. */
 function readSavedAgent(): string {
   try {
-    return localStorage.getItem("staf.agent") ?? "default";
+    return localStorage.getItem("staf.agent") ?? "";
   } catch {
-    return "default";
+    return "";
   }
 }
 
 function rememberAgent(agentId: string): void {
   try {
-    localStorage.setItem("staf.agent", agentId);
+    if (agentId) localStorage.setItem("staf.agent", agentId);
+    else localStorage.removeItem("staf.agent");
   } catch {
     // The choice still applies until the page reloads.
   }
@@ -785,10 +817,37 @@ export async function saveAgent(id: string | null, input: AgentInput): Promise<A
   }
 }
 
+/**
+ * Makes the person's first agent from the walkthrough, which then offers Google before it
+ * opens the agent's feed. Returns an error message, or null when the agent was made.
+ */
+export async function createFirstAgent(input: AgentInput): Promise<string | null> {
+  try {
+    const agent = await api.createAgent(input);
+    setOnboarding({ agentId: agent.id });
+    await loadAgents();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** Ends the walkthrough and opens the feed of the agent that it made. */
+export function finishOnboarding(): void {
+  const agentId = state.onboarding?.agentId;
+  setOnboarding(null);
+  if (agentId && state.agents.some((agent) => agent.id === agentId)) navigate(feedView(agentId), { replace: true });
+}
+
 export async function removeAgent(id: string): Promise<boolean> {
   try {
     await api.deleteAgent(id);
-    if (state.view.agentId === id) navigate(feedView("default"), { replace: true });
+    if (state.view.agentId === id) {
+      // Open the next agent. With none left, the walkthrough shows once the list reloads.
+      const next = state.agents.find((agent) => agent.id !== id);
+      if (next) navigate(feedView(next.id), { replace: true });
+      else showView(feedView(""), { replace: true });
+    }
     await loadAgents();
     return true;
   } catch (error) {
@@ -1025,7 +1084,12 @@ export async function signIn(harness: string): Promise<LoginStart | null> {
   }
 }
 
-async function loadAgents(): Promise<void> {
+/**
+ * Loads the person's agents. When the open page belongs to an agent that is gone, it opens
+ * the first agent instead. With `openView`, it also loads the open page once the agent is
+ * known, so the app never asks for the feed of an agent that does not exist.
+ */
+async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
   const newest = startLoad("agents");
   const agents = await api.listAgents();
   if (!newest()) return;
@@ -1033,12 +1097,18 @@ async function loadAgents(): Promise<void> {
     const panel = current.agentPanel;
     return {
       agents,
+      agentsLoaded: true,
       agentPanel: panel?.mode === "edit" && !agents.some((agent) => agent.id === panel.agentId) ? null : panel,
     };
   });
+  const made = state.onboarding;
+  if (made && !agents.some((agent) => agent.id === made.agentId)) setOnboarding(null);
   // A thread's agent is known once the thread loads, so only the other pages move.
   const { view } = state;
-  if (view.page.kind !== "thread" && agents[0] && !agents.some((agent) => agent.id === view.agentId)) {
+  if (view.page.kind === "thread") return;
+  if (agents.some((agent) => agent.id === view.agentId)) {
+    if (options.openView) loadView(view);
+  } else if (agents[0]) {
     navigate({ agentId: agents[0].id, page: view.page }, { replace: true });
   }
 }
@@ -1347,9 +1417,10 @@ function showSignIn(): void {
   // Responses for the signed-out session must not fill the cleared state.
   newestLoad.clear();
   preferencesMigrated = false;
+  setOnboarding(null);
   set({
     auth: { authRequired: true, authenticated: false, ownerHasPassword: true, person: null, streamScope: null },
-    view: feedView("default"),
+    view: feedView(""),
     feeds: {},
     threads: [],
     messages: {},
@@ -1360,6 +1431,7 @@ function showSignIn(): void {
     push: null,
     harnesses: null,
     agents: [],
+    agentsLoaded: false,
     draft: {},
     models: {},
     tasks: {},
@@ -1594,14 +1666,15 @@ export async function sendTestPush(): Promise<TestPushResponse | null> {
 function loadEverything(): void {
   void loadThreads().catch(report);
   void loadHarnesses().catch(() => {});
-  void loadAgents().catch(() => {});
+  void loadAgents({ openView: true }).catch(report);
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
   if (state.auth?.person?.role === "owner") {
     void loadPeople().catch(() => {});
     void loadUpdateReady();
   }
-  loadView(state.view);
+  // A thread names itself, so it loads at once. Other pages wait for the agent list.
+  if (state.view.page.kind === "thread") loadView(state.view);
 }
 
 void loadAuthStatus();

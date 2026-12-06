@@ -1,7 +1,9 @@
 # Agents
 
 An agent is a folder with instructions, settings, and a workspace. Every conversation
-belongs to one agent. Staf creates an agent named `default` on first run.
+belongs to one agent. Staf makes no agent by itself: the first time a person opens the
+web app with no agents, a short walkthrough makes their first one from a name and a line
+about what it should help with.
 
 ## Where agents live
 
@@ -356,7 +358,8 @@ Staf creates the `workspace/` folder the first time the agent runs. Changes to
 
 **Deleting an agent** deletes its conversations and scheduled tasks, including the
 harnesses' copies, and moves its folder, with its workspace, to `~/.staf/trash/agents/`.
-The default agent cannot be deleted.
+Any agent can be deleted. Deleting a person's last agent opens the first-run walkthrough
+again.
 
 ## Scheduled tasks
 

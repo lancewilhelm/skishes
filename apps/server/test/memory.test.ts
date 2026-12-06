@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import type { McpBridgeConfig } from "../src/mcp/tokens.ts";
@@ -129,7 +130,7 @@ class BridgeClient {
 function start(harness = new PauseHarness()) {
   const home = mkdtempSync(join(tmpdir(), "staf-memory-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness] });
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness] });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
   return { app, harness, paths, url, client: new StafClient(url) };

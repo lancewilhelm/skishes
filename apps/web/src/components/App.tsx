@@ -9,6 +9,7 @@ import { Icon, ThreadOrigin } from "./Icon.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { FeedActions } from "./FeedActions.tsx";
+import { Onboarding } from "./Onboarding.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 
 export function App() {
@@ -20,6 +21,8 @@ export function App() {
   const agentId = useStore((s) => s.view.agentId);
   const settings = useStore((s) => s.settings);
   const agentPanel = useStore((s) => s.agentPanel);
+  // The walkthrough shows while the person has no agents, and through its last step.
+  const onboarding = useStore((s) => s.onboarding !== null || (s.agentsLoaded && s.agents.length === 0));
 
   if (inviteToken) {
     return <AuthScreen inviteToken={inviteToken} />;
@@ -44,6 +47,16 @@ export function App() {
 
   if (auth.authRequired && !auth.authenticated) {
     return <AuthScreen />;
+  }
+
+  if (onboarding) {
+    return (
+      <>
+        <Onboarding />
+        {settings && <Settings view={settings} />}
+        <ConfirmDialog />
+      </>
+    );
   }
 
   return (

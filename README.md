@@ -78,9 +78,10 @@ bun run typecheck
 
 ## Data
 
-Staf keeps everything in `~/.staf` (set `STAF_HOME` to change it). Edit
-`~/.staf/people/default/agents/default/AGENTS.md` to change how your default agent
-answers. See [Running Staf](docs/deployment.md) for the full layout.
+Staf keeps everything in `~/.staf` (set `STAF_HOME` to change it). The first time you open
+the web app, a short walkthrough makes your first agent. Each agent's instructions live in
+`~/.staf/people/<person-id>/agents/<agent-id>/AGENTS.md`, and the host owner's person ID is
+`default`. See [Running Staf](docs/deployment.md) for the full layout.
 
 The host listens on 127.0.0.1 by default. Set a password in **Settings → Account** before
 adding household members or exposing Staf over a private network (slice 6 covers remote

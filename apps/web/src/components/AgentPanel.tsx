@@ -69,7 +69,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
   if (view.mode === "edit" && !agent) return null;
 
   const title = agent ? agent.name : "New agent";
-  const subtitle = agent ? (agent.isDefault ? `${agent.harnessLabel} · Default agent` : agent.harnessLabel) : null;
+  const subtitle = agent ? agent.harnessLabel : null;
 
   return (
     <div
@@ -422,7 +422,7 @@ function AgentProfileForm({
       </div>
 
       <footer className="drawer-foot">
-        {agent && !agent.isDefault && (
+        {agent && (
           <button type="button" className="button danger" onClick={() => void remove()} disabled={busy}>
             Delete
           </button>

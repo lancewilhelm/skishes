@@ -3,7 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
@@ -180,7 +181,7 @@ function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Re
   const harness = new GateHarness();
   const home = mkdtempSync(join(tmpdir(), "staf-gmail-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createApp({
+  const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
     port: 0,

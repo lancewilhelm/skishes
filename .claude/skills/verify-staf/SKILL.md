@@ -36,10 +36,12 @@ $V up [run-id]
 - `STAF_PORT=<free port>` and `STAF_HOST=127.0.0.1`, so runs never collide.
 - `STAF_HARNESS=fake`: every turn goes to the fake harness. It answers `You said: **<input>**`
   after one "search" step, with no model and no sign-in.
+- The agent `Staf` (id `default`) for the host owner, written before the host starts, and the
+  sidebar's open threads turned on. Staf makes no first agent by itself, and the recipes use this
+  one. `up --empty` skips both, so the web app opens the first-run walkthrough.
 
 It returns only when the host is usable: `/api/health` answers with the version, `/api/harnesses`
-lists the `fake` harness, `/api/agents` has the `default` agent, and `/` serves the web app's
-HTML. `/api/harnesses` needs sign-in, which is off on a fresh run. On a failure it prints the server log.
+lists the `fake` harness, `/api/agents` answers, and `/` serves the web app's HTML. `/api/harnesses` needs sign-in, which is off on a fresh run. On a failure it prints the server log.
 
 Every later command needs `STAF_VERIFY_RUN` set to the folder that `up` printed. Shell state does
 not carry between tool calls, so put it in front of each command, for example
@@ -71,7 +73,8 @@ $V up --real [run-id]
 
 `up --real` is the same, except:
 
-- The default agent uses ChatGPT (Staf) when its sign-in is available, and Codex before that.
+- The seeded `Staf` agent uses ChatGPT (Staf) when its sign-in is in the verification home, and
+  Codex before that.
   For checks that require Codex, use the [real-harness journey's sign-in setup](features/real-harness.md#driving-it-with-staf-verify).
 - `<run>/home/harness` and `<run>/home/auth` link to the verification home (`~/.staf-verify`,
   configurable with `STAF_VERIFY_REAL_HOME`). The links keep the Codex and ChatGPT (Staf)
@@ -245,10 +248,10 @@ through every entry point that the file lists.
 
 ## Gotchas
 
-- With `STAF_HARNESS=fake`, the default agent still names ChatGPT as its provider. So a new
-  thread shows "ChatGPT isn't connected yet", and the agent model picker says ChatGPT cannot list
-  models. Turns still run on the fake harness, and the thread records `harness: "fake"`. Do not
-  treat that notice as a failure unless the change is about it.
+- In fake mode, the seeded `Staf` agent names the fake harness. An agent made in the web app
+  names the first ready provider instead, such as Claude, so its model picker may list that
+  provider's models. Turns still run on the fake harness, and the thread records
+  `harness: "fake"`. Do not treat a provider notice as a failure unless the change is about it.
 - In fake mode, `/api/harnesses` and the model pickers ask the real Codex, Claude, and Antigravity
   adapters for their status, using harness homes under `<run>/home/harness/`. Codex is signed out
   there, and no turn ever reaches any of them.

@@ -4,7 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
@@ -28,7 +29,7 @@ function startSchedulerApp(
   const antigravity = new FakeHarness({ id: "antigravity" });
   const home = mkdtempSync(join(tmpdir(), "staf-sched-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createApp({
+  const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
     port: 0,
@@ -427,7 +428,7 @@ describe("saved batches", () => {
 
   function startHost(home: string, harness: FakeHarness) {
     const paths = resolvePaths({ STAF_HOME: home });
-    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], scriptRunner: SCRIPT_RUNNER });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], scriptRunner: SCRIPT_RUNNER });
     apps.push(app);
     const runs = join(paths.people, "default", "agents", "default", "workspace", "runs.log");
     return { app, runs, client: new StafClient(app.url.href.replace(/\/$/, "")) };

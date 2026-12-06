@@ -47,6 +47,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { confirmAction } from "../confirm.ts";
@@ -850,6 +851,7 @@ const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
 function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);
   const font = useStore((s) => s.preferences.font);
+  const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
   const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Staf");
 
   return (
@@ -901,8 +903,21 @@ function AppearancePane() {
         ))}
       </div>
 
+      <h3 className="appearance-heading">Sidebar</h3>
+      <Switch
+        label="Show open threads in the sidebar"
+        on={sidebarThreads}
+        disabled={false}
+        onChange={(on) => void updatePreferences({ sidebarThreads: on })}
+      >
+        <strong>Show open threads in the sidebar</strong>
+        <span className="field-note">
+          Lists the current agent's open threads under it. The Threads tab at the top of each agent always lists them.
+        </span>
+      </Switch>
+
       <p className="field-note">
-        Theme and font are saved on your Staf host and sync across your browsers and devices.
+        These choices are saved on your Staf host and sync across your browsers and devices.
       </p>
     </div>
   );

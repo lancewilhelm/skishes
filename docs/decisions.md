@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Start each person with a walkthrough instead of a default agent
+
+Staf used to give every person an agent named Staf (ID `default`) that could not be
+deleted. People want their own agents from the start, and a household member who joins
+should not inherit an agent that someone else designed. Staf now makes no agent by itself.
+A person with no agents sees a short walkthrough: a check that a model provider is ready,
+a blank form for the first agent (a name and what it should help with, with no templates),
+and an optional Google step that lets the person choose what the new agent may read. Any
+agent can be deleted, and deleting the last one brings the walkthrough back. Existing hosts
+keep their `default` agents as ordinary agents. The sidebar also stops listing open threads
+under the current agent by default, because the header's Threads tab already lists them; a
+switch in Settings → Appearance brings them back.
+
 ## 2026-12-06 — Staf compacts the feed itself with a rolling summary
 
 A feed never ends, so its model context fills up. Staf now compacts it in its own code
