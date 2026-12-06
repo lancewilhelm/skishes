@@ -484,7 +484,7 @@ textarea:focus-visible {
   font-weight: 500;
 }
 
-/* The ⋯ button shows on hover and keyboard focus. A long press opens its menu on touch screens. */
+/* The ⋯ button shows on hover and keyboard focus. On touch screens it always shows, and a long press also opens its menu. */
 .thread-actions {
   position: absolute;
   right: 4px;
@@ -546,21 +546,16 @@ textarea:focus-visible {
     opacity: 1;
   }
 
-  .thread-row:hover .thread-actions,
-  .thread-row:focus-within .thread-actions {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .thread-row.menu-open .thread-actions {
-    position: absolute;
+  /* Touch screens have no hover, so the ⋯ button always shows beside the time. */
+  .thread-row .thread-actions {
+    position: static;
+    transform: none;
+    margin-right: 2px;
     opacity: 1;
     pointer-events: auto;
   }
 
-  .thread-row:hover .thread-time,
-  .thread-row:focus-within .thread-time {
+  .thread-row .thread-time {
     display: inline;
   }
 }

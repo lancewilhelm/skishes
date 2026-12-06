@@ -1557,7 +1557,7 @@ function NotificationsPane() {
               />
               <div>
                 <strong>Scheduled runs</strong>
-                <div className="field-note">Notify when a scheduled task finishes and posts an update to your Inbox.</div>
+                <div className="field-note">Notify when a scheduled task finishes and posts a report to an agent's feed.</div>
               </div>
             </label>
             <label className="push-toggle-row">
