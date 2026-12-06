@@ -9,10 +9,11 @@ export type ThreadStatus = "idle" | "running";
 export type MessagingPlatform = "discord" | "slack";
 
 /**
- * How a thread started: a person's chat in Staf, a scheduled task run, or a direct message to
- * the agent's Discord or Slack bot.
+ * How a thread started: the agent's feed, a person's chat in Staf, a scheduled task run, or a
+ * direct message to the agent's Discord or Slack bot. Each agent has one feed per person: its
+ * ongoing conversation, which also collects report cards and notices about new bot threads.
  */
-export type ThreadSource = "chat" | "schedule" | MessagingPlatform;
+export type ThreadSource = "feed" | "chat" | "schedule" | MessagingPlatform;
 
 export interface ThreadSummary {
   id: string;
@@ -44,7 +45,25 @@ export interface ThreadSummary {
   updatedAt: number;
 }
 
-export type MessageRole = "user" | "assistant";
+/** "card" is an update that Staf posts into an agent's feed. It always has `card` set. */
+export type MessageRole = "user" | "assistant" | "card";
+
+/** What a feed card is about. Each card links to the thread that it describes. */
+export type MessageCard =
+  | {
+      kind: "report";
+      /** The scheduled run's thread, which holds the run's steps. */
+      threadId: string;
+      taskId: string | null;
+      /** "failed" when the run ended without a report because of an error. */
+      outcome: "reported" | "failed";
+    }
+  | {
+      kind: "thread-started";
+      /** The new thread that a bot conversation started. */
+      threadId: string;
+      platform: MessagingPlatform;
+    };
 
 export type MessageStatus = "streaming" | "complete" | "failed" | "interrupted";
 
@@ -158,6 +177,8 @@ export interface Message {
   model?: string | null;
   /** Optional normalized timing and usage metadata for completed assistant turns. */
   stats?: MessageStats;
+  /** Set only when the role is "card". */
+  card?: MessageCard;
   createdAt: number;
   completedAt?: number;
 }

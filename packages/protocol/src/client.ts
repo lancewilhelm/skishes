@@ -329,6 +329,11 @@ export class StafClient {
     return this.request("POST", "/api/threads", input);
   }
 
+  /** The agent's feed, which the host creates the first time that it is asked for. */
+  getFeed(agentId: string): Promise<ThreadDetail> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/feed`);
+  }
+
   getThread(id: string): Promise<ThreadDetail> {
     return this.request("GET", `/api/threads/${encodeURIComponent(id)}`);
   }

@@ -670,7 +670,7 @@ Inbox and the two sidebar modes.
   **All threads** opens the agent's **Threads** tab.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
-  memory proposals. A ⋯ menu holds **Rename**, **Settle**, **Pin**, and **Delete**. On a
+  memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. On a
   touch screen, a long press opens the menu.
 - **Threads tab.** The agent's header has **Feed** and **Threads** tabs. The Threads tab
   lists every thread for the agent, open and settled, with where each one started, and
