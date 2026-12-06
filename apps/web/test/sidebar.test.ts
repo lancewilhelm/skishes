@@ -5,6 +5,7 @@ import {
   formatElapsedVerbose,
   formatThreadAge,
   formatWorkingDuration,
+  previewText,
   sidebarModel,
   threadGroups,
   threadOriginLabel,
@@ -94,19 +95,40 @@ describe("sidebar model", () => {
     ]);
   });
 
-  test("previews each agent's most recently active thread, or the feed, in the agents' own order", () => {
+  test("previews each agent's latest feed message, or its newest thread while the feed is empty", () => {
     const threads = [
-      makeThread({ id: "staf thread", title: "Plumber quote", updatedAt: 10 }),
-      makeThread({ id: "staf feed", source: "feed", updatedAt: 40 }),
-      makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 5 }),
+      makeThread({ id: "staf thread", title: "Plumber quote", updatedAt: 50 }),
+      makeThread({
+        id: "staf feed",
+        source: "feed",
+        updatedAt: 40,
+        lastMessage: { role: "assistant", text: "The **plumber** can come\non Tuesday." },
+      }),
+      makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 5, lastMessage: null }),
       makeThread({ id: "travel thread", agentId: "travel", title: "Asheville cabin", updatedAt: 50 }),
+      makeThread({
+        id: "homework feed",
+        agentId: "homework",
+        source: "feed",
+        updatedAt: 5,
+        lastMessage: { role: "user", text: "Check my essay" },
+      }),
     ];
-    const rows = sidebarModel(threads, AGENTS, "staf").agents;
+    const rows = sidebarModel(threads, [...AGENTS, makeAgent("garden", "Garden")], "staf").agents;
     expect(rows.map((row) => [row.agent.name, row.preview, row.latest?.id ?? null])).toEqual([
-      ["Staf", "Feed", "staf feed"],
+      ["Staf", "The plumber can come on Tuesday.", "staf feed"],
       ["Travel", "Asheville cabin", "travel thread"],
-      ["Homework", "No messages yet", null],
+      ["Homework", "You: Check my essay", "homework feed"],
+      ["Garden", "No messages yet", null],
     ]);
+  });
+
+  test("turns a Markdown message into one plain line", () => {
+    expect(previewText("## Weekly report\n\n- **Paid** the [water bill](https://example.com)\n- Use `npm`")).toBe(
+      "Weekly report Paid the water bill Use npm",
+    );
+    expect(previewText("> quoted _note_ about snake_case")).toBe("quoted note about snake_case");
+    expect(previewText("```ts\nconst x = 1;\n```")).toBe("const x = 1;");
   });
 });
 

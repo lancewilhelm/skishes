@@ -119,6 +119,15 @@ export interface StoredMessageMeta extends MessageStats {
   providerMeta?: Record<string, unknown>;
 }
 
+/** The most characters of a thread's latest message that a summary carries, for the sidebar preview. */
+const LAST_MESSAGE_LENGTH = 200;
+/** The columns that every thread summary adds to `threads`, for a query that names the table `t`. */
+const LATEST_MESSAGE = "FROM messages m WHERE m.thread_id = t.id AND m.text != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1";
+const THREAD_EXTRAS = `(SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+  (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
+  (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
+  (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text`;
+
 interface ThreadRow {
   id: string;
   person_id: string;
@@ -141,6 +150,8 @@ interface ThreadRow {
   report_draft: number;
   pending_proposals?: number;
   pending_requests?: number;
+  last_role?: MessageRole | null;
+  last_text?: string | null;
 }
 
 interface PendingRequestRow {
@@ -877,6 +888,7 @@ export class Store {
       memorySnapshot: null,
       status: "idle",
       runningSince: null,
+      lastMessage: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -938,8 +950,7 @@ export class Store {
       .query(
         `SELECT * FROM (
            SELECT t.*,
-             (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
-             (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
+             ${THREAD_EXTRAS}
            FROM threads t
            WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
              AND t.settled_at IS NULL AND t.source != 'feed'
@@ -956,8 +967,7 @@ export class Store {
     const rows = this.db
       .query(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
-           (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
+           ${THREAD_EXTRAS}
          FROM threads t
          WHERE t.person_id = $personId AND t.report_draft = 0
          ORDER BY t.updated_at DESC`,
@@ -970,8 +980,7 @@ export class Store {
     const row = this.db
       .query(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
-           (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
+           ${THREAD_EXTRAS}
          FROM threads t
          WHERE t.id = $id`,
       )
@@ -2653,6 +2662,7 @@ function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
   return {
+    lastMessage: row.last_role && row.last_text ? { role: row.last_role, text: row.last_text } : null,
     id: row.id,
     personId: row.person_id ?? DEFAULT_PERSON_ID,
     title: row.title,

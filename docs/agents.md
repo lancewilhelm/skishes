@@ -382,8 +382,9 @@ Each agent has one ongoing conversation, its feed, and every other conversation 
 thread under the agent. The left sidebar lists your agents like chats. On phones, open the
 menu button in the top-left corner to reach the same sidebar.
 
-- **Pick an agent** in the sidebar to open its feed. Each agent row shows the title of its
-  most recently active thread, or "Feed" when the feed is newest, and the time. An amber
+- **Pick an agent** in the sidebar to open its feed. Each agent row shows the latest message in
+  its feed, with "You:" in front when you wrote it, and the time. An agent whose feed is
+  still empty shows its newest thread's title instead. An amber
   dot means that one of the agent's conversations waits for you, such as an approval. A
   blue dot means that one has memory proposals to review. Click `+` next to the **Agents**
   heading to create an agent, or click the edit icon on an agent row to open its agent panel.

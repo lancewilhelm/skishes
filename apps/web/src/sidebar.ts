@@ -11,7 +11,10 @@ export type StatusDot = "waiting" | "proposals" | null;
 
 export interface AgentRow {
   agent: AgentSummary;
-  /** The title of the agent's most recently active thread, or "Feed" when the feed is newest. */
+  /**
+   * The latest message in the agent's feed, with "You: " before the person's own words. An
+   * agent whose feed is still empty shows its newest thread's title instead.
+   */
   preview: string;
   /** The thread that the preview names, for its time label. Null when the agent has none. */
   latest: ThreadSummary | null;
@@ -48,6 +51,18 @@ function strongestDot(threads: ThreadSummary[]): StatusDot {
   return dot;
 }
 
+/** A message as one plain line: no Markdown marks, links reduced to their text, spaces collapsed. */
+export function previewText(text: string): string {
+  return text
+    .replace(/```[^\n]*\n?/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/gm, "")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/(^|\W)[*_](\S(?:.*?\S)?)[*_](?=\W|$)/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function newestFirst(threads: ThreadSummary[]): ThreadSummary[] {
   return [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -77,13 +92,14 @@ export function sidebarModel(
   return {
     agents: agents.map((agent) => {
       const own = byAgent.get(agent.id) ?? [];
-      const latest = own[0] ?? null;
-      return {
-        agent,
-        preview: latest ? (isListedThread(latest) ? latest.title : "Feed") : "No messages yet",
-        latest,
-        dot: strongestDot(own),
-      };
+      const feed = own.find((thread) => !isListedThread(thread));
+      const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
+      if (feed && message) {
+        const preview = feed.lastMessage?.role === "user" ? `You: ${message}` : message;
+        return { agent, preview, latest: feed, dot: strongestDot(own) };
+      }
+      const latest = own.find(isListedThread) ?? null;
+      return { agent, preview: latest?.title ?? "No messages yet", latest, dot: strongestDot(own) };
     }),
     openThreads: current.filter(isSidebarThread).slice(0, SIDEBAR_THREAD_LIMIT),
     threadCount: current.filter(isListedThread).length,

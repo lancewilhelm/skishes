@@ -128,6 +128,19 @@ describe("the feed", () => {
     await client.deleteAgent(other.id);
     await expect(client.getThread(otherFeed.id)).rejects.toMatchObject({ status: 404 });
   });
+
+  test("a thread summary carries the start of its newest message for the sidebar preview", async () => {
+    const { client, app, model } = start();
+    const { thread: feed } = await client.getFeed("default");
+    expect(feed.lastMessage).toBeNull();
+
+    model.answer = () => `Done. ${"x".repeat(400)}`;
+    await client.sendMessage(feed.id, "Water the plants");
+    await app.chat.idle();
+    const summary = (await client.listThreads()).find((thread) => thread.id === feed.id)!;
+    expect(summary.lastMessage).toEqual({ role: "assistant", text: `Done. ${"x".repeat(194)}` });
+    expect((await client.getFeed("default")).thread.lastMessage).toEqual(summary.lastMessage!);
+  });
 });
 
 describe("report cards", () => {

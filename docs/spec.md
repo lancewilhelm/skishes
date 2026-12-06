@@ -656,8 +656,9 @@ Inbox and the two sidebar modes.
   conversation, from a scheduled task, or from a message in another conversation. A
   thread that started from a message links back to that message, and the message links
   to the thread.
-- **Sidebar.** The sidebar lists the agents, each with its latest update and a dot when
-  something needs the person. The current agent's open threads sit under it (at most
+- **Sidebar.** The sidebar lists the agents, each with the latest message in its feed
+  ("You: …" when the person wrote it) and a dot when something needs the person. An agent
+  whose feed is still empty shows its newest thread's title instead. The current agent's open threads sit under it (at most
   eight), and **All threads** opens the agent's **Threads** tab.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has

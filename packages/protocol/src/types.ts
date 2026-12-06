@@ -40,6 +40,11 @@ export interface ThreadSummary {
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
+  /**
+   * The start of the thread's newest message that has text, or null when there is none yet.
+   * The sidebar shows the feed's one as the agent's preview.
+   */
+  lastMessage?: { role: MessageRole; text: string } | null;
   /** Unix time in milliseconds. */
   createdAt: number;
   updatedAt: number;
