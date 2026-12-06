@@ -27,7 +27,7 @@
 // after its --timeout when that is longer.
 //
 // Roles and names are accessibility roles and accessible names (aria-label or text), matched
-// exactly, such as `--role button --name "New chat"` or `--role textbox --name Message`.
+// exactly, such as `--role button --name "New thread with Staf"` or `--role textbox --name Message`.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -184,13 +184,33 @@ async function locate(cdp: Cdp, args: string[]): Promise<number> {
   fail(`no ${role} named "${name}"${nth ? ` at index ${nth}` : ""} on the page`);
 }
 
+/** The middle of an element's box, or of its parent's box when the element has no size. */
+async function center(cdp: Cdp, backendNodeId: number): Promise<{ x: number; y: number; empty: boolean }> {
+  const { object } = await cdp.send("DOM.resolveNode", { backendNodeId });
+  const { result } = await cdp.send("Runtime.callFunctionOn", {
+    objectId: object.objectId,
+    returnByValue: true,
+    functionDeclaration: `function () {
+      const own = this.getBoundingClientRect();
+      const empty = own.width === 0 || own.height === 0;
+      const box = empty && this.parentElement ? this.parentElement.getBoundingClientRect() : own;
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2, empty, seen: box.width > 0 && box.height > 0 };
+    }`,
+  });
+  const box = result.value as { x: number; y: number; empty: boolean; seen: boolean };
+  if (!box.seen) fail("the element has no visible box to click");
+  return box;
+}
+
 async function click(cdp: Cdp, backendNodeId: number): Promise<void> {
   await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId });
-  const { quads } = await cdp.send("DOM.getContentQuads", { backendNodeId });
-  if (!quads?.length) fail("the element has no visible box to click");
-  const q = quads[0] as number[];
-  const x = (q[0]! + q[2]! + q[4]! + q[6]!) / 4;
-  const y = (q[1]! + q[3]! + q[5]! + q[7]!) / 4;
+  // Hover first, the way a person does. Some buttons, such as Edit beside an agent, have no
+  // size until the pointer is over their row, so hover the row and aim again once they show.
+  const first = await center(cdp, backendNodeId);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: first.x, y: first.y });
+  await Bun.sleep(200);
+  const { x, y, empty } = await center(cdp, backendNodeId);
+  if (empty) fail("the element is still hidden after hovering its row");
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });

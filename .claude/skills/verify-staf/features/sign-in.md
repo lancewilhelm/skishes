@@ -7,7 +7,7 @@ CLI signs in with `staf auth login`. The browser that set the password stays sig
 ## Sub-features
 
 - `signin-set-password` sets the owner's first password and turns on sign-in.
-- `signin-web-signout` signs out from the sidebar and shows the sign-in screen.
+- `signin-web-signout` signs out from the account menu in the sidebar and shows the sign-in screen.
 - `signin-web-reject` refuses a wrong password with "Invalid username or password."
 - `signin-web-signin` signs in with the right password and returns to the workspace.
 - `signin-cli` signs the CLI in with `staf auth login`, which `staf auth whoami` confirms.
@@ -15,8 +15,10 @@ CLI signs in with `staf auth login`. The browser that set the password stays sig
 
 ## How to get to it (user POV)
 
-- `Settings`, then `Account`, then the "Set your password" form.
-- The `Sign out` button at the bottom of the sidebar.
+- The account button at the bottom of the sidebar, named after the person (`Owner` here). It
+  opens a menu with `menuitem: Settings` and, once sign-in is on, `menuitem: Sign out`.
+- `Settings`, then `Account`, then the "Set your password" form. Once sign-in is on, the Account
+  section also has a `Sign out` button.
 - The sign-in screen that appears when the browser is signed out.
 - `staf auth login`, `staf auth whoami`, and `staf auth logout` in a terminal.
 - Settings → People (owner only), which adds a person with a one-time invite link and makes
@@ -31,8 +33,10 @@ Preconditions:
   `sign-in is off`.
 - Run this journey last, or in its own run. It changes the baseline for everything after it.
 
-- **Open Account.** Run `$V browser click --role button --name Settings`, then
-  `$V browser click --role button --name Account`. The page has `heading: Your account` and a
+- **Open Account.** Run `$V browser click --role button --name Owner`, then
+  `$V browser click --role menuitem --name Settings`, then
+  `$V browser click --role button --name Account`. Before this journey, the account menu has
+  no `Sign out` item. The page has `heading: Your account` and a
   form with `New password`, `Confirm new password`, and `Set password`.
 - **Set the password.** Run
   `$V browser fill --role textbox --name "New password" --value "verify-pass-123"`, then
@@ -48,7 +52,8 @@ Preconditions:
   is `Signed in as Owner (@owner).` Then `$V cli auth whoami` prints
   `Owner (@owner, owner) — signed in`.
 - **Sign out on the web.** Run `$V browser click --role button --name "Close settings"`, then
-  `$V browser click --role button --name "Sign out"`. Save a snapshot to
+  `$V browser click --role button --name Owner`, then
+  `$V browser click --role menuitem --name "Sign out"`. Save a snapshot to
   `evidence/sign-in/signed-out.aria.txt`. It has `textbox: Username`, `textbox: Password`, and
   `button: Sign in`.
 - **Wrong password.** Run `$V browser fill --role textbox --name Username --value owner`, then
@@ -56,10 +61,10 @@ Preconditions:
   `$V browser click --role button --name "Sign in"`, then
   `$V browser wait --text "Invalid username or password."`.
 - **Sign in on the web.** Run `$V browser fill --role textbox --name Password --value verify-pass-123`,
-  then `$V browser press Enter`, then `$V browser wait-role --role button --name "Sign out"`.
-- **Proof.** Save a snapshot and a screenshot to `evidence/sign-in/`. The sidebar has
-  `button: Sign out`. The CLI transcripts show the login and `whoami`, with the password
-  redacted.
+  then `$V browser press Enter`, then `$V browser wait-role --role button --name Owner`.
+- **Proof.** Run `$V browser click --role button --name Owner`. Save a snapshot and a screenshot
+  to `evidence/sign-in/`. The open menu has `menuitem: Settings` and `menuitem: Sign out`. The
+  CLI transcripts show the login and `whoami`, with the password redacted.
 
 ## Gotchas
 
@@ -69,5 +74,6 @@ Preconditions:
   check, so a shorter one may stop at the browser's own message instead of Staf's.
 - `staf auth login` needs `--username` and `--password` here, because `$V cli` closes stdin and
   the CLI cannot prompt.
-- While Settings is open, the Account section has its own `Sign out` button, so two elements
-  match. Close Settings first, as above.
+- The sidebar has no `Settings` or `Sign out` button. Both are items in the account menu, which
+  the `Owner` button opens. The Account section's `Sign out` is a `button`, and the menu's is a
+  `menuitem`, so pass the role that matches the one that you mean.

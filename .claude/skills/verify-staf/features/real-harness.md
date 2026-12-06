@@ -11,15 +11,17 @@ covered.
 - `real-cli-codex` answers a `staf ask --harness codex` question on a real Codex turn.
 - `real-cli-claude` answers a `staf ask --harness claude` question on a real Claude Code turn.
 - `real-mcp-attach` has each harness write a file and attach it with Staf's `attach_file` tool.
-- `real-web-turn` sends a message from the web composer to the default agent (Codex) and streams the answer.
+- `real-web-turn` starts a new thread with the default agent (Codex) in the web app and streams the answer.
 - `real-web-attachment` shows an attached file in the thread with Open and Download links.
-- `real-delete-session` deletes threads from the sidebar, which removes Claude Code's transcripts.
+- `real-delete-session` deletes threads from the sidebar's thread menus, which removes Claude Code's transcripts.
 
 ## How to get to it (user POV)
 
 - `staf ask --harness codex|claude [--model <id>] [--effort <level>] "<question>"` in a terminal.
-- The web composer. The button under the composer picks a provider, model, or reasoning level.
-- The `Delete "<title>"` button next to each thread in the sidebar.
+- `New thread with Staf` at the top of the sidebar, then the composer. The button under the
+  composer picks a provider, model, or reasoning level.
+- The `More actions for "<title>"` button on each thread row in the sidebar, whose menu has
+  `Delete`.
 
 ## Driving it with staf-verify
 
@@ -52,7 +54,7 @@ Preconditions:
   `find "$STAF_VERIFY_RUN/home/attachments" -type f -exec cat {} \;`. It prints `staf-mcp-ok`
   once for each harness.
 - **Web turn on Codex.** Run `$V browser start`, `$V browser open /`, and
-  `$V browser click --role button --name "New chat"`. Then run
+  `$V browser click --role button --name "New thread with Staf"`. Then run
   `$V browser fill --role textbox --name Message --value "real web: what is 6 times 7? Reply with only the number."`
   and `$V browser press Enter`. Wait for the turn with
   `$V browser wait-role --role button --name "Stop the answer"`, then
@@ -61,14 +63,15 @@ Preconditions:
   `evidence/real/`. The model button under the composer names a GPT model, such as
   `GPT-6.2-Sol · Low`.
 - **Attachment in the web app.** Take a snapshot and find the button for the Claude `mcp claude: …`
-  thread in `navigation: Threads`. Click it by its exact name, then run
+  thread in `group: Staf's open threads`, under `navigation: Agents`. Click it by its exact name, then run
   `$V browser wait-role --role link --name "Open mcp-proof.txt"`. Save a snapshot and a
   screenshot. They show the answer `done`, a steps button such as `Took 2 steps · 3s`, the file
   `mcp-proof.txt` (`12 B`), and the links `Open mcp-proof.txt` and `Download mcp-proof.txt`.
-- **Delete the threads.** For each `Delete "<title>"` button in a fresh snapshot, run
+- **Delete the threads.** For each `More actions for "<title>"` button in a fresh snapshot, run
   `$V browser click --role button --name '<that name>'`, then
-  `$V browser click --role button --name Delete`. Then `$V cli threads`
-  prints `No conversations yet.`
+  `$V browser click --role menuitem --name Delete`, then
+  `$V browser click --role button --name Delete`. Then `$V cli threads` lists only the agent's
+  `Feed`.
 - **Proof of session cleanup.** Run
   `ls -d ~/.claude/projects/*"$(basename "$STAF_VERIFY_RUN")"*`. It finds nothing, because Staf
   deleted Claude Code's transcripts, and the folder that held them, with the threads.
@@ -85,7 +88,8 @@ Preconditions:
   `real codex:`, and copy the exact name from a snapshot.
 - Delete every thread before `$V down`. Claude Code keeps a transcript for each session in
   `~/.claude/projects/<workspace path>`. Staf deletes it only when the thread is deleted, and
-  `down` warns when threads remain.
+  `down` warns when threads remain. The agent's feed has no delete action and counts as one
+  thread, so a warning about one thread is expected when no turn ran in the feed.
 - Codex keeps its sessions in `~/.staf-verify/harness/codex`, which persists between runs with the
   sign-in. Staf also deletes a thread's Codex session when the thread is deleted. Never point
   real mode at your own `~/.staf` or `~/.codex`.

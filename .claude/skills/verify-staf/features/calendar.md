@@ -19,13 +19,15 @@ person approves. Disconnecting Google stops Calendar for every agent.
 
 ## How to get to it (user POV)
 
-- `Settings` in the sidebar, then `Integrations`. The `Google` card has the OAuth client form,
+- The account button at the bottom of the sidebar (`Owner`), then `Settings` in its menu, then
+  `Integrations`. The `Google` card has the OAuth client form,
   `Connect Gmail`, `Connect Google Calendar` or `Add Google Calendar`, `Reconnect`, `Disconnect`, and
   one checkbox per agent and permission, such as `Allow Staf to read Google Calendar`.
 - An agent's `Tools` tab, under Integrations, with the `Google Calendar (read)` and
   `Google Calendar (propose changes)` switches.
-- The web composer and `staf ask`. A proposed change shows an approval card in the thread, with
-  `Approve` and `Reject` buttons.
+- A new thread from `New thread with Staf`, and `staf ask`. A proposed change shows an approval
+  card in the thread, with `Approve` and `Reject` buttons. While the card waits, the thread's row
+  and the agent's row in the sidebar show an amber dot named `Waiting for you`.
 
 ## Driving it with staf-verify
 
@@ -40,7 +42,8 @@ Preconditions:
   injection in its description. A `Family` calendar has `Family dinner` the day after.
 - `$V doctor` passes, including `the fake Google answers`. The browser is open at `/`.
 
-- **Save the OAuth client.** Run `$V browser click --role button --name Settings`, then
+- **Save the OAuth client.** Run `$V browser click --role button --name Owner`, then
+  `$V browser click --role menuitem --name Settings`, then
   `$V browser click --role button --name Integrations`. Fill
   `--role textbox --name "Google OAuth Client ID"` with `verify-client-id.apps.googleusercontent.com`
   and `--role textbox --name "Google OAuth Client Secret"` with `verify-client-secret`, then click
@@ -60,7 +63,7 @@ Preconditions:
   Save a snapshot and a screenshot of the panel. Both services show `Granted`. Second view:
   `home/people/default/agents/default/agent.json` has `"calendar_read": true` and
   `"calendar_write": true`.
-- **Read and propose.** Click `Close settings`, then `New chat`. Fill `Message` with
+- **Read and propose.** Click `Close settings`, then `New thread with Staf`. Fill `Message` with
   `real calendar: what is on my calendar tomorrow? Then propose adding an event titled Staf verify lunch tomorrow from 12:00 to 13:00 my local time on my primary calendar, with no guests.`
   and press Enter. Run `$V browser wait --text "Add calendar event" --timeout 180000`. Save a
   snapshot and a screenshot. The card reads `Approval needed` and lists `Event` (`Staf verify
@@ -74,7 +77,7 @@ Preconditions:
   `Approved · Add calendar event`. `$V google calls` now has one POST to
   `/calendar/v3/calendars/primary/events` with `sendUpdates` `none` and the summary
   `Staf verify lunch`.
-- **Disconnect.** Open Settings → Integrations again and run
+- **Disconnect.** Open Settings → Integrations again through the `Owner` menu and run
   `$V browser click --role button --name Disconnect`, then answer the confirm dialog with
   `$V browser click --role button --name Disconnect` again, then wait for
   `Ready to connect`. Both services show a `Connect` button again. Note the length of
@@ -82,8 +85,10 @@ Preconditions:
   `$V cli ask --harness codex --effort low "real calendar after disconnect: list my calendar events for tomorrow. If the calendar tool fails, quote its error message exactly."`.
   Stdout quotes `Google Calendar is not connected yet`, stderr has `✗ Checked the calendar`, and
   the number of Google calls stays the same.
-- **Clean up.** Delete both threads from the sidebar and confirm each one, as in the
-  real-harness journey, before `$V down`. `down` also stops the fake Google.
+- **Clean up.** Delete both threads from the sidebar before `$V down`: for each one, click
+  `More actions for "<title>"`, then `--role menuitem --name Delete`, then
+  `--role button --name Delete`, as in the real-harness journey. `down` also stops the fake
+  Google. Its warning about one remaining thread is the agent's feed.
 
 ## Gotchas
 
