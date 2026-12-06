@@ -13,6 +13,7 @@ import {
   deliverAttachments,
   deleteThreadAttachmentFiles,
   formatBytes,
+  isModelImage,
   MAX_ATTACHMENT_BYTES,
   normalizeMimeType,
   resolveAttachmentPath,
@@ -435,6 +436,7 @@ export class ChatService {
       taskId: thread.taskId,
       input,
       ...(withHistory ? { inputWithHistory: withHistory } : {}),
+      imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
       message: assistantMessage,
       signal: controller.signal,
     })
@@ -489,6 +491,7 @@ export class ChatService {
     taskId: string | null;
     input: string;
     inputWithHistory?: string;
+    imageIds: string[];
     message: Message;
     signal: AbortSignal;
   }): Promise<void> {
@@ -571,6 +574,16 @@ export class ChatService {
             fast: input.fast,
             ...(mcp ? { mcp } : {}),
             ...(stafTools ? { stafTools } : {}),
+            ...(native ? {
+              images: {
+                ids: input.imageIds,
+                file: (id: string) => {
+                  const attachment = this.store.getAttachment(id);
+                  if (!attachment || attachment.threadId !== threadId || !isModelImage(attachment.mimeType)) return null;
+                  return { path: resolveAttachmentPath(this.attachmentsDir, attachment.storagePath), mimeType: attachment.mimeType };
+                },
+              },
+            } : {}),
             input: input.input,
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
             signal: input.signal,

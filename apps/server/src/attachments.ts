@@ -72,6 +72,10 @@ export function isInlineMime(mimeType: string): boolean {
   return INLINE_MIMES.has(mimeType.toLowerCase());
 }
 
+export function isModelImage(mimeType: string): boolean {
+  return mimeType === "image/png" || mimeType === "image/jpeg" || mimeType === "image/webp" || mimeType === "image/gif";
+}
+
 /** Builds a safe Content-Disposition header value with both ASCII fallback and UTF-8 filename. */
 export function contentDisposition(name: string, inline: boolean): string {
   const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");

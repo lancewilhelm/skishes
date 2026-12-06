@@ -576,18 +576,17 @@ matures. Each slice is used daily before the next one starts.
      can list or use them. Staf refreshes them itself, with one refresh at a time, and
      saves the new refresh token that OpenAI returns each time.
    - The sign-in, the endpoint, and the request shape follow Hermes Agent's ChatGPT
-     backend, with `originator: staf`. A turn sends the whole session with `store: false`
+     backend, with `originator: staf`. A turn sends the current context with `store: false`
      and streams the answer and the reasoning summary. The model, the reasoning level,
-     fast mode, and interruption work. There are no tools yet.
+     fast mode, and interruption work.
    - Each session's items, including the model's encrypted reasoning, are rows in the
-     `loop_items` table of `staf.db`, so a follow-up replays the whole session. Deleting
-     the conversation deletes them. A session whose items are gone starts over with the
-     conversation as text.
+     `loop_items` table of `staf.db`. Deleting the conversation deletes these items.
+     A session whose items are gone starts over with the conversation as text.
 2. **Commands and files.** Done:
    - The loop offers Hermes Agent's core tools by their names: `terminal`, `read_file`,
      `write_file`, `patch`, and `search_files`. Each call is a step in the answer, and the
      text that the model writes before a call becomes a note step. A turn makes at most 60
-     requests. One call runs at a time.
+     requests.
    - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home
@@ -609,10 +608,15 @@ matures. Each slice is used daily before the next one starts.
    native tools. Both runtimes use the same tool definitions, permissions, and approval
    cards. The host passes the current turn to native tools directly. A tool that asks
    for approval or a secret pauses the answer until the person responds or stops the turn.
-4. **Web, images, and long threads.** Web search and page contents through Exa's free
-   hosted service, which needs no key. The host owner can add an Exa API key for heavier
-   use. Image input, parallel tool calls, and compaction when a thread nears the model's
-   context limit.
+4. **Web, images, and long threads.** Done. Web search and page reading use Exa's free hosted
+   service. The host owner can save `exa.api_key` in Settings → Secrets to use their
+   Exa plan. This works independently of the command sandbox's network setting.
+   Image uploads go to ChatGPT as image input. The loop stores references to the files
+   in the conversation's attachment store. A model can request several tools at once.
+   Staf runs up to four consecutive read-only calls in parallel. Commands, writes, and
+   requests for approval or private input run one at a time. Near the model's context
+   limit, ChatGPT returns an encrypted summary that the loop reuses on later requests.
+   The visible conversation and its attachments stay available in Staf.
 5. **Access and network.** The host owner can grant full access to chosen people. Their
    agents can then run commands outside the sandbox, after a plain warning. When an
    agent's network is on, its commands reach the internet through a Staf proxy that

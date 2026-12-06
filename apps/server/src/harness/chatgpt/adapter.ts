@@ -3,9 +3,11 @@ import type { Activity, HarnessInfo, LoginStart, ModelInfo, TokenUsage } from "@
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
-import { AnswerText } from "../activities.ts";
+import { AnswerText, describeError } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
+import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
+import { imageReference, inputWithImages } from "./images.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -14,10 +16,12 @@ const BASE_URL = "https://chatgpt.com/backend-api/codex";
 /** The models endpoint hides models that need a newer Codex than `client_version`. */
 const MODELS_CLIENT_VERSION = "99.0.0";
 const MODELS_TTL_MS = 10 * 60_000;
+const MODELS_TIMEOUT_MS = 10_000;
 /** ChatGPT's service tier for fast mode. */
 const FAST_TIER = "priority";
 /** A turn stops after this many requests, in case the model keeps calling tools. */
 const MAX_ROUNDS = 60;
+const MAX_PARALLEL_READS = 4;
 
 /** One item of the model-facing history, as the Responses API sends and takes it. */
 type Item = Record<string, unknown> & { type?: string };
@@ -25,13 +29,14 @@ type Item = Record<string, unknown> & { type?: string };
 /** Where the loop keeps each session's items. Staf's database implements it. */
 export interface LoopHistory {
   loopItems(sessionId: string): unknown[];
-  appendLoopItems(sessionId: string, items: unknown[]): void;
+  appendLoopItems(sessionId: string, items: unknown[], options?: { replace?: boolean }): void;
   deleteLoopItems(sessionId: string): void;
 }
 
 export interface ChatGptLoopOptions {
   auth: ChatGptAuth;
   history: LoopHistory;
+  web?: ExaWeb;
   fetch?: typeof fetch;
   /** Called when a sign-in finishes, so the app can show the new status. */
   onStatusChange?: () => void;
@@ -44,6 +49,10 @@ interface CatalogModel {
   display_name?: string;
   visibility?: string;
   priority?: number;
+  supports_parallel_tool_calls?: boolean;
+  input_modalities?: string[];
+  context_window?: number;
+  auto_compact_token_limit?: number | null;
   default_reasoning_level?: string;
   supported_reasoning_levels?: Array<{ effort: string }>;
   service_tiers?: Array<{ id: string; description?: string }>;
@@ -53,7 +62,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly id = "chatgpt";
   readonly label = "ChatGPT (Staf)";
 
-  private models: { list: ModelInfo[]; at: number } | null = null;
+  private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
   private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
 
@@ -68,7 +77,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       program: "Staf's own agent loop",
       signIn: "staf",
       experimental: true,
-      note: "Runs commands and works with files in Staf's sandbox, and uses the Staf tools enabled for the agent.",
+      note: "Searches the web with Exa, runs sandboxed commands, and uses the Staf tools enabled for the agent.",
       ready: true,
     };
     if (!this.options.auth.signedIn()) {
@@ -84,14 +93,17 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return { url, code };
   }
 
-  async listModels(): Promise<ModelInfo[]> {
+  async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
     if (this.models && Date.now() - this.models.at < MODELS_TTL_MS) return this.models.list;
-    const res = await this.call("GET", `/models?client_version=${MODELS_CLIENT_VERSION}`);
+    const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS);
+    const res = await this.call("GET", `/models?client_version=${MODELS_CLIENT_VERSION}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
     if (!res.ok) throw new Error(`ChatGPT answered HTTP ${res.status} for the list of models.`);
     const { models } = (await res.json()) as { models: CatalogModel[] };
     const visible = models.filter((model) => model.visibility === "list").sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
     const list = visible.map((model, index) => toModelInfo(model, index === 0));
-    this.models = { list, at: Date.now() };
+    this.models = { list, catalog: models, at: Date.now() };
     return list;
   }
 
@@ -102,7 +114,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   async close(): Promise<void> {}
 
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    const saved = request.sessionId ? this.options.history.loopItems(request.sessionId) : [];
+    let saved = request.sessionId ? this.options.history.loopItems(request.sessionId) : [];
+    let replaceHistory = false;
     // A session with no saved items is gone, so start over with the conversation as text.
     const resumed = saved.length > 0;
     const sessionId = resumed ? request.sessionId! : crypto.randomUUID();
@@ -110,7 +123,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const lost = request.sessionId !== null && !resumed;
     const text = lost ? (request.inputWithHistory ?? request.input) : request.input;
     // This turn's items: the question, then each response and each tool result.
-    const turn: Item[] = [{ type: "message", role: "user", content: [{ type: "input_text", text }] }];
+    const turn: Item[] = [{
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text }, ...(request.images?.ids.map(imageReference) ?? [])],
+    }];
     let report: TurnUsageReport = lost ? { sessionAction: "recovered" } : {};
     const shell = new AgentShell(this.sandbox(), {
       workspace: request.cwd,
@@ -120,8 +137,16 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       network: request.access.network,
     });
     try {
-      const model = request.model ?? (await this.defaultModel());
-      const fast = request.fast && (await this.modelInfo(model))?.fast === true;
+      const models = await this.listModels(request.signal).catch((error: unknown) => {
+        if (!request.model || request.signal.aborted) throw error;
+        return [];
+      });
+      const model = request.model ?? models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
+      if (!model) throw new Error("ChatGPT offered no models.");
+      const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
+      const fast = request.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
+      const images = modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
+      const compactThreshold = compactionThreshold(modelInfo);
       const folders = shell.paths();
       const tools: ToolContext = {
         shell,
@@ -133,22 +158,31 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       for (let round = 1; ; round++) {
         request.signal.throwIfAborted();
         if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
+        const stafTools = request.stafTools?.list() ?? [];
         const body = {
           model,
-          instructions: `${request.instructions}\n\n${environment(folders)}`,
-          input: [...saved, ...turn],
+          instructions: [
+            request.instructions,
+            environment(folders),
+            ...(this.options.web ? [
+              "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
+            ] : []),
+          ].join("\n\n"),
+          input: await inputWithImages([...saved, ...turn], images),
           tools: [
             ...TOOLS,
-            ...(request.stafTools?.list().map(({ name, description, inputSchema }) => ({
+            ...(this.options.web ? EXA_TOOLS : []),
+            ...stafTools.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
               description,
               parameters: inputSchema,
               strict: false,
-            })) ?? []),
+            })),
           ],
           tool_choice: "auto",
-          parallel_tool_calls: false,
+          parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
+          ...(compactThreshold ? { context_management: [{ type: "compaction", compact_threshold: compactThreshold }] } : {}),
           store: false,
           stream: true,
           reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" },
@@ -160,12 +194,22 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (!res.ok) return { status: "failed", error: await describeFailure(res), report };
         const response = await streamResponse(res, request.emit, answer, turn);
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
-        if (response.calls.length === 0) return { status: "completed", report };
-        for (const call of response.calls) {
-          request.signal.throwIfAborted();
-          const output = await runCall(call, tools, request);
-          turn.push({ type: "function_call_output", call_id: call.call_id, output });
+        if (response.calls.length > 0) {
+          const parallelReads = new Set([
+            "read_file",
+            "search_files",
+            ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
+            ...stafTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
+          ]);
+          await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
         }
+        const checkpoint = compactionIndex(turn);
+        if (checkpoint >= 0) {
+          turn.splice(0, checkpoint);
+          saved = [];
+          replaceHistory = true;
+        }
+        if (response.calls.length === 0) return { status: "completed", report };
       }
     } catch (error) {
       if (request.signal.aborted) return { status: "interrupted", report };
@@ -173,24 +217,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     } finally {
       shell.close();
       // Save the turn even after a failure, so the next turn still has it.
-      this.options.history.appendLoopItems(sessionId, answerEveryCall(turn));
+      this.options.history.appendLoopItems(sessionId, answerEveryCall(turn), { replace: replaceHistory });
     }
   }
 
   private sandbox(): ScriptRunner {
     this.runner ??= this.options.sandbox ?? resolveScriptRunner();
     return this.runner;
-  }
-
-  private async defaultModel(): Promise<string> {
-    const models = await this.listModels();
-    const model = models.find((m) => m.isDefault) ?? models[0];
-    if (!model) throw new Error("ChatGPT offered no models.");
-    return model.id;
-  }
-
-  private async modelInfo(id: string): Promise<ModelInfo | undefined> {
-    return (await this.listModels().catch(() => [])).find((model) => model.id === id);
   }
 
   /** Sends one request, with a fresh token once when ChatGPT says the token is stale. */
@@ -217,6 +250,57 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const res = await send(await this.options.auth.credentials());
     if (res.status !== 401) return res;
     return send(await this.options.auth.refresh());
+  }
+}
+
+/** Leave headroom for new tool results and the next reply. */
+function compactionThreshold(model: CatalogModel | undefined): number | undefined {
+  const window = model?.context_window;
+  const providerLimit = model?.auto_compact_token_limit;
+  const headroom = window && window > 0 ? Math.floor(window * 0.8) : undefined;
+  if (providerLimit && providerLimit > 0) return Math.min(headroom ?? providerLimit, providerLimit);
+  return headroom;
+}
+
+function isCompaction(item: Item): boolean {
+  return item.type === "compaction" && typeof item.encrypted_content === "string" && item.encrypted_content.length > 0;
+}
+
+/** A checkpoint is reusable only if every tool output after it still has its call. */
+function compactionIndex(items: Item[]): number {
+  const unmatchedOutputs = new Set<unknown>();
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (item.type === "function_call_output") unmatchedOutputs.add(item.call_id);
+    if (item.type === "function_call") unmatchedOutputs.delete(item.call_id);
+    if (unmatchedOutputs.size === 0 && isCompaction(item)) return index;
+  }
+  return -1;
+}
+
+async function runCalls(input: {
+  calls: FunctionCall[];
+  turn: Item[];
+  parallelReads: ReadonlySet<string>;
+  tools: ToolContext;
+  request: TurnRequest;
+  web: ExaWeb | undefined;
+}): Promise<void> {
+  const { calls, turn, parallelReads, tools, request, web } = input;
+  for (let index = 0; index < calls.length; ) {
+    request.signal.throwIfAborted();
+    let end = index + 1;
+    // A write, command, or interactive request must finish before the next call starts.
+    if (parallelReads.has(calls[index]!.name)) {
+      while (end < calls.length && end - index < MAX_PARALLEL_READS && parallelReads.has(calls[end]!.name)) end++;
+    }
+    const outputs = await Promise.all(calls.slice(index, end).map(async (call) => ({
+      type: "function_call_output",
+      call_id: call.call_id,
+      output: await runCall(call, tools, request, web),
+    })));
+    turn.push(...outputs);
+    index = end;
   }
 }
 
@@ -256,6 +340,13 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
         turn.push(item);
         if (item.type === "reasoning") emit({ type: "activity", activity: reasoningStep(item, "done", summaries.get(String(item.id)) ?? "") });
         if (item.type === "function_call") calls.push(item as FunctionCall);
+        if (isCompaction(item)) {
+          const now = Date.now();
+          emit({
+            type: "activity",
+            activity: { id: crypto.randomUUID(), kind: "note", title: "Compacted earlier context", status: "done", startedAt: now, completedAt: now },
+          });
+        }
         break;
       }
       case "response.completed": {
@@ -273,7 +364,7 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
 }
 
 /** Runs one tool call and shows it as a step. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest): Promise<string> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<string> {
   const args = parseArguments(call.arguments);
   const step: Activity = {
     id: call.call_id,
@@ -284,7 +375,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
   request.emit({ type: "activity", activity: step });
   const result = typeof args === "string"
     ? { output: `Error: ${args}`, detail: args, failed: true }
-    : await executeTool(call.name, args, context, request.stafTools);
+    : await executeTool(call.name, args, context, request.stafTools, web);
   request.emit({
     type: "activity",
     activity: { ...step, status: result.failed ? "failed" : "done", completedAt: Date.now(), ...(result.detail ? { detail: result.detail } : {}) },
@@ -297,7 +388,16 @@ async function executeTool(
   args: Record<string, unknown>,
   context: ToolContext,
   stafTools: TurnRequest["stafTools"],
+  web: ExaWeb | undefined,
 ): Promise<ToolResult> {
+  if (web && isExaTool(name)) {
+    try {
+      return { output: await web.call(name, args, context.signal), failed: false };
+    } catch (error) {
+      const detail = describeError(error);
+      return { output: `Error: ${detail}`, detail, failed: true };
+    }
+  }
   if (!stafTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
   const result = await stafTools.call(name, args);
   return result.kind === "success"

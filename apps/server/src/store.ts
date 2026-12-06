@@ -987,12 +987,13 @@ export class Store {
     ).map((row) => JSON.parse(row.item));
   }
 
-  appendLoopItems(sessionId: string, items: unknown[]): void {
+  appendLoopItems(sessionId: string, items: unknown[], options: { replace?: boolean } = {}): void {
     const insert = this.db.query(
       `INSERT INTO loop_items (session_id, seq, item)
        VALUES ($sessionId, (SELECT COALESCE(MAX(seq), -1) + 1 FROM loop_items WHERE session_id = $sessionId), $item)`,
     );
     this.db.transaction(() => {
+      if (options.replace) this.deleteLoopItems(sessionId);
       for (const item of items) insert.run({ sessionId, item: JSON.stringify(item) });
     })();
   }

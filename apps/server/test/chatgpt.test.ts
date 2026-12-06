@@ -143,6 +143,91 @@ describe("ChatGPT sign-in", () => {
 });
 
 describe("Staf's agent loop on ChatGPT", () => {
+  test("replays a compacted window without dropping a call whose result still needs it", async () => {
+    const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "encrypted-window" };
+    const betweenCallAndResult = { ...checkpoint, id: "cmp_2" };
+    const { adapter, store, calls } = setup({
+      "/backend-api/codex/models": () => Response.json({
+        models: [{ slug: "gpt-test", visibility: "list", context_window: 20_000, auto_compact_token_limit: 18_000 }],
+      }),
+      "/backend-api/codex/responses": (_body, sequence) => {
+        if (sequence !== 2) return sse(answer(sequence === 1 ? "Earlier answer." : "Still on track."));
+        const events = callTool("read_file", { path: "note.txt" }, "kept-call");
+        return sse([
+          { type: "response.output_item.done", item: checkpoint },
+          ...events.slice(0, -1),
+          { type: "response.output_item.done", item: betweenCallAndResult },
+          events.at(-1),
+        ]);
+      },
+    });
+
+    const initial = turn({ input: "Earlier message that gets compacted." });
+    await adapter.runTurn(initial.request);
+    const session = initial.events.find((event) => event.type === "session");
+    if (!session) throw new Error("The first turn did not start a session.");
+
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "note.txt"), "Note from the tool.");
+    const second = turn({ sessionId: session.sessionId, cwd: workspace, input: "Read the note." });
+    expect((await adapter.runTurn(second.request)).status).toBe("completed");
+    const responses = calls.filter((call) => call.path.endsWith("/responses"));
+    expect(responses[1]?.body.context_management).toEqual([{ type: "compaction", compact_threshold: 16_000 }]);
+    expect(responses[2]?.body.input[0]).toEqual(checkpoint);
+    expect(responses[2]?.body.input).toContainEqual(expect.objectContaining({ type: "function_call", call_id: "kept-call" }));
+    expect(responses[2]?.body.input).toContainEqual(expect.objectContaining({
+      type: "function_call_output", call_id: "kept-call", output: expect.stringContaining("Note from the tool."),
+    }));
+    expect(second.events).toContainEqual({
+      type: "activity", activity: expect.objectContaining({ title: "Compacted earlier context" }),
+    });
+
+    const saved = store.loopItems(session.sessionId);
+    expect(saved[0]).toEqual(checkpoint);
+    expect(JSON.stringify(saved)).not.toContain("Earlier message that gets compacted");
+    await adapter.runTurn(turn({ sessionId: session.sessionId, input: "What was the note?" }).request);
+    const followUp = calls.filter((call) => call.path.endsWith("/responses")).at(-1)?.body.input;
+    expect(followUp?.slice(0, -1)).toEqual(saved);
+  });
+
+  test("sends attached images as pixels and replays them from the attachment store", async () => {
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": () => sse(answer("I see the image.")),
+    });
+    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const client = new StafClient(app.url.href);
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
+    try {
+      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+      const image = await client.uploadAttachment(
+        thread.id, new Blob([Buffer.from(png, "base64")], { type: "image/png" }), "fixture.png",
+      );
+      const text = await client.uploadAttachment(thread.id, new Blob(["hello"], { type: "text/plain" }), "fixture.txt");
+      await client.sendMessage(thread.id, "Describe the image.", [image.id, text.id]);
+      await app.chat.waitForThread(thread.id);
+      await client.sendMessage(thread.id, "Can you still see it?");
+      await app.chat.waitForThread(thread.id);
+
+      const imagePart = { type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "auto" };
+      for (const request of calls) {
+        expect(request.body.input[0].content).toEqual([
+          expect.objectContaining({ type: "input_text", text: expect.stringContaining("fixture.txt") }),
+          imagePart,
+        ]);
+      }
+      expect(calls).toHaveLength(2);
+      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+      const history = JSON.stringify(store.loopItems(sessionId));
+      expect(history).toContain(image.id);
+      expect(history).not.toContain(png);
+    } finally {
+      await app.stop();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("streams the answer and its reasoning, then replays the whole history on the next turn", async () => {
     const { adapter, calls } = setup({
       "/backend-api/codex/responses": (_body, call) => sse(call === 1 ? answer("Fried rice.") : answer("With scallions.")),
@@ -265,6 +350,58 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
 }
 
 describe("Staf's agent loop tools", () => {
+  test("runs independent reads concurrently and waits for a write before the next read", async () => {
+    const { adapter, calls } = setup({
+      "/backend-api/codex/responses": (_body, sequence) => sse(sequence === 1 ? [
+        ...callTool("fixture_read", { id: "a" }, "first").slice(0, -1),
+        ...callTool("fixture_read", { id: "b" }, "second").slice(0, -1),
+        ...callTool("fixture_write", {}, "third").slice(0, -1),
+        ...callTool("fixture_read", { id: "after" }, "fourth"),
+      ] : answer("Done.")),
+    });
+    const schema = { description: "Fixture tool", inputSchema: { type: "object" } };
+    const trace: string[] = [];
+    const readsStarted = Promise.withResolvers<void>();
+    const releaseRead = Promise.withResolvers<void>();
+    const writeStarted = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
+    const { request } = turn({
+      stafTools: {
+        list: () => [
+          { ...schema, name: "fixture_read", annotations: { readOnlyHint: true } },
+          { ...schema, name: "fixture_write" },
+        ],
+        call: async (name, args) => {
+          const label = name === "fixture_write" ? "write" : String(args.id);
+          trace.push(label);
+          if (label === "b") readsStarted.resolve();
+          if (label === "a") await releaseRead.promise;
+          if (label === "write") {
+            writeStarted.resolve();
+            await releaseWrite.promise;
+          }
+          return { kind: "success", data: { label } };
+        },
+      },
+    });
+    const running = adapter.runTurn(request);
+    try {
+      await readsStarted.promise;
+      expect(trace).toEqual(["a", "b"]);
+      releaseRead.resolve();
+      await writeStarted.promise;
+      expect(trace).toEqual(["a", "b", "write"]);
+    } finally {
+      releaseRead.resolve();
+      releaseWrite.resolve();
+    }
+    expect(await running).toMatchObject({ status: "completed" });
+    expect(calls[0]?.body.parallel_tool_calls).toBe(true);
+    expect(trace).toEqual(["a", "b", "write", "after"]);
+    const results = calls[1]?.body.input.filter((item: { type: string }) => item.type === "function_call_output");
+    expect(results.map((item: { call_id: string }) => item.call_id)).toEqual(["first", "second", "third", "fourth"]);
+  }, 1_000);
+
   test("checks agent permissions and resumes a private secret request without sending its value to ChatGPT", async () => {
     const secretArgs = {
       title: "Test connection",

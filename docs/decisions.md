@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Staf replays ChatGPT's compaction checkpoints
+
+Staf uses ChatGPT's streaming compaction when the conversation reaches 80 percent of
+the model's reported context window, or a lower threshold that the catalog provides.
+Staf saves the encrypted checkpoint and the items that follow it in one SQLite
+transaction. It keeps a tool call and its result together when choosing a checkpoint.
+Earlier messages and attachments remain available in the conversation.
+
+Image inputs use the existing attachment store. The model receives image bytes from
+that store and the loop saves references to those files. Consecutive read-only calls
+can overlap. Commands, writes, and questions that need a person's input run in order.
+
 ## 2026-12-05 — Staf's loop and MCP share one tool service
 
 The host uses one set of tool definitions and handlers for the native loop and the
