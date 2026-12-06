@@ -227,6 +227,26 @@ describe("Discord conversations", () => {
     ]);
   });
 
+  test("a new bot thread posts one notice to the feed, and continuing it posts none", async () => {
+    const ctx = start();
+    await linkDiscord(ctx);
+    const first = ctx.discord.sendDm(PERSON, "first question");
+    await finishedDiscordReply(ctx.discord, first.id);
+    const second = ctx.discord.sendDm(PERSON, "follow up");
+    await finishedDiscordReply(ctx.discord, second.id);
+
+    const [thread] = await threads(ctx.client);
+    const { messages } = await ctx.client.getFeed("default");
+    expect(messages).toEqual([
+      expect.objectContaining({
+        role: "card",
+        text: "New Discord conversation: first question",
+        card: { kind: "thread-started", threadId: thread!.id, platform: "discord" },
+      }),
+    ]);
+    expect(ctx.discord.botMessages().some((m) => m.content.includes("New Discord conversation"))).toBe(false);
+  });
+
   test("an image in a DM becomes a Staf attachment that the agent can read", async () => {
     const ctx = start();
     await linkDiscord(ctx);
