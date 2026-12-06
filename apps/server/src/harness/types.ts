@@ -1,6 +1,7 @@
 import type { Activity, HarnessInfo, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
 import type { AgentAccess } from "../agents.ts";
 import type { McpBridgeConfig } from "../mcp/tokens.ts";
+import type { StafTools } from "../staf-tools.ts";
 
 /** Harness-reported timing, model, and usage metadata captured during a turn. */
 export interface TurnUsageReport {
@@ -51,6 +52,8 @@ export interface TurnRequest {
   fast: boolean;
   /** Optional local Staf MCP bridge configuration for this run. */
   mcp?: McpBridgeConfig;
+  /** In-process Staf tools scoped to this turn. */
+  stafTools?: ReturnType<StafTools["forTurn"]>;
   input: string;
   /**
    * The input for a new session when the saved one is gone: the earlier conversation and

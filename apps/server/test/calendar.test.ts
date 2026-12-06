@@ -432,7 +432,46 @@ describe("Google Calendar (slice 7)", () => {
     await client.approvePendingRequest(deleteCard.id);
     expect(toolData(await removal)).toMatchObject({ deleted: true, approved: true });
     expect(writes()[2]!.method).toBe("DELETE");
+
+    const revoked = callTool(url, turn.token, "calendar_delete_event", { eventId: "evt-1" });
+    const revokedCard = await pendingApproval(client, turn.thread.id);
+    await client.updateAgent("default", { tools: { calendar_write: false } });
+    await client.approvePendingRequest(revokedCard.id);
+    expect((await revoked).result.content[0].text).toContain("disabled for this agent");
+    expect(writes()).toHaveLength(3);
     await turn.finish();
+  });
+
+  test("stopping a turn during Calendar lookup leaves no approval card or write", async () => {
+    const google = createFakeGoogle();
+    google.grant(CALENDAR_SCOPES);
+    const lookupStarted = Promise.withResolvers<void>();
+    const releaseLookup = Promise.withResolvers<void>();
+    const { app, harness, url, client } = startApp(async (input, init) => {
+      if (new URL(input).pathname === "/calendar/v3/users/me/calendarList/primary") {
+        lookupStarted.resolve();
+        await releaseLookup.promise;
+      }
+      return google.handler(input, init);
+    });
+    await client.saveGoogleCredentials({ clientId: "client-id-1234", clientSecret: "client-secret-5678" });
+    await connectGoogle(url, client, ["calendar"]);
+    await client.updateAgent("default", { tools: { calendar_write: true } });
+    const turn = await startTurn(app, harness, client);
+    const proposal = callTool(url, turn.token, "calendar_create_event", {
+      title: "Lunch",
+      start: "2026-12-08T12:00:00-05:00",
+      end: "2026-12-08T13:00:00-05:00",
+    });
+    try {
+      await lookupStarted.promise;
+      await client.interrupt(turn.thread.id);
+    } finally {
+      releaseLookup.resolve();
+    }
+    expect((await proposal).result.isError).toBe(true);
+    expect((await client.getThread(turn.thread.id)).pendingRequests ?? []).toEqual([]);
+    expect(google.calendarCalls().every((call) => call.method === "GET")).toBe(true);
   });
 
   test("disconnecting Google stops Calendar", async () => {

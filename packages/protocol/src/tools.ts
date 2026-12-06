@@ -1,4 +1,4 @@
-/** Built-in Staf MCP tool capability IDs that can be enabled or restricted per agent. */
+/** Built-in Staf tool capability IDs that can be enabled or restricted per agent. */
 export type StafToolId =
   | "attach_file"
   | "memory"
@@ -32,7 +32,7 @@ export interface StafToolDefinition {
   integration?: GoogleServiceId;
 }
 
-/** Catalog of built-in Staf tools that every harness receives through `staf mcp-bridge`. */
+/** Catalog of built-in Staf tools shared by Staf's loop and the MCP bridge. */
 export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
   {
     id: "attach_file",
@@ -331,7 +331,7 @@ export function harnessToolsForAgent(agent: {
             statusLabel: "On",
           },
         ],
-        disabledNote: "Web search and Staf's tools in Staf's own agent loop come in later slices.",
+        disabledNote: "Web search in Staf's own agent loop is planned.",
       };
 
     default:

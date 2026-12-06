@@ -51,7 +51,7 @@ defaults shown.
 | `harnessApps` | `[]` | Apps that come with the harness account, by name or ID. See below. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf MCP tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled; set any key to `false` to restrict it, or toggle them in the agent panel's **Tools** tab. |
+| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
@@ -63,7 +63,11 @@ says what is wrong.
 | `codex` | ChatGPT through `codex app-server` | Staf's own: `staf login codex` |
 | `antigravity` | Gemini through `agy acp` | Your Antigravity sign-in (run `agy` once) |
 | `claude` | Claude through `claude -p` | Your Claude Code sign-in (run `claude` once) |
-| `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental:** it runs commands and works with files in Staf's sandbox, but has no web search or Staf tools yet. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
+| `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental.** It runs commands and works with files in Staf's sandbox and can use the Staf tools that you enable for the agent. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
+
+The **Tools** tab controls Staf tools for both **ChatGPT (Staf)** and external harnesses.
+When a tool needs approval or private input, Staf shows a card in the conversation and
+pauses the answer until you respond. Built-in web search for **ChatGPT (Staf)** is planned.
 
 The harnesses do not support every setting in the same way:
 

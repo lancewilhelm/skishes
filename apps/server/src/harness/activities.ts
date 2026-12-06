@@ -84,7 +84,7 @@ export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Returns a plain-English step title for a built-in Staf MCP tool call, or null if unknown. */
+/** Returns a plain-English step title for a built-in Staf tool call, or null if unknown. */
 export function describeStafTool(
   toolName: string,
   input: Record<string, unknown> = {},

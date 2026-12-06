@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StafClient } from "@staf/protocol";
+import { createApp } from "../src/app.ts";
+import { resolvePaths } from "../src/config.ts";
 import { ChatGptLoopAdapter } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
@@ -57,7 +60,7 @@ function setup(handlers: Parameters<typeof fakeOpenAi>[0], tokens: Record<string
   const auth = new ChatGptAuth({ file, fetch: openai.fetch, pollIntervalSeconds: 0 });
   const store = new Store(join(dir, "staf.db"));
   const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch, sandbox: TEST_SCRIPT_RUNNER });
-  return { adapter, auth, store, file, calls: openai.calls };
+  return { adapter, auth, store, file, dir, calls: openai.calls };
 }
 
 /** A new agent folder with its workspace, as Staf lays it out. */
@@ -262,6 +265,79 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
 }
 
 describe("Staf's agent loop tools", () => {
+  test("checks agent permissions and resumes a private secret request without sending its value to ChatGPT", async () => {
+    const secretArgs = {
+      title: "Test connection",
+      reason: "Connect the test account.",
+      fields: [{ name: "key", label: "Test API key", saveAs: "test.api_key" }],
+    };
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) => {
+        if (call === 1) return sse(callTool("conversation_search", { query: "private" }, "search"));
+        if (call === 2 || call === 4) return sse(callTool("request_secret", secretArgs, `secret-${call}`));
+        return sse(answer("Connection checked."));
+      },
+    });
+    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const client = new StafClient(app.url.href);
+    const testSecret = "staf-native-secret-should-stay-private-9876";
+    try {
+      await client.updateAgent("default", { tools: { conversation_search: false } });
+      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+      const pendingRequest = async () => {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const { pendingRequests } = await client.getThread(thread.id);
+          const pending = pendingRequests?.find((request) => request.status === "pending");
+          if (pending) return pending;
+          await Bun.sleep(10);
+        }
+        throw new Error("The private input card did not appear.");
+      };
+
+      await client.sendMessage(thread.id, "Set up a test connection.");
+      const pending = await pendingRequest();
+      expect(pending).toMatchObject({ kind: "secret", title: "Test connection" });
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.body.tools).toContainEqual(expect.objectContaining({
+        type: "function", name: "request_secret", parameters: expect.objectContaining({ type: "object" }),
+      }));
+      expect(calls[0]?.body.tools.map((tool: { name: string }) => tool.name)).not.toContain("conversation_search");
+      expect(calls[1]?.body.input).toContainEqual({
+        type: "function_call_output", call_id: "search",
+        output: 'Error: The tool "conversation_search" is disabled for this agent.',
+      });
+
+      await client.submitSecretRequest(pending.id, { values: { key: testSecret } });
+      await app.chat.waitForThread(thread.id);
+      expect(app.secrets.getValue("test.api_key")).toBe(testSecret);
+      expect(calls[2]?.body.input).toContainEqual({
+        type: "function_call_output", call_id: "secret-2",
+        output: expect.stringContaining('"savedKeys":["test.api_key"]'),
+      });
+      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+      expect(store.loopItems(sessionId)).not.toHaveLength(0);
+      const completed = await client.getThread(thread.id);
+      expect(completed.messages.at(-1)?.activities).toContainEqual(expect.objectContaining({
+        kind: "tool", title: "Requested secret: Test connection", status: "done",
+      }));
+      expect(JSON.stringify({ calls, history: store.loopItems(sessionId), thread: completed })).not.toContain(testSecret);
+
+      await client.sendMessage(thread.id, "Set up another test connection.");
+      const stopped = await pendingRequest();
+      await client.interrupt(thread.id);
+      await app.chat.waitForThread(thread.id);
+      expect(calls).toHaveLength(4);
+      const detail = await client.getThread(thread.id);
+      expect(detail.pendingRequests).toContainEqual(expect.objectContaining({ id: stopped.id, status: "cancelled" }));
+      expect(detail.messages.at(-1)?.status).toBe("interrupted");
+    } finally {
+      await app.stop();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("runs a tool, sends its result back, and shows the step and the final answer", async () => {
     const workspace = agentWorkspace();
     const { outcome, events, outputs, requests } = await runTools([["write_file", { path: "notes/list.txt", content: "eggs\n" }]], { cwd: workspace });
