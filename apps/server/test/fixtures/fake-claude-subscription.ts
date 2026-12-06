@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+
+const args = process.argv.slice(2);
+assert.equal(process.env.ANTHROPIC_API_KEY, undefined);
+assert.equal(process.env.ANTHROPIC_BASE_URL, undefined);
+if (args.includes("--version")) {
+  console.log("2.1.337 (Claude Code)");
+  process.exit(0);
+}
+if (args.includes("auth")) {
+  console.log(JSON.stringify({ loggedIn: true, authMethod: args.includes("api-key") ? "api-key" : "claude.ai", apiProvider: "firstParty" }));
+  process.exit(0);
+}
+
+assert.equal(args[args.indexOf("--tools") + 1], "");
+assert(args.includes("--safe-mode") && args.includes("--no-session-persistence"));
+const file = args[args.indexOf("--settings") + 1]!;
+assert.equal(statSync(file).mode & 0o777, 0o600);
+const settings = JSON.parse(readFileSync(file, "utf8"));
+assert.equal(settings.fastMode, false);
+const { messages, tools } = JSON.parse(settings.env.CLAUDE_CODE_EXTRA_BODY);
+assert(tools.some((tool: { name: string }) => tool.name === "read_file"));
+
+const event = (event: Record<string, unknown>) => console.log(JSON.stringify({ type: "stream_event", event }));
+const block = (content_block: Record<string, unknown>, index = 0) => {
+  event({ type: "content_block_start", index, content_block });
+  event({ type: "content_block_stop", index });
+};
+
+event({ type: "message_start", message: { model: "claude-fixture" } });
+const last = messages.at(-1).content[0];
+if (last.type === "tool_result") {
+  assert.equal(last.tool_use_id, "toolu_read");
+  assert.equal(last.content, "1|fixture result");
+  assert.deepEqual(messages.at(-2).content, [
+    { type: "thinking", thinking: "Check the file.", signature: "fixture-signature" },
+    { type: "tool_use", id: "toolu_read", name: "read_file", input: { path: "sample.txt" } },
+  ]);
+  block({ type: "text", text: last.content.slice(2) });
+  event({ type: "message_delta", delta: { stop_reason: "end_turn" } });
+} else {
+  assert.equal(last.text, "What is in sample.txt?");
+  event({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } });
+  event({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Check the file." } });
+  event({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "fixture-signature" } });
+  event({ type: "content_block_stop", index: 0 });
+  block({ type: "tool_use", id: "toolu_read", name: "read_file", input: { path: "sample.txt" } }, 1);
+  event({ type: "message_delta", delta: { stop_reason: "tool_use" } });
+}
+event({ type: "message_stop" });

@@ -57,7 +57,7 @@ const HANDOFF_LENGTH = 40_000;
 const SAVE_INTERVAL_MS = 1000;
 
 export class ChatService {
-  private readonly running = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private readonly running = new Map<string, { controller: AbortController; done: Promise<void>; resetSession?: boolean }>();
   private codexRetired = false;
   /** Text and steps of answers that are still streaming, which the store saves only now and then. */
   private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean }>();
@@ -306,19 +306,31 @@ export class ChatService {
     }
   }
 
-  /**
-   * Resets saved harness sessions on idle threads for an agent after its enabled tools change,
-   * so persistent-session harnesses (such as Codex) reload the updated MCP tool list on the
-   * next turn using Staf's conversation handoff.
-   */
-  resetIdleSessionsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): void {
+  /** Starts a fresh harness session on the next turn so that it receives the updated settings. */
+  resetSessionsForAgent(agentId: string, personId: string, harness?: string): void {
     for (const thread of this.store.listThreadsForAgent(agentId, personId)) {
-      if (this.running.has(thread.id) || thread.status === "running") continue;
-      if (thread.sessionId !== null) {
-        this.store.updateThread(thread.id, { sessionId: null });
-      }
-      this.runTokens?.revokeThread(thread.id);
+      if (harness !== undefined && thread.harness !== harness) continue;
+      this.resetNextSession(thread.id);
     }
+  }
+
+  resetSessionsForHarness(harness: string): void {
+    for (const person of this.store.listPeople()) {
+      for (const thread of this.store.listThreadsForPerson(person.id)) {
+        if (thread.harness === harness) this.resetNextSession(thread.id);
+      }
+    }
+  }
+
+  private resetNextSession(threadId: string): void {
+    const run = this.running.get(threadId);
+    if (run) run.resetSession = true;
+    else this.resetSession(threadId);
+  }
+
+  private resetSession(threadId: string): void {
+    this.store.updateThread(threadId, { sessionId: null });
+    this.runTokens?.revokeThread(threadId);
   }
 
   /** Checks a new harness assignment. `agentId` names the agent whose setting chose it. */
@@ -468,7 +480,9 @@ export class ChatService {
       signal: controller.signal,
     })
       .finally(() => {
+        const run = this.running.get(threadId);
         this.running.delete(threadId);
+        if (run?.resetSession) this.resetSession(threadId);
         if (this.codexRetired && thread.harness === "codex") this.switchIdleCodexThread(threadId);
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
@@ -579,7 +593,7 @@ export class ChatService {
       taskId: input.taskId,
       signal: input.signal,
     };
-    const native = input.harnessId === "chatgpt";
+    const native = harness?.native === true;
     const serverUrl = this.getServerUrl?.() ?? null;
     const runToken =
       !native && harness && this.runTokens && serverUrl
@@ -595,6 +609,7 @@ export class ChatService {
       const stafTools = native ? this.getStafTools?.().forTurn(run) : undefined;
       outcome = harness
         ? await harness.runTurn({
+            personId,
             sessionId: input.sessionId,
             cwd: input.cwd,
             access: input.access,

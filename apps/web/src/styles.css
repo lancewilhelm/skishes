@@ -898,8 +898,13 @@ textarea:focus-visible {
   font-size: 14px;
 }
 
-.toggle-row:hover {
+.toggle-row:hover:not(:disabled) {
   background: var(--hover);
+}
+
+.toggle-row:disabled {
+  cursor: default;
+  color: var(--muted);
 }
 
 .toggle-note {

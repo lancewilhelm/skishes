@@ -11,6 +11,7 @@ import type {
   Attachment,
   AuthStatus,
   ConnectionSummary,
+  ConfigureModelProvider,
   CreateConnectionRequest,
   CreateInviteResponse,
   CreateMemoryRequest,
@@ -27,6 +28,7 @@ import type {
   LoginStart,
   MemoryEntry,
   ModelInfo,
+  ModelProviderConfiguration,
   PendingRequest,
   PendingRequestDecisionInput,
   PersonInviteInfo,
@@ -96,6 +98,14 @@ export class StafClient {
   /** Each harness's readiness. Only the host owner sees which provider account is signed in. */
   listHarnesses(): Promise<HarnessInfo[]> {
     return this.request("GET", "/api/harnesses");
+  }
+
+  configureModelProvider(id: string, input: ConfigureModelProvider): Promise<ModelProviderConfiguration> {
+    return this.request("PUT", `/api/harnesses/${encodeURIComponent(id)}/configuration`, input);
+  }
+
+  clearModelProvider(id: string): Promise<void> {
+    return this.request("DELETE", `/api/harnesses/${encodeURIComponent(id)}/configuration`);
   }
 
   authStatus(): Promise<AuthStatus> {

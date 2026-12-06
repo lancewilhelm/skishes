@@ -33,6 +33,8 @@ export type TurnOutcome =
   | { status: "failed"; error: string; report?: TurnUsageReport };
 
 export interface TurnRequest {
+  /** The household member who owns the agent. */
+  personId?: string;
   /** The harness session to continue, or null to start a new one. */
   sessionId: string | null;
   /** The agent's workspace, used as the working directory. */
@@ -72,6 +74,8 @@ export interface TurnRequest {
 
 export interface HarnessAdapter {
   readonly id: string;
+  /** Runs Staf tools directly and accepts Staf image attachments. */
+  readonly native?: true;
   /** Short name, such as "ChatGPT". */
   readonly label: string;
   /** Reports whether the harness can run, without starting a turn. */

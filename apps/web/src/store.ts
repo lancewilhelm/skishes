@@ -556,7 +556,7 @@ export async function cancelPendingRequest(req: PendingRequest, note?: string): 
   }
 }
 
-async function loadHarnesses(): Promise<void> {
+export async function loadHarnesses(): Promise<void> {
   const newest = startLoad("harnesses");
   const harnesses = await api.listHarnesses();
   if (newest()) set({ harnesses });

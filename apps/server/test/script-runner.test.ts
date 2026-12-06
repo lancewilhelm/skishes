@@ -1,4 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:net";
+import { AgentShell } from "../src/agent-shell.ts";
+import { lanAuthority, startCommandProxy } from "../src/command-proxy.ts";
 import { bubblewrapShellCommand } from "../src/linux-script-runner.ts";
 import { resolveScriptRunner } from "../src/script-runner.ts";
 
@@ -35,7 +41,7 @@ test("other systems run scheduled scripts only when the owner opts in", () => {
   expect(resolveScriptRunner("freebsd", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, working)).toEqual({ kind: "unsandboxed" });
 });
 
-test("an agent's commands on Linux see only their own folders, and the network only when it is on", () => {
+test("an agent's Linux sandbox exposes the proxy and keeps its own network namespace", () => {
   const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/staf-turn-1", writable: ["/media/photos"], network: false };
   const offline = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls");
   const pairs = (flag: string) => offline.flatMap((value, index) => (value === flag ? [`${offline[index + 1]} -> ${offline[index + 2]}`] : []));
@@ -49,5 +55,69 @@ test("an agent's commands on Linux see only their own folders, and the network o
   expect(offline).toContain("--unshare-all");
   expect(offline).not.toContain("--share-net");
   expect(offline.slice(-4)).toEqual(["--", "/bin/sh", "-c", "ls"]);
-  expect(bubblewrapShellCommand("/usr/bin/bwrap", { ...paths, network: true }, paths.workspace, "ls")).toContain("--share-net");
+  const online = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls", {
+    dir: "/tmp/staf-proxy-test", runtime: "/usr/bin/bun", relay: ["/usr/bin/bun", "relay.js"],
+  });
+  expect(online).not.toContain("--share-net");
+  expect(online.slice(-4)).toEqual(["--", "/usr/bin/bun", "relay.js", "ls"]);
 });
+
+test("LAN grants are exact private destinations", () => {
+  expect(lanAuthority("192.168.1.2:8080")).toBe("192.168.1.2:8080");
+  expect(lanAuthority("[fd00::12]:443")).toBe("[fd00::12]:443");
+  for (const value of ["127.0.0.1:4280", "169.254.169.254:80", "example.com:443", "192.168.0.0/16", "[::ffff:192.168.1.2]:80"]) {
+    expect(() => lanAuthority(value)).toThrow();
+  }
+});
+
+test.if(process.platform === "darwin")("the proxy reserves its port on both macOS loopback addresses", async () => {
+  const proxy = await startCommandProxy(null, []);
+  const competingService = createServer();
+  try {
+    expect(proxy.port).not.toBeNull();
+    const bind = new Promise<void>((resolve, reject) => {
+      competingService.once("error", reject);
+      competingService.listen({ host: "::1", port: proxy.port! }, resolve);
+    });
+    await expect(bind).rejects.toMatchObject({ code: "EADDRINUSE" });
+  } finally {
+    competingService.close();
+    proxy.close();
+  }
+});
+
+const runner = resolveScriptRunner();
+test.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")(
+  "a local service stays offline in the sandbox and works with an explicit full access grant",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "staf-egress-test-"));
+    const workspace = join(root, "workspace");
+    const home = join(root, "home");
+    mkdirSync(workspace);
+    let requests = 0;
+    const local = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => {
+      requests++;
+      return new Response("fixture");
+    } });
+    const online = new AgentShell(runner, { workspace, home, writable: [], network: true });
+    const offline = new AgentShell(runner, { workspace, home, writable: [], network: false }, { fullAccess: true, lan: [] });
+    const full = new AgentShell(runner, { workspace, home, writable: [], network: true }, { fullAccess: true, lan: [] });
+    const options = { signal: new AbortController().signal, timeoutMs: 5000 };
+    try {
+      const direct = await online.run(`curl -sS --noproxy '*' --max-time 2 http://127.0.0.1:${local.port}`, options);
+      expect(direct.exitCode).not.toBe(0);
+      const throughProxy = await online.run(`curl -sS --max-time 2 http://127.0.0.1:${local.port}`, options);
+      expect(throughProxy).toMatchObject({ exitCode: 0, output: "That network destination is outside this agent's access." });
+      expect((await offline.run(`curl -sS --max-time 2 http://127.0.0.1:${local.port}`, options)).exitCode).not.toBe(0);
+      expect(requests).toBe(0);
+      expect(await full.run(`curl -fsS --max-time 2 http://127.0.0.1:${local.port}`, options)).toMatchObject({ exitCode: 0, output: "fixture" });
+      expect(requests).toBe(1);
+    } finally {
+      online.close();
+      offline.close();
+      full.close();
+      await local.stop(true);
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

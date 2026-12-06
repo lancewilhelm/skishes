@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@staf/protocol";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { agentInitial } from "../sidebar.ts";
 import {
   type AgentPanelSection,
@@ -13,6 +13,7 @@ import {
   removeAgent,
   saveAgent,
   startChat,
+  useAuth,
   useHarnesses,
   useStore,
 } from "../store.ts";
@@ -179,6 +180,9 @@ function AgentProfileForm({
 }) {
   const harnesses = useHarnesses();
   const models = useStore((s) => s.models);
+  const auth = useAuth();
+  const canChangeNetwork = auth?.authRequired === true && auth.authenticated;
+  const networkHintId = useId();
   const agentId = agent?.id ?? null;
   const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId).length : 0));
 
@@ -194,6 +198,7 @@ function AgentProfileForm({
   const [effort, setEffort] = useState<string | null>(agent?.effort ?? null);
   const [fast, setFast] = useState(agent?.fast ?? false);
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
+  const [networkChoice, setNetworkChoice] = useState<boolean>();
   const [busy, setBusy] = useState(false);
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -255,6 +260,9 @@ function AgentProfileForm({
     if (change.fast !== undefined) setFast(change.fast);
   };
 
+  const savedNetwork = agent?.network ?? true;
+  const network = networkChoice ?? savedNetwork;
+  const networkChanged = canChangeNetwork && network !== savedNetwork;
   const changed =
     !agent ||
     name !== agent.name ||
@@ -262,14 +270,21 @@ function AgentProfileForm({
     model !== agent.model ||
     effort !== agent.effort ||
     fast !== agent.fast ||
-    instructions !== agent.instructions;
+    instructions !== agent.instructions ||
+    networkChanged;
 
   const save = async () => {
     setBusy(true);
     const created = agent === null;
-    const result = await saveAgent(agent?.id ?? null, { name, harness, model, effort, fast, instructions });
+    const result = await saveAgent(agent?.id ?? null, {
+      name, harness, model, effort, fast, instructions,
+      ...(networkChanged ? { network } : {}),
+    });
     setBusy(false);
-    if (result) onSaved(result, created);
+    if (result) {
+      setNetworkChoice(undefined);
+      onSaved(result, created);
+    }
   };
 
   const remove = async () => {
@@ -375,7 +390,35 @@ function AgentProfileForm({
           />
         </label>
 
-        {agent && <AccessSummary agent={agent} />}
+        <details className="access">
+          <summary>Access</summary>
+          <button
+            type="button"
+            className="toggle-row"
+            role="switch"
+            aria-label="Internet for commands"
+            aria-checked={network}
+            aria-describedby={networkHintId}
+            disabled={!canChangeNetwork || busy}
+            onClick={() => setNetworkChoice(!network)}
+          >
+            <span className={`toggle${network ? " on" : ""}`} aria-hidden="true" />
+            <span>
+              Internet for commands
+              <span id={networkHintId} className="toggle-note">Web search works with this off.</span>
+            </span>
+          </button>
+          {auth && !auth.authRequired && (
+            <p className="field-note">
+              Set a password in{" "}
+              <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>
+                Account settings
+              </button>{" "}
+              to change this here.
+            </p>
+          )}
+          {agent && <AccessSummary agent={agent} />}
+        </details>
       </div>
 
       <footer className="drawer-foot">
@@ -398,20 +441,14 @@ function AccessSummary({ agent }: { agent: AgentSummary }) {
   const folders = agent.writableFolders.length ? agent.writableFolders.join(", ") : "None";
   const apps = agent.harnessApps.length ? agent.harnessApps.join(", ") : "None";
   return (
-    <details className="access">
-      <summary>Access</summary>
+    <>
       <dl>
-        <dt>Internet for commands</dt>
-        <dd>{agent.network ? "On" : "Off"}</dd>
         <dt>Extra writable folders</dt>
         <dd>{folders}</dd>
         <dt>ChatGPT account apps</dt>
         <dd>{apps}</dd>
       </dl>
-      <p className="field-note">
-        Access is changed in <code>~/.staf/agents/{agent.id}/agent.json</code>, not here, so that an agent cannot
-        widen its own access through Staf's web API.
-      </p>
-    </details>
+      <p className="field-note">Set extra folders and account apps in the agent’s <code>agent.json</code> file.</p>
+    </>
   );
 }

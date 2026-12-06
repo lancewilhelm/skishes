@@ -113,7 +113,7 @@ const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const NAME_LENGTH = 60;
 const INSTRUCTIONS_LENGTH = 50_000;
 
-/** The fields that the web app and the API can change. Access settings stay in agent.json. */
+/** The fields that the web app and the API can change. */
 export interface AgentEdit {
   name?: string;
   harness?: string;
@@ -121,6 +121,7 @@ export interface AgentEdit {
   effort?: string | null;
   fast?: boolean;
   instructions?: string;
+  network?: boolean;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<StafToolId, boolean>>;
 }
@@ -251,12 +252,10 @@ export class Agents {
     };
   }
 
-  /** Creates an agent folder with default access settings for a person, and returns the new agent. */
+  /** Creates an agent folder, and returns the new agent. */
   create(
-    input: Omit<Required<AgentEdit>, "memory" | "tools"> & {
-      memory?: Partial<AgentMemorySettings>;
-      tools?: Partial<Record<StafToolId, boolean>>;
-    },
+    input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
+      Pick<AgentEdit, "memory" | "tools" | "network">,
     personId = DEFAULT_PERSON_ID,
   ): Agent {
     const root = this.personAgentsRoot(personId);
@@ -277,6 +276,7 @@ export class Agents {
       model: input.model,
       effort: input.effort,
       fast: input.fast,
+      network: input.network ?? DEFAULT_SETTINGS.network,
       memory,
       tools,
     };
@@ -286,7 +286,7 @@ export class Agents {
   }
 
   /**
-   * Changes an agent's name, harness, model, reasoning level, fast mode, instructions, memory limits, or tool toggles.
+   * Changes an agent's profile, command networking, memory limits, or tool toggles.
    * Other fields in agent.json, including ones that Staf does not know, are kept as they are.
    */
   update(id: string, edit: AgentEdit, personId = DEFAULT_PERSON_ID): Agent {
@@ -299,6 +299,7 @@ export class Agents {
     if (edit.model !== undefined) raw.model = edit.model;
     if (edit.effort !== undefined) raw.effort = edit.effort;
     if (edit.fast !== undefined) raw.fast = edit.fast;
+    if (edit.network !== undefined) raw.network = edit.network;
     if (edit.memory !== undefined) {
       raw.memory = normalizeMemoryEdit(current.memory, edit.memory);
     }

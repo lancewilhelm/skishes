@@ -1,0 +1,27 @@
+import { connect, createServer } from "node:net";
+
+/** Runs inside the Linux sandbox. Its one upstream is the host's filtered proxy socket. */
+export async function runCommandRelay(args: string[]): Promise<number> {
+  const [socket, port, script] = args;
+  if (!socket || !port || script === undefined) return 2;
+  const relay = createServer((client) => {
+    const proxy = connect(socket);
+    client.on("error", () => proxy.destroy());
+    client.on("close", () => proxy.destroy());
+    proxy.on("error", () => client.destroy());
+    proxy.on("close", () => client.end());
+    client.pipe(proxy).pipe(client);
+  });
+  await new Promise<void>((resolve, reject) => {
+    relay.once("error", reject);
+    relay.listen(Number(port), "127.0.0.1", resolve);
+  });
+  try {
+    const command = Bun.spawn(["/bin/sh", "-c", script], { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
+    return await command.exited;
+  } finally {
+    relay.close();
+  }
+}
+
+if (import.meta.main) process.exit(await runCommandRelay(process.argv.slice(2)));

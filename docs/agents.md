@@ -63,11 +63,18 @@ says what is wrong.
 | `codex` | ChatGPT through `codex app-server` | Staf's own: `staf login codex` |
 | `antigravity` | Gemini through `agy acp` | Your Antigravity sign-in (run `agy` once) |
 | `claude` | Claude through `claude -p` | Your Claude Code sign-in (run `claude` once) |
+| `claude-subscription` | **Claude Subscription** through Staf's own agent loop. **Experimental.** | Your Claude Code sign-in (run `claude auth login` on the host) |
 | `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental.** It runs commands and works with files in Staf's sandbox and can use the Staf tools that you enable for the agent. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
 
 The **Tools** tab controls Staf tools for both **ChatGPT (Staf)** and external harnesses.
 When a tool needs approval or private input, Staf shows a card in the conversation and
 pauses the answer until you respond.
+
+**Claude Subscription** requires Claude Code 2.1.337 or newer on the Staf host. Run
+`claude auth login` as the user who runs Staf, then check **Settings → Providers**.
+Pick **Claude Subscription** once it shows **Ready**. Claude Code uses your plan, and
+Staf runs the tools and keeps the conversation history. Any extra usage that you enable
+is billed according to your Claude plan.
 
 The model picker offers providers that are ready for the current chat or task. It also
 shows the provider that is already selected. When you sign in to **ChatGPT (Staf)**,
@@ -77,6 +84,15 @@ the switch happens when Staf starts. Any Codex answer that is in progress finish
 Staf keeps the conversation history and schedule, and uses the new provider's default
 model, reasoning level, and speed. The old Codex setup is available in **Settings → Providers**
 until you sign in to **ChatGPT (Staf)**.
+
+The signed-in host owner can set up **OpenAI API**, **Anthropic API**, **OpenRouter**,
+and **Local model** under **Settings → Providers**. Open **Other providers** to find a
+provider that needs setup. For a local model, enter the OpenAI-compatible server URL
+as seen from the Staf host, such as `http://127.0.0.1:11434/v1` for Ollama on that host.
+You can enter a default model ID when the server does not list models. Enable tool
+calls for a local server only when its models support them. The local provider sends
+text to the server. Staf saves API keys on the host and uses them only for provider
+requests.
 
 **ChatGPT (Staf)** uses Exa to search the web and read public pages. Staf sends the search
 queries and page URLs to Exa. The tools work even when the agent's command sandbox is
@@ -315,10 +331,16 @@ button on an agent row to open its agent panel. There you can change an agent's 
 default provider, model, reasoning level, fast mode, and instructions. Staf names the
 folder after the agent, for example `morning-paper` for "Morning Paper".
 
-**Access settings** (`network`, `writableFolders`, and `harnessApps`) are shown there but
-can only be changed in `agent.json`. Until someone sets a password, Staf's web API has no
-sign-in, so a command that an agent runs could call it. If the API could change access, a
-prompt injection could make an agent widen its own access.
+In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
+Staf to use the switch. Changes apply when you save the profile and start the next answer.
+New agents have networking on by default. Web search works with command networking off.
+
+For Staf's own agent loop, sandboxed commands use the proxy for HTTP and HTTPS. The
+proxy allows public destinations. A host owner can [grant access to a specific
+private service or grant full command access](deployment.md#command-network-access).
+
+The host owner can set `network`, `writableFolders`, and `harnessApps` in `agent.json`.
+Use that file to change extra writable folders and account apps.
 
 You can also create an agent by hand:
 
@@ -390,6 +412,7 @@ In the terminal, `staf ask` and `staf chat` take `--harness`, `--model`, `--effo
 
 ```sh
 staf ask --harness claude --model haiku --effort low "Summarize today's weather in Lisbon."
+staf ask --harness claude-subscription --model sonnet "List the files in my workspace."
 staf ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
 ```
 
@@ -398,6 +421,8 @@ Model IDs come from each harness, and the agent panel and model menu list them:
 - **ChatGPT** lists its models and the levels of each, from `low` to `ultra`.
 - **Claude** lists aliases such as `opus` (the newest Opus) and full model IDs such as
   `claude-opus-4-8`. An alias moves to the next model when Anthropic releases one.
+- **Claude Subscription** offers the Sonnet, Opus, and Haiku aliases. Sonnet is the
+  default, and fast mode is off.
 - **Gemini** lists each level as a separate model, such as `gemini-4-neon-high`. Staf
   shows one model, `gemini-4-neon`, with its levels, and asks Antigravity for the matching
   one.

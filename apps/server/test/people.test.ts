@@ -68,6 +68,51 @@ function browserClient(baseUrl: string): { client: StafClient; cookies: Map<stri
 }
 
 describe("Slice 5: People, authentication, and strict per-person isolation", () => {
+  test("a signed-in person can change command networking for their own agents", async () => {
+    const finish = Promise.withResolvers<void>();
+    const harness = new class extends FakeHarness {
+      override async runTurn(request: Parameters<FakeHarness["runTurn"]>[0]) {
+        const outcome = await super.runTurn(request);
+        await finish.promise;
+        return outcome;
+      }
+    }({ id: "codex" });
+    const input = { name: "Offline", harness: "codex", model: null, effort: null, fast: false, instructions: "", network: false };
+    const { app, url, client } = startApp({ harness });
+    await expect(client.updateAgent("default", { network: false })).rejects.toMatchObject({ status: 403 });
+    await expect(client.createAgent(input)).rejects.toMatchObject({ status: 403 });
+
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    const offline = await owner.createAgent(input);
+    expect(offline.network).toBe(false);
+    await expect(owner.updateAgent("default", { network: "false" } as never)).rejects.toMatchObject({ status: 400 });
+
+    const thread = await owner.createThread();
+    await owner.sendMessage(thread.id, "First turn");
+    try {
+      expect(harness.requests[0]?.access.network).toBe(true);
+      expect(await owner.updateAgent("default", { network: false })).toMatchObject({ network: false });
+      expect((await owner.getThread(thread.id)).thread.status).toBe("running");
+    } finally {
+      finish.resolve();
+    }
+
+    await app.chat.idle();
+    await owner.sendMessage(thread.id, "Next turn");
+    await app.chat.idle();
+    expect(harness.requests[1]).toMatchObject({ access: { network: false }, sessionId: null });
+    expect(harness.requests[1]?.input).toContain("First turn");
+
+    await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
+    const member = browserClient(url).client;
+    await member.login({ username: "member", password: "member-password" });
+    await expect(member.updateAgent(offline.id, { network: true })).rejects.toMatchObject({ status: 404 });
+    expect(await member.updateAgent("default", { network: false })).toMatchObject({ network: false });
+    expect(await owner.updateAgent("default", { network: true })).toMatchObject({ network: true });
+    expect((await member.listAgents()).find((agent) => agent.id === "default")?.network).toBe(false);
+  });
+
   test("device sign-out closes its tabs and another device can follow the same run to completion", async () => {
     const gate = Promise.withResolvers<void>();
     const harness = new class extends FakeHarness {

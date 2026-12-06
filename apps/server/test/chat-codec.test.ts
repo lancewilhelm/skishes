@@ -1,0 +1,100 @@
+import { describe, expect, test } from "bun:test";
+import { chatCodec } from "../src/harness/chatgpt/chat-codec.ts";
+import type { LoopItem, ModelRequest } from "../src/harness/chatgpt/model-codec.ts";
+
+const request: ModelRequest = {
+  model: "provider/model",
+  instructions: "Be helpful.",
+  input: [],
+  tools: [{ name: "lookup", description: "Find a place", parameters: { type: "object" } }],
+  allowTools: true,
+};
+
+function stream(events: unknown[], options: { done?: boolean; crlf?: boolean } = {}): Response {
+  const newline = options.crlf ? "\r\n" : "\n";
+  const body = events.map((event) => `data: ${JSON.stringify(event)}${newline}${newline}`).join("")
+    + (options.done === false ? "" : `data: [DONE]${newline}${newline}`);
+  const bytes = new TextEncoder().encode(body);
+  // Fragment UTF-8, SSE frames, and CRLF boundaries as a real network can.
+  return new Response(new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i++) controller.enqueue(bytes.slice(i, i + 1));
+      controller.close();
+    },
+  }));
+}
+
+function collector() {
+  const items: LoopItem[] = [];
+  const actions: string[] = [];
+  return { items, actions, callbacks: {
+    text: (delta: string) => actions.push(`text:${delta}`),
+    toolStarted: () => actions.push("tool"),
+    item: (item: LoopItem) => items.push(item),
+  } };
+}
+
+describe("Chat Completions codec", () => {
+  test("encodes images, assistant tool calls, outputs, and optional tools", () => {
+    const body = chatCodec.encode({ ...request, input: [
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Look" }, { type: "input_image", image_url: "data:image/png;base64,aA==" }] },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Checking." }], reasoning_details: [{ type: "reasoning.encrypted", data: "secret" }] },
+      { type: "function_call", call_id: "call_1", name: "lookup", arguments: '{"q":"one"}' },
+      { type: "function_call", call_id: "call_2", name: "lookup", arguments: '{"q":"two"}' },
+      { type: "function_call_output", call_id: "call_1", output: "one" },
+      { type: "function_call_output", call_id: "call_2", output: "two" },
+    ] });
+    expect(body.messages).toEqual([
+      { role: "system", content: "Be helpful." },
+      { role: "user", content: [{ type: "text", text: "Look" }, { type: "image_url", image_url: { url: "data:image/png;base64,aA==" } }] },
+      { role: "assistant", content: "Checking.", reasoning_details: [{ type: "reasoning.encrypted", data: "secret" }], tool_calls: [
+        { id: "call_1", type: "function", function: { name: "lookup", arguments: '{"q":"one"}' } },
+        { id: "call_2", type: "function", function: { name: "lookup", arguments: '{"q":"two"}' } },
+      ] },
+      { role: "tool", tool_call_id: "call_1", content: "one" },
+      { role: "tool", tool_call_id: "call_2", content: "two" },
+    ]);
+    expect(body.tools).toEqual([{ type: "function", function: request.tools[0] }]);
+    expect(body.stream_options).toEqual({ include_usage: true });
+    expect(chatCodec.encode({ ...request, allowTools: false }).tools).toBeUndefined();
+  });
+
+  test("streams interleaved text and indexed calls, retains reasoning, and reports usage", async () => {
+    const collected = collector();
+    const round = await chatCodec.read(stream([
+      { model: "resolved/model", choices: [{ index: 0, delta: { role: "assistant", content: "Café " }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: { reasoning_details: [{ index: 0, type: "reasoning.encrypted", data: "ab" }], tool_calls: [
+        { index: 1, id: "call_b", type: "function", function: { name: "lookup", arguments: '{"q":' } },
+      ] }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: { content: "check", tool_calls: [
+        { index: 0, id: "call_a", type: "function", function: { name: "lookup", arguments: '{"q":"a"}' } },
+        { index: 1, function: { arguments: '"b"}' } },
+      ], reasoning_details: [{ index: 0, data: "cd" }] }, finish_reason: "tool_calls" }] },
+      { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 70 }, completion_tokens_details: { reasoning_tokens: 5 } } },
+    ], { crlf: true }), collected.callbacks);
+    expect(collected.actions).toEqual(["text:Café ", "tool", "text:check", "tool"]);
+    expect(round).toEqual({ resolvedModel: "resolved/model", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120, cachedInputTokens: 70, reasoningTokens: 5 }, calls: [
+      { type: "function_call", call_id: "call_a", name: "lookup", arguments: '{"q":"a"}' },
+      { type: "function_call", call_id: "call_b", name: "lookup", arguments: '{"q":"b"}' },
+    ] });
+    expect(collected.items).toEqual([
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Café check" }], reasoning_details: [{ index: 0, type: "reasoning.encrypted", data: "abcd" }] },
+      ...round.calls,
+    ]);
+    const replay = chatCodec.encode({ ...request, input: collected.items });
+    expect(replay.messages).toEqual([
+      { role: "system", content: "Be helpful." },
+      { role: "assistant", content: "Café check", reasoning_details: [{ index: 0, type: "reasoning.encrypted", data: "abcd" }], tool_calls: [
+        { id: "call_a", type: "function", function: { name: "lookup", arguments: '{"q":"a"}' } },
+        { id: "call_b", type: "function", function: { name: "lookup", arguments: '{"q":"b"}' } },
+      ] },
+    ]);
+  });
+
+  test("surfaces stream errors and rejects incomplete streams and tool calls", async () => {
+    await expect(chatCodec.read(stream([{ error: { message: "provider failed" } }]), collector().callbacks)).rejects.toThrow("provider failed");
+    await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: { content: "partial" } }] }], { done: false }), collector().callbacks)).rejects.toThrow("ended the answer early");
+    await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }, finish_reason: "tool_calls" }] }]), collector().callbacks)).rejects.toThrow("incomplete tool call");
+    await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "length" }] }]), collector().callbacks)).rejects.toThrow("length");
+  });
+});

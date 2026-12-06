@@ -1,8 +1,10 @@
 import { mkdirSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { HTMLBundle } from "bun";
+import { MODEL_PROVIDER_IDS } from "@staf/protocol";
 import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { AuthService } from "./auth.ts";
+import { readCommandAccess } from "./command-access.ts";
 import { EventBus } from "./bus.ts";
 import { ChatService } from "./chat.ts";
 import {
@@ -14,6 +16,8 @@ import {
 } from "./config.ts";
 import { antigravityAdapter } from "./harness/acp/antigravity.ts";
 import { ClaudeAdapter } from "./harness/claude/adapter.ts";
+import { ApiModelProvider } from "./harness/chatgpt/api-provider.ts";
+import { ClaudeSubscription } from "./harness/chatgpt/claude-subscription.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { ExaWeb } from "./harness/chatgpt/exa.ts";
@@ -26,6 +30,7 @@ import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
 import { ConnectionService } from "./messaging/connections.ts";
+import { ModelProviderSettings } from "./model-provider-settings.ts";
 import { Calendar } from "./plugins/calendar.ts";
 import { Gmail } from "./plugins/gmail.ts";
 import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
@@ -113,6 +118,13 @@ export function createApp(options: AppOptions): App {
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
+  const providerSettings = new ModelProviderSettings(`${dirname(paths.chatgptAuth)}/providers.json`);
+  const loopOptions = {
+    history: store,
+    commandAccess: (personId: string) => readCommandAccess(paths.people, personId),
+    web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID) }),
+    ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
+  };
 
   const publicUrl =
     options.publicUrl !== undefined
@@ -149,14 +161,18 @@ export function createApp(options: AppOptions): App {
         ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
       }),
       new ChatGptLoopAdapter({
+        ...loopOptions,
         auth: chatGptAuth,
-        history: store,
-        web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID) }),
         onStatusChange: () => {
           activateNativeChatGpt();
           bus.publish({ type: "harnesses.changed" });
         },
       }),
+      new ChatGptLoopAdapter({ ...loopOptions, subscription: new ClaudeSubscription() }),
+      ...MODEL_PROVIDER_IDS.map((id) => new ChatGptLoopAdapter({
+        ...loopOptions,
+        provider: new ApiModelProvider(id, providerSettings),
+      })),
       antigravityAdapter({ home: paths.antigravityHome }),
       new ClaudeAdapter({ stafHome: paths.home }),
       // STAF_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
@@ -311,6 +327,7 @@ export function createApp(options: AppOptions): App {
   updater.start();
 
   const server = startHttp({
+    providerSettings,
     hostname: options.hostname,
     port: options.port,
     publicUrl,

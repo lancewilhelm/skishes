@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macShellCommand } from "./mac-script-runner.ts";
 import type { ScriptRunner } from "./script-runner.ts";
@@ -39,11 +41,13 @@ export class AgentShell {
   constructor(
     private readonly runner: ScriptRunner,
     private readonly folders: { workspace: string; home: string; writable: string[]; network: boolean },
+    private readonly access?: CommandAccess,
   ) {}
 
   async run(command: string, options: { cwd?: string; timeoutMs: number; signal: AbortSignal }): Promise<CommandResult> {
     const runner = this.runner;
-    if (runner.kind !== "mac-sandbox" && runner.kind !== "bubblewrap") {
+    const fullAccess = this.access?.fullAccess === true && this.folders.network;
+    if (!fullAccess && runner.kind !== "mac-sandbox" && runner.kind !== "bubblewrap") {
       const reason = runner.kind === "refused" ? runner.reason : "Staf can run an agent's commands only in its sandbox.";
       return { output: reason, exitCode: null, timedOut: false };
     }
@@ -52,7 +56,23 @@ export class AgentShell {
     // Join stderr to stdout, so that the output reads in order.
     const script = `exec 2>&1\n${command}`;
     const mac = runner.kind === "mac-sandbox";
-    const proc = Bun.spawn(mac ? macShellCommand(paths, script) : bubblewrapShellCommand(runner.bwrap, paths, cwd, script), {
+    const network = paths.network && !fullAccess ? await prepareProxy(mac, this.access?.lan ?? []) : null;
+    try {
+      const argv = fullAccess ? ["/bin/sh", "-c", script] : runner.kind === "bubblewrap"
+        ? bubblewrapShellCommand(runner.bwrap, paths, cwd, script, network?.relay)
+        : macShellCommand(paths, script, network?.macPort);
+      return await this.runProcess(argv, paths, cwd, mac, network?.url, options);
+    } finally {
+      network?.close();
+    }
+  }
+
+  private async runProcess(
+    argv: string[], paths: ShellPaths, cwd: string, mac: boolean, proxy: string | undefined,
+    options: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<CommandResult> {
+    options.signal.throwIfAborted();
+    const proc = Bun.spawn(argv, {
       cwd,
       stdin: "ignore",
       stdout: "pipe",
@@ -67,6 +87,7 @@ export class AgentShell {
         TERM: "dumb",
         PAGER: "cat",
         GIT_PAGER: "cat",
+        ...(proxy ? { http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy } : {}),
       },
     });
     const output = readCapped(proc.stdout);
@@ -120,6 +141,46 @@ export class AgentShell {
       network: this.folders.network,
     };
     return this.prepared;
+  }
+}
+
+const RELAY_PORT = 3128;
+let relaySource: Promise<string> | undefined;
+
+async function buildRelay(): Promise<string> {
+  const build = await Bun.build({ entrypoints: [join(import.meta.dir, "command-relay.ts")], target: "bun" });
+  if (!build.success || !build.outputs[0]) throw new Error("Could not build the sandbox network relay.");
+  return build.outputs[0].text();
+}
+
+async function prepareProxy(mac: boolean, lan: readonly string[]) {
+  if (mac) {
+    const proxy = await startCommandProxy(null, lan);
+    if (!proxy.port) {
+      proxy.close();
+      throw new Error("The command proxy could not open a port.");
+    }
+    return { macPort: proxy.port, url: `http://127.0.0.1:${proxy.port}`, close: proxy.close };
+  }
+  const dir = mkdtempSync("/tmp/staf-proxy-");
+  try {
+    const socket = join(dir, "proxy.sock");
+    const runtime = realpathSync(process.execPath);
+    const compiled = Bun.main.startsWith("/$bunfs/");
+    const entry = join(dir, "relay.js");
+    if (!compiled) await Bun.write(entry, await (relaySource ??= buildRelay()));
+    const proxy = await startCommandProxy(socket, lan);
+    return {
+      url: `http://127.0.0.1:${RELAY_PORT}`,
+      relay: { dir, runtime, relay: [runtime, compiled ? "__command-relay" : entry, socket, String(RELAY_PORT)] },
+      close() {
+        proxy.close();
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
   }
 }
 

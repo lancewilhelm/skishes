@@ -24,6 +24,8 @@ different folder, for example on a server's data disk.
 | `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
 | `harness/codex/` | Staf's own Codex sign-in, Codex's session logs, and the cached list of apps | Codex and Staf |
 | `auth/chatgpt.json` | The ChatGPT sign-in of Staf's own agent loop (mode `0600`) | Staf |
+| `auth/providers.json` | API keys and settings for Staf's model providers (mode `0600`) | Staf |
+| `people/<person-id>/command-access.json` | Optional grants for commands in Staf's own loop | You |
 | `harness/antigravity/` | Antigravity's settings and conversations for Staf runs, and Staf's cached list of its models | Antigravity and Staf |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Staf |
 
@@ -36,8 +38,7 @@ private, like `staf.db`:
   agent's workspace path. Claude runs use your own Claude Code sign-in, which lives with
   your Claude Code settings.
 
-Staf's own agent loop (`chatgpt`) keeps no transcript outside Staf. Its history is in
-`staf.db`.
+Staf's own agent loop saves its conversation history in `staf.db`.
 
 Deleting a conversation in Staf deletes the harness's copy too. If a harness cannot delete
 its copy, for example because Codex is signed out, Staf keeps the conversation and says
@@ -162,8 +163,8 @@ touches.
 4. Run `~/.local/bin/staf service install` as the account that will run Staf. To reach
    it through Tailscale, set `STAF_PUBLIC_URL` when you run the install command.
 5. Run `~/.local/bin/staf login codex --device-auth` to sign in to Staf's own Codex
-   profile. Follow the sign-in instructions in your browser. Claude uses the service
-   account's Claude Code sign-in.
+   profile. Follow the sign-in instructions in your browser. For Claude Subscription,
+   install Claude Code 2.1.337 or newer and run `claude auth login` as the service account.
 6. Run `~/.local/bin/staf doctor` to check the running service, owner password,
    configured URL, provider commands, and script sandbox. Open Staf and try a chat
    with the provider you signed in to.
@@ -184,6 +185,33 @@ port, or other service settings, rerun `staf service install` with those setting
 - Sign in from the Unraid terminal: `docker exec -it staf staf login codex --device-auth`.
 - **Open question:** the Codex sandbox on Linux uses kernel features that may need extra
   container privileges. This needs testing before Unraid is a supported target.
+
+## Command network access
+
+Staf's own loop gives sandboxed commands public HTTP and HTTPS access through a proxy
+when **Internet for commands** is on. The proxy blocks private networks, loopback, and
+addresses assigned to the Staf host.
+Commands that use `HTTP_PROXY` or `HTTPS_PROXY`, such as curl and npm, can reach public
+destinations. Programs that require a direct connection need full command access.
+
+To allow an agent to reach a service on another machine in your home network, create
+`people/<person-id>/command-access.json` under `~/.staf`. Use `default` for the host
+owner's agents. List each service with its private IP address and port. For example:
+
+```json
+{
+  "lan": ["192.168.1.20:8080"]
+}
+```
+
+The grant applies to that person's agents when **Internet for commands** is on. An agent
+with networking off runs in the offline sandbox.
+
+**Full command access gives the person's agents the same file and network access as
+the Staf service account.** Those commands can read or change the host's files and
+credentials, including Staf data. If you want to grant that access, set `"fullAccess": true`
+in the person's `command-access.json`. The grant takes effect on the next turn. Existing
+shell commands keep the access under which they started.
 
 ## Updating Staf
 

@@ -23,7 +23,7 @@ Usage:
   staf doctor                Check the service, remote access, providers, and script sandbox
   staf ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
-                             --harness <id>   use another harness: codex, claude, antigravity
+                             --harness <id>   choose a provider shown by staf status
                              --model <id>     use another model
                              --effort <level> reasoning level, such as low or high
                              --fast, --no-fast  turn fast mode on or off (it costs more)
@@ -103,6 +103,8 @@ async function serve(): Promise<number> {
 async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv;
   switch (command) {
+    case "__command-relay":
+      return (await import("./command-relay.ts")).runCommandRelay(args);
     case "serve":
       return serve();
     case "service":

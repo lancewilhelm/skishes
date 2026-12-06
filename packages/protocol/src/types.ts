@@ -449,8 +449,9 @@ export interface AgentSummary {
   memory: AgentMemorySettings;
   /** Resolved map of which built-in Staf MCP tools are enabled for this agent. */
   tools: Record<StafToolId, boolean>;
-  /** Access settings. They are edited in agent.json, not through the API. */
+  /** Whether commands that the agent runs can use the network. */
   network: boolean;
+  /** Access settings that the host owner edits in agent.json. */
   writableFolders: string[];
   harnessApps: string[];
   /** The default agent cannot be deleted. */
@@ -465,6 +466,8 @@ export interface AgentInput {
   effort: string | null;
   fast: boolean;
   instructions: string;
+  /** Requires a signed-in session. */
+  network?: boolean;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<StafToolId, boolean>>;
 }
@@ -483,11 +486,30 @@ export interface HarnessInfo {
   /** Shown as experimental in the app. */
   experimental?: boolean;
   /** "staf" when Staf keeps its own sign-in, "machine" when the harness uses this computer's. */
-  signIn: "staf" | "machine";
+  signIn: "staf" | "machine" | "api";
   /** Whether the harness is signed in, when Staf can tell. */
   signedIn?: boolean;
   /** The signed-in account, such as an email address, when Staf can tell. Only the host owner sees it. */
   account?: string;
+  /** Host-owned settings for API providers. The API never returns the key. */
+  configuration?: ModelProviderConfiguration;
+}
+
+export const MODEL_PROVIDER_IDS = ["openai", "anthropic", "openrouter", "local"] as const;
+export type ModelProviderId = (typeof MODEL_PROVIDER_IDS)[number];
+
+export interface ModelProviderConfiguration {
+  hasKey: boolean;
+  baseUrl?: string;
+  model?: string;
+  tools?: boolean;
+}
+
+export interface ConfigureModelProvider {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  tools?: boolean;
 }
 
 export interface ModelInfo {

@@ -1,0 +1,148 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { HarnessInfo } from "@staf/protocol";
+import { CLAUDE_MODELS, CLAUDE_QUIET_ENV } from "../claude/adapter.ts";
+import { lines } from "../rpc.ts";
+import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
+import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound } from "./model-codec.ts";
+
+const MIN_VERSION = "2.1.337";
+const LOGIN_HINT = "Run claude auth login on the host as the user running Staf.";
+const CLEAN_ENV = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "CLAUDE_CONFIG_DIR"];
+
+/** Uses the official Claude Code binary as a model client, with history and tools owned by Staf. */
+export class ClaudeSubscription {
+  readonly id = "claude-subscription";
+  readonly label = "Claude Subscription";
+  readonly listModels = CLAUDE_MODELS.map((model) => ({ ...model, isDefault: model.id === "sonnet" }));
+  private probe?: { expires: number; status: Promise<HarnessInfo> };
+
+  constructor(private readonly command?: string[]) {}
+
+  status(): Promise<HarnessInfo> {
+    if (!this.probe || this.probe.expires <= Date.now()) {
+      this.probe = { expires: Date.now() + 5_000, status: this.checkStatus() };
+    }
+    return this.probe.status;
+  }
+
+  private async checkStatus(): Promise<HarnessInfo> {
+    const base: HarnessInfo = {
+      id: this.id,
+      label: this.label,
+      program: "Claude Code with Staf's agent loop",
+      signIn: "machine",
+      experimental: true,
+      note: "Uses your Claude plan. Staf runs the tools and stores the conversation.",
+      ready: false,
+    };
+    const command = this.command ?? (Bun.which("claude") ? ["claude"] : undefined);
+    if (!command) return { ...base, detail: "Install Claude Code on the Staf host." };
+    try {
+      const options = { env: claudeEnvironment(), stderr: "ignore" as const, signal: AbortSignal.timeout(5_000) };
+      const version = Bun.spawn([...command, "--version"], options);
+      if (!supportedVersion(await new Response(version.stdout).text()) || await version.exited !== 0) {
+        return { ...base, detail: `Update Claude Code to ${MIN_VERSION} or newer.` };
+      }
+      const auth = Bun.spawn([...command, "auth", "status"], options);
+      const status: unknown = await new Response(auth.stdout).json();
+      const signedIn = await auth.exited === 0 && Boolean(status && typeof status === "object" &&
+        "loggedIn" in status && status.loggedIn === true && "authMethod" in status && status.authMethod === "claude.ai" &&
+        "apiProvider" in status && status.apiProvider === "firstParty");
+      return signedIn ? { ...base, ready: true, signedIn } : { ...base, signedIn: false, detail: LOGIN_HINT };
+    } catch {
+      return { ...base, detail: `Staf could not check Claude Code. ${LOGIN_HINT}` };
+    }
+  }
+
+  async respond(input: ModelRequest, signal: AbortSignal, callbacks: ModelCallbacks): Promise<ModelRound> {
+    signal.throwIfAborted();
+    const root = mkdtempSync(join(tmpdir(), "staf-claude-subscription-"));
+    const settings = join(root, "settings.json");
+    const system = join(root, "system.md");
+    try {
+      const { messages, tools } = encodeAnthropic(input);
+      // Replay Staf's history in the request so that Claude receives the original tool calls and results.
+      // Keep the CLI's account, endpoint, and authentication intact.
+      writeFileSync(settings, JSON.stringify({
+        fastMode: false,
+        env: { CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ messages, tools: tools ?? [] }) },
+      }), { mode: 0o600 });
+      writeFileSync(system, input.instructions, { mode: 0o600 });
+      const deadline = AbortSignal.timeout(180_000);
+      const proc = Bun.spawn([
+        ...(this.command ?? ["claude"]), "-p", "--model", input.model,
+        "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--system-prompt-file", system, "--settings", settings, "--setting-sources", "",
+        "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "", "--disable-slash-commands",
+        "--max-turns", "1", "--permission-mode", "dontAsk", "--no-session-persistence",
+      ], {
+        cwd: root,
+        stdin: new Blob([JSON.stringify({
+          type: "user", text_not_typed: true,
+          message: { role: "user", content: "Continue the supplied Staf conversation." },
+        }) + "\n"]),
+        stdout: "pipe",
+        stderr: "ignore",
+        signal: AbortSignal.any([signal, deadline]),
+        env: claudeEnvironment(),
+      });
+      try {
+        const items: LoopItem[] = [];
+        const round = await readAnthropicRound(claudeEvents(proc.stdout), { ...callbacks, item: (item) => items.push(item) });
+        signal.throwIfAborted();
+        if (round.calls.some((call) => !input.allowTools || !input.tools.some((tool) => tool.name === call.name))) {
+          throw new Error("Claude requested a tool that Staf did not offer.");
+        }
+        for (const item of items) callbacks.item(item);
+        return round;
+      } catch (error) {
+        if (deadline.aborted) throw new Error("Claude Code took too long to answer.");
+        throw error;
+      } finally {
+        proc.kill("SIGKILL");
+        await proc.exited;
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+}
+
+function supportedVersion(version: string): boolean {
+  const match = /^\d+\.\d+\.\d+/.exec(version);
+  return match !== null && Bun.semver.satisfies(match[0], `>=${MIN_VERSION}`);
+}
+
+function claudeEnvironment(): Record<string, string | undefined> {
+  return {
+    ...Object.fromEntries(CLEAN_ENV.map((key) => [key, process.env[key]])),
+    ...CLAUDE_QUIET_ENV,
+    CLAUDE_CODE_MAX_RETRIES: "0",
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+    CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
+    DISABLE_AUTO_COMPACT: "1",
+    ENABLE_TOOL_SEARCH: "false",
+  };
+}
+
+async function* claudeEvents(stdout: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+  for await (const line of lines(stdout)) {
+    const row: unknown = JSON.parse(line);
+    if (!row || typeof row !== "object" || !("type" in row)) continue;
+    if (row.type === "stream_event" && "event" in row) yield row.event;
+    if (row.type === "assistant" && "error" in row) {
+      switch (row.error) {
+        case "authentication_failed": throw new Error(`Claude Code could not sign in. ${LOGIN_HINT}`);
+        case "rate_limit": throw new Error("Claude reached its usage limit. Check your Claude account for the reset time.");
+        case "billing_error": throw new Error("Claude Code reported a billing error. Check your Claude plan and usage.");
+        default: throw new Error("Claude Code rejected the request. Check your Claude plan and update Claude Code.");
+      }
+    }
+    if (row.type === "result" && "is_error" in row && row.is_error === true) {
+      throw new Error("Claude Code stopped before completing the request. Check your Claude plan and update Claude Code.");
+    }
+  }
+}

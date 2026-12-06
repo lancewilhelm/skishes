@@ -363,14 +363,14 @@ describe("agents over HTTP", () => {
     const created = await client.createAgent({ name: "Morning Paper", harness: "beta", model: null, effort: null, fast: false, instructions: "Write the paper." });
     expect(created).toMatchObject({ id: "morning-paper", name: "Morning Paper", harness: "beta", network: true, isDefault: false });
 
-    // Access fields in the request are ignored.
+    // Extra folders and harness apps are configured on the host.
     const edited = await client.updateAgent("morning-paper", {
       name: "Paper",
       model: "fake-large",
       writableFolders: ["/"],
-      network: false,
+      harnessApps: ["mail"],
     } as never);
-    expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [] });
+    expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [], harnessApps: [] });
     const saved = JSON.parse(readFileSync(join(paths.people, "default", "agents", "morning-paper", "agent.json"), "utf8"));
     expect(saved).toMatchObject({ name: "Paper", model: "fake-large", network: true, writableFolders: [] });
 

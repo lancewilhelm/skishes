@@ -63,25 +63,26 @@ export function bubblewrapCommand(bwrap: string, paths: ConfinedPaths, script: s
 /**
  * The command that runs one of an agent's own commands under bubblewrap, for Staf's agent
  * loop. It sees the system folders and /etc read-only, and its workspace, home folder,
- * granted folders, and the turn's temporary folder (as /tmp) read-write. Nothing else from
- * the host's home folder is there. With network on, it shares the host's network.
+ * granted folders, and the turn's temporary folder (as /tmp) read-write. A networked
+ * command sees only loopback and a relay to the host's proxy.
  */
-export function bubblewrapShellCommand(bwrap: string, paths: ShellPaths, cwd: string, command: string): string[] {
+export function bubblewrapShellCommand(
+  bwrap: string, paths: ShellPaths, cwd: string, command: string,
+  proxy?: { dir: string; runtime: string; relay: string[] },
+): string[] {
   const writable = [paths.workspace, paths.home, ...paths.writable].flatMap((path) => ["--bind", path, path]);
   return [
     bwrap,
     ...ISOLATION,
-    ...(paths.network ? ["--share-net"] : []),
     ...systemMounts(),
     "--ro-bind", "/etc", "/etc",
     "--ro-bind-try", "/opt", "/opt",
-    // systemd-resolved's stub, which /etc/resolv.conf often points to.
-    "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
     "--bind", paths.temp, "/tmp",
+    ...(proxy ? ["--ro-bind", proxy.runtime, proxy.runtime, "--ro-bind", proxy.dir, proxy.dir] : []),
     ...writable,
     "--chdir", cwd,
     "--remount-ro", "/",
-    "--", "/bin/sh", "-c", command,
+    "--", ...(proxy ? [...proxy.relay, command] : ["/bin/sh", "-c", command]),
   ];
 }
 

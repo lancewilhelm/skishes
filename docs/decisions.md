@@ -3,6 +3,37 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Run Claude subscriptions through Staf's loop
+
+Offer Claude Subscription alongside the existing Claude Code and Anthropic API providers.
+Use the signed-in Claude Code executable for inference, and keep tool execution,
+approvals, and history in Staf. The CLI owns sign-in and sends requests to Anthropic.
+This gives subscription users the same Staf tools and access controls as API users.
+The provider is experimental because replay depends on Claude Code's request format.
+
+## 2026-12-05 — Share Staf's loop across model providers
+
+OpenAI API, Anthropic API, OpenRouter, and compatible local servers use Staf's existing
+turn history, tools, approvals, and sandbox. Each provider translates its own requests
+and streams. Staf keeps provider keys alongside its ChatGPT sign-in, outside the store
+that supplies secrets to agents.
+
+## 2026-12-05 — Enforce command networking at the sandbox
+
+On macOS, Seatbelt allows only a command's designated proxy port. On Linux, bubblewrap
+keeps an isolated network and a relay connects it to the proxy over a private socket.
+The proxy checks the resolved addresses before dialing. The host owner can grant an
+exact private destination or opt a person into full command access in their host-owned
+folder.
+
+## 2026-12-05 — Keep command networking on by default and make it editable
+
+An agent should be able to fetch a public URL or install a package as soon as you
+create it. Slice 5 applies the proxy rules automatically to commands with networking
+enabled. Signed-in people can take their own agents' commands offline in **Profile → Access**.
+Staf requires a session for this change because commands can reach its local API on a
+host without a password. The host owner can also set `network` to `false` in `agent.json`.
+
 ## 2026-12-05 — Move Codex assignments after ChatGPT sign-in
 
 Staf waits for its own ChatGPT sign-in before moving existing Codex agents, conversations,

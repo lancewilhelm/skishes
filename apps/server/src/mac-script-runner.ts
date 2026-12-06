@@ -69,22 +69,16 @@ const SHELL_PROFILE = `
 (allow file-write-data (literal "/dev/null" "/dev/zero" "/dev/tty" "/dev/dtracehelper"))
 `;
 
-const SHELL_NETWORK = `
-(allow system-socket)
-(allow network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))
-(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd" "com.apple.SystemConfiguration.DNSConfiguration"
-  "com.apple.dnssd.service" "com.apple.networkd" "com.apple.trustd" "com.apple.trustd.agent" "com.apple.ocspd"
-  "com.apple.SecurityServer" "com.apple.TrustEvaluationAgent"))
-`;
-
 /** The command that runs one of an agent's own commands under Apple's sandbox. */
-export function macShellCommand(paths: ShellPaths, command: string): string[] {
+export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: number): string[] {
   const folders = [paths.workspace, paths.home, paths.temp, ...paths.writable];
   const names = folders.map((_, index) => `F${index}`);
   const policy =
     SHELL_PROFILE +
     `(allow file-read* file-write* file-map-executable (subpath ${names.map((name) => `(param "${name}")`).join(" ")}))\n` +
-    (paths.network ? SHELL_NETWORK : "");
+    (proxyPort === undefined ? "" :
+      `(allow network-outbound (remote tcp "localhost:${proxyPort}"))\n` +
+      `(allow mach-lookup (global-name "com.apple.trustd" "com.apple.trustd.agent" "com.apple.SecurityServer" "com.apple.TrustEvaluationAgent"))\n`);
   const bindings = folders.flatMap((folder, index) => ["-D", `${names[index]}=${folder}`]);
   return ["/usr/bin/sandbox-exec", ...bindings, "-p", policy, "/bin/sh", "-c", command];
 }

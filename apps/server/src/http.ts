@@ -49,6 +49,7 @@ import type { HarnessAdapter } from "./harness/types.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
+import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
 import type { PushService } from "./push.ts";
 import { pwaRoutes } from "./pwa.ts";
@@ -59,6 +60,7 @@ import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 
 export interface HttpOptions {
+  providerSettings: ModelProviderSettings;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -107,7 +109,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
       if (error instanceof UpdateError) return json({ error: error.message }, error.status);
-      if (error instanceof AgentInputError || error instanceof AgentConfigError) {
+      if (error instanceof AgentInputError || error instanceof AgentConfigError || error instanceof ModelProviderInputError) {
         return json({ error: error.message }, 400);
       }
       if (error instanceof SyntaxError) return json({ error: "The request body is not valid JSON." }, 400);
@@ -166,7 +168,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api(async (_req, _server, ctx) => {
         const list = await Promise.all([...options.harnesses.values()].map(probeHarness));
         // The provider account belongs to the host owner, so other people see readiness only.
-        return json(ctx.person.role === "owner" ? list : list.map(({ account: _account, ...rest }) => rest));
+        return json(ctx.person.role === "owner" ? list : list.map(({ account: _account, configuration: _configuration, ...rest }) => rest));
       }),
     },
     "/api/updates": {
@@ -357,7 +359,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents": {
       GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),
       POST: api(async (req, _server, ctx) => {
-        const edit = readAgentEdit(await readJson(req));
+        const edit = readAgentEdit(await readJson(req), ctx);
         if (edit.name === undefined || edit.harness === undefined) {
           throw new ChatError(400, "Give the agent a name and a harness.");
         }
@@ -369,6 +371,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
             effort: edit.effort ?? null,
             fast: edit.fast ?? false,
             instructions: edit.instructions ?? "",
+            ...(edit.network !== undefined ? { network: edit.network } : {}),
             ...(edit.memory ? { memory: edit.memory } : {}),
             ...(edit.tools ? { tools: edit.tools } : {}),
           },
@@ -385,10 +388,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(summary(agent));
       }),
       PATCH: api(async (req, _server, ctx) => {
-        const edit = readAgentEdit(await readJson(req));
-        const agent = options.agents.update(req.params.id!, edit, ctx.person.id);
+        const edit = readAgentEdit(await readJson(req), ctx);
+        const id = req.params.id!;
+        const previousNetwork = edit.network === undefined ? undefined : options.agents.get(id, ctx.person.id)?.access.network;
+        const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined) {
-          chat.resetIdleSessionsForAgent(agent.id, ctx.person.id);
+          chat.resetSessionsForAgent(agent.id, ctx.person.id);
+        } else if (previousNetwork !== undefined && previousNetwork !== agent.access.network) {
+          chat.resetSessionsForAgent(agent.id, ctx.person.id, "codex");
         }
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
@@ -695,6 +702,24 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(await harness.startLogin());
       }),
     },
+    "/api/harnesses/:id/configuration": {
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const id = modelProviderForEdit(ctx, req.params.id!);
+        const before = options.providerSettings.describe(id);
+        const configured = options.providerSettings.configure(id, body);
+        if (before.baseUrl !== configured.baseUrl) chat.resetSessionsForHarness(id);
+        bus.publish({ type: "harnesses.changed" });
+        return json(configured);
+      }),
+      DELETE: api((req, _server, ctx) => {
+        const id = modelProviderForEdit(ctx, req.params.id!);
+        options.providerSettings.clear(id);
+        if (id === "local") chat.resetSessionsForHarness(id);
+        bus.publish({ type: "harnesses.changed" });
+        return new Response(null, { status: 204 });
+      }),
+    },
     "/api/threads": {
       GET: api((_req, _server, ctx) => json(chat.listThreads(ctx.person.id))),
       POST: api(async (req, _server, ctx) => {
@@ -807,7 +832,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     };
   }
 
-  function readAgentEdit(body: Record<string, unknown>): AgentEdit {
+  function modelProviderForEdit(ctx: AuthContext, id: string) {
+    if (ctx.person.role !== "owner" || ctx.sessionId === null) {
+      throw new AuthError(403, "Sign in as the host owner to configure model providers.");
+    }
+    if (!isModelProviderId(id) || !options.harnesses.has(id)) throw new ChatError(404, "That model provider is unavailable.");
+    return id;
+  }
+
+  function readAgentEdit(body: Record<string, unknown>, ctx: AuthContext): AgentEdit {
     const edit: AgentEdit = {};
     if (body.name !== undefined) {
       if (typeof body.name !== "string") throw new ChatError(400, "The name must be text.");
@@ -824,6 +857,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     if (effort !== undefined) edit.effort = effort;
     const fast = readFast(body.fast);
     if (fast !== undefined) edit.fast = fast;
+    if (body.network !== undefined) {
+      if (ctx.sessionId === null) throw new AuthError(403, "Sign in to change command networking.");
+      if (typeof body.network !== "boolean") throw new ChatError(400, "Network access must be true or false.");
+      edit.network = body.network;
+    }
     if (body.instructions !== undefined) {
       if (typeof body.instructions !== "string") throw new ChatError(400, "The instructions must be text.");
       edit.instructions = body.instructions;

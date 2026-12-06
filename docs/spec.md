@@ -25,13 +25,9 @@ Staf is not a coding tool. Any person can still ask an agent to clone a reposito
 its workspace and have Codex or Claude Code work on it in the background. The agent then
 reports back with a summary and a pull request.
 
-Staf is moving to its own agent loop (**Planned**, see
-[Staf's own agent loop](#stafs-own-agent-loop)). Staf will sign in to the model provider,
-send the conversation to the model, and run the tools that the model asks for, in a
-sandbox that Staf controls. Until that loop is ready, existing agent harnesses (Codex,
-Claude Code, and Antigravity) do the reasoning and the general work, such as shell
-commands, files, web search, and skills. Either way, Staf adds household integrations,
-schedules, an inbox, approvals, and a simple interface.
+Staf's own [agent loop](#stafs-own-agent-loop) sends the conversation to the selected
+model provider and runs tools in Staf's sandbox. Agents can also use Codex, Claude Code,
+or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approvals.
 
 ## Principles
 
@@ -128,15 +124,16 @@ runs. It also avoids sharing a refresh token between two copies of a credentials
 
 Each adapter turns one harness into the same small interface: run a turn in a session,
 stream normalized events, interrupt the turn, and report whether the harness is ready.
-Staf's own agent loop (**Planned**) arrives as one more runtime behind this interface,
-and the harness adapters retire once it can replace them.
+Staf's own agent loop uses the same interface for each configured provider.
 
 | Harness | Transport | Instructions | Staf tools |
 |---|---|---|---|
 | Codex | `codex app-server`, JSON-RPC lines over stdio | `developerInstructions` on `thread/start` and `thread/resume` | Per-thread `config.mcp_servers.staf` running `staf mcp-bridge` |
 | Antigravity | `agy acp --sandbox --gemini-dir <Staf's folder>` | `_meta.antigravity.systemPrompt.append` on `session/new` | `mcpServers` in ACP `session/new` and `session/load` |
 | Claude | `claude -p --output-format stream-json --setting-sources "" --strict-mcp-config`, one process per turn | `--append-system-prompt` | `--mcp-config` with `mcp__staf__*` pre-approved (note: `--safe-mode` ignores `--mcp-config`) |
+| Claude Subscription, Staf's own loop | Signed-in Claude Code in stream-JSON mode, one process per model request | System instructions and saved history on each request | Claude Code proposes calls and Staf executes them |
 | ChatGPT (Staf), Staf's own loop | HTTPS to ChatGPT's Codex Responses endpoint, with Staf's own ChatGPT sign-in | `instructions` on each request | Native function calls to the shared Staf tool service |
+| API and local models, Staf's own loop | OpenAI Responses, Anthropic Messages, or OpenAI-compatible Chat Completions | System instructions on each request | Native function calls to the shared Staf tool service |
 
 Agent settings reach the harness as one neutral `access` value (network, harness apps,
 writable folders), and each adapter turns it into harness settings. For Codex, harness
@@ -310,8 +307,9 @@ Each slice is used live before the next one starts.
          where it left off.
      - **Settings window.** A popup with two sections:
        - **Agents:** create, edit, and delete agents. Each has a name, instructions,
-         default provider, model, reasoning level, and fast mode. Access settings are
-         shown but edited in `agent.json`. Each provider's models come from the harness
+         default provider, model, reasoning level, and fast mode. When signed in, a person
+         can also change command networking for their own agents. The host owner edits
+         extra writable folders and account apps in `agent.json`. Each provider's models come from the harness
          (Codex `model/list`, ACP `session/new`, and Claude Code's `initialize` request).
          Memory limits are added here in slice 3.
        - **Providers:** sign-in status, signing in to Codex, and how to sign in to
@@ -564,10 +562,9 @@ such as what a long project is.
 
 ### Staf's own agent loop
 
-**Planned.** Staf will run the agent loop itself instead of handing each turn to a
-harness, as Hermes Agent does (see [decisions.md](decisions.md)). The loop arrives as a
-new runtime next to the harness adapters, so an agent can switch to it and back while it
-matures. Each slice is used daily before the next one starts.
+Staf runs its own agent loop for ChatGPT (Staf) and configured API providers. The loop
+runs alongside the harness adapters, so an agent can switch between them. See
+[decisions.md](decisions.md).
 
 1. **Sign-in and plain chat.** Done:
    - The `chatgpt` harness, labeled "ChatGPT (Staf)", is Staf's own loop. It signs in with
@@ -594,8 +591,8 @@ matures. Each slice is used daily before the next one starts.
      temporary folder for the turn. The host user's files, Staf's data, and other agents
      are absent. A `cd` or an exported variable does not carry over to the next command.
      Anything that a command leaves running is stopped when the command ends.
-   - With the agent's network off, commands have no network. With it on, they have the
-     host's network, until slice 5 adds a proxy.
+   - With the agent's network off, sandboxed commands have no network. With it on,
+     the sandbox routes HTTP requests and HTTPS tunnels through Staf's proxy.
    - Packages that the agent installs (`python3 -m venv ~/venv`, `pip install --user`,
      `npm install`) stay in its home folder or workspace between turns.
    - The file tools run in Staf's process, within the workspace, the home folder (`~/`),
@@ -617,14 +614,21 @@ matures. Each slice is used daily before the next one starts.
    requests for approval or private input run one at a time. Near the model's context
    limit, ChatGPT returns an encrypted summary that the loop reuses on later requests.
    The visible conversation and its attachments stay available in Staf.
-5. **Access and network.** The host owner can grant full access to chosen people. Their
-   agents can then run commands outside the sandbox, after a plain warning. When an
-   agent's network is on, its commands reach the internet through a Staf proxy that
-   refuses private addresses, so they cannot reach the home network unless a grant
-   allows it.
-6. **More providers.** OpenAI, Anthropic, and OpenRouter API keys, and local models.
-   Claude Pro and Max sign-ins are not supported, because Anthropic's terms forbid their
-   use outside Anthropic's own apps.
+5. **Access and network.** Done. New agents have command networking on by default. Staf
+   routes their commands through a proxy that allows public internet access and
+   blocks private, loopback, and host interface addresses. A signed-in person can take
+   their agent's commands offline in **Profile → Access**. The host owner can grant a
+   private address and port through `command-access.json` in a person's folder. The
+   owner can also grant full command access there after reviewing its effect. An agent
+   with full access runs commands as the host user whenever its network is on.
+6. **More providers.** Done. The host owner can configure OpenAI, Anthropic, and OpenRouter
+   API keys and an OpenAI-compatible local model server under **Settings → Providers**.
+   They use the same Staf loop for streaming, history, and tool calls. Staf sends keys to
+   the configured provider from the host process and stores them separately from agent
+   secrets. The experimental **Claude Subscription** provider also uses this loop. It starts
+   the official Claude Code CLI with its own sign-in and sends the conversation and tool
+   definitions on each request. Staf executes the calls and saves their results. Claude Code
+   runs without its built-in tools or session persistence and with fast mode off.
 7. **The default runtime.** When ChatGPT (Staf) is signed in, Staf switches existing Codex
    agents, conversations, and scheduled tasks to its own loop and uses it as the default
    for new agents. A conversation switches after its current Codex turn finishes. The
@@ -676,12 +680,9 @@ The remaining ideas have no assigned slice or release date.
 
 ## Known gaps
 
-- In Staf's own loop, an agent with network on reaches the whole network from its
-  commands, including the home network and Staf's own API, until slice 5 adds a proxy.
 - In Staf's own loop on macOS, a command that starts a process in a new session (such as
   `setsid` or a daemon) can leave that process running after the command ends. On Linux,
-  bubblewrap's process namespace stops it. The bubblewrap path of the loop has unit tests
-  but has not run on a Linux host yet.
+  bubblewrap's process namespace stops it.
 - Codex's `workspace-write` sandbox limits where commands write, but not what they read.
   A command that Codex runs can read any file that the host user can read. That includes
   `~/.staf/secrets.json`, `staf.db`, other people's agent folders, and the host user's

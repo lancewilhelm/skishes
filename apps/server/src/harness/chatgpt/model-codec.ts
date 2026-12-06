@@ -1,0 +1,35 @@
+import type { TokenUsage } from "@staf/protocol";
+
+/** Model-facing history. ChatGPT stores its Responses items here without translation. */
+export type LoopItem = Record<string, unknown> & { type?: string };
+
+export interface FunctionCall extends LoopItem {
+  call_id: string;
+  name: string;
+  arguments: string;
+}
+
+export interface ModelRequest {
+  model: string;
+  instructions: string;
+  input: unknown[];
+  tools: { name: string; description?: string; parameters: unknown }[];
+  allowTools: boolean;
+}
+
+export interface ModelRound {
+  resolvedModel: string | null;
+  usage: TokenUsage | undefined;
+  calls: FunctionCall[];
+}
+
+export interface ModelCallbacks {
+  text(delta: string): void;
+  toolStarted(): void;
+  item(item: LoopItem): void;
+}
+
+export interface ModelCodec {
+  encode(input: ModelRequest): Record<string, unknown>;
+  read(response: Response, callbacks: ModelCallbacks): Promise<ModelRound>;
+}

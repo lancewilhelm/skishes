@@ -13,12 +13,14 @@ import {
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { providerChoices } from "../providers.ts";
 import {
+  api,
   closeSettings,
   connectGoogle,
   createHouseholdPerson,
   createInviteForPerson,
   deleteSecret,
   disconnectGoogle,
+  loadHarnesses,
   loadIntegrations,
   loadPeople,
   loadPushStatus,
@@ -173,7 +175,7 @@ function ProvidersPane() {
   const harnesses = useHarnesses();
   const primary = new Set(providerChoices(harnesses).map((harness) => harness.id));
   const chatGptReady = primary.has("chatgpt");
-  primary.add("chatgpt").add("claude");
+  primary.add("chatgpt").add("claude-subscription").add("claude");
   const other = harnesses.filter((harness) => !primary.has(harness.id) && !(chatGptReady && harness.id === "codex"));
   return (
     <div className="providers-pane">
@@ -218,12 +220,18 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       {harness.id === "chatgpt" && !harness.signedIn && (
         <p className="field-note">Signing in moves existing Codex agents, conversations, and scheduled tasks to ChatGPT (Staf).</p>
       )}
-      {harness.signIn === "staf" ? (
+      {harness.signIn === "api" ? (
+        <ModelProviderFields harness={harness} />
+      ) : harness.signIn === "staf" ? (
         <div className="provider-actions">
           {harness.account && <span className="account">Signed in as {harness.account}</span>}
           <button type="button" className="button" onClick={() => void signIn(harness.id).then(setLogin)}>
             {harness.signedIn ? "Sign in again" : "Sign in"}
           </button>
+        </div>
+      ) : harness.id === "claude-subscription" ? (
+        !harness.ready && <div className="provider-actions">
+          <button type="button" className="button" onClick={() => void loadHarnesses()}>Refresh status</button>
         </div>
       ) : (
         <p className="field-note">
@@ -238,6 +246,107 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
         </p>
       )}
     </section>
+  );
+}
+
+function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
+  const auth = useAuth();
+  const configuration = harness.configuration;
+  const local = harness.id === "local";
+  const [open, setOpen] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [tools, setTools] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  if (!configuration) return null;
+  if (!auth?.authRequired) return (
+    <p className="field-note">
+      Set a password in{" "}
+      <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>Account settings</button>
+      {" "}to configure providers.
+    </p>
+  );
+
+  const close = () => {
+    setOpen(false);
+    setApiKey("");
+    setError(undefined);
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.configureModelProvider(harness.id, {
+        ...(apiKey ? { apiKey } : {}),
+        ...(local ? { baseUrl, tools } : {}),
+        model,
+      });
+      await loadHarnesses();
+      close();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Staf could not save the provider.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.clearModelProvider(harness.id);
+      await loadHarnesses();
+      close();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Staf could not remove the provider settings.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) return (
+    <div className="provider-actions">
+      <button type="button" className="button" onClick={() => {
+        setBaseUrl(configuration.baseUrl ?? "");
+        setModel(configuration.model ?? "");
+        setTools(configuration.tools ?? false);
+        setOpen(true);
+      }}>{harness.ready ? "Edit configuration" : "Set up"}</button>
+    </div>
+  );
+
+  return (
+    <form className="fields" onSubmit={submit}>
+      {local && <label className="field">
+        <span>Server URL</span>
+        <input required type="url" placeholder="http://127.0.0.1:11434/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+      </label>}
+      <label className="field">
+        <span>{local ? "API key (optional)" : "API key"}</span>
+        <input
+          type="password" autoComplete="off" spellCheck={false} required={!local && !configuration.hasKey}
+          placeholder={configuration.hasKey ? "Key saved" : undefined} value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Default model ID (optional)</span>
+        <input spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} />
+      </label>
+      {local && <label className="push-toggle-row">
+        <input type="checkbox" checked={tools} onChange={(e) => setTools(e.target.checked)} />
+        <span>Local models support tool calls</span>
+      </label>}
+      {error && <p className="field-note error" role="alert">{error}</p>}
+      <div className="provider-actions">
+        <button type="submit" className="button primary" disabled={busy}>Save provider</button>
+        <button type="button" className="button" onClick={close} disabled={busy}>Cancel</button>
+        {harness.ready && <button type="button" className="button danger" onClick={() => void remove()} disabled={busy}>Remove configuration</button>}
+      </div>
+    </form>
   );
 }
 

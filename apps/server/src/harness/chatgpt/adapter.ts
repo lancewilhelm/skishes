@@ -1,13 +1,17 @@
 import { dirname, join } from "node:path";
 import type { Activity, HarnessInfo, LoginStart, ModelInfo, TokenUsage } from "@staf/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
+import type { CommandAccess } from "../../command-proxy.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
 import { AnswerText, describeError } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
+import type { ApiModelProvider } from "./api-provider.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
+import type { ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages } from "./images.ts";
+import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelRound } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -23,9 +27,6 @@ const FAST_TIER = "priority";
 const MAX_ROUNDS = 60;
 const MAX_PARALLEL_READS = 4;
 
-/** One item of the model-facing history, as the Responses API sends and takes it. */
-type Item = Record<string, unknown> & { type?: string };
-
 /** Where the loop keeps each session's items. Staf's database implements it. */
 export interface LoopHistory {
   loopItems(sessionId: string): unknown[];
@@ -33,8 +34,7 @@ export interface LoopHistory {
   deleteLoopItems(sessionId: string): void;
 }
 
-export interface ChatGptLoopOptions {
-  auth: ChatGptAuth;
+type LoopOptions = {
   history: LoopHistory;
   web?: ExaWeb;
   fetch?: typeof fetch;
@@ -42,7 +42,12 @@ export interface ChatGptLoopOptions {
   onStatusChange?: () => void;
   /** The sandbox for the agent's commands. By default, the one that scheduled scripts use. */
   sandbox?: ScriptRunner;
-}
+  commandAccess?: (personId: string) => CommandAccess | undefined;
+} & (
+  | { auth: ChatGptAuth; provider?: never; subscription?: never }
+  | { provider: ApiModelProvider; auth?: never; subscription?: never }
+  | { subscription: ClaudeSubscription; auth?: never; provider?: never }
+);
 
 interface CatalogModel {
   slug: string;
@@ -59,18 +64,32 @@ interface CatalogModel {
 }
 
 export class ChatGptLoopAdapter implements HarnessAdapter {
-  readonly id = "chatgpt";
-  readonly label = "ChatGPT (Staf)";
+  readonly id: string;
+  readonly label: string;
+  readonly native = true;
+  readonly startLogin?: () => Promise<LoginStart>;
 
   private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
   private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
 
-  constructor(private readonly options: ChatGptLoopOptions) {
+  constructor(private readonly options: LoopOptions) {
     this.fetch = options.fetch ?? fetch;
+    const provider = options.provider ?? options.subscription;
+    this.id = provider?.id ?? "chatgpt";
+    this.label = provider?.label ?? "ChatGPT (Staf)";
+    const auth = options.auth;
+    if (auth) this.startLogin = async () => {
+      const { url, code, done } = await auth.startLogin();
+      done.then(() => options.onStatusChange?.(), () => {});
+      return { url, code };
+    };
   }
 
   async status(): Promise<HarnessInfo> {
+    const auth = this.options.auth;
+    if (this.options.subscription) return this.options.subscription.status();
+    if (!auth) return this.options.provider.status();
     const base: HarnessInfo = {
       id: this.id,
       label: this.label,
@@ -80,20 +99,22 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       note: "Searches the web with Exa, runs sandboxed commands, and uses the Staf tools enabled for the agent.",
       ready: true,
     };
-    if (!this.options.auth.signedIn()) {
+    if (!auth.signedIn()) {
       return { ...base, ready: false, signedIn: false, detail: "Not signed in. Sign in under Settings → Providers, or run `staf login chatgpt`." };
     }
-    const account = this.options.auth.account();
+    const account = auth.account();
     return { ...base, signedIn: true, ...(account ? { account } : {}) };
   }
 
-  async startLogin(): Promise<LoginStart> {
-    const { url, code, done } = await this.options.auth.startLogin();
-    done.then(() => this.options.onStatusChange?.(), () => {});
-    return { url, code };
-  }
-
   async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
+    const subscription = this.options.subscription;
+    if (subscription) {
+      const status = await subscription.status();
+      if (!status.ready) throw new Error(status.detail);
+      return subscription.listModels;
+    }
+    const provider = this.options.provider;
+    if (provider) return (await provider.models(provider.configuration(), signal)).map(({ info }) => info);
     if (this.models && Date.now() - this.models.at < MODELS_TTL_MS) return this.models.list;
     const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS);
     const res = await this.call("GET", `/models?client_version=${MODELS_CLIENT_VERSION}`, {
@@ -129,23 +150,31 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       content: [{ type: "input_text", text }, ...(request.images?.ids.map(imageReference) ?? [])],
     }];
     let report: TurnUsageReport = lost ? { sessionAction: "recovered" } : {};
-    const shell = new AgentShell(this.sandbox(), {
-      workspace: request.cwd,
-      // An agent's folder holds its workspace, and its home folder next to it.
-      home: join(dirname(request.cwd), "home"),
-      writable: request.access.writableFolders,
-      network: request.access.network,
-    });
+    let shell: AgentShell | undefined;
     try {
-      const models = await this.listModels(request.signal).catch((error: unknown) => {
-        if (!request.model || request.signal.aborted) throw error;
+      const access = request.personId ? this.options.commandAccess?.(request.personId) : undefined;
+      shell = new AgentShell(this.sandbox(), {
+        workspace: request.cwd,
+        home: join(dirname(request.cwd), "home"),
+        writable: request.access.writableFolders,
+        network: request.access.network,
+      }, access);
+      const api = this.options.provider;
+      const subscription = this.options.subscription;
+      const configuration = api?.configuration();
+      const apiModels = api && configuration ? await api.models(configuration, request.signal) : undefined;
+      const models = apiModels?.map(({ info }) => info) ?? await this.listModels(request.signal).catch((error: unknown) => {
+        if (subscription || !request.model || request.signal.aborted) throw error;
         return [];
       });
       const model = request.model ?? models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
-      if (!model) throw new Error("ChatGPT offered no models.");
+      if (!model) throw new Error(`${this.label} offered no models.`);
       const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
+      const apiModel = apiModels?.find(({ info }) => info.id === model);
+      const codec = await api?.codec();
+      const allowTools = apiModel?.tools ?? (api?.id === "local" ? configuration?.tools === true : true);
       const fast = request.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
-      const images = modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
+      const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
       const compactThreshold = compactionThreshold(modelInfo);
       const folders = shell.paths();
       const tools: ToolContext = {
@@ -159,11 +188,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         request.signal.throwIfAborted();
         if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
         const stafTools = request.stafTools?.list() ?? [];
-        const body = {
+        const modelRequest = {
           model,
           instructions: [
             request.instructions,
-            environment(folders),
+            environment(folders, access?.fullAccess === true && folders.network),
             ...(this.options.web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
@@ -180,21 +209,37 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               strict: false,
             })),
           ],
-          tool_choice: "auto",
-          parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
-          ...(compactThreshold ? { context_management: [{ type: "compaction", compact_threshold: compactThreshold }] } : {}),
-          store: false,
-          stream: true,
-          reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" },
-          include: ["reasoning.encrypted_content"],
-          prompt_cache_key: sessionId,
-          ...(fast ? { service_tier: FAST_TIER } : {}),
         };
-        const res = await this.call("POST", "/responses", { body, sessionId, signal: request.signal });
-        if (!res.ok) return { status: "failed", error: await describeFailure(res), report };
-        const response = await streamResponse(res, request.emit, answer, turn);
+        const callbacks: ModelCallbacks = {
+          text: (delta) => answer.append(delta),
+          toolStarted: () => answer.toolStarted(),
+          item: (item) => turn.push(item),
+        };
+        let response: ModelRound;
+        if (subscription) {
+          response = await subscription.respond({ ...modelRequest, allowTools }, request.signal, callbacks);
+        } else {
+          const body = codec ? codec.encode({ ...modelRequest, allowTools }) : {
+            ...modelRequest,
+            tool_choice: "auto",
+            parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
+            ...(compactThreshold ? { context_management: [{ type: "compaction", compact_threshold: compactThreshold }] } : {}),
+            store: false,
+            stream: true,
+            include: ["reasoning.encrypted_content"],
+            prompt_cache_key: sessionId,
+            ...(!api ? { reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" } } : {}),
+            ...(fast ? { service_tier: FAST_TIER } : {}),
+          };
+          const res = api && configuration
+            ? await api.respond(configuration, request.signal, body)
+            : await this.call("POST", "/responses", { body, sessionId, signal: request.signal });
+          if (!res.ok) return { status: "failed", error: api ? `${this.label} returned HTTP ${res.status}.` : await describeFailure(res), report };
+          response = codec ? await codec.read(res, callbacks) : await streamResponse(res, request.emit, answer, turn, api?.label);
+        }
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
         if (response.calls.length > 0) {
+          if (!allowTools) throw new Error(`${this.label} returned tool calls for a model that has tools disabled.`);
           const parallelReads = new Set([
             "read_file",
             "search_files",
@@ -215,7 +260,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       if (request.signal.aborted) return { status: "interrupted", report };
       return { status: "failed", error: error instanceof Error ? error.message : String(error), report };
     } finally {
-      shell.close();
+      shell?.close();
       // Save the turn even after a failure, so the next turn still has it.
       this.options.history.appendLoopItems(sessionId, answerEveryCall(turn), { replace: replaceHistory });
     }
@@ -247,9 +292,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         ...(options.body ? { body: JSON.stringify(options.body) } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
       });
-    const res = await send(await this.options.auth.credentials());
+    const auth = this.options.auth;
+    if (!auth) throw new Error("ChatGPT sign-in is unavailable.");
+    const res = await send(await auth.credentials());
     if (res.status !== 401) return res;
-    return send(await this.options.auth.refresh());
+    return send(await auth.refresh());
   }
 }
 
@@ -304,17 +351,11 @@ async function runCalls(input: {
   }
 }
 
-interface FunctionCall extends Item {
-  call_id: string;
-  name: string;
-  arguments: string;
-}
-
 /**
  * Reads the event stream of one response. It shows the answer and the steps as they arrive,
  * adds each output item to `turn`, and returns the tool calls that the model made.
  */
-async function streamResponse(res: Response, emit: (event: HarnessEvent) => void, answer: AnswerText, turn: Item[]) {
+async function streamResponse(res: Response, emit: (event: HarnessEvent) => void, answer: AnswerText, turn: Item[], label = "ChatGPT") {
   const summaries = new Map<string, string>();
   const calls: FunctionCall[] = [];
   for await (const event of readEvents(res)) {
@@ -356,11 +397,11 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
       case "response.failed":
       case "error": {
         const failure = (event.response as { error?: { message?: string } } | undefined)?.error ?? (event as { message?: string });
-        throw new Error(`ChatGPT stopped the answer: ${failure.message ?? "no reason given"}`);
+        throw new Error(`${label} stopped the answer: ${failure.message ?? "no reason given"}`);
       }
     }
   }
-  throw new Error("ChatGPT ended the answer early.");
+  throw new Error(`${label} ended the answer early.`);
 }
 
 /** Runs one tool call and shows it as a step. Returns what the model reads. */
@@ -416,19 +457,21 @@ function answerEveryCall(turn: Item[]): Item[] {
 }
 
 /** The folders and limits of the agent's sandbox, as instructions for the model. */
-function environment(folders: ShellPaths): string {
+function environment(folders: ShellPaths, fullAccess: boolean): string {
   const system = process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : process.platform;
   return [
     "# Your computer",
     "",
-    `You can run commands and work with files in a sandbox on the host, a ${system} computer.`,
+    `You can run commands and work with files on the host, a ${system} computer.`,
     "",
     `- Workspace, where commands start: ${folders.workspace}`,
     `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
     ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
-    `- Network: ${folders.network ? "on" : "off. Commands cannot reach the internet"}.`,
+    `- Network: ${fullAccess ? "full host access" : folders.network ? "public HTTP and HTTPS through Staf's proxy" : "off"}.`,
     "- The temporary folder ($TMPDIR) and any processes end with this turn.",
-    "- Other files on the host, including other people's, are not available to you.",
+    fullAccess
+      ? "- Commands have the host user's full access. File tools are scoped to the workspace, home folder, and granted folders."
+      : "- Commands and file tools are sandboxed. Other files on the host are outside your access.",
   ].join("\n");
 }
 
