@@ -326,8 +326,8 @@ thread.
 
 ## Creating and editing agents
 
-Click `+` at the top of the left sidebar to create an agent, or click the edit
-button on an agent row to open its agent panel. There you can change an agent's name,
+Click `+` next to the **Agents** heading in the left sidebar to create an agent, or click
+the edit button on an agent row to open its agent panel. There you can change an agent's name,
 default provider, model, reasoning level, fast mode, and instructions. Staf names the
 folder after the agent, for example `morning-paper` for "Morning Paper".
 
@@ -365,9 +365,11 @@ edit, pause, delete, or run scheduled tasks for that agent. A task can run daily
 chosen weekdays) at a local time of day, on a fixed minute or hour interval, or once at a
 chosen date and time.
 
-A scheduled report appears in a thread marked with a clock icon. In Inbox mode, a
-finished report waits in the Inbox until you settle it or reply. In Thread list mode,
-reports appear among your chats, sorted by time. Turn on **Report only when needed**
+A scheduled run keeps its steps in a thread marked with a clock icon. When the run
+reports, the agent's feed shows a card with the report, **Open run**, which opens the run's
+thread, and **Settle**. A run that failed shows a warning card instead. Run threads appear
+in the agent's **Threads** tab, and among its open threads in the sidebar only while they
+wait for you. Turn on **Report only when needed**
 to let the agent finish quietly. See [scheduled reports](automations.md#report-only-when-needed)
 for the setup.
 
@@ -376,27 +378,39 @@ on scheduled tasks.
 
 ## Picking an agent and choosing a provider or model
 
-The left sidebar lists your agents above your threads. On phones, open the menu button in
-the top-left corner to reach the same sidebar.
+Each agent has one ongoing conversation, its feed, and every other conversation is a
+thread under the agent. The left sidebar lists your agents like chats. On phones, open the
+menu button in the top-left corner to reach the same sidebar.
 
-- **Pick an agent** in the sidebar to start a new chat with it and view its threads. Click
-  `+` at the top of the sidebar to create one, or click the edit icon on an agent to open its
-  agent panel.
-- **Start a new chat** with the current agent with the pen icon at the right of the
-  **Inbox** or **Threads** heading.
+- **Pick an agent** in the sidebar to open its feed. Each agent row shows the title of its
+  most recently active thread, or "Feed" when the feed is newest, and the time. An amber
+  dot means that one of the agent's conversations waits for you, such as an approval. A
+  blue dot means that one has memory proposals to review. Click `+` next to the **Agents**
+  heading to create an agent, or click the edit icon on an agent row to open its agent panel.
+- **Read the feed.** The feed is a chat with the agent. It also shows a card for each
+  scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
+  The notice links to that thread.
+- **See the agent's threads.** The current agent's open threads sit under its row, newest
+  first, with up to eight of them. **All threads** opens the agent's **Threads** tab, which
+  lists every thread, open and settled, with where each one started. Its search box finds
+  threads by title. The agent's header switches between the **Feed** and **Threads** tabs.
+- **Start a new thread** with the current agent with the pen icon at the top of the
+  sidebar, or with the message box in the **Threads** tab. A new thread starts empty and
+  leaves nothing in the feed. In a thread, the button next to its title goes back to the
+  agent's feed.
+- **Rename, settle, or delete a thread** from its ⋯ button, which shows when you point at
+  the row or move to it with the keyboard. On a touch screen, press and hold the row
+  instead. **Settle** takes the thread out of the sidebar, and **Move back to open**, in the
+  **Threads** tab, puts it back. To rename, enter a title and choose **Save**. The
+  conversation stays in the same place in the list.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
-- **Rename a thread** with the pencil button on its sidebar row. Enter a title and
-  choose **Save**. The conversation stays in the same place in the list.
-- **Find threads across agents.** By default, the thread list shows only the current
-  agent's threads. Once there is more than one agent, click **All agents** at the top of
-  the list to show threads from every agent, with each agent's name under the thread title.
 
 The pill under the message box shows the model or provider, and the reasoning level and
 fast mode when they are set, such as "Opus 5.5 · High · Fast". Its menu picks the
 provider, model, reasoning level, and fast mode for this conversation, and shows only the
 levels and the fast mode that the chosen model offers.
 
-A new chat starts with the provider, model, and level that were last picked for the agent
+A new thread starts with the provider, model, and level that were last picked for the agent
 in this browser, or with the agent's defaults before anything is picked. Fast mode does
 not carry over, so that a forgotten switch cannot keep costing. Saving the agent in its
 panel resets the choice to the new defaults.
