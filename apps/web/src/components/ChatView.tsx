@@ -3,7 +3,6 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import {
   modelName,
   sendMessage,
-  settleThread,
   stopAnswer,
   useHarnesses,
   useStore,
@@ -13,7 +12,7 @@ import {
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { ChatPill } from "./ChatPill.tsx";
 import { Composer } from "./Composer.tsx";
-import { Icon, ThreadOrigin } from "./Icon.tsx";
+
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -29,7 +28,6 @@ export function ChatView() {
   const running = thread?.status === "running" || messages.some((m) => m.status === "streaming");
   const agents = useStore((s) => s.agents);
   const agentId = useStore((s) => s.agentId);
-  const sidebarMode = useStore((s) => s.preferences.sidebarMode);
   const currentAgent = agents.find((agent) => agent.id === (thread?.agentId ?? agentId)) ?? null;
   const switches = useSwitchPoints(messages);
 
@@ -72,7 +70,6 @@ export function ChatView() {
     );
   }
 
-  const showThreadBar = thread !== null && sidebarMode === "inbox";
   const messageIds = new Set(messages.map((m) => m.id));
   const proposalsByMessage = new Map<string, MemoryEntry[]>();
   const trailingProposals: MemoryEntry[] = [];
@@ -104,25 +101,6 @@ export function ChatView() {
 
   return (
     <main className="chat">
-      {showThreadBar && (
-        <div className="thread-bar">
-          <div className="thread-bar-inner column">
-            <div className="thread-bar-title">
-              <ThreadOrigin source={thread.source} size={14} />
-              <span className="thread-bar-name">{thread.title}</span>
-              {thread.settledAt !== null && <span className="settled-tag">Settled</span>}
-            </div>
-            <button
-              type="button"
-              className="thread-bar-action"
-              onClick={() => void settleThread(thread.id, thread.settledAt === null)}
-            >
-              <Icon name={thread.settledAt === null ? "check" : "inbox"} size={14} />
-              <span>{thread.settledAt === null ? "Settle" : "Move to Inbox"}</span>
-            </button>
-          </div>
-        </div>
-      )}
       <div className="messages" ref={scroller} onScroll={onScroll}>
         <div className="column">
           {messages.map((message, index) => (

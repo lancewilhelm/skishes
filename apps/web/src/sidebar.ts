@@ -1,34 +1,4 @@
-import type { SidebarMode, ThreadSummary } from "@staf/protocol";
-
-export interface SidebarSections {
-  /** Inbox mode only: threads that are answering right now. */
-  working: ThreadSummary[];
-  /** Inbox mode: idle threads that are not settled yet. Thread list mode: every thread. */
-  main: ThreadSummary[];
-  /** Inbox mode only: settled idle threads. */
-  settled: ThreadSummary[];
-}
-
-/**
- * Splits visible threads into sidebar sections for the chosen sidebar mode.
- * - Inbox mode: running threads go to Working, idle threads that are not settled stay in the
- *   Inbox, and settled threads go to the collapsible Settled section.
- * - Thread list mode: every thread, manual or scheduled, running or idle, stays in one
- *   chronological list. Settling does not apply in this mode.
- */
-export function partitionThreads(threads: ThreadSummary[], mode: SidebarMode): SidebarSections {
-  if (mode === "list") return { working: [], main: threads, settled: [] };
-
-  const working: ThreadSummary[] = [];
-  const main: ThreadSummary[] = [];
-  const settled: ThreadSummary[] = [];
-  for (const thread of threads) {
-    if (thread.status === "running") working.push(thread);
-    else if (thread.settledAt !== null) settled.push(thread);
-    else main.push(thread);
-  }
-  return { working, main, settled };
-}
+import type { ThreadSummary } from "@staf/protocol";
 
 /**
  * The short time label on a sidebar row: how long a running thread has been working, or how

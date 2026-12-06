@@ -608,14 +608,11 @@ export type FontPreference =
   | "paper-mono"
   | "fraunces"
   | "serif";
-export type SidebarMode = "inbox" | "list";
-
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
   theme: ThemePreference;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
-  sidebarMode: SidebarMode;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

@@ -4,7 +4,6 @@ import {
   activeAgentId,
   agentInitial,
   groupThreads,
-  partitionThreads,
   runningAgents,
   threadTimeLabel,
   visibleThreads,
@@ -30,7 +29,6 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const agents = useStore((s) => s.agents);
   const selectedAgent = useStore((s) => s.agentId);
   const updateReady = useStore((s) => s.updateReady);
-  const sidebarMode = useStore((s) => s.preferences.sidebarMode);
   const [showAll, setShowAll] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
   const [renaming, setRenaming] = useState<ThreadSummary | null>(null);
@@ -39,10 +37,12 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const currentAgent = agents.find((agent) => agent.id === currentAgentId) ?? null;
   const showingAll = showAll && agents.length > 1;
   const shownThreads = visibleThreads(threads, currentAgentId, showingAll);
-  const { working, main, settled } = partitionThreads(shownThreads, sidebarMode);
+  const main = shownThreads;
+  const working: ThreadSummary[] = [];
+  const settled: ThreadSummary[] = [];
   const running = runningAgents(threads);
   const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
-  const isInboxMode = sidebarMode === "inbox";
+  const isInboxMode = false as boolean;
   const now = useNow(shownThreads.some((thread) => thread.status === "running") ? 1000 : 30_000);
 
   const go = (id: string) => {

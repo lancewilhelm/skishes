@@ -7,7 +7,6 @@ import {
   formatThreadAge,
   formatWorkingDuration,
   groupThreads,
-  partitionThreads,
   runningAgents,
   threadTimeLabel,
   visibleThreads,
@@ -86,33 +85,6 @@ describe("sidebar helpers", () => {
       ["Older", ["older"]],
     ]);
     expect(groupThreads([threads[0]!, threads[3]!], noon).map(([label]) => label)).toEqual(["Today", "Older"]);
-  });
-
-  test("partitionThreads splits Inbox mode into Working, Inbox, and Settled", () => {
-    const threads = [
-      makeThread({ id: "chat-active", source: "chat", settledAt: null }),
-      makeThread({ id: "chat-running", source: "chat", status: "running", runningSince: 5 }),
-      makeThread({ id: "chat-settled", source: "chat", settledAt: 100 }),
-      makeThread({ id: "sched-active", source: "schedule", settledAt: null }),
-      makeThread({ id: "sched-settled", source: "schedule", settledAt: 200 }),
-    ];
-    const inbox = partitionThreads(threads, "inbox");
-    expect(inbox.working.map((t) => t.id)).toEqual(["chat-running"]);
-    expect(inbox.main.map((t) => t.id)).toEqual(["chat-active", "sched-active"]);
-    expect(inbox.settled.map((t) => t.id)).toEqual(["chat-settled", "sched-settled"]);
-  });
-
-  test("partitionThreads keeps every thread in one list in Thread list mode", () => {
-    const threads = [
-      makeThread({ id: "chat-running", status: "running", runningSince: 5 }),
-      makeThread({ id: "chat-settled", settledAt: 100 }),
-      makeThread({ id: "sched-active", source: "schedule" }),
-      makeThread({ id: "sched-settled", source: "schedule", settledAt: 200 }),
-    ];
-    const list = partitionThreads(threads, "list");
-    expect(list.working).toEqual([]);
-    expect(list.settled).toEqual([]);
-    expect(list.main.map((t) => t.id)).toEqual(["chat-running", "chat-settled", "sched-active", "sched-settled"]);
   });
 
   test("time formatters give compact and verbose durations", () => {

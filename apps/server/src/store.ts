@@ -1,7 +1,6 @@
 import { Database } from "bun:sqlite";
 import {
   DEFAULT_PREFERENCES,
-  isSidebarMode,
   isThemePreference,
   readFontPreference,
   type Activity,
@@ -1777,7 +1776,6 @@ export class Store {
     const next: UserPreferences = {
       theme: patch.theme ?? current.theme,
       font: patch.font ?? current.font,
-      sidebarMode: patch.sidebarMode ?? current.sidebarMode,
     };
     this.db
       .query(
@@ -2470,7 +2468,6 @@ function normalizePreferences(value: unknown): UserPreferences {
   return {
     theme: isThemePreference(data.theme) ? data.theme : DEFAULT_PREFERENCES.theme,
     font: readFontPreference(data.font, data.heroFont),
-    sidebarMode: isSidebarMode(data.sidebarMode) ? data.sidebarMode : DEFAULT_PREFERENCES.sidebarMode,
   };
 }
 
