@@ -184,7 +184,7 @@ function AgentProfileForm({
   const canChangeNetwork = auth?.authRequired === true && auth.authenticated;
   const networkHintId = useId();
   const agentId = agent?.id ?? null;
-  const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId).length : 0));
+  const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId && t.source !== "feed").length : 0));
 
   const readyProviders = providerChoices(harnesses);
   const defaultHarness = agent?.harness
