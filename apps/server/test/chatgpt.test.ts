@@ -143,6 +143,44 @@ describe("ChatGPT sign-in", () => {
 });
 
 describe("Staf's agent loop on ChatGPT", () => {
+  test("sends attached images as pixels and replays them from the attachment store", async () => {
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": () => sse(answer("I see the image.")),
+    });
+    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const client = new StafClient(app.url.href);
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
+    try {
+      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+      const image = await client.uploadAttachment(
+        thread.id, new Blob([Buffer.from(png, "base64")], { type: "image/png" }), "fixture.png",
+      );
+      const text = await client.uploadAttachment(thread.id, new Blob(["hello"], { type: "text/plain" }), "fixture.txt");
+      await client.sendMessage(thread.id, "Describe the image.", [image.id, text.id]);
+      await app.chat.waitForThread(thread.id);
+      await client.sendMessage(thread.id, "Can you still see it?");
+      await app.chat.waitForThread(thread.id);
+
+      const imagePart = { type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "auto" };
+      for (const request of calls) {
+        expect(request.body.input[0].content).toEqual([
+          expect.objectContaining({ type: "input_text", text: expect.stringContaining("fixture.txt") }),
+          imagePart,
+        ]);
+      }
+      expect(calls).toHaveLength(2);
+      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+      const history = JSON.stringify(store.loopItems(sessionId));
+      expect(history).toContain(image.id);
+      expect(history).not.toContain(png);
+    } finally {
+      await app.stop();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("streams the answer and its reasoning, then replays the whole history on the next turn", async () => {
     const { adapter, calls } = setup({
       "/backend-api/codex/responses": (_body, call) => sse(call === 1 ? answer("Fried rice.") : answer("With scallions.")),

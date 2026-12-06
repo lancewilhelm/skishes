@@ -54,6 +54,11 @@ export interface TurnRequest {
   mcp?: McpBridgeConfig;
   /** In-process Staf tools scoped to this turn. */
   stafTools?: ReturnType<StafTools["forTurn"]>;
+  /** Image uploads in this message and a lookup scoped to this conversation. */
+  images?: {
+    ids: readonly string[];
+    file(id: string): { path: string; mimeType: string } | null;
+  };
   input: string;
   /**
    * The input for a new session when the saved one is gone: the earlier conversation and

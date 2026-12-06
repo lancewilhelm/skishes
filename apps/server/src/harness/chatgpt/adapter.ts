@@ -7,6 +7,7 @@ import { AnswerText, describeError } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
+import { imageReference, inputWithImages } from "./images.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -112,7 +113,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const lost = request.sessionId !== null && !resumed;
     const text = lost ? (request.inputWithHistory ?? request.input) : request.input;
     // This turn's items: the question, then each response and each tool result.
-    const turn: Item[] = [{ type: "message", role: "user", content: [{ type: "input_text", text }] }];
+    const turn: Item[] = [{
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text }, ...(request.images?.ids.map(imageReference) ?? [])],
+    }];
     let report: TurnUsageReport = lost ? { sessionAction: "recovered" } : {};
     const shell = new AgentShell(this.sandbox(), {
       workspace: request.cwd,
@@ -144,7 +149,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
-          input: [...saved, ...turn],
+          input: await inputWithImages([...saved, ...turn], request.images),
           tools: [
             ...TOOLS,
             ...(this.options.web ? EXA_TOOLS : []),

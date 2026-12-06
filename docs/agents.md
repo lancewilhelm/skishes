@@ -74,6 +74,10 @@ queries and page URLs to Exa. The tools work even when the agent's command sandb
 offline. The free service works without a key. To use your Exa plan's limits, save an
 API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
 
+Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT (Staf)**
+about the image itself. Each model request includes up to eight images and 20 MiB of image
+data, with newer uploads first. The original files stay in the conversation.
+
 The harnesses do not support every setting in the same way:
 
 | Setting | Codex | Antigravity | Claude |

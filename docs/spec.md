@@ -612,8 +612,9 @@ matures. Each slice is used daily before the next one starts.
 4. **Web, images, and long threads.** Web search and page reading use Exa's free hosted
    service. The host owner can save `exa.api_key` in Settings → Secrets to use their
    Exa plan. This works independently of the command sandbox's network setting.
-   Image input, parallel tool calls, and compaction when a thread nears the model's
-   context limit are planned.
+   Image uploads go to ChatGPT as image input. The loop stores references to the files
+   in the conversation's attachment store. Parallel tool calls and compaction when a
+   thread nears the model's context limit are planned.
 5. **Access and network.** The host owner can grant full access to chosen people. Their
    agents can then run commands outside the sandbox, after a plain warning. When an
    agent's network is on, its commands reach the internet through a Staf proxy that
