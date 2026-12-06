@@ -1,5 +1,6 @@
 import {
   DEFAULT_PREFERENCES,
+  retiredProviderReplacement,
   type Activity,
   type AgentArtifactsResponse,
   type AgentInput,
@@ -192,7 +193,7 @@ function readLastChoices(): LastChoices {
  */
 function lastChoice(agentId: string): Partial<Choice> {
   const saved = readLastChoices()[agentId];
-  if (!saved || typeof saved.harness !== "string") return {};
+  if (!saved || typeof saved.harness !== "string" || retiredProviderReplacement(saved.harness)) return {};
   return { harness: saved.harness, model: saved.model ?? null, effort: saved.effort ?? null };
 }
 

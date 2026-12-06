@@ -1,6 +1,6 @@
 import {
   GOOGLE_SERVICES,
-  harnessToolsForAgent,
+  builtInToolsForAgent,
   STAF_TOOL_CATALOG,
   type AgentSummary,
   type StafToolDefinition,
@@ -20,7 +20,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const coreTools = STAF_TOOL_CATALOG.filter((tool) => !tool.integration);
   const integrationTools = STAF_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
   const hasCustom = STAF_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
-  const harnessTools = harnessToolsForAgent(agent);
+  const builtIn = builtInToolsForAgent(agent);
   const google = integrations?.google ?? null;
 
   const toggle = async (toolId: StafToolId, enabled: boolean) => {
@@ -88,7 +88,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
           <div>
             <h3 className="tools-section-title">Staf tools</h3>
             <p className="tasks-intro">
-              Built-in Staf tools available to {agent.name} across every provider. All default tools start enabled;
+              Tool permissions for {agent.name} on models that support tool calls. All default tools start enabled;
               turn off any tool that this agent should not use.
             </p>
           </div>
@@ -136,44 +136,38 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
       <section className="tools-section">
         <div className="tools-head">
           <div>
-            <h3 className="tools-section-title">Built-in {harnessTools.harnessLabel} tools</h3>
-            <p className="tasks-intro">
-              Provided by {agent.name}&apos;s default harness ({harnessTools.harnessLabel}). If you switch providers
-              inside a thread, that provider&apos;s built-in tools apply instead.
-            </p>
+            <h3 className="tools-section-title">Built-in tools</h3>
+            <p className="tasks-intro">Available when the model supports tool calls.</p>
           </div>
         </div>
 
-        {harnessTools.capabilities.length > 0 && (
-          <div className="tool-list">
-            {harnessTools.capabilities.map((cap) => (
-              <article key={cap.id} className={`tool-card readonly${cap.status === "off" ? " disabled" : ""}`}>
-                <div className="tool-card-top">
-                  <div className="tool-card-title">
-                    <h4>{cap.name}</h4>
-                    <p className="tool-card-desc">{cap.description}</p>
-                  </div>
-                  <span className={`tool-status ${cap.status}`}>{cap.statusLabel}</span>
+        <div className="tool-list">
+          {builtIn.map((cap) => (
+            <article key={cap.id} className={`tool-card readonly${cap.status === "off" ? " disabled" : ""}`}>
+              <div className="tool-card-top">
+                <div className="tool-card-title">
+                  <h4>{cap.name}</h4>
+                  <p className="tool-card-desc">{cap.description}</p>
                 </div>
+                <span className={`tool-status ${cap.status}`}>{cap.statusLabel}</span>
+              </div>
 
-                {cap.names && cap.names.length > 0 && (
-                  <div className="tool-chips">
-                    {cap.names.map((name) => (
-                      <code key={name} className="tool-chip">
-                        {name}
-                      </code>
-                    ))}
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
+              {cap.names && cap.names.length > 0 && (
+                <div className="tool-chips">
+                  {cap.names.map((name) => (
+                    <code key={name} className="tool-chip">
+                      {name}
+                    </code>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
 
-        {harnessTools.disabledNote && <p className="field-note">{harnessTools.disabledNote}</p>}
         <p className="field-note">
-          Harness access settings (<code>network</code>, <code>writableFolders</code>, and <code>harnessApps</code>)
-          are edited in <code>~/.staf/agents/{agent.id}/agent.json</code>.
+          Command networking is under Profile → Access. Extra writable folders (<code>writableFolders</code>) are set in
+          the agent&apos;s <code>agent.json</code>.
         </p>
       </section>
     </div>

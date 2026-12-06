@@ -1,3 +1,4 @@
+import { callTool } from "./fixtures/staf-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -194,25 +195,6 @@ function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Re
   return { app, paths, harness, url, client: new StafClient(url) };
 }
 
-async function mcpCall(url: string, token: string, name: string, args: Record<string, unknown> = {}): Promise<any> {
-  const res = await fetch(`${url}/api/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      "x-staf-client": "mcp-bridge",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
-  expect(res.ok).toBe(true);
-  return res.json();
-}
-
 describe("Gmail integration (slice 4b)", () => {
   test("direct OAuth PKCE connect flow shares one person-scoped login across multiple agents", async () => {
     const fakeGoogle = createFakeGoogleFetch();
@@ -262,16 +244,15 @@ describe("Gmail integration (slice 4b)", () => {
     const pDefault = harness.nextTurn();
     await client.sendMessage(tDefault.id, "Check my mail");
     const turnDefault = await pDefault;
-    const tokDefault = turnDefault.mcp!.env.STAF_RUN_TOKEN!;
 
-    const blockedSearch = await mcpCall(url, tokDefault, "gmail_search", { query: "flight" });
-    expect(blockedSearch.result.isError).toBe(true);
-    expect(blockedSearch.result.content[0].text).toContain("disabled for this agent");
+    const blockedSearch = await callTool(turnDefault, "gmail_search", { query: "flight" });
+    expect(blockedSearch.isError).toBe(true);
+    expect(blockedSearch.text).toContain("disabled for this agent");
 
     // Setup status works on default agent without granting email access and reports agentAccess.
-    const setupStatus = await mcpCall(url, tokDefault, "gmail_setup_status");
-    expect(setupStatus.result.isError).toBe(false);
-    const setupData = JSON.parse(setupStatus.result.content[0].text);
+    const setupStatus = await callTool(turnDefault, "gmail_setup_status");
+    expect(setupStatus.isError).toBe(false);
+    const setupData = setupStatus.data;
     expect(setupData.connected).toBe(true);
     expect(setupData.agentAccess).toEqual({ read: false, write: false });
     expect(setupData.setupNote).toContain("turned off for this agent");
@@ -293,26 +274,25 @@ describe("Gmail integration (slice 4b)", () => {
     const pReader = harness.nextTurn();
     await client.sendMessage(tReader.id, "Find my flight email");
     const turnReader = await pReader;
-    const tokReader = turnReader.mcp!.env.STAF_RUN_TOKEN!;
 
-    const searchRes = await mcpCall(url, tokReader, "gmail_search", { query: "flight" });
-    expect(searchRes.result.isError).toBe(false);
-    const searchData = JSON.parse(searchRes.result.content[0].text);
+    const searchRes = await callTool(turnReader, "gmail_search", { query: "flight" });
+    expect(searchRes.isError).toBe(false);
+    const searchData = searchRes.data;
     expect(searchData._untrustedExternalContent).toContain("prompt injection");
     expect(searchData.messages).toHaveLength(1);
     expect(searchData.messages[0].subject).toBe("Your flight tomorrow");
 
-    const msgRes = await mcpCall(url, tokReader, "gmail_get_message", { messageId: "msg-1" });
-    expect(msgRes.result.isError).toBe(false);
-    const msgData = JSON.parse(msgRes.result.content[0].text);
+    const msgRes = await callTool(turnReader, "gmail_get_message", { messageId: "msg-1" });
+    expect(msgRes.isError).toBe(false);
+    const msgData = msgRes.data;
     expect(msgData.message.body).toContain("gate is B12");
     expect(msgData.message.attachments).toEqual([
       { filename: "boarding-pass.pdf", mimeType: "application/pdf", sizeBytes: 42000 },
     ]);
 
-    const labelsRes = await mcpCall(url, tokReader, "gmail_list_labels");
-    expect(labelsRes.result.isError).toBe(false);
-    expect(JSON.parse(labelsRes.result.content[0].text).count).toBe(2);
+    const labelsRes = await callTool(turnReader, "gmail_list_labels");
+    expect(labelsRes.isError).toBe(false);
+    expect(labelsRes.data.count).toBe(2);
 
     harness.release();
     await app.chat.idle();
@@ -343,24 +323,23 @@ describe("Gmail integration (slice 4b)", () => {
     const turnPromise = harness.nextTurn();
     await client.sendMessage(thread.id, "Draft and send a reply");
     const turn = await turnPromise;
-    const token = turn.mcp!.env.STAF_RUN_TOKEN!;
 
     // 1. Draft creation runs without blocking approval.
-    const draftRes = await mcpCall(url, token, "gmail_create_draft", {
+    const draftRes = await callTool(turn, "gmail_create_draft", {
       to: "friend@example.com",
       subject: "Quick note",
       body: "See you at 7!",
       replyToMessageId: "msg-1",
     });
-    expect(draftRes.result.isError).toBe(false);
-    expect(JSON.parse(draftRes.result.content[0].text)).toMatchObject({
+    expect(draftRes.isError).toBe(false);
+    expect(draftRes.data).toMatchObject({
       created: true,
       draftId: "draft-1",
       threadId: "thr-1",
     });
 
     // 2. Sending an email pauses for approval; rejecting sends nothing.
-    const rejectedCall = mcpCall(url, token, "gmail_send_message", {
+    const rejectedCall = callTool(turn, "gmail_send_message", {
       to: "boss@example.com",
       subject: "Day off",
       body: "Taking Friday off.",
@@ -372,8 +351,8 @@ describe("Gmail integration (slice 4b)", () => {
     await client.rejectPendingRequest(pending1.id, { note: "Not yet" });
 
     const rejectedRes = await rejectedCall;
-    expect(rejectedRes.result.isError).toBe(false);
-    expect(JSON.parse(rejectedRes.result.content[0].text)).toMatchObject({
+    expect(rejectedRes.isError).toBe(false);
+    expect(rejectedRes.data).toMatchObject({
       sent: false,
       approved: false,
       decision: "rejected",
@@ -381,7 +360,7 @@ describe("Gmail integration (slice 4b)", () => {
     expect(fakeGoogle.calls.some((c) => c.url.endsWith("/messages/send"))).toBe(false);
 
     // 3. Approving sends the email through Gmail API.
-    const approvedCall = mcpCall(url, token, "gmail_send_message", {
+    const approvedCall = callTool(turn, "gmail_send_message", {
       to: "friend@example.com",
       subject: "Dinner",
       body: "See you at 7!",
@@ -391,8 +370,8 @@ describe("Gmail integration (slice 4b)", () => {
     await client.approvePendingRequest(pending2.id);
 
     const approvedRes = await approvedCall;
-    expect(approvedRes.result.isError).toBe(false);
-    expect(JSON.parse(approvedRes.result.content[0].text)).toMatchObject({
+    expect(approvedRes.isError).toBe(false);
+    expect(approvedRes.data).toMatchObject({
       sent: true,
       approved: true,
       messageId: "msg-sent-1",
@@ -400,7 +379,7 @@ describe("Gmail integration (slice 4b)", () => {
     expect(fakeGoogle.calls.some((c) => c.url.endsWith("/messages/send"))).toBe(true);
 
     // 4. Modifying labels also requires approval.
-    const labelCall = mcpCall(url, token, "gmail_modify_labels", {
+    const labelCall = callTool(turn, "gmail_modify_labels", {
       messageIds: ["msg-1"],
       removeLabelIds: ["INBOX", "UNREAD"],
     });
@@ -410,8 +389,8 @@ describe("Gmail integration (slice 4b)", () => {
     await client.approvePendingRequest(pending3.id);
 
     const labelRes = await labelCall;
-    expect(labelRes.result.isError).toBe(false);
-    expect(JSON.parse(labelRes.result.content[0].text)).toMatchObject({
+    expect(labelRes.isError).toBe(false);
+    expect(labelRes.data).toMatchObject({
       modified: true,
       approved: true,
       modifiedCount: 1,
@@ -559,7 +538,7 @@ describe("Gmail integration (slice 4b)", () => {
     expect(afterBlocked.lastRunStatus).toBe("failed");
     expect(afterBlocked.lastRunError).toContain("cannot be called from a background script");
 
-    // 4) Updating tools on an agent resets saved sessionId on idle threads so Codex reloads MCP tools.
+    // 4) Updating tools on an agent resets saved sessionId on idle threads so the next turn gets the updated tool list.
     const briefing = await client.createAgent({
       name: "Morning Intel",
       harness: "codex",

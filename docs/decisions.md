@@ -3,6 +3,20 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Run every agent turn in Staf's own loop
+
+Staf uses one loop for conversations and tools. That gives each provider the same
+workspace rules, integrations, and approvals. The Codex, Antigravity, and Claude Code
+agent adapters and the MCP bridge are retired. Claude Subscription still uses the signed-in
+Claude Code CLI as its model client. Scheduled scripts still call tools through `staf tool`
+with a token that expires when the script ends.
+
+At startup, Codex and Antigravity assignments move to ChatGPT (Staf), and old Claude Code
+assignments move to Claude Subscription. Staf resets the old model settings and clears the
+active session so that the next reply can use Staf's saved history. The startup change
+keeps conversation data and schedules, and leaves old transcript files on disk. People
+who used Codex sign in to ChatGPT (Staf) separately.
+
 ## 2026-12-06 — Start each person with a walkthrough instead of a default agent
 
 Staf used to give every person an agent named Staf (ID `default`) that could not be

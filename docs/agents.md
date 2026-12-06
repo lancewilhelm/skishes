@@ -12,18 +12,18 @@ about what it should help with.
 ├─ agent.json      settings (you edit this; the agent cannot)
 ├─ AGENTS.md       instructions (you edit this; the agent cannot)
 ├─ workspace/      the agent's working folder
-└─ home/           the agent's home folder, on Staf's own loop only
+└─ home/           the agent's home folder
 ```
 
 Each person in the household has their own agents. The owner's person ID is `default`.
 The agent ID is the folder name. It uses lowercase letters, digits, and dashes, such as
 `travel` or `kids-homework`.
 
-**The workspace** is where the harness runs. The agent can create, edit, and run files
+**The workspace** is where the agent works. The agent can create, edit, and run files
 there: notes, scripts, skills, and outputs such as reports. Files that the agent makes
 stay there between conversations.
 
-**The home folder** is used only by Staf's own agent loop (`chatgpt`). It is the
+**The home folder** is the
 agent's `$HOME` and `~/`, so packages that the agent installs, such as a Python virtual
 environment or `pip install --user` packages, stay there between conversations. The
 agent's commands cannot see your own home folder or Staf's data.
@@ -33,9 +33,8 @@ When you send attachments, Staf puts the files together in a new
 copy fails, you can retry with the same uploads. On a separately mounted
 workspace, the files appear directly in the workspace with an `upload-` prefix.
 
-**`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** The harness sandbox
-only lets the agent write to its workspace, so a prompt injection in an email or a web
-page cannot make the agent grant itself more access or rewrite its own instructions.
+**`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
+file tools and command sandbox protect these files from changes by the agent.
 
 ## Settings
 
@@ -45,12 +44,11 @@ defaults shown.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `"Staf"` | The name shown for the agent. |
-| `harness` | `"codex"` | The default harness for new conversations: `codex`, `antigravity`, `claude`, or `chatgpt`. See below. |
-| `model` | `null` | The default model, such as `"gpt-6.2-sol"`, `"sonnet"`, or `"gemini-4-neon"`, or `null` for the harness's default. |
+| `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
+| `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"sonnet"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
-| `fast` | `false` | Whether to use the harness's fast mode. It costs more; see below. |
+| `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
-| `harnessApps` | `[]` | Apps that come with the harness account, by name or ID. See below. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
 | `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
@@ -58,19 +56,17 @@ defaults shown.
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
 
-### Harnesses
+### Model providers
 
-| `harness` | Runs | Sign-in |
+| `harness` | Provider | Set it up |
 |---|---|---|
-| `codex` | ChatGPT through `codex app-server` | Staf's own: `staf login codex` |
-| `antigravity` | Gemini through `agy acp` | Your Antigravity sign-in (run `agy` once) |
-| `claude` | Claude through `claude -p` | Your Claude Code sign-in (run `claude` once) |
-| `claude-subscription` | **Claude Subscription** through Staf's own agent loop. **Experimental.** | Your Claude Code sign-in (run `claude auth login` on the host) |
-| `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental.** It runs commands and works with files in Staf's sandbox and can use the Staf tools that you enable for the agent. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
+| `chatgpt` | ChatGPT (Staf) | **Settings → Providers** or `staf login chatgpt` |
+| `claude-subscription` | Claude Subscription (experimental) | `claude auth login` on the host |
+| `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
+| `local` | OpenAI-compatible local model | **Settings → Providers** |
 
-The **Tools** tab controls Staf tools for both **ChatGPT (Staf)** and external harnesses.
-When a tool needs approval or private input, Staf shows a card in the conversation and
-pauses the answer until you respond.
+The **Tools** tab controls what Staf can use on this agent's behalf. When a tool needs
+approval or private input, Staf shows a card in the conversation and waits for you.
 
 **Claude Subscription** requires Claude Code 2.1.337 or newer on the Staf host. Run
 `claude auth login` as the user who runs Staf, then check **Settings → Providers**.
@@ -78,14 +74,9 @@ Pick **Claude Subscription** once it shows **Ready**. Claude Code uses your plan
 Staf runs the tools and keeps the conversation history. Any extra usage that you enable
 is billed according to your Claude plan.
 
-The model picker offers providers that are ready for the current chat or task. It also
-shows the provider that is already selected. When you sign in to **ChatGPT (Staf)**,
-Staf moves existing Codex agents, conversations, and scheduled tasks to **ChatGPT (Staf)**
-and uses it for new agents by default. If you are already signed in when you update,
-the switch happens when Staf starts. Any Codex answer that is in progress finishes first.
-Staf keeps the conversation history and schedule, and uses the new provider's default
-model, reasoning level, and speed. The old Codex setup is available in **Settings → Providers**
-until you sign in to **ChatGPT (Staf)**.
+The model picker shows ready providers and the one that the conversation already uses.
+If you upgraded from a release with Codex, Claude Code, or Antigravity, see
+[Upgrading from the old runtimes](deployment.md#upgrading-from-the-old-runtimes).
 
 The signed-in host owner can set up **OpenAI API**, **Anthropic API**, **OpenRouter**,
 and **Local model** under **Settings → Providers**. Open **Other providers** to find a
@@ -96,7 +87,7 @@ calls for a local server only when its models support them. The local provider s
 text to the server. Staf saves API keys on the host and uses them only for provider
 requests.
 
-**ChatGPT (Staf)** uses Exa to search the web and read public pages. Staf sends the search
+Staf uses Exa to search the web and read public pages. Staf sends the search
 queries and page URLs to Exa. The tools work even when the agent's command sandbox is
 offline. The free service works without a key. To use your Exa plan's limits, save an
 API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
@@ -105,54 +96,12 @@ Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT (
 about the image itself. Each model request includes up to eight images and 20 MiB of image
 data, with newer uploads first. The original files stay in the conversation.
 
-When the conversation nears the model's context limit, **ChatGPT (Staf)** condenses the
-earlier context that it receives. You can still read the full conversation in Staf.
+When the conversation nears the model's context limit, **ChatGPT (Staf)** can condense
+the context that it receives. Staf keeps the full conversation visible.
 
-The harnesses do not support every setting in the same way:
-
-| Setting | Codex | Antigravity | Claude |
-|---|---|---|---|
-| `network` | Yes | **No**: commands never reach the network. Its own web search still works. | Yes |
-| `harnessApps` | Yes | Not applicable | Not applicable |
-| `writableFolders` | Yes | **No**: the agent can write only to its workspace, and the answer shows a note. | Yes |
-
-In every harness, commands run in the harness's sandbox, file changes outside the
-workspace and the writable folders are refused, and the agent's own instructions come
-from `AGENTS.md`. Staf keeps the person's own setup for each harness (global
-instructions, hooks, skills, plugins, and MCP servers) out of Staf runs.
-
-Claude Code runs with restricted file tools and a required shell sandbox.
-Claude can use its workspace and the folders you grant in `writableFolders`.
-Staf explicitly protects its data directory even when you set a custom
-`STAF_HOME`. Claude Code also restricts reads of home directories and mounted
-volumes while allowing the system files its commands need. Use directory
-names without wildcard characters so Claude treats each grant as a literal
-path. [Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing#filesystem-isolation)
-
-When Staf refuses a step on Antigravity, Antigravity ends the answer there. The answer
-then says which step Staf refused.
-
-### Harness apps
-
-The ChatGPT account that Codex signs in with can have apps connected to it, such as
-Gmail, Google Drive, or Expedia. **Staf turns all of them off by default.** These apps
-belong to the account, not to a person in Staf, so they would give every agent, including
-a second person's, access to the account owner's mail and files. Staf also cannot put its own
-approvals in front of them.
-
-To allow some of them for one agent:
-
-1. Run `staf apps` to list the connected apps. The first run can take a minute.
-2. Add the names to `harnessApps`, for example `["Expedia"]`.
-
-Allowed apps cannot take actions that the app marks as destructive, such as sending or
-deleting. Searching and reading still work. If a name does not match a connected app,
-the answer shows a "Skipped the app" step, and the conversation continues without it.
-
-Codex's computer use, browser use, and plugin features are always off in Staf. For
-Claude, Staf allows only these built-in tools: Bash, Read, Edit, Write, WebSearch,
-WebFetch, and Skill. Claude account features such as publishing pages, remote triggers,
-and push notifications are off.
+Staf applies the same scope to commands and files for each provider. Tools can use the
+agent's workspace, home, and the writable folders that you grant. The agent's command
+networking setting controls whether sandboxed commands reach the network.
 
 ### Writable folders
 
@@ -169,15 +118,6 @@ somewhere else, such as a builder agent that edits a project:
 
 ## Examples
 
-A travel agent that can search Expedia:
-
-```json
-{
-  "name": "Travel",
-  "harnessApps": ["Expedia"]
-}
-```
-
 An agent that only answers from the web, with no network access for its own commands:
 
 ```json
@@ -187,14 +127,13 @@ An agent that only answers from the web, with no network access for its own comm
 }
 ```
 
-A Gemini agent that thinks less, for faster answers:
+An agent that uses Haiku through a Claude subscription:
 
 ```json
 {
-  "name": "Gemini",
-  "harness": "antigravity",
-  "model": "gemini-4-neon",
-  "effort": "low"
+  "name": "Quick Check",
+  "harness": "claude-subscription",
+  "model": "haiku"
 }
 ```
 
@@ -341,14 +280,13 @@ For Staf's own agent loop, sandboxed commands use the proxy for HTTP and HTTPS. 
 proxy allows public destinations. A host owner can [grant access to a specific
 private service or grant full command access](deployment.md#command-network-access).
 
-The host owner can set `network`, `writableFolders`, and `harnessApps` in `agent.json`.
-Use that file to change extra writable folders and account apps.
+The host owner can set `network` and `writableFolders` in `agent.json`.
 
 You can also create an agent by hand:
 
 ```sh
 mkdir -p ~/.staf/people/default/agents/travel
-echo '{ "name": "Travel", "harnessApps": ["Expedia"] }' > ~/.staf/people/default/agents/travel/agent.json
+echo '{ "name": "Travel", "harness": "chatgpt" }' > ~/.staf/people/default/agents/travel/agent.json
 echo "You help plan trips. Prefer refundable options." > ~/.staf/people/default/agents/travel/AGENTS.md
 staf ask --agent travel "Find a hotel in Lisbon for December 12."
 ```
@@ -356,8 +294,7 @@ staf ask --agent travel "Find a hotel in Lisbon for December 12."
 Staf creates the `workspace/` folder the first time the agent runs. Changes to
 `agent.json` and `AGENTS.md` apply to the next message; you do not need to restart Staf.
 
-**Deleting an agent** deletes its conversations and scheduled tasks, including the
-harnesses' copies, and moves its folder, with its workspace, to `~/.staf/trash/agents/`.
+**Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.staf/trash/agents/`.
 Any agent can be deleted. Deleting a person's last agent opens the first-run walkthrough
 again.
 
@@ -399,12 +336,10 @@ menu button in the top-left corner to reach the same sidebar.
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
   message stays in the feed. To do this sooner, choose **Start fresh** from the ⋯ button in
   the feed's header. The host owner turns this on or off, and sets when it happens, under
-  **Settings → Conversations**. It works on the providers of Staf's own loop. Codex and
-  Claude Code compact inside their own sessions, so on those only **Start fresh** applies.
-- **See the agent's threads.** The current agent's open threads sit under its row, newest
-  first, with up to eight of them. **All threads** opens the agent's **Threads** tab, which
-  lists every thread, open and settled, with where each one started. Its search box finds
-  threads by title. The agent's header switches between the **Feed** and **Threads** tabs.
+  **Settings → Conversations**.
+- **See the agent's threads.** The agent's **Threads** tab
+  lists every thread, open and settled, with where each one started. In **Settings →
+  Appearance**, you can also show up to eight open threads under the agent's row.
 - **Start a new thread** with the current agent with the pen icon at the top of the
   sidebar, or with the message box in the **Threads** tab. A new thread starts empty and
   leaves nothing in the feed. In a thread, the button next to its title goes back to the
@@ -438,29 +373,19 @@ In the terminal, `staf ask` and `staf chat` take `--harness`, `--model`, `--effo
 `--fast` or `--no-fast`:
 
 ```sh
-staf ask --harness claude --model haiku --effort low "Summarize today's weather in Lisbon."
+staf ask --harness claude-subscription --model haiku "Summarize today's weather in Lisbon."
 staf ask --harness claude-subscription --model sonnet "List the files in my workspace."
 staf ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
 ```
 
-Model IDs come from each harness, and the agent panel and model menu list them:
-
-- **ChatGPT** lists its models and the levels of each, from `low` to `ultra`.
-- **Claude** lists aliases such as `opus` (the newest Opus) and full model IDs such as
-  `claude-opus-4-8`. An alias moves to the next model when Anthropic releases one.
-- **Claude Subscription** offers the Sonnet, Opus, and Haiku aliases. Sonnet is the
-  default, and fast mode is off.
-- **Gemini** lists each level as a separate model, such as `gemini-4-neon-high`. Staf
-  shows one model, `gemini-4-neon`, with its levels, and asks Antigravity for the matching
-  one.
+The model picker lists the models from each provider and their available settings.
+Claude Subscription uses the Sonnet, Opus, and Haiku aliases, with Sonnet as the default.
 
 ### Fast mode costs more
 
 | Provider | Fast mode | Cost |
 |---|---|---|
 | ChatGPT | Codex's "Fast" service tier, 1.5–2× faster | Uses more of the ChatGPT plan's limits on most models |
-| Claude | Claude Code's fast mode, on Opus and Fable models | **Billed to usage credits on top of the Claude plan**, so it costs money |
-| Gemini | None | |
 
 Fast mode is off unless an agent or a conversation turns it on. Staf shows what it costs
 next to the switch.

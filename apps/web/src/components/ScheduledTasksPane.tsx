@@ -1,6 +1,5 @@
 import {
   formatScheduleSummary,
-  SCHEDULE_BLOCKED_HARNESSES,
   type AgentSummary,
   type CreateScheduledTaskRequest,
   type ScheduledTask,
@@ -59,8 +58,6 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
     );
   }
 
-  const agentBlocked = SCHEDULE_BLOCKED_HARNESSES.has(agent.harness);
-
   const openRunThread = (threadId: string) => {
     closeAgentPanel();
     openThread(threadId);
@@ -84,13 +81,6 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
           New task
         </button>
       </div>
-
-      {agentBlocked && (
-        <p className="field-note tasks-warn">
-          {agent.name} uses Gemini by default, which cannot run prompt-based scheduled tasks yet. Pick ChatGPT or
-          Claude on each task below, or use a script-only task.
-        </p>
-      )}
 
       {tasks.length === 0 ? (
         <div className="tasks-empty">
@@ -217,12 +207,6 @@ function TaskForm({
   const harnesses = useHarnesses();
   const models = useStore((s) => s.models);
 
-  const agentBlocked = SCHEDULE_BLOCKED_HARNESSES.has(agent.harness);
-  const fallbackHarness =
-    harnesses.find((h) => !SCHEDULE_BLOCKED_HARNESSES.has(h.id) && h.ready)?.id ??
-    harnesses.find((h) => !SCHEDULE_BLOCKED_HARNESSES.has(h.id))?.id ??
-    "codex";
-
   const [name, setName] = useState(task?.name ?? "");
   const [script, setScript] = useState(task?.script ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
@@ -246,10 +230,10 @@ function TaskForm({
   );
 
   const [useAgentDefault, setUseAgentDefault] = useState(
-    !agentBlocked && (task ? task.harness === null && task.model === null && task.effort === null && !task.fast : true),
+    task ? task.harness === null && task.model === null && task.effort === null && !task.fast : true,
   );
   const [harness, setHarness] = useState(
-    task?.harness ?? (agentBlocked ? fallbackHarness : agent.harness),
+    task?.harness ?? agent.harness,
   );
   const [model, setModel] = useState<string | null>(task?.model ?? null);
   const [effort, setEffort] = useState<string | null>(task?.effort ?? null);
@@ -537,19 +521,17 @@ function TaskForm({
         {!isScriptOnly && (
           <div className="field">
             <span>Model</span>
-          {!agentBlocked && (
-            <label className="task-override-row">
-              <input
-                type="checkbox"
-                checked={useAgentDefault}
-                onChange={(e) => {
-                  setUseAgentDefault(e.target.checked);
-                  if (e.target.checked) setPickerOpen(false);
-                }}
-              />
-              <span>Use {agent.name}'s default ({agent.harnessLabel})</span>
-            </label>
-          )}
+          <label className="task-override-row">
+            <input
+              type="checkbox"
+              checked={useAgentDefault}
+              onChange={(e) => {
+                setUseAgentDefault(e.target.checked);
+                if (e.target.checked) setPickerOpen(false);
+              }}
+            />
+            <span>Use {agent.name}'s default ({agent.harnessLabel})</span>
+          </label>
           {!useAgentDefault && (
             <div className="agent-model-picker" ref={pickerRoot}>
               <button
@@ -576,8 +558,6 @@ function TaskForm({
                     value={{ harness, model, effort, fast }}
                     harnesses={harnesses}
                     models={models}
-                    disabledProviders={SCHEDULE_BLOCKED_HARNESSES}
-                    disabledProviderReason="Unavailable for schedules"
                     onChange={applyChoice}
                     footer={
                       <div className="menu-footer-row">

@@ -190,7 +190,7 @@ function AgentProfileForm({
   const defaultHarness = agent?.harness
     ?? readyProviders.find((provider) => provider.id === "chatgpt")?.id
     ?? readyProviders[0]?.id
-    ?? "codex";
+    ?? "chatgpt";
 
   const [name, setName] = useState(agent?.name ?? "");
   const [harness, setHarness] = useState(defaultHarness);
@@ -439,16 +439,13 @@ function AgentProfileForm({
 
 function AccessSummary({ agent }: { agent: AgentSummary }) {
   const folders = agent.writableFolders.length ? agent.writableFolders.join(", ") : "None";
-  const apps = agent.harnessApps.length ? agent.harnessApps.join(", ") : "None";
   return (
     <>
       <dl>
         <dt>Extra writable folders</dt>
         <dd>{folders}</dd>
-        <dt>ChatGPT account apps</dt>
-        <dd>{apps}</dd>
       </dl>
-      <p className="field-note">Set extra folders and account apps in the agent’s <code>agent.json</code> file.</p>
+      <p className="field-note">Set extra folders in the agent’s <code>agent.json</code> file.</p>
     </>
   );
 }

@@ -399,13 +399,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
-        const previousNetwork = edit.network === undefined ? undefined : options.agents.get(id, ctx.person.id)?.access.network;
         const agent = options.agents.update(id, edit, ctx.person.id);
-        if (edit.tools !== undefined) {
-          chat.resetSessionsForAgent(agent.id, ctx.person.id);
-        } else if (previousNetwork !== undefined && previousNetwork !== agent.access.network) {
-          chat.resetSessionsForAgent(agent.id, ctx.person.id, "codex");
-        }
+        if (edit.tools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
       }),
@@ -841,7 +836,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       tools: agent.tools,
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
-      harnessApps: agent.access.harnessApps,
     };
   }
 

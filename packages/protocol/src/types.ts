@@ -19,7 +19,7 @@ export interface ThreadSummary {
   id: string;
   title: string;
   agentId: string;
-  /** Harness that runs this thread, such as "codex". It can change during the conversation. */
+  /** The provider that answers in this thread, such as "chatgpt". It can change during the conversation. */
   harness: string;
   /** Model that the thread asks for, or null for the harness's default. */
   model: string | null;
@@ -470,11 +470,11 @@ export interface ApproveMemoryRequest {
 export interface AgentSummary {
   id: string;
   name: string;
-  /** The default harness ID for new conversations, such as "codex". */
+  /** The default provider ID for new conversations, such as "chatgpt". */
   harness: string;
-  /** Harness name to show, such as "ChatGPT". */
+  /** Provider name to show, such as "ChatGPT (Staf)". */
   harnessLabel: string;
-  /** The default model, or null for the harness's default. */
+  /** The default model, or null for the provider's default. */
   model: string | null;
   /** The default reasoning level, or null for the model's default. */
   effort: string | null;
@@ -488,9 +488,8 @@ export interface AgentSummary {
   tools: Record<StafToolId, boolean>;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
-  /** Access settings that the host owner edits in agent.json. */
+  /** Extra writable folders, which the host owner edits in agent.json. */
   writableFolders: string[];
-  harnessApps: string[];
 }
 
 /** Fields that the API can change on an agent. */
@@ -532,6 +531,17 @@ export interface HarnessInfo {
 
 export const MODEL_PROVIDER_IDS = ["openai", "anthropic", "openrouter", "local"] as const;
 export type ModelProviderId = (typeof MODEL_PROVIDER_IDS)[number];
+
+/** Provider IDs that replace an older Staf runtime. Saved assignments use these on upgrade. */
+export function retiredProviderReplacement(id: string): string | undefined {
+  switch (id) {
+    case "codex":
+    case "antigravity":
+      return "chatgpt";
+    case "claude":
+      return "claude-subscription";
+  }
+}
 
 export interface ModelProviderConfiguration {
   hasKey: boolean;

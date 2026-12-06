@@ -1,6 +1,5 @@
 import type { Activity, HarnessInfo, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
 import type { AgentAccess } from "../agents.ts";
-import type { McpBridgeConfig } from "../mcp/tokens.ts";
 import type { StafTools } from "../staf-tools.ts";
 
 /** Harness-reported timing, model, and usage metadata captured during a turn. */
@@ -39,7 +38,7 @@ export interface TurnRequest {
   sessionId: string | null;
   /** The agent's workspace, used as the working directory. */
   cwd: string;
-  /** What the agent may reach: network, harness apps, and extra writable folders. */
+  /** What the agent may reach: network and extra writable folders. */
   access: AgentAccess;
   /** Staf's instructions for this run, added to the harness's own. */
   instructions: string;
@@ -52,8 +51,6 @@ export interface TurnRequest {
   effort: string | null;
   /** Whether to use fast mode. Adapters ignore it when the model has none. */
   fast: boolean;
-  /** Optional local Staf MCP bridge configuration for this run. */
-  mcp?: McpBridgeConfig;
   /** In-process Staf tools scoped to this turn. */
   stafTools?: ReturnType<StafTools["forTurn"]>;
   /** Image uploads in this message and a lookup scoped to this conversation. */
@@ -74,8 +71,6 @@ export interface TurnRequest {
 
 export interface HarnessAdapter {
   readonly id: string;
-  /** Runs Staf tools directly and accepts Staf image attachments. */
-  readonly native?: true;
   /** Short name, such as "ChatGPT". */
   readonly label: string;
   /** Reports whether the harness can run, without starting a turn. */
@@ -85,13 +80,13 @@ export interface HarnessAdapter {
   /** Runs one turn. The promise settles when the turn ends; it never rejects. */
   runTurn(request: TurnRequest): Promise<TurnOutcome>;
   /**
-   * Sends one request with no tools and returns the answer's text, without a session. Staf's
-   * own loop has it, and Staf uses it to summarize a feed when it compacts.
+   * Sends one request with no tools and returns the answer's text, without a session. Staf
+   * uses it to summarize a feed when it compacts.
    */
   complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
-  /** Starts a sign-in that Staf keeps for this harness. Absent when the harness uses this computer's sign-in. */
+  /** Starts a sign-in that Staf keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
   startLogin?(): Promise<LoginStart>;
-  /** Deletes the harness's own copy of a conversation. Throws if it exists and cannot be deleted. */
+  /** Deletes the provider's saved copy of a conversation. Throws if it exists and cannot be deleted. */
   deleteSession(sessionId: string): Promise<void>;
   /** Stops any process that the adapter started. */
   close(): Promise<void>;

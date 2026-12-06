@@ -1,6 +1,6 @@
 ---
 name: verify-staf
-description: Drive a disposable, isolated Staf host (web app in headless Chrome, and the staf CLI) on the fake harness, or on real Codex and Claude Code turns, to prove that a change works the way a household member would use it. Use after changing apps/server, apps/web, or packages/protocol behavior, before calling the work done, or when asked to verify, reproduce, or screenshot Staf.
+description: Verify Staf behavior with the browser and CLI on a disposable host. Use after changing apps/server, apps/web, or packages/protocol, or when asked to verify, reproduce, or screenshot Staf.
 ---
 
 # Verify Staf
@@ -11,11 +11,9 @@ host process over HTTP and server-sent events:
 - **Web app** (primary): the React app that the host serves at `/`.
 - **CLI**: `staf ask`, `staf chat`, `staf threads`, `staf memory`, `staf auth`, and others.
 
-Most journeys run on the fake harness, which needs no model. The real-harness journey runs real
-Codex and Claude Code turns, which also covers the MCP bridge that harnesses call. The Google
-Calendar journey runs real turns against a fake Google server, and the Discord and Slack journey
-runs against a fake Discord and a fake Slack. Antigravity, `staf tool` for
-scheduled scripts, Gmail's own tools, and Web Push are not covered yet.
+Most journeys use the fake provider. Use [Real providers](features/real-providers.md)
+when a check depends on a signed-in model. Fake Google, Discord, and Slack services let
+their journeys exercise Staf's integrations without touching real accounts.
 
 Everything goes through one helper, `scripts/staf-verify.sh`. Run it from anywhere. It finds the
 repo from its own path. Below, `$V` means
@@ -66,27 +64,16 @@ fake turn fail with that error.
 ### Real mode
 
 ```sh
-$V login codex             # once per machine; a person finishes ChatGPT's sign-in in the browser
-$V login chatgpt           # once per machine, for Staf's own agent loop; a person enters the code
+$V login chatgpt           # once per verification home, with a device code
 $V up --real [run-id]
 ```
 
-`up --real` is the same, except:
-
-- The seeded `Staf` agent uses ChatGPT (Staf) when its sign-in is in the verification home, and
-  Codex before that.
-  For checks that require Codex, use the [real-harness journey's sign-in setup](features/real-harness.md#driving-it-with-staf-verify).
-- `<run>/home/harness` and `<run>/home/auth` link to the verification home (`~/.staf-verify`,
-  configurable with `STAF_VERIFY_REAL_HOME`). The links keep the Codex and ChatGPT (Staf)
-  sign-ins between runs. `down` removes the run's links. Claude Code uses this machine's sign-in.
-- The host starts with a clean environment, so variables from the agent session that runs the
-  check do not reach the harnesses.
-
-Use real mode only for [the real-harness journey](features/real-harness.md) and
-[the Google Calendar journey](features/calendar.md), and the approval step of
-[the Discord and Slack journey](features/messaging.md), and only when a change touches a harness
-adapter, the MCP bridge, or anything else that the fake harness skips. Each turn uses a little
-real model time.
+The seeded agent uses ChatGPT (Staf). Real mode links `<run>/home/auth` to the verification
+home's `auth` directory (`~/.staf-verify` by default, or `STAF_VERIFY_REAL_HOME`).
+Claude Subscription uses the Claude Code sign-in on this machine. The host starts with a
+clean environment. See [Real providers](features/real-providers.md) for tool and
+conversation checks, and [Calendar](features/calendar.md) or
+[Messaging](features/messaging.md) for checks against fake integrations.
 
 ### Fake Google
 
@@ -144,8 +131,8 @@ $V doctor
 ```
 
 This is read-only. It checks that the host process is alive and holds the port, that
-`/api/health` and `/api/harnesses` answer, that the fake harness is ready (in real mode: that the harness folder is
-the persistent link, and that Codex and Claude Code are ready), that the repo is unchanged since launch,
+`/api/health` and `/api/harnesses` answer, that the fake provider is ready (in real mode, the auth
+link and at least one ready provider), that the repo is unchanged since launch,
 that sign-in is off (it turns on once you set a password, which some journeys do on purpose),
 and that the data folder is this run's. It prints the mode, version, repo revision, and URL. Run it
 first, and again whenever something looks wrong. If it fails, do not drive this instance. Run
@@ -219,12 +206,9 @@ Save proof under `$STAF_VERIFY_RUN/evidence/<feature-id>/`. `down` keeps this fo
   the API, or the files. Examples: `<run>/home/people/default/agents/<id>/AGENTS.md` for an
   agent, `cli threads` for a thread, and `cli memory list` for memory. After a CLI change, look
   for it in the web app.
-- **Keep the mock boundary.** The fake harness replaces only the model provider, which is a
-  boundary that Staf already isolates. Everything else (the store, auth, SSE, and the agents'
-  files) is real. Say so when you report a result. A change inside a harness adapter
-  (`apps/server/src/harness/{codex,claude}`) or the MCP bridge is proven only by the real-harness
-  journey. Antigravity (`harness/acp`) is not driven live. Use the recorded fixtures in
-  `apps/server/test/` for it.
+- **Name the provider in your evidence.** The fake replaces the model response. The host,
+  store, authorization, and event stream all run normally. Use a real provider to prove
+  that its request and tool calls work end to end.
 - **Report** the feature ID, the entry point, and the evidence paths for each proof. For each
   step you skipped, give the command you tried and the precondition that was missing.
 
@@ -236,8 +220,8 @@ $V down
 
 `down` stops only what this run started, using the PIDs in `<run>/server.pid` and
 `<run>/chrome.pid`. It never kills by process name. It deletes `<run>/home` and
-`<run>/chrome-profile` and keeps `<run>/evidence` and `<run>/logs`. In real mode, it warns when
-threads remain, because their harness sessions outlive the run. Run it after every attempt,
+`<run>/chrome-profile` and keeps `<run>/evidence`, `<run>/logs`, and the linked
+verification sign-ins. Run it after every attempt,
 including failed ones. To find runs that were not cleaned up, list
 `${TMPDIR:-/tmp}/staf-verify/`. Each run that still has a `home/` folder may still be running.
 
@@ -248,13 +232,8 @@ through every entry point that the file lists.
 
 ## Gotchas
 
-- In fake mode, the seeded `Staf` agent names the fake harness. An agent made in the web app
-  names the first ready provider instead, such as Claude, so its model picker may list that
-  provider's models. Turns still run on the fake harness, and the thread records
-  `harness: "fake"`. Do not treat a provider notice as a failure unless the change is about it.
-- In fake mode, `/api/harnesses` and the model pickers ask the real Codex, Claude, and Antigravity
-  adapters for their status, using harness homes under `<run>/home/harness/`. Codex is signed out
-  there, and no turn ever reaches any of them.
+- In fake mode, the seeded agent uses the fake provider. Other providers may appear in
+  the model picker, and all turns use the fake when `STAF_HARNESS=fake` is set.
 - Setting a password in Settings → Account turns on sign-in for the whole run. After that, the
   API needs a session, the CLI needs `cli auth login`, and doctor reports sign-in as on and
   cannot read `/api/harnesses`. Run sign-in journeys last, or in their own run.

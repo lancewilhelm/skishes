@@ -43,7 +43,7 @@ Preconditions:
 
 - Fake mode (`$V up`) covers connect, stranger, link, stream, and thread. The approval step needs a
   real-mode run (`$V up --real <run-id>`) with the
-  [real-harness journey's](real-harness.md) sign-in preconditions, plus `$V google start` and the
+  [real-provider journey's](real-providers.md) sign-in preconditions, plus `$V google start` and the
   Calendar connection and grants from the [Calendar recipe](calendar.md), steps "Save the OAuth
   client" through "Allow the agent".
 - `$V messaging start` has started this run's fake Discord and fake Slack and restarted the host on

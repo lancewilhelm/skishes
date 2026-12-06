@@ -2,11 +2,10 @@
 import { mkdirSync } from "node:fs";
 import web from "../../web/index.html";
 import { createApp } from "./app.ts";
-import { apps, ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
+import { ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { BUILD, versionText } from "./build.ts";
 import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config.ts";
 import { doctor } from "./doctor.ts";
-import { runMcpBridge } from "./mcp/bridge.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 import { update } from "./cli/update.ts";
 import { service } from "./service.ts";
@@ -31,13 +30,10 @@ Usage:
   staf chat [thread-id]      Chat in the terminal (takes the same options, except --thread)
   staf threads               List conversations
   staf memory [list|add|...] View and edit an agent's saved memory and proposals
-  staf status                Show whether the host and harnesses are ready
+  staf status                Show whether the host and providers are ready
   staf auth [whoami|login|logout]  Sign the CLI in or out when household sign-in is enabled
-  staf login chatgpt         Sign Staf's own agent loop in to ChatGPT
-  staf login codex           Sign Staf in to ChatGPT through Codex
-  staf apps [--all]          List the ChatGPT apps that agents can be given
-  staf tool <name> [json]    Call an enabled Staf MCP tool (used by scheduled workspace scripts)
-  staf mcp-bridge            Bridge stdio MCP calls to the running host (used by harnesses)
+  staf login chatgpt         Sign Staf's agent loop in to ChatGPT
+  staf tool <name> [json]    Call an enabled Staf tool (used by scheduled workspace scripts)
 
 Environment:
   STAF_HOME           Data folder (default ~/.staf)
@@ -46,7 +42,7 @@ Environment:
   STAF_PUBLIC_URL     External HTTPS address (for example https://mac.tail123.ts.net)
   STAF_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy
   STAF_URL            Address that CLI commands use to reach the host
-  STAF_HARNESS        Run every thread on one harness, for example "fake" for offline work
+  STAF_HARNESS        Run every thread on one provider, for example "fake" for offline work
   STAF_ALLOW_UNSANDBOXED_SCRIPTS
                       Set to 1 to run scheduled scripts with your user account's access
                       when the platform has no working script sandbox
@@ -127,12 +123,8 @@ async function main(argv: string[]): Promise<number> {
       return auth(args);
     case "login":
       return login(args);
-    case "apps":
-      return apps(args);
     case "tool":
       return runToolCli(args);
-    case "mcp-bridge":
-      return runMcpBridge(args);
     case "version":
     case "--version":
       // `--json` is what the updater reads from a downloaded build before it installs it.

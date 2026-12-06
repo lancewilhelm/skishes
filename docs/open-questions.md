@@ -25,16 +25,11 @@ Staf is not a coding tool, and it lists coding jobs only after daily use starts.
 
 **What we know.**
 
-- The Staf repository is public, and an agent's commands can reach the network by
-  default. An agent on Codex or Claude can likely clone the repository into its
-  workspace and run `bun test` today. Nobody has tried it.
-- Staf holds no Git credentials, and coding jobs plan for each person to give Staf their
-  own. But Codex's sandbox does not limit reads (see [Known gaps](spec.md#known-gaps)).
-  On the live host, the host user has an SSH key and a GitHub CLI sign-in. An agent on
-  Codex could likely read them and push with the owner's identity. Nobody has tried it.
-- Claude's sandbox limits reads and writes to the agent's workspace and its
-  `writableFolders`. Antigravity limits writes to the workspace, and nobody has checked
-  its reads.
+- The Staf repository is public. A sandboxed agent can clone it if command networking
+  is on and work in its own workspace.
+- A coding job that pushes changes would need its own Git credentials and permission
+  to use them. The normal command sandbox keeps the host user's credentials private.
+
 - A push to `main` makes a dev build. The live host installs a build only after the
   owner presses **Install** in **Settings → Updates** or runs `staf update apply`. A bad
   change cannot reach the live host by itself.
@@ -62,5 +57,5 @@ worse, the household will not switch to it.
 their file-editing and shell tools, compaction of long threads, and prompt caching.
 Hermes Agent reached everyday quality with its own loop.
 
-**What settles it.** Using Staf's loop next to Codex on the same agents during slices 2
-to 4, and comparing the answers with Codex's and with Hermes Agent's on the same tasks.
+**What settles it.** Comparing Staf's answers and tool use with separate Codex and Hermes Agent runs on the
+same everyday tasks.

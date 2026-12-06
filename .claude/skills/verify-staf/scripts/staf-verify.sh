@@ -3,11 +3,11 @@
 # Every run lives in its own folder, so runs never share data, ports, or browsers.
 #
 #   staf-verify.sh up [run-id]          start a host on the fake harness; prints STAF_VERIFY_RUN
-#   staf-verify.sh up --real [run-id]   start a host on the real harnesses, with sign-ins kept in
-#                                       $STAF_VERIFY_REAL_HOME/harness and /auth (default ~/.staf-verify)
+#   staf-verify.sh up --real [run-id]   start a host on real providers, with Staf sign-ins kept in
+#                                       $STAF_VERIFY_REAL_HOME/auth (default ~/.staf-verify)
 #   staf-verify.sh up --empty [run-id]  start with no agents, so the web app shows the first-run walkthrough.
 #                                       Without it, the host owner gets the agent "Staf" with the ID "default".
-#   staf-verify.sh login codex          sign the real-mode Codex home in to ChatGPT (once)
+#   staf-verify.sh login chatgpt        sign the verification host in to ChatGPT (once)
 #   staf-verify.sh doctor               read-only health check of this run's host
 #   staf-verify.sh restart [NAME=VALUE ...]
 #                                       restart the host on the same data and port, with optional settings
@@ -34,7 +34,7 @@ REPO="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 ROOT="${STAF_VERIFY_ROOT:-${TMPDIR:-/tmp}}"
 ROOT="${ROOT%/}/staf-verify"
 [ -n "${STAF_VERIFY_ROOT:-}" ] && ROOT="${STAF_VERIFY_ROOT%/}"
-# Real mode keeps harness sign-ins here between runs. It is never the person's own ~/.staf.
+# Real mode keeps its own Staf sign-ins here between runs.
 REAL_HOME="${STAF_VERIFY_REAL_HOME:-$HOME/.staf-verify}"
 REAL_HOME="${REAL_HOME%/}"
 
@@ -116,12 +116,8 @@ seed_agent() {
   local run="$1" mode="$2" dir="$1/home/people/default/agents/default"
   mkdir -p "$dir"
   chmod 700 "$run/home/people" "$run/home/people/default" "$run/home/people/default/agents" "$dir"
-  # Real mode uses ChatGPT (Staf) once it is signed in, and Codex before that.
   local harness=fake
-  if [ "$mode" = real ]; then
-    harness=codex
-    [ -f "$REAL_HOME/auth/chatgpt.json" ] && harness=chatgpt
-  fi
+  [ "$mode" = real ] && harness=chatgpt
   printf '{\n  "name": "Staf",\n  "harness": "%s"\n}\n' "$harness" >"$dir/agent.json"
   printf '# Staf\n\nYou are Staf, a personal assistant for a household.\n' >"$dir/AGENTS.md"
 }
@@ -142,11 +138,8 @@ cmd_up() {
   chmod 700 "$run/home"
   [ "$empty" = 1 ] || seed_agent "$run" "$mode"
   if [ "$mode" = real ]; then
-    # Link, never copy, the persistent harness homes and Staf's own sign-ins. `down` removes
-    # only the links.
-    mkdir -p "$REAL_HOME/harness" "$REAL_HOME/auth"
-    chmod 700 "$REAL_HOME" "$REAL_HOME/harness" "$REAL_HOME/auth"
-    ln -s "$REAL_HOME/harness" "$run/home/harness"
+    mkdir -p "$REAL_HOME/auth"
+    chmod 700 "$REAL_HOME" "$REAL_HOME/auth"
     ln -s "$REAL_HOME/auth" "$run/home/auth"
   fi
   local port; port="$(free_port)"
@@ -216,13 +209,9 @@ cmd_doctor() {
     check "the fake harness is ready" \
       'printf "%s" "$HARNESSES" | jq -e ".[] | select(.id == \"fake\") | .ready" >/dev/null'
   else
-    check "harness homes link to $REAL_HOME/harness" '[ "$(readlink "$STAF_HOME_DIR/harness")" = "$REAL_HOME/harness" ]'
-    # The real check covers Codex and Claude Code. Antigravity is out of scope.
-    local h
-    for h in codex claude; do
-      check "the $h harness is ready" \
-        "printf '%s' \"\$HARNESSES\" | jq -e '.[] | select(.id == \"$h\") | .ready' >/dev/null"
-    done
+    check "Staf sign-ins link to $REAL_HOME/auth" '[ "$(readlink "$STAF_HOME_DIR/auth")" = "$REAL_HOME/auth" ]'
+    check "at least one model provider is ready" \
+      'printf "%s" "$HARNESSES" | jq -e "any(.[]; .ready)" >/dev/null'
     printf '%s' "$HARNESSES" | jq -r '.[] | select(.ready | not) | "info  \(.id) is not ready: \(.detail // "no detail")"' 2>/dev/null
   fi
   if [ -n "${GOOGLE_API_BASE:-}" ]; then
@@ -460,20 +449,16 @@ cmd_updates() {
 
 cmd_login() {
   case "${1:-}" in
-    codex | chatgpt) ;;
-    *) die "usage: staf-verify.sh login codex|chatgpt (Claude Code uses this machine's own sign-in)" ;;
+    chatgpt) ;;
+    *) die "usage: staf-verify.sh login chatgpt" ;;
   esac
-  mkdir -p "$REAL_HOME/harness" "$REAL_HOME/auth"
-  chmod 700 "$REAL_HOME" "$REAL_HOME/harness" "$REAL_HOME/auth"
+  mkdir -p "$REAL_HOME/auth"
+  chmod 700 "$REAL_HOME" "$REAL_HOME/auth"
   cd "$REPO" && env -i "${CLEAN_ENV[@]}" STAF_HOME="$REAL_HOME" bun apps/server/src/main.ts login "$1"
 }
 
 cmd_down() {
   need_run
-  if [ "${MODE:-fake}" = real ] && [ -f "$STAF_HOME_DIR/staf.db" ]; then
-    local left; left="$(sqlite3 "$STAF_HOME_DIR/staf.db" 'select count(*) from threads' 2>/dev/null || echo '?')"
-    [ "$left" = 0 ] || printf 'warning: %s thread(s) remain. Harness sessions for them stay in the harness homes, such as ~/.claude/projects. Delete threads before down to remove them.\n' "$left" >&2
-  fi
   # An installed service would start the host again, so remove it first.
   if [ -n "${INSTALLED_BIN:-}" ] && [ -x "$INSTALLED_BIN" ]; then
     installed_cli service uninstall || true
@@ -486,7 +471,7 @@ cmd_down() {
   done
   stop_host
   sleep 0.3
-  # rm -rf removes the harness and auth links themselves, never the folders that they point to.
+  # rm -rf removes the auth link itself and leaves the verification sign-ins in place.
   rm -rf "$RUN_DIR/home" "$RUN_DIR/chrome-profile"
   printf 'stopped run %s; evidence kept in %s\n' "$RUN_DIR" "$EVIDENCE_DIR"
 }

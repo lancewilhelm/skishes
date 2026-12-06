@@ -12,7 +12,6 @@ import {
 } from "@staf/protocol";
 import { resolvePaths, resolveServerUrl } from "../config.ts";
 import { ChatGptAuth } from "../harness/chatgpt/auth.ts";
-import { CodexAdapter } from "../harness/codex/adapter.ts";
 import { streamAnswer, type AnswerOutput } from "./stream.ts";
 
 const tty = process.stdout.isTTY === true;
@@ -212,7 +211,7 @@ export async function status(): Promise<number> {
     harnesses = await api.listHarnesses();
   } catch (error) {
     if (error instanceof StafApiError && error.status === 401) {
-      process.stdout.write(dim("  Sign in with `staf auth login` to see the harnesses.\n"));
+      process.stdout.write(dim("  Sign in with `staf auth login` to see the providers.\n"));
       return 0;
     }
     throw error;
@@ -227,17 +226,8 @@ export async function status(): Promise<number> {
 }
 
 export async function login(args: string[]): Promise<number> {
-  const harness = args[0];
-  if (harness === "chatgpt") return loginChatGpt();
-  if (harness !== "codex") throw new CliError("Usage: staf login chatgpt | staf login codex");
-  const { codexHome } = resolvePaths();
-  if (!Bun.which("codex")) throw new CliError("Install the Codex CLI first: https://github.com/openai/codex");
-  process.stdout.write(`Signing Staf in to ChatGPT. Staf keeps this login in ${codexHome}.\n`);
-  const proc = Bun.spawn(["codex", "login", ...args.slice(1)], {
-    env: { ...process.env, CODEX_HOME: codexHome },
-    stdio: ["inherit", "inherit", "inherit"],
-  });
-  return await proc.exited;
+  if (args[0] !== "chatgpt") throw new CliError("Usage: staf login chatgpt");
+  return loginChatGpt();
 }
 
 /** Signs Staf's own agent loop in to ChatGPT with a device code, which works over SSH too. */
@@ -253,40 +243,6 @@ async function loginChatGpt(): Promise<number> {
   const account = auth.account();
   process.stdout.write(`Signed in${account ? ` as ${account}` : ""}.\n`);
   return 0;
-}
-
-export async function apps(args: string[]): Promise<number> {
-  const showAll = args.includes("--all");
-  const { codexHome } = resolvePaths();
-  const adapter = new CodexAdapter({ codexHome });
-  process.stderr.write(dim("Asking ChatGPT for the apps on Staf's account. This can take a minute.\n"));
-  try {
-    let list: Awaited<ReturnType<CodexAdapter["listApps"]>>;
-    try {
-      list = await adapter.listApps();
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new CliError(`Codex could not list the apps (${reason}). Try again in a moment.`);
-    }
-    const hidden = showAll ? 0 : list.filter((app) => !app.accessible).length;
-    if (!showAll) list = list.filter((app) => app.accessible);
-    if (list.length === 0) {
-      process.stdout.write("No apps are connected to Staf's ChatGPT account.\n");
-      return 0;
-    }
-    const width = Math.max(...list.map((app) => app.name.length));
-    for (const app of list) {
-      const note = app.accessible ? "" : dim("  (not connected)");
-      process.stdout.write(`${app.name.padEnd(width)}  ${dim(app.id)}${note}\n`);
-    }
-    if (hidden > 0) process.stdout.write(dim(`\n${hidden} apps in ChatGPT's directory are not connected. Run \`staf apps --all\` to see them.\n`));
-    process.stdout.write(
-      dim('\nTo let an agent use an app, add its name to "harnessApps" in the agent\'s agent.json.\n'),
-    );
-    return 0;
-  } finally {
-    await adapter.close();
-  }
 }
 
 const MEMORY_HELP = `Usage:

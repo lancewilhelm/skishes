@@ -7,8 +7,7 @@
   "scripts": {
     "dev": "bun --watch src/main.ts serve",
     "build": "bun ../../scripts/build.ts",
-    "build:all": "bun ../../scripts/build.ts --all",
-    "codex-types": "sh scripts/codex-types.sh"
+    "build:all": "bun ../../scripts/build.ts --all"
   },
   "dependencies": {
     "@staf/protocol": "workspace:*"

@@ -26,21 +26,20 @@ function startSchedulerApp(
     { codex?: FakeHarness; scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {},
 ) {
   const claude = new FakeHarness({ id: "claude" });
-  const antigravity = new FakeHarness({ id: "antigravity" });
   const home = mkdtempSync(join(tmpdir(), "staf-sched-"));
   const paths = resolvePaths({ STAF_HOME: home });
   const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
     port: 0,
-    harnesses: [codex, claude, antigravity],
+    harnesses: [codex, claude],
     scriptRunner: SCRIPT_RUNNER,
     ...options,
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
   const workspace = join(paths.people, "default", "agents", "default", "workspace");
-  return { app, paths, workspace, codex, claude, antigravity, client: new StafClient(url), url };
+  return { app, paths, workspace, codex, claude, client: new StafClient(url), url };
 }
 
 
@@ -363,8 +362,8 @@ describe("optional scheduled reports", () => {
 
   test("an approval reveals the thread and a later quiet decision sends no completion notification", async () => {
     const codex = new ReportingHarness(async (request) => {
-      const run = app.runTokens.verifyActiveRun(request.mcp?.env.STAF_RUN_TOKEN ?? "");
-      if (!run) throw new Error("The request has no active Staf run.");
+      const run = request.stafTools?.run;
+      if (!run) throw new Error("The request has no Staf tools.");
       await app.requests.requestApproval(run, {
         title: "Approve a change",
         summary: "The scheduled task needs your decision.",
@@ -704,43 +703,4 @@ describe("scheduled tasks over HTTP", () => {
     expect(app.store.listScheduledTasks(agent.id)).toEqual([]);
   });
 
-  test("refuses to schedule tasks on Antigravity unless overridden to Codex or Claude", async () => {
-    const { client } = startSchedulerApp();
-    const geminiAgent = await client.createAgent({
-      name: "Gemini Helper",
-      harness: "antigravity",
-      model: null,
-      effort: null,
-      fast: false,
-      instructions: "",
-    });
-
-    // Inheriting antigravity is refused.
-    await expect(
-      client.createScheduledTask(geminiAgent.id, {
-        name: "Daily check",
-        prompt: "Check news",
-        schedule: { type: "daily", timeOfDay: "07:00" },
-      }),
-    ).rejects.toMatchObject({ status: 400 });
-
-    // Explicitly picking antigravity on a Codex agent is also refused.
-    await expect(
-      client.createScheduledTask("default", {
-        name: "Daily check",
-        prompt: "Check news",
-        schedule: { type: "daily", timeOfDay: "07:00" },
-        harness: "antigravity",
-      }),
-    ).rejects.toMatchObject({ status: 400 });
-
-    // Overriding the Gemini agent's task to Claude succeeds.
-    const ok = await client.createScheduledTask(geminiAgent.id, {
-      name: "Daily check",
-      prompt: "Check news",
-      schedule: { type: "daily", timeOfDay: "07:00" },
-      harness: "claude",
-    });
-    expect(ok.harness).toBe("claude");
-  });
 });

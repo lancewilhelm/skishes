@@ -71,8 +71,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     await app.chat.idle();
     await owner.sendMessage(thread.id, "Next turn");
     await app.chat.idle();
-    expect(harness.requests[1]).toMatchObject({ access: { network: false }, sessionId: null });
-    expect(harness.requests[1]?.input).toContain("First turn");
+    expect(harness.requests[1]).toMatchObject({ access: { network: false }, sessionId: expect.any(String) });
 
     const created = await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
     expect(app.agents.list(created.person.id)).toEqual([]);
@@ -256,7 +255,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(list.map((a) => a.id)).toContain("morning-paper");
   });
 
-  test("enforces password auth, invite onboarding, full data & SSE isolation, harnessApps ownership, and deletion", async () => {
+  test("enforces password auth, invite onboarding, full data & SSE isolation, and deletion", async () => {
     const { app, paths, url } = startApp();
     const anon = new StafClient(url);
     const ownerBrowser = browserClient(url);
@@ -379,15 +378,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(upsertedIds).toContain(alexThread.id);
     expect(upsertedIds).not.toContain(ownerThread2.id);
 
-    // 5) Harness apps ownership enforcement: non-owner agent with harnessApps fails to load, owner agent succeeds.
-    const alexAgentFile = join(paths.people, createdAlex.person.id, "agents", "default", "agent.json");
-    const alexAgentCfg = JSON.parse(readFileSync(alexAgentFile, "utf8")) as Record<string, unknown>;
-    writeFileSync(alexAgentFile, JSON.stringify({ ...alexAgentCfg, harnessApps: ["expedia"] }));
-    await expect(alexBrowser.client.createThread({ agentId: "default" })).rejects.toThrow("only the host owner");
-    // Restore valid config.
-    writeFileSync(alexAgentFile, JSON.stringify({ ...alexAgentCfg, harnessApps: [] }));
-
-    // 6) Password reset link invalidates Alex's old sessions!
+    // 5) Password reset link invalidates Alex's old sessions!
     const beforeReset = alexCli.events();
     expect((await beforeReset.next()).value).toEqual({ type: "ready" });
     const reset = await ownerBrowser.client.createPersonInvite(createdAlex.person.id);
@@ -396,7 +387,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect((await beforeReset.next()).done).toBe(true);
     await expect(alexCli.listThreads()).rejects.toBeInstanceOf(StafApiError);
 
-    // 7) Deleting Alex removes their data and disk folder while keeping Owner intact.
+    // 6) Deleting Alex removes their data and disk folder while keeping Owner intact.
     const beforeDelete = alexBrowser.client.events();
     expect((await beforeDelete.next()).value).toEqual({ type: "ready" });
     await ownerBrowser.client.deletePerson(createdAlex.person.id);

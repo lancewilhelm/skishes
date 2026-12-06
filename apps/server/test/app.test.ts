@@ -2,14 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { MAX_THREAD_TITLE_LENGTH, StafClient, type StreamEvent } from "@staf/protocol";
-import { Agents } from "../src/agents.ts";
 import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
-import type { TurnRequest } from "../src/harness/types.ts";
 import { streamAnswer } from "../src/cli/stream.ts";
 import { Store } from "../src/store.ts";
 
@@ -229,7 +227,7 @@ describe("agents", () => {
     const agents = await client.listAgents();
     // Agents list by name; an agent with broken settings is left out.
     expect(agents.map((a) => a.id)).toEqual(["odd", "default"]);
-    expect(agents[1]).toMatchObject({ name: "Staf", harness: "codex" });
+    expect(agents[1]).toMatchObject({ name: "Staf", harness: "fake" });
 
     await expect(client.createThread({ agentId: "broken" })).rejects.toMatchObject({ status: 409 });
   });
@@ -289,97 +287,76 @@ async function ask(client: StafClient, threadId: string, text: string) {
   return streamAnswer(client, threadId, text, { text: () => {}, activity: () => {} });
 }
 
-describe("moving Codex assignments to ChatGPT (Staf)", () => {
-  const codexChoice = { harness: "codex", model: "fake-large", effort: "high", fast: true };
-  const chatgptDefaults = { harness: "chatgpt", model: null, effort: null, fast: false };
-
-  function saveSignIn(file: string) {
-    mkdirSync(dirname(file), { recursive: true });
-    const next = `${file}.tmp`;
-    writeFileSync(next, JSON.stringify({ access_token: "test-access", refresh_token: "test-refresh" }));
-    renameSync(next, file);
-  }
-
-  function startCutover(paths: ReturnType<typeof resolvePaths>, codex = new FakeHarness({ id: "codex" })) {
-    const chatgpt = new FakeHarness({ id: "chatgpt" });
-    const claude = new FakeHarness({ id: "claude" });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [codex, chatgpt, claude] });
-    apps.push(app);
-    return { app, chatgpt, client: new StafClient(app.url.origin) };
-  }
-
-  test("sign-in moves existing assignments and lets an active Codex turn finish", async () => {
-    const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
-    const finish = Promise.withResolvers<void>();
-    class PausedCodex extends FakeHarness {
-      override async runTurn(request: TurnRequest) {
-        await finish.promise;
-        return super.runTurn(request);
-      }
-    }
-    const { app, client, chatgpt } = startCutover(paths, new PausedCodex({ id: "codex" }));
-    await client.updateAgent("default", { ...codexChoice, instructions: "Keep this profile." });
-    const claude = await client.createAgent({
-      ...chatgptDefaults, name: "Claude agent", harness: "claude", instructions: "Use Claude.",
-    });
-    const claudeThread = await client.createThread({ agentId: claude.id });
-    const idle = await client.createThread({ agentId: "default" });
-    const active = await client.createThread({ agentId: "default" });
-    const schedule = { type: "once", runAt: Date.now() + 3_600_000 } as const;
-    const task = await client.createScheduledTask(claude.id, { ...codexChoice, name: "Explicit", prompt: "Check.", schedule });
-    const inherited = await client.createScheduledTask("default", {
-      ...codexChoice, harness: null, enabled: false, name: "Inherited", prompt: "Check.", schedule,
-    });
-    const claudeTask = await client.createScheduledTask("default", {
-      ...codexChoice, harness: "claude", name: "Other provider", prompt: "Check.", schedule,
-    });
-    expect(idle).toMatchObject(codexChoice);
-
-    await client.sendMessage(active.id, "Keep this conversation.");
-    try {
-      await collect(client, (event) => event.type === "harnesses.changed", async () => saveSignIn(paths.chatgptAuth));
-
-      expect(await client.listAgents()).toEqual([
-        claude,
-        expect.objectContaining({ ...chatgptDefaults, id: "default", instructions: "Keep this profile." }),
-      ]);
-      expect((await client.getThread(idle.id)).thread).toMatchObject({ ...chatgptDefaults, id: idle.id });
-      expect((await client.getThread(active.id)).thread).toMatchObject({ ...codexChoice, status: "running" });
-      expect((await client.getThread(claudeThread.id)).thread).toMatchObject({ harness: "claude" });
-      expect(await client.listScheduledTasks(claude.id)).toEqual([{ ...task, ...chatgptDefaults, updatedAt: expect.any(Number) }]);
-      const defaultTasks = await client.listScheduledTasks("default");
-      expect(defaultTasks.find((entry) => entry.id === inherited.id)).toEqual({
-        ...inherited, ...chatgptDefaults, harness: null, updatedAt: expect.any(Number),
-      });
-      expect(defaultTasks.find((entry) => entry.id === claudeTask.id)).toEqual(claudeTask);
-      await expect(client.updateAgent("default", codexChoice)).rejects.toMatchObject({ status: 409 });
-      expect(await client.createThread(codexChoice)).toMatchObject(chatgptDefaults);
-    } finally {
-      finish.resolve();
-    }
-
-    await app.chat.idle();
-    const moved = await client.getThread(active.id);
-    expect(moved.thread).toMatchObject({ ...chatgptDefaults, status: "idle" });
-    expect(moved.messages[1]).toMatchObject({ status: "complete", harness: "codex", text: "You said: **Keep this conversation.**" });
-    expect(await ask(client, active.id, "Continue it.")).toMatchObject({ status: "complete", harness: "chatgpt" });
-    expect(chatgpt.requests[0]).toMatchObject({ sessionId: null, input: expect.stringContaining("Keep this conversation.") });
+test("upgrading a host moves retired providers and hands off the existing conversation", async () => {
+  const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
+  const legacy = { model: "fake-large", effort: "high", fast: true };
+  const defaults = { model: null, effort: null, fast: false };
+  const oldHost = createTestApp({
+    paths, hostname: "127.0.0.1", port: 0,
+    harnesses: ["codex", "claude", "antigravity", "openai"].map((id) => new FakeHarness({ id })),
   });
-
-  test("moves saved Codex assignments on startup when ChatGPT is already signed in", async () => {
-    const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
-    const agents = new Agents(paths.people, paths.home);
-    agents.create({ name: "Staf", harness: "codex", model: null, effort: null, fast: false, instructions: "" }, "default", "default");
-    agents.update("default", codexChoice);
-    const store = new Store(paths.db);
-    const saved = store.createThread({ ...codexChoice, agentId: "default", title: "Saved before the update" });
-    store.close();
-    saveSignIn(paths.chatgptAuth);
-
-    const { client } = startCutover(paths);
-    expect((await client.listAgents()).find((agent) => agent.id === "default")).toMatchObject(chatgptDefaults);
-    expect((await client.getThread(saved.id)).thread).toMatchObject({ ...chatgptDefaults, title: saved.title });
+  apps.push(oldHost);
+  const local = new StafClient(oldHost.url.origin);
+  await local.updateAccount({ newPassword: "upgrade-test-password" });
+  const { token } = await local.login({ username: "owner", password: "upgrade-test-password", mode: "cli" });
+  const owner = new StafClient(oldHost.url.origin, undefined, { token });
+  await owner.updateAgent("default", { ...legacy, instructions: "Keep this profile." });
+  const conversation = await owner.createThread({ agentId: "default" });
+  const original = await ask(owner, conversation.id, "Keep this conversation.");
+  const schedule = { type: "interval", everyMinutes: 15 } as const;
+  const inherited = await owner.createScheduledTask("default", {
+    ...legacy, name: "Check quietly", script: "printf ready", prompt: "Check.",
+    schedule, reporting: "when-needed",
   });
+  const explicit = await owner.createScheduledTask("default", { ...legacy, harness: "claude", name: "Claude task", prompt: "Check.", schedule });
+  const native = await owner.createScheduledTask("default", { ...legacy, harness: "openai", name: "API task", prompt: "Check.", schedule });
+  writeFileSync(join(paths.people, "default", "agents", "default", "workspace", "note.txt"), "My notes.");
+
+  oldHost.store.createPerson({ id: "member", name: "Member", username: "member", role: "member" });
+  const memberAgent = oldHost.agents.create({
+    ...legacy, harness: "antigravity", name: "Member agent", instructions: "Keep this too.",
+  }, "member");
+  const memberFeed = oldHost.chat.getFeed(memberAgent.id, "member").thread;
+  const oldClaude = await owner.createThread({ agentId: "default", harness: "claude", ...legacy });
+  const chatgpt = new FakeHarness({ id: "chatgpt" });
+  const upgradedOptions = {
+    paths, hostname: "127.0.0.1", port: 0,
+    harnesses: [chatgpt, new FakeHarness({ id: "claude-subscription" }), new FakeHarness({ id: "openai" })],
+  };
+  await oldHost.stop();
+  apps.pop();
+
+  const upgraded = createTestApp(upgradedOptions);
+  apps.push(upgraded);
+  const client = new StafClient(upgraded.url.origin, undefined, { token });
+  expect((await client.listAgents())[0]).toMatchObject({ ...defaults, harness: "chatgpt", instructions: "Keep this profile." });
+  expect((await client.listHarnesses()).map(({ id }) => id)).toEqual(["chatgpt", "claude-subscription", "openai"]);
+  expect(upgraded.agents.get(memberAgent.id, "member")).toMatchObject({ ...defaults, harness: "chatgpt", instructions: "Keep this too." });
+  expect(upgraded.store.getThread(memberFeed.id)).toMatchObject({ source: "feed", harness: "chatgpt", personId: "member" });
+  expect((await client.getThread(oldClaude.id)).thread).toMatchObject({ ...defaults, harness: "claude-subscription" });
+  expect(upgraded.store.getThread(conversation.id)).toMatchObject({ ...defaults, harness: "chatgpt", sessionId: null });
+  const detail = await client.getThread(conversation.id);
+  expect(detail.messages[1]).toEqual(original);
+  expect(readFileSync(join(paths.people, "default", "agents", "default", "workspace", "note.txt"), "utf8")).toBe("My notes.");
+
+  const tasks = await client.listScheduledTasks("default");
+  expect(tasks).toEqual([
+    { ...inherited, ...defaults, updatedAt: expect.any(Number) },
+    { ...explicit, ...defaults, harness: "claude-subscription", updatedAt: expect.any(Number) },
+    native,
+  ]);
+  await expect(client.updateAgent("default", { harness: "codex" })).rejects.toMatchObject({ status: 409 });
+  expect(await ask(client, conversation.id, "Continue it.")).toMatchObject({ status: "complete", harness: "chatgpt" });
+  expect(chatgpt.requests[0]).toMatchObject({ sessionId: null, input: expect.stringContaining("Keep this conversation.") });
+  const newSessionId = upgraded.store.getThread(conversation.id)?.sessionId;
+  expect(newSessionId).toBeTruthy();
+  await upgraded.stop();
+  apps.pop();
+
+  const restarted = createTestApp(upgradedOptions);
+  apps.push(restarted);
+  expect(restarted.store.getThread(conversation.id)?.sessionId).toBe(newSessionId);
+  expect(await new StafClient(restarted.url.origin, undefined, { token }).listScheduledTasks("default")).toEqual(tasks);
 });
 
 describe("agents over HTTP", () => {
@@ -388,14 +365,13 @@ describe("agents over HTTP", () => {
     const created = await client.createAgent({ name: "Morning Paper", harness: "beta", model: null, effort: null, fast: false, instructions: "Write the paper." });
     expect(created).toMatchObject({ id: "morning-paper", name: "Morning Paper", harness: "beta", network: true });
 
-    // Extra folders and harness apps are configured on the host.
+    // Extra folders are configured on the host.
     const edited = await client.updateAgent("morning-paper", {
       name: "Paper",
       model: "fake-large",
       writableFolders: ["/"],
-      harnessApps: ["mail"],
     } as never);
-    expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [], harnessApps: [] });
+    expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [] });
     const saved = JSON.parse(readFileSync(join(paths.people, "default", "agents", "morning-paper", "agent.json"), "utf8"));
     expect(saved).toMatchObject({ name: "Paper", model: "fake-large", network: true, writableFolders: [] });
 

@@ -75,7 +75,7 @@ function turn(overrides: Partial<TurnRequest> = {}) {
   const request: TurnRequest = {
     sessionId: null,
     cwd: agentWorkspace(),
-    access: { network: true, harnessApps: [], writableFolders: [] },
+    access: { network: true, writableFolders: [] },
     instructions: "Be brief.",
     model: "gpt-test",
     effort: null,
@@ -398,6 +398,7 @@ describe("Staf's agent loop tools", () => {
     const releaseWrite = Promise.withResolvers<void>();
     const { request } = turn({
       stafTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
         list: () => [
           { ...schema, name: "fixture_read", annotations: { readOnlyHint: true } },
           { ...schema, name: "fixture_write" },

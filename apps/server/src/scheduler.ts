@@ -1,5 +1,4 @@
 import {
-  SCHEDULE_BLOCKED_HARNESSES,
   type CreateScheduledTaskRequest,
   type Message,
   type RunScheduledTaskResponse,
@@ -34,8 +33,6 @@ const SCRIPT_TIMEOUT_MS = 60_000;
 const MAX_SCRIPT_OUTPUT = 32_000;
 /** An error shows short output whole, or its first and last bytes. */
 const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
-const ANTIGRAVITY_ERROR =
-  "Scheduled tasks cannot run on Gemini (Antigravity) for now. Choose ChatGPT or Claude for this task or its agent.";
 const SHUTTING_DOWN = "Staf stopped before this run finished.";
 /** Waits before the second, third, and fourth summary attempts for a saved batch. */
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
@@ -168,7 +165,6 @@ export class Scheduler {
     const fast = input.fast ?? false;
 
     if (harness !== null) this.chat.checkHarness(harness, null);
-    if (prompt) this.checkScheduleHarness(harness ?? agent.harness);
 
     const nextRunAt = enabled ? computeNextRunAt(schedule, now) : null;
     if (enabled && schedule.type === "once" && nextRunAt === null) {
@@ -219,9 +215,6 @@ export class Scheduler {
     const fast = input.fast ?? (switchingHarness ? false : current.fast);
 
     if (harness !== null) this.chat.checkHarness(harness, null);
-    if (prompt && (enabled || input.harness !== undefined)) {
-      this.checkScheduleHarness(harness ?? agent.harness);
-    }
 
     let nextRunAt = current.nextRunAt;
     if (!enabled) {
@@ -378,7 +371,6 @@ export class Scheduler {
 
       const agent = this.requireAgent(task.agentId, personId);
       const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
-      if (task.prompt || batch) this.checkScheduleHarness(effectiveHarness);
 
       if (start.kind === "fresh" && task.script) {
         record({ lastRunAt: now, lastRunThreadId: null, lastRunStatus: "running", lastRunError: null });
@@ -629,13 +621,6 @@ export class Scheduler {
     } finally {
       tokenHandle?.end();
       await confined?.close();
-    }
-  }
-
-  private checkScheduleHarness(harness: string): void {
-    if (this.harnessOverride) return;
-    if (SCHEDULE_BLOCKED_HARNESSES.has(harness)) {
-      throw new ChatError(400, ANTIGRAVITY_ERROR);
     }
   }
 

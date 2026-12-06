@@ -77,7 +77,6 @@ interface CatalogModel {
 export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly id: string;
   readonly label: string;
-  readonly native = true;
   readonly startLogin?: () => Promise<LoginStart>;
 
   private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;

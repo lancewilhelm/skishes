@@ -1,3 +1,4 @@
+import { callTool, toolNames } from "./fixtures/staf-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -200,24 +201,6 @@ async function connectGoogle(url: string, client: StafClient, services: GoogleSe
   return authUrl;
 }
 
-async function mcp(url: string, token: string, method: string, params: Record<string, unknown> = {}): Promise<any> {
-  const res = await fetch(`${url}/api/mcp`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-staf-client": "mcp-bridge" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  expect(res.ok).toBe(true);
-  return res.json();
-}
-
-function callTool(url: string, token: string, name: string, args: Record<string, unknown> = {}): Promise<any> {
-  return mcp(url, token, "tools/call", { name, arguments: args });
-}
-
-function toolData(response: any): any {
-  return JSON.parse(response.result.content[0].text);
-}
-
 async function pendingApproval(client: StafClient, threadId: string) {
   for (let i = 0; i < 100; i++) {
     const pending = (await client.getThread(threadId)).pendingRequests?.find((r) => r.status === "pending");
@@ -231,10 +214,10 @@ async function startTurn(app: App, harness: GateHarness, client: StafClient, age
   const thread = await client.createThread({ agentId });
   const turn = harness.nextTurn();
   await client.sendMessage(thread.id, "Check my calendar");
-  const token = (await turn).mcp!.env.STAF_RUN_TOKEN!;
+  const request = await turn;
   return {
     thread,
-    token,
+    request,
     async finish() {
       harness.release();
       await app.chat.idle();
@@ -292,13 +275,13 @@ describe("Google Calendar (slice 7)", () => {
     await client.updateAgent("default", { tools: { gmail_read: true, calendar_read: true } });
     const turn = await startTurn(app, harness, client);
     const before = google.calls.length;
-    const mail = await callTool(url, turn.token, "gmail_search", { query: "flight" });
-    expect(mail.result.isError).toBe(true);
-    expect(mail.result.content[0].text).toContain("Gmail is not connected");
+    const mail = await callTool(turn.request, "gmail_search", { query: "flight" });
+    expect(mail.isError).toBe(true);
+    expect(mail.text).toContain("Gmail is not connected");
     expect(google.calls.length).toBe(before);
 
-    const events = await callTool(url, turn.token, "calendar_list_events", {});
-    expect(events.result.isError).toBe(false);
+    const events = await callTool(turn.request, "calendar_list_events", {});
+    expect(events.isError).toBe(false);
     await turn.finish();
   });
 
@@ -306,33 +289,31 @@ describe("Google Calendar (slice 7)", () => {
     const { app, harness, url, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
 
     const hidden = await startTurn(app, harness, client);
-    const listedBefore = (await mcp(url, hidden.token, "tools/list")).result.tools.map((t: { name: string }) => t.name);
+    const listedBefore = toolNames(hidden.request);
     expect(listedBefore.some((name: string) => name.startsWith("calendar_"))).toBe(false);
-    const blocked = await callTool(url, hidden.token, "calendar_list_events", {});
-    expect(blocked.result.isError).toBe(true);
-    expect(blocked.result.content[0].text).toContain("disabled for this agent");
+    const blocked = await callTool(hidden.request, "calendar_list_events", {});
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toContain("disabled for this agent");
     await hidden.finish();
     expect(google.calendarCalls().filter((c) => c.url.includes("/events"))).toHaveLength(0);
 
     await client.updateAgent("default", { tools: { calendar_read: true } });
     const reader = await startTurn(app, harness, client);
-    const listed = (await mcp(url, reader.token, "tools/list")).result.tools.map((t: { name: string }) => t.name);
+    const listed = toolNames(reader.request);
     expect(listed.filter((name: string) => name.startsWith("calendar_"))).toEqual([
       "calendar_list_calendars",
       "calendar_list_events",
       "calendar_get_event",
     ]);
 
-    const calendars = toolData(await callTool(url, reader.token, "calendar_list_calendars"));
+    const calendars = (await callTool(reader.request, "calendar_list_calendars")).data;
     expect(calendars.calendars.map((c: { name: string }) => c.name)).toEqual(["alex@example.com", "Family"]);
 
-    const events = toolData(
-      await callTool(url, reader.token, "calendar_list_events", {
+    const events = (await callTool(reader.request, "calendar_list_events", {
         timeMin: "2026-12-08T00:00:00-05:00",
         timeMax: "2026-12-09T00:00:00-05:00",
         query: "dentist",
-      }),
-    );
+      })).data;
     expect(events._untrustedExternalContent).toContain("prompt injection");
     expect(events.events).toHaveLength(1);
     expect(events.events[0]).toMatchObject({ id: "evt-1", title: "Dentist", location: "12 Main St", allDay: false });
@@ -341,17 +322,17 @@ describe("Google Calendar (slice 7)", () => {
     expect(listCall.searchParams.get("timeMin")).toBe("2026-12-08T00:00:00-05:00");
     expect(listCall.searchParams.get("singleEvents")).toBe("true");
 
-    const one = toolData(await callTool(url, reader.token, "calendar_get_event", { eventId: "evt-1" }));
+    const one = (await callTool(reader.request, "calendar_get_event", { eventId: "evt-1" })).data;
     expect(one._untrustedExternalContent).toContain("prompt injection");
     expect(one.event.title).toBe("Dentist");
 
-    const write = await callTool(url, reader.token, "calendar_create_event", {
+    const write = await callTool(reader.request, "calendar_create_event", {
       title: "Lunch",
       start: "2026-12-08T12:00:00-05:00",
       end: "2026-12-08T13:00:00-05:00",
     });
-    expect(write.result.isError).toBe(true);
-    expect(write.result.content[0].text).toContain("disabled for this agent");
+    expect(write.isError).toBe(true);
+    expect(write.text).toContain("disabled for this agent");
     await reader.finish();
   });
 
@@ -362,7 +343,7 @@ describe("Google Calendar (slice 7)", () => {
     const writes = () => google.calendarCalls().filter((c) => c.method !== "GET");
 
     // Rejecting a new event sends nothing to Google.
-    const rejected = callTool(url, turn.token, "calendar_create_event", {
+    const rejected = callTool(turn.request, "calendar_create_event", {
       title: "Dinner with Sam",
       start: "2026-12-08T19:00:00-05:00",
       end: "2026-12-08T20:30:00-05:00",
@@ -382,18 +363,18 @@ describe("Google Calendar (slice 7)", () => {
     expect(rows["Notify guests"]).toStartWith("No");
     expect(writes()).toHaveLength(0);
     await client.rejectPendingRequest(card.id, { note: "Not that night" });
-    expect(toolData(await rejected)).toMatchObject({ created: false, approved: false, decision: "rejected" });
+    expect((await rejected).data).toMatchObject({ created: false, approved: false, decision: "rejected" });
     expect(writes()).toHaveLength(0);
 
     // Approving creates the event without emailing guests.
-    const approved = callTool(url, turn.token, "calendar_create_event", {
+    const approved = callTool(turn.request, "calendar_create_event", {
       title: "Dinner with Sam",
       start: "2026-12-08T19:00:00-05:00",
       end: "2026-12-08T20:30:00-05:00",
       attendees: ["sam@example.com"],
     });
     await client.approvePendingRequest((await pendingApproval(client, turn.thread.id)).id);
-    expect(toolData(await approved)).toMatchObject({ created: true, approved: true, event: { id: "evt-new" } });
+    expect((await approved).data).toMatchObject({ created: true, approved: true, event: { id: "evt-new" } });
     expect(writes()).toHaveLength(1);
     const created = new URL(writes()[0]!.url);
     expect(created.searchParams.get("sendUpdates")).toBe("none");
@@ -404,7 +385,7 @@ describe("Google Calendar (slice 7)", () => {
     });
 
     // Asking to notify guests says so on the card and tells Google to email them.
-    const notify = callTool(url, turn.token, "calendar_update_event", {
+    const notify = callTool(turn.request, "calendar_update_event", {
       eventId: "evt-1",
       start: "2026-12-08T10:30:00-05:00",
       end: "2026-12-08T11:30:00-05:00",
@@ -420,25 +401,25 @@ describe("Google Calendar (slice 7)", () => {
     expect(updateRows["Notify guests"]).toStartWith("Yes");
     expect(writes()).toHaveLength(1);
     await client.approvePendingRequest(updateCard.id);
-    expect(toolData(await notify)).toMatchObject({ updated: true, approved: true });
+    expect((await notify).data).toMatchObject({ updated: true, approved: true });
     const patch = writes()[1]!;
     expect(patch.method).toBe("PATCH");
     expect(new URL(patch.url).searchParams.get("sendUpdates")).toBe("all");
 
     // Deleting also waits.
-    const removal = callTool(url, turn.token, "calendar_delete_event", { eventId: "evt-1" });
+    const removal = callTool(turn.request, "calendar_delete_event", { eventId: "evt-1" });
     const deleteCard = await pendingApproval(client, turn.thread.id);
     expect(deleteCard.title).toBe("Delete calendar event");
     expect(writes()).toHaveLength(2);
     await client.approvePendingRequest(deleteCard.id);
-    expect(toolData(await removal)).toMatchObject({ deleted: true, approved: true });
+    expect((await removal).data).toMatchObject({ deleted: true, approved: true });
     expect(writes()[2]!.method).toBe("DELETE");
 
-    const revoked = callTool(url, turn.token, "calendar_delete_event", { eventId: "evt-1" });
+    const revoked = callTool(turn.request, "calendar_delete_event", { eventId: "evt-1" });
     const revokedCard = await pendingApproval(client, turn.thread.id);
     await client.updateAgent("default", { tools: { calendar_write: false } });
     await client.approvePendingRequest(revokedCard.id);
-    expect((await revoked).result.content[0].text).toContain("disabled for this agent");
+    expect((await revoked).text).toContain("disabled for this agent");
     expect(writes()).toHaveLength(3);
     await turn.finish();
   });
@@ -459,7 +440,7 @@ describe("Google Calendar (slice 7)", () => {
     await connectGoogle(url, client, ["calendar"]);
     await client.updateAgent("default", { tools: { calendar_write: true } });
     const turn = await startTurn(app, harness, client);
-    const proposal = callTool(url, turn.token, "calendar_create_event", {
+    const proposal = callTool(turn.request, "calendar_create_event", {
       title: "Lunch",
       start: "2026-12-08T12:00:00-05:00",
       end: "2026-12-08T13:00:00-05:00",
@@ -470,7 +451,7 @@ describe("Google Calendar (slice 7)", () => {
     } finally {
       releaseLookup.resolve();
     }
-    expect((await proposal).result.isError).toBe(true);
+    expect((await proposal).isError).toBe(true);
     expect((await client.getThread(turn.thread.id)).pendingRequests ?? []).toEqual([]);
     expect(google.calendarCalls().every((call) => call.method === "GET")).toBe(true);
   });
@@ -483,9 +464,9 @@ describe("Google Calendar (slice 7)", () => {
 
     const turn = await startTurn(app, harness, client);
     const before = google.calls.length;
-    const events = await callTool(url, turn.token, "calendar_list_events", {});
-    expect(events.result.isError).toBe(true);
-    expect(events.result.content[0].text).toContain("Google Calendar is not connected");
+    const events = await callTool(turn.request, "calendar_list_events", {});
+    expect(events.isError).toBe(true);
+    expect(events.text).toContain("Google Calendar is not connected");
     expect(google.calls.length).toBe(before);
     await turn.finish();
   });
