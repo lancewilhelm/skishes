@@ -143,6 +143,53 @@ describe("ChatGPT sign-in", () => {
 });
 
 describe("Staf's agent loop on ChatGPT", () => {
+  test("replays a compacted window without dropping a call whose result still needs it", async () => {
+    const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "encrypted-window" };
+    const betweenCallAndResult = { ...checkpoint, id: "cmp_2" };
+    const { adapter, store, calls } = setup({
+      "/backend-api/codex/models": () => Response.json({
+        models: [{ slug: "gpt-test", visibility: "list", context_window: 20_000, auto_compact_token_limit: 18_000 }],
+      }),
+      "/backend-api/codex/responses": (_body, sequence) => {
+        if (sequence !== 2) return sse(answer(sequence === 1 ? "Earlier answer." : "Still on track."));
+        const events = callTool("read_file", { path: "note.txt" }, "kept-call");
+        return sse([
+          { type: "response.output_item.done", item: checkpoint },
+          ...events.slice(0, -1),
+          { type: "response.output_item.done", item: betweenCallAndResult },
+          events.at(-1),
+        ]);
+      },
+    });
+
+    const initial = turn({ input: "Earlier message that gets compacted." });
+    await adapter.runTurn(initial.request);
+    const session = initial.events.find((event) => event.type === "session");
+    if (!session) throw new Error("The first turn did not start a session.");
+
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "note.txt"), "Note from the tool.");
+    const second = turn({ sessionId: session.sessionId, cwd: workspace, input: "Read the note." });
+    expect((await adapter.runTurn(second.request)).status).toBe("completed");
+    const responses = calls.filter((call) => call.path.endsWith("/responses"));
+    expect(responses[1]?.body.context_management).toEqual([{ type: "compaction", compact_threshold: 16_000 }]);
+    expect(responses[2]?.body.input[0]).toEqual(checkpoint);
+    expect(responses[2]?.body.input).toContainEqual(expect.objectContaining({ type: "function_call", call_id: "kept-call" }));
+    expect(responses[2]?.body.input).toContainEqual(expect.objectContaining({
+      type: "function_call_output", call_id: "kept-call", output: expect.stringContaining("Note from the tool."),
+    }));
+    expect(second.events).toContainEqual({
+      type: "activity", activity: expect.objectContaining({ title: "Compacted earlier context" }),
+    });
+
+    const saved = store.loopItems(session.sessionId);
+    expect(saved[0]).toEqual(checkpoint);
+    expect(JSON.stringify(saved)).not.toContain("Earlier message that gets compacted");
+    await adapter.runTurn(turn({ sessionId: session.sessionId, input: "What was the note?" }).request);
+    const followUp = calls.filter((call) => call.path.endsWith("/responses")).at(-1)?.body.input;
+    expect(followUp?.slice(0, -1)).toEqual(saved);
+  });
+
   test("sends attached images as pixels and replays them from the attachment store", async () => {
     const { adapter, store, dir, calls } = setup({
       "/backend-api/codex/responses": () => sse(answer("I see the image.")),

@@ -16,6 +16,7 @@ const BASE_URL = "https://chatgpt.com/backend-api/codex";
 /** The models endpoint hides models that need a newer Codex than `client_version`. */
 const MODELS_CLIENT_VERSION = "99.0.0";
 const MODELS_TTL_MS = 10 * 60_000;
+const MODELS_TIMEOUT_MS = 10_000;
 /** ChatGPT's service tier for fast mode. */
 const FAST_TIER = "priority";
 /** A turn stops after this many requests, in case the model keeps calling tools. */
@@ -28,7 +29,7 @@ type Item = Record<string, unknown> & { type?: string };
 /** Where the loop keeps each session's items. Staf's database implements it. */
 export interface LoopHistory {
   loopItems(sessionId: string): unknown[];
-  appendLoopItems(sessionId: string, items: unknown[]): void;
+  appendLoopItems(sessionId: string, items: unknown[], options?: { replace?: boolean }): void;
   deleteLoopItems(sessionId: string): void;
 }
 
@@ -50,6 +51,8 @@ interface CatalogModel {
   priority?: number;
   supports_parallel_tool_calls?: boolean;
   input_modalities?: string[];
+  context_window?: number;
+  auto_compact_token_limit?: number | null;
   default_reasoning_level?: string;
   supported_reasoning_levels?: Array<{ effort: string }>;
   service_tiers?: Array<{ id: string; description?: string }>;
@@ -90,9 +93,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return { url, code };
   }
 
-  async listModels(): Promise<ModelInfo[]> {
+  async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
     if (this.models && Date.now() - this.models.at < MODELS_TTL_MS) return this.models.list;
-    const res = await this.call("GET", `/models?client_version=${MODELS_CLIENT_VERSION}`);
+    const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS);
+    const res = await this.call("GET", `/models?client_version=${MODELS_CLIENT_VERSION}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
     if (!res.ok) throw new Error(`ChatGPT answered HTTP ${res.status} for the list of models.`);
     const { models } = (await res.json()) as { models: CatalogModel[] };
     const visible = models.filter((model) => model.visibility === "list").sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
@@ -108,7 +114,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   async close(): Promise<void> {}
 
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    const saved = request.sessionId ? this.options.history.loopItems(request.sessionId) : [];
+    let saved = request.sessionId ? this.options.history.loopItems(request.sessionId) : [];
+    let replaceHistory = false;
     // A session with no saved items is gone, so start over with the conversation as text.
     const resumed = saved.length > 0;
     const sessionId = resumed ? request.sessionId! : crypto.randomUUID();
@@ -130,10 +137,16 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       network: request.access.network,
     });
     try {
-      const model = request.model ?? (await this.defaultModel());
-      const modelInfo = await this.catalogModel(model);
+      const models = await this.listModels(request.signal).catch((error: unknown) => {
+        if (!request.model || request.signal.aborted) throw error;
+        return [];
+      });
+      const model = request.model ?? models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
+      if (!model) throw new Error("ChatGPT offered no models.");
+      const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
       const fast = request.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
       const images = modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
+      const compactThreshold = compactionThreshold(modelInfo);
       const folders = shell.paths();
       const tools: ToolContext = {
         shell,
@@ -169,6 +182,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           ],
           tool_choice: "auto",
           parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
+          ...(compactThreshold ? { context_management: [{ type: "compaction", compact_threshold: compactThreshold }] } : {}),
           store: false,
           stream: true,
           reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" },
@@ -180,14 +194,22 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (!res.ok) return { status: "failed", error: await describeFailure(res), report };
         const response = await streamResponse(res, request.emit, answer, turn);
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
+        if (response.calls.length > 0) {
+          const parallelReads = new Set([
+            "read_file",
+            "search_files",
+            ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
+            ...stafTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
+          ]);
+          await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
+        }
+        const checkpoint = compactionIndex(turn);
+        if (checkpoint >= 0) {
+          turn.splice(0, checkpoint);
+          saved = [];
+          replaceHistory = true;
+        }
         if (response.calls.length === 0) return { status: "completed", report };
-        const parallelReads = new Set([
-          "read_file",
-          "search_files",
-          ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
-          ...stafTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
-        ]);
-        await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
       }
     } catch (error) {
       if (request.signal.aborted) return { status: "interrupted", report };
@@ -195,25 +217,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     } finally {
       shell.close();
       // Save the turn even after a failure, so the next turn still has it.
-      this.options.history.appendLoopItems(sessionId, answerEveryCall(turn));
+      this.options.history.appendLoopItems(sessionId, answerEveryCall(turn), { replace: replaceHistory });
     }
   }
 
   private sandbox(): ScriptRunner {
     this.runner ??= this.options.sandbox ?? resolveScriptRunner();
     return this.runner;
-  }
-
-  private async defaultModel(): Promise<string> {
-    const models = await this.listModels();
-    const model = models.find((m) => m.isDefault) ?? models[0];
-    if (!model) throw new Error("ChatGPT offered no models.");
-    return model.id;
-  }
-
-  private async catalogModel(id: string): Promise<CatalogModel | undefined> {
-    await this.listModels().catch(() => []);
-    return this.models?.catalog.find((model) => model.slug === id);
   }
 
   /** Sends one request, with a fresh token once when ChatGPT says the token is stale. */
@@ -241,6 +251,31 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     if (res.status !== 401) return res;
     return send(await this.options.auth.refresh());
   }
+}
+
+/** Leave headroom for new tool results and the next reply. */
+function compactionThreshold(model: CatalogModel | undefined): number | undefined {
+  const window = model?.context_window;
+  const providerLimit = model?.auto_compact_token_limit;
+  const headroom = window && window > 0 ? Math.floor(window * 0.8) : undefined;
+  if (providerLimit && providerLimit > 0) return Math.min(headroom ?? providerLimit, providerLimit);
+  return headroom;
+}
+
+function isCompaction(item: Item): boolean {
+  return item.type === "compaction" && typeof item.encrypted_content === "string" && item.encrypted_content.length > 0;
+}
+
+/** A checkpoint is reusable only if every tool output after it still has its call. */
+function compactionIndex(items: Item[]): number {
+  const unmatchedOutputs = new Set<unknown>();
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (item.type === "function_call_output") unmatchedOutputs.add(item.call_id);
+    if (item.type === "function_call") unmatchedOutputs.delete(item.call_id);
+    if (unmatchedOutputs.size === 0 && isCompaction(item)) return index;
+  }
+  return -1;
 }
 
 async function runCalls(input: {
@@ -305,6 +340,13 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
         turn.push(item);
         if (item.type === "reasoning") emit({ type: "activity", activity: reasoningStep(item, "done", summaries.get(String(item.id)) ?? "") });
         if (item.type === "function_call") calls.push(item as FunctionCall);
+        if (isCompaction(item)) {
+          const now = Date.now();
+          emit({
+            type: "activity",
+            activity: { id: crypto.randomUUID(), kind: "note", title: "Compacted earlier context", status: "done", startedAt: now, completedAt: now },
+          });
+        }
         break;
       }
       case "response.completed": {

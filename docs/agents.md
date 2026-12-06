@@ -78,6 +78,9 @@ Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT (
 about the image itself. Each model request includes up to eight images and 20 MiB of image
 data, with newer uploads first. The original files stay in the conversation.
 
+When the conversation nears the model's context limit, **ChatGPT (Staf)** condenses the
+earlier context that it receives. You can still read the full conversation in Staf.
+
 The harnesses do not support every setting in the same way:
 
 | Setting | Codex | Antigravity | Claude |
