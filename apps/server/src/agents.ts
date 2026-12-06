@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
@@ -145,6 +145,7 @@ export class Agents {
   constructor(
     private readonly peopleRoot: string,
     private readonly stafHome: string,
+    private readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
   ) {}
 
   /** Returns the agents folder for one person. */
@@ -162,7 +163,7 @@ export class Agents {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const settingsPath = join(dir, "agent.json");
     if (!existsSync(settingsPath)) {
-      writeFileSync(settingsPath, JSON.stringify(DEFAULT_SETTINGS, null, 2) + "\n");
+      writeFileSync(settingsPath, JSON.stringify({ ...DEFAULT_SETTINGS, harness: this.defaultHarness() }, null, 2) + "\n");
     }
     const instructionsPath = join(dir, "AGENTS.md");
     if (!existsSync(instructionsPath)) writeFileSync(instructionsPath, DEFAULT_INSTRUCTIONS);
@@ -291,7 +292,7 @@ export class Agents {
   update(id: string, edit: AgentEdit, personId = DEFAULT_PERSON_ID): Agent {
     const current = this.get(id, personId);
     if (!current) throw new AgentNotFoundError(id);
-    const settingsPath = join(current.dir, "agent.json");
+    const settingsPath = realpathSync(join(current.dir, "agent.json"));
     const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
     if (edit.name !== undefined) raw.name = checkName(edit.name);
     if (edit.harness !== undefined) raw.harness = edit.harness;
@@ -307,7 +308,13 @@ export class Agents {
       else delete raw.tools;
     }
     parseSettings(id, raw);
-    writeFileSync(settingsPath, JSON.stringify(raw, null, 2) + "\n");
+    const stagedPath = `${settingsPath}.${crypto.randomUUID()}.tmp`;
+    try {
+      writeFileSync(stagedPath, JSON.stringify(raw, null, 2) + "\n", { mode: statSync(settingsPath).mode & 0o777 });
+      renameSync(stagedPath, settingsPath);
+    } finally {
+      rmSync(stagedPath, { force: true });
+    }
     if (edit.instructions !== undefined) {
       checkInstructions(edit.instructions);
       writeFileSync(join(current.dir, "AGENTS.md"), edit.instructions);

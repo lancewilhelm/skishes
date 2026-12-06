@@ -625,9 +625,14 @@ matures. Each slice is used daily before the next one starts.
 6. **More providers.** OpenAI, Anthropic, and OpenRouter API keys, and local models.
    Claude Pro and Max sign-ins are not supported, because Anthropic's terms forbid their
    use outside Anthropic's own apps.
-7. **The default runtime.** New agents use Staf's loop. The harness adapters stay
-   available for a while. Then they retire, along with the MCP bridge, the harness homes,
-   and the second copy of each conversation.
+7. **The default runtime.** When ChatGPT (Staf) is signed in, Staf switches existing Codex
+   agents, conversations, and scheduled tasks to its own loop and uses it as the default
+   for new agents. A conversation switches after its current Codex turn finishes. The
+   first native turn receives the recent conversation from Staf's saved history, and the
+   new provider starts on its own model, reasoning, and speed defaults. Model pickers
+   show ready providers and the current assignment. Settings offers the old Codex setup
+   until Staf has its own ChatGPT sign-in. Removing retired adapters and their stored sessions
+   is planned.
 
 ### Product backlog
 

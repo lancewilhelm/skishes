@@ -69,6 +69,15 @@ The **Tools** tab controls Staf tools for both **ChatGPT (Staf)** and external h
 When a tool needs approval or private input, Staf shows a card in the conversation and
 pauses the answer until you respond.
 
+The model picker offers providers that are ready for the current chat or task. It also
+shows the provider that is already selected. When you sign in to **ChatGPT (Staf)**,
+Staf moves existing Codex agents, conversations, and scheduled tasks to **ChatGPT (Staf)**
+and uses it for new agents by default. If you are already signed in when you update,
+the switch happens when Staf starts. Any Codex answer that is in progress finishes first.
+Staf keeps the conversation history and schedule, and uses the new provider's default
+model, reasoning level, and speed. The old Codex setup is available in **Settings → Providers**
+until you sign in to **ChatGPT (Staf)**.
+
 **ChatGPT (Staf)** uses Exa to search the web and read public pages. Staf sends the search
 queries and page URLs to Exa. The tools work even when the agent's command sandbox is
 offline. The free service works without a key. To use your Exa plan's limits, save an

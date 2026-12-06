@@ -24,6 +24,7 @@ import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
 import { confirmAction } from "../confirm.ts";
+import { providerChoices } from "../providers.ts";
 
 const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> = [
   { id: "profile", label: "Profile", icon: "user" },
@@ -181,8 +182,11 @@ function AgentProfileForm({
   const agentId = agent?.id ?? null;
   const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId).length : 0));
 
-  const defaultHarness =
-    agent?.harness ?? (harnesses.some((h) => h.id === "codex") ? "codex" : (harnesses[0]?.id ?? "codex"));
+  const readyProviders = providerChoices(harnesses);
+  const defaultHarness = agent?.harness
+    ?? readyProviders.find((provider) => provider.id === "chatgpt")?.id
+    ?? readyProviders[0]?.id
+    ?? "codex";
 
   const [name, setName] = useState(agent?.name ?? "");
   const [harness, setHarness] = useState(defaultHarness);
@@ -335,7 +339,6 @@ function AgentProfileForm({
                   value={{ harness, model, effort, fast }}
                   harnesses={harnesses}
                   models={models}
-                  allowUnreadyProviders
                   onChange={applyChoice}
                   footer={
                     <div className="menu-footer-row">

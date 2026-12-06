@@ -18,8 +18,7 @@ covered.
 ## How to get to it (user POV)
 
 - `staf ask --harness codex|claude [--model <id>] [--effort <level>] "<question>"` in a terminal.
-- The web composer. The default agent runs on Codex, and the button under the composer picks
-  another provider, model, or reasoning level.
+- The web composer. The button under the composer picks a provider, model, or reasoning level.
 - The `Delete "<title>"` button next to each thread in the sidebar.
 
 ## Driving it with staf-verify
@@ -30,8 +29,16 @@ Preconditions:
   page and saves the login in `~/.staf-verify/harness/codex`. Only a person can finish it. If
   the sign-in is missing, report this journey as unreachable for that reason.
 - Claude Code is signed in on this machine (`claude` works in a terminal).
-- The run was started with `$V up --real <run-id>`, and `$V doctor` passes, including
-  `the codex harness is ready` and `the claude harness is ready`.
+- Use a verification home with an empty `auth` folder so the default agent runs on Codex.
+  If you have already signed in to ChatGPT (Staf) for verification, link the existing Codex
+  home into a temporary verification home before running `$V up --real <run-id>`.
+
+  ```sh
+  export STAF_VERIFY_REAL_HOME="$(mktemp -d "${TMPDIR:-/tmp}/staf-verify-codex.XXXXXX")"
+  ln -s ~/.staf-verify/harness "$STAF_VERIFY_REAL_HOME/harness"
+  ```
+
+- `$V doctor` reports Codex and Claude ready, and ChatGPT (Staf) signed out.
 - Each turn costs a little real model use. Use `--effort low`, and `--model haiku` for Claude.
 
 - **Codex from the CLI.** Run `$V cli ask --harness codex --effort low "real codex: reply with exactly the text staf-codex-ok and nothing else."`.

@@ -1,5 +1,6 @@
 import type { HarnessInfo, ModelInfo } from "@staf/protocol";
 import type { ReactNode } from "react";
+import { providerChoices } from "../providers.ts";
 import { effortName, type ModelList, modelInfo } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -18,7 +19,6 @@ export function ModelPickerPanel({
   value,
   harnesses,
   models,
-  allowUnreadyProviders = false,
   disabledProviders,
   disabledProviderReason,
   switching = false,
@@ -28,8 +28,6 @@ export function ModelPickerPanel({
   value: ModelPickerValue;
   harnesses: HarnessInfo[];
   models: Record<string, ModelList>;
-  /** True in agent settings so defaults can be picked even before signing in. */
-  allowUnreadyProviders?: boolean;
   /** Provider IDs that cannot be selected in this context (e.g. Antigravity for scheduled tasks). */
   disabledProviders?: ReadonlySet<string>;
   /** Short label shown next to blocked providers. */
@@ -40,6 +38,7 @@ export function ModelPickerPanel({
   footer?: ReactNode;
 }) {
   const harness = harnesses.find((h) => h.id === value.harness) ?? null;
+  const choices = providerChoices(harnesses, value.harness, disabledProviders);
   const list = models[value.harness];
   const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
   const info = modelInfo(models, value.harness, value.model);
@@ -60,9 +59,9 @@ export function ModelPickerPanel({
         <div className="menu-column">
           <section>
             <h3>Provider</h3>
-            {harnesses.map((h) => {
+            {choices.map((h) => {
               const blocked = disabledProviders?.has(h.id) ?? false;
-              const disabled = blocked || (!allowUnreadyProviders && !h.ready);
+              const disabled = blocked || !h.ready;
               const hint = blocked
                 ? (disabledProviderReason ?? "Not available here")
                 : !h.ready
@@ -82,7 +81,7 @@ export function ModelPickerPanel({
                 >
                   {h.label}
                   {h.experimental && <span className="tag">Experimental</span>}
-                  {!blocked && allowUnreadyProviders && !h.ready && <span className="muted"> · Not ready</span>}
+                  {!blocked && !h.ready && <span className="muted"> · Not ready</span>}
                   {blocked && <span className="toggle-note">{disabledProviderReason ?? "Not available here"}</span>}
                 </MenuItem>
               );

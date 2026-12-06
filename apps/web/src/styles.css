@@ -2646,6 +2646,10 @@ button.link {
   padding: 18px 20px;
 }
 
+.other-providers .provider {
+  margin-top: 12px;
+}
+
 /* Appearance */
 
 .appearance-pane {

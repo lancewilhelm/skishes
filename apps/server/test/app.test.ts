@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { StafClient, type StreamEvent } from "@staf/protocol";
+import { Agents } from "../src/agents.ts";
 import { createApp, type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
+import type { TurnRequest } from "../src/harness/types.ts";
 import { streamAnswer } from "../src/cli/stream.ts";
 import { Store } from "../src/store.ts";
 
@@ -261,6 +263,99 @@ function startTwo() {
 async function ask(client: StafClient, threadId: string, text: string) {
   return streamAnswer(client, threadId, text, { text: () => {}, activity: () => {} });
 }
+
+describe("moving Codex assignments to ChatGPT (Staf)", () => {
+  const codexChoice = { harness: "codex", model: "fake-large", effort: "high", fast: true };
+  const chatgptDefaults = { harness: "chatgpt", model: null, effort: null, fast: false };
+
+  function saveSignIn(file: string) {
+    mkdirSync(dirname(file), { recursive: true });
+    const next = `${file}.tmp`;
+    writeFileSync(next, JSON.stringify({ access_token: "test-access", refresh_token: "test-refresh" }));
+    renameSync(next, file);
+  }
+
+  function startCutover(paths: ReturnType<typeof resolvePaths>, codex = new FakeHarness({ id: "codex" })) {
+    const chatgpt = new FakeHarness({ id: "chatgpt" });
+    const claude = new FakeHarness({ id: "claude" });
+    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [codex, chatgpt, claude] });
+    apps.push(app);
+    return { app, chatgpt, client: new StafClient(app.url.origin) };
+  }
+
+  test("sign-in moves existing assignments and lets an active Codex turn finish", async () => {
+    const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
+    const finish = Promise.withResolvers<void>();
+    class PausedCodex extends FakeHarness {
+      override async runTurn(request: TurnRequest) {
+        await finish.promise;
+        return super.runTurn(request);
+      }
+    }
+    const { app, client, chatgpt } = startCutover(paths, new PausedCodex({ id: "codex" }));
+    await client.updateAgent("default", { ...codexChoice, instructions: "Keep this profile." });
+    const claude = await client.createAgent({
+      ...chatgptDefaults, name: "Claude agent", harness: "claude", instructions: "Use Claude.",
+    });
+    const claudeThread = await client.createThread({ agentId: claude.id });
+    const idle = await client.createThread();
+    const active = await client.createThread();
+    const schedule = { type: "once", runAt: Date.now() + 3_600_000 } as const;
+    const task = await client.createScheduledTask(claude.id, { ...codexChoice, name: "Explicit", prompt: "Check.", schedule });
+    const inherited = await client.createScheduledTask("default", {
+      ...codexChoice, harness: null, enabled: false, name: "Inherited", prompt: "Check.", schedule,
+    });
+    const claudeTask = await client.createScheduledTask("default", {
+      ...codexChoice, harness: "claude", name: "Other provider", prompt: "Check.", schedule,
+    });
+    expect(idle).toMatchObject(codexChoice);
+
+    await client.sendMessage(active.id, "Keep this conversation.");
+    try {
+      await collect(client, (event) => event.type === "harnesses.changed", async () => saveSignIn(paths.chatgptAuth));
+
+      expect(await client.listAgents()).toEqual([
+        expect.objectContaining({ ...chatgptDefaults, id: "default", instructions: "Keep this profile." }),
+        claude,
+      ]);
+      expect((await client.getThread(idle.id)).thread).toMatchObject({ ...chatgptDefaults, id: idle.id });
+      expect((await client.getThread(active.id)).thread).toMatchObject({ ...codexChoice, status: "running" });
+      expect((await client.getThread(claudeThread.id)).thread).toMatchObject({ harness: "claude" });
+      expect(await client.listScheduledTasks(claude.id)).toEqual([{ ...task, ...chatgptDefaults, updatedAt: expect.any(Number) }]);
+      const defaultTasks = await client.listScheduledTasks("default");
+      expect(defaultTasks.find((entry) => entry.id === inherited.id)).toEqual({
+        ...inherited, ...chatgptDefaults, harness: null, updatedAt: expect.any(Number),
+      });
+      expect(defaultTasks.find((entry) => entry.id === claudeTask.id)).toEqual(claudeTask);
+      await expect(client.updateAgent("default", codexChoice)).rejects.toMatchObject({ status: 409 });
+      expect(await client.createThread(codexChoice)).toMatchObject(chatgptDefaults);
+    } finally {
+      finish.resolve();
+    }
+
+    await app.chat.idle();
+    const moved = await client.getThread(active.id);
+    expect(moved.thread).toMatchObject({ ...chatgptDefaults, status: "idle" });
+    expect(moved.messages[1]).toMatchObject({ status: "complete", harness: "codex", text: "You said: **Keep this conversation.**" });
+    expect(await ask(client, active.id, "Continue it.")).toMatchObject({ status: "complete", harness: "chatgpt" });
+    expect(chatgpt.requests[0]).toMatchObject({ sessionId: null, input: expect.stringContaining("Keep this conversation.") });
+  });
+
+  test("moves saved Codex assignments on startup when ChatGPT is already signed in", async () => {
+    const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
+    const agents = new Agents(paths.people, paths.home);
+    agents.ensureDefault();
+    agents.update("default", codexChoice);
+    const store = new Store(paths.db);
+    const saved = store.createThread({ ...codexChoice, agentId: "default", title: "Saved before the update" });
+    store.close();
+    saveSignIn(paths.chatgptAuth);
+
+    const { client } = startCutover(paths);
+    expect((await client.listAgents())[0]).toMatchObject(chatgptDefaults);
+    expect((await client.getThread(saved.id)).thread).toMatchObject({ ...chatgptDefaults, title: saved.title });
+  });
+});
 
 describe("agents over HTTP", () => {
   test("creates, edits, and deletes agents, and keeps access settings out of reach", async () => {

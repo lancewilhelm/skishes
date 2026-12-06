@@ -21,6 +21,7 @@ import {
   writeAttachmentFile,
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
+import { NATIVE_CHATGPT_DEFAULTS } from "./harness/chatgpt/migration.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
 import { defaultBridgeConfig, type RunContext, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
@@ -57,6 +58,7 @@ const SAVE_INTERVAL_MS = 1000;
 
 export class ChatService {
   private readonly running = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private codexRetired = false;
   /** Text and steps of answers that are still streaming, which the store saves only now and then. */
   private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean }>();
 
@@ -79,6 +81,25 @@ export class ChatService {
     return this.store.listThreads(personId).map(publicThread);
   }
 
+  retireCodex(): void {
+    this.codexRetired = true;
+    for (const { id: personId } of this.store.listPeople()) {
+      for (const thread of this.store.listThreadsForPerson(personId)) {
+        if (thread.harness === "codex") this.switchIdleCodexThread(thread.id);
+      }
+    }
+  }
+
+  private switchIdleCodexThread(id: string): void {
+    const thread = this.store.getThread(id);
+    if (thread?.harness !== "codex" || thread.status === "running" || this.running.has(id)) return;
+    this.runTokens?.revokeThread(id);
+    const updated = this.store.updateThread(id, { ...NATIVE_CHATGPT_DEFAULTS, sessionId: null });
+    if (updated && !updated.reportDraft) {
+      this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, updated.personId);
+    }
+  }
+
   createThread(
     agentId = DEFAULT_AGENT_ID,
     choice: {
@@ -95,7 +116,9 @@ export class ChatService {
   ): ThreadSummary {
     const agent = this.loadAgent(agentId, personId);
     if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
-    const harness = this.harnessOverride ?? choice.harness ?? agent.harness;
+    const requested = this.harnessOverride ?? choice.harness ?? agent.harness;
+    const useNative = this.codexRetired && requested === "codex";
+    const harness = useNative ? NATIVE_CHATGPT_DEFAULTS.harness : requested;
     this.checkHarness(harness, choice.harness ? null : agent.id);
     // A harness picked for this conversation starts on its own defaults.
     const other = choice.harness !== undefined && choice.harness !== agent.harness;
@@ -107,6 +130,7 @@ export class ChatService {
       model: choice.model !== undefined ? choice.model : other ? null : agent.model,
       effort: choice.effort !== undefined ? choice.effort : other ? null : agent.effort,
       fast: choice.fast ?? (other ? false : agent.fast),
+      ...(useNative ? NATIVE_CHATGPT_DEFAULTS : {}),
       source: choice.source ?? "chat",
       taskId: choice.taskId ?? null,
       reportDraft: choice.reportDraft,
@@ -297,8 +321,11 @@ export class ChatService {
     }
   }
 
-  /** Throws unless Staf has the harness. `agentId` names the agent whose setting chose it. */
+  /** Checks a new harness assignment. `agentId` names the agent whose setting chose it. */
   checkHarness(harness: string, agentId: string | null): void {
+    if (this.codexRetired && harness === "codex") {
+      throw new ChatError(409, "Staf has switched from Codex to ChatGPT (Staf). Choose ChatGPT (Staf).");
+    }
     if (this.harnesses.has(harness)) return;
     const known = [...this.harnesses.keys()].join(", ");
     const problem = agentId
@@ -440,8 +467,11 @@ export class ChatService {
       message: assistantMessage,
       signal: controller.signal,
     })
-      .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error))
-      .finally(() => this.running.delete(threadId));
+      .finally(() => {
+        this.running.delete(threadId);
+        if (this.codexRetired && thread.harness === "codex") this.switchIdleCodexThread(threadId);
+      })
+      .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
     return { userMessage, assistantMessage };
   }

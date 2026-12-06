@@ -71,12 +71,11 @@ $V up --real [run-id]
 
 `up --real` is the same, except:
 
-- There is no `STAF_HARNESS`, so turns run on the agent's real harness. The default agent uses
-  Codex. Pick Claude Code with `--harness claude` or the model button in the web app.
-- `<run>/home/harness` is a link to `~/.staf-verify/harness` (or `$STAF_VERIFY_REAL_HOME/harness`),
-  which keeps the Codex sign-in between runs. `<run>/home/auth` is a link to
-  `~/.staf-verify/auth`, which keeps the sign-in of Staf's own agent loop. Nothing is copied, and
-  `down` removes only the links. Claude Code uses this machine's own sign-in.
+- The default agent uses ChatGPT (Staf) when its sign-in is available, and Codex before that.
+  For checks that require Codex, use the [real-harness journey's sign-in setup](features/real-harness.md#driving-it-with-staf-verify).
+- `<run>/home/harness` and `<run>/home/auth` link to the verification home (`~/.staf-verify`,
+  configurable with `STAF_VERIFY_REAL_HOME`). The links keep the Codex and ChatGPT (Staf)
+  sign-ins between runs. `down` removes the run's links. Claude Code uses this machine's sign-in.
 - The host starts with a clean environment, so variables from the agent session that runs the
   check do not reach the harnesses.
 

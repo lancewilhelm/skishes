@@ -576,7 +576,6 @@ function TaskForm({
                     value={{ harness, model, effort, fast }}
                     harnesses={harnesses}
                     models={models}
-                    allowUnreadyProviders
                     disabledProviders={SCHEDULE_BLOCKED_HARNESSES}
                     disabledProviderReason="Unavailable for schedules"
                     onChange={applyChoice}

@@ -11,6 +11,7 @@ import {
   type ThemePreference,
 } from "@staf/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { providerChoices } from "../providers.ts";
 import {
   closeSettings,
   connectGoogle,
@@ -170,11 +171,21 @@ export function Settings({ view }: { view: SettingsView }) {
 
 function ProvidersPane() {
   const harnesses = useHarnesses();
+  const primary = new Set(providerChoices(harnesses).map((harness) => harness.id));
+  const chatGptReady = primary.has("chatgpt");
+  primary.add("chatgpt").add("claude");
+  const other = harnesses.filter((harness) => !primary.has(harness.id) && !(chatGptReady && harness.id === "codex"));
   return (
     <div className="providers-pane">
-      {harnesses.map((h) => (
+      {harnesses.filter((harness) => primary.has(harness.id)).map((h) => (
         <ProviderCard key={h.id} harness={h} />
       ))}
+      {other.length > 0 && (
+        <details className="access other-providers">
+          <summary>Other providers</summary>
+          {other.map((harness) => <ProviderCard key={harness.id} harness={harness} />)}
+        </details>
+      )}
     </div>
   );
 }
@@ -204,6 +215,9 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       </header>
       {harness.note && <p>{harness.note}</p>}
       {!harness.ready && harness.detail && <p className="field-note error">{harness.detail}</p>}
+      {harness.id === "chatgpt" && !harness.signedIn && (
+        <p className="field-note">Signing in moves existing Codex agents, conversations, and scheduled tasks to ChatGPT (Staf).</p>
+      )}
       {harness.signIn === "staf" ? (
         <div className="provider-actions">
           {harness.account && <span className="account">Signed in as {harness.account}</span>}

@@ -1,4 +1,5 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname } from "node:path";
 import type { HTMLBundle } from "bun";
 import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { AuthService } from "./auth.ts";
@@ -16,6 +17,7 @@ import { ClaudeAdapter } from "./harness/claude/adapter.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { ExaWeb } from "./harness/chatgpt/exa.ts";
+import { migrateCodexAssignments } from "./harness/chatgpt/migration.ts";
 import { CodexAdapter } from "./harness/codex/adapter.ts";
 import { FakeHarness } from "./harness/fake.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
@@ -105,10 +107,12 @@ export function createApp(options: AppOptions): App {
 
   const store = new Store(paths.db);
   store.recoverInterrupted();
-  const agents = new Agents(paths.people, paths.home);
+  let nativeActive = false;
+  const agents = new Agents(paths.people, paths.home, () => nativeActive ? "chatgpt" : "codex");
   agents.ensureDefault();
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
+  const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
 
   const publicUrl =
     options.publicUrl !== undefined
@@ -145,10 +149,13 @@ export function createApp(options: AppOptions): App {
         ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
       }),
       new ChatGptLoopAdapter({
-        auth: new ChatGptAuth({ file: paths.chatgptAuth }),
+        auth: chatGptAuth,
         history: store,
         web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID) }),
-        onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
+        onStatusChange: () => {
+          activateNativeChatGpt();
+          bus.publish({ type: "harnesses.changed" });
+        },
       }),
       antigravityAdapter({ home: paths.antigravityHome }),
       new ClaudeAdapter({ stafHome: paths.home }),
@@ -158,6 +165,24 @@ export function createApp(options: AppOptions): App {
         : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
+  const canMigrateCodex = !options.harnessOverride && harnesses.has("chatgpt");
+  let authWatch: FSWatcher | undefined;
+  let closing = false;
+
+  function activateNativeChatGpt() {
+    if (!canMigrateCodex || nativeActive || closing) return false;
+    try {
+      if (!chatGptAuth.signedIn()) return false;
+      migrateCodexAssignments({ store, agents, chat, bus });
+      nativeActive = true;
+      authWatch?.close();
+      authWatch = undefined;
+      return true;
+    } catch (error) {
+      console.error("Staf could not switch Codex assignments to ChatGPT:", error);
+      return false;
+    }
+  }
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
   const push = new PushService({
@@ -262,6 +287,24 @@ export function createApp(options: AppOptions): App {
     onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
     ...options.updates,
   });
+  activateNativeChatGpt();
+  if (canMigrateCodex && !nativeActive) {
+    // The CLI signs in from a separate process and publishes the tokens with a rename.
+    const authDirectory = dirname(paths.chatgptAuth);
+    const authFilename = basename(paths.chatgptAuth);
+    try {
+      mkdirSync(authDirectory, { recursive: true, mode: 0o700 });
+      authWatch = watch(authDirectory, { persistent: false }, (_event, filename) => {
+        if ((!filename || filename === authFilename) && activateNativeChatGpt()) {
+          bus.publish({ type: "harnesses.changed" });
+        }
+      });
+      authWatch.on("error", (error) => console.error("Staf could not watch for ChatGPT sign-in:", error));
+      activateNativeChatGpt();
+    } catch (error) {
+      console.error("Staf could not watch for ChatGPT sign-in:", error);
+    }
+  }
   scheduler.start();
   push.start();
   connections.start();
@@ -294,7 +337,6 @@ export function createApp(options: AppOptions): App {
     normalizedBindHost === "0.0.0.0" || normalizedBindHost === "[::]"
       ? `http://127.0.0.1:${server.port}`
       : server.url.origin;
-
   return {
     url: server.url,
     publicUrl,
@@ -314,6 +356,8 @@ export function createApp(options: AppOptions): App {
     runTokens,
     updater,
     async stop() {
+      closing = true;
+      authWatch?.close();
       updater.stop();
       push.stop();
       connections.stop();

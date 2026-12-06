@@ -3,6 +3,16 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Move Codex assignments after ChatGPT sign-in
+
+Staf waits for its own ChatGPT sign-in before moving existing Codex agents, conversations,
+and scheduled tasks. Staf also checks for that sign-in at startup so an update can move
+assignments for an account that is already signed in. Active Codex turns finish before
+their conversations move. Staf keeps the saved history and schedule and clears the old
+model, reasoning, and speed settings so the first native turn uses valid defaults.
+Model pickers offer ready providers and show the current assignment. Settings offers the
+old Codex setup until the switch.
+
 ## 2026-12-05 — Staf replays ChatGPT's compaction checkpoints
 
 Staf uses ChatGPT's streaming compaction when the conversation reaches 80 percent of
