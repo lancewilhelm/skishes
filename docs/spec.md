@@ -587,7 +587,7 @@ matures. Each slice is used daily before the next one starts.
    - The loop offers Hermes Agent's core tools by their names: `terminal`, `read_file`,
      `write_file`, `patch`, and `search_files`. Each call is a step in the answer, and the
      text that the model writes before a call becomes a note step. A turn makes at most 60
-     requests. One call runs at a time.
+     requests.
    - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home
@@ -613,8 +613,10 @@ matures. Each slice is used daily before the next one starts.
    service. The host owner can save `exa.api_key` in Settings → Secrets to use their
    Exa plan. This works independently of the command sandbox's network setting.
    Image uploads go to ChatGPT as image input. The loop stores references to the files
-   in the conversation's attachment store. Parallel tool calls and compaction when a
-   thread nears the model's context limit are planned.
+   in the conversation's attachment store. A model can request several tools at once.
+   Staf runs up to four consecutive read-only calls in parallel. Commands, writes, and
+   requests for approval or private input run one at a time. Compaction when a thread
+   nears the model's context limit is planned.
 5. **Access and network.** The host owner can grant full access to chosen people. Their
    agents can then run commands outside the sandbox, after a plain warning. When an
    agent's network is on, its commands reach the internet through a Staf proxy that

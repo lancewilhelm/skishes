@@ -303,6 +303,58 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
 }
 
 describe("Staf's agent loop tools", () => {
+  test("runs independent reads concurrently and waits for a write before the next read", async () => {
+    const { adapter, calls } = setup({
+      "/backend-api/codex/responses": (_body, sequence) => sse(sequence === 1 ? [
+        ...callTool("fixture_read", { id: "a" }, "first").slice(0, -1),
+        ...callTool("fixture_read", { id: "b" }, "second").slice(0, -1),
+        ...callTool("fixture_write", {}, "third").slice(0, -1),
+        ...callTool("fixture_read", { id: "after" }, "fourth"),
+      ] : answer("Done.")),
+    });
+    const schema = { description: "Fixture tool", inputSchema: { type: "object" } };
+    const trace: string[] = [];
+    const readsStarted = Promise.withResolvers<void>();
+    const releaseRead = Promise.withResolvers<void>();
+    const writeStarted = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
+    const { request } = turn({
+      stafTools: {
+        list: () => [
+          { ...schema, name: "fixture_read", annotations: { readOnlyHint: true } },
+          { ...schema, name: "fixture_write" },
+        ],
+        call: async (name, args) => {
+          const label = name === "fixture_write" ? "write" : String(args.id);
+          trace.push(label);
+          if (label === "b") readsStarted.resolve();
+          if (label === "a") await releaseRead.promise;
+          if (label === "write") {
+            writeStarted.resolve();
+            await releaseWrite.promise;
+          }
+          return { kind: "success", data: { label } };
+        },
+      },
+    });
+    const running = adapter.runTurn(request);
+    try {
+      await readsStarted.promise;
+      expect(trace).toEqual(["a", "b"]);
+      releaseRead.resolve();
+      await writeStarted.promise;
+      expect(trace).toEqual(["a", "b", "write"]);
+    } finally {
+      releaseRead.resolve();
+      releaseWrite.resolve();
+    }
+    expect(await running).toMatchObject({ status: "completed" });
+    expect(calls[0]?.body.parallel_tool_calls).toBe(true);
+    expect(trace).toEqual(["a", "b", "write", "after"]);
+    const results = calls[1]?.body.input.filter((item: { type: string }) => item.type === "function_call_output");
+    expect(results.map((item: { call_id: string }) => item.call_id)).toEqual(["first", "second", "third", "fourth"]);
+  }, 1_000);
+
   test("checks agent permissions and resumes a private secret request without sending its value to ChatGPT", async () => {
     const secretArgs = {
       title: "Test connection",

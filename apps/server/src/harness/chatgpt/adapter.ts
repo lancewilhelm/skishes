@@ -20,6 +20,7 @@ const MODELS_TTL_MS = 10 * 60_000;
 const FAST_TIER = "priority";
 /** A turn stops after this many requests, in case the model keeps calling tools. */
 const MAX_ROUNDS = 60;
+const MAX_PARALLEL_READS = 4;
 
 /** One item of the model-facing history, as the Responses API sends and takes it. */
 type Item = Record<string, unknown> & { type?: string };
@@ -47,6 +48,8 @@ interface CatalogModel {
   display_name?: string;
   visibility?: string;
   priority?: number;
+  supports_parallel_tool_calls?: boolean;
+  input_modalities?: string[];
   default_reasoning_level?: string;
   supported_reasoning_levels?: Array<{ effort: string }>;
   service_tiers?: Array<{ id: string; description?: string }>;
@@ -56,7 +59,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly id = "chatgpt";
   readonly label = "ChatGPT (Staf)";
 
-  private models: { list: ModelInfo[]; at: number } | null = null;
+  private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
   private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
 
@@ -94,7 +97,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const { models } = (await res.json()) as { models: CatalogModel[] };
     const visible = models.filter((model) => model.visibility === "list").sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
     const list = visible.map((model, index) => toModelInfo(model, index === 0));
-    this.models = { list, at: Date.now() };
+    this.models = { list, catalog: models, at: Date.now() };
     return list;
   }
 
@@ -128,7 +131,9 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     });
     try {
       const model = request.model ?? (await this.defaultModel());
-      const fast = request.fast && (await this.modelInfo(model))?.fast === true;
+      const modelInfo = await this.catalogModel(model);
+      const fast = request.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
+      const images = modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
       const folders = shell.paths();
       const tools: ToolContext = {
         shell,
@@ -140,6 +145,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       for (let round = 1; ; round++) {
         request.signal.throwIfAborted();
         if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
+        const stafTools = request.stafTools?.list() ?? [];
         const body = {
           model,
           instructions: [
@@ -149,20 +155,20 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
-          input: await inputWithImages([...saved, ...turn], request.images),
+          input: await inputWithImages([...saved, ...turn], images),
           tools: [
             ...TOOLS,
             ...(this.options.web ? EXA_TOOLS : []),
-            ...(request.stafTools?.list().map(({ name, description, inputSchema }) => ({
+            ...stafTools.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
               description,
               parameters: inputSchema,
               strict: false,
-            })) ?? []),
+            })),
           ],
           tool_choice: "auto",
-          parallel_tool_calls: false,
+          parallel_tool_calls: modelInfo?.supports_parallel_tool_calls !== false,
           store: false,
           stream: true,
           reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" },
@@ -175,11 +181,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         const response = await streamResponse(res, request.emit, answer, turn);
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
         if (response.calls.length === 0) return { status: "completed", report };
-        for (const call of response.calls) {
-          request.signal.throwIfAborted();
-          const output = await runCall(call, tools, request, this.options.web);
-          turn.push({ type: "function_call_output", call_id: call.call_id, output });
-        }
+        const parallelReads = new Set([
+          "read_file",
+          "search_files",
+          ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
+          ...stafTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
+        ]);
+        await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
       }
     } catch (error) {
       if (request.signal.aborted) return { status: "interrupted", report };
@@ -203,8 +211,9 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return model.id;
   }
 
-  private async modelInfo(id: string): Promise<ModelInfo | undefined> {
-    return (await this.listModels().catch(() => [])).find((model) => model.id === id);
+  private async catalogModel(id: string): Promise<CatalogModel | undefined> {
+    await this.listModels().catch(() => []);
+    return this.models?.catalog.find((model) => model.slug === id);
   }
 
   /** Sends one request, with a fresh token once when ChatGPT says the token is stale. */
@@ -231,6 +240,32 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const res = await send(await this.options.auth.credentials());
     if (res.status !== 401) return res;
     return send(await this.options.auth.refresh());
+  }
+}
+
+async function runCalls(input: {
+  calls: FunctionCall[];
+  turn: Item[];
+  parallelReads: ReadonlySet<string>;
+  tools: ToolContext;
+  request: TurnRequest;
+  web: ExaWeb | undefined;
+}): Promise<void> {
+  const { calls, turn, parallelReads, tools, request, web } = input;
+  for (let index = 0; index < calls.length; ) {
+    request.signal.throwIfAborted();
+    let end = index + 1;
+    // A write, command, or interactive request must finish before the next call starts.
+    if (parallelReads.has(calls[index]!.name)) {
+      while (end < calls.length && end - index < MAX_PARALLEL_READS && parallelReads.has(calls[end]!.name)) end++;
+    }
+    const outputs = await Promise.all(calls.slice(index, end).map(async (call) => ({
+      type: "function_call_output",
+      call_id: call.call_id,
+      output: await runCall(call, tools, request, web),
+    })));
+    turn.push(...outputs);
+    index = end;
   }
 }
 
