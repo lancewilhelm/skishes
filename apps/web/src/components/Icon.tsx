@@ -1,4 +1,5 @@
 import type { ActivityKind, ThreadSource } from "@staf/protocol";
+import { type StatusDot, threadOriginLabel } from "../sidebar.ts";
 import {
   AlignLeft,
   ArrowUp,
@@ -10,10 +11,12 @@ import {
   ChevronRight,
   Clock,
   Download,
+  Ellipsis,
   ExternalLink,
   File,
   Globe,
   Inbox,
+  List,
   Lock,
   LogOut,
   Mail,
@@ -80,25 +83,39 @@ const icons = {
   bell: Bell,
   chat: MessageSquare,
   compose: SquarePen,
+  more: Ellipsis,
+  list: List,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;
 
-const ORIGINS: Partial<Record<ThreadSource, { icon: IconName; label: string }>> = {
-  schedule: { icon: "clock", label: "Scheduled task" },
-  discord: { icon: "chat", label: "Started in Discord" },
-  slack: { icon: "chat", label: "Started in Slack" },
+const ORIGIN_ICONS: Partial<Record<ThreadSource, IconName>> = {
+  schedule: "clock",
+  discord: "chat",
+  slack: "chat",
 };
 
 /** A small mark for a thread that did not start in Staf's own chat. */
 export function ThreadOrigin({ source, size }: { source: ThreadSource; size: number }) {
-  const origin = ORIGINS[source];
-  if (!origin) return null;
+  const icon = ORIGIN_ICONS[source];
+  if (!icon) return null;
+  const label = threadOriginLabel(source);
   return (
-    <span className="schedule-mark" title={origin.label} aria-label={origin.label}>
-      <Icon name={origin.icon} size={size} />
+    <span className="schedule-mark" role="img" title={label} aria-label={label}>
+      <Icon name={icon} size={size} />
     </span>
   );
+}
+
+const DOT_LABELS: Record<NonNullable<StatusDot>, string> = {
+  waiting: "Waiting for you",
+  proposals: "Memory proposals to review",
+};
+
+/** The one dot on an agent or thread row: amber when it waits for you, blue for memory proposals. */
+export function StatusDotMark({ dot }: { dot: StatusDot }) {
+  if (!dot) return null;
+  return <span className={`status-dot ${dot}`} role="img" title={DOT_LABELS[dot]} aria-label={DOT_LABELS[dot]} />;
 }
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

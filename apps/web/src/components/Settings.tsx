@@ -838,10 +838,7 @@ const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
 function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);
   const font = useStore((s) => s.preferences.font);
-  const sample = useStore((s) => {
-    const thread = s.threads.find((t) => t.id === s.threadId);
-    return s.agents.find((a) => a.id === (thread?.agentId ?? s.agentId))?.name ?? "Staf";
-  });
+  const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Staf");
 
   return (
     <div className="appearance-pane">

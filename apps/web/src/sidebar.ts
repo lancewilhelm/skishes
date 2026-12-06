@@ -1,4 +1,127 @@
-import type { ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, ThreadSource, ThreadSummary } from "@staf/protocol";
+
+/** How many open threads the sidebar lists under the current agent. */
+export const SIDEBAR_THREAD_LIMIT = 8;
+
+/**
+ * The one status dot on an agent or thread row: "waiting" (amber) when a thread waits for
+ * the person, otherwise "proposals" (blue) when it has memory proposals to review.
+ */
+export type StatusDot = "waiting" | "proposals" | null;
+
+export interface AgentRow {
+  agent: AgentSummary;
+  /** The title of the agent's most recently active thread, or "Feed" when the feed is newest. */
+  preview: string;
+  /** The thread that the preview names, for its time label. Null when the agent has none. */
+  latest: ThreadSummary | null;
+  dot: StatusDot;
+}
+
+export interface SidebarModel {
+  agents: AgentRow[];
+  /** The current agent's open threads, newest first, at most SIDEBAR_THREAD_LIMIT. */
+  openThreads: ThreadSummary[];
+  /** How many threads the current agent has, without its feed. */
+  threadCount: number;
+}
+
+/** Whether a thread appears in thread lists. The agent's feed never does. */
+export function isListedThread(thread: ThreadSummary): boolean {
+  return thread.source !== "feed";
+}
+
+export function threadDot(thread: ThreadSummary): StatusDot {
+  if ((thread.pendingRequests ?? 0) > 0) return "waiting";
+  if ((thread.pendingProposals ?? 0) > 0) return "proposals";
+  return null;
+}
+
+/** The strongest dot among threads: amber beats blue. */
+function strongestDot(threads: ThreadSummary[]): StatusDot {
+  let dot: StatusDot = null;
+  for (const thread of threads) {
+    const next = threadDot(thread);
+    if (next === "waiting") return next;
+    dot ??= next;
+  }
+  return dot;
+}
+
+function newestFirst(threads: ThreadSummary[]): ThreadSummary[] {
+  return [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * A thread that belongs in the sidebar under its agent: open, and not the feed. A scheduled
+ * run reports to the feed, so it shows here only while it waits for the person.
+ */
+function isSidebarThread(thread: ThreadSummary): boolean {
+  if (!isListedThread(thread) || thread.settledAt !== null) return false;
+  return thread.source !== "schedule" || (thread.pendingRequests ?? 0) > 0;
+}
+
+/** Everything the sidebar shows, derived from the thread list, in the agents' own order. */
+export function sidebarModel(
+  threads: ThreadSummary[],
+  agents: AgentSummary[],
+  currentAgentId: string,
+): SidebarModel {
+  const byAgent = new Map<string, ThreadSummary[]>();
+  for (const thread of newestFirst(threads)) {
+    const list = byAgent.get(thread.agentId);
+    if (list) list.push(thread);
+    else byAgent.set(thread.agentId, [thread]);
+  }
+  const current = byAgent.get(currentAgentId) ?? [];
+  return {
+    agents: agents.map((agent) => {
+      const own = byAgent.get(agent.id) ?? [];
+      const latest = own[0] ?? null;
+      return {
+        agent,
+        preview: latest ? (isListedThread(latest) ? latest.title : "Feed") : "No messages yet",
+        latest,
+        dot: strongestDot(own),
+      };
+    }),
+    openThreads: current.filter(isSidebarThread).slice(0, SIDEBAR_THREAD_LIMIT),
+    threadCount: current.filter(isListedThread).length,
+  };
+}
+
+export interface ThreadGroups {
+  open: ThreadSummary[];
+  settled: ThreadSummary[];
+}
+
+/**
+ * The Threads tab: every thread for the agent except its feed, newest first, split into
+ * open and settled. A query keeps the threads whose title contains it, ignoring case.
+ */
+export function threadGroups(threads: ThreadSummary[], agentId: string, query = ""): ThreadGroups {
+  const needle = query.trim().toLocaleLowerCase();
+  const groups: ThreadGroups = { open: [], settled: [] };
+  for (const thread of newestFirst(threads)) {
+    if (thread.agentId !== agentId || !isListedThread(thread)) continue;
+    if (needle && !thread.title.toLocaleLowerCase().includes(needle)) continue;
+    (thread.settledAt === null ? groups.open : groups.settled).push(thread);
+  }
+  return groups;
+}
+
+const ORIGIN_LABELS: Record<ThreadSource, string> = {
+  feed: "Feed",
+  chat: "Started in Staf",
+  discord: "Started on Discord",
+  slack: "Started on Slack",
+  schedule: "Scheduled run",
+};
+
+/** Where a thread started, as the Threads tab says it. */
+export function threadOriginLabel(source: ThreadSource): string {
+  return ORIGIN_LABELS[source];
+}
 
 /**
  * The short time label on a sidebar row: how long a running thread has been working, or how
@@ -48,64 +171,10 @@ export function formatElapsedVerbose(ms: number): string {
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
 }
 
-/**
- * The agent that the sidebar highlights and filters by: the open conversation's agent,
- * or the agent chosen for new chats when no conversation is open.
- */
-export function activeAgentId(
-  threads: ThreadSummary[],
-  threadId: string | null,
-  selectedAgentId: string,
-): string {
-  if (!threadId) return selectedAgentId;
-  return threads.find((thread) => thread.id === threadId)?.agentId ?? selectedAgentId;
-}
-
-/** Conversations to show in the sidebar: either every conversation or only one agent's. */
-export function visibleThreads(
-  threads: ThreadSummary[],
-  agentId: string,
-  showAll: boolean,
-): ThreadSummary[] {
-  if (showAll) return threads;
-  return threads.filter((thread) => thread.agentId === agentId);
-}
-
-/** Agent IDs that currently have a conversation answering. */
-export function runningAgents(threads: ThreadSummary[]): Set<string> {
-  const running = new Set<string>();
-  for (const thread of threads) {
-    if (thread.status === "running") running.add(thread.agentId);
-  }
-  return running;
-}
-
 /** First character of an agent's name, used in the compact sidebar badge. */
 export function agentInitial(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "?";
   const first = Array.from(trimmed)[0];
   return first ? first.toUpperCase() : "?";
-}
-
-/** Groups conversations into recency buckets, omitting buckets that are empty. */
-export function groupThreads(
-  threads: ThreadSummary[],
-  now: number = Date.now(),
-): Array<[string, ThreadSummary[]]> {
-  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
-  const day = 24 * 60 * 60 * 1000;
-  const buckets: Array<[string, ThreadSummary[]]> = [
-    ["Today", []],
-    ["Yesterday", []],
-    ["Previous 7 days", []],
-    ["Older", []],
-  ];
-  for (const thread of threads) {
-    const t = thread.updatedAt;
-    const index =
-      t >= startOfToday ? 0 : t >= startOfToday - day ? 1 : t >= startOfToday - 7 * day ? 2 : 3;
-    buckets[index]![1].push(thread);
-  }
-  return buckets.filter(([, items]) => items.length > 0);
 }

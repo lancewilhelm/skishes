@@ -37,12 +37,14 @@ import {
   type StreamEvent,
   type SubscribePushRequest,
   type TestPushResponse,
+  type ThreadDetail,
   type ThreadSummary,
   type UpdateAccountRequest,
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@staf/protocol";
 import { listenShared } from "./events.ts";
+import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import {
   applyPreferences,
@@ -65,8 +67,10 @@ export interface State {
   people: PersonSummary[];
   /** A newer build that the host owner can install, shown in the sidebar. Always null for members. */
   updateReady: AvailableUpdate | null;
-  /** The open thread, or null for a new chat. */
-  threadId: string | null;
+  /** The current agent and the page that is open for it. */
+  view: View;
+  /** Each agent's feed thread ID, once the feed has loaded. */
+  feeds: Record<string, string>;
   threads: ThreadSummary[];
   /** Messages for each thread that has been opened. */
   messages: Record<string, Message[]>;
@@ -82,13 +86,10 @@ export interface State {
   push: PushStatus | null;
   harnesses: HarnessInfo[] | null;
   agents: AgentSummary[];
-  /** The agent that a new chat goes to. */
-  agentId: string;
   /**
-   * A harness and model picked for the next new chat instead of the agent's defaults.
-   * Undefined fields use the agent's setting.
+   * A harness and model picked for the current agent's next new thread instead of the
+   * agent's defaults. Undefined fields use the agent's setting.
    */
-  /** Changes to the agent's defaults for the next new chat. */
   draft: Partial<Choice>;
   /** Model lists by harness, loaded when someone opens a picker. */
   models: Record<string, ModelList>;
@@ -207,6 +208,7 @@ function inviteFromSearch(search: string): string | null {
 }
 
 const initialPreferences = readCachedPreferences();
+const initialView = viewFromPath(location.pathname, readSavedAgent());
 
 let state: State = {
   auth: null,
@@ -214,7 +216,8 @@ let state: State = {
   inviteToken: inviteFromSearch(location.search),
   people: [],
   updateReady: null,
-  threadId: threadFromPath(location.pathname),
+  view: initialView,
+  feeds: {},
   threads: [],
   messages: {},
   proposals: {},
@@ -224,8 +227,7 @@ let state: State = {
   push: null,
   harnesses: null,
   agents: [],
-  agentId: readSavedAgent(),
-  draft: lastChoice(readSavedAgent()),
+  draft: lastChoice(initialView.agentId),
   models: {},
   tasks: {},
   memories: {},
@@ -244,12 +246,12 @@ let state: State = {
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<State> | ((current: State) => Partial<State>)): void {
-  const prevThread = state.threadId;
+  const prevThread = openConversation(state);
   const prevAuthed = Boolean(state.auth?.authenticated);
   const next = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...next };
   for (const listener of listeners) listener();
-  if (state.threadId !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
+  if (openConversation(state) !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
     syncPushPresence();
   }
 }
@@ -312,6 +314,11 @@ export function usePeople(): PersonSummary[] {
   return useStore((s) => s.people);
 }
 
+/** The thread that the composer sends to: the open thread or the agent's feed. */
+export function openConversation(s: State): string | null {
+  return conversationId(s.view, s.feeds);
+}
+
 /** The current state, for code outside React components. */
 export function getState(): State {
   return state;
@@ -335,8 +342,7 @@ function readSavedAgent(): string {
   }
 }
 
-export function chooseAgent(agentId: string): void {
-  set({ agentId, draft: lastChoice(agentId) });
+function rememberAgent(agentId: string): void {
   try {
     localStorage.setItem("staf.agent", agentId);
   } catch {
@@ -344,21 +350,12 @@ export function chooseAgent(agentId: string): void {
   }
 }
 
-/** Starts a new chat with an agent, or with the open conversation's agent if none is given. */
-export function startChat(agentId?: string): void {
-  const thread = state.threadId ? state.threads.find((t) => t.id === state.threadId) : undefined;
-  const target = agentId ?? thread?.agentId ?? state.agentId;
-  if (target !== state.agentId) chooseAgent(target);
-  openThread(null);
-}
-
-function threadFromPath(path: string): string | null {
-  const match = /^\/t\/([^/]+)$/.exec(path);
-  return match ? decodeURIComponent(match[1]!) : null;
-}
-
 function sortThreads(threads: ThreadSummary[]): ThreadSummary[] {
   return [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function upsertThread(threads: ThreadSummary[], thread: ThreadSummary): ThreadSummary[] {
+  return sortThreads([thread, ...threads.filter((item) => item.id !== thread.id)]);
 }
 
 function report(error: unknown): void {
@@ -371,20 +368,64 @@ function report(error: unknown): void {
 
 // Navigation
 
-export function openThread(id: string | null, options: { replace?: boolean } = {}): void {
-  const path = id ? `/t/${encodeURIComponent(id)}` : "/";
+/**
+ * Shows a view without loading anything. A change of agent is remembered in this browser,
+ * and the next new thread starts from that agent's last choice.
+ */
+function showView(view: View, options: { replace?: boolean } = {}): void {
+  const path = pathForView(view);
   if (location.pathname !== path) {
     if (options.replace) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
   }
-  set({ threadId: id, settings: null, agentPanel: null, error: null });
-  if (id) void loadThread(id);
+  if (view.agentId !== state.view.agentId) rememberAgent(view.agentId);
+  set({
+    view,
+    ...(view.agentId !== state.view.agentId ? { draft: lastChoice(view.agentId) } : {}),
+    settings: null,
+    agentPanel: null,
+    error: null,
+  });
+}
+
+function loadView(view: View): void {
+  if (view.page.kind === "thread") void loadThread(view.page.threadId);
+  else if (view.page.kind === "feed") void loadFeed(view.agentId);
+}
+
+function navigate(view: View, options: { replace?: boolean } = {}): void {
+  showView(view, options);
+  loadView(view);
+}
+
+/** Opens one of an agent's pages: its feed unless another page is named. */
+export function openAgent(agentId: string, page: View["page"] = { kind: "feed" }): void {
+  navigate({ agentId, page });
+}
+
+/** Opens a thread. The agent's feed opens as the feed, not as a thread. */
+export function openThread(id: string): void {
+  const thread = state.threads.find((t) => t.id === id);
+  const agentId = thread?.agentId ?? state.view.agentId;
+  navigate(thread?.source === "feed" ? feedView(agentId) : { agentId, page: { kind: "thread", threadId: id } });
+}
+
+/** Opens an empty page that starts a new thread with an agent, the current one by default. */
+export function startThread(agentId = state.view.agentId): void {
+  navigate({ agentId, page: { kind: "new-thread" } });
+}
+
+/** Leaves a thread that is gone for the agent's feed. */
+function leaveThread(id: string): void {
+  if (state.view.page.kind === "thread" && state.view.page.threadId === id) {
+    navigate(feedView(state.view.agentId), { replace: true });
+  }
 }
 
 window.addEventListener("popstate", () => {
-  const id = threadFromPath(location.pathname);
-  set({ threadId: id });
-  if (id) void loadThread(id);
+  const view = viewFromPath(location.pathname, state.view.agentId);
+  showView(view);
+  loadView(view);
 });
 
 // Loading
@@ -406,7 +447,24 @@ function startLoad(kind: string): () => boolean {
 async function loadThreads(): Promise<void> {
   const newest = startLoad("threads");
   const threads = await api.listThreads();
-  if (newest()) set({ threads: sortThreads(threads) });
+  if (!newest()) return;
+  set((current) => {
+    // Keep the feeds that this tab has loaded, in case the list leaves them out.
+    const listed = new Set(threads.map((thread) => thread.id));
+    const feeds = new Set(Object.values(current.feeds));
+    const kept = current.threads.filter((thread) => feeds.has(thread.id) && !listed.has(thread.id));
+    return { threads: sortThreads([...threads, ...kept]) };
+  });
+}
+
+/** Stores a loaded thread's messages, proposals, and requests. */
+function storeDetail(current: State, detail: ThreadDetail): Partial<State> {
+  const id = detail.thread.id;
+  return {
+    messages: { ...current.messages, [id]: detail.messages },
+    proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
+    pendingRequests: { ...current.pendingRequests, [id]: detail.pendingRequests ?? [] },
+  };
 }
 
 async function loadThread(id: string): Promise<void> {
@@ -414,10 +472,32 @@ async function loadThread(id: string): Promise<void> {
   try {
     const detail = await api.getThread(id);
     if (!newest()) return;
+    set((current) => storeDetail(current, detail));
+    // A thread link does not name its agent, and a link to a feed opens the feed.
+    const { view } = state;
+    if (view.page.kind !== "thread" || view.page.threadId !== id) return;
+    const { agentId, source } = detail.thread;
+    if (source === "feed") {
+      set((current) => ({ feeds: { ...current.feeds, [agentId]: id } }));
+      showView(feedView(agentId), { replace: true });
+    } else if (agentId !== view.agentId) {
+      showView({ agentId, page: view.page }, { replace: true });
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
+/** Loads an agent's feed. The host creates the feed the first time that it is asked for. */
+async function loadFeed(agentId: string): Promise<void> {
+  const newest = startLoad(`feed:${agentId}`);
+  try {
+    const detail = await api.getFeed(agentId);
+    if (!newest()) return;
     set((current) => ({
-      messages: { ...current.messages, [id]: detail.messages },
-      proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
-      pendingRequests: { ...current.pendingRequests, [id]: detail.pendingRequests ?? [] },
+      ...storeDetail(current, detail),
+      feeds: { ...current.feeds, [agentId]: detail.thread.id },
+      threads: upsertThread(current.threads, detail.thread),
     }));
   } catch (error) {
     report(error);
@@ -603,18 +683,19 @@ export function modelName(models: Record<string, ModelList>, harness: string, mo
  * for the next new chat.
  */
 export async function choose(change: Partial<Choice>): Promise<void> {
-  if (state.threadId) {
+  const open = openConversation(state);
+  if (open) {
     try {
-      const thread = await api.updateThread(state.threadId, change);
-      // The next new chat with this agent starts with the same choice.
+      const thread = await api.updateThread(open, change);
+      // The next new thread with this agent starts with the same choice.
       rememberChoice(thread.agentId, thread);
-      if (thread.agentId === state.agentId) set({ draft: lastChoice(thread.agentId) });
+      if (thread.agentId === state.view.agentId) set({ draft: lastChoice(thread.agentId) });
     } catch (error) {
       report(error);
     }
     return;
   }
-  const agent = state.agents.find((a) => a.id === state.agentId);
+  const agent = state.agents.find((a) => a.id === state.view.agentId);
   const draft = { ...state.draft, ...change };
   if (agent) {
     rememberChoice(agent.id, {
@@ -694,7 +775,7 @@ export async function saveAgent(id: string | null, input: AgentInput): Promise<A
     const agent = id ? await api.updateAgent(id, input) : await api.createAgent(input);
     // New defaults apply to the next new chat, ahead of the last choice in the pill.
     rememberChoice(agent.id, null);
-    if (agent.id === state.agentId && !state.threadId) set({ draft: {} });
+    if (agent.id === state.view.agentId) set({ draft: {} });
     await loadAgents();
     return agent;
   } catch (error) {
@@ -706,7 +787,7 @@ export async function saveAgent(id: string | null, input: AgentInput): Promise<A
 export async function removeAgent(id: string): Promise<boolean> {
   try {
     await api.deleteAgent(id);
-    if (state.agentId === id) chooseAgent("default");
+    if (state.view.agentId === id) navigate(feedView("default"), { replace: true });
     await loadAgents();
     return true;
   } catch (error) {
@@ -862,7 +943,7 @@ export async function approveMemoryProposal(
     await api.approveMemory(entry.id, edit);
     if (entry.agentId in state.memories) await loadAgentMemory(entry.agentId);
     const tid = entry.source.kind === "schedule" || entry.source.kind === "thread" ? entry.source.threadId : null;
-    if (tid && (tid === state.threadId || tid in state.proposals)) await loadThread(tid);
+    if (tid && (tid === openConversation(state) || tid in state.proposals)) await loadThread(tid);
     return true;
   } catch (error) {
     report(error);
@@ -875,7 +956,7 @@ export async function rejectMemoryProposal(entry: MemoryEntry): Promise<boolean>
     await api.rejectMemory(entry.id);
     if (entry.agentId in state.memories) await loadAgentMemory(entry.agentId);
     const tid = entry.source.kind === "schedule" || entry.source.kind === "thread" ? entry.source.threadId : null;
-    if (tid && (tid === state.threadId || tid in state.proposals)) await loadThread(tid);
+    if (tid && (tid === openConversation(state) || tid in state.proposals)) await loadThread(tid);
     return true;
   } catch (error) {
     report(error);
@@ -951,27 +1032,37 @@ async function loadAgents(): Promise<void> {
     const panel = current.agentPanel;
     return {
       agents,
-      agentId: agents.some((agent) => agent.id === current.agentId) ? current.agentId : (agents[0]?.id ?? "default"),
       agentPanel: panel?.mode === "edit" && !agents.some((agent) => agent.id === panel.agentId) ? null : panel,
     };
   });
+  // A thread's agent is known once the thread loads, so only the other pages move.
+  const { view } = state;
+  if (view.page.kind !== "thread" && agents[0] && !agents.some((agent) => agent.id === view.agentId)) {
+    navigate({ agentId: agents[0].id, page: view.page }, { replace: true });
+  }
 }
 
 // Actions
 
+/**
+ * Sends a message to the open thread or the feed. On the Threads tab and the new thread
+ * page, it starts a thread with the current agent and opens it.
+ */
 export async function sendMessage(text: string, files: File[] = []): Promise<void> {
   if (!text.trim() && files.length === 0) return;
+  const { view } = state;
   try {
-    let id = state.threadId;
+    let id = openConversation(state);
+    if (!id && view.page.kind === "feed") throw new Error("The feed has not loaded yet. Try again in a moment.");
     if (!id) {
-      const thread = await api.createThread({ agentId: state.agentId, ...state.draft });
-      set({ draft: lastChoice(state.agentId) });
+      const thread = await api.createThread({ agentId: view.agentId, ...state.draft });
       id = thread.id;
       set((current) => ({
+        draft: lastChoice(view.agentId),
+        threads: upsertThread(current.threads, thread),
         messages: { ...current.messages, [thread.id]: current.messages[thread.id] ?? [] },
       }));
-      history.pushState(null, "", `/t/${encodeURIComponent(id)}`);
-      set({ threadId: id });
+      showView({ agentId: view.agentId, page: { kind: "thread", threadId: id } }, { replace: view.page.kind === "new-thread" });
     }
     const attachmentIds: string[] = [];
     for (const file of files) {
@@ -987,7 +1078,7 @@ export async function sendMessage(text: string, files: File[] = []): Promise<voi
 export async function renameThread(id: string, title: string): Promise<void> {
   const updated = await api.updateThread(id, { title });
   set((current) => ({
-    threads: current.threads.map((thread) => thread.id === id ? { ...thread, title: updated.title } : thread),
+    threads: current.threads.map((thread) => (thread.id === id ? { ...thread, title: updated.title } : thread)),
   }));
 }
 
@@ -1001,9 +1092,7 @@ export async function settleThread(id: string, settled: boolean): Promise<void> 
   });
   try {
     const updated = await api.updateThread(id, { settled });
-    set((current) => ({
-      threads: sortThreads([updated, ...current.threads.filter((thread) => thread.id !== updated.id)]),
-    }));
+    set((current) => ({ threads: upsertThread(current.threads, updated) }));
   } catch (error) {
     set({ threads: previous });
     report(error);
@@ -1011,9 +1100,10 @@ export async function settleThread(id: string, settled: boolean): Promise<void> 
 }
 
 export async function stopAnswer(): Promise<void> {
-  if (!state.threadId) return;
+  const open = openConversation(state);
+  if (!open) return;
   try {
-    await api.interrupt(state.threadId);
+    await api.interrupt(open);
   } catch (error) {
     report(error);
   }
@@ -1022,7 +1112,7 @@ export async function stopAnswer(): Promise<void> {
 export async function deleteThread(id: string): Promise<void> {
   try {
     await api.deleteThread(id);
-    if (state.threadId === id) openThread(null, { replace: true });
+    leaveThread(id);
   } catch (error) {
     report(error);
   }
@@ -1064,12 +1154,7 @@ function apply(event: StreamEvent): void {
       loadEverything();
       return;
     case "thread.upserted":
-      set((current) => ({
-        threads: sortThreads([
-          event.thread,
-          ...current.threads.filter((thread) => thread.id !== event.thread.id),
-        ]),
-      }));
+      set((current) => ({ threads: upsertThread(current.threads, event.thread) }));
       return;
     case "thread.deleted":
       set((current) => {
@@ -1083,12 +1168,12 @@ function apply(event: StreamEvent): void {
           pendingRequests,
         };
       });
-      if (state.threadId === event.threadId) openThread(null, { replace: true });
+      leaveThread(event.threadId);
       return;
     case "message.created":
       set((current) => {
         const list = current.messages[event.message.threadId];
-        if (!list && event.message.threadId !== current.threadId) return {};
+        if (!list && event.message.threadId !== openConversation(current)) return {};
         if (list?.some((message) => message.id === event.message.id)) return {};
         return {
           messages: {
@@ -1171,12 +1256,12 @@ function apply(event: StreamEvent): void {
       ) {
         void loadAgentMemory(event.agentId);
       }
-      if (event.threadId && (event.threadId === state.threadId || event.threadId in state.proposals)) {
+      if (event.threadId && (event.threadId === openConversation(state) || event.threadId in state.proposals)) {
         void loadThread(event.threadId);
       }
       return;
     case "requests.changed":
-      if (event.threadId === state.threadId || event.threadId in state.pendingRequests) {
+      if (event.threadId === openConversation(state) || event.threadId in state.pendingRequests) {
         void loadThread(event.threadId);
       }
       return;
@@ -1246,7 +1331,8 @@ function showSignIn(): void {
   preferencesMigrated = false;
   set({
     auth: { authRequired: true, authenticated: false, ownerHasPassword: true, person: null, streamScope: null },
-    threadId: null,
+    view: feedView("default"),
+    feeds: {},
     threads: [],
     messages: {},
     proposals: {},
@@ -1256,7 +1342,6 @@ function showSignIn(): void {
     push: null,
     harnesses: null,
     agents: [],
-    agentId: "default",
     draft: {},
     models: {},
     tasks: {},
@@ -1498,18 +1583,15 @@ function loadEverything(): void {
     void loadPeople().catch(() => {});
     void loadUpdateReady();
   }
-  if (state.threadId) void loadThread(state.threadId);
+  loadView(state.view);
 }
 
 void loadAuthStatus();
 
-// Settings that this browser keeps apply to every open tab.
+// A choice for new threads that another tab makes applies to this tab as well.
 window.addEventListener("storage", (event) => {
-  if (event.key === "staf.agent" && !state.threadId) {
-    const agentId = readSavedAgent();
-    set({ agentId, draft: lastChoice(agentId) });
-  } else if (event.key === LAST_CHOICE_KEY && !state.threadId) {
-    set({ draft: lastChoice(state.agentId) });
+  if (event.key === LAST_CHOICE_KEY && !openConversation(state)) {
+    set({ draft: lastChoice(state.view.agentId) });
   }
 });
 
@@ -1538,14 +1620,15 @@ function reportPresenceNow(threadId: string | null, keepalive = false): void {
 
 function syncPushPresence(): void {
   const activeThreadId =
-    state.auth?.authenticated && document.visibilityState === "visible" ? state.threadId : null;
+    state.auth?.authenticated && document.visibilityState === "visible" ? openConversation(state) : null;
   if (activeThreadId !== lastReportedThread) {
     reportPresenceNow(activeThreadId);
   }
   if (activeThreadId && !presenceTimer) {
     presenceTimer = setInterval(() => {
-      if (state.auth?.authenticated && document.visibilityState === "visible" && state.threadId) {
-        reportPresenceNow(state.threadId);
+      const open = openConversation(state);
+      if (state.auth?.authenticated && document.visibilityState === "visible" && open) {
+        reportPresenceNow(open);
       } else if (presenceTimer) {
         clearInterval(presenceTimer);
         presenceTimer = null;

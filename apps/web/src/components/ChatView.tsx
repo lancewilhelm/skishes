@@ -2,6 +2,7 @@ import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import {
   modelName,
+  openConversation,
   sendMessage,
   stopAnswer,
   useHarnesses,
@@ -12,23 +13,27 @@ import {
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { ChatPill } from "./ChatPill.tsx";
 import { Composer } from "./Composer.tsx";
-
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 const EMPTY: Message[] = [];
 
+/**
+ * The open conversation: the agent's feed or one of its threads. The new thread page, and a
+ * feed with no messages yet, show only the agent's name and the message box.
+ */
 export function ChatView() {
-  const threadId = useStore((s) => s.threadId);
-  const thread = useStore((s) => s.threads.find((t) => t.id === s.threadId) ?? null);
-  const messages = useStore((s) => (s.threadId ? (s.messages[s.threadId] ?? EMPTY) : EMPTY));
+  const page = useStore((s) => s.view.page.kind);
+  const threadId = useStore(openConversation);
+  const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
+  const messages = useStore((s) => (threadId ? (s.messages[threadId] ?? EMPTY) : EMPTY));
   const proposals = useThreadProposals(threadId);
   const pendingRequests = useThreadPendingRequests(threadId);
   const running = thread?.status === "running" || messages.some((m) => m.status === "streaming");
   const agents = useStore((s) => s.agents);
-  const agentId = useStore((s) => s.agentId);
-  const currentAgent = agents.find((agent) => agent.id === (thread?.agentId ?? agentId)) ?? null;
+  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
+  const isFeed = page === "feed";
   const switches = useSwitchPoints(messages);
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -49,16 +54,15 @@ export function ChatView() {
     if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  if (!threadId) {
-    const heading = currentAgent?.name ?? "Staf";
+  if (page === "new-thread" || (isFeed && messages.length === 0)) {
     return (
       <main className="chat empty">
         <div className="hero">
-          <h1>{heading}</h1>
+          <h1>{name}</h1>
           <Composer
             running={false}
             autoFocus
-            placeholder={currentAgent ? `Message ${currentAgent.name}` : "Message Staf"}
+            placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
           />
@@ -70,7 +74,8 @@ export function ChatView() {
     );
   }
 
-  const messageIds = new Set(messages.map((m) => m.id));
+  // Approvals and proposals sit under the answer that raised them. A card holds neither.
+  const messageIds = new Set(messages.filter((m) => m.role !== "card").map((m) => m.id));
   const proposalsByMessage = new Map<string, MemoryEntry[]>();
   const trailingProposals: MemoryEntry[] = [];
   for (const proposal of proposals) {
@@ -131,7 +136,7 @@ export function ChatView() {
           <Composer
             running={running}
             autoFocus
-            placeholder={currentAgent && agents.length > 1 ? `Ask ${currentAgent.name} a follow-up` : "Ask a follow-up"}
+            placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => void stopAnswer()}
           />
