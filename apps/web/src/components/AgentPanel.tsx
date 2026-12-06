@@ -336,10 +336,7 @@ function AgentProfileForm({
               aria-expanded={pickerOpen}
               onClick={() => setPickerOpen((open) => !open)}
             >
-              <span className="model-trigger-label">
-                <span>{summaryParts.join(" · ")}</span>
-                {info?.experimental && <span className="tag">Experimental</span>}
-              </span>
+              <span className="model-trigger-label">{summaryParts.join(" · ")}</span>
               <span className="model-trigger-chevron" aria-hidden="true">
                 <Icon name="down" size={15} />
               </span>

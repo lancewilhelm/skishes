@@ -87,7 +87,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     this.fetch = options.fetch ?? fetch;
     const provider = options.provider ?? options.subscription;
     this.id = provider?.id ?? "chatgpt";
-    this.label = provider?.label ?? "ChatGPT (Staf)";
+    this.label = provider?.label ?? "ChatGPT";
     const auth = options.auth;
     if (auth) this.startLogin = async () => {
       const { url, code, done } = await auth.startLogin();
@@ -105,8 +105,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       label: this.label,
       program: "Staf's own agent loop",
       signIn: "staf",
-      experimental: true,
-      note: "Searches the web with Exa, runs sandboxed commands, and uses the Staf tools enabled for the agent.",
+      note: "Uses your ChatGPT plan.",
       ready: true,
     };
     if (!auth.signedIn()) {

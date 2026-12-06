@@ -219,10 +219,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
     <section className="provider">
       <header>
         <div>
-          <h3>
-            {harness.label}
-            {harness.experimental && <span className="tag">Experimental</span>}
-          </h3>
+          <h3>{harness.label}</h3>
           <p className="provider-sub">Runs through {harness.program}</p>
         </div>
         <span className={`status ${status.tone}`}>{status.label}</span>

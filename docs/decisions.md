@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Use subscription provider names in the picker
+
+Name the subscription providers ChatGPT and Claude Subscription. The ChatGPT label
+used “(Staf)” to identify Staf's own loop while the old Codex adapter was still
+available. With that adapter retired, the provider name is enough. Both subscriptions
+appear without an Experimental badge. Settings shows sign-in readiness and explains
+that Claude Subscription requires Claude Code on the host. Staf relies on Claude Code's
+request format to replay conversation context.
+
 ## 2026-12-06 — Run every agent turn in Staf's own loop
 
 Staf uses one loop for conversations and tools. That gives each provider the same

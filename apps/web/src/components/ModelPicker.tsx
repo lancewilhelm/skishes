@@ -67,7 +67,6 @@ export function ModelPickerPanel({
                   }}
                 >
                   {h.label}
-                  {h.experimental && <span className="tag">Experimental</span>}
                   {!h.ready && <span className="muted"> · Not ready</span>}
                 </MenuItem>
               );

@@ -87,7 +87,7 @@ state, commands, and observable proof.
 - [Sign-in](./sign-in.md): set the owner's password, then sign out and back in on the web and
   the CLI.
 - [Google Calendar](./calendar.md): connect Gmail and then add Calendar against a fake Google, let
-  a real ChatGPT (Staf) turn read tomorrow's events and propose an event that waits for approval, and see
+  a real ChatGPT turn read tomorrow's events and propose an event that waits for approval, and see
   that disconnecting stops Calendar. This one needs `$V up --real` and `$V google start`.
 - [Discord and Slack](./messaging.md): connect an agent's Discord bot and Slack app against fake
   servers, link them with the one-time code, see a stranger ignored, stream an answer, see the

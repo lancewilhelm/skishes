@@ -1,6 +1,6 @@
 # Real providers
 
-Use a disposable host to verify a turn on ChatGPT (Staf) or Claude Subscription. Check
+Use a disposable host to verify a turn on ChatGPT or Claude Subscription. Check
 that Staf sends context, runs its tools, and saves the answer.
 
 ## Before starting

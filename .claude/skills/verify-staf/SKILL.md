@@ -68,7 +68,7 @@ $V login chatgpt           # once per verification home, with a device code
 $V up --real [run-id]
 ```
 
-The seeded agent uses ChatGPT (Staf). Real mode links `<run>/home/auth` to the verification
+The seeded agent uses ChatGPT. Real mode links `<run>/home/auth` to the verification
 home's `auth` directory (`~/.staf-verify` by default, or `STAF_VERIFY_REAL_HOME`).
 Claude Subscription uses the Claude Code sign-in on this machine. The host starts with a
 clean environment. See [Real providers](features/real-providers.md) for tool and

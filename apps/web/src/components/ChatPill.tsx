@@ -97,7 +97,6 @@ export function ChatPill({ direction }: { direction: "up" | "down" }) {
         title={running ? "Wait for the answer to finish to change this" : "Choose the provider and model"}
       >
         <span>{label}</span>
-        {harness?.experimental && <span className="tag">Experimental</span>}
         <Icon name="down" size={14} />
       </button>
       {open && (

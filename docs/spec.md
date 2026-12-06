@@ -121,7 +121,7 @@ responses. The loop saves model context in SQLite and decides which tools to off
 
 | Provider | Transport |
 |---|---|
-| ChatGPT (Staf) | ChatGPT's Codex Responses endpoint with a separate device-code sign-in |
+| ChatGPT | ChatGPT's Codex Responses endpoint with a separate device-code sign-in |
 | Claude Subscription | Signed-in Claude Code in stream-JSON mode, one process per request |
 | API and local models | OpenAI Responses, Anthropic Messages, or OpenAI-compatible Chat Completions |
 
@@ -544,7 +544,7 @@ such as what a long project is.
 Staf runs every agent through its own loop. See [decisions.md](decisions.md).
 
 1. **Sign-in and plain chat.** Done:
-   - The `chatgpt` provider is labeled "ChatGPT (Staf)". It signs in with
+   - The `chatgpt` provider is labeled "ChatGPT". It signs in with
      a device code under **Settings → Providers** or with `staf login chatgpt`. The tokens
      live in `auth/chatgpt.json` (mode `0600`), outside `secrets.json`, so that no agent
      can list or use them. Staf refreshes them itself, with one refresh at a time, and
@@ -602,13 +602,13 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
    API keys and an OpenAI-compatible local model server under **Settings → Providers**.
    They use the same Staf loop for streaming, history, and tool calls. Staf sends keys to
    the configured provider from the host process and stores them separately from agent
-   secrets. The experimental **Claude Subscription** provider also uses this loop. It starts
+   secrets. The **Claude Subscription** provider also uses this loop. It starts
    the official Claude Code CLI with its own sign-in and sends the conversation and tool
    definitions on each request. Staf executes the calls and saves their results. Claude Code
    runs without its built-in tools or session persistence and with fast mode off.
 7. **Retire the old runtimes.** Done. Staf removed the Codex, Antigravity, and Claude
    Code agent adapters and their MCP bridge. The Claude Subscription model client still
-   uses Claude Code. At startup, Codex and Antigravity assignments move to ChatGPT (Staf),
+   uses Claude Code. At startup, Codex and Antigravity assignments move to ChatGPT,
    and Claude Code assignments move to Claude Subscription. Staf resets model choices and
    starts a new session with recent conversation history. It keeps saved conversations,
    workspaces, scheduled tasks, and legacy transcript files. See the

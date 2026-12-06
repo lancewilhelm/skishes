@@ -218,8 +218,7 @@ export async function status(): Promise<number> {
   }
   for (const harness of harnesses) {
     const state = harness.ready ? "ready" : `not ready: ${harness.detail ?? "unknown reason"}`;
-    const tag = harness.experimental ? " (experimental)" : "";
-    process.stdout.write(`  ${harness.label} via ${harness.program}${tag}: ${state}\n`);
+    process.stdout.write(`  ${harness.label} via ${harness.program}: ${state}\n`);
     if (harness.note) process.stdout.write(dim(`    ${harness.note}\n`));
   }
   return 0;

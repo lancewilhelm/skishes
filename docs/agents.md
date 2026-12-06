@@ -60,8 +60,8 @@ says what is wrong.
 
 | `harness` | Provider | Set it up |
 |---|---|---|
-| `chatgpt` | ChatGPT (Staf) | **Settings → Providers** or `staf login chatgpt` |
-| `claude-subscription` | Claude Subscription (experimental) | `claude auth login` on the host |
+| `chatgpt` | ChatGPT | **Settings → Providers** or `staf login chatgpt` |
+| `claude-subscription` | Claude Subscription | `claude auth login` on the host |
 | `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
 | `local` | OpenAI-compatible local model | **Settings → Providers** |
 
@@ -92,11 +92,11 @@ queries and page URLs to Exa. The tools work even when the agent's command sandb
 offline. The free service works without a key. To use your Exa plan's limits, save an
 API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
 
-Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT (Staf)**
+Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT**
 about the image itself. Each model request includes up to eight images and 20 MiB of image
 data, with newer uploads first. The original files stay in the conversation.
 
-When the conversation nears the model's context limit, **ChatGPT (Staf)** can condense
+When the conversation nears the model's context limit, **ChatGPT** can condense
 the context that it receives. Staf keeps the full conversation visible.
 
 Staf applies the same scope to commands and files for each provider. Tools can use the

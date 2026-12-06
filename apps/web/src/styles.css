@@ -958,10 +958,6 @@ textarea:focus-visible {
   vertical-align: 1px;
 }
 
-.chat-pill .tag {
-  margin-left: 0;
-}
-
 .menu {
   position: absolute;
   left: 0;
@@ -2303,21 +2299,10 @@ button.link {
 }
 
 .model-trigger-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
-}
-
-.model-trigger-label > span:first-child {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.model-trigger-label .tag {
-  margin-left: 0;
-  flex-shrink: 0;
 }
 
 .model-trigger-chevron {

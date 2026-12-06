@@ -472,7 +472,7 @@ export interface AgentSummary {
   name: string;
   /** The default provider ID for new conversations, such as "chatgpt". */
   harness: string;
-  /** Provider name to show, such as "ChatGPT (Staf)". */
+  /** Provider name to show, such as "ChatGPT". */
   harnessLabel: string;
   /** The default model, or null for the provider's default. */
   model: string | null;
@@ -517,8 +517,6 @@ export interface HarnessInfo {
   detail?: string;
   /** One line about how this harness differs from the others. */
   note?: string;
-  /** Shown as experimental in the app. */
-  experimental?: boolean;
   /** "staf" when Staf keeps its own sign-in, "machine" when the harness uses this computer's. */
   signIn: "staf" | "machine" | "api";
   /** Whether the harness is signed in, when Staf can tell. */

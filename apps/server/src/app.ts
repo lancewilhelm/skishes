@@ -165,7 +165,7 @@ export function createApp(options: AppOptions): App {
         : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
-  // New agents use ChatGPT (Staf), or the first provider when Staf runs on test fakes.
+  // New agents use ChatGPT, or the first provider when Staf runs on test fakes.
   const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
   moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
   const runTokens = new RunTokenStore();

@@ -31,14 +31,14 @@ Staf keeps model context in `staf.db` and deletes it when you delete its convers
 
 ### Upgrading from the old runtimes
 
-At startup, Staf moves saved Codex and Antigravity assignments to **ChatGPT (Staf)**,
+At startup, Staf moves saved Codex and Antigravity assignments to **ChatGPT**,
 and old Claude Code assignments to **Claude Subscription**. The change applies to agents,
 feeds, threads, and scheduled tasks. The new provider starts with its own model settings.
 Staf keeps visible conversation history, files, and schedules. A migrated conversation
 gives its next answer the recent messages that Staf saved.
 
 Before updating, open **Settings → Providers** and check that the provider you need is
-ready. Sign in to **ChatGPT (Staf)** separately from your old Codex sign-in. **Claude
+ready. Sign in to **ChatGPT** separately from your old Codex sign-in. **Claude
 Subscription** uses Claude Code 2.1.337 or newer, signed in under the account running
 Staf. If a replacement needs setup after the upgrade, connect it or choose another ready
 provider in the conversation or task.
@@ -157,7 +157,7 @@ touches.
    [scheduled scripts](automations.md#safety-limits-for-script-runs).
 4. Run `~/.local/bin/staf service install` as the account that will run Staf. To reach
    it through Tailscale, set `STAF_PUBLIC_URL` when you run the install command.
-5. Run `~/.local/bin/staf login chatgpt` to sign in to ChatGPT (Staf). Follow the sign-in instructions in your browser. For Claude Subscription,
+5. Run `~/.local/bin/staf login chatgpt` to sign in to ChatGPT. Follow the sign-in instructions in your browser. For Claude Subscription,
    install Claude Code 2.1.337 or newer and run `claude auth login` as the service account.
 6. Run `~/.local/bin/staf doctor` to check the running service, owner password,
    configured URL, provider sign-in, and script sandbox. Open Staf and try a chat

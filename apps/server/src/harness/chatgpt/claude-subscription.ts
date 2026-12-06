@@ -44,10 +44,9 @@ export class ClaudeSubscription {
     const base: HarnessInfo = {
       id: this.id,
       label: this.label,
-      program: "Claude Code with Staf's agent loop",
+      program: "Claude Code",
       signIn: "machine",
-      experimental: true,
-      note: "Uses your Claude plan. Staf runs the tools and stores the conversation.",
+      note: `Uses your Claude plan. Requires Claude Code ${MIN_VERSION} or newer on the Staf host.`,
       ready: false,
     };
     const command = this.command ?? (Bun.which("claude") ? ["claude"] : undefined);

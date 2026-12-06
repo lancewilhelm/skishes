@@ -62,8 +62,8 @@ export async function doctor(): Promise<number> {
     : "Public URL: unset. Set STAF_PUBLIC_URL when serving Staf behind an HTTPS proxy.");
 
   lines.push(existsSync(paths.chatgptAuth)
-    ? "ChatGPT (Staf): signed in"
-    : "ChatGPT (Staf): not signed in. Sign in under Settings → Providers or with `staf login chatgpt`.");
+    ? "ChatGPT: signed in"
+    : "ChatGPT: not signed in. Sign in under Settings → Providers or with `staf login chatgpt`.");
   // Claude Subscription is optional. It needs Claude Code on the PATH, signed in on this machine.
   const path = env.PATH || "/usr/bin:/bin";
   const claude = Bun.which("claude", { PATH: path });
