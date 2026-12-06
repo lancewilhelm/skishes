@@ -311,8 +311,27 @@ export function harnessToolsForAgent(agent: {
       return {
         harness: agent.harness,
         harnessLabel: agent.harnessLabel,
-        capabilities: [],
-        disabledNote: "Staf's own agent loop answers in plain chat for now. Commands, files, web search, and Staf's tools come in later slices.",
+        capabilities: [
+          {
+            id: "shell",
+            name: "Shell commands",
+            description: agent.network
+              ? "Runs commands in Staf's sandbox with internet access. Packages that it installs stay in the agent's home folder."
+              : "Runs commands in Staf's sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
+            names: ["terminal"],
+            status: agent.network ? "enabled" : "limited",
+            statusLabel: agent.network ? "Internet on" : "Offline only",
+          },
+          {
+            id: "files",
+            name: "Workspace files",
+            description: `Reads, writes, edits, and searches files. ${folderNote}`,
+            names: ["read_file", "write_file", "patch", "search_files"],
+            status: "enabled",
+            statusLabel: "On",
+          },
+        ],
+        disabledNote: "Web search and Staf's tools in Staf's own agent loop come in later slices.",
       };
 
     default:

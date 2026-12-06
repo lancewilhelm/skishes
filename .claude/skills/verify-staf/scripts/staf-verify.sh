@@ -4,7 +4,7 @@
 #
 #   staf-verify.sh up [run-id]          start a host on the fake harness; prints STAF_VERIFY_RUN
 #   staf-verify.sh up --real [run-id]   start a host on the real harnesses, with sign-ins kept in
-#                                       $STAF_VERIFY_REAL_HOME/harness (default ~/.staf-verify)
+#                                       $STAF_VERIFY_REAL_HOME/harness and /auth (default ~/.staf-verify)
 #   staf-verify.sh login codex          sign the real-mode Codex home in to ChatGPT (once)
 #   staf-verify.sh doctor               read-only health check of this run's host
 #   staf-verify.sh restart [NAME=VALUE ...]
@@ -118,10 +118,12 @@ cmd_up() {
   mkdir -p "$run/home" "$run/evidence" "$run/logs"
   chmod 700 "$run/home"
   if [ "$mode" = real ]; then
-    # Link, never copy, the persistent harness homes. `down` removes only the link.
-    mkdir -p "$REAL_HOME/harness"
-    chmod 700 "$REAL_HOME" "$REAL_HOME/harness"
+    # Link, never copy, the persistent harness homes and Staf's own sign-ins. `down` removes
+    # only the links.
+    mkdir -p "$REAL_HOME/harness" "$REAL_HOME/auth"
+    chmod 700 "$REAL_HOME" "$REAL_HOME/harness" "$REAL_HOME/auth"
     ln -s "$REAL_HOME/harness" "$run/home/harness"
+    ln -s "$REAL_HOME/auth" "$run/home/auth"
   fi
   local port; port="$(free_port)"
   start_host "$run" "$port" "$mode"
@@ -426,10 +428,13 @@ cmd_updates() {
 }
 
 cmd_login() {
-  [ "${1:-}" = codex ] || die "usage: staf-verify.sh login codex (Claude Code uses this machine's own sign-in)"
-  mkdir -p "$REAL_HOME/harness"
-  chmod 700 "$REAL_HOME" "$REAL_HOME/harness"
-  cd "$REPO" && env -i "${CLEAN_ENV[@]}" STAF_HOME="$REAL_HOME" bun apps/server/src/main.ts login codex
+  case "${1:-}" in
+    codex | chatgpt) ;;
+    *) die "usage: staf-verify.sh login codex|chatgpt (Claude Code uses this machine's own sign-in)" ;;
+  esac
+  mkdir -p "$REAL_HOME/harness" "$REAL_HOME/auth"
+  chmod 700 "$REAL_HOME" "$REAL_HOME/harness" "$REAL_HOME/auth"
+  cd "$REPO" && env -i "${CLEAN_ENV[@]}" STAF_HOME="$REAL_HOME" bun apps/server/src/main.ts login "$1"
 }
 
 cmd_down() {
@@ -450,7 +455,7 @@ cmd_down() {
   done
   stop_host
   sleep 0.3
-  # rm -rf removes the harness link itself, never the persistent folder that it points to.
+  # rm -rf removes the harness and auth links themselves, never the folders that they point to.
   rm -rf "$RUN_DIR/home" "$RUN_DIR/chrome-profile"
   printf 'stopped run %s; evidence kept in %s\n' "$RUN_DIR" "$EVIDENCE_DIR"
 }

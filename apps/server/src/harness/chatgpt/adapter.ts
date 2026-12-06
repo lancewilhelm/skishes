@@ -1,7 +1,12 @@
+import { dirname, join } from "node:path";
 import type { Activity, HarnessInfo, LoginStart, ModelInfo, TokenUsage } from "@staf/protocol";
+import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import { VERSION } from "../../config.ts";
+import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
+import { AnswerText } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
+import { describeCall, parseArguments, runTool, TOOLS, type ToolContext } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
 // API at ChatGPT's Codex endpoint, with `store: false`, so Staf keeps the whole history.
@@ -11,6 +16,8 @@ const MODELS_CLIENT_VERSION = "99.0.0";
 const MODELS_TTL_MS = 10 * 60_000;
 /** ChatGPT's service tier for fast mode. */
 const FAST_TIER = "priority";
+/** A turn stops after this many requests, in case the model keeps calling tools. */
+const MAX_ROUNDS = 60;
 
 /** One item of the model-facing history, as the Responses API sends and takes it. */
 type Item = Record<string, unknown> & { type?: string };
@@ -28,6 +35,8 @@ export interface ChatGptLoopOptions {
   fetch?: typeof fetch;
   /** Called when a sign-in finishes, so the app can show the new status. */
   onStatusChange?: () => void;
+  /** The sandbox for the agent's commands. By default, the one that scheduled scripts use. */
+  sandbox?: ScriptRunner;
 }
 
 interface CatalogModel {
@@ -45,6 +54,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly label = "ChatGPT (Staf)";
 
   private models: { list: ModelInfo[]; at: number } | null = null;
+  private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
 
   constructor(private readonly options: ChatGptLoopOptions) {
@@ -58,7 +68,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       program: "Staf's own agent loop",
       signIn: "staf",
       experimental: true,
-      note: "Plain chat for now. Commands, files, and web search come in later slices.",
+      note: "Runs commands and works with files in Staf's sandbox. Web search and Staf's tools come in later slices.",
       ready: true,
     };
     if (!this.options.auth.signedIn()) {
@@ -99,34 +109,66 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     if (!resumed) request.emit({ type: "session", sessionId });
     const lost = request.sessionId !== null && !resumed;
     const text = lost ? (request.inputWithHistory ?? request.input) : request.input;
-    const question: Item = { type: "message", role: "user", content: [{ type: "input_text", text }] };
-    const answer: Item[] = [];
+    // This turn's items: the question, then each response and each tool result.
+    const turn: Item[] = [{ type: "message", role: "user", content: [{ type: "input_text", text }] }];
     let report: TurnUsageReport = lost ? { sessionAction: "recovered" } : {};
+    const shell = new AgentShell(this.sandbox(), {
+      workspace: request.cwd,
+      // An agent's folder holds its workspace, and its home folder next to it.
+      home: join(dirname(request.cwd), "home"),
+      writable: request.access.writableFolders,
+      network: request.access.network,
+    });
     try {
       const model = request.model ?? (await this.defaultModel());
       const fast = request.fast && (await this.modelInfo(model))?.fast === true;
-      const body = {
-        model,
-        instructions: request.instructions,
-        input: [...saved, question],
-        store: false,
-        stream: true,
-        reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" },
-        include: ["reasoning.encrypted_content"],
-        prompt_cache_key: sessionId,
-        ...(fast ? { service_tier: FAST_TIER } : {}),
+      const folders = shell.paths();
+      const tools: ToolContext = {
+        shell,
+        roots: [folders.workspace, folders.home, ...folders.writable],
+        home: folders.home,
+        signal: request.signal,
       };
-      const res = await this.call("POST", "/responses", { body, sessionId, signal: request.signal });
-      if (!res.ok) return { status: "failed", error: await describeFailure(res), report };
-      report = { ...report, ...(await streamTurn(res, request.emit, answer)) };
-      return { status: "completed", report };
+      const answer = new AnswerText(request.emit);
+      for (let round = 1; ; round++) {
+        if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
+        const body = {
+          model,
+          instructions: `${request.instructions}\n\n${environment(folders)}`,
+          input: [...saved, ...turn],
+          tools: TOOLS,
+          tool_choice: "auto",
+          parallel_tool_calls: false,
+          store: false,
+          stream: true,
+          reasoning: { ...(request.effort ? { effort: request.effort } : {}), summary: "auto" },
+          include: ["reasoning.encrypted_content"],
+          prompt_cache_key: sessionId,
+          ...(fast ? { service_tier: FAST_TIER } : {}),
+        };
+        const res = await this.call("POST", "/responses", { body, sessionId, signal: request.signal });
+        if (!res.ok) return { status: "failed", error: await describeFailure(res), report };
+        const response = await streamResponse(res, request.emit, answer, turn);
+        report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
+        if (response.calls.length === 0) return { status: "completed", report };
+        for (const call of response.calls) {
+          turn.push({ type: "function_call_output", call_id: call.call_id, output: await runCall(call, tools, request.emit) });
+          if (request.signal.aborted) throw new Error("Interrupted.");
+        }
+      }
     } catch (error) {
       if (request.signal.aborted) return { status: "interrupted", report };
       return { status: "failed", error: error instanceof Error ? error.message : String(error), report };
     } finally {
-      // Save the question even after a failure, so the next turn still has it.
-      this.options.history.appendLoopItems(sessionId, [question, ...answer]);
+      shell.close();
+      // Save the turn even after a failure, so the next turn still has it.
+      this.options.history.appendLoopItems(sessionId, answerEveryCall(turn));
     }
+  }
+
+  private sandbox(): ScriptRunner {
+    this.runner ??= this.options.sandbox ?? resolveScriptRunner();
+    return this.runner;
   }
 
   private async defaultModel(): Promise<string> {
@@ -167,17 +209,30 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   }
 }
 
-/** Reads the event stream of one response, emitting the answer and steps as they arrive. */
-async function streamTurn(res: Response, emit: (event: HarnessEvent) => void, answer: Item[]): Promise<TurnUsageReport> {
+interface FunctionCall extends Item {
+  call_id: string;
+  name: string;
+  arguments: string;
+}
+
+/**
+ * Reads the event stream of one response. It shows the answer and the steps as they arrive,
+ * adds each output item to `turn`, and returns the tool calls that the model made.
+ */
+async function streamResponse(res: Response, emit: (event: HarnessEvent) => void, answer: AnswerText, turn: Item[]) {
   const summaries = new Map<string, string>();
+  const calls: FunctionCall[] = [];
   for await (const event of readEvents(res)) {
     switch (event.type) {
       case "response.output_text.delta":
-        emit({ type: "text", text: String(event.delta ?? "") });
+        answer.append(String(event.delta ?? ""));
         break;
       case "response.output_item.added": {
         const item = event.item as Item;
         if (item.type === "reasoning") emit({ type: "activity", activity: reasoningStep(item, "running", "") });
+        if (item.type === "message") answer.separate();
+        // Text before a tool call was commentary, so it moves into a step.
+        if (item.type === "function_call") answer.toolStarted();
         break;
       }
       case "response.reasoning_summary_text.delta": {
@@ -187,13 +242,14 @@ async function streamTurn(res: Response, emit: (event: HarnessEvent) => void, an
       }
       case "response.output_item.done": {
         const item = event.item as Item;
-        answer.push(item);
+        turn.push(item);
         if (item.type === "reasoning") emit({ type: "activity", activity: reasoningStep(item, "done", summaries.get(String(item.id)) ?? "") });
+        if (item.type === "function_call") calls.push(item as FunctionCall);
         break;
       }
       case "response.completed": {
         const response = event.response as { model?: string; usage?: ResponseUsage };
-        return { resolvedModel: response.model ?? null, ...(response.usage ? { usage: toUsage(response.usage) } : {}) };
+        return { resolvedModel: response.model ?? null, usage: response.usage ? toUsage(response.usage) : undefined, calls };
       }
       case "response.failed":
       case "error": {
@@ -203,6 +259,51 @@ async function streamTurn(res: Response, emit: (event: HarnessEvent) => void, an
     }
   }
   throw new Error("ChatGPT ended the answer early.");
+}
+
+/** Runs one tool call and shows it as a step. Returns what the model reads. */
+async function runCall(call: FunctionCall, context: ToolContext, emit: (event: HarnessEvent) => void): Promise<string> {
+  const args = parseArguments(call.arguments);
+  const step: Activity = {
+    id: call.call_id,
+    ...describeCall(call.name, typeof args === "string" ? {} : args),
+    status: "running",
+    startedAt: Date.now(),
+  };
+  emit({ type: "activity", activity: step });
+  const result = typeof args === "string" ? { output: `Error: ${args}`, detail: args, failed: true } : await runTool(call.name, args, context);
+  emit({
+    type: "activity",
+    activity: { ...step, status: result.failed ? "failed" : "done", completedAt: Date.now(), ...(result.detail ? { detail: result.detail } : {}) },
+  });
+  return result.output;
+}
+
+/**
+ * Adds a result for each tool call that has none, such as after an interruption. ChatGPT
+ * refuses a history with an unanswered call.
+ */
+function answerEveryCall(turn: Item[]): Item[] {
+  const answered = new Set(turn.filter((item) => item.type === "function_call_output").map((item) => item.call_id));
+  const unanswered = turn.filter((item) => item.type === "function_call" && !answered.has(item.call_id));
+  return [...turn, ...unanswered.map((call) => ({ type: "function_call_output", call_id: call.call_id, output: "The turn stopped before this ran." }))];
+}
+
+/** The folders and limits of the agent's sandbox, as instructions for the model. */
+function environment(folders: ShellPaths): string {
+  const system = process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : process.platform;
+  return [
+    "# Your computer",
+    "",
+    `You can run commands and work with files in a sandbox on the host, a ${system} computer.`,
+    "",
+    `- Workspace, where commands start: ${folders.workspace}`,
+    `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
+    ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
+    `- Network: ${folders.network ? "on" : "off. Commands cannot reach the internet"}.`,
+    "- The temporary folder ($TMPDIR) and any processes end with this turn.",
+    "- Other files on the host, including other people's, are not available to you.",
+  ].join("\n");
 }
 
 /** Yields the JSON events of a server-sent event stream. */
@@ -254,6 +355,14 @@ function toUsage(usage: ResponseUsage): TokenUsage {
     ...(usage.input_tokens_details?.cached_tokens !== undefined ? { cachedInputTokens: usage.input_tokens_details.cached_tokens } : {}),
     ...(usage.output_tokens_details?.reasoning_tokens !== undefined ? { reasoningTokens: usage.output_tokens_details.reasoning_tokens } : {}),
   };
+}
+
+/** Adds one request's token counts to the turn's, since each round of tool calls is a request. */
+function addUsage(total: TokenUsage | undefined, next: TokenUsage | undefined): { usage?: TokenUsage } {
+  if (!total || !next) return next || total ? { usage: (next ?? total)! } : {};
+  const sum: TokenUsage = { ...total };
+  for (const key of Object.keys(next) as Array<keyof TokenUsage>) sum[key] = (sum[key] ?? 0) + (next[key] ?? 0);
+  return { usage: sum };
 }
 
 function toModelInfo(model: CatalogModel, isDefault: boolean): ModelInfo {

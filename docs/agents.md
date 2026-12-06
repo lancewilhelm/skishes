@@ -9,7 +9,8 @@ belongs to one agent. Staf creates an agent named `default` on first run.
 ~/.staf/people/<person-id>/agents/<agent-id>/
 ├─ agent.json      settings (you edit this; the agent cannot)
 ├─ AGENTS.md       instructions (you edit this; the agent cannot)
-└─ workspace/      the agent's working folder
+├─ workspace/      the agent's working folder
+└─ home/           the agent's home folder, on Staf's own loop only
 ```
 
 Each person in the household has their own agents. The owner's person ID is `default`.
@@ -19,6 +20,11 @@ The agent ID is the folder name. It uses lowercase letters, digits, and dashes, 
 **The workspace** is where the harness runs. The agent can create, edit, and run files
 there: notes, scripts, skills, and outputs such as reports. Files that the agent makes
 stay there between conversations.
+
+**The home folder** is used only by Staf's own agent loop (`chatgpt`). It is the
+agent's `$HOME` and `~/`, so packages that the agent installs, such as a Python virtual
+environment or `pip install --user` packages, stay there between conversations. The
+agent's commands cannot see your own home folder or Staf's data.
 
 When you send attachments, Staf puts the files together in a new
 `workspace/attachments-<id>/` folder and gives the agent their paths. If a
@@ -57,7 +63,7 @@ says what is wrong.
 | `codex` | ChatGPT through `codex app-server` | Staf's own: `staf login codex` |
 | `antigravity` | Gemini through `agy acp` | Your Antigravity sign-in (run `agy` once) |
 | `claude` | Claude through `claude -p` | Your Claude Code sign-in (run `claude` once) |
-| `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental:** plain chat only, with no commands, files, web search, or Staf tools yet. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
+| `chatgpt` | ChatGPT through Staf's own agent loop. **Experimental:** it runs commands and works with files in Staf's sandbox, but has no web search or Staf tools yet. | Staf's own: **Settings → Providers** or `staf login chatgpt` |
 
 The harnesses do not support every setting in the same way:
 

@@ -581,13 +581,27 @@ matures. Each slice is used daily before the next one starts.
      `loop_items` table of `staf.db`, so a follow-up replays the whole session. Deleting
      the conversation deletes them. A session whose items are gone starts over with the
      conversation as text.
-2. **Commands and files.** A shell tool runs each command in Staf's sandbox: bubblewrap
-   on Linux and Seatbelt on macOS, as for scheduled scripts. Inside it, the agent sees
-   system files (read-only), its workspace, its own home folder, and the folders that it
-   was granted. Staf's data, other agents, and the host user's files are absent. File
-   tools read, write, edit, and search within the same limits. Packages that the agent
-   installs (`pip install --user`, `uv`, `npm`) go to its home folder and stay there.
-   `/tmp` and running processes end with the turn.
+2. **Commands and files.** Done:
+   - The loop offers Hermes Agent's core tools by their names: `terminal`, `read_file`,
+     `write_file`, `patch`, and `search_files`. Each call is a step in the answer, and the
+     text that the model writes before a call becomes a note step. A turn makes at most 60
+     requests. One call runs at a time.
+   - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
+     and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
+     Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home
+     folder (`agents/<id>/home/`, which is `$HOME`), the folders that it was granted, and a
+     temporary folder for the turn. The host user's files, Staf's data, and other agents
+     are absent. A `cd` or an exported variable does not carry over to the next command.
+     Anything that a command leaves running is stopped when the command ends.
+   - With the agent's network off, commands have no network. With it on, they have the
+     host's network, until slice 5 adds a proxy.
+   - Packages that the agent installs (`python3 -m venv ~/venv`, `pip install --user`,
+     `npm install`) stay in its home folder or workspace between turns.
+   - The file tools run in Staf's process, within the workspace, the home folder (`~/`),
+     and the granted folders. They resolve symbolic links first, so a link cannot lead
+     outside. `patch` replaces exact text that must be unique unless `replace_all` is set.
+   - If the host has no sandbox (Linux without a working bubblewrap), `terminal` refuses
+     each command and says why. The file tools still work.
 3. **Staf's tools in the loop.** The tools that the MCP server offers today (attachments,
    scheduled tasks, conversation search, memory, secrets, Gmail, and Calendar) become
    native tools with the same approval cards. This runtime needs no MCP bridge.
@@ -649,6 +663,12 @@ The remaining ideas have no assigned slice or release date.
 
 ## Known gaps
 
+- In Staf's own loop, an agent with network on reaches the whole network from its
+  commands, including the home network and Staf's own API, until slice 5 adds a proxy.
+- In Staf's own loop on macOS, a command that starts a process in a new session (such as
+  `setsid` or a daemon) can leave that process running after the command ends. On Linux,
+  bubblewrap's process namespace stops it. The bubblewrap path of the loop has unit tests
+  but has not run on a Linux host yet.
 - Codex's `workspace-write` sandbox limits where commands write, but not what they read.
   A command that Codex runs can read any file that the host user can read. That includes
   `~/.staf/secrets.json`, `staf.db`, other people's agent folders, and the host user's

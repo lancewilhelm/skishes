@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-05 — Each command in Staf's loop runs on its own, in the script sandbox
+
+Slice 2 gives Staf's loop a `terminal` tool and four file tools, with Hermes Agent's names
+and arguments. Two choices keep it small:
+
+- Each command starts a fresh shell in the sandbox that scheduled scripts already use,
+  widened to the agent's home folder, granted folders, and network. Hermes keeps one shell
+  per conversation, so `cd` and exported variables carry over, and it can run commands in
+  the background. Staf does not need that yet. A fresh shell per command also means that
+  nothing keeps running after a command ends, because Staf stops the command's whole
+  process group.
+- The file tools run in Staf's process instead of in the sandbox. They check every path
+  against the agent's folders after resolving symbolic links, so they keep the same
+  limits, and they give exact errors that a command could not. `patch` needs an exact,
+  unique match. Hermes also tries looser matches, which can be added if exact matches
+  fail too often.
+
+On macOS, the sandbox reads system folders, Homebrew, and `/etc`. Network access also
+needs Apple's `TrustEvaluationAgent` service, without which HTTPS checks fail in `curl`.
+
 ## 2026-12-05 — Staf's loop calls ChatGPT's Codex endpoint directly
 
 A throwaway test settled the open question of whether Staf's own loop can use the ChatGPT

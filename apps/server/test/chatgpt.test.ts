@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGptLoopAdapter } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
+
+const CONFINED = TEST_SCRIPT_RUNNER.kind === "mac-sandbox" || TEST_SCRIPT_RUNNER.kind === "bubblewrap";
 
 /** A JWT with the claims that Staf reads. The signature is never checked. */
 function jwt(claims: Record<string, unknown>): string {
@@ -53,15 +56,22 @@ function setup(handlers: Parameters<typeof fakeOpenAi>[0], tokens: Record<string
   const openai = fakeOpenAi(handlers);
   const auth = new ChatGptAuth({ file, fetch: openai.fetch, pollIntervalSeconds: 0 });
   const store = new Store(join(dir, "staf.db"));
-  const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch });
+  const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch, sandbox: TEST_SCRIPT_RUNNER });
   return { adapter, auth, store, file, calls: openai.calls };
+}
+
+/** A new agent folder with its workspace, as Staf lays it out. */
+function agentWorkspace(): string {
+  const workspace = join(realpathSync(mkdtempSync(join(tmpdir(), "staf-agent-"))), "workspace");
+  mkdirSync(workspace);
+  return workspace;
 }
 
 function turn(overrides: Partial<TurnRequest> = {}) {
   const events: HarnessEvent[] = [];
   const request: TurnRequest = {
     sessionId: null,
-    cwd: "/tmp/agent",
+    cwd: agentWorkspace(),
     access: { network: true, harnessApps: [], writableFolders: [] },
     instructions: "Be brief.",
     model: "gpt-test",
@@ -151,7 +161,8 @@ describe("Staf's agent loop on ChatGPT", () => {
     const request = calls[0]!;
     expect(request.headers.get("originator")).toBe("staf");
     expect(request.headers.get("ChatGPT-Account-ID")).toBe("acct-1");
-    expect(request.body).toMatchObject({ model: "gpt-test", instructions: "Be brief.", store: false, stream: true });
+    expect(request.body).toMatchObject({ model: "gpt-test", store: false, stream: true });
+    expect(request.body.instructions).toStartWith("Be brief.\n\n# Your computer");
 
     const second = turn({ sessionId: (session as { sessionId: string }).sessionId, input: "Anything green?" });
     await adapter.runTurn(second.request);
@@ -225,5 +236,133 @@ describe("Staf's agent loop on ChatGPT", () => {
       { id: "gpt-b", name: "GPT B" },
     ]);
     expect(calls[0]!.path).toBe("/backend-api/codex/models?client_version=99.0.0");
+  });
+});
+
+/** A response in which the model says something and then calls one tool. */
+const callTool = (name: string, args: unknown, id = "call_1") => [
+  { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+  { type: "response.output_text.delta", delta: "Let me check." },
+  { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Let me check." }] } },
+  { type: "response.output_item.added", item: { type: "function_call", call_id: id, name } },
+  { type: "response.output_item.done", item: { type: "function_call", call_id: id, name, arguments: JSON.stringify(args) } },
+  { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 10, output_tokens: 5 } } },
+];
+
+/** Runs a turn in which the model calls the given tools in order, then answers. Returns each tool's output. */
+async function runTools(calls: Array<[string, unknown]>, overrides: Partial<TurnRequest> = {}) {
+  const { adapter, calls: requests } = setup({
+    "/backend-api/codex/responses": (_body, call) => sse(call <= calls.length ? callTool(...calls[call - 1]!, `call_${call}`) : answer("Done.")),
+  });
+  const { request, events } = turn(overrides);
+  const outcome = await adapter.runTurn(request);
+  const last = requests.at(-1)!.body.input as Array<{ type: string; output?: string }>;
+  const outputs = last.filter((item) => item.type === "function_call_output").map((item) => item.output!);
+  return { outcome, events, outputs, request, requests };
+}
+
+describe("Staf's agent loop tools", () => {
+  test("runs a tool, sends its result back, and shows the step and the final answer", async () => {
+    const workspace = agentWorkspace();
+    const { outcome, events, outputs, requests } = await runTools([["write_file", { path: "notes/list.txt", content: "eggs\n" }]], { cwd: workspace });
+
+    expect(readFileSync(join(workspace, "notes/list.txt"), "utf8")).toBe("eggs\n");
+    expect(outputs).toEqual(["Wrote 5 bytes to notes/list.txt."]);
+    expect(requests).toHaveLength(2);
+    // Both requests count toward the turn's usage.
+    expect(outcome).toMatchObject({ status: "completed", report: { usage: { inputTokens: 20, outputTokens: 10 } } });
+
+    const steps = events.flatMap((event) => (event.type === "activity" ? [event.activity] : []));
+    expect(steps.find((step) => step.id === "call_1" && step.status === "done")).toMatchObject({ kind: "file", title: "Wrote list.txt" });
+    // The text before the tool call was commentary, so it became a step, and the answer is what came last.
+    expect(steps.some((step) => step.kind === "note" && step.title === "Let me check.")).toBe(true);
+    const answerText = events.reduce((text, event) => (event.type === "text.set" ? event.text : event.type === "text" ? text + event.text : text), "");
+    expect(answerText).toBe("Done.");
+  });
+
+  test("reads, edits, and searches files", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "plan.md"), "# Plan\nbuy eggs\nbuy milk\n");
+    const { outputs } = await runTools(
+      [
+        ["read_file", { path: "plan.md", offset: 2, limit: 1 }],
+        ["patch", { path: "plan.md", old_string: "buy", new_string: "get" }],
+        ["patch", { path: "plan.md", old_string: "eggs", new_string: "bread" }],
+        ["search_files", { pattern: "bread|milk" }],
+        ["search_files", { pattern: "*.md", target: "files" }],
+        ["read_file", { path: "." }],
+      ],
+      { cwd: workspace },
+    );
+
+    expect(outputs).toEqual([
+      "2|buy eggs\n(3 lines in all. Continue with offset 3.)",
+      expect.stringContaining("old_string appears 2 times in plan.md"),
+      "Replaced 1 occurrence in plan.md.",
+      "plan.md:2:buy bread\nplan.md:3:buy milk",
+      "plan.md",
+      "plan.md (26 bytes)",
+    ]);
+  });
+
+  test("keeps file tools inside the agent's folders, even through a link", async () => {
+    const workspace = agentWorkspace();
+    const outside = mkdtempSync(join(tmpdir(), "staf-outside-"));
+    writeFileSync(join(outside, "secret.txt"), "hunter2");
+    symlinkSync(outside, join(workspace, "door"));
+    const { outputs } = await runTools(
+      [
+        ["read_file", { path: join(outside, "secret.txt") }],
+        ["read_file", { path: "door/secret.txt" }],
+        ["write_file", { path: "../../escape.txt", content: "x" }],
+        ["write_file", { path: "~/notes.txt", content: "kept" }],
+      ],
+      { cwd: workspace },
+    );
+
+    expect(outputs.slice(0, 3)).toEqual([
+      expect.stringContaining("is outside the folders that you can use"),
+      expect.stringContaining("is outside the folders that you can use"),
+      expect.stringContaining("is outside the folders that you can use"),
+    ]);
+    // ~ is the agent's own home folder, next to its workspace.
+    expect(readFileSync(join(workspace, "..", "home", "notes.txt"), "utf8")).toBe("kept");
+  });
+
+  test.if(CONFINED)("runs commands in the sandbox, which cannot read the host's other files", async () => {
+    const workspace = agentWorkspace();
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "staf-outside-")));
+    writeFileSync(join(outside, "secret.txt"), "hunter2");
+    const { outputs, events } = await runTools(
+      [
+        ["terminal", { command: "echo hello > hi.txt && cat hi.txt && echo $HOME" }],
+        ["terminal", { command: `cat ${join(outside, "secret.txt")}` }],
+        ["terminal", { command: "exit 3" }],
+      ],
+      { cwd: workspace },
+    );
+
+    expect(outputs[0]).toBe(`hello\n${join(workspace, "..", "home")}\n\nExit code 0`);
+    expect(outputs[1]).not.toContain("hunter2");
+    expect(outputs[1]).toEndWith("Exit code 1");
+    expect(outputs[2]).toBe("(no output)\n\nExit code 3");
+    const failed = events.flatMap((event) => (event.type === "activity" && event.activity.status === "failed" ? [event.activity.title] : []));
+    expect(failed).toEqual(["Ran cat " + join(outside, "secret.txt"), "Ran exit 3"]);
+  });
+
+  test.if(CONFINED)("stops a running command when the turn is interrupted, and saves a result for its call", async () => {
+    const controller = new AbortController();
+    const { adapter, store } = setup({ "/backend-api/codex/responses": () => sse(callTool("terminal", { command: "sleep 30" })) });
+    const { request, events } = turn({ signal: controller.signal });
+    setTimeout(() => controller.abort(), 300);
+
+    const started = Date.now();
+    const outcome = await adapter.runTurn(request);
+
+    expect(outcome.status).toBe("interrupted");
+    expect(Date.now() - started).toBeLessThan(5_000);
+    const sessionId = (events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    const items = store.loopItems(sessionId) as Array<{ type: string; call_id?: string }>;
+    expect(items.filter((item) => item.call_id === "call_1").map((item) => item.type)).toEqual(["function_call", "function_call_output"]);
   });
 });

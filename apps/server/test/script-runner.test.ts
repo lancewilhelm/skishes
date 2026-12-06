@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { bubblewrapShellCommand } from "../src/linux-script-runner.ts";
 import { resolveScriptRunner } from "../src/script-runner.ts";
 
 const working = () => ({ ok: true as const, bwrap: "/usr/bin/bwrap" });
@@ -32,4 +33,21 @@ test("Linux without a working bubblewrap refuses scripts and says how to install
 test("other systems run scheduled scripts only when the owner opts in", () => {
   expect(resolveScriptRunner("freebsd", {}, working).kind).toBe("refused");
   expect(resolveScriptRunner("freebsd", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, working)).toEqual({ kind: "unsandboxed" });
+});
+
+test("an agent's commands on Linux see only their own folders, and the network only when it is on", () => {
+  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/staf-turn-1", writable: ["/media/photos"], network: false };
+  const offline = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls");
+  const pairs = (flag: string) => offline.flatMap((value, index) => (value === flag ? [`${offline[index + 1]} -> ${offline[index + 2]}`] : []));
+
+  expect(pairs("--bind")).toEqual([
+    "/tmp/staf-turn-1 -> /tmp",
+    "/s/agents/a/workspace -> /s/agents/a/workspace",
+    "/s/agents/a/home -> /s/agents/a/home",
+    "/media/photos -> /media/photos",
+  ]);
+  expect(offline).toContain("--unshare-all");
+  expect(offline).not.toContain("--share-net");
+  expect(offline.slice(-4)).toEqual(["--", "/bin/sh", "-c", "ls"]);
+  expect(bubblewrapShellCommand("/usr/bin/bwrap", { ...paths, network: true }, paths.workspace, "ls")).toContain("--share-net");
 });

@@ -65,6 +65,7 @@ fake turn fail with that error.
 
 ```sh
 $V login codex             # once per machine; a person finishes ChatGPT's sign-in in the browser
+$V login chatgpt           # once per machine, for Staf's own agent loop; a person enters the code
 $V up --real [run-id]
 ```
 
@@ -73,8 +74,9 @@ $V up --real [run-id]
 - There is no `STAF_HARNESS`, so turns run on the agent's real harness. The default agent uses
   Codex. Pick Claude Code with `--harness claude` or the model button in the web app.
 - `<run>/home/harness` is a link to `~/.staf-verify/harness` (or `$STAF_VERIFY_REAL_HOME/harness`),
-  which keeps the Codex sign-in between runs. Nothing is copied, and `down` removes only the
-  link. Claude Code uses this machine's own sign-in.
+  which keeps the Codex sign-in between runs. `<run>/home/auth` is a link to
+  `~/.staf-verify/auth`, which keeps the sign-in of Staf's own agent loop. Nothing is copied, and
+  `down` removes only the links. Claude Code uses this machine's own sign-in.
 - The host starts with a clean environment, so variables from the agent session that runs the
   check do not reach the harnesses.
 

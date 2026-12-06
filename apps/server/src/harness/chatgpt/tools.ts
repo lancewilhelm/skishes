@@ -1,0 +1,352 @@
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import type { Activity } from "@staf/protocol";
+import type { AgentShell } from "../../agent-shell.ts";
+import { firstLine, truncate } from "../activities.ts";
+
+// The tools of Staf's agent loop. The names and arguments follow Hermes Agent's core tools,
+// so that models see what they already know. Commands run in the agent's sandbox. File
+// tools run in Staf's process, inside the same folders.
+
+const DEFAULT_TIMEOUT_S = 180;
+const MAX_TIMEOUT_S = 600;
+const READ_LINES = 500;
+const MAX_READ_LINES = 2000;
+const MAX_READ_CHARS = 100_000;
+const MAX_SEARCH_FILE_BYTES = 2_000_000;
+const SKIPPED_FOLDERS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__"]);
+
+export interface ToolContext {
+  shell: AgentShell;
+  /** The real paths that file tools may use: the workspace first, then the home folder and granted folders. */
+  roots: string[];
+  home: string;
+  signal: AbortSignal;
+}
+
+export interface ToolResult {
+  /** What the model reads. */
+  output: string;
+  /** What a person sees when they open the step. */
+  detail?: string;
+  failed: boolean;
+}
+
+/** Function tools in the Responses API's format. */
+export const TOOLS = [
+  {
+    type: "function",
+    name: "terminal",
+    description:
+      "Run a shell command in your sandbox. Each command starts in a fresh shell in your workspace: `cd` and exported variables do not carry over, so chain commands with && or pass workdir. Processes stop when the command ends. Prefer read_file, search_files, patch, and write_file for text files.",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string" },
+        timeout: { type: "integer", description: `Seconds before Staf stops the command (default ${DEFAULT_TIMEOUT_S}, most ${MAX_TIMEOUT_S}).`, minimum: 1 },
+        workdir: { type: "string", description: "Working directory for this command, inside the folders that you can use." },
+      },
+      required: ["command"],
+    },
+  },
+  {
+    type: "function",
+    name: "read_file",
+    description: "Read a text file with line numbers (LINE|CONTENT), or list a directory. Long reads stop early and give the next offset.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "File or directory: absolute, relative to the workspace, or ~/ for your home folder." },
+        offset: { type: "integer", description: "First line to read (1-based). A negative number reads the last N lines." },
+        limit: { type: "integer", description: `Most lines to read (default ${READ_LINES}, most ${MAX_READ_LINES}).` },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    type: "function",
+    name: "write_file",
+    description: "Write a whole file, replacing what was there. Creates missing folders. Use patch to change part of a file.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, content: { type: "string" } },
+      required: ["path", "content"],
+    },
+  },
+  {
+    type: "function",
+    name: "patch",
+    description: "Replace exact text in a file. old_string must appear exactly once unless replace_all is true; include nearby lines to make it unique.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        old_string: { type: "string" },
+        new_string: { type: "string", description: "The new text. An empty string deletes old_string." },
+        replace_all: { type: "boolean" },
+      },
+      required: ["path", "old_string", "new_string"],
+    },
+  },
+  {
+    type: "function",
+    name: "search_files",
+    description: "Search inside files with a regular expression, or find files by name with a glob such as *.py. Skips .git, node_modules, and virtual environments.",
+    parameters: {
+      type: "object",
+      properties: {
+        pattern: { type: "string", description: "A regular expression for content, or a glob for file names." },
+        target: { type: "string", enum: ["content", "files"], description: "content (the default) or files." },
+        path: { type: "string", description: "Folder to search (default: the workspace)." },
+        file_glob: { type: "string", description: "For content: only search files that match this glob, such as *.md." },
+        limit: { type: "integer", description: "Most results (default 50, most 200)." },
+      },
+      required: ["pattern"],
+    },
+  },
+] as const;
+
+class ToolError extends Error {}
+
+/** The kind and title of a step, before the tool runs. */
+export function describeCall(name: string, args: Record<string, unknown>): Pick<Activity, "kind" | "title"> {
+  const text = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : "");
+  const file = basename(text("path")) || "a file";
+  switch (name) {
+    case "terminal":
+      return { kind: "command", title: `Ran ${firstLine(text("command"))}` };
+    case "read_file":
+      return { kind: "file", title: `Read ${file}` };
+    case "write_file":
+      return { kind: "file", title: `Wrote ${file}` };
+    case "patch":
+      return { kind: "file", title: `Edited ${file}` };
+    case "search_files":
+      return { kind: "search", title: `Searched files: ${firstLine(text("pattern"))}` };
+    default:
+      return { kind: "tool", title: `Used ${name}` };
+  }
+}
+
+/** Parses a call's arguments. Returns an error message instead when they are not a JSON object. */
+export function parseArguments(raw: unknown): Record<string, unknown> | string {
+  try {
+    const args = JSON.parse(String(raw ?? "{}"));
+    return args && typeof args === "object" && !Array.isArray(args) ? args : "The arguments must be a JSON object.";
+  } catch {
+    return "The arguments were not valid JSON.";
+  }
+}
+
+export async function runTool(name: string, args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
+  try {
+    switch (name) {
+      case "terminal":
+        return await terminal(args, context);
+      case "read_file":
+        return { output: readFile(args, context), failed: false };
+      case "write_file":
+        return { output: writeFile(args, context), failed: false };
+      case "patch":
+        return { output: patch(args, context), failed: false };
+      case "search_files":
+        return { output: searchFiles(args, context), failed: false };
+      default:
+        return { output: `Error: there is no tool named ${name}.`, failed: true };
+    }
+  } catch (error) {
+    const message = error instanceof ToolError ? error.message : `${name} failed: ${error instanceof Error ? error.message : String(error)}`;
+    return { output: `Error: ${message}`, detail: message, failed: true };
+  }
+}
+
+async function terminal(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
+  const command = requireString(args, "command");
+  const seconds = Math.min(MAX_TIMEOUT_S, Math.max(1, optionalNumber(args, "timeout") ?? DEFAULT_TIMEOUT_S));
+  const workdir = typeof args.workdir === "string" && args.workdir ? resolvePath(context, args.workdir) : undefined;
+  const result = await context.shell.run(command, { ...(workdir ? { cwd: workdir } : {}), timeoutMs: seconds * 1000, signal: context.signal });
+  const status = result.timedOut
+    ? `Staf stopped the command after ${seconds} seconds.`
+    : result.exitCode === null
+      ? "The command did not run to the end."
+      : `Exit code ${result.exitCode}`;
+  const output = result.output.trimEnd();
+  return {
+    output: `${output || "(no output)"}\n\n${status}`,
+    detail: [`$ ${command}`, truncate(output), result.exitCode === 0 ? "" : status].filter(Boolean).join("\n\n"),
+    failed: result.exitCode !== 0,
+  };
+}
+
+function readFile(args: Record<string, unknown>, context: ToolContext): string {
+  const path = resolvePath(context, requireString(args, "path"));
+  const stat = statOrThrow(path, args.path);
+  if (stat.isDirectory()) {
+    const entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    if (entries.length === 0) return "(empty directory)";
+    return entries
+      .map((entry) => {
+        if (entry.isDirectory()) return `${entry.name}/`;
+        const size = entry.isFile() ? ` (${statSync(join(path, entry.name)).size} bytes)` : "";
+        return `${entry.name}${size}`;
+      })
+      .join("\n");
+  }
+  const bytes = readFileSync(path);
+  if (bytes.includes(0)) return `${args.path} is a binary file of ${bytes.length} bytes. Use the terminal to inspect it.`;
+  const lines = bytes.toString("utf8").split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  const requested = optionalNumber(args, "offset") ?? 1;
+  const start = requested < 0 ? Math.max(0, lines.length + requested) : Math.max(0, requested - 1);
+  const limit = Math.min(MAX_READ_LINES, Math.max(1, optionalNumber(args, "limit") ?? READ_LINES));
+  const out: string[] = [];
+  let chars = 0;
+  let end = start;
+  for (; end < lines.length && end < start + limit; end++) {
+    const line = `${end + 1}|${lines[end]}`;
+    if (chars + line.length > MAX_READ_CHARS && out.length > 0) break;
+    out.push(line);
+    chars += line.length + 1;
+  }
+  if (lines.length === 0) return "(empty file)";
+  if (end < lines.length) out.push(`(${lines.length} lines in all. Continue with offset ${end + 1}.)`);
+  return out.join("\n");
+}
+
+function writeFile(args: Record<string, unknown>, context: ToolContext): string {
+  const path = resolvePath(context, requireString(args, "path"));
+  const content = requireString(args, "content");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+  return `Wrote ${Buffer.byteLength(content)} bytes to ${show(context, path)}.`;
+}
+
+function patch(args: Record<string, unknown>, context: ToolContext): string {
+  const path = resolvePath(context, requireString(args, "path"));
+  const oldText = requireString(args, "old_string");
+  const newText = requireString(args, "new_string");
+  if (!oldText) throw new ToolError("old_string is empty. Use write_file to create a file.");
+  if (oldText === newText) throw new ToolError("old_string and new_string are the same.");
+  statOrThrow(path, args.path);
+  const text = readFileSync(path, "utf8");
+  const count = text.split(oldText).length - 1;
+  if (count === 0) throw new ToolError(`old_string is not in ${show(context, path)}. Read the file and copy the text exactly.`);
+  if (count > 1 && args.replace_all !== true) {
+    throw new ToolError(`old_string appears ${count} times in ${show(context, path)}. Add nearby lines to make it unique, or set replace_all.`);
+  }
+  writeFileSync(path, text.replaceAll(oldText, () => newText));
+  return `Replaced ${count === 1 ? "1 occurrence" : `${count} occurrences`} in ${show(context, path)}.`;
+}
+
+function searchFiles(args: Record<string, unknown>, context: ToolContext): string {
+  const pattern = requireString(args, "pattern");
+  const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".");
+  statOrThrow(base, args.path ?? ".");
+  const limit = Math.min(200, Math.max(1, optionalNumber(args, "limit") ?? 50));
+  const anywhere = (glob: string) => new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
+  const results: string[] = [];
+
+  if (args.target === "files") {
+    const glob = anywhere(pattern);
+    for (const file of walk(base, context)) {
+      if (glob.match(relative(base, file))) results.push(show(context, file));
+      if (results.length >= limit) break;
+    }
+    return results.length ? results.join("\n") : "No files matched.";
+  }
+
+  let regex: RegExp;
+  try {
+    regex = new RegExp(pattern);
+  } catch (error) {
+    throw new ToolError(`The pattern is not a valid regular expression: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const only = typeof args.file_glob === "string" && args.file_glob ? anywhere(args.file_glob) : null;
+  search: for (const file of walk(base, context)) {
+    if (only && !only.match(relative(base, file))) continue;
+    if (statSync(file).size > MAX_SEARCH_FILE_BYTES) continue;
+    const bytes = readFileSync(file);
+    if (bytes.includes(0)) continue;
+    const lines = bytes.toString("utf8").split("\n");
+    for (let index = 0; index < lines.length; index++) {
+      if (!regex.test(lines[index]!)) continue;
+      results.push(`${show(context, file)}:${index + 1}:${lines[index]!.slice(0, 300)}`);
+      if (results.length >= limit) break search;
+    }
+  }
+  return results.length ? results.join("\n") : "No matches.";
+}
+
+/** Files under a folder, without following links out of the folders that the agent can use. */
+function* walk(folder: string, context: ToolContext): Generator<string> {
+  let entries;
+  try {
+    entries = readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      if (!SKIPPED_FOLDERS.has(entry.name)) yield* walk(path, context);
+    } else if (entry.isFile()) {
+      yield path;
+    }
+  }
+}
+
+/**
+ * Turns a path from the model into a real path inside the folders that the agent can use.
+ * Symbolic links are resolved first, so a link cannot lead outside them.
+ */
+export function resolvePath(context: ToolContext, input: string): string {
+  const expanded = input === "~" ? context.home : input.startsWith("~/") ? join(context.home, input.slice(2)) : input;
+  let existing = resolve(context.roots[0]!, expanded);
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      lstatSync(existing);
+      break;
+    } catch {
+      const parent = dirname(existing);
+      if (parent === existing) break;
+      missing.unshift(basename(existing));
+      existing = parent;
+    }
+  }
+  let real: string;
+  try {
+    real = join(realpathSync(existing), ...missing);
+  } catch {
+    throw new ToolError(`${input} is a link to a file that does not exist.`);
+  }
+  if (!context.roots.some((root) => real === root || real.startsWith(root + sep))) {
+    throw new ToolError(`${input} is outside the folders that you can use: ${context.roots.join(", ")}.`);
+  }
+  return real;
+}
+
+/** A path as the model should see it: relative to the workspace when it is inside. */
+function show(context: ToolContext, path: string): string {
+  const workspace = context.roots[0]!;
+  return path.startsWith(workspace + sep) ? relative(workspace, path) : path;
+}
+
+function statOrThrow(path: string, input: unknown) {
+  try {
+    return statSync(path);
+  } catch {
+    throw new ToolError(`${String(input)} does not exist.`);
+  }
+}
+
+function requireString(args: Record<string, unknown>, key: string): string {
+  const value = args[key];
+  if (typeof value !== "string") throw new ToolError(`${key} must be a string.`);
+  return value;
+}
+
+function optionalNumber(args: Record<string, unknown>, key: string): number | undefined {
+  const value = args[key];
+  return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : undefined;
+}

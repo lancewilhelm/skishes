@@ -139,6 +139,7 @@ export function createApp(options: AppOptions): App {
       new CodexAdapter({
         codexHome: paths.codexHome,
         onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
+        ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
       }),
       new ChatGptLoopAdapter({
         auth: new ChatGptAuth({ file: paths.chatgptAuth }),

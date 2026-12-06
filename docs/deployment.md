@@ -17,6 +17,7 @@ different folder, for example on a server's data disk.
 | `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Staf |
 | `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions | You and Staf |
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
+| `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Staf's own loop, where packages that it installs stay | The agent |
 | `logs/staf.log` | Output of the host when it runs as a service (`staf service install`) | Staf |
 | `updates/` | A downloaded update while Staf installs it | Staf |
 | `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |

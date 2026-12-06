@@ -1,3 +1,4 @@
+import type { ShellPaths } from "./agent-shell.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
 // Paths supplied by the host are bound as parameters, never interpolated as policy text.
@@ -43,4 +44,47 @@ export function macSandboxCommand(paths: ConfinedPaths, script: string): string[
   };
   const bindings = Object.entries(params).flatMap(([key, value]) => ["-D", `${key}=${value}`]);
   return ["/usr/bin/sandbox-exec", ...bindings, "-p", PROFILE, "/bin/sh", "-c", script];
+}
+
+/**
+ * The profile for an agent's own commands in Staf's agent loop. Commands may read system
+ * folders, Homebrew, and /etc, and may read and write their workspace, home folder, granted
+ * folders, and the turn's temporary folder. The host user's files and Staf's data are
+ * absent. Network is a separate block, added only when the agent's network is on.
+ */
+const SHELL_PROFILE = `
+(version 1)
+(deny default)
+(import "dyld-support.sb")
+(allow process-fork process-exec)
+(allow signal process-info* (target same-sandbox))
+(allow sysctl-read)
+(allow ipc-posix-sem ipc-posix-shm pseudo-tty)
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo" "com.apple.system.notification_center"))
+(allow file-read-metadata)
+(allow file-read* file-map-executable
+  (subpath "/bin" "/sbin" "/usr" "/opt" "/System" "/Library" "/private/etc" "/private/var/db/timezone"
+    "/private/var/select" "/Applications/Xcode.app/Contents/Developer")
+  (literal "/" "/dev/null" "/dev/zero" "/dev/urandom" "/dev/random" "/dev/tty" "/dev/dtracehelper"))
+(allow file-write-data (literal "/dev/null" "/dev/zero" "/dev/tty" "/dev/dtracehelper"))
+`;
+
+const SHELL_NETWORK = `
+(allow system-socket)
+(allow network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))
+(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd" "com.apple.SystemConfiguration.DNSConfiguration"
+  "com.apple.dnssd.service" "com.apple.networkd" "com.apple.trustd" "com.apple.trustd.agent" "com.apple.ocspd"
+  "com.apple.SecurityServer" "com.apple.TrustEvaluationAgent"))
+`;
+
+/** The command that runs one of an agent's own commands under Apple's sandbox. */
+export function macShellCommand(paths: ShellPaths, command: string): string[] {
+  const folders = [paths.workspace, paths.home, paths.temp, ...paths.writable];
+  const names = folders.map((_, index) => `F${index}`);
+  const policy =
+    SHELL_PROFILE +
+    `(allow file-read* file-write* file-map-executable (subpath ${names.map((name) => `(param "${name}")`).join(" ")}))\n` +
+    (paths.network ? SHELL_NETWORK : "");
+  const bindings = folders.flatMap((folder, index) => ["-D", `${names[index]}=${folder}`]);
+  return ["/usr/bin/sandbox-exec", ...bindings, "-p", policy, "/bin/sh", "-c", command];
 }
