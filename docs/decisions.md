@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Give each agent one feed, and make everything else a thread
+
+Each agent opens to one ongoing conversation, its feed, and every other conversation is
+a thread under that agent. This replaces the planned switch between Bot mode and Thread
+mode, which would have needed two sidebars and two ways to read the same history.
+Scheduled reports and approval requests arrive in the feed as cards, so the feed reads
+like an interactive feed and is still a chat. Discord and Slack conversations stay
+separate threads, because a bot's direct message shows only the messages that were sent
+there. Merging them into the feed would leave each side with half of the conversation.
+The feed gets a one-line notice when a bot starts a thread. Threads started in Staf get
+no notice, so the feed stays short. The feed learns about other threads from a list of
+open threads in its prompt, from `conversation_search`, and from a new `read_thread`
+tool, instead of loading their history. Hermes takes a similar approach: it searches
+past sessions on demand and keeps each messaging chat as its own session.
+
 ## 2026-12-06 — Let people name their conversations
 
 Each thread has a Rename action in the sidebar. An edited title stays with the
