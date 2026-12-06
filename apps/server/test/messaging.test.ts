@@ -29,9 +29,8 @@ class ApprovingHarness extends FakeHarness {
 
   override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     this.requests.push(request);
-    const token = request.mcp?.env.STAF_RUN_TOKEN;
-    const run = token ? this.app?.runTokens.verifyActiveRun(token) : null;
-    if (!run) return { status: "failed", error: "The test harness got no run token." };
+    const run = request.stafTools?.run;
+    if (!run) return { status: "failed", error: "The test harness got no Staf tools." };
     if (!request.sessionId) request.emit({ type: "session", sessionId: `approve-${crypto.randomUUID()}` });
     const decision = await this.app!.requests.requestApproval(run, {
       toolName: "calendar_create_event",

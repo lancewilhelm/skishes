@@ -22,8 +22,6 @@ const PASSED_ENV = [
  */
 export const SERVICE_ENV = "STAF_SERVICE";
 
-const HARNESS_TOOLS = ["codex", "claude", "agy"];
-
 export interface CommandResult {
   code: number;
   stdout: string;
@@ -181,18 +179,12 @@ export function installService(options: ServiceOptions): string {
   renameSync(temporary, manager.file);
   manager.load();
 
-  const path = serviceEnvironment(options).PATH!;
-  const missing = HARNESS_TOOLS.filter((tool) => !Bun.which(tool, { PATH: path }));
-  const lines = [
+  return [
     `Installed the Staf service "${options.label}". It starts at login and restarts if it stops.`,
     `Service file: ${manager.file}`,
     `Log: ${log}`,
     ...manager.notes(),
-  ];
-  if (missing.length > 0) {
-    lines.push(`Not found on the service's PATH: ${missing.join(", ")}. Install them, then run this command again.`);
-  }
-  return lines.join("\n");
+  ].join("\n");
 }
 
 /** Restarts the installed service, so that it runs the binary that is on disk now. */

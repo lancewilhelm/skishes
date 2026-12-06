@@ -34,7 +34,7 @@ person approves. Disconnecting Google stops Calendar for every agent.
 Preconditions:
 
 - A real-mode run (`$V up --real <run-id>`), with the same sign-in preconditions as the
-  [real-harness journey](real-harness.md). Run it in its own run.
+  [real-provider journey](real-providers.md). Run it in its own run.
 - `$V google start` has started this run's fake Google and restarted the host on it. The fake
   serves Google's sign-in, tokens, the Gmail profile, and Google Calendar under one local address.
   Its account is `owner@example.test`. Its primary calendar has `Dentist appointment` (10:00) and
@@ -82,13 +82,13 @@ Preconditions:
   `$V browser click --role button --name Disconnect` again, then wait for
   `Ready to connect`. Both services show a `Connect` button again. Note the length of
   `$V google calls`, then run
-  `$V cli ask --harness codex --effort low "real calendar after disconnect: list my calendar events for tomorrow. If the calendar tool fails, quote its error message exactly."`.
+  `$V cli ask --harness chatgpt --effort low "real calendar after disconnect: list my calendar events for tomorrow. If the calendar tool fails, quote its error message exactly."`.
   Stdout quotes `Google Calendar is not connected yet`, stderr has `✗ Checked the calendar`, and
   the number of Google calls stays the same.
 - **Clean up.** Delete both threads from the sidebar before `$V down`: for each one, click
   `More actions for "<title>"`, then `--role menuitem --name Delete`, then
-  `--role button --name Delete`, as in the real-harness journey. `down` also stops the fake
-  Google. Its warning about one remaining thread is the agent's feed.
+  `--role button --name Delete`, as in the real-provider journey. `down` also stops the fake
+  Google.
 
 ## Gotchas
 

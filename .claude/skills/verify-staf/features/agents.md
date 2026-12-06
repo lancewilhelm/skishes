@@ -75,6 +75,6 @@ Preconditions:
 - The delete dialog does not count the agent's feed. An agent with no other threads shows
   `Delete <name>?`, and one with threads shows `Delete <name> and its <n> threads?`.
 - The Default model picker shows "ChatGPT could not list its models. Not signed in." because the
-  real Codex adapter has no sign-in in the run's home. That is expected under the fake harness.
+  ChatGPT provider has no sign-in in the run's home. That is expected under the fake harness.
 - While the confirm dialog is open, the page behind it is inert, so the second
   `--role button --name Delete` click reaches the dialog, not the Profile section's button.

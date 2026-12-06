@@ -96,7 +96,7 @@ the reason on the task card. Tasks that only have a prompt still run. The host o
 can set `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1` to let scripts run with the host account's
 full access when the platform has no working sandbox. [Security design](spec.md#security)
 
-Inside the script, you can list or invoke any Staf MCP tool that is enabled for that agent:
+Inside the script, you can list or invoke any Staf tool that is enabled for that agent:
 
 ```sh
 staf tool list
@@ -220,9 +220,8 @@ or they can override it with their own OAuth client credentials.
 **Disconnect** removes the whole Google connection, so agents lose Gmail and Google
 Calendar together. Deleting a person deletes their connection with their other secrets.
 
-When you change an agent's enabled tools, Staf automatically resets idle harness sessions
-for that agent so that persistent-session harnesses such as Codex pick up the updated tool
-list on the next message.
+When you change an agent's enabled tools, Staf starts a fresh session on its next answer
+with the tools that are now enabled.
 
 ### Per-agent permissions and inline approvals
 

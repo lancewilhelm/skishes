@@ -22,37 +22,37 @@ different folder, for example on a server's data disk.
 | `updates/` | A downloaded update while Staf installs it | Staf |
 | `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |
 | `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
-| `harness/codex/` | Staf's own Codex sign-in, Codex's session logs, and the cached list of apps | Codex and Staf |
 | `auth/chatgpt.json` | The ChatGPT sign-in of Staf's own agent loop (mode `0600`) | Staf |
 | `auth/providers.json` | API keys and settings for Staf's model providers (mode `0600`) | Staf |
 | `people/<person-id>/command-access.json` | Optional grants for commands in Staf's own loop | You |
-| `harness/antigravity/` | Antigravity's settings and conversations for Staf runs, and Staf's cached list of its models | Antigravity and Staf |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Staf |
 
-The harnesses keep their own transcript of each conversation. Treat these folders as
-private, like `staf.db`:
+Staf keeps model context in `staf.db` and deletes it when you delete its conversation.
 
-- Codex: `harness/codex/sessions/`
-- Antigravity: `harness/antigravity/`
-- Claude: **outside `STAF_HOME`**, in `~/.claude/projects/`, in a folder named after the
-  agent's workspace path. Claude runs use your own Claude Code sign-in, which lives with
-  your Claude Code settings.
+### Upgrading from the old runtimes
 
-Staf's own agent loop saves its conversation history in `staf.db`.
+At startup, Staf moves saved Codex and Antigravity assignments to **ChatGPT (Staf)**,
+and old Claude Code assignments to **Claude Subscription**. The change applies to agents,
+feeds, threads, and scheduled tasks. The new provider starts with its own model settings.
+Staf keeps visible conversation history, files, and schedules. A migrated conversation
+gives its next answer the recent messages that Staf saved.
 
-Deleting a conversation in Staf deletes the harness's copy too. If a harness cannot delete
-its copy, for example because Codex is signed out, Staf keeps the conversation and says
-why, so that you can try again.
+Before updating, open **Settings → Providers** and check that the provider you need is
+ready. Sign in to **ChatGPT (Staf)** separately from your old Codex sign-in. **Claude
+Subscription** uses Claude Code 2.1.337 or newer, signed in under the account running
+Staf. If a replacement needs setup after the upgrade, connect it or choose another ready
+provider in the conversation or task.
 
-Apart from Claude's transcripts, nothing outside `STAF_HOME` is written, except folders
-that you list in an agent's `writableFolders` and the temporary folder that the harness
-sandboxes allow.
+The upgrade leaves old transcripts in `harness/codex/`, `harness/antigravity/`, and
+`~/.claude/projects/`. Treat these folders like private backups. To be able to revert
+provider assignments in agent files as well as the database, back up the whole Staf
+data folder before installing the upgrade.
 
 ### Backups
 
 Stop Staf, then copy the whole `STAF_HOME` folder. That captures conversations, agents,
 workspaces, and integration credentials. To restore on the same machine, copy it back
-before starting Staf. When moving to a new machine, leave out `harness/`, `bin/`, and
+before starting Staf. When moving to a new machine, leave out legacy `harness/` data, `bin/`, and
 `cli-session.json`. Sign in to the providers again on the destination. Keep the source
 host stopped so that both copies do not run the same scheduled tasks.
 
@@ -63,8 +63,7 @@ host stopped so that both copies do not run the same scheduled tasks.
 ```
 
 Sign Staf in to ChatGPT under **Settings → Providers** in the web app, or with
-`./dist/staf login codex`. The browser sign-in sends its answer to Codex on this computer,
-so do it in a browser on the same machine.
+`./dist/staf login chatgpt`. Follow the device-code instructions in your browser.
 
 Staf listens on `http://127.0.0.1:4280`. While only the host owner exists with no
 password set, loopback requests sign in automatically. Once you set a password in
@@ -83,11 +82,8 @@ that account’s previous sessions.
 Scheduled tasks run only while the host runs. Run Staf as a service so that it starts at
 login and restarts after a crash.
 
-The harnesses run on the same machine as Staf, because Staf starts them as child
-processes. That machine therefore needs Staf, the harness command-line tools (`codex`,
-`agy`, and `claude`), and each harness's sign-in. On macOS, Antigravity and Claude keep
-their sign-ins in the system keychain; how they sign in on a headless Linux server needs
-testing.
+ChatGPT and API providers connect directly from Staf. Install Claude Code on the host
+if you want to use Claude Subscription.
 
 ### Mac (a Mac mini, or your Mac)
 
@@ -112,7 +108,6 @@ with these settings:
   it again after an update.
 - **PATH.** launchd's own `PATH` cannot find tools in places such as `~/.local/bin` or
   Homebrew, so the agent gets your terminal's `PATH` plus the usual system folders.
-  `install` names any of `codex`, `claude`, or `agy` that it cannot find on that `PATH`.
 - **Restarts.** launchd starts Staf again when it stops for any reason. launchd waits at
   least 10 seconds between starts.
 - **Log.** Output goes to `logs/staf.log` in `STAF_HOME`. The file grows until you delete
@@ -158,15 +153,14 @@ touches.
 1. On your build machine, run `bun install --frozen-lockfile` in the checkout.
 2. Run `scripts/deploy.sh user@host`. The script builds for the host's Linux
    architecture and installs the binary in `~/.local/bin/staf`. It only copies the binary.
-3. On the Linux host, install the provider command you want to use. Install
-   `bubblewrap` if you run [scheduled scripts](automations.md#safety-limits-for-script-runs).
+3. On the Linux host, install `bubblewrap` for sandboxed commands and
+   [scheduled scripts](automations.md#safety-limits-for-script-runs).
 4. Run `~/.local/bin/staf service install` as the account that will run Staf. To reach
    it through Tailscale, set `STAF_PUBLIC_URL` when you run the install command.
-5. Run `~/.local/bin/staf login codex --device-auth` to sign in to Staf's own Codex
-   profile. Follow the sign-in instructions in your browser. For Claude Subscription,
+5. Run `~/.local/bin/staf login chatgpt` to sign in to ChatGPT (Staf). Follow the sign-in instructions in your browser. For Claude Subscription,
    install Claude Code 2.1.337 or newer and run `claude auth login` as the service account.
 6. Run `~/.local/bin/staf doctor` to check the running service, owner password,
-   configured URL, provider commands, and script sandbox. Open Staf and try a chat
+   configured URL, provider sign-in, and script sandbox. Open Staf and try a chat
    with the provider you signed in to.
 
 To update, use [Updating Staf](#updating-staf). You can also run the deploy script again
@@ -177,14 +171,10 @@ port, or other service settings, rerun `staf service install` with those setting
 
 ### Unraid (Planned)
 
-- Run Staf in a Docker container. The image would contain the `staf` binary and the
-  harness command-line tools.
-- Map an appdata share, such as `/mnt/user/appdata/staf`, to `/data` in the container,
-  and set `STAF_HOME=/data`. All data, including harness sign-ins, then survives
-  container updates.
-- Sign in from the Unraid terminal: `docker exec -it staf staf login codex --device-auth`.
-- **Open question:** the Codex sandbox on Linux uses kernel features that may need extra
-  container privileges. This needs testing before Unraid is a supported target.
+- Run Staf in a Docker container. Map an appdata share, such as `/mnt/user/appdata/staf`,
+  to `/data` and set `STAF_HOME=/data` so that data survives updates.
+- Sign in to ChatGPT from the Unraid terminal with `docker exec -it staf staf login chatgpt`.
+- Verify that bubblewrap can sandbox commands inside the container before supporting Unraid.
 
 ## Command network access
 
@@ -329,7 +319,7 @@ access requires a password on the host owner's account and an allowed external h
 Before someone signs in, the host answers only a health check, the sign-in routes, and
 invite links. The health check at `/api/health` returns the Staf version and nothing about
 the AI providers. The provider status in Settings and in `staf status` needs sign-in, and
-only the host owner sees which provider account each harness uses.
+only the host owner sees which account a provider uses.
 
 ### Tailscale Serve (recommended)
 

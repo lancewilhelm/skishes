@@ -18,7 +18,7 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
 
 - `packages/protocol`: types shared by the server, the web app, and the CLI, plus the
   platform-neutral API client. It must not import Bun or Node modules.
-- `apps/server`: the host, the harness adapters, the updater, and the CLI.
+- `apps/server`: the host, the agent loop, the model providers, the updater, and the CLI.
 - `apps/web`: the React web app. Bun bundles it, and the binary embeds it.
 - `scripts/`: `build.ts` (every build, with its version baked in), `release-manifest.ts`
   (signs a release), `release-key.sh` (makes the signing key once), and `deploy.sh`.
@@ -28,11 +28,9 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
 
 - Keep the footprint small. Add a dependency only when it removes real work, and say
   why in the commit message.
-- The web app and the CLI only see normalized events from `packages/protocol`. Do not
-  pass harness-specific payloads to them.
-- Harness adapters must not depend on a person's own harness setup. Use Staf's harness
-  homes under `~/.staf/harness/`.
-- Never commit credentials. Never copy a harness's credentials file; sign in separately.
+- The web app and the CLI only see normalized events from `packages/protocol`. Keep
+  provider payloads inside the server.
+- Never commit or copy credentials. Sign in separately for disposable verification.
 - Never add telemetry, analytics, error-reporting SDKs, phone-home update checks, or
   third-party CDN assets (such as remote fonts). All stats and logs stay strictly on the
   host owner's machine.
@@ -44,11 +42,11 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
   off completely. Do not add anything to these requests or add another network call.
 - The release workflow signs each `manifest.json` with Ed25519. Do not ship an updater path
   that skips the signature, size, or SHA-256 checks.
-- Tests must not start a real harness. Use the fake harness, or recorded Codex messages.
+- Use fakes or recorded provider responses in automated tests.
 - Build in slices, as described in the spec, and use each slice live before the next.
 - Prove behavior changes in the running app with the `verify-staf` skill
-  (`.claude/skills/verify-staf/`). Its real mode runs real Codex and Claude Code turns. Use it
-  only when a change touches a harness adapter or the MCP bridge.
+  (`.claude/skills/verify-staf/`). Use its real mode when the
+  change depends on provider behavior that the fake cannot exercise.
 
 ## Documentation
 

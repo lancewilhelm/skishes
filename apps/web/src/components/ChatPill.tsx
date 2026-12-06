@@ -31,7 +31,7 @@ export function ChatPill({ direction }: { direction: "up" | "down" }) {
   const models = useStore((s) => s.models);
 
   const agent = agents.find((a) => a.id === (thread?.agentId ?? agentId)) ?? null;
-  const harnessId = thread?.harness ?? draft.harness ?? agent?.harness ?? "codex";
+  const harnessId = thread?.harness ?? draft.harness ?? agent?.harness ?? "chatgpt";
   const model = thread ? thread.model : draft.model !== undefined ? draft.model : (agent?.model ?? null);
   const effort = thread ? thread.effort : draft.effort !== undefined ? draft.effort : (agent?.effort ?? null);
   const fast = thread ? thread.fast : (draft.fast ?? agent?.fast ?? false);

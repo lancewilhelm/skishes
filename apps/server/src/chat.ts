@@ -25,9 +25,8 @@ import {
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput } from "./compaction.ts";
-import { NATIVE_CHATGPT_DEFAULTS } from "./harness/chatgpt/migration.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
-import { defaultBridgeConfig, type RunContext, type RunTokenStore, type RunTrigger } from "./mcp/tokens.ts";
+import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { StafTools } from "./staf-tools.ts";
@@ -81,7 +80,6 @@ export class ChatService {
   private readonly compacting = new Map<string, Promise<Message>>();
   /** Aborts summaries that are still being written when Staf shuts down. */
   private readonly closing = new AbortController();
-  private codexRetired = false;
   /** Text and steps of answers that are still streaming, which the store saves only now and then. */
   private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean }>();
 
@@ -93,8 +91,6 @@ export class ChatService {
     private readonly attachmentsDir: string,
     /** Overrides the harness that agents ask for, such as "fake" for offline work. */
     private readonly harnessOverride: string | null = null,
-    private readonly runTokens: RunTokenStore | null = null,
-    private readonly getServerUrl: (() => string | null) | null = null,
     private readonly memory: MemoryBackend | null = null,
     private readonly requests: PendingRequestService | null = null,
     private readonly getStafTools: (() => StafTools) | null = null,
@@ -102,25 +98,6 @@ export class ChatService {
 
   listThreads(personId = DEFAULT_PERSON_ID): ThreadSummary[] {
     return this.store.listThreads(personId).map(publicThread);
-  }
-
-  retireCodex(): void {
-    this.codexRetired = true;
-    for (const { id: personId } of this.store.listPeople()) {
-      for (const thread of this.store.listThreadsForPerson(personId)) {
-        if (thread.harness === "codex") this.switchIdleCodexThread(thread.id);
-      }
-    }
-  }
-
-  private switchIdleCodexThread(id: string): void {
-    const thread = this.store.getThread(id);
-    if (thread?.harness !== "codex" || thread.status === "running" || this.running.has(id)) return;
-    this.runTokens?.revokeThread(id);
-    const updated = this.store.updateThread(id, { ...NATIVE_CHATGPT_DEFAULTS, sessionId: null });
-    if (updated && !updated.reportDraft) {
-      this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, updated.personId);
-    }
   }
 
   /** Starts a thread with an agent. Without an agent ID, it uses the person's first agent. */
@@ -152,9 +129,7 @@ export class ChatService {
     }
     const agent = this.loadAgent(agentId, personId);
     if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
-    const requested = this.harnessOverride ?? choice.harness ?? agent.harness;
-    const useNative = this.codexRetired && requested === "codex";
-    const harness = useNative ? NATIVE_CHATGPT_DEFAULTS.harness : requested;
+    const harness = this.harnessOverride ?? choice.harness ?? agent.harness;
     this.checkHarness(harness, choice.harness ? null : agent.id);
     // A harness picked for this conversation starts on its own defaults.
     const other = choice.harness !== undefined && choice.harness !== agent.harness;
@@ -166,7 +141,6 @@ export class ChatService {
       model: choice.model !== undefined ? choice.model : other ? null : agent.model,
       effort: choice.effort !== undefined ? choice.effort : other ? null : agent.effort,
       fast: choice.fast ?? (other ? false : agent.fast),
-      ...(useNative ? NATIVE_CHATGPT_DEFAULTS : {}),
     };
   }
 
@@ -231,7 +205,6 @@ export class ChatService {
     const harness = change.harness ?? thread.harness;
     if (change.harness !== undefined) this.checkHarness(harness, null);
     const switching = harness !== thread.harness;
-    if (switching) this.runTokens?.revokeThread(id);
     const settledAt =
       change.settled === undefined ? undefined : change.settled ? (thread.settledAt ?? Date.now()) : null;
     const updated = this.store.updateThread(id, {
@@ -264,7 +237,6 @@ export class ChatService {
       await run.done;
     }
     if (!this.store.getThread(id)) throw new ChatError(404, "That conversation does not exist.");
-    this.runTokens?.revokeThread(id);
     for (const session of this.store.listSessions(id)) {
       const harness = this.harnesses.get(session.harness);
       // A harness that Staf no longer has cannot be asked; its copy stays where it is.
@@ -365,9 +337,8 @@ export class ChatService {
   }
 
   /** Starts a fresh harness session on the next turn so that it receives the updated settings. */
-  resetSessionsForAgent(agentId: string, personId: string, harness?: string): void {
+  resetSessionsForAgent(agentId: string, personId: string): void {
     for (const thread of this.store.listThreadsForAgent(agentId, personId)) {
-      if (harness !== undefined && thread.harness !== harness) continue;
       this.resetNextSession(thread.id);
     }
   }
@@ -388,19 +359,15 @@ export class ChatService {
 
   private resetSession(threadId: string): void {
     this.store.updateThread(threadId, { sessionId: null });
-    this.runTokens?.revokeThread(threadId);
   }
 
   /** Checks a new harness assignment. `agentId` names the agent whose setting chose it. */
   checkHarness(harness: string, agentId: string | null): void {
-    if (this.codexRetired && harness === "codex") {
-      throw new ChatError(409, "Staf has switched from Codex to ChatGPT (Staf). Choose ChatGPT (Staf).");
-    }
     if (this.harnesses.has(harness)) return;
     const known = [...this.harnesses.keys()].join(", ");
     const problem = agentId
-      ? `The agent "${agentId}" uses the harness "${harness}", which Staf does not have.`
-      : `Staf does not have the harness "${harness}".`;
+      ? `The agent "${agentId}" uses the provider "${harness}", which Staf does not have.`
+      : `Staf does not have the provider "${harness}".`;
     throw new ChatError(409, `${problem} Use one of: ${known}.`);
   }
 
@@ -640,7 +607,6 @@ export class ChatService {
         if (run?.resetSession) this.resetSession(threadId);
         if (run?.compacted) this.rollover(threadId);
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Staf could not compact thread ${threadId}:`, error));
-        if (this.codexRetired && thread.harness === "codex") this.switchIdleCodexThread(threadId);
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
@@ -678,7 +644,6 @@ export class ChatService {
     for (const run of this.running.values()) run.controller.abort();
     this.closing.abort();
     await this.idle();
-    this.runTokens?.revokeAll();
   }
 
   private async runTurn(input: {
@@ -758,20 +723,9 @@ export class ChatService {
       taskId: input.taskId,
       signal: input.signal,
     };
-    const native = harness?.native === true;
-    const serverUrl = this.getServerUrl?.() ?? null;
-    const runToken =
-      !native && harness && this.runTokens && serverUrl
-        ? this.runTokens.beginRun({
-            ...run,
-            harnessId: input.harnessId,
-            singleTurn: input.harnessId === "claude",
-          })
-        : null;
-    const mcp = runToken && serverUrl ? defaultBridgeConfig(serverUrl, runToken.token) : undefined;
     let outcome: TurnOutcome;
     try {
-      const stafTools = native ? this.getStafTools?.().forTurn(run) : undefined;
+      const stafTools = this.getStafTools?.().forTurn(run);
       outcome = harness
         ? await harness.runTurn({
             personId,
@@ -782,18 +736,15 @@ export class ChatService {
             model: input.model,
             effort: input.effort,
             fast: input.fast,
-            ...(mcp ? { mcp } : {}),
             ...(stafTools ? { stafTools } : {}),
-            ...(native ? {
-              images: {
-                ids: input.imageIds,
-                file: (id: string) => {
-                  const attachment = this.store.getAttachment(id);
-                  if (!attachment || attachment.threadId !== threadId || !isModelImage(attachment.mimeType)) return null;
-                  return { path: resolveAttachmentPath(this.attachmentsDir, attachment.storagePath), mimeType: attachment.mimeType };
-                },
+            images: {
+              ids: input.imageIds,
+              file: (id: string) => {
+                const attachment = this.store.getAttachment(id);
+                if (!attachment || attachment.threadId !== threadId || !isModelImage(attachment.mimeType)) return null;
+                return { path: resolveAttachmentPath(this.attachmentsDir, attachment.storagePath), mimeType: attachment.mimeType };
               },
-            } : {}),
+            },
             input: input.input,
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
             signal: input.signal,
@@ -804,7 +755,6 @@ export class ChatService {
       outcome = { status: "failed", error: error instanceof Error ? error.message : String(error) };
     } finally {
       this.requests?.cancelForThread(threadId, "The turn ended before this request was answered.");
-      runToken?.end();
     }
 
     this.live.delete(message.id);

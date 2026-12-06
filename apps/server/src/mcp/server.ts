@@ -46,8 +46,8 @@ export class McpServer {
       return isNotification ? null : rpcError(id, -32600, "Missing JSON-RPC method.");
     }
 
-    const binding = this.tokens.verifyHandshake(token);
-    if (!binding) {
+    const run = this.tokens.verifyActiveRun(token);
+    if (!run) {
       throw new McpAuthError("Invalid or revoked Staf run token.");
     }
 
@@ -68,12 +68,8 @@ export class McpServer {
       case "ping":
         return rpcResult(id, {});
       case "tools/list":
-        return rpcResult(id, { tools: this.tools.list(binding) });
+        return rpcResult(id, { tools: this.tools.list(run) });
       case "tools/call": {
-        const run = this.tokens.verifyActiveRun(token);
-        if (!run) {
-          throw new McpAuthError("This Staf run is no longer active.");
-        }
         const name = typeof req.params?.name === "string" ? req.params.name : "";
         const rawArgs = req.params?.arguments;
         const args = typeof rawArgs === "object" && rawArgs !== null && !Array.isArray(rawArgs)

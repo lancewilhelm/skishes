@@ -56,7 +56,7 @@ export class FakeHarness implements HarnessAdapter {
     if (!request.sessionId) request.emit({ type: "session", sessionId });
 
     if (this.options.commentary) {
-      // Like Claude and Antigravity: text that turns out to be commentary moves into a step.
+      // Match the loop when text before a tool call moves into a step.
       request.emit({ type: "text", text: "Let me look." });
       request.emit({ type: "text.set", text: "" });
       request.emit({

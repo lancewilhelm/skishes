@@ -1,7 +1,7 @@
 # Memory
 
 This describes how a Staf agent remembers things across conversations. Memory v1 is built
-in slice 3 together with the Staf MCP server, and sits behind a small `MemoryBackend`
+in slice 3 as a Staf tool, and sits behind a small `MemoryBackend`
 interface so that a larger memory system (such as one modeled on Hindsight) can replace it
 later.
 
@@ -12,7 +12,7 @@ Larger systems are planned for later (see the end).
 
 - An agent remembers what matters: names, places, preferences, routines, and decisions.
   It does not need to be told again in every conversation.
-- Memory works the same way on every harness. An agent that moves from Codex to Claude
+- Memory works the same way on every provider. An agent that switches providers
   keeps the same memory.
 - People can see, correct, and delete every memory, in the web app and the CLI.
 - Text that arrives from outside, such as email and web pages, cannot write memory on its
@@ -25,23 +25,11 @@ same person owns both. There is no household or shared memory for now; it can be
 later if a real need appears.
 
 Why: per-agent memory is the easiest to understand. What an agent knows is what it was
-told in its own conversations. Because memory lives in Staf and not in a harness, it
-still follows the agent to any provider.
+told in its own conversations. Staf stores that memory, so it
+follows the agent to any provider.
 
-## Harness memory stays off
-
-Each harness has its own memory feature. Those features belong to the harness account or
-data folder, not to a Staf agent, and Staf cannot see or scope them. Slice 1d turns them
-off:
-
-| Harness | Its memory feature | Status |
-|---|---|---|
-| Codex | `memories` feature | Off: Staf sets it off on every thread. |
-| Claude | Auto-memory | Off: Staf passes `autoMemoryEnabled: false` in `--settings` and `--setting-sources ""` so that Staf's MCP bridge still loads while personal settings and auto-memory stay off. |
-| Antigravity | Automatic knowledge in `implicit/` | **Cannot be turned off.** agy 1.5 controls it with a server-side flag, not a setting. It is shared by every conversation in Staf's Antigravity folder. `brain/` holds one folder per conversation and is deleted with the conversation. |
-
-The Antigravity gap matters once a second person has agents (slice 5). Before then, either give
-each person their own Antigravity folder or keep Antigravity for the account owner only.
+Staf stores agent memory and adds it to the model's instructions. Claude Subscription uses
+Claude Code for model responses with its automatic memory disabled.
 
 ## What the agent sees: two small blocks
 
@@ -60,7 +48,7 @@ remove entries before it adds one.
 
 The blocks are copied into a conversation when it starts and do not change during it.
 A memory saved in one conversation appears in the next one. This matches Hermes and
-keeps each harness session's instructions stable.
+keeps the instructions for each model session stable.
 
 ## Looking things up: conversation search
 

@@ -26,19 +26,18 @@ its workspace and have Codex or Claude Code work on it in the background. The ag
 reports back with a summary and a pull request.
 
 Staf's own [agent loop](#stafs-own-agent-loop) sends the conversation to the selected
-model provider and runs tools in Staf's sandbox. Agents can also use Codex, Claude Code,
-or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approvals.
+model provider. Staf owns the conversation, schedules, integrations, and approvals, and
+runs commands in its sandbox.
 
 ## Principles
 
 1. **Simple on the surface.** Every screen shows the result first. Technical details,
-   such as tool calls, sources, token use, and the choice of harness, stay collapsed
+   such as tool calls, sources, token use, and the choice of model/provider, stay collapsed
    until someone opens them.
-2. **Provider-agnostic.** Any supported model provider or harness can run any agent or
-   job. Anything that Staf depends on (memory, approvals, schedules, identity) lives in
-   Staf, not in a provider or harness.
+2. **Provider-agnostic.** Any supported model provider can run any agent or job. Staf owns
+   memory, approvals, schedules, and identity.
 3. **Small and light.** One compiled binary and one SQLite file. The host should idle
-   at well under 100 MB of memory. Harness processes start only when work needs them.
+   at well under 100 MB of memory. Provider subprocesses start only when work needs them.
 4. **Live use before hardening.** Each slice ships as something that we use daily
    before the next slice starts. A feature that only exists as an offline preview is
    not finished.
@@ -53,13 +52,13 @@ or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approv
 | Concept | Meaning |
 |---|---|
 | **Person** | A member of the household. Each person owns their own threads, agents, scheduled tasks, preferences, and integrations. |
-| **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default harness and model, network access, harness apps, and extra writable folders. Each agent owns its own scheduled tasks and memory ([memory.md](memory.md)). See [agents.md](agents.md). |
+| **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default provider and model, network access, and extra writable folders. Each agent owns its own scheduled tasks and memory ([memory.md](memory.md)). See [agents.md](agents.md). |
 | **Feed** | Each agent's one ongoing conversation. It is a chat that also collects the agent's scheduled reports and notices about new bot threads. See [Agent feeds and threads](#agent-feeds-and-threads). |
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without starting an agent. A task with a prompt can also let the agent finish without publishing a report. |
 | **Inbox** | Retired. Agent feeds replaced it. The earlier slices below describe it as it was. |
-| **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
-| **Harness** | An external agent runtime that Staf drives through an adapter. |
+| **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds Staf tools and a setup flow. A scheduled task can run a plugin's check as a script. |
+| **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
 | **Labs** | A settings page of toggles for riskier or newer options, each with a plain warning. Only the host owner can turn on a Labs option that affects other people. **Planned.** |
@@ -78,12 +77,11 @@ or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approv
    ├─ CLI client (`staf ask`, `staf chat`) that talks to the running host
    ├─ Store: SQLite in ~/.staf/staf.db
    ├─ Threads, attachments, scheduled tasks, preferences, people
-   ├─ Plugins: MCP tools and setup flows
-   ├─ Staf MCP server, reached through `staf mcp-bridge --token <run token>`
-   └─ Runner: one adapter interface
-        ├─ Codex      codex app-server (JSON-RPC over stdio)
-        ├─ ACP        agy acp, hermes acp, and other ACP agents
-        └─ Claude     claude in stream-JSON mode (or the Agent SDK)
+   ├─ Integrations and Staf tools
+   └─ Staf agent loop: model requests, tool calls, and saved context
+        ├─ ChatGPT subscription via HTTPS
+        ├─ Claude subscription via the signed-in Claude Code CLI
+        └─ OpenAI-compatible and Anthropic APIs, including a local server
 ```
 
 ### Repository layout
@@ -91,7 +89,7 @@ or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approv
 ```
 staf/
 ├─ packages/protocol   shared types and the platform-neutral API client
-├─ apps/server         host, harness adapters, MCP bridge, CLI (compiled to one binary)
+├─ apps/server         host, model providers, and CLI (compiled to one binary)
 ├─ apps/web            React web app, bundled by Bun and embedded in the binary
 └─ apps/mobile         (later) Expo app that reuses packages/protocol
 ```
@@ -106,7 +104,7 @@ staf/
 ├─ bin/staf                 the `staf` command on PATH during scheduled script runs
 ├─ updates/                 a downloaded update while it installs
 ├─ backups/before-<version>/ the database as it was before each update
-├─ harness/codex/           CODEX_HOME for Staf's own Codex sign-in and config
+├─ auth/                    ChatGPT sign-in and API provider settings
 └─ people/<person-id>/agents/<agent-id>/
    ├─ agent.json            settings; the agent cannot write here
    ├─ AGENTS.md             instructions; the agent cannot write here
@@ -116,50 +114,28 @@ staf/
 [deployment.md](deployment.md) describes every file, backups, remote access, and the plan for an
 always-on server.
 
-Staf uses its own harness homes, such as `~/.staf/harness/codex`. A harness home has its
-own sign-in to the shared account and its own configuration. This keeps a person's
-everyday harness setup (personal MCP servers, hooks, global instructions) out of Staf
-runs. It also avoids sharing a refresh token between two copies of a credentials file.
+## Model providers
 
-## Harness adapters
+Staf runs turns in one loop. A provider supplies model discovery, authentication, and
+responses. The loop saves model context in SQLite and decides which tools to offer.
 
-Each adapter turns one harness into the same small interface: run a turn in a session,
-stream normalized events, interrupt the turn, and report whether the harness is ready.
-Staf's own agent loop uses the same interface for each configured provider.
+| Provider | Transport |
+|---|---|
+| ChatGPT (Staf) | ChatGPT's Codex Responses endpoint with a separate device-code sign-in |
+| Claude Subscription | Signed-in Claude Code in stream-JSON mode, one process per request |
+| API and local models | OpenAI Responses, Anthropic Messages, or OpenAI-compatible Chat Completions |
 
-| Harness | Transport | Instructions | Staf tools |
-|---|---|---|---|
-| Codex | `codex app-server`, JSON-RPC lines over stdio | `developerInstructions` on `thread/start` and `thread/resume` | Per-thread `config.mcp_servers.staf` running `staf mcp-bridge` |
-| Antigravity | `agy acp --sandbox --gemini-dir <Staf's folder>` | `_meta.antigravity.systemPrompt.append` on `session/new` | `mcpServers` in ACP `session/new` and `session/load` |
-| Claude | `claude -p --output-format stream-json --setting-sources "" --strict-mcp-config`, one process per turn | `--append-system-prompt` | `--mcp-config` with `mcp__staf__*` pre-approved (note: `--safe-mode` ignores `--mcp-config`) |
-| Claude Subscription, Staf's own loop | Signed-in Claude Code in stream-JSON mode, one process per model request | System instructions and saved history on each request | Claude Code proposes calls and Staf executes them |
-| ChatGPT (Staf), Staf's own loop | HTTPS to ChatGPT's Codex Responses endpoint, with Staf's own ChatGPT sign-in | `instructions` on each request | Native function calls to the shared Staf tool service |
-| API and local models, Staf's own loop | OpenAI Responses, Anthropic Messages, or OpenAI-compatible Chat Completions | System instructions on each request | Native function calls to the shared Staf tool service |
-
-Agent settings reach the harness as one neutral `access` value (network, harness apps,
-writable folders), and each adapter turns it into harness settings. For Codex, harness
-apps, computer use, browser use, and plugins are off unless an agent allows specific
-apps.
-
-Normalized events: text deltas for the answer, activities (web search, command, tool
-call, file change, commentary) with a status, and a final outcome (completed, failed, or
-interrupted). The web app and the CLI only ever see these normalized events.
+The web app and CLI see normalized events for text, tool activity, and turn outcomes.
 
 ## Staf tools and approvals
 
-Staf provides tools for attachments, scheduled tasks, conversation search, memory, secret
-requests, Gmail, and Google Calendar. Staf's own agent loop calls the tools inside the
-host process. External harnesses use `staf mcp-bridge`, a small stdio process that
-forwards tool calls to the host.
+The loop calls tools for files, attachments, schedules, conversation search, memory,
+secret requests, Gmail, and Calendar. Staf identifies the person and agent from the turn
+and enforces that agent's current permissions. An action that needs approval, such as
+sending an email, waits until the person answers its card.
 
-For bridged calls, the host checks the run token and looks up the active turn. For
-native calls, the host supplies the active turn directly. In both cases, the tool
-service identifies the person, agent, and any scheduled task from that turn. It uses
-the agent's current tool settings to decide which calls it can run.
-
-Approvals are enforced inside Staf's tools, not by the harness. A risky action, such as
-sending an email, creates an approval request in the owner's inbox and waits. This works
-the same way whichever harness made the call.
+Scheduled workspace scripts use `staf tool` with a run token that expires when the
+script ends. Sandboxed scripts reach the tools through a private socket.
 
 ## Interface
 
@@ -190,8 +166,8 @@ the same way whichever harness made the call.
 - **Turn stats:** Staf records foundational stats for each answer in `staf.db`: duration,
   time to first token, time to first activity, step count, session action (`new`,
   `resumed`, `handoff`, or `recovered`), model-call turns, reasoning effort, fast mode,
-  the resolved model, the stop reason, and token usage and cost when the harness reports
-  them. The raw usage payload from each harness is kept only in the database for later
+  the resolved model, the stop reason, and token usage and cost when the provider reports
+  them. The raw usage payload from each provider is kept only in the database for later
   analysis. Clients receive the normalized stats on each message, but the web app does not
   show them yet. Per-provider usage views come in a later slice.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
@@ -213,10 +189,9 @@ the same way whichever harness made the call.
 
 ## Security
 
-Claude runs with restricted file tools and requires a shell sandbox. The host
-protects its data directory and grants reads to the selected workspace and
-explicitly configured folders. Staf stages uploaded files in a host-owned
-directory and binds them to the user message once the full batch reaches the workspace.
+Staf protects its data directory and grants file access to the agent's workspace, home,
+and explicitly configured folders. Staf stages uploaded files in a host-owned directory
+and binds them to the user message once the full batch reaches the workspace.
 
 Signing out revokes the current browser session across its tabs. Other sessions
 for the same person keep receiving updates. An open stream ends when its session
@@ -228,19 +203,16 @@ its current state, including progress from a turn that is still running.
   Linux. Scripts can use system tools, keep state in the agent's workspace, and use
   a private temporary directory. Direct network access is blocked. A private socket
   lets each script call its agent's enabled integrations. A quiet poll finishes
-  without starting a harness. A sandbox setup failure records a failed task.
+  without calling a model. A sandbox setup failure records a failed task.
 - **Planned.** A person can approve a public network destination for a job. The
   host owner chooses which home-network services people can grant. Grants survive
   edits within the approved destination and operation.
 - The host listens on loopback by default. Remote access requires a password and
   an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
-- Harness runs use each harness's sandbox. For Codex, chat runs in `workspace-write`
-  mode in the agent's workspace, and commands never ask for escalation. The agent's
-  settings and instructions sit outside the workspace, so the agent cannot change them.
-- Apps that come with a harness account are off by default, because the household
-  shares one login. See [decisions.md](decisions.md).
-- Secrets for plugins live in the Staf store, never in agent folders. Harnesses never
-  see plugin credentials; they only call Staf tools.
+- Commands run in Staf's sandbox. The agent's settings and instructions sit outside
+  the workspace, so the agent cannot change them.
+- Secrets for integrations live in the Staf store. Staf handles tool calls itself and
+  only passes their permitted results to the model.
 - Email and web content can contain prompt injection. Tools that act on the outside
   world require approval unless a person has granted a standing rule.
 - **Updates.** The host contacts GitHub only after the host owner turns on update checks
@@ -276,6 +248,9 @@ The updater is `apps/server/src/updater.ts`, and the release format is
 `apps/server/src/release.ts`. [deployment.md](deployment.md#updating-staf) has the steps.
 
 ## Delivery slices
+
+These slices describe the features as they shipped. The newer sections cover agent feeds
+and the move to Staf's own loop.
 
 Each slice is used live before the next one starts.
 
@@ -566,12 +541,10 @@ such as what a long project is.
 
 ### Staf's own agent loop
 
-Staf runs its own agent loop for ChatGPT (Staf) and configured API providers. The loop
-runs alongside the harness adapters, so an agent can switch between them. See
-[decisions.md](decisions.md).
+Staf runs every agent through its own loop. See [decisions.md](decisions.md).
 
 1. **Sign-in and plain chat.** Done:
-   - The `chatgpt` harness, labeled "ChatGPT (Staf)", is Staf's own loop. It signs in with
+   - The `chatgpt` provider is labeled "ChatGPT (Staf)". It signs in with
      a device code under **Settings → Providers** or with `staf login chatgpt`. The tokens
      live in `auth/chatgpt.json` (mode `0600`), outside `secrets.json`, so that no agent
      can list or use them. Staf refreshes them itself, with one refresh at a time, and
@@ -606,8 +579,8 @@ runs alongside the harness adapters, so an agent can switch between them. See
      each command and says why. The file tools still work.
 3. **Staf's tools in the loop.** Done. The loop offers attachments, scheduled tasks,
    conversation search, memory, private secret requests, Gmail, and Google Calendar as
-   native tools. Both runtimes use the same tool definitions, permissions, and approval
-   cards. The host passes the current turn to native tools directly. A tool that asks
+   native tools. The host passes the current turn directly to the tool service, which
+   enforces permissions and approvals. A tool that asks
    for approval or a secret pauses the answer until the person responds or stops the turn.
 4. **Web, images, and long threads.** Done. Web search and page reading use Exa's free hosted
    service. The host owner can save `exa.api_key` in Settings → Secrets to use their
@@ -633,14 +606,13 @@ runs alongside the harness adapters, so an agent can switch between them. See
    the official Claude Code CLI with its own sign-in and sends the conversation and tool
    definitions on each request. Staf executes the calls and saves their results. Claude Code
    runs without its built-in tools or session persistence and with fast mode off.
-7. **The default runtime.** When ChatGPT (Staf) is signed in, Staf switches existing Codex
-   agents, conversations, and scheduled tasks to its own loop and uses it as the default
-   for new agents. A conversation switches after its current Codex turn finishes. The
-   first native turn receives the recent conversation from Staf's saved history, and the
-   new provider starts on its own model, reasoning, and speed defaults. Model pickers
-   show ready providers and the current assignment. Settings offers the old Codex setup
-   until Staf has its own ChatGPT sign-in. Removing retired adapters and their stored sessions
-   is planned.
+7. **Retire the old runtimes.** Done. Staf removed the Codex, Antigravity, and Claude
+   Code agent adapters and their MCP bridge. The Claude Subscription model client still
+   uses Claude Code. At startup, Codex and Antigravity assignments move to ChatGPT (Staf),
+   and Claude Code assignments move to Claude Subscription. Staf resets model choices and
+   starts a new session with recent conversation history. It keeps saved conversations,
+   workspaces, scheduled tasks, and legacy transcript files. See the
+   [upgrade guide](deployment.md#upgrading-from-the-old-runtimes) for sign-in and backups.
 
 ### Daily-use conversations
 
@@ -702,8 +674,7 @@ Inbox and the two sidebar modes.
     **Tools** tab turns both on or off.
 - **Existing threads** stay threads under their agent, and each feed starts empty. The
   Inbox and Thread list preference is retired.
-- **Compaction.** Staf, not the harness, keeps a feed going after its model context fills
-  up:
+- **Compaction.** Staf keeps a feed going after its model context fills up.
   - Staf's own loop reports how full the context is after each turn: the last request's
     input and output tokens, and the model's context window when the provider says it
     (ChatGPT's catalog, or a model list's `context_length`, `max_input_tokens`,
@@ -722,15 +693,13 @@ Inbox and the two sidebar modes.
     about a quarter of the budget when that is smaller, and always the newest one, cut to
     fit), then the new message. The old session's copy is deleted. A summary that finishes
     while a turn runs takes effect after that turn.
-  - When the summary fails or the harness cannot write one, the card is empty, the divider
+  - When the provider cannot write a summary, the card is empty, the divider
     reads **Started fresh from the recent messages**, and the new session starts from the
     recent messages alone.
   - **Start fresh** in the feed's ⋯ menu compacts the feed on request. It is off while an
     answer runs or when nothing is new since the last summary.
   - The host owner sets the budget under **Settings → Conversations**: on or off, the share
-    of the window, and the token count. Threads do not compact yet. Codex and Claude Code
-    still compact inside their own sessions, and they report no context count, so Staf
-    compacts their feeds only through Start fresh.
+    of the window, and the token count. Rolling summaries currently apply to feeds.
 
 Build it in two stages:
 
@@ -752,11 +721,7 @@ The remaining ideas have no assigned slice or release date.
 - **Sub-tasks and agent-to-agent collaboration** (studying how harnesses and hosts such
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).
-- **Skills (harness-installed and Staf-native) and optional core tool replacements**
-  (deciding how Staf scaffolds skills, including whether to leverage skills already
-  installed in harnesses alongside Staf-native skills that work identically across Codex,
-  Claude, and Antigravity, plus letting people optionally switch built-in harness core
-  tools such as web search or file/shell tools to Staf's own implementations).
+- **Skills** that people can add to their Staf agents and use across model providers.
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).
@@ -782,33 +747,8 @@ The remaining ideas have no assigned slice or release date.
 - In Staf's own loop on macOS, a command that starts a process in a new session (such as
   `setsid` or a daemon) can leave that process running after the command ends. On Linux,
   bubblewrap's process namespace stops it.
-- Codex's `workspace-write` sandbox limits where commands write, but not what they read.
-  A command that Codex runs can read any file that the host user can read. That includes
-  `~/.staf/secrets.json`, `staf.db`, other people's agent folders, and the host user's
-  SSH keys. On macOS with Codex 0.174, `codex sandbox -P :workspace` read a file outside
-  the workspace and was refused a write there. Claude's sandbox denies reads of the Staf
-  data folder. Antigravity's reads have not been checked. This breaks the promise that
-  one person's agents cannot reach the other person's mail.
-- On Antigravity, commands cannot reach the network and the agent cannot write to
-  `writableFolders`, because the only way past agy's sandbox is a bypass that also lifts
-  the file limits.
-- Every harness keeps its own transcript of each conversation, so conversations are
-  stored twice. Claude's transcripts are in `~/.claude/projects/`, outside Staf's data
-  folder. Deleting a conversation in Staf deletes the harness's copy as well.
-- Antigravity's automatic knowledge (`implicit/`) cannot be turned off, and every
-  Antigravity conversation in Staf shares it. See [memory.md](memory.md).
-- While Staf runs in single-user mode with no password set, commands that an agent runs
-  can reach the local HTTP API (the API still blocks changing access settings). Setting a
-  password in **Settings → Account** enforces session authentication and closes this gap.
-- Signing in to ChatGPT from the web app works only in a browser on the same computer,
-  because Codex receives the answer on a local port.
-- Claude can use a sign-in that already exists on a Linux host. Setting up Claude and
-  Antigravity sign-ins on a fresh headless server still needs testing.
-
-- Codex sometimes runs commands through its `exec` tool ("code mode"), which runs a
-  short script. The app server does not report those calls, so they do not appear in
-  an answer's step list. Turning off the `code_mode_host` feature did not stop it.
-  Look for a supported way to see or disable these calls.
+- Claude Subscription needs Claude Code on the host. Setup on a fresh headless server
+  still needs testing.
 
 ## Out of scope
 

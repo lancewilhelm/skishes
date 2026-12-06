@@ -1,11 +1,24 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessInfo } from "@staf/protocol";
-import { CLAUDE_MODELS, CLAUDE_QUIET_ENV } from "../claude/adapter.ts";
+import type { HarnessInfo, ModelInfo } from "@staf/protocol";
 import { lines } from "../rpc.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
 import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound } from "./model-codec.ts";
+
+/** Environment variables that keep Claude Code from sending product telemetry or error reports. */
+export const CLAUDE_QUIET_ENV: Record<string, string> = {
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+};
+
+/** The model aliases that Claude Code accepts. Each maps to the newest model of its family. */
+const CLAUDE_MODELS: ModelInfo[] = [
+  { id: "opus", name: "Opus" },
+  { id: "sonnet", name: "Sonnet" },
+  { id: "haiku", name: "Haiku" },
+];
 
 const MIN_VERSION = "2.1.337";
 const LOGIN_HINT = "Run claude auth login on the host as the user running Staf.";

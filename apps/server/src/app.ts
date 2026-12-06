@@ -1,5 +1,5 @@
-import { mkdirSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@staf/protocol";
 import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
@@ -14,16 +14,13 @@ import {
   resolveAllowedHosts,
   resolvePublicUrl,
 } from "./config.ts";
-import { antigravityAdapter } from "./harness/acp/antigravity.ts";
-import { ClaudeAdapter } from "./harness/claude/adapter.ts";
 import { ApiModelProvider } from "./harness/chatgpt/api-provider.ts";
 import { ClaudeSubscription } from "./harness/chatgpt/claude-subscription.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { ExaWeb } from "./harness/chatgpt/exa.ts";
-import { migrateCodexAssignments } from "./harness/chatgpt/migration.ts";
-import { CodexAdapter } from "./harness/codex/adapter.ts";
 import { FakeHarness } from "./harness/fake.ts";
+import { moveRetiredAssignments } from "./harness/retired.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
 import { McpServer } from "./mcp/server.ts";
@@ -108,13 +105,10 @@ export function createApp(options: AppOptions): App {
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   mkdirSync(paths.people, { recursive: true, mode: 0o700 });
   mkdirSync(paths.attachments, { recursive: true, mode: 0o700 });
-  mkdirSync(paths.codexHome, { recursive: true, mode: 0o700 });
   migrateLegacyAgentsLayout(paths);
 
   const store = new Store(paths.db);
   store.recoverInterrupted();
-  let nativeActive = false;
-  const agents = new Agents(paths.people, paths.home, () => nativeActive ? "chatgpt" : "codex");
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
@@ -155,50 +149,25 @@ export function createApp(options: AppOptions): App {
   const list =
     options.harnesses ??
     [
-      new CodexAdapter({
-        codexHome: paths.codexHome,
-        onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
-        ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
-      }),
       new ChatGptLoopAdapter({
         ...loopOptions,
         auth: chatGptAuth,
-        onStatusChange: () => {
-          activateNativeChatGpt();
-          bus.publish({ type: "harnesses.changed" });
-        },
+        onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
       }),
       new ChatGptLoopAdapter({ ...loopOptions, subscription: new ClaudeSubscription() }),
       ...MODEL_PROVIDER_IDS.map((id) => new ChatGptLoopAdapter({
         ...loopOptions,
         provider: new ApiModelProvider(id, providerSettings),
       })),
-      antigravityAdapter({ home: paths.antigravityHome }),
-      new ClaudeAdapter({ stafHome: paths.home }),
       // STAF_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
       ...(options.harnessOverride === "fake"
         ? [new FakeHarness({ delayMs: 40, ...(process.env.STAF_FAKE_FAIL ? { fail: process.env.STAF_FAKE_FAIL } : {}) })]
         : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
-  const canMigrateCodex = !options.harnessOverride && harnesses.has("chatgpt");
-  let authWatch: FSWatcher | undefined;
-  let closing = false;
-
-  function activateNativeChatGpt() {
-    if (!canMigrateCodex || nativeActive || closing) return false;
-    try {
-      if (!chatGptAuth.signedIn()) return false;
-      migrateCodexAssignments({ store, agents, chat, bus });
-      nativeActive = true;
-      authWatch?.close();
-      authWatch = undefined;
-      return true;
-    } catch (error) {
-      console.error("Staf could not switch Codex assignments to ChatGPT:", error);
-      return false;
-    }
-  }
+  // New agents use ChatGPT (Staf), or the first provider when Staf runs on test fakes.
+  const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
+  moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
   const push = new PushService({
@@ -231,8 +200,6 @@ export function createApp(options: AppOptions): App {
     bus,
     paths.attachments,
     options.harnessOverride ?? null,
-    runTokens,
-    () => serverUrl,
     memory,
     requests,
     () => stafTools,
@@ -303,24 +270,6 @@ export function createApp(options: AppOptions): App {
     onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
     ...options.updates,
   });
-  activateNativeChatGpt();
-  if (canMigrateCodex && !nativeActive) {
-    // The CLI signs in from a separate process and publishes the tokens with a rename.
-    const authDirectory = dirname(paths.chatgptAuth);
-    const authFilename = basename(paths.chatgptAuth);
-    try {
-      mkdirSync(authDirectory, { recursive: true, mode: 0o700 });
-      authWatch = watch(authDirectory, { persistent: false }, (_event, filename) => {
-        if ((!filename || filename === authFilename) && activateNativeChatGpt()) {
-          bus.publish({ type: "harnesses.changed" });
-        }
-      });
-      authWatch.on("error", (error) => console.error("Staf could not watch for ChatGPT sign-in:", error));
-      activateNativeChatGpt();
-    } catch (error) {
-      console.error("Staf could not watch for ChatGPT sign-in:", error);
-    }
-  }
   scheduler.start();
   push.start();
   connections.start();
@@ -374,8 +323,6 @@ export function createApp(options: AppOptions): App {
     runTokens,
     updater,
     async stop() {
-      closing = true;
-      authWatch?.close();
       updater.stop();
       push.stop();
       connections.stop();
@@ -384,6 +331,7 @@ export function createApp(options: AppOptions): App {
       await scheduler.stop();
       await chat.stopAll();
       await scheduler.idle();
+      runTokens.revokeAll();
       await server.stop(true);
       await Promise.all(list.map((harness) => harness.close()));
       store.close();

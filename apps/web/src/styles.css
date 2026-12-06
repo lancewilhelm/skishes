@@ -2407,14 +2407,6 @@ button.link {
   white-space: nowrap;
 }
 
-.tasks-warn {
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--warn-bg);
-  color: var(--warn-text);
-}
-
 .tasks-empty {
   display: flex;
   flex-direction: column;

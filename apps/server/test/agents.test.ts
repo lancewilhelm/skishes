@@ -30,7 +30,7 @@ describe("Agents", () => {
       harness: "codex",
       dir: join(root, "tasks"),
       workspace: join(root, "tasks", "workspace"),
-      access: { network: true, harnessApps: [], writableFolders: [] },
+      access: { network: true, writableFolders: [] },
       instructions: "Keep my task list.",
     });
     expect(existsSync(agent.workspace)).toBe(true);
@@ -48,7 +48,6 @@ describe("Agents", () => {
     write("older", { name: "Older", harness: "codex", model: null });
     expect(agents.get("older")!.access).toEqual({
       network: DEFAULT_SETTINGS.network,
-      harnessApps: [],
       writableFolders: [],
     });
   });
@@ -81,7 +80,6 @@ describe("Agents", () => {
       ["{not json", "not valid JSON"],
       [[], "JSON object"],
       [{ network: "yes" }, '"network" must be true or false'],
-      [{ harnessApps: "Gmail" }, '"harnessApps" must be a list'],
       [{ writableFolders: ["relative/path"] }, "absolute paths"],
       [{ writableFolders: ["/"] }, "overlaps Staf's data folder"],
       [{ writableFolders: [home] }, "overlaps Staf's data folder"],

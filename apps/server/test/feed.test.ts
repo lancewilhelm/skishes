@@ -11,6 +11,7 @@ import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
+import { callTool, type ToolReply } from "./fixtures/staf-tools.ts";
 
 const apps: App[] = [];
 
@@ -18,12 +19,10 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
-type ToolReply = { isError: boolean; text: string; data: any };
 type CallTool = (name: string, args: Record<string, unknown>) => Promise<ToolReply>;
 
 /** A fake model whose answer each test chooses, and which can call Staf tools during its turn. */
 class ModelHarness extends FakeHarness {
-  url = "";
   answer: (request: TurnRequest) => string | Error = (request) => `Answered: ${request.input.slice(-40)}`;
   onTurn: ((callTool: CallTool) => Promise<void>) | null = null;
   /** How full the model's context is after each turn, or undefined to report nothing. */
@@ -33,8 +32,7 @@ class ModelHarness extends FakeHarness {
     this.requests.push(request);
     if (!request.sessionId) request.emit({ type: "session", sessionId: `${this.id}-${crypto.randomUUID()}` });
     if (this.onTurn) {
-      const token = request.mcp!.env.STAF_RUN_TOKEN!;
-      await this.onTurn((name, args) => callTool(this.url, token, name, args));
+      await this.onTurn((name, args) => callTool(request, name, args));
     }
     const answer = this.answer(request);
     if (answer instanceof Error) return { status: "failed", error: answer.message };
@@ -42,17 +40,6 @@ class ModelHarness extends FakeHarness {
     const contextTokens = this.contextTokens;
     return { status: "completed", ...(contextTokens === undefined ? {} : { report: { usage: { contextTokens } } }) };
   }
-}
-
-async function callTool(url: string, token: string, name: string, args: Record<string, unknown>): Promise<ToolReply> {
-  const res = await fetch(`${url}/api/mcp`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-staf-client": "mcp-bridge" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-  });
-  const reply = (await res.json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
-  const text = reply.result.content[0]!.text;
-  return { isError: reply.result.isError, text, data: reply.result.isError ? null : JSON.parse(text) };
 }
 
 function start() {
@@ -69,8 +56,6 @@ function start() {
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  model.url = url;
-  other.url = url;
   return { app, model, other, url, client: new StafClient(url) };
 }
 

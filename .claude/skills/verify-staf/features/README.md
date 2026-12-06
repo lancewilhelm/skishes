@@ -19,7 +19,7 @@ before you drive the app. Then use the matching feature file as the recipe.
 - `$V doctor` passes every check before the first step.
 - Run `$V browser start` and `$V browser open /` before any browser step.
 - Never drive an instance that this run did not start.
-- The real-harness journey is the exception to this baseline. It starts with `$V up --real`,
+- The real-provider journey is the exception to this baseline. It starts with `$V up --real`,
   and its file lists its own preconditions.
 
 ## Driving conventions
@@ -87,7 +87,7 @@ state, commands, and observable proof.
 - [Sign-in](./sign-in.md): set the owner's password, then sign out and back in on the web and
   the CLI.
 - [Google Calendar](./calendar.md): connect Gmail and then add Calendar against a fake Google, let
-  a real Codex turn read tomorrow's events and propose an event that waits for approval, and see
+  a real ChatGPT (Staf) turn read tomorrow's events and propose an event that waits for approval, and see
   that disconnecting stops Calendar. This one needs `$V up --real` and `$V google start`.
 - [Discord and Slack](./messaging.md): connect an agent's Discord bot and Slack app against fake
   servers, link them with the one-time code, see a stranger ignored, stream an answer, see the
@@ -97,6 +97,5 @@ state, commands, and observable proof.
 - [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
   Releases from Settings → Updates, click Update and restart, see the page come back on the new
   build, and roll back from the CLI. This one needs `$V updates start`.
-- [Real harnesses](./real-harness.md): real Codex and Claude Code turns from the CLI and the
-  web app, an MCP tool call on each, and session cleanup. This one needs `$V up --real` and a
-  one-time Codex sign-in, so run it in its own run.
+- [Real providers](./real-providers.md): verify a real model turn, native tool calls,
+  and saved context in the CLI and web app using `$V up --real`.

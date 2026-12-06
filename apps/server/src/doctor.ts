@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { CLAUDE_QUIET_ENV } from "./harness/claude/adapter.ts";
+import { CLAUDE_QUIET_ENV } from "./harness/chatgpt/claude-subscription.ts";
 import { resolvePaths, resolvePort, resolvePublicUrl } from "./config.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
 import { installedServiceEnvironment, lingering, serviceOptions, serviceState } from "./service.ts";
@@ -62,32 +61,20 @@ export async function doctor(): Promise<number> {
     ? `Public URL: ${publicUrl}`
     : "Public URL: unset. Set STAF_PUBLIC_URL when serving Staf behind an HTTPS proxy.");
 
+  lines.push(existsSync(paths.chatgptAuth)
+    ? "ChatGPT (Staf): signed in"
+    : "ChatGPT (Staf): not signed in. Sign in under Settings → Providers or with `staf login chatgpt`.");
+  // Claude Subscription is optional. It needs Claude Code on the PATH, signed in on this machine.
   const path = env.PATH || "/usr/bin:/bin";
-  const codex = Bun.which("codex", { PATH: path });
-  if (!codex) {
-    lines.push("Codex: command missing from PATH.");
-  } else {
-    const signedIn = existsSync(join(paths.codexHome, "auth.json")) &&
-      providerStatus([codex, "login", "status"], { ...env, CODEX_HOME: paths.codexHome })?.exitCode === 0;
-    lines.push(signedIn
-      ? "Codex: signed in to Staf"
-      : "Codex: sign-in could not be confirmed. Run `staf login codex --device-auth` to sign in.");
-  }
-
   const claude = Bun.which("claude", { PATH: path });
-  if (!claude) {
-    lines.push("Claude Code: command missing from PATH.");
-  } else {
+  if (claude) {
     const signedIn = claudeSignedIn(claude, env);
     lines.push(signedIn === true
-      ? "Claude Code: signed in on this machine"
+      ? "Claude Subscription: Claude Code is signed in on this machine"
       : signedIn === false
-        ? "Claude Code: sign-in required. Run `claude auth login` on this machine."
-        : "Claude Code: installed. The sign-in status could not be confirmed.");
+        ? "Claude Subscription: run `claude auth login` on this machine to use it."
+        : "Claude Subscription: Claude Code is installed. The sign-in status could not be confirmed.");
   }
-  lines.push(Bun.which("agy", { PATH: path })
-    ? "Antigravity: command found. Check sign-in under Settings → Providers."
-    : "Antigravity: command missing from PATH.");
 
   const runner = resolveScriptRunner(platform, env);
   switch (runner.kind) {

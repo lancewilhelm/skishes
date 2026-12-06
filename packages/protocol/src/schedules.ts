@@ -1,8 +1,5 @@
 import type { TaskSchedule } from "./types.ts";
 
-/** Harnesses that Staf refuses to use for scheduled tasks. */
-export const SCHEDULE_BLOCKED_HARNESSES = new Set(["antigravity"]);
-
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function parseTimeOfDay(value: string): { hours: number; minutes: number } | null {

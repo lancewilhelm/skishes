@@ -4,6 +4,4 @@ dist/
 .DS_Store
 .env
 .env.*
-# Generated Codex protocol bindings (see apps/server/scripts/codex-types.sh)
-apps/server/.codex-types/
 .claude/worktrees/

@@ -20,21 +20,16 @@ const PERSON_ID_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 /** Settings stored in an agent's agent.json. See docs/agents.md. */
 export interface AgentSettings {
   name: string;
-  /** Harness that runs this agent, such as "codex". */
+  /** The provider that answers for this agent, such as "chatgpt". */
   harness: string;
-  /** Model to request, or null to use the harness default. */
+  /** Model to request, or null to use the provider's default. */
   model: string | null;
   /** Reasoning level to request, such as "high", or null for the model's default. */
   effort: string | null;
-  /** Whether to use the harness's fast mode, which costs more. */
+  /** Whether to use the model's fast mode, which costs more. */
   fast: boolean;
   /** Whether commands that the agent runs may use the network. Web search works either way. */
   network: boolean;
-  /**
-   * Apps that come with the harness account, such as ChatGPT's Expedia connector, by name
-   * or ID. Empty means none. Run `staf apps` to list them.
-   */
-  harnessApps: string[];
   /** Extra folders that the agent may write to, besides its workspace. */
   writableFolders: string[];
   /** Per-agent memory limits and reminder interval. */
@@ -43,10 +38,9 @@ export interface AgentSettings {
   tools: Partial<Record<StafToolId, boolean>>;
 }
 
-/** What an agent may reach while it runs. Adapters turn this into harness settings. */
+/** What an agent may reach while it runs. */
 export interface AgentAccess {
   network: boolean;
-  harnessApps: string[];
   /** Absolute paths. */
   writableFolders: string[];
 }
@@ -66,7 +60,7 @@ export interface Agent {
   access: AgentAccess;
   /** The agent's folder, which holds its settings and instructions. The agent cannot write here. */
   dir: string;
-  /** The agent's working folder. Harness runs start here and may write here. */
+  /** The agent's working folder. Commands start here and may write here. */
   workspace: string;
   /** The contents of AGENTS.md. */
   instructions: string;
@@ -88,12 +82,11 @@ export class AgentConfigError extends Error {
 
 export const DEFAULT_SETTINGS: AgentSettings = {
   name: "Staf",
-  harness: "codex",
+  harness: "chatgpt",
   model: null,
   effort: null,
   fast: false,
   network: true,
-  harnessApps: [],
   writableFolders: [],
   memory: { ...DEFAULT_MEMORY_SETTINGS },
   tools: {},
@@ -182,13 +175,6 @@ export class Agents {
       throw new AgentConfigError(id, "agent.json is not valid JSON.");
     }
     const settings = parseSettings(id, raw);
-    const isOwner = personId === DEFAULT_PERSON_ID;
-    if (!isOwner && settings.harnessApps.length > 0) {
-      throw new AgentConfigError(
-        id,
-        "only the host owner's agents may allow harness apps (which belong to the shared harness account).",
-      );
-    }
     const writableFolders = settings.writableFolders.map((folder) =>
       this.checkFolder(id, folder),
     );
@@ -217,7 +203,6 @@ export class Agents {
       tools: resolveEnabledTools(settings.tools),
       access: {
         network: settings.network,
-        harnessApps: isOwner ? settings.harnessApps : [],
         writableFolders,
       },
       dir,
@@ -411,12 +396,11 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
 
   return {
     name: field("name", isString, "a non-empty string"),
-    harness: field("harness", isString, "a harness name such as \"codex\""),
+    harness: field("harness", isString, "a provider ID such as \"chatgpt\""),
     model: field("model", isNullableString, "a model name or null"),
     effort: field("effort", isNullableString, "a reasoning level such as \"high\", or null"),
     fast: field("fast", isBoolean, "true or false"),
     network: field("network", isBoolean, "true or false"),
-    harnessApps: field("harnessApps", isStringList, "a list of app names or IDs"),
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),

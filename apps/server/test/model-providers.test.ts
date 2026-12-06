@@ -61,7 +61,7 @@ test.each([
     const output: HarnessEvent[] = [];
     const turn: TurnRequest = {
       sessionId: null, input: "Hello", cwd: workspace, instructions: "Answer briefly.", model: null, effort: null, fast: false,
-      access: { network: false, writableFolders: [], harnessApps: [] }, signal: new AbortController().signal, emit: (event) => output.push(event),
+      access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: (event) => output.push(event),
     };
     expect(await loop.runTurn(turn)).toMatchObject({ status: "completed", report: { resolvedModel: "fixture" } });
     expect(output).toContainEqual({ type: "text", text: "Ready." });
@@ -99,7 +99,7 @@ test("a provider's model list gives the context window, and complete() sends one
     const loop = new ChatGptLoopAdapter({ provider, history: store });
     const outcome = await loop.runTurn({
       sessionId: null, input: "Hello", cwd: workspace, instructions: "Answer briefly.", model: null, effort: null, fast: false,
-      access: { network: false, writableFolders: [], harnessApps: [] }, signal: new AbortController().signal, emit: () => {},
+      access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
     });
     expect(outcome).toMatchObject({ status: "completed", report: { usage: { contextTokens: 126, contextWindow: 8_000 } } });
 
@@ -148,7 +148,7 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
     const output: HarnessEvent[] = [];
     const turn: TurnRequest = {
       sessionId: null, input: "What is in sample.txt?", cwd, instructions: "Answer briefly.", model: null,
-      effort: null, fast: false, access: { network: false, writableFolders: [], harnessApps: [] },
+      effort: null, fast: false, access: { network: false, writableFolders: [] },
       signal: new AbortController().signal, emit: (event) => output.push(event),
     };
     expect(await loop.runTurn(turn)).toMatchObject({ status: "completed", report: { resolvedModel: "claude-fixture" } });

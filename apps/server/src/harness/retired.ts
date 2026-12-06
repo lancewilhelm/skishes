@@ -1,0 +1,54 @@
+import { retiredProviderReplacement } from "@staf/protocol";
+import type { Agents } from "../agents.ts";
+import type { Store } from "../store.ts";
+
+/** A provider's own defaults: Staf forgets the retired harness's model, reasoning, and speed. */
+const DEFAULTS = { model: null, effort: null, fast: false };
+
+/**
+ * Moves agents, scheduled tasks, and conversations that name a retired harness to the
+ * provider that replaces it. Staf runs this at startup, before any turn. A conversation
+ * starts a new session on its next message, which receives the recent conversation from
+ * Staf's saved history. A retired ID that Staf still has, such as a test's fake harness, and
+ * a replacement that Staf does not have are both left alone.
+ */
+export function moveRetiredAssignments({ store, agents, available }: {
+  store: Store;
+  agents: Agents;
+  available: ReadonlySet<string>;
+}): void {
+  const replacement = (harness: string | null): string | null => {
+    if (!harness || available.has(harness)) return null;
+    const next = retiredProviderReplacement(harness);
+    return next && available.has(next) ? next : null;
+  };
+
+  for (const { id: personId } of store.listPeople()) {
+    const assignments = new Map<string, string>();
+    for (const agent of agents.list(personId)) {
+      const harness = replacement(agent.harness);
+      if (harness) assignments.set(agent.id, harness);
+    }
+
+    store.db.transaction(() => {
+      for (const task of store.listScheduledTasks(undefined, personId)) {
+        const harness = replacement(task.harness);
+        if (harness) {
+          store.updateScheduledTask(task.id, { harness, ...DEFAULTS });
+        } else if (task.harness === null && assignments.has(task.agentId) && (task.model || task.effort || task.fast)) {
+          store.updateScheduledTask(task.id, DEFAULTS);
+        }
+      }
+
+      for (const thread of store.listThreadsForPerson(personId)) {
+        const harness = replacement(thread.harness);
+        if (harness) store.updateThread(thread.id, { harness, ...DEFAULTS, sessionId: null });
+      }
+    })();
+
+    // Write agent files last so a retry can still identify tasks that inherited a retired provider.
+    for (const [agentId, harness] of assignments) {
+      agents.update(agentId, { harness, ...DEFAULTS }, personId);
+    }
+  }
+}

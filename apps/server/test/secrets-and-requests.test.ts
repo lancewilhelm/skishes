@@ -1,3 +1,4 @@
+import { callTool } from "./fixtures/staf-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,20 +81,6 @@ function startWith(harnesses: HarnessAdapter[], options: { allowedHosts?: string
   return { app, paths, url, client: new StafClient(url) };
 }
 
-async function mcpPost(url: string, token: string, payload: unknown): Promise<any> {
-  const res = await fetch(`${url}/api/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      "x-staf-client": "mcp-bridge",
-    },
-    body: JSON.stringify(payload),
-  });
-  expect(res.ok).toBe(true);
-  return res.json();
-}
-
 describe("SecretStore", () => {
   test("persists secrets with 0600 permissions, redacts hints, and supports one-use ephemeral refs", () => {
     const dir = mkdtempSync(join(tmpdir(), "staf-secretstore-"));
@@ -132,10 +119,10 @@ describe("SecretStore", () => {
   });
 });
 
-describe("Private secret requests and MCP approvals", () => {
-  test("request_secret pauses MCP call, saves privately without leaking plaintext, and resumes with safe metadata", async () => {
+describe("Private secret requests and native approvals", () => {
+  test("request_secret pauses the tool call, saves privately without leaking plaintext, and resumes with safe metadata", async () => {
     const harness = new GateHarness();
-    const { app, url, client } = startWith([harness]);
+    const { app, client } = startWith([harness]);
 
     const events: StreamEvent[] = [];
     const sseAbort = new AbortController();
@@ -153,40 +140,31 @@ describe("Private secret requests and MCP approvals", () => {
     const turnPromise = harness.nextTurn();
     await client.sendMessage(thread.id, "Help me set up Gmail.");
     const turn = await turnPromise;
-    const token = turn.mcp!.env.STAF_RUN_TOKEN!;
 
-    // Call request_secret over HTTP MCP — it stays pending until the user submits the private card.
-    const secretCallPromise = mcpPost(url, token, {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "request_secret",
-        arguments: {
-          title: "Gmail OAuth credentials",
-          reason: "Staf needs your Google Cloud OAuth client ID and secret to connect Gmail.",
-          url: "https://console.cloud.google.com/apis/credentials",
-          fields: [
-            {
-              name: "client_id",
-              label: "Client ID",
-              secret: false,
-              saveAs: "gmail.client_id",
-            },
-            {
-              name: "client_secret",
-              label: "Client Secret",
-              secret: true,
-              saveAs: "gmail.client_secret",
-            },
-            {
-              name: "one_time_code",
-              label: "One-time verification code",
-              secret: true,
-            },
-          ],
+    // The tool call waits until the person submits the private card.
+    const secretCallPromise = callTool(turn, "request_secret", {
+      title: "Gmail OAuth credentials",
+      reason: "Staf needs your Google Cloud OAuth client ID and secret to connect Gmail.",
+      url: "https://console.cloud.google.com/apis/credentials",
+      fields: [
+        {
+          name: "client_id",
+          label: "Client ID",
+          secret: false,
+          saveAs: "gmail.client_id",
         },
-      },
+        {
+          name: "client_secret",
+          label: "Client Secret",
+          secret: true,
+          saveAs: "gmail.client_secret",
+        },
+        {
+          name: "one_time_code",
+          label: "One-time verification code",
+          secret: true,
+        },
+      ],
     });
 
     // Wait briefly for the pending request to be created and broadcast.
@@ -209,13 +187,13 @@ describe("Private secret requests and MCP approvals", () => {
     });
     expect(submitted.status).toBe("submitted");
 
-    // Now the blocked MCP call resolves with ONLY safe metadata and an ephemeral secretRef — NEVER plaintext!
-    const rpcReply = await secretCallPromise;
-    expect(rpcReply.result.isError).toBe(false);
-    const toolText = rpcReply.result.content[0].text as string;
+    // Now the blocked tool call resolves with ONLY safe metadata and an ephemeral secretRef — NEVER plaintext!
+    const toolReply = await secretCallPromise;
+    expect(toolReply.isError).toBe(false);
+    const toolText = toolReply.text;
     expect(toolText).not.toContain("test-private-gmail-secret-4321");
     expect(toolText).not.toContain("998877");
-    const parsed = JSON.parse(toolText);
+    const parsed = toolReply.data;
     expect(parsed.status).toBe("submitted");
     expect(parsed.savedKeys).toEqual(["gmail.client_id", "gmail.client_secret"]);
     expect(parsed.fields.client_secret.savedKey).toBe("gmail.client_secret");
@@ -230,15 +208,10 @@ describe("Private secret requests and MCP approvals", () => {
     expect(listedViaApi.map((s) => s.key)).toEqual(["gmail.client_id", "gmail.client_secret"]);
     expect(JSON.stringify(listedViaApi)).not.toContain("test-private-gmail-secret-4321");
 
-    const listedViaMcp = await mcpPost(url, token, {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: "list_secrets", arguments: {} },
-    });
-    expect(listedViaMcp.result.isError).toBe(false);
-    expect(listedViaMcp.result.content[0].text).toContain("gmail.client_secret");
-    expect(listedViaMcp.result.content[0].text).not.toContain("test-private-gmail-secret-4321");
+    const listedViaTool = await callTool(turn, "list_secrets");
+    expect(listedViaTool.isError).toBe(false);
+    expect(listedViaTool.text).toContain("gmail.client_secret");
+    expect(listedViaTool.text).not.toContain("test-private-gmail-secret-4321");
 
     // Verify plaintext never entered SQLite thread detail.
     const detailAfter = await client.getThread(thread.id);
@@ -258,31 +231,22 @@ describe("Private secret requests and MCP approvals", () => {
 
   test("request_secret rejects non-HTTPS URLs and blocks scheduled runs", async () => {
     const harness = new GateHarness();
-    const { app, url, client } = startWith([harness]);
+    const { app, client } = startWith([harness]);
 
     // 1. Non-HTTPS URL rejected during interactive chat.
     const thread = await client.createThread({ agentId: "default" });
     const turnPromise = harness.nextTurn();
     await client.sendMessage(thread.id, "Test URL validation");
     const turn = await turnPromise;
-    const token = turn.mcp!.env.STAF_RUN_TOKEN!;
 
-    const badUrl = await mcpPost(url, token, {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "request_secret",
-        arguments: {
-          title: "Bad link",
-          reason: "Testing link validation",
-          url: "javascript:alert(1)",
-          fields: [{ name: "key", label: "Key" }],
-        },
-      },
+    const badUrl = await callTool(turn, "request_secret", {
+      title: "Bad link",
+      reason: "Testing link validation",
+      url: "javascript:alert(1)",
+      fields: [{ name: "key", label: "Key" }],
     });
-    expect(badUrl.result.isError).toBe(true);
-    expect(badUrl.result.content[0].text).toContain("https://");
+    expect(badUrl.isError).toBe(true);
+    expect(badUrl.text).toContain("https://");
 
     harness.release();
     await app.chat.idle();
@@ -296,23 +260,14 @@ describe("Private secret requests and MCP approvals", () => {
     const schedTurnPromise = harness.nextTurn();
     await client.runScheduledTask(task.id);
     const schedTurn = await schedTurnPromise;
-    const schedToken = schedTurn.mcp!.env.STAF_RUN_TOKEN!;
 
-    const schedRes = await mcpPost(url, schedToken, {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: "request_secret",
-        arguments: {
-          title: "Should fail",
-          reason: "Scheduled runs cannot ask for secrets",
-          fields: [{ name: "key", label: "Key" }],
-        },
-      },
+    const schedRes = await callTool(schedTurn, "request_secret", {
+      title: "Should fail",
+      reason: "Scheduled runs cannot ask for secrets",
+      fields: [{ name: "key", label: "Key" }],
     });
-    expect(schedRes.result.isError).toBe(true);
-    expect(schedRes.result.content[0].text).toContain("interactive chat");
+    expect(schedRes.isError).toBe(true);
+    expect(schedRes.text).toContain("interactive chat");
 
     harness.release();
     await app.chat.idle();

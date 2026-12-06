@@ -138,6 +138,9 @@ const EVENT_FIELD_PROPERTIES = {
   notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
 };
 
+const PROVIDER_OVERRIDE =
+  'Optional provider ID for this task, such as "chatgpt", "claude-subscription", "openai", "anthropic", "openrouter", or "local". Omit or pass null to use the agent\'s default provider.';
+
 const STAF_TOOLS = [
   {
     name: "attach_file",
@@ -177,7 +180,7 @@ const STAF_TOOLS = [
   {
     name: "create_scheduled_task",
     description:
-      "Create a new scheduled task for this agent. Provide a prompt (runs the AI in a new Inbox thread), a workspace script (runs deterministically with `staf tool` access and zero AI tokens), or both (runs the script first and wakes the AI only if the script prints output). AI scheduled tasks run on Codex or Claude (never Antigravity) and keep fast mode off by default.",
+      "Create a scheduled task for this agent. Provide a prompt (runs the agent in a scheduled thread), a workspace script (runs with `staf tool` access and no model calls), or both (runs the script first and wakes the agent only if the script prints output). Fast mode is off by default.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -198,8 +201,7 @@ const STAF_TOOLS = [
         enabled: { type: "boolean", description: "Whether the task starts enabled. Defaults to true." },
         harness: {
           type: ["string", "null"],
-          enum: ["codex", "claude", null],
-          description: 'Optional provider override ("codex" or "claude"). Omit or pass null to use this agent\'s default harness.',
+          description: PROVIDER_OVERRIDE,
         },
         model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
         effort: { type: ["string", "null"], description: "Optional reasoning level override, such as low or high." },
@@ -225,8 +227,7 @@ const STAF_TOOLS = [
         enabled: { type: "boolean", description: "Set false to pause the task or true to resume it." },
         harness: {
           type: ["string", "null"],
-          enum: ["codex", "claude", null],
-          description: 'Optional provider override ("codex" or "claude"), or null to use the agent\'s default.',
+          description: PROVIDER_OVERRIDE,
         },
         model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
         effort: { type: ["string", "null"], description: "Optional reasoning level override, or null for the default." },
@@ -699,12 +700,14 @@ const success = (data: Record<string, unknown>): ToolResult => ({ kind: "success
 
 class ToolInputError extends Error {}
 
-/** Owns the built-in tools and their permissions across runtimes. */
+/** Owns the built-in tools and their permissions for turns and scheduled scripts. */
 export class StafTools {
   constructor(private readonly deps: StafToolsDeps) {}
 
+  /** The tools of one turn, which act for that turn's person, agent, and conversation. */
   forTurn(run: RunContext) {
     return {
+      run,
       list: () => this.list(run),
       call: (name: string, args: ToolArguments) => this.call(run, name, args),
     };

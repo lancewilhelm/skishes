@@ -185,10 +185,10 @@ export function Settings({ view }: { view: SettingsView }) {
 
 function ProvidersPane() {
   const harnesses = useHarnesses();
+  // Ready providers and the two sign-ins come first. API providers that need a key wait below.
   const primary = new Set(providerChoices(harnesses).map((harness) => harness.id));
-  const chatGptReady = primary.has("chatgpt");
-  primary.add("chatgpt").add("claude-subscription").add("claude");
-  const other = harnesses.filter((harness) => !primary.has(harness.id) && !(chatGptReady && harness.id === "codex"));
+  primary.add("chatgpt").add("claude-subscription");
+  const other = harnesses.filter((harness) => !primary.has(harness.id));
   return (
     <div className="providers-pane">
       {harnesses.filter((harness) => primary.has(harness.id)).map((h) => (
@@ -229,9 +229,6 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       </header>
       {harness.note && <p>{harness.note}</p>}
       {!harness.ready && harness.detail && <p className="field-note error">{harness.detail}</p>}
-      {harness.id === "chatgpt" && !harness.signedIn && (
-        <p className="field-note">Signing in moves existing Codex agents, conversations, and scheduled tasks to ChatGPT (Staf).</p>
-      )}
       {harness.signIn === "api" ? (
         <ModelProviderFields harness={harness} />
       ) : harness.signIn === "staf" ? (
@@ -241,15 +238,10 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
             {harness.signedIn ? "Sign in again" : "Sign in"}
           </button>
         </div>
-      ) : harness.id === "claude-subscription" ? (
+      ) : (
         !harness.ready && <div className="provider-actions">
           <button type="button" className="button" onClick={() => void loadHarnesses()}>Refresh status</button>
         </div>
-      ) : (
-        <p className="field-note">
-          Uses this computer's {harness.program} sign-in. To sign in or switch accounts, run{" "}
-          <code>{harness.id === "claude" ? "claude" : "agy"}</code> once in a terminal.
-        </p>
       )}
       {pendingCode && (
         <p className="field-note">

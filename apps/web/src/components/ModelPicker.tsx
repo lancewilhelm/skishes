@@ -19,8 +19,6 @@ export function ModelPickerPanel({
   value,
   harnesses,
   models,
-  disabledProviders,
-  disabledProviderReason,
   switching = false,
   onChange,
   footer,
@@ -28,17 +26,13 @@ export function ModelPickerPanel({
   value: ModelPickerValue;
   harnesses: HarnessInfo[];
   models: Record<string, ModelList>;
-  /** Provider IDs that cannot be selected in this context (e.g. Antigravity for scheduled tasks). */
-  disabledProviders?: ReadonlySet<string>;
-  /** Short label shown next to blocked providers. */
-  disabledProviderReason?: string;
   /** True inside an existing thread to explain how switching providers hands off history. */
   switching?: boolean;
   onChange: (change: Partial<ModelPickerValue>) => void;
   footer?: ReactNode;
 }) {
   const harness = harnesses.find((h) => h.id === value.harness) ?? null;
-  const choices = providerChoices(harnesses, value.harness, disabledProviders);
+  const choices = providerChoices(harnesses, value.harness);
   const list = models[value.harness];
   const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
   const info = modelInfo(models, value.harness, value.model);
@@ -60,19 +54,12 @@ export function ModelPickerPanel({
           <section>
             <h3>Provider</h3>
             {choices.map((h) => {
-              const blocked = disabledProviders?.has(h.id) ?? false;
-              const disabled = blocked || !h.ready;
-              const hint = blocked
-                ? (disabledProviderReason ?? "Not available here")
-                : !h.ready
-                  ? (h.detail ?? "Not ready")
-                  : undefined;
               return (
                 <MenuItem
                   key={h.id}
                   selected={h.id === value.harness}
-                  disabled={disabled}
-                  hint={hint}
+                  disabled={!h.ready}
+                  hint={h.ready ? undefined : (h.detail ?? "Not ready")}
                   onClick={() => {
                     if (h.id !== value.harness) {
                       onChange({ harness: h.id, model: null, effort: null, fast: false });
@@ -81,8 +68,7 @@ export function ModelPickerPanel({
                 >
                   {h.label}
                   {h.experimental && <span className="tag">Experimental</span>}
-                  {!blocked && !h.ready && <span className="muted"> · Not ready</span>}
-                  {blocked && <span className="toggle-note">{disabledProviderReason ?? "Not available here"}</span>}
+                  {!h.ready && <span className="muted"> · Not ready</span>}
                 </MenuItem>
               );
             })}
