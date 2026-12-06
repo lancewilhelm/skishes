@@ -77,7 +77,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
     <div className="drawer-scroll tasks-pane">
       <div className="tasks-head">
         <p className="tasks-intro">
-          Recurring or one-time runs for {agent.name}. Reports and requests that need your attention appear in your Inbox.
+          Recurring or one-time runs for {agent.name}. Reports that need your attention appear in its feed.
         </p>
         <button type="button" className="button primary tasks-new-btn" onClick={() => setEditor({ mode: "create" })}>
           <Icon name="plus" size={14} />

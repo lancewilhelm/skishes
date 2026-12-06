@@ -9,10 +9,11 @@ export type ThreadStatus = "idle" | "running";
 export type MessagingPlatform = "discord" | "slack";
 
 /**
- * How a thread started: a person's chat in Staf, a scheduled task run, or a direct message to
- * the agent's Discord or Slack bot.
+ * How a thread started: the agent's feed, a person's chat in Staf, a scheduled task run, or a
+ * direct message to the agent's Discord or Slack bot. Each agent has one feed per person: its
+ * ongoing conversation, which also collects report cards and notices about new bot threads.
  */
-export type ThreadSource = "chat" | "schedule" | MessagingPlatform;
+export type ThreadSource = "feed" | "chat" | "schedule" | MessagingPlatform;
 
 export interface ThreadSummary {
   id: string;
@@ -39,12 +40,35 @@ export interface ThreadSummary {
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
+  /**
+   * The start of the thread's newest message that has text, or null when there is none yet.
+   * The sidebar shows the feed's one as the agent's preview.
+   */
+  lastMessage?: { role: MessageRole; text: string } | null;
   /** Unix time in milliseconds. */
   createdAt: number;
   updatedAt: number;
 }
 
-export type MessageRole = "user" | "assistant";
+/** "card" is an update that Staf posts into an agent's feed. It always has `card` set. */
+export type MessageRole = "user" | "assistant" | "card";
+
+/** What a feed card is about. Each card links to the thread that it describes. */
+export type MessageCard =
+  | {
+      kind: "report";
+      /** The scheduled run's thread, which holds the run's steps. */
+      threadId: string;
+      taskId: string | null;
+      /** "failed" when the run ended without a report because of an error. */
+      outcome: "reported" | "failed";
+    }
+  | {
+      kind: "thread-started";
+      /** The new thread that a bot conversation started. */
+      threadId: string;
+      platform: MessagingPlatform;
+    };
 
 export type MessageStatus = "streaming" | "complete" | "failed" | "interrupted";
 
@@ -158,6 +182,8 @@ export interface Message {
   model?: string | null;
   /** Optional normalized timing and usage metadata for completed assistant turns. */
   stats?: MessageStats;
+  /** Set only when the role is "card". */
+  card?: MessageCard;
   createdAt: number;
   completedAt?: number;
 }
@@ -546,8 +572,11 @@ export interface CreateThreadRequest {
   source?: ThreadSource;
 }
 
-/** Changes how a thread is answered from the next message on, or settles/unsettles it. */
+export const MAX_THREAD_TITLE_LENGTH = 120;
+
+/** Changes a thread's title, model choices, or settled state. */
 export interface UpdateThreadRequest {
+  title?: string;
   harness?: string;
   model?: string | null;
   effort?: string | null;
@@ -584,14 +613,11 @@ export type FontPreference =
   | "paper-mono"
   | "fraunces"
   | "serif";
-export type SidebarMode = "inbox" | "list";
-
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
   theme: ThemePreference;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
-  sidebarMode: SidebarMode;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

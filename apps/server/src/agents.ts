@@ -572,14 +572,14 @@ export function chatInstructions(
   }
   if (enabledTools.memory && enabledTools.conversation_search) {
     parts.push(
-      "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations, and conversation_search to look up earlier chats.",
+      "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations, conversation_search to look up earlier chats, and read_thread to read one.",
     );
   } else if (enabledTools.memory) {
     parts.push(
       "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations.",
     );
   } else if (enabledTools.conversation_search) {
-    parts.push("Use Staf's conversation_search tool to look up earlier chats when needed.");
+    parts.push("Use Staf's conversation_search tool to look up earlier chats, and read_thread to read one, when needed.");
   }
   if (enabledTools.request_secret) {
     parts.push(

@@ -1,7 +1,6 @@
 import { Database } from "bun:sqlite";
 import {
   DEFAULT_PREFERENCES,
-  isSidebarMode,
   isThemePreference,
   readFontPreference,
   type Activity,
@@ -14,6 +13,7 @@ import {
   type MemorySource,
   type MemoryStatus,
   type Message,
+  type MessageCard,
   type MessageRole,
   type MessageStats,
   type MessageStatus,
@@ -37,7 +37,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 22;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -119,10 +119,20 @@ export interface StoredMessageMeta extends MessageStats {
   providerMeta?: Record<string, unknown>;
 }
 
+/** The most characters of a thread's latest message that a summary carries, for the sidebar preview. */
+const LAST_MESSAGE_LENGTH = 200;
+/** The columns that every thread summary adds to `threads`, for a query that names the table `t`. */
+const LATEST_MESSAGE = "FROM messages m WHERE m.thread_id = t.id AND m.text != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1";
+const THREAD_EXTRAS = `(SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+  (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
+  (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
+  (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text`;
+
 interface ThreadRow {
   id: string;
   person_id: string;
   title: string;
+  title_edited: number;
   agent_id: string;
   harness: string;
   model: string | null;
@@ -140,6 +150,8 @@ interface ThreadRow {
   report_draft: number;
   pending_proposals?: number;
   pending_requests?: number;
+  last_role?: MessageRole | null;
+  last_text?: string | null;
 }
 
 interface PendingRequestRow {
@@ -238,6 +250,8 @@ interface MessageRow {
   harness: string | null;
   model: string | null;
   meta: string | null;
+  /** The JSON `MessageCard` of a card message. */
+  card: string | null;
   created_at: number;
   completed_at: number | null;
 }
@@ -252,6 +266,8 @@ export interface HarnessSession {
 export interface StoredThread extends ThreadSummary {
   /** Owning person ID (default "default" for the host owner). */
   personId: string;
+  /** Even a thread named "New chat" keeps its title after the person edits it. */
+  titleEdited: boolean;
   /** The harness's own session ID, used to resume the conversation. */
   sessionId: string | null;
   /** Frozen memory block copied into instructions when the thread started. */
@@ -368,6 +384,24 @@ export class Store {
     if (version < 18) this.migrateToV18();
     if (version < 19) this.migrateToV19();
     if (version < 20) this.migrateToV20();
+    if (version < 21) this.migrateToV21();
+    if (version < 22) this.migrateToV22();
+  }
+
+  private migrateToV22(): void {
+    this.db.transaction(() => {
+      // Each person has one feed with each agent.
+      this.db.run("CREATE UNIQUE INDEX threads_one_feed ON threads(person_id, agent_id) WHERE source = 'feed'");
+      this.db.run("ALTER TABLE messages ADD COLUMN card TEXT");
+      this.db.run("PRAGMA user_version = 22");
+    })();
+  }
+
+  private migrateToV21(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE threads ADD COLUMN title_edited INTEGER NOT NULL DEFAULT 0");
+      this.db.run("PRAGMA user_version = 21");
+    })();
   }
 
   private migrateToV20(): void {
@@ -839,6 +873,7 @@ export class Store {
       id: crypto.randomUUID(),
       personId,
       title: input.title,
+      titleEdited: false,
       agentId: input.agentId,
       harness: input.harness,
       model: input.model,
@@ -853,6 +888,7 @@ export class Store {
       memorySnapshot: null,
       status: "idle",
       runningSince: null,
+      lastMessage: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -880,12 +916,58 @@ export class Store {
     return thread;
   }
 
+  /** The person's feed with an agent, if it exists. */
+  findFeed(personId: string, agentId: string): StoredThread | null {
+    const row = this.db
+      .query("SELECT id FROM threads WHERE person_id = $personId AND agent_id = $agentId AND source = 'feed'")
+      .get({ personId, agentId }) as { id: string } | null;
+    return row ? this.getThread(row.id) : null;
+  }
+
+  /**
+   * Creates the person's feed with an agent, or returns the feed that already exists. The
+   * unique index keeps one feed per person and agent, even when two callers create it at once.
+   */
+  createFeed(input: Omit<Parameters<Store["createThread"]>[0], "source" | "taskId" | "reportDraft">): {
+    thread: StoredThread;
+    created: boolean;
+  } {
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
+    try {
+      return { thread: this.createThread({ ...input, source: "feed" }), created: true };
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "SQLITE_CONSTRAINT_UNIQUE") throw error;
+      return { thread: this.findFeed(personId, input.agentId)!, created: false };
+    }
+  }
+
+  /**
+   * The person's open threads with an agent, newest first: not settled, not the feed, and not
+   * an unpublished report. A scheduled run's thread counts only while it waits for the person.
+   */
+  listOpenThreads(personId: string, agentId: string, limit: number): StoredThread[] {
+    const rows = this.db
+      .query(
+        `SELECT * FROM (
+           SELECT t.*,
+             ${THREAD_EXTRAS}
+           FROM threads t
+           WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
+             AND t.settled_at IS NULL AND t.source != 'feed'
+         )
+         WHERE source != 'schedule' OR pending_requests > 0
+         ORDER BY updated_at DESC
+         LIMIT $limit`,
+      )
+      .all({ personId, agentId, limit }) as ThreadRow[];
+    return rows.map(toThread);
+  }
+
   listThreads(personId = DEFAULT_PERSON_ID): StoredThread[] {
     const rows = this.db
       .query(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
-           (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
+           ${THREAD_EXTRAS}
          FROM threads t
          WHERE t.person_id = $personId AND t.report_draft = 0
          ORDER BY t.updated_at DESC`,
@@ -898,8 +980,7 @@ export class Store {
     const row = this.db
       .query(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
-           (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests
+           ${THREAD_EXTRAS}
          FROM threads t
          WHERE t.id = $id`,
       )
@@ -919,6 +1000,7 @@ export class Store {
     id: string,
     patch: {
       title?: string;
+      titleEdited?: boolean;
       harness?: string;
       model?: string | null;
       effort?: string | null;
@@ -936,6 +1018,7 @@ export class Store {
     const next: StoredThread = {
       ...current,
       title: patch.title ?? current.title,
+      titleEdited: patch.titleEdited ?? current.titleEdited,
       harness: patch.harness ?? current.harness,
       model: patch.model === undefined ? current.model : patch.model,
       effort: patch.effort === undefined ? current.effort : patch.effort,
@@ -949,13 +1032,14 @@ export class Store {
     };
     this.db
       .query(
-        `UPDATE threads SET title = $title, harness = $harness, model = $model, effort = $effort, fast = $fast,
+        `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
            settled_at = $settledAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
            status = $status, running_since = $runningSince, updated_at = $updatedAt WHERE id = $id`,
       )
       .run({
         id,
         title: next.title,
+        titleEdited: next.titleEdited ? 1 : 0,
         harness: next.harness,
         model: next.model,
         effort: next.effort,
@@ -1043,6 +1127,7 @@ export class Store {
     status: MessageStatus;
     harness?: string;
     model?: string | null;
+    card?: MessageCard;
   }): Message {
     const message: Message = {
       id: crypto.randomUUID(),
@@ -1053,13 +1138,14 @@ export class Store {
       attachments: [],
       status: input.status,
       ...(input.harness ? { harness: input.harness, model: input.model ?? null } : {}),
+      ...(input.card ? { card: input.card } : {}),
       createdAt: Date.now(),
     };
     if (message.status !== "streaming") message.completedAt = message.createdAt;
     this.db
       .query(
-        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, created_at, completed_at)
-         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $createdAt, $completedAt)`,
+        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, created_at, completed_at)
+         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $createdAt, $completedAt)`,
       )
       .run({
         id: message.id,
@@ -1069,6 +1155,7 @@ export class Store {
         status: message.status,
         harness: message.harness ?? null,
         model: message.model ?? null,
+        card: message.card ? JSON.stringify(message.card) : null,
         createdAt: message.createdAt,
         completedAt: message.completedAt ?? null,
       });
@@ -1151,15 +1238,62 @@ export class Store {
   }
 
   /**
-   * A thread's messages that have text, newest first, with only their role and text. Rows are
-   * read as the caller asks for them, so a caller that stops early reads only the recent ones.
+   * A thread's messages that have text, newest first, with only their ID, role, and text. Rows
+   * are read as the caller asks for them, so a caller that stops early reads only the recent ones.
    */
-  *recentMessageTexts(threadId: string): Generator<{ role: MessageRole; text: string }> {
+  *recentMessageTexts(threadId: string): Generator<{ id: string; role: MessageRole; text: string }> {
     yield* this.db
       .query(
-        "SELECT role, text FROM messages WHERE thread_id = $threadId AND text != '' ORDER BY created_at DESC, rowid DESC",
+        "SELECT id, role, text FROM messages WHERE thread_id = $threadId AND text != '' ORDER BY created_at DESC, rowid DESC",
       )
-      .iterate({ threadId }) as IterableIterator<{ role: MessageRole; text: string }>;
+      .iterate({ threadId }) as IterableIterator<{ id: string; role: MessageRole; text: string }>;
+  }
+
+  /** A thread's cards that came after its last completed answer, oldest first. */
+  listCardsSinceLastAnswer(threadId: string): Message[] {
+    const rows = this.db
+      .query(
+        `SELECT * FROM messages
+         WHERE thread_id = $threadId AND role = 'card'
+           AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
+                        WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete')
+         ORDER BY created_at, rowid`,
+      )
+      .all({ threadId }) as MessageRow[];
+    return rows.map((row) => toMessage(row, []));
+  }
+
+  /**
+   * One page of a thread's finished messages, oldest first: the newest `limit` messages, or the
+   * ones before the message `beforeId`. Returns null when `beforeId` is not in the thread.
+   */
+  pageMessages(
+    threadId: string,
+    options: { beforeId?: string; limit: number },
+  ): { messages: Message[]; hasEarlier: boolean } | null {
+    let before: { created_at: number; rowid: number } | null = null;
+    if (options.beforeId !== undefined) {
+      before = this.db
+        .query("SELECT created_at, rowid FROM messages WHERE id = $id AND thread_id = $threadId")
+        .get({ id: options.beforeId, threadId }) as { created_at: number; rowid: number } | null;
+      if (!before) return null;
+    }
+    const rows = this.db
+      .query(
+        `SELECT * FROM messages
+         WHERE thread_id = $threadId AND status != 'streaming'
+           AND ($beforeAt IS NULL OR created_at < $beforeAt OR (created_at = $beforeAt AND rowid < $beforeRowid))
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT $take`,
+      )
+      .all({
+        threadId,
+        beforeAt: before?.created_at ?? null,
+        beforeRowid: before?.rowid ?? null,
+        take: options.limit + 1,
+      }) as MessageRow[];
+    const hasEarlier = rows.length > options.limit;
+    return { messages: rows.slice(0, options.limit).reverse().map((row) => toMessage(row, [])), hasEarlier };
   }
 
   /** Searches one agent's past messages with SQLite FTS5. Never returns another agent's or person's messages. */
@@ -1762,7 +1896,6 @@ export class Store {
     const next: UserPreferences = {
       theme: patch.theme ?? current.theme,
       font: patch.font ?? current.font,
-      sidebarMode: patch.sidebarMode ?? current.sidebarMode,
     };
     this.db
       .query(
@@ -2455,7 +2588,6 @@ function normalizePreferences(value: unknown): UserPreferences {
   return {
     theme: isThemePreference(data.theme) ? data.theme : DEFAULT_PREFERENCES.theme,
     font: readFontPreference(data.font, data.heroFont),
-    sidebarMode: isSidebarMode(data.sidebarMode) ? data.sidebarMode : DEFAULT_PREFERENCES.sidebarMode,
   };
 }
 
@@ -2497,7 +2629,7 @@ function toPersonInvite(row: PersonInviteRow): StoredPersonInvite {
 }
 
 function toThreadSource(source: string): ThreadSource {
-  return source === "schedule" || source === "discord" || source === "slack" ? source : "chat";
+  return source === "feed" || source === "schedule" || source === "discord" || source === "slack" ? source : "chat";
 }
 
 interface ConnectionRow {
@@ -2530,9 +2662,11 @@ function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
   return {
+    lastMessage: row.last_role && row.last_text ? { role: row.last_role, text: row.last_text } : null,
     id: row.id,
     personId: row.person_id ?? DEFAULT_PERSON_ID,
     title: row.title,
+    titleEdited: row.title_edited === 1,
     agentId: row.agent_id,
     harness: row.harness,
     model: row.model,
@@ -2636,7 +2770,30 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (meta) message.stats = publicMessageStats(meta);
   if (row.error !== null) message.error = row.error;
   if (row.completed_at !== null) message.completedAt = row.completed_at;
+  const card = parseMessageCard(row.card);
+  if (card) message.card = card;
   return message;
+}
+
+function parseMessageCard(raw: string | null): MessageCard | null {
+  if (!raw) return null;
+  try {
+    const card = JSON.parse(raw) as Partial<MessageCard> | null;
+    if (card?.kind === "report" && typeof card.threadId === "string") {
+      return {
+        kind: "report",
+        threadId: card.threadId,
+        taskId: typeof card.taskId === "string" ? card.taskId : null,
+        outcome: card.outcome === "failed" ? "failed" : "reported",
+      };
+    }
+    if (card?.kind === "thread-started" && typeof card.threadId === "string") {
+      return { kind: "thread-started", threadId: card.threadId, platform: card.platform === "slack" ? "slack" : "discord" };
+    }
+  } catch {
+    // A malformed card reads as a plain message.
+  }
+  return null;
 }
 
 function parseMessageMeta(raw: string | null): StoredMessageMeta | null {
@@ -2719,7 +2876,7 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
 
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, ...summary } = thread;
   return summary;
 }
 

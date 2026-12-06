@@ -67,7 +67,8 @@ keeps each harness session's instructions stable.
 The blocks are small on purpose. For anything else, the agent searches its own past
 conversations with the Staf tool `conversation_search`, which uses SQLite's built-in
 full-text search (FTS5) over the messages that Staf already stores. Hermes has the same
-tool (`session_search`).
+tool (`session_search`). The Staf tool `read_thread` then reads one of those threads a page
+at a time. Both tools see only the person's own threads with that agent.
 
 ## How memory is written
 

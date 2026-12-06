@@ -54,9 +54,10 @@ or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approv
 |---|---|
 | **Person** | A member of the household. Each person owns their own threads, agents, scheduled tasks, preferences, and integrations. |
 | **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default harness and model, network access, harness apps, and extra writable folders. Each agent owns its own scheduled tasks and memory ([memory.md](memory.md)). See [agents.md](agents.md). |
+| **Feed** | Each agent's one ongoing conversation. It is a chat that also collects the agent's scheduled reports and notices about new bot threads. See [Agent feeds and threads](#agent-feeds-and-threads). |
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without starting an agent. A task with a prompt can also let the agent finish without publishing a report. |
-| **Inbox** | The queue of unsettled threads, scheduled task runs, and pending approvals or proposals that need a person's attention, cleared as items are settled. |
+| **Inbox** | Retired. Agent feeds replaced it. The earlier slices below describe it as it was. |
 | **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds MCP tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Harness** | An external agent runtime that Staf drives through an adapter. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
@@ -68,7 +69,7 @@ or Antigravity. Both paths use Staf's integrations, schedules, inbox, and approv
 
 ```
             ┌──────────── Web app (React PWA) ─────────────┐
-            │  Sidebar (Agents · Threads/Inbox) · Chat     │
+            │  Sidebar (Agents · Threads) · Feed · Chat    │
             │  Agent panel (Profile · Scheduled tasks)     │
             └──────────────────────┬───────────────────────┘
                                    │ HTTP + server-sent events
@@ -165,20 +166,15 @@ the same way whichever harness made the call.
 - **Chat** works like a search-engine chat. A new thread shows the current agent's name
   above one large input. Answers stream in as Markdown. A single collapsed line, such as
   "Searched the web · 4 steps", opens to show the activity.
-- **Threads and Inbox** (slice 2): Every chat and every scheduled task run is a thread.
-  Scheduled task runs carry a small schedule icon (such as a clock) so that they stand
-  apart from threads that a person started. In **Settings → Appearance**, each person
-  chooses between two sidebar modes:
-  - **Inbox mode:** the **Inbox** sits up top with idle threads that nobody has settled
-    yet. Threads that are answering right now sit in a bottom-aligned **Working** section
-    just above the collapsible **Settled** section at the bottom.
-  - **Thread list mode:** a typical chat list. Every thread, whether manual or scheduled,
-    running or idle, appears in one list sorted by last activity. Settling does not apply
-    in this mode, so the list has no Inbox or Settled sections.
-- **Sidebar layout:** the agents sit at the top. Above them, a `+` creates an agent, and a
-  search icon beside it waits for search (**Planned**). The **Inbox** or **Threads** heading has a pen icon that starts a new chat. The
-  bottom of the sidebar shows the signed-in person, and their menu opens **Settings** and
-  **Sign out** (when sign-in is on).
+- **Feeds and threads:** each agent opens to its feed, and every other conversation is a
+  thread under the agent, as described in [Agent feeds and
+  threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
+  (such as a clock) so that they stand apart from threads that a person started.
+- **Sidebar layout:** the top of the sidebar has a search icon that waits for search
+  (**Planned**) and a compose button that starts a new thread with the current agent.
+  Below them, the agents are listed like chats, and a `+` beside the list creates an
+  agent. The bottom of the sidebar shows the signed-in person, and their menu opens
+  **Settings** and **Sign out** (when sign-in is on).
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a thread, the step summary and the thinking indicator show the
@@ -193,9 +189,8 @@ the same way whichever harness made the call.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
   open in a dedicated modal window with a left navigation rail, matching global Settings.
-- **Synced preferences** (slice 2): Appearance and sidebar preferences (theme, font,
-  and Inbox vs. Thread list mode) are stored on the host per person and synced
-  across all devices and sessions.
+- **Synced preferences** (slice 2): Appearance preferences (theme and font) are stored on
+  the host per person and synced across all devices and sessions.
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
@@ -638,6 +633,72 @@ runs alongside the harness adapters, so an agent can switch between them. See
    until Staf has its own ChatGPT sign-in. Removing retired adapters and their stored sessions
    is planned.
 
+### Daily-use conversations
+
+Start by using Staf's own loop on the live host for regular chats and quiet checks.
+Check that routine email polls stay quiet and actionable reports reach the Inbox.
+Thread renaming makes it easier to find conversations that are worth keeping.
+
+The next conversation slice gives each agent a feed, as described in
+[Agent feeds and threads](#agent-feeds-and-threads).
+
+### Agent feeds and threads
+
+Stage 1 is done, and stage 2 is **Planned**. Each agent has one ongoing conversation, its
+feed, and every other conversation is a thread under that agent. There is no mode to switch. This replaces the
+Inbox and the two sidebar modes.
+
+- **Feed.** Choosing an agent opens its feed. The feed is a chat, and it also collects the
+  agent's updates as cards, so it reads like an interactive feed. The feed is never
+  settled. When it grows long, it starts a fresh model session and keeps its visible
+  history.
+- **Threads.** A thread records where it started: fresh in Staf, from a Discord or Slack
+  conversation, from a scheduled task, or from a message in another conversation. A
+  thread that started from a message links back to that message, and the message links
+  to the thread.
+- **Sidebar.** The sidebar lists the agents, each with the latest message in its feed
+  ("You: …" when the person wrote it) and a dot when something needs the person. An agent
+  whose feed is still empty shows its newest thread's title instead. The current agent's open threads sit under it (at most
+  eight), and **All threads** opens the agent's **Threads** tab.
+- **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
+  its time. The dot is amber when the thread waits for the person and blue when it has
+  memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. On a
+  touch screen, the ⋯ button always shows, and a long press also opens the menu.
+- **Threads tab.** The agent's header has **Feed** and **Threads** tabs. The Threads tab
+  lists every thread for the agent, open and settled, with where each one started, and
+  has a search box. Its message box starts a new thread.
+- **Starting a thread.** The compose button at the top of the sidebar starts a new
+  thread with the current agent, and so does the Threads tab's message box. A new thread
+  starts empty and leaves nothing in the feed.
+- **Scheduled reports.** A run that reports posts a card to the feed with **Open run**
+  and **Settle**. A reply in the feed's message box continues the conversation about it. The run is still kept as a thread that
+  the card opens, but it does not appear among the open threads. Quiet runs post nothing.
+- **Approvals and memory proposals** appear in the conversation that raised them. A
+  thread that waits for the person shows the amber dot, and so does its agent.
+- **Discord and Slack.** Each bot conversation stays its own thread, because the bot's
+  direct message shows only the messages that were sent there. When a bot conversation
+  starts a new thread, the feed gets a one-line notice that links to it. Only bot threads
+  get a notice. The notice is part of the feed's history, so the agent sees it too.
+- **Thread awareness.** The feed can learn about the agent's threads without loading
+  them:
+  - Before the person's message, each feed turn shows the cards since the agent's last
+    answer (the newest 20, each cut at 2,000 characters) and up to 15 open threads: the
+    title, where it started, its last activity, and whether it waits for the person. The
+    stored message stays as the person typed it.
+  - `conversation_search` finds messages across the agent's threads, and a new
+    `read_thread` tool pages through one thread's messages. Both see only the person's
+    own threads with that agent, and the **Conversation search** setting in the agent's
+    **Tools** tab turns both on or off.
+- **Existing threads** stay threads under their agent, and each feed starts empty. The
+  Inbox and Thread list preference is retired.
+
+Build it in two stages:
+
+1. The feed, threads under agents, the Threads tab, report cards and bot notices, thread
+   awareness, and the new thread rows. Done.
+2. **Start a thread from here** on any message, which seeds the new thread with that
+   message and the recent messages before it.
+
 ### Product backlog
 
 **Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
@@ -648,8 +709,6 @@ The remaining ideas have no assigned slice or release date.
 
 - **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware
   browser with breadcrumbs, text/Markdown/YAML preview and editing, and file upload).
-- **Single-stream mode** per agent (one ongoing timeline alongside standard thread mode,
-  with clean session rollover backed by slice 3 memory and conversation search).
 - **Sub-tasks and agent-to-agent collaboration** (studying how harnesses and hosts such
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).

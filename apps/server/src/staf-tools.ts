@@ -47,6 +47,11 @@ interface ToolDefinition {
   };
 }
 
+const READ_THREAD_DEFAULT = 20;
+const READ_THREAD_MAX = 50;
+/** How much of each message read_thread returns. */
+const READ_THREAD_TEXT = 4_000;
+
 const REPORTING_SCHEMA = {
   type: "string",
   enum: ["always", "when-needed"],
@@ -262,6 +267,27 @@ const STAF_TOOLS = [
         excludeCurrentThread: {
           type: "boolean",
           description: "Set true to skip matches from the current thread. Defaults to false.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_thread",
+    description:
+      "Read one of this agent's threads with the person, such as a thread listed in the feed or found by conversation_search. Returns a page of the newest messages, oldest first. Pass the returned cursor to read the messages before them.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["threadId"],
+      properties: {
+        threadId: { type: "string", description: "The ID of the thread to read." },
+        cursor: { type: "string", description: "The cursor from an earlier page, to read the messages before it." },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: READ_THREAD_MAX,
+          description: `How many messages to return. Defaults to ${READ_THREAD_DEFAULT}.`,
         },
       },
       additionalProperties: false,
@@ -713,6 +739,8 @@ export class StafTools {
           return success(this.deleteScheduledTask(run, args));
         case "conversation_search":
           return success(this.conversationSearch(run, args));
+        case "read_thread":
+          return success(this.readThread(run, args));
         case "memory":
           return success(this.handleMemory(run, args));
         case "request_secret":
@@ -923,6 +951,47 @@ export class StafTools {
         createdAtIso: new Date(hit.createdAt).toISOString(),
         snippet: hit.snippet,
       })),
+    };
+  }
+
+  private readThread(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const threadId = requireString(args.threadId, "Provide the threadId of the thread to read.");
+    const cursor = optionalString(args.cursor, "cursor");
+    let limit = READ_THREAD_DEFAULT;
+    if (args.limit !== undefined) {
+      if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > READ_THREAD_MAX) {
+        throw new ToolInputError(`limit must be an integer between 1 and ${READ_THREAD_MAX}.`);
+      }
+      limit = args.limit;
+    }
+    const thread = this.deps.store.getThread(threadId);
+    if (!thread || thread.personId !== run.personId || thread.agentId !== run.agentId || thread.reportDraft) {
+      throw new ToolInputError("That thread does not exist for this agent.");
+    }
+    const page = this.deps.store.pageMessages(threadId, { limit, ...(cursor ? { beforeId: cursor } : {}) });
+    if (!page) throw new ToolInputError("That cursor does not belong to this thread. Use the cursor from the last page.");
+    return {
+      thread: {
+        id: thread.id,
+        title: thread.title,
+        source: thread.source,
+        settled: thread.settledAt !== null,
+        createdAt: thread.createdAt,
+        createdAtIso: new Date(thread.createdAt).toISOString(),
+        updatedAt: thread.updatedAt,
+        updatedAtIso: new Date(thread.updatedAt).toISOString(),
+      },
+      messages: page.messages.map((message) => ({
+        id: message.id,
+        role: message.role,
+        text: message.text.length > READ_THREAD_TEXT ? `${message.text.slice(0, READ_THREAD_TEXT)}…` : message.text,
+        ...(message.text.length > READ_THREAD_TEXT ? { truncated: true } : {}),
+        ...(message.card ? { card: message.card.kind } : {}),
+        createdAt: message.createdAt,
+        createdAtIso: new Date(message.createdAt).toISOString(),
+      })),
+      hasEarlier: page.hasEarlier,
+      cursor: page.hasEarlier ? page.messages[0]!.id : null,
     };
   }
 

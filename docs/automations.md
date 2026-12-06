@@ -2,7 +2,7 @@
 
 Staf lets you combine time-based schedules, lightweight workspace scripts, and opt-in
 integrations (Gmail and Google Calendar) so that each agent can check for updates quietly and
-open a thread in your Inbox only when something actually needs attention.
+post a report to the agent's feed only when something actually needs attention.
 
 ## Three kinds of scheduled tasks
 
@@ -14,16 +14,16 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
 **Prompt**, or both:
 
 1. **Prompt only** (`script` empty, `prompt` set):
-   Staf runs the agent with that prompt and opens an Inbox thread by default. Use this
+   Staf runs the agent with that prompt and posts its report to the agent's feed by default. Use this
    for scheduled briefings, weekly reviews, or work that checks whether there is anything to report.
 2. **Script only** (`script` set, `prompt` empty):
    Staf runs the command inside the agent's workspace directory and records whether it
-   succeeded or failed. It does not call an AI model and does not open an Inbox thread. Use
+   succeeded or failed. It does not call an AI model and posts nothing to the feed. Use
    this for housekeeping, backups, or data fetches that write files into the workspace.
 3. **Script-gated agent task** (`script` set, `prompt` set):
    Staf runs the script first.
    - If the script exits with code `0` and prints nothing to stdout, Staf records a quiet
-     success and stops. It spends zero AI tokens and creates no Inbox thread.
+     success and stops. It spends zero AI tokens and posts nothing to the feed.
    - If the script exits with code `0` and prints non-empty stdout, Staf saves the output
      with the run's scheduled time first. Then it prepends the output to your prompt
      and wakes the agent to act on it. See
@@ -47,9 +47,9 @@ deserves your attention. For example, ask it to summarize requests that need a r
 or have a deadline, and to finish quietly when all the mail is routine.
 
 Staf holds the reply while the agent works. If the agent finishes quietly, the task
-card records a successful run without an Inbox thread, push notification, or
-scheduled result in Slack or Discord. If the agent has a report, Staf adds the finished
-reply to the Inbox and delivers it according to your notification settings. Requests
+card records a successful run without a feed card, push notification, or
+scheduled result in Slack or Discord. If the agent has a report, Staf posts the finished
+reply to the agent's feed as a report card and delivers it according to your notification settings. Requests
 and proposals that need your input still appear while the run is in progress.
 
 ### When a summary fails
@@ -118,7 +118,7 @@ Because scheduled scripts run unattended with no active chat thread:
   blocked during script runs: `attach_file`, `request_secret`, `gmail_send_message`,
   `gmail_modify_labels`, `calendar_create_event`, `calendar_update_event`, and
   `calendar_delete_event`. If a script detects something that needs a reply, a label, or a calendar
-  change, print a summary to stdout so that the agent wakes up in an Inbox thread and asks
+  change, print a summary to stdout so that the agent wakes up in a scheduled run and asks
   for your approval there.
 - A run lasts at most 60 seconds. Each script starts in its own process group. When the
   command exits, or when the 60 seconds run out, Staf stops every process in that group,

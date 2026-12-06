@@ -51,8 +51,8 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
   {
     id: "conversation_search",
     name: "Conversation search",
-    description: "Search this agent's past conversations with full-text search to recall earlier details.",
-    mcpTools: ["conversation_search"],
+    description: "Search this agent's past conversations with full-text search, and read a thread's messages, to recall earlier details.",
+    mcpTools: ["conversation_search", "read_thread"],
     defaultEnabled: true,
   },
   {

@@ -8,11 +8,11 @@ import {
   effortName,
   loadModels,
   modelName,
+  openAgent,
   openAgentPanel,
   openSettings,
   removeAgent,
   saveAgent,
-  startChat,
   useAuth,
   useHarnesses,
   useStore,
@@ -133,7 +133,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
                 onSaved={(saved, created) => {
                   flashNotice(created ? "Created" : "Saved");
                   if (created) {
-                    startChat(saved.id);
+                    openAgent(saved.id);
                     openAgentPanel({ mode: "edit", agentId: saved.id, section: "profile" });
                   }
                 }}
@@ -184,7 +184,7 @@ function AgentProfileForm({
   const canChangeNetwork = auth?.authRequired === true && auth.authenticated;
   const networkHintId = useId();
   const agentId = agent?.id ?? null;
-  const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId).length : 0));
+  const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId && t.source !== "feed").length : 0));
 
   const readyProviders = providerChoices(harnesses);
   const defaultHarness = agent?.harness
