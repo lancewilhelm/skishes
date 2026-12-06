@@ -15,7 +15,6 @@ import {
 import type { Paths } from "./config.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
 
-export const DEFAULT_AGENT_ID = "default";
 const PERSON_ID_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Settings stored in an agent's agent.json. See docs/agents.md. */
@@ -100,15 +99,6 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   tools: {},
 };
 
-const DEFAULT_INSTRUCTIONS = `# Staf
-
-You are Staf, a personal assistant for a household.
-
-- Answer the question first, in plain language. Add detail only when it helps.
-- When you use the web, check that sources are current and link them inline.
-- Your working folder is your workspace. You can keep notes, scripts, and files there.
-`;
-
 const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const NAME_LENGTH = 60;
 const INSTRUCTIONS_LENGTH = 50_000;
@@ -146,7 +136,7 @@ export class Agents {
   constructor(
     private readonly peopleRoot: string,
     private readonly stafHome: string,
-    private readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
+    readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
   ) {}
 
   /** Returns the agents folder for one person. */
@@ -155,20 +145,6 @@ export class Agents {
       throw new AgentInputError(`Invalid person ID "${personId}".`);
     }
     return join(this.peopleRoot, personId, "agents");
-  }
-
-  /** Creates the default agent on first run, and the workspace of an older agent folder. */
-  ensureDefault(personId = DEFAULT_PERSON_ID): Agent {
-    const root = this.personAgentsRoot(personId);
-    const dir = join(root, DEFAULT_AGENT_ID);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const settingsPath = join(dir, "agent.json");
-    if (!existsSync(settingsPath)) {
-      writeFileSync(settingsPath, JSON.stringify({ ...DEFAULT_SETTINGS, harness: this.defaultHarness() }, null, 2) + "\n");
-    }
-    const instructionsPath = join(dir, "AGENTS.md");
-    if (!existsSync(instructionsPath)) writeFileSync(instructionsPath, DEFAULT_INSTRUCTIONS);
-    return this.get(DEFAULT_AGENT_ID, personId)!;
   }
 
   /** Lists every agent folder for one person, with the agents whose settings have a problem left out. */
@@ -185,9 +161,7 @@ export class Agents {
         if (!(error instanceof AgentConfigError)) throw error;
       }
     }
-    return agents.sort((a, b) =>
-      a.id === DEFAULT_AGENT_ID ? -1 : b.id === DEFAULT_AGENT_ID ? 1 : a.name.localeCompare(b.name),
-    );
+    return agents.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
 
   /**
@@ -257,13 +231,18 @@ export class Agents {
     input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
       Pick<AgentEdit, "memory" | "tools" | "network">,
     personId = DEFAULT_PERSON_ID,
+    /** An exact ID instead of one made from the name. It must be free. */
+    exactId?: string,
   ): Agent {
     const root = this.personAgentsRoot(personId);
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const name = checkName(input.name);
     checkInstructions(input.instructions);
     const base = slug(name);
-    let id = base;
+    let id = exactId ?? base;
+    if (exactId !== undefined && (!AGENT_ID.test(exactId) || existsSync(join(root, exactId)))) {
+      throw new AgentInputError(`The agent ID "${exactId}" is not valid or is taken.`);
+    }
     for (let n = 2; existsSync(join(root, id)); n++) id = `${base}-${n}`.slice(0, 63);
     const dir = join(root, id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -323,12 +302,8 @@ export class Agents {
     return this.get(id, personId)!;
   }
 
-  /**
-   * Moves an agent's folder, with its workspace, to Staf's trash folder. The default agent
-   * cannot be removed.
-   */
+  /** Moves an agent's folder, with its workspace, to Staf's trash folder. */
   remove(id: string, personId = DEFAULT_PERSON_ID): string {
-    if (id === DEFAULT_AGENT_ID) throw new AgentConfigError(id, "the default agent cannot be deleted.");
     const root = this.personAgentsRoot(personId);
     if (!AGENT_ID.test(id) || !existsSync(join(root, id, "agent.json"))) throw new AgentNotFoundError(id);
     const trash = join(this.stafHome, "trash", "agents");

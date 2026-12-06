@@ -77,12 +77,12 @@ interface DemoThread {
 
 async function seed(): Promise<void> {
   const agents = [
+    { name: "Staf", instructions: "Help the household with everyday questions." },
     { name: "Paper", instructions: "Write the morning paper from the household's interests." },
     { name: "Chef", instructions: "Plan meals and keep the grocery list." },
     { name: "Atlas", instructions: "Plan trips and track bookings." },
   ];
-  await call("PATCH", "/api/agents/default", { harness: "fake" });
-  const ids = new Map<string, string>([["Staf", "default"]]);
+  const ids = new Map<string, string>();
   for (const agent of agents) {
     const created = await call<{ id: string }>("POST", "/api/agents", { ...agent, harness: "fake" });
     ids.set(agent.name, created.id);

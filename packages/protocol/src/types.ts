@@ -491,8 +491,6 @@ export interface AgentSummary {
   /** Access settings that the host owner edits in agent.json. */
   writableFolders: string[];
   harnessApps: string[];
-  /** The default agent cannot be deleted. */
-  isDefault: boolean;
 }
 
 /** Fields that the API can change on an agent. */
@@ -629,6 +627,8 @@ export interface UserPreferences {
   theme: ThemePreference;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
+  /** Whether the sidebar lists each agent's open threads under it. Off by default. */
+  sidebarThreads: boolean;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

@@ -25,7 +25,9 @@ export function conversationId(view: View, feeds: Record<string, string>): strin
   return null;
 }
 
+/** The path for a view. A view with no agent yet, before the first one is made, is the root. */
 export function pathForView(view: View): string {
+  if (!view.agentId && view.page.kind !== "thread") return "/";
   const agent = `/a/${encodeURIComponent(view.agentId)}`;
   switch (view.page.kind) {
     case "feed":

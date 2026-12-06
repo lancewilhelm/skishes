@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { handoffInput } from "../src/chat.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
@@ -58,7 +59,7 @@ function start() {
   const model = new ModelHarness({ id: "fake" });
   const other = new ModelHarness({ id: "other" });
   const home = mkdtempSync(join(tmpdir(), "staf-feed-"));
-  const app = createApp({
+  const app = createTestApp({
     paths: resolvePaths({ STAF_HOME: home }),
     hostname: "127.0.0.1",
     port: 0,
@@ -99,6 +100,7 @@ describe("the feed", () => {
     const owner = browserClient(url).client;
     await owner.updateAccount({ newPassword: "owner-password" });
     const { person } = await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
+    seedDefaultAgent(app, person.id);
     const member = browserClient(url).client;
     await member.login({ username: "member", password: "member-password" });
     const memberFeed = (await member.getFeed("default")).thread;
@@ -354,7 +356,7 @@ describe("read_thread", () => {
         replies[name] = await call("read_thread", { threadId: id });
       }
     };
-    const reader = await client.createThread();
+    const reader = await client.createThread({ agentId: "default" });
     await client.sendMessage(reader.id, "Read them");
     await app.chat.idle();
 

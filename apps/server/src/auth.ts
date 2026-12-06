@@ -249,7 +249,6 @@ export class AuthService {
       role: "member",
       passwordHash,
     });
-    this.options.agents.ensureDefault(created.id);
 
     let inviteToken: string | undefined;
     let inviteUrl: string | undefined;
@@ -320,7 +319,6 @@ export class AuthService {
     });
     if (!updated) throw new AuthError(404, "That invite link has expired or was already used.");
     if (invite.kind === "reset") this.closeStreams(ctx => ctx.person.id === updated.id);
-    this.options.agents.ensureDefault(updated.id);
 
     const token = this.issueSession(updated.id, "browser", "Browser session");
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);

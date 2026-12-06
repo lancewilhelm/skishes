@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { buildVapidAuthHeader, encryptWebPushPayload, generateVapidKeyPair } from "../src/push.ts";
@@ -142,7 +143,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     const sent: CapturedPush[] = [];
     let nextStatus = 201;
 
-    const app = createApp({
+    const app = createTestApp({
       paths,
       hostname: "127.0.0.1",
       port: 0,
@@ -209,7 +210,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await app.stop();
     apps.pop();
 
-    const restarted = createApp({
+    const restarted = createTestApp({
       paths,
       hostname: "127.0.0.1",
       port: 0,
@@ -224,7 +225,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
   test("sends pushes only to browser push services, never follows a redirect, and gives up on a slow service", async () => {
     const contacted: string[] = [];
     let service: "ok" | "redirect" | "hang" = "ok";
-    const app = createApp({
+    const app = createTestApp({
       paths: makeTempPaths(),
       hostname: "127.0.0.1",
       port: 0,
@@ -290,7 +291,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     const paths = makeTempPaths();
     const sent: CapturedPush[] = [];
 
-    const app = createApp({
+    const app = createTestApp({
       paths,
       hostname: "127.0.0.1",
       port: 0,
@@ -320,11 +321,12 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     });
     ownerClient.setToken(ownerLogin.token!);
 
-    await ownerClient.createPerson({
+    const sam = await ownerClient.createPerson({
       name: "Sam",
       username: "sam",
       password: "sam-strong-password",
     });
+    seedDefaultAgent(app, sam.person.id);
     const samClient = new StafClient(app.url.origin);
     const samLogin = await samClient.login({
       username: "sam",
@@ -347,7 +349,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     });
 
     // Normal chat reply does NOT notify while `replies` is false (default).
-    const chatThread = await ownerClient.createThread();
+    const chatThread = await ownerClient.createThread({ agentId: "default" });
     await ownerClient.sendMessage(chatThread.id, "Hello there");
     await Bun.sleep(60);
     expect(sent).toHaveLength(0);
@@ -422,7 +424,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await Bun.sleep(60);
     expect(sent).toHaveLength(0);
 
-    const otherThread = await ownerClient.createThread();
+    const otherThread = await ownerClient.createThread({ agentId: "default" });
     await ownerClient.sendMessage(otherThread.id, "In another thread");
     await until(() => sent.length >= 1);
     expect(sent).toHaveLength(1);

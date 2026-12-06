@@ -300,7 +300,7 @@ const MEMORY_HELP = `Usage:
 `;
 
 export async function memory(args: string[]): Promise<number> {
-  let agentId = "default";
+  let chosenAgent: string | undefined;
   let notesLimit: number | undefined;
   let profileLimit: number | undefined;
   let nudgeInterval: number | undefined;
@@ -308,7 +308,7 @@ export async function memory(args: string[]): Promise<number> {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === "--agent") agentId = args[++i] ?? agentId;
+    if (arg === "--agent") chosenAgent = args[++i] ?? chosenAgent;
     else if (arg === "--notes") notesLimit = parseIntFlag("--notes", args[++i]);
     else if (arg === "--profile") profileLimit = parseIntFlag("--profile", args[++i]);
     else if (arg === "--nudge") nudgeInterval = parseIntFlag("--nudge", args[++i]);
@@ -322,6 +322,9 @@ export async function memory(args: string[]): Promise<number> {
   }
 
   const api = await connect();
+  // Without --agent, the command uses the person's first agent, as the web app lists them.
+  const agentId = chosenAgent ?? (await api.listAgents())[0]?.id;
+  if (!agentId) throw new CliError("You have no agents yet. Create one in the web app first.");
 
   switch (sub) {
     case "list": {

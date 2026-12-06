@@ -17,6 +17,11 @@ describe("views", () => {
     expect(viewFromPath(path, "staf")).toEqual({ agentId: "staf", page: { kind: "thread", threadId: "t/1" } });
   });
 
+  test("a view with no agent yet is the root path", () => {
+    expect(pathForView({ agentId: "", page: { kind: "feed" } })).toBe("/");
+    expect(viewFromPath("/", "")).toEqual({ agentId: "", page: { kind: "feed" } });
+  });
+
   test("any other path opens the fallback agent's feed", () => {
     expect(viewFromPath("/", "staf")).toEqual({ agentId: "staf", page: { kind: "feed" } });
     expect(viewFromPath("/somewhere/else", "staf")).toEqual({ agentId: "staf", page: { kind: "feed" } });

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import {
   isLoopbackHost,
   normalizeHostEntry,
@@ -28,7 +29,7 @@ function startReachApp(options: {
   publicUrl?: string | null;
   allowedHosts?: string[];
 } = {}): App {
-  const app = createApp({
+  const app = createTestApp({
     paths: options.paths ?? makeTempPaths(),
     hostname: options.hostname ?? "127.0.0.1",
     port: 0,

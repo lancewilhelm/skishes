@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MAX_THREAD_TITLE_LENGTH, StafClient, type StreamEvent } from "@staf/protocol";
 import { Agents } from "../src/agents.ts";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnRequest } from "../src/harness/types.ts";
@@ -21,7 +22,7 @@ afterEach(async () => {
 function start(harness = new FakeHarness()) {
   const home = mkdtempSync(join(tmpdir(), "staf-app-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
   return { app, harness, paths, url, client: new StafClient(url) };
@@ -226,9 +227,9 @@ describe("agents", () => {
     writeFileSync(join(ownerAgents, "broken", "agent.json"), "{");
 
     const agents = await client.listAgents();
-    // The default agent comes first; an agent with broken settings is left out.
-    expect(agents.map((a) => a.id)).toEqual(["default", "odd"]);
-    expect(agents[0]).toMatchObject({ name: "Staf", harness: "codex" });
+    // Agents list by name; an agent with broken settings is left out.
+    expect(agents.map((a) => a.id)).toEqual(["odd", "default"]);
+    expect(agents[1]).toMatchObject({ name: "Staf", harness: "codex" });
 
     await expect(client.createThread({ agentId: "broken" })).rejects.toMatchObject({ status: 409 });
   });
@@ -278,7 +279,7 @@ function startTwo() {
   const beta = new FakeHarness({ id: "beta" });
   const home = mkdtempSync(join(tmpdir(), "staf-app-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [alpha, beta] });
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [alpha, beta] });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
   return { app, alpha, beta, paths, client: new StafClient(url) };
@@ -302,7 +303,7 @@ describe("moving Codex assignments to ChatGPT (Staf)", () => {
   function startCutover(paths: ReturnType<typeof resolvePaths>, codex = new FakeHarness({ id: "codex" })) {
     const chatgpt = new FakeHarness({ id: "chatgpt" });
     const claude = new FakeHarness({ id: "claude" });
-    const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [codex, chatgpt, claude] });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [codex, chatgpt, claude] });
     apps.push(app);
     return { app, chatgpt, client: new StafClient(app.url.origin) };
   }
@@ -322,8 +323,8 @@ describe("moving Codex assignments to ChatGPT (Staf)", () => {
       ...chatgptDefaults, name: "Claude agent", harness: "claude", instructions: "Use Claude.",
     });
     const claudeThread = await client.createThread({ agentId: claude.id });
-    const idle = await client.createThread();
-    const active = await client.createThread();
+    const idle = await client.createThread({ agentId: "default" });
+    const active = await client.createThread({ agentId: "default" });
     const schedule = { type: "once", runAt: Date.now() + 3_600_000 } as const;
     const task = await client.createScheduledTask(claude.id, { ...codexChoice, name: "Explicit", prompt: "Check.", schedule });
     const inherited = await client.createScheduledTask("default", {
@@ -339,8 +340,8 @@ describe("moving Codex assignments to ChatGPT (Staf)", () => {
       await collect(client, (event) => event.type === "harnesses.changed", async () => saveSignIn(paths.chatgptAuth));
 
       expect(await client.listAgents()).toEqual([
-        expect.objectContaining({ ...chatgptDefaults, id: "default", instructions: "Keep this profile." }),
         claude,
+        expect.objectContaining({ ...chatgptDefaults, id: "default", instructions: "Keep this profile." }),
       ]);
       expect((await client.getThread(idle.id)).thread).toMatchObject({ ...chatgptDefaults, id: idle.id });
       expect((await client.getThread(active.id)).thread).toMatchObject({ ...codexChoice, status: "running" });
@@ -368,7 +369,7 @@ describe("moving Codex assignments to ChatGPT (Staf)", () => {
   test("moves saved Codex assignments on startup when ChatGPT is already signed in", async () => {
     const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
     const agents = new Agents(paths.people, paths.home);
-    agents.ensureDefault();
+    agents.create({ name: "Staf", harness: "codex", model: null, effort: null, fast: false, instructions: "" }, "default", "default");
     agents.update("default", codexChoice);
     const store = new Store(paths.db);
     const saved = store.createThread({ ...codexChoice, agentId: "default", title: "Saved before the update" });
@@ -376,7 +377,7 @@ describe("moving Codex assignments to ChatGPT (Staf)", () => {
     saveSignIn(paths.chatgptAuth);
 
     const { client } = startCutover(paths);
-    expect((await client.listAgents())[0]).toMatchObject(chatgptDefaults);
+    expect((await client.listAgents()).find((agent) => agent.id === "default")).toMatchObject(chatgptDefaults);
     expect((await client.getThread(saved.id)).thread).toMatchObject({ ...chatgptDefaults, title: saved.title });
   });
 });
@@ -385,7 +386,7 @@ describe("agents over HTTP", () => {
   test("creates, edits, and deletes agents, and keeps access settings out of reach", async () => {
     const { client, paths, alpha } = startTwo();
     const created = await client.createAgent({ name: "Morning Paper", harness: "beta", model: null, effort: null, fast: false, instructions: "Write the paper." });
-    expect(created).toMatchObject({ id: "morning-paper", name: "Morning Paper", harness: "beta", network: true, isDefault: false });
+    expect(created).toMatchObject({ id: "morning-paper", name: "Morning Paper", harness: "beta", network: true });
 
     // Extra folders and harness apps are configured on the host.
     const edited = await client.updateAgent("morning-paper", {
@@ -399,7 +400,6 @@ describe("agents over HTTP", () => {
     expect(saved).toMatchObject({ name: "Paper", model: "fake-large", network: true, writableFolders: [] });
 
     await expect(client.createAgent({ name: "X", harness: "nope", model: null, effort: null, fast: false, instructions: "" })).rejects.toThrow(/does not have/);
-    await expect(client.deleteAgent("default")).rejects.toThrow(/cannot be deleted/);
 
     // Deleting an agent deletes its conversations and moves its folder to the trash.
     const thread = await client.createThread({ agentId: "morning-paper" });
@@ -407,7 +407,12 @@ describe("agents over HTTP", () => {
     await client.deleteAgent("morning-paper");
     expect(await client.listThreads()).toEqual([]);
     expect(existsSync(join(paths.people, "default", "agents", "morning-paper"))).toBe(false);
-    expect(readdirSync(join(paths.home, "trash", "agents"))[0]).toStartWith("default-morning-paper-");
+
+    // Any agent can go, even the last one. A new thread then needs an agent first.
+    await client.deleteAgent("default");
+    expect(await client.listAgents()).toEqual([]);
+    await expect(client.createThread()).rejects.toMatchObject({ status: 409, message: "Create an agent first." });
+    expect(readdirSync(join(paths.home, "trash", "agents")).sort()[1]).toStartWith("default-morning-paper-");
     expect(alpha.deleted).toEqual([]);
   });
 
@@ -547,24 +552,24 @@ describe("changing the harness of a conversation", () => {
 describe("preferences over HTTP", () => {
   test("returns defaults, persists partial updates, and streams preferences.changed", async () => {
     const { client, paths } = start();
-    expect(await client.getPreferences()).toEqual({ theme: "system", font: "sans" });
+    expect(await client.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
 
     const events = await collect(
       client,
       (event) => event.type === "preferences.changed",
-      () => client.updatePreferences({ theme: "dark", font: "fraunces" }),
+      () => client.updatePreferences({ theme: "dark", font: "fraunces", sidebarThreads: false }),
     );
     expect(events).toContainEqual({
       type: "preferences.changed",
-      preferences: { theme: "dark", font: "fraunces" },
+      preferences: { theme: "dark", font: "fraunces", sidebarThreads: false },
     });
 
     const updated = await client.updatePreferences({ theme: "light" });
-    expect(updated).toEqual({ theme: "light", font: "fraunces" });
+    expect(updated).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false });
 
     // Preferences stay persisted in staf.db across restarts.
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences()).toEqual({ theme: "light", font: "fraunces" });
+    expect(reopened.getPreferences()).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false });
     reopened.close();
   });
 
@@ -572,7 +577,7 @@ describe("preferences over HTTP", () => {
     "accepts and stores the %s font",
     async (font) => {
       const { client, paths } = start();
-      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font });
+      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font, sidebarThreads: false });
       expect((await client.getPreferences()).font).toBe(font);
       const reopened = new Store(paths.db);
       expect(reopened.getPreferences().font).toBe(font);
@@ -584,9 +589,12 @@ describe("preferences over HTTP", () => {
     const { client, url } = start();
     await expect(client.updatePreferences({ theme: "sepia" as never })).rejects.toMatchObject({ status: 400 });
     await expect(client.updatePreferences({ font: "comic-sans" as never })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updatePreferences({ sidebarThreads: "on" as never })).rejects.toMatchObject({ status: 400 });
+    expect((await client.updatePreferences({ sidebarThreads: true })).sidebarThreads).toBe(true);
+    await client.updatePreferences({ sidebarThreads: false });
     expect((await client.getPreferences()).font).toBe("sans");
     // An older web app may still send the retired sidebar mode. The host ignores it.
-    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", font: "sans" });
+    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
 
     const res = await fetch(`${url}/api/preferences`, {
       method: "PATCH",
@@ -604,8 +612,8 @@ describe("preferences over HTTP", () => {
       .run({ data: JSON.stringify({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" }) });
     seeded.close();
 
-    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces" });
-    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "fraunces" });
+    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarThreads: false });
+    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false });
     const reopened = new Store(paths.db);
     expect(reopened.getPreferences().font).toBe("fraunces");
     reopened.close();
@@ -880,8 +888,8 @@ describe("Store migration", () => {
     expect(assistant).toMatchObject({ harness: "codex", model: null, attachments: [] });
     expect(store.getThread("t1")!.runningSince).toBeNull();
     expect(assistant!.stats).toBeUndefined();
-    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans" });
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans" });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: false });
     store.close();
   });
 
@@ -891,12 +899,19 @@ describe("Store migration", () => {
     store.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
       .run({ data: "{not json" });
-    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans" });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
       .run({ data: JSON.stringify({ theme: "dark", font: "unknown", heroFont: "unknown", sidebarMode: 42 }) });
-    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans" });
+    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans", sidebarThreads: false });
+
+    store.db
+      .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
+      .run({ data: JSON.stringify({ theme: "dark", font: "sans", sidebarThreads: "yes" }) });
+    expect(store.getPreferences().sidebarThreads).toBe(false);
+    expect(store.updatePreferences({ sidebarThreads: true }).sidebarThreads).toBe(true);
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: true });
     store.close();
   });
 });

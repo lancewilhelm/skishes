@@ -97,6 +97,7 @@ export interface App {
   push: PushService;
   connections: ConnectionService;
   store: Store;
+  agents: Agents;
   runTokens: RunTokenStore;
   updater: Updater;
   stop(): Promise<void>;
@@ -114,7 +115,6 @@ export function createApp(options: AppOptions): App {
   store.recoverInterrupted();
   let nativeActive = false;
   const agents = new Agents(paths.people, paths.home, () => nativeActive ? "chatgpt" : "codex");
-  agents.ensureDefault();
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
@@ -370,6 +370,7 @@ export function createApp(options: AppOptions): App {
     push,
     connections,
     store,
+    agents,
     runTokens,
     updater,
     async stop() {

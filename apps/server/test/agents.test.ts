@@ -19,19 +19,28 @@ function setup() {
 }
 
 describe("Agents", () => {
-  test("creates the default agent with a separate workspace", () => {
+  test("starts with no agents, and creates one with a separate workspace", () => {
     const { agents, root } = setup();
-    const agent = agents.ensureDefault();
+    expect(agents.list()).toEqual([]);
+    const input = { name: "Tasks", harness: "codex", model: null, effort: null, fast: false, instructions: "Keep my task list." };
+    const agent = agents.create(input);
     expect(agent).toMatchObject({
-      id: "default",
-      name: "Staf",
+      id: "tasks",
+      name: "Tasks",
       harness: "codex",
-      dir: join(root, "default"),
-      workspace: join(root, "default", "workspace"),
+      dir: join(root, "tasks"),
+      workspace: join(root, "tasks", "workspace"),
       access: { network: true, harnessApps: [], writableFolders: [] },
+      instructions: "Keep my task list.",
     });
     expect(existsSync(agent.workspace)).toBe(true);
-    expect(agent.instructions).toContain("You are Staf");
+    // An exact ID must be free and valid.
+    expect(agents.create({ ...input, name: "Household" }, "default", "home").id).toBe("home");
+    expect(() => agents.create(input, "default", "home")).toThrow('The agent ID "home" is not valid or is taken.');
+    // Agents list by name, and any of them can be removed.
+    expect(agents.list().map((entry) => entry.id)).toEqual(["home", "tasks"]);
+    agents.remove("tasks");
+    expect(agents.list().map((entry) => entry.id)).toEqual(["home"]);
   });
 
   test("fills in defaults for settings that an older agent.json leaves out", () => {

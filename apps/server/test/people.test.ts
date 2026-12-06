@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { resolvePaths, VERSION } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
@@ -23,7 +24,7 @@ function startApp(options?: {
   const home = options?.home ?? mkdtempSync(join(tmpdir(), "staf-people-"));
   const paths = resolvePaths({ STAF_HOME: home });
   const fake = options?.harness ?? new FakeHarness({ id: "codex", delayMs: 5 });
-  const app = createApp({
+  const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
     port: 0,
@@ -57,7 +58,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(offline.network).toBe(false);
     await expect(owner.updateAgent("default", { network: "false" } as never)).rejects.toMatchObject({ status: 400 });
 
-    const thread = await owner.createThread();
+    const thread = await owner.createThread({ agentId: "default" });
     await owner.sendMessage(thread.id, "First turn");
     try {
       expect(harness.requests[0]?.access.network).toBe(true);
@@ -73,7 +74,9 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(harness.requests[1]).toMatchObject({ access: { network: false }, sessionId: null });
     expect(harness.requests[1]?.input).toContain("First turn");
 
-    await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
+    const created = await owner.createPerson({ name: "Member", username: "member", password: "member-password" });
+    expect(app.agents.list(created.person.id)).toEqual([]);
+    seedDefaultAgent(app, created.person.id);
     const member = browserClient(url).client;
     await member.login({ username: "member", password: "member-password" });
     await expect(member.updateAgent(offline.id, { network: true })).rejects.toMatchObject({ status: 404 });
@@ -303,6 +306,9 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     });
     expect(accepted.person.username).toBe("alex");
     expect(alexBrowser.cookies.has("staf_session")).toBe(true);
+    // A new person starts with no agents and makes their first one during onboarding.
+    expect(await alexBrowser.client.listAgents()).toEqual([]);
+    seedDefaultAgent(app, createdAlex.person.id);
     // Invite cannot be reused.
     await expect(anon.getInvite(createdAlex.inviteToken!)).rejects.toThrow("expired or was already used");
 
@@ -443,7 +449,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
       return Response.json({ error: { message: `Unhandled: ${input}` } }, { status: 404 });
     };
 
-    const { paths, url } = startApp({ googleFetch: customFetch });
+    const { app, paths, url } = startApp({ googleFetch: customFetch });
     const owner = browserClient(url);
     const alex = browserClient(url);
 
@@ -454,6 +460,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
       username: "alex",
       password: "alex-password-1",
     });
+    seedDefaultAgent(app, createdAlex.person.id);
     await alex.client.login({ username: "alex", password: "alex-password-1" });
 
     // Owner saves Google OAuth client and connects Owner's Gmail.

@@ -20,6 +20,8 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const agents = useStore((s) => s.agents);
   const view = useStore((s) => s.view);
   const updateReady = useStore((s) => s.updateReady);
+  // Off by default: the Threads tab in the header lists an agent's threads.
+  const showThreads = useStore((s) => s.preferences.sidebarThreads);
 
   const model = sidebarModel(threads, agents, view.agentId);
   const currentName = agents.find((agent) => agent.id === view.agentId)?.name ?? "Staf";
@@ -74,7 +76,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                 onOpen={go(() => openAgent(row.agent.id))}
                 onEdit={go(() => openAgentPanel({ mode: "edit", agentId: row.agent.id, section: "profile" }))}
               />
-              {isCurrent && (
+              {isCurrent && showThreads && (
                 <div className="agent-threads" role="group" aria-label={`${row.agent.name}'s open threads`}>
                   {model.openThreads.map((thread) => (
                     <ThreadRow

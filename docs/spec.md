@@ -170,6 +170,14 @@ the same way whichever harness made the call.
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
   (such as a clock) so that they stand apart from threads that a person started.
+- **First run:** Staf makes no agent by itself. A person with no agents sees a short
+  walkthrough instead of the app: a check that a model provider is ready (the host owner
+  can open Settings → Providers from it, and a member is asked to have the owner connect
+  one), a form for the first agent with a name and "What should it help with?" (which
+  becomes its instructions), and an optional Google step. Once Google is connected, the
+  person chooses whether the new agent may read Gmail and the calendar. The agent uses the
+  first ready provider, preferring ChatGPT, with the provider's default model. Every agent
+  can be deleted, and deleting the last one brings the walkthrough back.
 - **Sidebar layout:** the top of the sidebar has a search icon that waits for search
   (**Planned**) and a compose button that starts a new thread with the current agent.
   Below them, the agents are listed like chats, and a `+` beside the list creates an
@@ -189,8 +197,9 @@ the same way whichever harness made the call.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
   open in a dedicated modal window with a left navigation rail, matching global Settings.
-- **Synced preferences** (slice 2): Appearance preferences (theme and font) are stored on
-  the host per person and synced across all devices and sessions.
+- **Synced preferences** (slice 2): Appearance preferences (theme, font, and whether the
+  sidebar lists open threads) are stored on the host per person and synced across all
+  devices and sessions.
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
@@ -658,8 +667,10 @@ Inbox and the two sidebar modes.
   to the thread.
 - **Sidebar.** The sidebar lists the agents, each with the latest message in its feed
   ("You: …" when the person wrote it) and a dot when something needs the person. An agent
-  whose feed is still empty shows its newest thread's title instead. The current agent's open threads sit under it (at most
-  eight), and **All threads** opens the agent's **Threads** tab.
+  whose feed is still empty shows its newest thread's title instead. The header's
+  **Threads** tab lists the agent's threads. With **Settings → Appearance → Show open
+  threads in the sidebar** on (it is off by default), the current agent's open threads
+  also sit under it (at most eight), and **All threads** opens the Threads tab.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. On a

@@ -11,7 +11,7 @@ import type {
   ThreadSummary,
   UpdateThreadRequest,
 } from "@staf/protocol";
-import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, DEFAULT_AGENT_ID, type Agents } from "./agents.ts";
+import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, type Agents } from "./agents.ts";
 import {
   deliverAttachments,
   deleteThreadAttachmentFiles,
@@ -123,8 +123,9 @@ export class ChatService {
     }
   }
 
+  /** Starts a thread with an agent. Without an agent ID, it uses the person's first agent. */
   createThread(
-    agentId = DEFAULT_AGENT_ID,
+    agentId: string | undefined,
     choice: ThreadChoice & {
       source?: Exclude<ThreadSource, "feed">;
       taskId?: string | null;
@@ -144,7 +145,11 @@ export class ChatService {
   }
 
   /** The title, agent, harness, and model choices of a new thread, from the agent's settings. */
-  private newThreadSettings(agentId: string, choice: ThreadChoice, personId: string) {
+  private newThreadSettings(agentId: string | undefined, choice: ThreadChoice, personId: string) {
+    if (agentId === undefined) {
+      agentId = this.agents.list(personId)[0]?.id;
+      if (!agentId) throw new ChatError(409, "Create an agent first.");
+    }
     const agent = this.loadAgent(agentId, personId);
     if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
     const requested = this.harnessOverride ?? choice.harness ?? agent.harness;

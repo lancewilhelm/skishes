@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient, type ConnectionSummary, type ThreadSummary } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
@@ -64,7 +65,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
   const discord = new FakeDiscord({ token: DISCORD_TOKEN, heartbeatMs: 200 });
   const slack = new FakeSlack({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN });
   const home = mkdtempSync(join(tmpdir(), "staf-messaging-"));
-  const app = createApp({
+  const app = createTestApp({
     paths: resolvePaths({ STAF_HOME: home }),
     hostname: "127.0.0.1",
     port: 0,
@@ -440,6 +441,7 @@ describe("stopping a bot", () => {
     const ownerLogin = await ctx.client.login({ username: "owner", password: "owner-password", mode: "cli" });
     ctx.client.setToken(ownerLogin.token!);
     const created = await ctx.client.createPerson({ name: "Sam", username: "sam", password: "sam-password-1" });
+    seedDefaultAgent(ctx.app, created.person.id);
     const sam = new StafClient(ctx.app.url.href.replace(/\/$/, ""));
     sam.setToken((await sam.login({ username: "sam", password: "sam-password-1", mode: "cli" })).token!);
     await sam.createConnection("default", { platform: "discord", botToken: DISCORD_TOKEN });

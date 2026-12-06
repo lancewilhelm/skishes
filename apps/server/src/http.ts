@@ -33,7 +33,6 @@ import {
   AgentInputError,
   AgentNotFoundError,
   type Agents,
-  DEFAULT_AGENT_ID,
 } from "./agents.ts";
 import {
   contentDisposition,
@@ -412,7 +411,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: api(async (req, _server, ctx) => {
         const id = req.params.id!;
-        if (id === DEFAULT_AGENT_ID) throw new ChatError(400, "The default agent cannot be deleted.");
         if (!options.agents.get(id, ctx.person.id)) throw new AgentNotFoundError(id);
         options.connections.removeForAgent(id, ctx.person.id);
         await chat.deleteThreadsOf(id, ctx.person.id);
@@ -844,7 +842,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
       harnessApps: agent.access.harnessApps,
-      isDefault: agent.id === DEFAULT_AGENT_ID,
     };
   }
 
@@ -1225,6 +1222,12 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
       throw new ChatError(400, "Unknown font.");
     }
     patch.font = body.font;
+  }
+  if (body.sidebarThreads !== undefined) {
+    if (typeof body.sidebarThreads !== "boolean") {
+      throw new ChatError(400, "sidebarThreads must be true or false.");
+    }
+    patch.sidebarThreads = body.sidebarThreads;
   }
   return patch;
 }

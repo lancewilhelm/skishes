@@ -2489,7 +2489,7 @@ button.link {
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--ink);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2881,6 +2881,10 @@ button.link {
 }
 
 .appearance-pane .appearance-heading {
+  margin-top: 22px;
+}
+
+.appearance-pane > .field-note:last-child {
   margin-top: 22px;
 }
 
@@ -4295,7 +4299,7 @@ button.link {
   padding: 28px 24px;
   border-radius: 18px;
   border: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--surface);
   display: grid;
   gap: 20px;
 }
@@ -4310,7 +4314,7 @@ button.link {
   font-size: 28px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  color: var(--ink);
+  color: var(--text);
 }
 
 .auth-form {
@@ -4321,6 +4325,80 @@ button.link {
 .auth-submit {
   width: 100%;
   justify-content: center;
+}
+
+/* First-run walkthrough */
+
+.onboarding-card {
+  max-width: 460px;
+}
+
+.onboarding-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.onboarding-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.onboarding-steps li.current {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.onboarding-step-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.onboarding-steps li.current .onboarding-step-mark {
+  border-color: var(--text);
+}
+
+.onboarding-steps li.done .onboarding-step-mark {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.onboarding-step {
+  display: grid;
+  gap: 14px;
+}
+
+.onboarding-step h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.onboarding-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.onboarding-signout {
+  justify-self: center;
+  font-size: 13px;
 }
 
 .sidebar-person-name {

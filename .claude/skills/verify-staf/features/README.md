@@ -9,8 +9,13 @@ before you drive the app. Then use the matching feature file as the recipe.
   `$V` is `.claude/skills/verify-staf/scripts/staf-verify.sh`.
 - The run has a fresh `STAF_HOME`, its own port, and `STAF_HARNESS=fake`.
 - Seed state from `up`: one person, `Owner` (`@owner`, host owner), with no password. There is
-  one agent, `Staf` (id `default`). There are no threads and no memory. Opening the web app
-  opens the agent's feed, which Staf then keeps as a conversation titled `Feed`.
+  one agent, `Staf` (id `default`, on the fake harness), which `up` writes before the host starts,
+  because Staf itself makes no first agent. Settings → Appearance → `Show open threads in the
+  sidebar` is on, so the sidebar lists the agent's open threads. There are no threads and no
+  memory. Opening the web app opens the agent's feed, which Staf then keeps as a conversation
+  titled `Feed`.
+- `$V up --empty <run-id>` skips both: the owner has no agents and every default setting, so the
+  web app opens the first-run walkthrough. Only the onboarding recipe uses it.
 - `$V doctor` passes every check before the first step.
 - Run `$V browser start` and `$V browser open /` before any browser step.
 - Never drive an instance that this run did not start.
@@ -69,6 +74,10 @@ state, commands, and observable proof.
   streamed answer and the new thread.
 - [Threads](./threads.md): list, open, rename, settle, search, and delete threads from the
   sidebar, the Threads tab, and the CLI.
+- [Onboarding](./onboarding.md): on a host with no agents, make the first agent in the walkthrough,
+  connect Google and choose what the agent may read, delete the last agent to return to the
+  walkthrough, accept an invite as a member and make their first agent, and turn the sidebar's open
+  threads on and off. This one needs `$V up --empty` and `$V google start`.
 - [Agents](./agents.md): create an agent, see its empty feed and Threads tab, and edit and
   delete it.
 - [Memory](./memory.md): add an agent's memory from the CLI or the web app, and see it on both.

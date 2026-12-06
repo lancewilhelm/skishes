@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { harnessToolsForAgent, StafClient, type StreamEvent } from "@staf/protocol";
-import { createApp, type App } from "../src/app.ts";
+import { type App } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { parseBridgeArgs } from "../src/mcp/bridge.ts";
@@ -70,7 +71,7 @@ class GateHarness implements HarnessAdapter {
 function startWith(harnesses: HarnessAdapter[], harnessOverride: string | null = null) {
   const home = mkdtempSync(join(tmpdir(), "staf-mcp-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride, harnesses });
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride, harnesses });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
   return { app, paths, url, client: new StafClient(url) };

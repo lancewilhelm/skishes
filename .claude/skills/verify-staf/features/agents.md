@@ -13,7 +13,8 @@ feed.
 - `agents-empty` shows a new agent's empty feed and its empty Threads tab.
 - `agents-edit` changes an agent's name or instructions under Profile.
 - `agents-sections` opens the Profile, Scheduled tasks, Memory, Tools, Connections, and Artifacts sections.
-- `agents-delete` deletes an agent other than the default one, after Staf's confirm dialog.
+- `agents-delete` deletes any agent, after Staf's confirm dialog, and opens the next agent's feed.
+  Deleting the last agent opens the first-run walkthrough, which [Onboarding](./onboarding.md) covers.
 
 ## How to get to it (user POV)
 
@@ -21,7 +22,7 @@ feed.
 - The agent's row in `navigation: Agents`. Its name joins the agent's name, the time of its
   feed's latest message, and that message, such as `Staf now You: verify ping one`.
 - The `Edit <name>` button next to each agent's row.
-- The `Delete` button at the bottom of an agent's Profile section. The default agent has none.
+- The `Delete` button at the bottom of an agent's Profile section. Every agent has one.
 
 ## Driving it with staf-verify
 

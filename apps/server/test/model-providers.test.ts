@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient, type ModelProviderId } from "@staf/protocol";
-import { createApp } from "../src/app.ts";
+import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { ChatGptLoopAdapter } from "../src/harness/chatgpt/adapter.ts";
 import { ApiModelProvider } from "../src/harness/chatgpt/api-provider.ts";
@@ -189,7 +189,7 @@ test("a host owner configures a local provider and an agent uses it through Staf
     return chatStream("Local model replied.");
   } });
   const paths = resolvePaths({ STAF_HOME: root });
-  const app = createApp({ paths, hostname: "127.0.0.1", port: 0 });
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0 });
   const api = new StafClient(app.url.origin);
   const config = { baseUrl: `${endpoint.url.origin}/v1`, apiKey: "local-fixture-key", tools: false };
   try {
