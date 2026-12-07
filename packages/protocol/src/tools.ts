@@ -8,6 +8,7 @@ export type StafToolId =
   | "request_secret"
   | "integration_setup"
   | "self_profile"
+  | "manage_agents"
   | "gmail_read"
   | "gmail_write"
   | "calendar_read"
@@ -99,6 +100,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
       "Read and update this agent's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Changes apply immediately in chat and wait for your approval during scheduled runs.",
     mcpTools: ["get_my_profile", "update_my_profile"],
     defaultEnabled: true,
+  },
+  {
+    id: "manage_agents",
+    name: "Manage other agents",
+    description:
+      "List, inspect, create, and update your other agents. Starts off for every agent; enable it only for agents that should build or maintain your staff. Deleting agents is not allowed, and changes during scheduled runs wait for your approval.",
+    mcpTools: ["list_agents", "get_agent", "create_agent", "update_agent"],
+    defaultEnabled: false,
   },
   {
     id: "gmail_read",

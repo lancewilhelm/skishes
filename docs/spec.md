@@ -532,8 +532,8 @@ After daily use starts, real use decides the order of the following work:
 
 - **Personal apps.** Widgets, saved apps, and app data are built. See
   [Widgets and personal apps](#widgets-and-personal-apps) for follow-up work.
-- **Agent profile and fleet management.** Self-editing is built; editing other agents and
-  auditing the fleet come next. See
+- **Agent profile and fleet management.** Self-editing and opt-in management of other
+  agents are built; fleet audits come next. See
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
@@ -910,8 +910,23 @@ before the next:
    - During an interactive chat, `update_my_profile` applies changes immediately. During a
      scheduled run, it opens an approval card that lists each proposed change and waits
      for the person to approve or reject it. Scheduled scripts cannot call it.
-2. **Create and edit other agents. Planned.** An opt-in capability (off by default) that
-   lets a granted agent list, read, create, and edit the person's other agents.
+2. **Create and edit other agents. Built.** The `manage_agents` capability starts off on
+   every agent and is granted per agent in its **Tools** tab. It exposes four tools, all
+   strictly scoped to the owning person's agents:
+   - `list_agents` returns summaries of all of the person's agents along with available
+     providers, tools, and avatar options. It is read-only and works in scheduled scripts.
+   - `get_agent` returns one agent's full profile and `AGENTS.md` instructions. It is
+     read-only and works in scheduled scripts.
+   - `create_agent` creates a new agent with validated settings, instructions, optional
+     exact ID, avatar, memory limits, and tool permissions, and publishes `agents.changed`.
+   - `update_agent` edits an existing agent's profile fields, resets its sessions when
+     `tools` changes, and publishes `agents.changed`.
+   - Neither `create_agent`, `update_agent`, nor `update_my_profile` can set
+     `writableFolders` or grant `manage_agents` to an agent that does not already have it;
+     only the person can grant `manage_agents` in the **Tools** tab. Deleting agents stays
+     human-only in the web app. During interactive chat, creates and edits apply
+     immediately; during scheduled runs, each create or edit waits for an approval card;
+     scheduled scripts cannot call them.
 3. **Fleet audits and meta-agent tooling. Planned.** Opt-in read-only inspection of the
    person's other agents' scheduled tasks, recent threads, and turn stats so that a
    builder or auditor agent can check the fleet for repeated friction and token waste.

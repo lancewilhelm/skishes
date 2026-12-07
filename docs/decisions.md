@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Managing other agents is an opt-in, non-delegable capability
+
+Agents can list, inspect, create, and update a person's other agents through the
+`manage_agents` capability (`list_agents`, `get_agent`, `create_agent`, `update_agent`),
+which starts disabled on every agent until the person enables it in that agent's
+**Tools** tab. All four tools are strictly scoped to the calling turn's person. Creating
+or editing an agent applies immediately during interactive chat, waits for an approval
+card during scheduled runs, and is blocked in background scripts.
+
+Three boundaries keep this capability contained:
+- An agent cannot grant `manage_agents` to itself through `update_my_profile` or to any
+  other agent through `create_agent` or `update_agent`. Only the person grants it in the
+  UI or `agent.json`.
+- `writableFolders` remains host-owner-only in `agent.json`.
+- Deleting agents stays human-only in the web app so that a mistaken tool call cannot
+  wipe another agent's history, apps, schedules, or messaging connections.
+
+Why: a builder agent (such as a Dr. Eggbot-style designer) needs to inspect existing
+agents and provision or tune new ones directly, while everyday agents should stay
+isolated from one another. Preventing privilege propagation ensures that turning on
+`manage_agents` for one trusted builder cannot silently spread that privilege across
+the household's staff.
+
 ## 2026-12-06. Personal apps can be renamed and deleted
 
 The menu beside each app offers **Rename** and **Delete**. Staf saves the display name

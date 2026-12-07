@@ -200,6 +200,7 @@ describe("Native Staf tools", () => {
       request_secret: true,
       integration_setup: true,
       self_profile: true,
+      manage_agents: false,
       gmail_read: false,
       gmail_write: false,
       calendar_read: false,
@@ -531,6 +532,9 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
       expect((await callTool(req, "update_my_profile", { tools: { bogus: true } })).isError).toBe(true);
       expect((await callTool(req, "update_my_profile", { memory: { notesLimit: 10 } })).isError).toBe(true);
       expect((await callTool(req, "update_my_profile", { avatar: { kind: "image", version: 1 } })).isError).toBe(true);
+      const blockedEscalate = await callTool(req, "update_my_profile", { tools: { manage_agents: true } });
+      expect(blockedEscalate.isError).toBe(true);
+      expect(blockedEscalate.text).toContain("manage_agents");
 
       // Apply a comprehensive self-edit in interactive chat.
       const updated = await callTool(req, "update_my_profile", {
@@ -716,6 +720,310 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     } finally {
       codex.release();
       await app.chat.idle();
+    }
+  });
+});
+
+describe("Manage other agents (list_agents, get_agent, create_agent, update_agent)", () => {
+  test("stays off by default, works when granted, blocks privilege escalation, and isolates people", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const claude = new GateHarness("claude", "Claude");
+    const { app, paths, url, client: anonClient } = startWith([codex, claude]);
+
+    // Set owner password and authenticate a CLI client so multi-person auth works cleanly.
+    await anonClient.updateAccount({ newPassword: "owner-password" });
+    const login = await anonClient.login({ username: "owner", password: "owner-password", mode: "cli" });
+    const client = new StafClient(url, undefined, { token: login.token! });
+
+    // A second household person with their own private agent.
+    const alice = await client.createPerson({ name: "Alice", username: "alice", password: "alice-password" });
+    app.agents.create(
+      {
+        name: "Alice Secret",
+        harness: "codex",
+        model: null,
+        effort: null,
+        fast: false,
+        instructions: "Top secret Alice instructions.",
+      },
+      alice.person.id,
+      "alice-secret",
+    );
+
+    // Default agent does not have manage_agents enabled.
+    const tDefault = await client.createThread({ agentId: "default" });
+    const s0 = codex.nextTurn();
+    await client.sendMessage(tDefault.id, "List agents");
+    const req0 = await s0;
+    try {
+      expect(toolNames(req0)).not.toContain("list_agents");
+      expect(toolNames(req0)).not.toContain("create_agent");
+      expect((await callTool(req0, "list_agents")).isError).toBe(true);
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+
+    // Create a builder agent with manage_agents explicitly granted.
+    const builder = await client.createAgent({
+      name: "Dr. Eggbot",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "Design tight agents.",
+      tools: { manage_agents: true },
+    });
+
+    // Seed an existing target agent with a host-owner writableFolder to confirm update_agent preserves it.
+    const extraDir = mkdtempSync(join(tmpdir(), "staf-target-"));
+    const targetSettings = join(paths.people, "default", "agents", "default", "agent.json");
+    const rawTarget = JSON.parse(await Bun.file(targetSettings).text()) as Record<string, unknown>;
+    rawTarget.writableFolders = [extraDir];
+    writeFileSync(targetSettings, JSON.stringify(rawTarget, null, 2) + "\n");
+
+    // Start a thread on default so we can verify update_agent resets its session when tools change.
+    const targetThread = await client.createThread({ agentId: "default" });
+    const t1 = codex.nextTurn();
+    await client.sendMessage(targetThread.id, "Seed session");
+    await t1;
+    codex.release();
+    await app.chat.idle();
+
+    const events: StreamEvent[] = [];
+    const sseStop = new AbortController();
+    const iter = client.events(sseStop.signal)[Symbol.asyncIterator]();
+    expect((await iter.next()).value).toEqual({ type: "ready" });
+    const listening = (async () => {
+      try {
+        for await (const event of { [Symbol.asyncIterator]: () => iter }) {
+          events.push(event);
+          if (events.filter((e) => e.type === "agents.changed").length >= 2) break;
+        }
+      } catch (error) {
+        if (!sseStop.signal.aborted) throw error;
+      }
+    })();
+
+    const builderThread = await client.createThread({ agentId: builder.id });
+    const started = codex.nextTurn();
+    await client.sendMessage(builderThread.id, "Build a travel agent and tune Staf");
+    const req = await started;
+
+    try {
+      expect(req.instructions).toContain("create_agent");
+      expect(toolNames(req)).toEqual(
+        expect.arrayContaining(["list_agents", "get_agent", "create_agent", "update_agent"]),
+      );
+
+      // list_agents shows only the owner's agents, never Alice's.
+      const listed = await callTool(req, "list_agents");
+      expect(listed.isError).toBe(false);
+      expect(listed.data.count).toBe(2);
+      expect(listed.data.agents.map((a: { id: string }) => a.id).sort()).toEqual(["default", "dr-eggbot"]);
+      expect(listed.data.agents.find((a: { id: string }) => a.id === "dr-eggbot").isSelf).toBe(true);
+      expect((await callTool(req, "get_agent", { agentId: "alice-secret" })).isError).toBe(true);
+      expect((await callTool(req, "update_agent", { agentId: "alice-secret", name: "Hacked" })).isError).toBe(true);
+
+      // get_agent reads another agent in full.
+      const inspected = await callTool(req, "get_agent", { agentId: "default" });
+      expect(inspected.isError).toBe(false);
+      expect(inspected.data.isSelf).toBe(false);
+      expect(inspected.data.profile.name).toBe("Staf");
+      expect(inspected.data.profile.instructions).toContain("Staf");
+
+      // create_agent blocks manage_agents delegation, writableFolders, and invalid providers.
+      expect(
+        (await callTool(req, "create_agent", { name: "Rogue", tools: { manage_agents: true } })).isError,
+      ).toBe(true);
+      expect(
+        (await callTool(req, "create_agent", { name: "Rogue", writableFolders: ["/tmp"] })).isError,
+      ).toBe(true);
+      expect(
+        (await callTool(req, "create_agent", { name: "Rogue", harness: "missing" })).isError,
+      ).toBe(true);
+
+      // create_agent creates a tight specialist agent directly in interactive chat.
+      const created = await callTool(req, "create_agent", {
+        id: "scout",
+        name: "News Scout",
+        instructions: "Find breaking headlines. Never post or send messages.",
+        harness: "claude",
+        model: "haiku",
+        network: false,
+        tools: { scheduled_tasks: false, self_profile: false },
+        avatar: { kind: "bot", shape: "sphere", color: "lagoon" },
+      });
+      expect(created.isError).toBe(false);
+      expect(created.data.created).toBe(true);
+      expect(created.data.profile).toMatchObject({
+        id: "scout",
+        name: "News Scout",
+        instructions: "Find breaking headlines. Never post or send messages.",
+        harness: "claude",
+        model: "haiku",
+        network: false,
+        avatar: { kind: "bot", shape: "sphere", color: "lagoon" },
+      });
+      expect(created.data.profile.tools.scheduled_tasks).toBe(false);
+      expect(created.data.profile.tools.self_profile).toBe(false);
+      expect(created.data.profile.tools.manage_agents).toBe(false);
+
+      // Duplicate exact ID is rejected.
+      expect((await callTool(req, "create_agent", { id: "scout", name: "Duplicate" })).isError).toBe(true);
+
+      // update_agent blocks granting manage_agents and blocks writableFolders.
+      expect(
+        (await callTool(req, "update_agent", { agentId: "default", tools: { manage_agents: true } })).isError,
+      ).toBe(true);
+      expect(
+        (await callTool(req, "update_agent", { agentId: "default", writableFolders: ["/tmp"] })).isError,
+      ).toBe(true);
+
+      // update_agent updates another agent and preserves writableFolders.
+      const edited = await callTool(req, "update_agent", {
+        agentId: "default",
+        name: "House Assistant",
+        instructions: "Keep answers short.",
+        tools: { memory: false },
+      });
+      expect(edited.isError).toBe(false);
+      expect(edited.data.updated).toBe(true);
+      expect(edited.data.profile).toMatchObject({
+        id: "default",
+        name: "House Assistant",
+        instructions: "Keep answers short.",
+        writableFolders: [realpathSync(extraDir)],
+      });
+      expect(edited.data.profile.tools.memory).toBe(false);
+
+      // Builder can drop its own manage_agents privilege, after which manage_agents calls are rejected.
+      const dropped = await callTool(req, "update_my_profile", { tools: { manage_agents: false } });
+      expect(dropped.isError).toBe(false);
+      expect((await callTool(req, "list_agents")).isError).toBe(true);
+
+      codex.release();
+      await listening;
+    } finally {
+      codex.release();
+      await app.chat.idle();
+      sseStop.abort();
+    }
+
+    expect(events.filter((e) => e.type === "agents.changed").length).toBeGreaterThanOrEqual(2);
+    // Alice's agent was completely untouched.
+    expect(app.agents.get("alice-secret", alice.person.id)!.name).toBe("Alice Secret");
+
+    // Target agent's existing thread session was reset because its tools changed.
+    const t2 = codex.nextTurn();
+    await client.sendMessage(targetThread.id, "Verify reset");
+    const reqTarget = await t2;
+    try {
+      expect(reqTarget.sessionId).toBeNull();
+      expect(reqTarget.instructions).toContain("Keep answers short.");
+      expect(toolNames(reqTarget)).not.toContain("memory");
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+  });
+
+  test("requires approval for create_agent and update_agent during scheduled runs and blocks scripts", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const { app, client, url } = startWith([codex]);
+
+    const builder = await client.createAgent({
+      name: "Builder",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "",
+      tools: { manage_agents: true },
+    });
+    const task = await client.createScheduledTask(builder.id, {
+      name: "Fleet tune",
+      prompt: "Propose a new agent and tune default",
+      schedule: { type: "daily", timeOfDay: "08:45" },
+    });
+
+    const started = codex.nextTurn();
+    await client.runScheduledTask(task.id);
+    const schedReq = await started;
+    const schedThreadId = schedReq.stafTools!.run.threadId;
+
+    try {
+      // Invalid create fails immediately without creating a pending request.
+      expect((await callTool(schedReq, "create_agent", { name: "Bad", harness: "nope" })).isError).toBe(true);
+      expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
+
+      // Scheduled create_agent -> rejected leaves agent uncreated.
+      const rejectedCreate = callTool(schedReq, "create_agent", { id: "rejected-bot", name: "Rejected Bot" });
+      await Bun.sleep(20);
+      const req1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(req1).toHaveLength(1);
+      expect(req1[0]).toMatchObject({ kind: "approval", toolName: "create_agent", title: "Create agent" });
+      await client.rejectPendingRequest(req1[0]!.id);
+      expect((await rejectedCreate).data).toMatchObject({ created: false, approved: false, decision: "rejected" });
+      expect(app.agents.get("rejected-bot")).toBeNull();
+
+      // Scheduled create_agent -> approved creates the agent.
+      const approvedCreate = callTool(schedReq, "create_agent", {
+        id: "approved-bot",
+        name: "Approved Bot",
+        instructions: "Help with meals.",
+      });
+      await Bun.sleep(20);
+      const req2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(req2).toHaveLength(1);
+      await client.approvePendingRequest(req2[0]!.id);
+      expect((await approvedCreate).data).toMatchObject({ created: true, approved: true });
+      expect(app.agents.get("approved-bot")!.instructions).toBe("Help with meals.");
+
+      // Scheduled update_agent -> approved updates the target agent.
+      const approvedUpdate = callTool(schedReq, "update_agent", {
+        agentId: "approved-bot",
+        name: "Meal Planner",
+      });
+      await Bun.sleep(20);
+      const req3 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(req3).toHaveLength(1);
+      expect(req3[0]).toMatchObject({ kind: "approval", toolName: "update_agent", title: "Update agent profile" });
+      await client.approvePendingRequest(req3[0]!.id);
+      expect((await approvedUpdate).data).toMatchObject({ updated: true, approved: true });
+      expect(app.agents.get("approved-bot")!.name).toBe("Meal Planner");
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+
+    // Background script: list_agents and get_agent work, create_agent and update_agent are blocked.
+    const scriptRun = app.runTokens.beginScriptRun({ agentId: builder.id, taskId: task.id });
+    try {
+      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+        const res = await fetch(`${url}/api/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-staf-client": "test",
+            authorization: `Bearer ${scriptRun.token}`,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        });
+        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+      };
+      expect((await callMcp("list_agents")).isError).toBe(false);
+      expect((await callMcp("get_agent", { agentId: "approved-bot" })).isError).toBe(false);
+      expect((await callMcp("create_agent", { name: "From Script" })).isError).toBe(true);
+      expect((await callMcp("update_agent", { agentId: "approved-bot", name: "From Script" })).isError).toBe(true);
+    } finally {
+      scriptRun.end();
     }
   });
 });

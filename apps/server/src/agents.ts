@@ -243,6 +243,37 @@ export class Agents {
     };
   }
 
+  /** Validates creation input without writing anything to disk. */
+  validateCreate(
+    input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
+      Pick<AgentEdit, "memory" | "tools" | "network" | "avatar">,
+    personId = DEFAULT_PERSON_ID,
+    exactId?: string,
+  ): void {
+    const root = this.personAgentsRoot(personId);
+    const name = checkName(input.name);
+    checkInstructions(input.instructions);
+    if (input.avatar?.kind === "image") throw new AgentInputError("Upload a picture after the agent is made.");
+    if (exactId !== undefined && (!AGENT_ID.test(exactId) || existsSync(join(root, exactId)))) {
+      throw new AgentInputError(`The agent ID "${exactId}" is not valid or is taken.`);
+    }
+    const memory = normalizeMemoryEdit(DEFAULT_MEMORY_SETTINGS, input.memory);
+    const tools = normalizeToolsEdit({}, input.tools);
+    const settings: AgentSettings = {
+      ...DEFAULT_SETTINGS,
+      name,
+      harness: input.harness,
+      model: input.model,
+      effort: input.effort,
+      fast: input.fast,
+      network: input.network ?? DEFAULT_SETTINGS.network,
+      memory,
+      tools,
+      avatar: input.avatar ?? seededAvatar(exactId ?? slug(name)),
+    };
+    parseSettings(exactId ?? slug(name), settings);
+  }
+
   /** Creates an agent folder, and returns the new agent. */
   create(
     input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
@@ -728,6 +759,11 @@ export function chatInstructions(
   if (enabledTools.self_profile) {
     parts.push(
       "Use get_my_profile and update_my_profile when the person asks you to view or update your own name, avatar, instructions, default provider or model, memory limits, command networking, or tool permissions. Always read your current profile first so that you preserve existing instructions unless the person wants them replaced.",
+    );
+  }
+  if (enabledTools.manage_agents) {
+    parts.push(
+      "You have permission to manage this person's other agents using list_agents, get_agent, create_agent, and update_agent. Before editing an existing agent, inspect it with get_agent so that you preserve its existing instructions and settings unless the person wants them replaced. Give every new agent a clear job, explicit boundaries, and only the tools that it needs.",
     );
   }
   parts.push(

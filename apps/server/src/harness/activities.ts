@@ -136,6 +136,20 @@ export function describeStafTool(
       return { kind: "tool", title: "Checked own profile" };
     case "update_my_profile":
       return { kind: "tool", title: "Updated own profile" };
+    case "list_agents":
+      return { kind: "tool", title: "Listed agents" };
+    case "get_agent": {
+      const id = str("agentId");
+      return { kind: "tool", title: id ? `Read agent profile: ${id}` : "Read an agent profile" };
+    }
+    case "create_agent": {
+      const name = str("name");
+      return { kind: "tool", title: name ? `Created agent: ${name}` : "Created an agent" };
+    }
+    case "update_agent": {
+      const id = str("agentId");
+      return { kind: "tool", title: id ? `Updated agent: ${id}` : "Updated an agent" };
+    }
     case "gmail_search": {
       const q = str("query");
       return { kind: "search", title: q ? `Searched Gmail: ${q}` : "Searched Gmail" };

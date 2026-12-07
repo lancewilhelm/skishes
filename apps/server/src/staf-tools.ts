@@ -152,6 +152,56 @@ const EVENT_FIELD_PROPERTIES = {
 const PROVIDER_OVERRIDE =
   'Optional provider ID for this task, such as "chatgpt", "claude-subscription", "openai", "anthropic", "openrouter", or "local". Omit or pass null to use the agent\'s default provider.';
 
+/** Profile fields shared by update_my_profile, create_agent, and update_agent. */
+const PROFILE_FIELD_PROPERTIES = {
+  name: { type: "string", description: "Display name for the agent (1 to 60 characters)." },
+  instructions: {
+    type: "string",
+    description: "Full text for the agent's AGENTS.md instructions (up to 50,000 characters; empty string clears it).",
+  },
+  harness: {
+    type: "string",
+    description: 'Default model provider ID for new conversations (from get_my_profile or list_agents availableProviders, such as "chatgpt" or "claude-subscription").',
+  },
+  model: {
+    type: ["string", "null"],
+    description: "Default model ID, or null to use the provider's default model.",
+  },
+  effort: {
+    type: ["string", "null"],
+    description: 'Default reasoning level, such as "low", "medium", or "high", or null for the model default.',
+  },
+  fast: {
+    type: "boolean",
+    description: "Whether to use the provider's fast mode by default.",
+  },
+  network: {
+    type: "boolean",
+    description: "Whether sandboxed shell commands may reach the public internet.",
+  },
+  memory: {
+    type: "object",
+    description: "Per-agent memory limits and reminder interval (only supplied fields change).",
+    properties: {
+      notesLimit: { type: "integer", description: "Character limit for the Agent notes block." },
+      profileLimit: { type: "integer", description: "Character limit for the About you block." },
+      nudgeInterval: { type: "integer", description: "Messages between memory reminders (0 turns reminders off)." },
+    },
+    additionalProperties: false,
+  },
+  tools: {
+    type: "object",
+    description:
+      "Partial map of Staf tool capability IDs to true or false. Cannot grant manage_agents (only the person can grant that in Tools).",
+    additionalProperties: { type: "boolean" },
+  },
+  avatar: {
+    type: "object",
+    description:
+      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }.',
+  },
+} as const;
+
 const APP_PROPERTY = { type: "string", description: "The app's slug, the folder name in apps/<slug>/index.html." } as const;
 const COLLECTION_PROPERTY = {
   type: "string",
@@ -509,56 +559,69 @@ const STAF_TOOLS = [
   {
     name: "update_my_profile",
     description:
-      "Update this agent's own profile: name, avatar, instructions (AGENTS.md), default provider (harness), model, reasoning effort, fast mode, command networking, memory limits, or tool permissions. Only fields that you include are changed. Extra writable folders cannot be changed by this tool. In interactive chat, changes apply immediately; during a scheduled run, Staf waits for the person's approval before saving.",
+      "Update this agent's own profile: name, avatar, instructions (AGENTS.md), default provider (harness), model, reasoning effort, fast mode, command networking, memory limits, or tool permissions. Only fields that you include are changed. Extra writable folders and manage_agents grants cannot be set by this tool. In interactive chat, changes apply immediately; during a scheduled run, Staf waits for the person's approval before saving.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
+      properties: PROFILE_FIELD_PROPERTIES,
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_agents",
+    description:
+      "List all of this person's agents with concise summaries (ID, name, avatar, default provider/model, command network, instructions preview, enabled tools) along with available providers, tool catalog, and avatar options.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_agent",
+    description:
+      "Read one of this person's agents in full, including its complete AGENTS.md instructions, settings, avatar, memory limits, and enabled tools. Always call this before update_agent so you preserve existing instructions and settings unless you intend to change them.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["agentId"],
       properties: {
-        name: { type: "string", description: "Display name for this agent (1 to 60 characters)." },
-        instructions: {
+        agentId: { type: "string", description: 'The ID of the agent to inspect (from list_agents, such as "travel").' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_agent",
+    description:
+      "Create a new agent for this person with a name, instructions (AGENTS.md), and optional settings (provider/harness, model, reasoning effort, fast mode, command network, memory limits, tool permissions, avatar, and optional exact ID). Cannot set writableFolders or grant manage_agents. Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: {
+        id: {
           type: "string",
-          description: "Full replacement text for this agent's AGENTS.md instructions (up to 50,000 characters; empty string clears it).",
-        },
-        harness: {
-          type: "string",
-          description: 'Default model provider ID for new conversations (from get_my_profile availableProviders, such as "chatgpt" or "claude-subscription").',
-        },
-        model: {
-          type: ["string", "null"],
-          description: "Default model ID, or null to use the provider's default model.",
-        },
-        effort: {
-          type: ["string", "null"],
-          description: 'Default reasoning level, such as "low", "medium", or "high", or null for the model default.',
-        },
-        fast: {
-          type: "boolean",
-          description: "Whether to use the provider's fast mode by default.",
-        },
-        network: {
-          type: "boolean",
-          description: "Whether sandboxed shell commands may reach the public internet.",
-        },
-        memory: {
-          type: "object",
-          description: "Per-agent memory limits and reminder interval (only supplied fields change).",
-          properties: {
-            notesLimit: { type: "integer", description: "Character limit for the Agent notes block." },
-            profileLimit: { type: "integer", description: "Character limit for the About you block." },
-            nudgeInterval: { type: "integer", description: "Messages between memory reminders (0 turns reminders off)." },
-          },
-          additionalProperties: false,
-        },
-        tools: {
-          type: "object",
-          description: "Partial map of Staf tool capability IDs (from get_my_profile availableTools) to true or false.",
-          additionalProperties: { type: "boolean" },
-        },
-        avatar: {
-          type: "object",
           description:
-            'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }.',
+            'Optional exact folder ID slug (lowercase letters, digits, and hyphens, such as "morning-brief"). Must not already exist. Omit to derive a unique ID from the name.',
         },
+        ...PROFILE_FIELD_PROPERTIES,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_agent",
+    description:
+      "Update one of this person's existing agents: name, avatar, instructions (AGENTS.md), default provider (harness), model, reasoning effort, fast mode, command networking, memory limits, or tool permissions. Only fields that you include are changed. Cannot set writableFolders or grant manage_agents. Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["agentId"],
+      properties: {
+        agentId: { type: "string", description: "The ID of the agent to update (from list_agents)." },
+        ...PROFILE_FIELD_PROPERTIES,
       },
       additionalProperties: false,
     },
@@ -908,6 +971,14 @@ export class StafTools {
           return success(this.handleGetMyProfile(run));
         case "update_my_profile":
           return success(await this.handleUpdateMyProfile(run, args));
+        case "list_agents":
+          return success(this.handleListAgents(run));
+        case "get_agent":
+          return success(this.handleGetAgent(run, args));
+        case "create_agent":
+          return success(await this.handleCreateAgent(run, args));
+        case "update_agent":
+          return success(await this.handleUpdateAgent(run, args));
         case "gmail_search":
           return success(await this.handleGmailSearch(run, args));
         case "gmail_get_message":
@@ -1292,6 +1363,170 @@ export class StafTools {
     if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
     return {
       profile: this.formatAgentProfile(agent),
+      ...this.profileCatalogMetadata(),
+    };
+  }
+
+  private async handleUpdateMyProfile(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.applyProfileUpdate(run, run.agentId, "update_my_profile", args);
+  }
+
+  private handleListAgents(run: RunContext): Record<string, unknown> {
+    const list = this.deps.agents.list(run.personId);
+    return {
+      count: list.length,
+      agents: list.map((agent) => {
+        const trimmed = agent.instructions.trim();
+        return {
+          id: agent.id,
+          name: agent.name,
+          isSelf: agent.id === run.agentId,
+          avatar: agent.avatar,
+          harness: agent.harness,
+          harnessLabel: this.deps.harnesses.get(agent.harness)?.label ?? agent.harness,
+          model: agent.model,
+          effort: agent.effort,
+          fast: agent.fast,
+          network: agent.access.network,
+          instructionsLength: agent.instructions.length,
+          instructionsPreview: trimmed.length > 240 ? `${trimmed.slice(0, 240)}…` : trimmed,
+          enabledTools: Object.entries(agent.tools)
+            .filter(([, enabled]) => enabled)
+            .map(([id]) => id),
+        };
+      }),
+      ...this.profileCatalogMetadata(),
+    };
+  }
+
+  private handleGetAgent(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const agentId = requireString(args.agentId, "Provide the agentId of the agent to read.");
+    const agent = this.deps.agents.get(agentId, run.personId);
+    if (!agent) throw new ToolInputError(`There is no agent with ID "${agentId}".`);
+    return {
+      isSelf: agent.id === run.agentId,
+      profile: this.formatAgentProfile(agent),
+    };
+  }
+
+  private async handleCreateAgent(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const { input, exactId } = parseAgentCreate(args, this.deps.agents.defaultHarness());
+    checkNonDelegableTools(undefined, input.tools);
+    this.deps.chat.checkHarness(input.harness, null);
+    this.deps.agents.validateCreate(input, run.personId, exactId);
+
+    if (run.trigger === "schedule") {
+      const decision = await this.deps.requests.requestApproval(run, {
+        toolName: "create_agent",
+        title: "Create agent",
+        summary: `Create a new agent named "${input.name}".`,
+        details: describeAgentCreate(input, exactId),
+      });
+      if (decision.decision !== "approved") {
+        return {
+          created: false,
+          approved: false,
+          decision: decision.decision,
+          reason: decision.note ?? "The person did not approve creating this agent.",
+        };
+      }
+      this.requireToolAccess(run, "create_agent");
+      checkNonDelegableTools(undefined, input.tools);
+      this.deps.chat.checkHarness(input.harness, null);
+      this.deps.agents.validateCreate(input, run.personId, exactId);
+    }
+
+    const created = this.deps.agents.create(input, run.personId, exactId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+
+    return {
+      created: true,
+      ...(run.trigger === "schedule" ? { approved: true } : {}),
+      profile: this.formatAgentProfile(created),
+    };
+  }
+
+  private async handleUpdateAgent(
+    run: RunContext,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const agentId = requireString(args.agentId, "Provide the agentId of the agent to update.");
+    const { agentId: _ignored, ...rest } = args;
+    return this.applyProfileUpdate(run, agentId, "update_agent", rest);
+  }
+
+  private async applyProfileUpdate(
+    run: RunContext,
+    targetAgentId: string,
+    toolName: "update_my_profile" | "update_agent",
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const current = this.deps.agents.get(targetAgentId, run.personId);
+    if (!current) {
+      throw new ToolInputError(
+        toolName === "update_my_profile"
+          ? `The agent "${targetAgentId}" no longer exists.`
+          : `There is no agent with ID "${targetAgentId}".`,
+      );
+    }
+
+    const { edit, changedFields } = parseProfileEdit(args);
+    checkNonDelegableTools(current.tools, edit.tools);
+    if (edit.harness !== undefined) {
+      this.deps.chat.checkHarness(edit.harness, null);
+    }
+    this.deps.agents.validateUpdate(targetAgentId, edit, run.personId);
+
+    if (run.trigger === "schedule") {
+      const decision = await this.deps.requests.requestApproval(run, {
+        toolName,
+        title: "Update agent profile",
+        summary: `Update ${current.name}'s profile (${changedFields.join(", ")}).`,
+        details: [
+          ...(toolName === "update_agent" ? [{ label: "Agent", value: `${current.name} (${current.id})` }] : []),
+          ...describeProfileEdit(current, edit),
+        ],
+      });
+      if (decision.decision !== "approved") {
+        return {
+          updated: false,
+          approved: false,
+          decision: decision.decision,
+          reason: decision.note ?? "The person did not approve updating this agent's profile.",
+        };
+      }
+      this.requireToolAccess(run, toolName);
+      const latest = this.deps.agents.get(targetAgentId, run.personId);
+      if (!latest) throw new ToolInputError(`The agent "${targetAgentId}" no longer exists.`);
+      checkNonDelegableTools(latest.tools, edit.tools);
+      if (edit.harness !== undefined) {
+        this.deps.chat.checkHarness(edit.harness, null);
+      }
+      this.deps.agents.validateUpdate(targetAgentId, edit, run.personId);
+    }
+
+    const updated = this.deps.agents.update(targetAgentId, edit, run.personId);
+    if (edit.tools !== undefined) {
+      this.deps.chat.resetSessionsForAgent(updated.id, run.personId);
+    }
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+
+    return {
+      updated: true,
+      ...(run.trigger === "schedule" ? { approved: true } : {}),
+      changedFields,
+      profile: this.formatAgentProfile(updated),
+    };
+  }
+
+  private profileCatalogMetadata(): Record<string, unknown> {
+    return {
       availableProviders: [...this.deps.harnesses.values()].map((harness) => ({
         id: harness.id,
         label: harness.label,
@@ -1307,55 +1542,6 @@ export class StafTools {
         solids: AVATAR_SOLIDS,
         glows: AVATAR_GLOWS,
       },
-    };
-  }
-
-  private async handleUpdateMyProfile(
-    run: RunContext,
-    args: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    const current = this.deps.agents.get(run.agentId, run.personId);
-    if (!current) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
-
-    const { edit, changedFields } = parseProfileEdit(args);
-    if (edit.harness !== undefined) {
-      this.deps.chat.checkHarness(edit.harness, null);
-    }
-    this.deps.agents.validateUpdate(run.agentId, edit, run.personId);
-
-    if (run.trigger === "schedule") {
-      const decision = await this.deps.requests.requestApproval(run, {
-        toolName: "update_my_profile",
-        title: "Update agent profile",
-        summary: `Update ${current.name}'s profile (${changedFields.join(", ")}).`,
-        details: describeProfileEdit(current, edit),
-      });
-      if (decision.decision !== "approved") {
-        return {
-          updated: false,
-          approved: false,
-          decision: decision.decision,
-          reason: decision.note ?? "The person did not approve updating this agent's profile.",
-        };
-      }
-      this.requireToolAccess(run, "update_my_profile");
-      if (edit.harness !== undefined) {
-        this.deps.chat.checkHarness(edit.harness, null);
-      }
-      this.deps.agents.validateUpdate(run.agentId, edit, run.personId);
-    }
-
-    const updated = this.deps.agents.update(run.agentId, edit, run.personId);
-    if (edit.tools !== undefined) {
-      this.deps.chat.resetSessionsForAgent(updated.id, run.personId);
-    }
-    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
-
-    return {
-      updated: true,
-      ...(run.trigger === "schedule" ? { approved: true } : {}),
-      changedFields,
-      profile: this.formatAgentProfile(updated),
     };
   }
 
@@ -1760,12 +1946,85 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "attach_file",
   "request_secret",
   "update_my_profile",
+  "create_agent",
+  "update_agent",
   "gmail_send_message",
   "gmail_modify_labels",
   "calendar_create_event",
   "calendar_update_event",
   "calendar_delete_event",
 ]);
+
+/** Prevents any agent from granting manage_agents to itself or to another agent. */
+function checkNonDelegableTools(
+  currentTools: Partial<Record<StafToolId, boolean>> | undefined,
+  requestedTools: Partial<Record<StafToolId, boolean>> | undefined,
+): void {
+  if (requestedTools?.manage_agents === true && currentTools?.manage_agents !== true) {
+    throw new ToolInputError("Only the person can grant manage_agents in an agent's Tools tab.");
+  }
+}
+
+type AgentCreateInput = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
+  Pick<AgentEdit, "memory" | "tools" | "network" | "avatar">;
+
+function parseAgentCreate(
+  args: Record<string, unknown>,
+  defaultHarness: string,
+): { input: AgentCreateInput; exactId?: string } {
+  const { id: rawId, ...rest } = args;
+  const exactId = optionalString(rawId, "id");
+  if (rest.name === undefined) {
+    throw new ToolInputError("Give the new agent a name.");
+  }
+  const { edit } = parseProfileEdit(rest);
+  return {
+    exactId,
+    input: {
+      name: edit.name!,
+      harness: edit.harness ?? defaultHarness,
+      model: edit.model ?? null,
+      effort: edit.effort ?? null,
+      fast: edit.fast ?? false,
+      instructions: edit.instructions ?? "",
+      ...(edit.network !== undefined ? { network: edit.network } : {}),
+      ...(edit.memory ? { memory: edit.memory } : {}),
+      ...(edit.tools ? { tools: edit.tools } : {}),
+      ...(edit.avatar ? { avatar: edit.avatar } : {}),
+    },
+  };
+}
+
+function describeAgentCreate(input: AgentCreateInput, exactId?: string): ApprovalDetailRow[] {
+  const rows: ApprovalDetailRow[] = [
+    { label: "Name", value: exactId ? `${input.name} (${exactId})` : input.name },
+    { label: "Provider", value: input.model ? `${input.harness} · ${input.model}` : input.harness },
+  ];
+  if (input.effort) rows.push({ label: "Reasoning", value: input.effort });
+  if (input.fast) rows.push({ label: "Fast mode", value: "On" });
+  if (input.network !== undefined) {
+    rows.push({ label: "Command network", value: input.network ? "On" : "Off" });
+  }
+  if (input.avatar) {
+    rows.push({
+      label: "Avatar",
+      value:
+        input.avatar.kind === "bot"
+          ? `${input.avatar.shape} (${input.avatar.color})`
+          : input.avatar.kind === "letters"
+            ? `"${input.avatar.text}" (${input.avatar.color})`
+            : "Uploaded image",
+    });
+  }
+  if (input.tools && Object.keys(input.tools).length > 0) {
+    const parts = Object.entries(input.tools).map(([id, enabled]) => `${id}: ${enabled ? "on" : "off"}`);
+    rows.push({ label: "Tools", value: parts.join(", ") });
+  }
+  if (input.instructions.trim()) {
+    rows.push({ label: "Instructions", value: preview(input.instructions) });
+  }
+  return rows;
+}
 
 function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; changedFields: string[] } {
   if (args.writableFolders !== undefined) {

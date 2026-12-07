@@ -88,8 +88,8 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
           <div>
             <h3 className="tools-section-title">Staf tools</h3>
             <p className="tasks-intro">
-              Tool permissions for {agent.name} on models that support tool calls. All default tools start enabled;
-              turn off any tool that this agent should not use.
+              Tool permissions for {agent.name} on models that support tool calls. Everyday tools start on; opt-in
+              tools such as Manage other agents start off until you turn them on.
             </p>
           </div>
           {hasCustom && (
