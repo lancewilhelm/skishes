@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { agentInitial } from "../sidebar.ts";
 import {
   dismissError,
@@ -9,12 +9,12 @@ import {
   showAppSource,
   startThread,
   toggleAppPanel,
-  useAgentApps,
   useAuth,
   useStore,
 } from "../store.ts";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { AppView } from "./AppView.tsx";
+import { AppsView } from "./AppsView.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -81,6 +81,8 @@ export function App() {
           <Notices />
           {page.kind === "threads" ? (
             <ThreadsView key={agentId} />
+          ) : page.kind === "apps" ? (
+            <AppsView key={agentId} />
           ) : page.kind === "app" ? (
             <AppView key={`${agentId}/${page.slug}`} agentId={agentId} slug={page.slug} />
           ) : (
@@ -95,10 +97,17 @@ export function App() {
   );
 }
 
+const AGENT_TABS = [
+  { kind: "feed", label: "Feed" },
+  { kind: "threads", label: "Threads" },
+  { kind: "apps", label: "Apps" },
+] as const;
+
 /**
- * The bar above the open page. The feed, the Threads tab, and an app show the agent with
- * Feed and Threads tabs and a tab for each app. A thread shows its title and a way back to
- * the agent.
+ * The bar above the open page. The feed, the Threads tab, and the Apps tab show the agent
+ * with its Feed, Threads, and Apps tabs. A thread shows its title and a way back to the
+ * agent. An open app shows its name, a way back to the Apps tab, and its Chat, Source, and
+ * History buttons.
  */
 function ViewHeader({ onMenu }: { onMenu: () => void }) {
   const view = useStore((s) => s.view);
@@ -107,15 +116,13 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
     const id = s.view.page.kind === "thread" ? s.view.page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
   });
-  const apps = useAgentApps(view.agentId);
+  const appName = useStore((s) => {
+    const slug = s.view.page.kind === "app" ? s.view.page.slug : null;
+    return s.apps[s.view.agentId]?.find((app) => app.slug === slug)?.name ?? null;
+  });
   const appPanel = useStore((s) => s.appPanel);
   const sourceOpen = useStore((s) => s.appSource);
-  const tabs = useRef<HTMLDivElement>(null);
   const { page } = view;
-  const tabKey = page.kind === "app" ? `app:${page.slug}` : page.kind;
-  useEffect(() => {
-    tabs.current?.querySelector(".selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [tabKey, apps.length]);
   const back = (
     <button
       type="button"
@@ -148,46 +155,71 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
           {back}
           <h1 className="view-head-title">New thread with {name}</h1>
         </>
+      ) : page.kind === "app" ? (
+        <>
+          <button
+            type="button"
+            className="view-head-back"
+            onClick={() => openAgent(view.agentId, { kind: "apps" })}
+            aria-label="Back to apps"
+            title="Back to apps"
+          >
+            <Icon name="back" size={16} />
+            <span className="view-head-back-label">Apps</span>
+          </button>
+          <h1 className="view-head-title">{appName ?? "App"}</h1>
+          <div className="view-head-actions app-head-actions">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => toggleAppPanel("chat")}
+              aria-pressed={appPanel === "chat"}
+              aria-label="Chat"
+              title="Chat"
+            >
+              <Icon name="chat" size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => showAppSource(true)}
+              aria-pressed={sourceOpen}
+              aria-label="Source"
+              title="Source"
+            >
+              <Icon name="code" size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => toggleAppPanel("history")}
+              aria-pressed={appPanel === "history"}
+              aria-label="History"
+              title="History"
+            >
+              <Icon name="history" size={16} />
+            </button>
+          </div>
+        </>
       ) : (
         <>
           <span className="agent-badge view-head-avatar" aria-hidden="true">
             {agentInitial(name)}
           </span>
           <h1 className="view-head-title">{name}</h1>
-          <div className="view-tabs" role="tablist" aria-label={name} ref={tabs}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={page.kind === "feed"}
-              className={page.kind === "feed" ? "selected" : undefined}
-              onClick={() => openAgent(view.agentId)}
-            >
-              Feed
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={page.kind === "threads"}
-              className={page.kind === "threads" ? "selected" : undefined}
-              onClick={() => openAgent(view.agentId, { kind: "threads" })}
-            >
-              Threads
-            </button>
-            {apps.map((app) => {
-              const selected = page.kind === "app" && page.slug === app.slug;
-              return (
-                <button
-                  key={app.slug}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  className={selected ? "selected" : undefined}
-                  onClick={() => openAgent(view.agentId, { kind: "app", slug: app.slug })}
-                >
-                  {app.name}
-                </button>
-              );
-            })}
+          <div className="view-tabs" role="tablist" aria-label={name}>
+            {AGENT_TABS.map((tab) => (
+              <button
+                key={tab.kind}
+                type="button"
+                role="tab"
+                aria-selected={page.kind === tab.kind}
+                className={page.kind === tab.kind ? "selected" : undefined}
+                onClick={() => openAgent(view.agentId, { kind: tab.kind })}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
           <div className="view-head-actions">
             {page.kind === "threads" && (
@@ -201,40 +233,6 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
                 <Icon name="compose" size={16} />
                 <span>New thread</span>
               </button>
-            )}
-            {page.kind === "app" && (
-              <>
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => toggleAppPanel("chat")}
-                  aria-pressed={appPanel === "chat"}
-                  aria-label="Chat"
-                  title="Chat"
-                >
-                  <Icon name="chat" size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => showAppSource(true)}
-                  aria-pressed={sourceOpen}
-                  aria-label="Source"
-                  title="Source"
-                >
-                  <Icon name="code" size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => toggleAppPanel("history")}
-                  aria-pressed={appPanel === "history"}
-                  aria-label="History"
-                  title="History"
-                >
-                  <Icon name="history" size={16} />
-                </button>
-              </>
             )}
           </div>
         </>

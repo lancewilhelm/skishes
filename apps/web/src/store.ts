@@ -288,7 +288,6 @@ const NO_TASKS: ScheduledTask[] = [];
 const NO_CONNECTIONS: ConnectionSummary[] = [];
 const NO_PROPOSALS: MemoryEntry[] = [];
 const NO_REQUESTS: PendingRequest[] = [];
-const NO_APPS: AppSummary[] = [];
 
 /** The harnesses from the last status check. The fallback is one shared array, because a
  *  new array on every read makes useSyncExternalStore render forever. */
@@ -308,10 +307,6 @@ export function useAgentTasks(agentId: string): ScheduledTask[] {
 
 export function useAgentMemory(agentId: string): AgentMemorySnapshot | null {
   return useStore((s) => s.memories[agentId] ?? null);
-}
-
-export function useAgentApps(agentId: string): AppSummary[] {
-  return useStore((s) => s.apps[agentId] ?? NO_APPS);
 }
 
 export function useAgentArtifacts(agentId: string): AgentArtifactsResponse | null {
@@ -562,7 +557,7 @@ export function onAppRecordsChanged(listener: (notice: AppRecordsNotice) => void
   return () => recordListeners.delete(listener);
 }
 
-/** Loads an agent's apps. An open app that is gone leaves for the agent's feed. */
+/** Loads an agent's apps. An open app that is gone leaves for the agent's Apps tab. */
 async function loadApps(agentId: string): Promise<void> {
   const newest = startLoad(`apps:${agentId}`);
   try {
@@ -571,7 +566,7 @@ async function loadApps(agentId: string): Promise<void> {
     set((current) => ({ apps: { ...current.apps, [agentId]: list } }));
     const { agentId: openAgentId, page } = state.view;
     if (openAgentId === agentId && page.kind === "app" && !list.some((app) => app.slug === page.slug)) {
-      navigate(feedView(agentId), { replace: true });
+      navigate({ agentId, page: { kind: "apps" } }, { replace: true });
     }
   } catch (error) {
     report(error);

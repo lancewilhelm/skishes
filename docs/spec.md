@@ -723,7 +723,7 @@ is a page that an agent keeps and that has saved data.
 
 | | Widget | Personal app |
 |---|---|---|
-| Where it lives | Inside one reply | On its agent, as a tab next to **Feed** and **Threads** |
+| Where it lives | Inside one reply | On its agent, in the **Apps** tab |
 | Its data | Written into the HTML when the agent makes it | Records that Staf stores, which the page and the agent both read and change |
 | How it changes | The agent sends a new widget | The person uses the page, or asks the agent to change it |
 | Example | "Chart my spending this month" | A task board |
@@ -772,13 +772,20 @@ call Staf's API and that only the person who owns the thread can load it.
 
 #### Personal apps
 
-A personal app is a small web app that Staf hosts for one agent. The person uses it in a
-tab next to **Feed** and **Threads**, changes it by talking to the agent or by editing its
-source, and can go back to any earlier version.
+A personal app is a small web app that Staf hosts for one agent. The person opens it from
+the agent's **Apps** tab, next to **Feed** and **Threads**, changes it by talking to the
+agent or by editing its source, and can go back to any earlier version.
+
+**Apps tab.** The agent's header always shows **Feed**, **Threads**, and **Apps**, so the
+tabs stay in place whether or not the agent has apps. **Apps** lists the agent's apps with
+when each one last changed. Opening one works like opening a thread: the header shows a
+way back to **Apps**, the app's name, and the app's **Chat**, **Source**, and **History**
+buttons. Each app does not get a tab of its own, because the header has room for only a
+few tabs, and a phone has room for fewer.
 
 **Where an app lives.** Each app is a folder in the agent's workspace,
 `apps/<slug>/index.html`. The slug uses lowercase letters, digits, and hyphens. The page's
-`<title>` is the tab's name. The agent makes and changes an app with its file tools, as it
+`<title>` is the app's name. The agent makes and changes an app with its file tools, as it
 does with any other file. Everything goes in `index.html`, because the sandbox cannot load
 a second file from the app's folder.
 
@@ -844,7 +851,7 @@ Apps are for the web app. The CLI and messaging apps reach app data through the 
 
 Build apps in three pull requests, each checked in the running app before the next:
 
-1. **Apps and versions. Built.** The agent tabs for apps, hosting, versions after each
+1. **Apps and versions. Built.** The **Apps** tab, hosting, versions after each
    turn, **History** with preview and restore, and a page that reloads when the agent
    changes it. Check: ask the agent for a budget calculator, ask for a change, open the
    first version, and restore it.
@@ -858,6 +865,7 @@ Build apps in three pull requests, each checked in the running app before the ne
 
 Later work, after real use:
 
+- Pinning an app to the agent's header, next to **Feed**, **Threads**, and **Apps**.
 - Agent runs that a change in an app starts, using scheduled task triggers.
 - A home page for each person that shows apps from several agents.
 - Apps that several people in the household share, such as a grocery list. Today every

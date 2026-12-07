@@ -1,23 +1,28 @@
 # Personal apps
 
-An agent's app is a page in its workspace, `apps/<slug>/index.html`, that shows as a tab after
-**Feed** and **Threads**, named after the page's `<title>`. The page runs in the same sandbox as
+An agent's app is a page in its workspace, `apps/<slug>/index.html`, named after the page's
+`<title>`. The agent's header always shows **Feed**, **Threads**, and **Apps**, and **Apps** lists
+the agent's apps. An open app shows `Back to apps`, its name, and **Chat**, **Source**, and
+**History**. The page runs in the same sandbox as
 a widget and fills the main pane. Staf saves a version whenever an agent turn changes the page,
 with the request as its note. **History** lists the versions, shows an old one in the frame, and
-restores it as a new version. An open app reloads when a turn changes it, and its tab goes away
-when its folder does.
+restores it as a new version. An open app reloads when a turn changes it, and the page goes back
+to the Apps list when the app's folder goes away.
 
 ## Sub-features
 
-- `apps-tab` shows `tab: <title>` in `tablist: <agent>` and the page in `Iframe: <title>`.
+- `apps-list` shows `tab: Apps` for every agent. With no apps it says `No apps yet.`, and with
+  apps it lists `<agent>'s apps · N` and a `button: <title>` for each one.
+- `apps-open` opens an app from the list at `/a/<agent>/apps/<slug>`, with
+  `button: Back to apps`, `heading: <title>`, and the page in `Iframe: <title>`.
 - `apps-version-after-turn` saves version 1 for a new app and one more version for each turn
   that changed the page, with the turn's request as the note.
 - `apps-history` lists `Version N, current` first, then older versions, each with its author
   and note.
 - `apps-view-version` shows `Viewing version N · Restore · Back to current` above the frame.
 - `apps-restore` writes the old page back and adds `You · Restored version N`.
-- `apps-live-reload` shows a changed page in an open tab without a page reload.
-- `apps-removed` returns to the feed when the open app's folder is removed.
+- `apps-live-reload` shows a changed page in an open app without a page reload.
+- `apps-removed` returns to the Apps list when the open app's folder is removed.
 - `apps-chat` opens `button: Chat` as a panel whose first message starts a thread with
   `"app": "<slug>"`. The agent's answer streams there, and the app reloads after it.
 - `apps-source` opens `button: Source` as `form: Source` with `textbox: Page source`.
@@ -25,19 +30,20 @@ when its folder does.
 - `apps-source-conflict` refuses a save when a turn changed the page after the editor opened.
   The editor keeps the text and shows `The agent changed this app while you were editing.`
 - `apps-keep` adds `Keep <file name> as app` to a widget. It makes a new app on the thread's
-  agent at version 1, `You · Kept from a reply`, and opens its tab.
+  agent at version 1, `You · Kept from a reply`, and opens it.
 - `apps-data` lets the page list, add, change, and delete records through `staf.records`.
   A write from the page, the API, or the agent's `app_records` tools reaches an open page
   without a reload, and the records outlast a page reload.
 - `apps-data-old-version` refuses page writes while History shows an old version, with
   `This is an old version, so it can only read data.`
-- `apps-phone` keeps the page free of sideways scroll at 375 pixels, scrolls the tab row
-  instead, and shows **History** as a full-width sheet.
+- `apps-phone` keeps the Apps list and an open app free of sideways scroll at 375 pixels and
+  shows **History** as a full-width sheet.
 
 ## How to get to it (user POV)
 
-- Ask the agent to build an app that you can keep. Its tab appears after the turn.
-- The tab row in the agent's header, or the address `/a/<agent>/apps/<slug>`.
+- Ask the agent to build an app that you can keep. It appears under **Apps** after the turn.
+- The **Apps** tab in the agent's header (`/a/<agent>/apps`), or the address
+  `/a/<agent>/apps/<slug>`.
 - `button: History` in the header while an app is open.
 
 ## Driving it with staf-verify
@@ -55,10 +61,14 @@ Preconditions:
   `$V cli ask "Build me a budget calculator"`. Second view:
   `curl -s "$STAF_BASE_URL/api/agents/default/apps"` lists `"slug":"budget"`,
   `"name":"Budget calculator"`, and `"version":1`.
-- **Open its tab.** Run `$V browser open /a/default/apps/budget` and
-  `$V browser wait-role --role tab --name "Budget calculator"`. The snapshot has `tab: Feed`,
-  `tab: Threads`, and `tab: Budget calculator`, and `button: History`.
-- **Change it.** With the tab open, change the heading in the file to `Monthly budget v2` and
+- **Apps list.** Run `$V browser open /a/default/apps` and
+  `$V browser wait-role --role button --name "Budget calculator"`. The snapshot has `tab: Feed`,
+  `tab: Threads`, and `tab: Apps`, and the list `Staf's apps · 1`.
+- **Open it.** Click `--role button --name "Budget calculator"`. The address is
+  `/a/default/apps/budget`, and the header has `button: Back to apps`,
+  `heading: Budget calculator`, `button: Chat`, `button: Source`, and `button: History`.
+  `Back to apps` returns to `/a/default/apps`.
+- **Change it.** With the app open, change the heading in the file to `Monthly budget v2` and
   run `$V cli ask "Add a savings row"`. The frame shows the new heading without a reload.
   `curl -s "$STAF_BASE_URL/api/agents/default/apps/budget/versions"` lists version 2 first, with
   the note `Add a savings row`.
@@ -87,7 +97,7 @@ Preconditions:
   Keeping it again makes `pantry-widget-2`.
 - **App data.** Write `apps/board/index.html` as a small Kanban board that keeps cards in the
   `cards` collection with `staf.records` and redraws on `staf.records.onChange`, and run a fake
-  turn. Open its tab. The browser commands cannot reach inside the frame, so drive it with
+  turn. Open it. The browser commands cannot reach inside the frame, so drive it with
   `bun .claude/skills/verify-staf/scripts/app-frame.ts`: `type 'input' 'Pay taxes'` adds a card,
   and `drag 'article' 'section:nth-of-type(2)'` moves it. Second view:
   `curl -s "$STAF_BASE_URL/api/agents/default/apps/board/records/cards"` shows the change.
@@ -98,15 +108,15 @@ Preconditions:
 - **Old version.** View version 1 from History and try to add a card. The page reports
   `This is an old version, so it can only read data.`, and the records do not change.
 - **Removed app.** Move `apps/budget` out of `apps/` and run `$V cli ask "tidy up"`. The
-  address becomes `/a/default`, and the tab is gone.
-- **Phone.** Repeat **Open its tab** and **History** with a 375-pixel viewport. Check
+  address becomes `/a/default/apps`, and the list no longer has the app.
+- **Phone.** Repeat **Apps list**, **Open it**, and **History** with a 375-pixel viewport. Check
   `document.documentElement.scrollWidth <= innerWidth` with `$V browser eval`, and take
   screenshots into `evidence/apps/`.
 - **Real model.** In a `$V up --real` run, ask ChatGPT with
   `$V cli ask --harness chatgpt --effort low` to "build me an app I can keep: a tip calculator".
   Then ask for a change in the same thread with `--thread <id>`. The apps list shows the app,
   its versions list has two entries with the two requests as notes, and the replies tell the
-  person to open the tab instead of attaching the page. Then open the app's Chat panel in the
+  person to open it from **Apps** instead of attaching the page. Then open the app's Chat panel in the
   browser and ask for a change. The agent edits `apps/<slug>/index.html`, and a new version has
   the request as its note.
   Then ask in the same run for "a Kanban board app with To do, Doing, and Done, starting with two
@@ -125,5 +135,3 @@ Preconditions:
   another address, such as a `data:` page, the script cannot reach it.
 - The browser window cannot shrink below 500 pixels. Hold a 375-pixel device-metrics override
   over CDP for the phone step, and confirm it with `innerWidth`.
-- On a phone, opening an app tab scrolls the tab row so that the tab is visible, which can
-  move **Feed** off screen to the left.

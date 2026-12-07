@@ -21,6 +21,16 @@ its own colors rather than leaving each agent to guess them. The buttons first f
 the page's top-right corner, but pages often put their own controls there, such as a time
 range menu, so the buttons moved to the space below the widget, which the page never uses.
 
+## 2026-12-07 — Apps open from one Apps tab
+
+An agent's header always shows **Feed**, **Threads**, and **Apps**. The **Apps** tab
+lists the agent's apps, and an open app shows a way back to that list, like an open
+thread. Apps no longer get a tab each.
+
+Why: a tab for every app crowded the header, and on a phone the tab row had to scroll,
+which pushed **Feed** off screen. One fixed tab keeps the header the same for every agent.
+Pinning a favorite app to the header can come later, after people use apps.
+
 ## 2026-12-07 — Staf keeps app versions in its database, not in git
 
 Staf saves a version of each personal app's page in `staf.db` after every agent turn
