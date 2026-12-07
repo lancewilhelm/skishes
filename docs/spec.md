@@ -344,7 +344,10 @@ Each slice is used live before the next one starts.
        `staf.db` (`GET` and `PATCH /api/preferences`, plus `preferences.changed` live
        events) so that appearance settings sync across every browser and device, using
        `localStorage` only as a pre-paint cache and migrating older browser-local settings
-       once on first connect.
+       once on first connect. The one exception is **Installed app → Extra top
+       padding**, which each device keeps in `localStorage`. It adds space above the top
+       bars only in the installed app (`display-mode: standalone`), because recent iOS
+       versions blur a band below the status bar in Home Screen web apps.
      - **Agent settings panel:** Move agent creation, editing, and deletion out of global
        Settings into a dedicated slide-over panel opened from the sidebar, structured with
        a section nav (**Profile** now, ready for **Scheduled tasks** and **Memory**). Keep

@@ -154,7 +154,7 @@ $V browser click --role button --name "New thread"
 $V browser fill --role textbox --name Message --value "hello"
 $V browser select --role combobox --name "Interval unit" --value minutes   # pick a <select> option
 $V browser hover --role link --name "Open x.html" # move the pointer there, without a click
-$V browser press Enter                             # Enter, Escape, or Tab
+$V browser press Enter                             # Enter, Escape, Tab, ArrowLeft, or ArrowRight
 $V browser wait --text "You said: hello"           # waits up to 10 s (--timeout ms)
 $V browser wait-gone --text "Thinking"
 $V browser wait-role --role button --name "Stop the answer" --gone --timeout 120000

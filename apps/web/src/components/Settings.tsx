@@ -51,6 +51,7 @@ import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { confirmAction } from "../confirm.ts";
+import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 
 /** The global settings window: providers, integrations, secrets, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
@@ -906,8 +907,46 @@ function AppearancePane() {
       </Switch>
 
       <p className="field-note">
-        These choices are saved on your Staf host and sync across your browsers and devices.
+        Theme, font, and sidebar choices are saved on your Staf host and sync across your browsers and devices.
       </p>
+
+      <h3 className="appearance-heading">Installed app</h3>
+      <AppTopPadding />
+    </div>
+  );
+}
+
+/**
+ * Extra space above the top bars of the installed app, for iOS versions that blur a band
+ * below the status bar. Saved on this device only, because it depends on the phone.
+ */
+function AppTopPadding() {
+  const [padding, setPadding] = useState(readAppTopPadding);
+  const change = (px: number) => {
+    setPadding(px);
+    writeAppTopPadding(px);
+  };
+
+  return (
+    <div className="top-padding-setting">
+      <label className="top-padding-row">
+        <strong>Extra top padding</strong>
+        <input
+          type="range"
+          aria-label="Extra top padding"
+          min={0}
+          max={APP_TOP_PADDING_MAX}
+          step={2}
+          value={padding}
+          onChange={(event) => change(Number(event.target.value))}
+        />
+        <span className="top-padding-value">{padding} px</span>
+      </label>
+      <span className="field-note">
+        Moves the top bar down when Staf runs from the Home Screen. Recent iOS versions blur a band
+        below the status bar, so raise this until the top bar is sharp. It is saved on this device
+        only and has no effect in a browser tab.
+      </span>
     </div>
   );
 }

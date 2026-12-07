@@ -123,6 +123,39 @@ export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "f
   applyFont(preferences.font);
 }
 
+/**
+ * Extra space above the top bars of the installed app, in pixels. Recent iOS versions blur
+ * a band below the status bar in Home Screen web apps, and this moves controls out of it.
+ * It depends on the phone, so each device keeps its own value instead of syncing it.
+ */
+const TOP_PADDING_KEY = "staf.appTopPadding";
+export const APP_TOP_PADDING_MAX = 48;
+
+export function readAppTopPadding(): number {
+  try {
+    const value = Number(localStorage.getItem(TOP_PADDING_KEY));
+    return Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), APP_TOP_PADDING_MAX) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Sets the extra top padding, which styles.css uses only in the installed app. */
+export function applyAppTopPadding(px: number = readAppTopPadding()): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.style.setProperty("--app-top-padding", `${px}px`);
+}
+
+export function writeAppTopPadding(px: number): void {
+  applyAppTopPadding(px);
+  try {
+    if (px === 0) localStorage.removeItem(TOP_PADDING_KEY);
+    else localStorage.setItem(TOP_PADDING_KEY, String(px));
+  } catch {
+    // The padding still applies for this session.
+  }
+}
+
 if (typeof window !== "undefined") {
   // Follow the system while the theme setting is "system".
   dark?.addEventListener("change", () => {

@@ -9,7 +9,7 @@
 //   click --role <role> --name <name> [--nth N] [--dialog accept|dismiss]
 //   fill --role <role> --name <name> --value <text> [--nth N]
 //   select --role combobox --name <name> --value <option label or value> [--nth N]
-//   press <Enter|Escape|Tab>
+//   press <Enter|Escape|Tab|ArrowLeft|ArrowRight>
 //   wait --text <text> [--timeout ms]      wait until the page text contains <text>
 //   wait-gone --text <text> [--timeout ms] wait until the page text no longer contains <text>
 //   wait-role --role <role> --name <name> [--gone] [--timeout ms]
@@ -220,6 +220,8 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
   Enter: { code: "Enter", keyCode: 13, text: "\r" },
   Escape: { code: "Escape", keyCode: 27 },
   Tab: { code: "Tab", keyCode: 9 },
+  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+  ArrowRight: { code: "ArrowRight", keyCode: 39 },
 };
 
 async function waitForText(cdp: Cdp, text: string, present: boolean, timeoutMs: number): Promise<void> {
