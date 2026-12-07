@@ -250,6 +250,8 @@ export function createApp(options: AppOptions): App {
     store,
     agents,
     apps,
+    bus,
+    harnesses,
     chat,
     scheduler,
     memory,

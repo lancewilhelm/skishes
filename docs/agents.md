@@ -9,8 +9,8 @@ about what it should help with.
 
 ```
 ~/.staf/people/<person-id>/agents/<agent-id>/
-├─ agent.json      settings (you edit this; the agent cannot)
-├─ AGENTS.md       instructions (you edit this; the agent cannot)
+├─ agent.json      settings (outside the sandbox; edited in Staf or via `update_my_profile`)
+├─ AGENTS.md       instructions (outside the sandbox; edited in Staf or via `update_my_profile`)
 ├─ avatar.png      the agent's picture, when its avatar is one (or .jpg, .webp, .gif)
 ├─ workspace/      the agent's working folder
 └─ home/           the agent's home folder
@@ -73,7 +73,10 @@ A widget in a reply has a **Keep as app** button. It copies the page into a new 
 that agent and opens it.
 
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
-file tools and command sandbox protect these files from changes by the agent.
+file tools and command sandbox prevent direct file edits to these files so that an agent
+cannot corrupt its JSON settings or add host folders to `writableFolders`. When an agent
+has the **Edit own profile** (`self_profile`) tool enabled, it can read and update its
+profile safely through `get_my_profile` and `update_my_profile`.
 
 ## Settings
 
@@ -91,7 +94,7 @@ defaults shown.
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`, `app_records`). The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
+| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `integration_setup`, `self_profile`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.

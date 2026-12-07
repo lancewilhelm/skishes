@@ -132,6 +132,10 @@ export function describeStafTool(
       return { kind: "tool", title: "Checked Gmail connection" };
     case "gmail_start_connect":
       return { kind: "tool", title: "Prepared Gmail sign-in link" };
+    case "get_my_profile":
+      return { kind: "tool", title: "Checked own profile" };
+    case "update_my_profile":
+      return { kind: "tool", title: "Updated own profile" };
     case "gmail_search": {
       const q = str("query");
       return { kind: "search", title: q ? `Searched Gmail: ${q}` : "Searched Gmail" };

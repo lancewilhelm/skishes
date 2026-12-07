@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient, type StreamEvent } from "@staf/protocol";
@@ -132,6 +132,8 @@ describe("Native Staf tools", () => {
         "app_records_delete",
         "gmail_setup_status",
         "gmail_start_connect",
+        "get_my_profile",
+        "update_my_profile",
       ]);
 
       // Attach a valid workspace PDF to the active assistant message.
@@ -197,6 +199,7 @@ describe("Native Staf tools", () => {
       app_records: true,
       request_secret: true,
       integration_setup: true,
+      self_profile: true,
       gmail_read: false,
       gmail_write: false,
       calendar_read: false,
@@ -229,6 +232,8 @@ describe("Native Staf tools", () => {
         "app_records_delete",
         "gmail_setup_status",
         "gmail_start_connect",
+        "get_my_profile",
+        "update_my_profile",
       ]);
 
       // Calling a disabled tool returns a clear error instead of executing.
@@ -462,5 +467,255 @@ describe("Native conversation_search and FTS5", () => {
   test("buildFtsQuery quotes tokens safely and skips pure punctuation", () => {
     expect(buildFtsQuery('morning-intel "exact phrase" ???')).toBe('"morning-intel" "exact phrase"');
     expect(buildFtsQuery("   ---   ")).toBe("");
+  });
+});
+
+describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
+  test("reads and updates the agent's own profile in chat, emits agents.changed, and resets sessions on tool changes", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const claude = new GateHarness("claude", "Claude");
+    const { app, paths, client } = startWith([codex, claude]);
+
+    const extraDir = mkdtempSync(join(tmpdir(), "staf-extra-"));
+    const extraDirReal = realpathSync(extraDir);
+    const settingsPath = join(paths.people, "default", "agents", "default", "agent.json");
+    const initialRaw = JSON.parse(await Bun.file(settingsPath).text()) as Record<string, unknown>;
+    initialRaw.writableFolders = [extraDir];
+    initialRaw.customNote = "keep-me";
+    writeFileSync(settingsPath, JSON.stringify(initialRaw, null, 2) + "\n");
+
+    const events: StreamEvent[] = [];
+    const sseStop = new AbortController();
+    const iter = client.events(sseStop.signal)[Symbol.asyncIterator]();
+    expect((await iter.next()).value).toEqual({ type: "ready" });
+    const listening = (async () => {
+      try {
+        for await (const event of { [Symbol.asyncIterator]: () => iter }) {
+          events.push(event);
+          if (event.type === "agents.changed") break;
+        }
+      } catch (error) {
+        if (!sseStop.signal.aborted) throw error;
+      }
+    })();
+
+    const thread = await client.createThread({ agentId: "default" });
+    const started = codex.nextTurn();
+    await client.sendMessage(thread.id, "Update your profile");
+    const req = await started;
+
+    try {
+      expect(req.instructions).toContain("get_my_profile");
+      const current = await callTool(req, "get_my_profile");
+      expect(current.isError).toBe(false);
+      expect(current.data.profile).toMatchObject({
+        id: "default",
+        name: "Staf",
+        harness: "codex",
+        network: true,
+        writableFolders: [extraDirReal],
+      });
+      expect(current.data.availableProviders).toEqual([
+        { id: "codex", label: "ChatGPT" },
+        { id: "claude", label: "Claude" },
+      ]);
+      expect(current.data.availableTools.some((t: { id: string }) => t.id === "self_profile")).toBe(true);
+      expect(current.data.avatarOptions.shapes).toContain("egg");
+
+      // Rejects invalid edits and refuses to touch writableFolders.
+      expect((await callTool(req, "update_my_profile", {})).isError).toBe(true);
+      const blockedFolders = await callTool(req, "update_my_profile", { writableFolders: ["/tmp"] });
+      expect(blockedFolders.isError).toBe(true);
+      expect(blockedFolders.text).toContain("writableFolders");
+      expect((await callTool(req, "update_my_profile", { harness: "missing" })).isError).toBe(true);
+      expect((await callTool(req, "update_my_profile", { tools: { bogus: true } })).isError).toBe(true);
+      expect((await callTool(req, "update_my_profile", { memory: { notesLimit: 10 } })).isError).toBe(true);
+      expect((await callTool(req, "update_my_profile", { avatar: { kind: "image", version: 1 } })).isError).toBe(true);
+
+      // Apply a comprehensive self-edit in interactive chat.
+      const updated = await callTool(req, "update_my_profile", {
+        name: "Dr. Eggbot",
+        instructions: "Design tight Staf agents with clear anti-jobs.",
+        harness: "claude",
+        model: "sonnet",
+        effort: "high",
+        fast: true,
+        network: false,
+        memory: { notesLimit: 3000, nudgeInterval: 5 },
+        tools: { memory: false },
+        avatar: { kind: "bot", shape: "egg", color: "coral" },
+      });
+      expect(updated.isError).toBe(false);
+      expect(updated.data.updated).toBe(true);
+      expect(updated.data.changedFields).toEqual([
+        "name",
+        "instructions",
+        "provider",
+        "model",
+        "effort",
+        "fast",
+        "network",
+        "memory",
+        "tools",
+        "avatar",
+      ]);
+      expect(updated.data.profile).toMatchObject({
+        id: "default",
+        name: "Dr. Eggbot",
+        instructions: "Design tight Staf agents with clear anti-jobs.",
+        harness: "claude",
+        model: "sonnet",
+        effort: "high",
+        fast: true,
+        network: false,
+        memory: { notesLimit: 3000, profileLimit: 1375, nudgeInterval: 5 },
+        avatar: { kind: "bot", shape: "egg", color: "coral" },
+        writableFolders: [extraDirReal],
+      });
+      expect(updated.data.profile.tools.memory).toBe(false);
+      expect(updated.data.profile.tools.self_profile).toBe(true);
+      codex.release();
+      await listening;
+    } finally {
+      codex.release();
+      await app.chat.idle();
+      sseStop.abort();
+    }
+
+    expect(events.some((e) => e.type === "agents.changed")).toBe(true);
+
+    // Check disk state preserved unknown keys and writableFolders, and wrote AGENTS.md.
+    const savedRaw = JSON.parse(await Bun.file(settingsPath).text()) as Record<string, unknown>;
+    expect(savedRaw.writableFolders).toEqual([extraDir]);
+    expect(savedRaw.customNote).toBe("keep-me");
+    expect(await Bun.file(join(paths.people, "default", "agents", "default", "AGENTS.md")).text()).toBe(
+      "Design tight Staf agents with clear anti-jobs.",
+    );
+
+    // Because tools changed during the turn, the session was reset and the next turn gets the new instructions & tools.
+    const nextTurn = codex.nextTurn();
+    await client.sendMessage(thread.id, "Check again");
+    const req2 = await nextTurn;
+    try {
+      expect(req2.sessionId).toBeNull();
+      expect(req2.instructions).toContain("Design tight Staf agents with clear anti-jobs.");
+      expect(toolNames(req2)).not.toContain("memory");
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+  });
+
+  test("requires approval during scheduled runs, blocks background scripts, and respects the self_profile toggle", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const { app, client, url } = startWith([codex]);
+
+    // Scheduled run: invalid edit fails immediately without opening an approval card; valid edit waits for approval.
+    const task = await client.createScheduledTask("default", {
+      name: "Profile check",
+      prompt: "Tune yourself",
+      schedule: { type: "daily", timeOfDay: "09:00" },
+    });
+
+    const scheduledStart = codex.nextTurn();
+    await client.runScheduledTask(task.id);
+    const schedReq = await scheduledStart;
+    const schedThreadId = schedReq.stafTools!.run.threadId;
+    try {
+      const invalid = await callTool(schedReq, "update_my_profile", { harness: "missing" });
+      expect(invalid.isError).toBe(true);
+      expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
+
+      // First proposal: rejected -> no changes on disk.
+      const rejectedCall = callTool(schedReq, "update_my_profile", {
+        name: "Renamed Without Approval",
+        instructions: "Injected instructions",
+      });
+      await Bun.sleep(20);
+      const pending1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(pending1).toHaveLength(1);
+      expect(pending1[0]).toMatchObject({
+        kind: "approval",
+        toolName: "update_my_profile",
+        title: "Update agent profile",
+      });
+      await client.rejectPendingRequest(pending1[0]!.id);
+      const rejectedRes = await rejectedCall;
+      expect(rejectedRes.isError).toBe(false);
+      expect(rejectedRes.data).toMatchObject({ updated: false, approved: false, decision: "rejected" });
+      expect(app.agents.get("default")!.name).toBe("Staf");
+
+      // Second proposal: approved -> applied.
+      const approvedCall = callTool(schedReq, "update_my_profile", {
+        name: "Tuned Agent",
+        instructions: "Concise replies.",
+      });
+      await Bun.sleep(20);
+      const pending2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(pending2).toHaveLength(1);
+      await client.approvePendingRequest(pending2[0]!.id);
+      const approvedRes = await approvedCall;
+      expect(approvedRes.isError).toBe(false);
+      expect(approvedRes.data).toMatchObject({
+        updated: true,
+        approved: true,
+        changedFields: ["name", "instructions"],
+      });
+      expect(app.agents.get("default")!.name).toBe("Tuned Agent");
+      expect(app.agents.get("default")!.instructions).toBe("Concise replies.");
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+
+    // Background script: get_my_profile works, update_my_profile is blocked.
+    const scriptRun = app.runTokens.beginScriptRun({ agentId: "default", taskId: task.id });
+    try {
+      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+        const res = await fetch(`${url}/api/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-staf-client": "test",
+            authorization: `Bearer ${scriptRun.token}`,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        });
+        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+      };
+      const readRes = await callMcp("get_my_profile");
+      expect(readRes.isError).toBe(false);
+      expect(JSON.parse(readRes.text).profile.name).toBe("Tuned Agent");
+
+      const writeRes = await callMcp("update_my_profile", { name: "Script Edit" });
+      expect(writeRes.isError).toBe(true);
+      expect(writeRes.text).toContain("cannot be called from a background script");
+    } finally {
+      scriptRun.end();
+    }
+
+    // Disabling self_profile removes the tools and blocks calls.
+    await client.updateAgent("default", { tools: { self_profile: false } });
+    const thread = await client.createThread({ agentId: "default" });
+    const next = codex.nextTurn();
+    await client.sendMessage(thread.id, "Try to edit yourself");
+    const lockedReq = await next;
+    try {
+      expect(toolNames(lockedReq)).not.toContain("get_my_profile");
+      expect(toolNames(lockedReq)).not.toContain("update_my_profile");
+      expect(lockedReq.instructions).not.toContain("update_my_profile");
+      const blocked = await callTool(lockedReq, "get_my_profile");
+      expect(blocked.isError).toBe(true);
+      expect(blocked.text).toContain("disabled for this agent");
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
   });
 });

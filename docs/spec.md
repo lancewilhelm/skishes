@@ -106,8 +106,8 @@ staf/
 ├─ backups/before-<version>/ the database as it was before each update
 ├─ auth/                    ChatGPT sign-in and API provider settings
 └─ people/<person-id>/agents/<agent-id>/
-   ├─ agent.json            settings; the agent cannot write here
-   ├─ AGENTS.md             instructions; the agent cannot write here
+   ├─ agent.json            settings; outside the sandbox, edited via Staf or `update_my_profile`
+   ├─ AGENTS.md             instructions; outside the sandbox, edited via Staf or `update_my_profile`
    ├─ avatar.<ext>          the agent's uploaded picture, if it has one
    └─ workspace/            the agent's working folder: notes, scripts, skills, outputs
 ```
@@ -217,7 +217,11 @@ its current state, including progress from a turn that is still running.
 - The host listens on loopback by default. Remote access requires a password and
   an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
 - Commands run in Staf's sandbox. The agent's settings and instructions sit outside
-  the workspace, so the agent cannot change them.
+  the workspace so that shell commands and file tools cannot alter `agent.json` (which
+  holds `writableFolders`) or corrupt settings. An agent with `self_profile` enabled can
+  change its own profile fields through Staf's validated `update_my_profile` tool;
+  interactive chat applies edits immediately, scheduled runs wait for approval, and
+  background scripts cannot call it.
 - Secrets for integrations live in the Staf store. Staf handles tool calls itself and
   only passes their permitted results to the model.
 - Email and web content can contain prompt injection. Tools that act on the outside
@@ -528,6 +532,9 @@ After daily use starts, real use decides the order of the following work:
 
 - **Personal apps.** Widgets are built. Next, let a person keep a widget as an app with
   saved data. See [Widgets and personal apps](#widgets-and-personal-apps).
+- **Agent profile and fleet management.** Self-editing is built; editing other agents and
+  auditing the fleet come next. See
+  [Agent profile and fleet management](#agent-profile-and-fleet-management).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
   and push into its workspace and work on it in the background. Each person gives Staf
@@ -877,6 +884,31 @@ Later work, after real use:
 - A home page for each person that shows apps from several agents.
 - Apps that several people in the household share, such as a grocery list. Today every
   app, like everything else in Staf, belongs to one person.
+
+### Agent profile and fleet management
+
+An agent can maintain its own profile and, when a person grants permission, build and
+audit other agents for that person. Staf builds this in three slices, each used live
+before the next:
+
+1. **Edit own profile. Built.** The `self_profile` capability starts enabled on every
+   agent and can be turned off in the agent's **Tools** tab. It exposes two tools:
+   - `get_my_profile` returns the agent's current settings, avatar, instructions
+     (`AGENTS.md`), available model providers, tool catalog, and avatar options. It is
+     read-only and also works in scheduled scripts.
+   - `update_my_profile` updates any combination of `name`, `avatar`, `instructions`,
+     `harness`, `model`, `effort`, `fast`, `network`, `memory`, and `tools`. Staf
+     validates every field before saving atomically, publishes `agents.changed` so that
+     the web app updates at once, and resets the agent's sessions when `tools` changes.
+     `writableFolders` remains host-owner-only in `agent.json` on disk.
+   - During an interactive chat, `update_my_profile` applies changes immediately. During a
+     scheduled run, it opens an approval card that lists each proposed change and waits
+     for the person to approve or reject it. Scheduled scripts cannot call it.
+2. **Create and edit other agents. Planned.** An opt-in capability (off by default) that
+   lets a granted agent list, read, create, and edit the person's other agents.
+3. **Fleet audits and meta-agent tooling. Planned.** Opt-in read-only inspection of the
+   person's other agents' scheduled tasks, recent threads, and turn stats so that a
+   builder or auditor agent can check the fleet for repeated friction and token waste.
 
 ### Product backlog
 

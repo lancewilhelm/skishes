@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Agents edit their own profile through Staf tools rather than writable config files
+
+Agents can inspect and update their own profile (`name`, `avatar`, `instructions`,
+`harness`, `model`, `effort`, `fast`, `network`, `memory`, and `tools`) through the
+`self_profile` capability (`get_my_profile` and `update_my_profile`), which starts enabled
+by default and can be turned off in each agent's **Tools** tab. Edits apply immediately
+during interactive chat, wait for an approval card during scheduled runs, and are blocked
+in background scripts. `writableFolders` remains outside the tool surface and can only be
+changed by the host owner in `agent.json`.
+
+Why: moving `agent.json` and `AGENTS.md` into the agent's writable workspace would let
+shell commands or file edits add arbitrary `writableFolders` paths outside `~/.staf`,
+could corrupt `agent.json` into invalid JSON that hides the agent from Staf, would bypass
+live UI updates (`agents.changed`) and session resets when tools change, and would offer
+no per-agent toggle or scheduled-run guardrail. Routing self-edits through `StafTools`
+keeps files validated and atomic, updates the web app live, and establishes the same
+foundation that editing other agents will reuse in the next slice.
+
 ## 2026-12-06 — Agents get animated bot avatars
 
 Each agent now has an avatar. The default is an animated bot: a solid body (one of six

@@ -285,6 +285,20 @@ export class Agents {
   }
 
   /**
+   * Validates an edit against an existing agent without writing anything to disk.
+   * Throws AgentNotFoundError, AgentInputError, or AgentConfigError if the edit is invalid.
+   */
+  validateUpdate(id: string, edit: AgentEdit, personId = DEFAULT_PERSON_ID): void {
+    const current = this.get(id, personId);
+    if (!current) throw new AgentNotFoundError(id);
+    const settingsPath = realpathSync(join(current.dir, "agent.json"));
+    const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    applyEditToRaw(current, raw, edit);
+    if (edit.instructions !== undefined) checkInstructions(edit.instructions);
+    parseSettings(id, raw);
+  }
+
+  /**
    * Changes an agent's profile, command networking, memory limits, or tool toggles.
    * Other fields in agent.json, including ones that Staf does not know, are kept as they are.
    */
@@ -293,31 +307,12 @@ export class Agents {
     if (!current) throw new AgentNotFoundError(id);
     const settingsPath = realpathSync(join(current.dir, "agent.json"));
     const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
-    if (edit.name !== undefined) raw.name = checkName(edit.name);
-    if (edit.harness !== undefined) raw.harness = edit.harness;
-    if (edit.model !== undefined) raw.model = edit.model;
-    if (edit.effort !== undefined) raw.effort = edit.effort;
-    if (edit.fast !== undefined) raw.fast = edit.fast;
-    if (edit.network !== undefined) raw.network = edit.network;
-    if (edit.memory !== undefined) {
-      raw.memory = normalizeMemoryEdit(current.memory, edit.memory);
-    }
-    if (edit.tools !== undefined) {
-      const merged = normalizeToolsEdit(current.tools, edit.tools);
-      if (Object.keys(merged).length > 0) raw.tools = merged;
-      else delete raw.tools;
-    }
-    if (edit.avatar !== undefined) {
-      if (edit.avatar.kind === "image" && current.avatar.kind !== "image") {
-        throw new AgentInputError("Upload a picture to use one.");
-      }
-      raw.avatar = edit.avatar.kind === "image" ? current.avatar : edit.avatar;
-    }
+    applyEditToRaw(current, raw, edit);
+    if (edit.instructions !== undefined) checkInstructions(edit.instructions);
     parseSettings(id, raw);
     if (edit.avatar !== undefined && edit.avatar.kind !== "image") this.removeAvatarImages(current.dir);
     writeSettings(settingsPath, raw);
     if (edit.instructions !== undefined) {
-      checkInstructions(edit.instructions);
       writeFileSync(join(current.dir, "AGENTS.md"), edit.instructions);
     }
     return this.get(id, personId)!;
@@ -449,6 +444,33 @@ function writeSettings(settingsPath: string, raw: Record<string, unknown>): void
     renameSync(stagedPath, settingsPath);
   } finally {
     rmSync(stagedPath, { force: true });
+  }
+}
+
+function applyEditToRaw(
+  current: Agent,
+  raw: Record<string, unknown>,
+  edit: AgentEdit,
+): void {
+  if (edit.name !== undefined) raw.name = checkName(edit.name);
+  if (edit.harness !== undefined) raw.harness = edit.harness;
+  if (edit.model !== undefined) raw.model = edit.model;
+  if (edit.effort !== undefined) raw.effort = edit.effort;
+  if (edit.fast !== undefined) raw.fast = edit.fast;
+  if (edit.network !== undefined) raw.network = edit.network;
+  if (edit.memory !== undefined) {
+    raw.memory = normalizeMemoryEdit(current.memory, edit.memory);
+  }
+  if (edit.tools !== undefined) {
+    const merged = normalizeToolsEdit(current.tools, edit.tools);
+    if (Object.keys(merged).length > 0) raw.tools = merged;
+    else delete raw.tools;
+  }
+  if (edit.avatar !== undefined) {
+    if (edit.avatar.kind === "image" && current.avatar.kind !== "image") {
+      throw new AgentInputError("Upload a picture to use one.");
+    }
+    raw.avatar = edit.avatar.kind === "image" ? current.avatar : edit.avatar;
   }
 }
 
@@ -701,6 +723,11 @@ export function chatInstructions(
   if (enabledTools.scheduled_tasks) {
     parts.push(
       "For recurring checks (such as monitoring Gmail or checking a feed without waking an AI model when nothing changed), you can write a small script in your workspace that calls Staf's tools via `staf tool <name> '{...}'` and attach it as the `script` field on a scheduled task. If the script prints nothing, Staf skips the AI turn quietly.",
+    );
+  }
+  if (enabledTools.self_profile) {
+    parts.push(
+      "Use get_my_profile and update_my_profile when the person asks you to view or update your own name, avatar, instructions, default provider or model, memory limits, command networking, or tool permissions. Always read your current profile first so that you preserve existing instructions unless the person wants them replaced.",
     );
   }
   parts.push(

@@ -7,6 +7,7 @@ export type StafToolId =
   | "app_records"
   | "request_secret"
   | "integration_setup"
+  | "self_profile"
   | "gmail_read"
   | "gmail_write"
   | "calendar_read"
@@ -89,6 +90,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     description:
       "Check whether household integrations (such as Gmail and Google Calendar) are connected and generate sign-in links during guided setup. Does not grant access to mail or calendars.",
     mcpTools: ["gmail_setup_status", "gmail_start_connect"],
+    defaultEnabled: true,
+  },
+  {
+    id: "self_profile",
+    name: "Edit own profile",
+    description:
+      "Read and update this agent's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Changes apply immediately in chat and wait for your approval during scheduled runs.",
+    mcpTools: ["get_my_profile", "update_my_profile"],
     defaultEnabled: true,
   },
   {
