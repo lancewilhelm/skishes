@@ -97,7 +97,7 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
       <iframe
         ref={frame}
         src={attachment.url}
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-forms"
         title={attachment.name}
         loading="lazy"
         style={{ height }}

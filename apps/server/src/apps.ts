@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import {
   APP_RECORD_COLLECTION,
@@ -21,6 +21,9 @@ const MAX_NAME_LENGTH = 60;
 const MAX_NOTE_LENGTH = 80;
 const MAX_RECORD_BYTES = 64 * 1024;
 const MAX_RECORDS = 10_000;
+/** The most record data that one app holds, as the sum of its records' JSON, so that one list stays small. */
+const MAX_APP_DATA_BYTES = 20 * 1024 * 1024;
+const AGENT_CHANGED = "The agent changed this app while you were editing. Copy your changes, then reopen the source.";
 
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
@@ -73,16 +76,37 @@ function readAppFile(workspace: string, slug: string): AppFile | null {
   const folder = join(root, slug);
   try {
     if (!lstatSync(root).isDirectory() || !lstatSync(folder).isDirectory()) return null;
-    const fd = openSync(join(folder, "index.html"), constants.O_RDONLY | constants.O_NOFOLLOW);
+    // O_NONBLOCK keeps a named pipe from holding up the server until something writes to it.
+    const fd = openSync(join(folder, "index.html"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > MAX_APP_BYTES) return null;
-      return appFile(slug, readFileSync(fd));
+      const bytes = readAtMost(fd, stat.size, MAX_APP_BYTES);
+      return bytes && appFile(slug, bytes);
     } finally {
       closeSync(fd);
     }
   } catch {
     return null;
+  }
+}
+
+/**
+ * A file's bytes, read until its end, or null when it holds more than `limit` bytes. `size` is
+ * the size that the file had when it was opened. A file that grows after that is read up to
+ * `limit + 1` bytes and no further.
+ */
+function readAtMost(fd: number, size: number, limit: number): Buffer | null {
+  let bytes = Buffer.allocUnsafe(Math.min(size, limit) + 1);
+  let length = 0;
+  for (;;) {
+    if (length === bytes.length) {
+      if (length > limit) return null;
+      bytes = Buffer.concat([bytes, Buffer.allocUnsafe(Math.min(length, limit + 1 - length))]);
+    }
+    const read = readSync(fd, bytes, length, bytes.length - length, null);
+    if (read === 0) return bytes.subarray(0, length);
+    length += read;
   }
 }
 
@@ -146,8 +170,8 @@ export class Apps {
   restore(agent: AppAgent, slug: string, version: number): AppSummary | null {
     const html = this.versionPage(agent, slug, version);
     if (html === null) return null;
-    this.snapshot(agent, "");
-    return this.write(agent, slug, html, `Restored version ${version}`);
+    const { latest } = this.snapshot(agent, "");
+    return this.write(agent, slug, html, `Restored version ${version}`, latest.get(slug)?.sha256 ?? null, "continue");
   }
 
   /** The app's page and its latest version. A change that has no version yet is saved first. */
@@ -166,16 +190,16 @@ export class Apps {
   saveSource(agent: AppAgent, slug: string, html: string, baseVersion: number): AppSummary {
     checkPage(html);
     if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app or version.");
-    const { latest } = this.snapshot(agent, "");
-    if (latest.get(slug)?.version !== baseVersion) {
-      throw new AppError(409, "The agent changed this app while you were editing. Copy your changes, then reopen the source.");
-    }
-    return this.write(agent, slug, html, "Edited the source");
+    const base = this.snapshot(agent, "").latest.get(slug);
+    if (base?.version !== baseVersion) throw new AppError(409, AGENT_CHANGED);
+    return this.write(agent, slug, html, "Edited the source", base.sha256, "refuse");
   }
 
   /**
    * Makes a new app from a widget: an HTML page that the agent attached to a reply. The
-   * slug comes from the page's `<title>`, or its file name, and never reuses an app's slug.
+   * slug comes from the page's `<title>`, or its file name. It never reuses the slug of an
+   * app that has versions or records, even after that app's folder is gone, so that the new
+   * app starts with no history and no data.
    */
   keep(agent: AppAgent, file: { name: string; mimeType: string; bytes: Uint8Array }): AppSummary {
     if (file.mimeType !== "text/html") throw new AppError(400, "Only an HTML page can become an app.");
@@ -184,19 +208,20 @@ export class Apps {
     const root = join(agent.workspace, "apps");
     mkdirSync(root, { recursive: true });
     if (!lstatSync(root).isDirectory()) throw new AppError(400, "The agent's apps folder is not a folder.");
-    const taken = this.store.latestAppVersions(agent.personId, agent.id);
+    const versioned = this.store.latestAppVersions(agent.personId, agent.id);
+    const withRecords = this.store.appRecordSlugs(agent.personId, agent.id);
     const base = appSlug(appName(html, "") || file.name.slice(0, file.name.length - extname(file.name).length));
     for (let n = 1; ; n++) {
       const suffix = n === 1 ? "" : `-${n}`;
       const slug = `${base.slice(0, 40 - suffix.length).replace(/-+$/, "")}${suffix}`;
-      if (taken.has(slug)) continue;
+      if (versioned.has(slug) || withRecords.has(slug)) continue;
       try {
         mkdirSync(join(root, slug));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
         throw error;
       }
-      return this.write(agent, slug, html, "Kept from a reply");
+      return this.write(agent, slug, html, "Kept from a reply", null, "continue");
     }
   }
 
@@ -210,6 +235,13 @@ export class Apps {
     return this.store.listAppRecords(this.appKey(agent, slug), checkCollection(collection));
   }
 
+  /** Up to `limit` records of one of an app's collections after the first `offset`, oldest first, and how many it holds. */
+  recordsPage(agent: AppAgent, slug: string, collection: unknown, offset: number, limit: number): { records: AppRecord[]; total: number } {
+    const app = this.appKey(agent, slug);
+    const name = checkCollection(collection);
+    return { records: this.store.listAppRecords(app, name, { offset, limit }), total: this.store.countAppRecords(app, name) };
+  }
+
   /**
    * Writes a whole record, from the app's page or from its agent. Without an ID, the record
    * is new and Staf makes its ID. Clients hear which collection changed.
@@ -219,8 +251,13 @@ export class Apps {
     const name = checkCollection(collection);
     const recordId = id === undefined ? crypto.randomUUID() : checkRecordId(id);
     const json = checkRecordData(data);
-    if (!this.store.hasAppRecord(app, name, recordId) && this.store.countAppRecords(app) >= MAX_RECORDS) {
+    const usage = this.store.appRecordUsage(app);
+    const replaced = this.store.appRecordSize(app, name, recordId);
+    if (replaced === null && usage.count >= MAX_RECORDS) {
       throw new AppError(400, `An app holds at most ${MAX_RECORDS.toLocaleString("en-US")} records. Delete some first.`);
+    }
+    if (usage.bytes - (replaced ?? 0) + Buffer.byteLength(json) > MAX_APP_DATA_BYTES) {
+      throw new AppError(400, "An app holds at most 20 MB of record data. Delete some first.");
     }
     const record = this.store.putAppRecord(app, name, recordId, json);
     this.recordsChanged(app, name);
@@ -258,12 +295,32 @@ export class Apps {
     return { files, latest };
   }
 
-  /** Replaces the app's page through a temporary file, and saves it as the person's version. */
-  private write(agent: AppAgent, slug: string, html: string, note: string): AppSummary {
+  /**
+   * Replaces the app's page through a temporary file, and saves it as the person's version.
+   * `seen` is the sha256 of the page that the caller last read, or null when there was none.
+   * When the page changed since then, Staf saves the change as the agent's version first, so
+   * that it is never lost, and then either refuses the write or goes on with it.
+   */
+  private write(
+    agent: AppAgent,
+    slug: string,
+    html: string,
+    note: string,
+    seen: string | null,
+    ifChanged: "refuse" | "continue",
+  ): AppSummary {
     const folder = join(agent.workspace, "apps", slug);
     const temp = join(folder, `.index.html.${crypto.randomUUID()}.tmp`);
     try {
       writeFileSync(temp, html, { flag: "wx" });
+      const current = readAppFile(agent.workspace, slug);
+      if (current && current.sha256 !== seen) {
+        this.save(agent, current, "agent", "");
+        if (ifChanged === "refuse") {
+          this.changed(agent);
+          throw new AppError(409, AGENT_CHANGED);
+        }
+      }
       renameSync(temp, join(folder, "index.html"));
     } catch (error) {
       rmSync(temp, { force: true });

@@ -1,5 +1,5 @@
 import { APP_RECORD_COLLECTION, isAppRecordId, type AppSource, type AppVersion } from "@staf/protocol";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { useNow } from "../hooks.ts";
 import { formatThreadAge } from "../sidebar.ts";
@@ -35,8 +35,6 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
   const sourceOpen = useStore((s) => s.appSource);
   const [viewing, setViewing] = useState<number | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
-  useRecordsBridge(frame, agentId, slug, viewing !== null);
 
   const choose = (version: number | null) => {
     setViewing(version === app?.version ? null : version);
@@ -70,13 +68,12 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
           (sourceOpen ? (
             <AppSourceEditor agentId={agentId} slug={slug} />
           ) : (
-            <iframe
-              ref={frame}
+            <AppFrame
               key={viewing === null ? `current-${app.version}` : `version-${viewing}`}
-              className="app-frame"
+              agentId={agentId}
+              slug={slug}
+              version={viewing}
               title={viewing === null ? app.name : `${app.name}, version ${viewing}`}
-              sandbox="allow-scripts"
-              src={api.appUrl(agentId, slug, viewing ?? undefined)}
             />
           ))}
         {panel === "history" && app && (
@@ -86,6 +83,32 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
       </div>
     </main>
   );
+}
+
+/**
+ * One load of the app's page, the current one or an old `version`, in a sandboxed frame. Each
+ * load has its own bridge token in the frame's address, so a new version, a version from
+ * History, and a return from the source editor each get a new one.
+ */
+function AppFrame({ agentId, slug, version, title }: { agentId: string; slug: string; version: number | null; title: string }) {
+  const [token] = useState(bridgeToken);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useRecordsBridge(frame, token, agentId, slug, version !== null);
+  return (
+    <iframe
+      ref={frame}
+      className="app-frame"
+      title={title}
+      sandbox="allow-scripts allow-forms"
+      src={`${api.appUrl(agentId, slug, version ?? undefined)}?bridge=${token}`}
+    />
+  );
+}
+
+/** A random token of 32 letters, digits, `-`, and `_`. */
+function bridgeToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
 }
 
 const OLD_VERSION = "This is an old version, so it can only read data.";
@@ -99,32 +122,66 @@ type RecordsReply = { ok: true; result: unknown } | { ok: false; error: string }
 
 /**
  * Answers the records calls of the page in `frame` with Staf's API for this app, and tells
- * the page when one of the app's records changes. The page is untrusted: only messages from
- * the frame count, and the agent and app always come from what this view shows. An old
- * version can only read.
+ * the page when the app's records change. The page is untrusted. The bridge takes a hello
+ * from the frame with this load's `token`, and the message port in the latest hello then
+ * carries every call, answer, and notice. A page that the frame goes to next has neither the
+ * token nor the port, so it cannot use the bridge. A reload of the app's own page sends a new
+ * hello, which replaces the port. The agent and app always come from what this view shows, and an old version can only
+ * read. The layout effect listens before the frame's page can run.
  */
-function useRecordsBridge(frame: RefObject<HTMLIFrameElement | null>, agentId: string, slug: string, readOnly: boolean) {
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const page = frame.current?.contentWindow;
-      if (!page || event.source !== page) return;
-      const request = readRecordsRequest(event.data);
-      if (!request) return;
-      void answerRecordsCall(request.call, agentId, slug, readOnly).then((reply) =>
-        // The page runs in an opaque origin, so no narrower target origin matches it.
-        page.postMessage({ type: "staf:records-result", requestId: request.requestId, ...reply }, "*"),
-      );
+function useRecordsBridge(
+  frame: RefObject<HTMLIFrameElement | null>,
+  token: string,
+  agentId: string,
+  slug: string,
+  readOnly: boolean,
+) {
+  useLayoutEffect(() => {
+    let port: MessagePort | null = null;
+    // The collections that the page listed or changed, which a resync refreshes even when
+    // their last record was deleted while the stream was down.
+    const used = new Set<string>();
+    const notify = (collection: string) => port?.postMessage({ type: "staf:records-changed", collection });
+    const onHello = (event: MessageEvent) => {
+      const channel = event.ports[0];
+      if (!channel || event.source !== frame.current?.contentWindow || !isHello(event.data, token)) return;
+      // The page itself can reload, which sends a new hello with the same token.
+      port?.close();
+      port = channel;
+      channel.onmessage = (message) => {
+        const request = readRecordsRequest(message.data);
+        if (!request) return;
+        if (typeof request.call !== "string") used.add(request.call.collection);
+        void answerRecordsCall(request.call, agentId, slug, readOnly).then((reply) =>
+          channel.postMessage({ type: "staf:records-result", requestId: request.requestId, ...reply }),
+        );
+      };
     };
-    window.addEventListener("message", onMessage);
-    const stop = onAppRecordsChanged((change) => {
-      if (change.agentId !== agentId || change.slug !== slug) return;
-      frame.current?.contentWindow?.postMessage({ type: "staf:records-changed", collection: change.collection }, "*");
+    window.addEventListener("message", onHello);
+    const stop = onAppRecordsChanged((notice) => {
+      if (notice.type === "resync") {
+        void api
+          .listAppRecordCollections(agentId, slug)
+          .catch(() => [])
+          .then((collections) => {
+            for (const collection of new Set([...used, ...collections.map((item) => item.collection)])) notify(collection);
+          });
+      } else if (notice.agentId === agentId && notice.slug === slug) {
+        notify(notice.collection);
+      }
     });
     return () => {
-      window.removeEventListener("message", onMessage);
+      window.removeEventListener("message", onHello);
       stop();
+      port?.close();
     };
-  }, [frame, agentId, slug, readOnly]);
+  }, [frame, token, agentId, slug, readOnly]);
+}
+
+function isHello(message: unknown, token: string): boolean {
+  if (typeof message !== "object" || message === null) return false;
+  const { type, token: sent } = message as Record<string, unknown>;
+  return type === "staf:bridge" && sent === token;
 }
 
 /** A records call from the page, or the reason that it is not one. Null when the message is not a call. */
