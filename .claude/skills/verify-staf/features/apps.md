@@ -18,6 +18,14 @@ when its folder does.
 - `apps-restore` writes the old page back and adds `You · Restored version N`.
 - `apps-live-reload` shows a changed page in an open tab without a page reload.
 - `apps-removed` returns to the feed when the open app's folder is removed.
+- `apps-chat` opens `button: Chat` as a panel whose first message starts a thread with
+  `"app": "<slug>"`. The agent's answer streams there, and the app reloads after it.
+- `apps-source` opens `button: Source` as `form: Source` with `textbox: Page source`.
+  **Save** adds `You · Edited the source`.
+- `apps-source-conflict` refuses a save when a turn changed the page after the editor opened.
+  The editor keeps the text and shows `The agent changed this app while you were editing.`
+- `apps-keep` adds `Keep <file name> as app` to a widget. It makes a new app on the thread's
+  agent at version 1, `You · Kept from a reply`, and opens its tab.
 - `apps-phone` keeps the page free of sideways scroll at 375 pixels, scrolls the tab row
   instead, and shows **History** as a full-width sheet.
 
@@ -56,6 +64,21 @@ Preconditions:
 - **Restore.** Click `--role button --name Restore`. The list now starts with
   `Version 3, current`, described as `You · Restored version 1`. Second view: the file in the
   workspace has the version 1 heading again.
+- **Chat.** Click `--role button --name Chat`, fill `--role textbox --name Message` with
+  `Make the heading green`, and press Enter. Wait for `You said: Make the heading green` in the
+  panel. Second view: `curl -s "$STAF_BASE_URL/api/threads" | jq '.[] | select(.app == "budget") | .title'`
+  prints the message.
+- **Source.** Click `--role button --name Source`, fill `--role textbox --name "Page source"` with
+  a page whose heading is `My edit`, and click `--role button --name Save`. The frame shows
+  `My edit`, and History starts with `Version N, current`, described as `You · Edited the source`.
+- **Conflict.** Open Source again and change the text. Change the file on disk, then run
+  `curl -s "$STAF_BASE_URL/api/agents/default/apps"`, which saves the disk change as a version.
+  Click Save. The editor shows `The agent changed this app while you were editing.` above the
+  text, and the file keeps the disk change.
+- **Keep as app.** Attach `scripts/widget-probe.html` to a reply as in [Widgets](./widgets.md),
+  open that thread, and click `--role button --name "Keep widget-probe.html as app"`. The address
+  becomes `/a/default/apps/pantry-widget`, at version 1, `You · Kept from a reply`. Keeping it
+  again makes `pantry-widget-2`.
 - **Removed app.** Move `apps/budget` out of `apps/` and run `$V cli ask "tidy up"`. The
   address becomes `/a/default`, and the tab is gone.
 - **Phone.** Repeat **Open its tab** and **History** with a 375-pixel viewport. Check
@@ -65,7 +88,9 @@ Preconditions:
   `$V cli ask --harness chatgpt --effort low` to "build me an app I can keep: a tip calculator".
   Then ask for a change in the same thread with `--thread <id>`. The apps list shows the app,
   its versions list has two entries with the two requests as notes, and the replies tell the
-  person to open the tab instead of attaching the page.
+  person to open the tab instead of attaching the page. Then open the app's Chat panel in the
+  browser and ask for a change. The agent edits `apps/<slug>/index.html`, and a new version has
+  the request as its note.
 
 ## Gotchas
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { AppSummary, AppVersion } from "@staf/protocol";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import type { AppSource, AppSummary, AppVersion } from "@staf/protocol";
 import type { Agent } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import type { LatestAppVersion, Store } from "./store.ts";
@@ -14,6 +14,17 @@ const MAX_NOTE_LENGTH = 80;
 
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
+/** A request that Staf refuses, with the HTTP status that says why. */
+export class AppError extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
 interface AppFile {
   slug: string;
   html: string;
@@ -25,6 +36,15 @@ export function appName(html: string, slug: string): string {
   const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const title = match?.[1]?.replace(/\s+/g, " ").trim() ?? "";
   return title ? title.slice(0, MAX_NAME_LENGTH).trimEnd() : slug;
+}
+
+/**
+ * A slug for a new app from its name: lowercase letters and digits, with a hyphen for each
+ * run of anything else. A name with no letters or digits becomes "app".
+ */
+export function appSlug(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+  return APP_SLUG.test(slug) ? slug : "app";
 }
 
 /** A version note from a request: its first line, cut to 80 characters. */
@@ -117,19 +137,57 @@ export class Apps {
     const html = this.versionPage(agent, slug, version);
     if (html === null) return null;
     this.snapshot(agent, "");
-    const folder = join(agent.workspace, "apps", slug);
-    const temp = join(folder, `.index.html.${crypto.randomUUID()}.tmp`);
-    try {
-      writeFileSync(temp, html, { flag: "wx" });
-      renameSync(temp, join(folder, "index.html"));
-    } catch (error) {
-      rmSync(temp, { force: true });
-      throw error;
+    return this.write(agent, slug, html, `Restored version ${version}`);
+  }
+
+  /** The app's page and its latest version. A change that has no version yet is saved first. */
+  source(agent: AppAgent, slug: string): AppSource | null {
+    if (!readAppFile(agent.workspace, slug)) return null;
+    const { files, latest } = this.snapshot(agent, "");
+    const file = files.find((item) => item.slug === slug);
+    return file ? { html: file.html, version: latest.get(slug)!.version } : null;
+  }
+
+  /**
+   * Saves the person's edit of an app's page as a new version. Staf refuses the edit when
+   * the latest version is no longer the one that the edit started from, so that the agent's
+   * change is not lost.
+   */
+  saveSource(agent: AppAgent, slug: string, html: string, baseVersion: number): AppSummary {
+    checkPage(html);
+    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app or version.");
+    const { latest } = this.snapshot(agent, "");
+    if (latest.get(slug)?.version !== baseVersion) {
+      throw new AppError(409, "The agent changed this app while you were editing. Copy your changes, then reopen the source.");
     }
-    const file = appFile(slug, Buffer.from(html));
-    const saved = this.save(agent, file, "person", `Restored version ${version}`);
-    this.changed(agent);
-    return summary(agent, file, saved);
+    return this.write(agent, slug, html, "Edited the source");
+  }
+
+  /**
+   * Makes a new app from a widget: an HTML page that the agent attached to a reply. The
+   * slug comes from the page's `<title>`, or its file name, and never reuses an app's slug.
+   */
+  keep(agent: AppAgent, file: { name: string; mimeType: string; bytes: Uint8Array }): AppSummary {
+    if (file.mimeType !== "text/html") throw new AppError(400, "Only an HTML page can become an app.");
+    const html = Buffer.from(file.bytes).toString("utf8");
+    checkPage(html);
+    const root = join(agent.workspace, "apps");
+    mkdirSync(root, { recursive: true });
+    if (!lstatSync(root).isDirectory()) throw new AppError(400, "The agent's apps folder is not a folder.");
+    const taken = this.store.latestAppVersions(agent.personId, agent.id);
+    const base = appSlug(appName(html, "") || file.name.slice(0, file.name.length - extname(file.name).length));
+    for (let n = 1; ; n++) {
+      const suffix = n === 1 ? "" : `-${n}`;
+      const slug = `${base.slice(0, 40 - suffix.length).replace(/-+$/, "")}${suffix}`;
+      if (taken.has(slug)) continue;
+      try {
+        mkdirSync(join(root, slug));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+        throw error;
+      }
+      return this.write(agent, slug, html, "Kept from a reply");
+    }
   }
 
   deleteForAgent(agentId: string, personId: string): void {
@@ -155,6 +213,23 @@ export class Apps {
     return { files, latest };
   }
 
+  /** Replaces the app's page through a temporary file, and saves it as the person's version. */
+  private write(agent: AppAgent, slug: string, html: string, note: string): AppSummary {
+    const folder = join(agent.workspace, "apps", slug);
+    const temp = join(folder, `.index.html.${crypto.randomUUID()}.tmp`);
+    try {
+      writeFileSync(temp, html, { flag: "wx" });
+      renameSync(temp, join(folder, "index.html"));
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
+    const file = appFile(slug, Buffer.from(html));
+    const saved = this.save(agent, file, "person", note);
+    this.changed(agent);
+    return summary(agent, file, saved);
+  }
+
   private save(agent: AppAgent, file: AppFile, author: AppVersion["author"], note: string): LatestAppVersion {
     return this.store.addAppVersion({
       personId: agent.personId,
@@ -170,6 +245,11 @@ export class Apps {
   private changed(agent: AppAgent): void {
     this.bus.publish({ type: "apps.changed", agentId: agent.id }, agent.personId);
   }
+}
+
+function checkPage(html: string): void {
+  if (!html.trim()) throw new AppError(400, "The page is empty.");
+  if (Buffer.byteLength(html) > MAX_APP_BYTES) throw new AppError(400, "An app's page must be 5 MB or smaller.");
 }
 
 function summary(agent: AppAgent, file: AppFile, latest: LatestAppVersion): AppSummary {

@@ -1,5 +1,6 @@
 import type { Attachment } from "@staf/protocol";
 import { useEffect, useRef, useState } from "react";
+import { keepAsApp } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -124,6 +125,15 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
         >
           <Icon name="download" size={14} />
         </a>
+        <button
+          type="button"
+          className="attachment-icon-link"
+          onClick={() => void keepAsApp(attachment.id)}
+          aria-label={`Keep ${attachment.name} as app`}
+          title="Keep as app"
+        >
+          <Icon name="bookmark" size={14} />
+        </button>
       </figcaption>
     </figure>
   );

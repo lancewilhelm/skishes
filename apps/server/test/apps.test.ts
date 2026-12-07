@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient, type StreamEvent } from "@staf/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
+import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
@@ -18,11 +20,12 @@ afterEach(async () => {
 function start() {
   const home = mkdtempSync(join(tmpdir(), "staf-apps-"));
   const paths = resolvePaths({ STAF_HOME: home });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [new FakeHarness()] });
+  const harness = new FakeHarness();
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
   running.push(app);
   const url = app.url.href.replace(/\/$/, "");
   const workspace = join(paths.people, "default", "agents", "default", "workspace");
-  return { app, url, workspace, client: new StafClient(url) };
+  return { app, url, workspace, harness, client: new StafClient(url) };
 }
 
 function writeApp(workspace: string, slug: string, html: string): string {
@@ -235,5 +238,183 @@ describe("personal apps", () => {
     await turn(app, client, "Build a budget");
     const res = await fetch(`${url}/api/agents/default/apps/budget/versions/1/restore`, { method: "POST" });
     expect(res.status).toBe(403);
+  });
+});
+
+/** A reply in a new thread with the default agent, with `html` attached to it as `name`. */
+async function replyWithPage(app: App, client: StafClient, html: string, name: string, type = "text/html") {
+  const thread = await client.createThread({ agentId: "default" });
+  await client.sendMessage(thread.id, "Make me a chart");
+  await app.chat.idle();
+  const reply = (await client.getThread(thread.id)).messages.find((message) => message.role === "assistant")!;
+  return client.uploadAttachment(thread.id, new Blob([html], { type }), name, reply.id);
+}
+
+describe("editing apps", () => {
+  test("a thread about an app keeps its slug, and its turns tell the agent where the app is", async () => {
+    const { app, client, harness, workspace } = start();
+    writeApp(workspace, "budget", BUDGET_1);
+
+    const thread = await client.createThread({ agentId: "default", app: "budget" });
+    expect(thread).toMatchObject({ app: "budget", source: "chat" });
+    expect((await client.listThreads()).find((t) => t.id === thread.id)?.app).toBe("budget");
+    await client.sendMessage(thread.id, "Make it blue");
+    await app.chat.idle();
+    expect(harness.requests.at(-1)!.instructions).toContain('the person\'s app "Monthly budget" at apps/budget/index.html');
+
+    const plain = await client.createThread({ agentId: "default" });
+    expect(plain.app).toBeNull();
+    await client.sendMessage(plain.id, "Hello");
+    await app.chat.idle();
+    expect(harness.requests.at(-1)!.instructions).not.toContain("apps/budget/index.html");
+  });
+
+  test("a thread cannot name an app that is not a slug or that the agent does not have", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "budget", BUDGET_1);
+    await expect(client.createThread({ agentId: "default", app: "Budget!" })).rejects.toMatchObject({ status: 400 });
+    await expect(client.createThread({ agentId: "default", app: "" })).rejects.toMatchObject({ status: 400 });
+    await expect(client.createThread({ agentId: "default", app: "tasks" })).rejects.toMatchObject({ status: 404 });
+    expect(await client.listThreads()).toEqual([]);
+  });
+
+  test("saving the source writes the page and saves a version by the person", async () => {
+    const { app, client, workspace } = start();
+    const file = writeApp(workspace, "budget", BUDGET_1);
+    await turn(app, client, "Build a budget");
+
+    expect(await client.getAppSource("default", "budget")).toEqual({ html: BUDGET_1, version: 1 });
+    let saved: unknown;
+    const event = await appsChangedBy(client, async () => {
+      saved = await client.saveAppSource("default", "budget", { html: BUDGET_2, baseVersion: 1 });
+    });
+
+    expect(saved).toMatchObject({ slug: "budget", name: "Monthly budget", version: 2 });
+    expect(event).toEqual({ type: "apps.changed", agentId: "default" });
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_2);
+    expect(await client.getAppSource("default", "budget")).toEqual({ html: BUDGET_2, version: 2 });
+    expect(await client.listAppVersions("default", "budget")).toMatchObject([
+      { version: 2, author: "person", note: "Edited the source" },
+      { version: 1, author: "agent" },
+    ]);
+  });
+
+  test("the source shows an agent change that no turn has saved yet as the latest version", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "budget", BUDGET_1);
+    await turn(app, client, "Build a budget");
+    writeApp(workspace, "budget", BUDGET_2);
+    expect(await client.getAppSource("default", "budget")).toEqual({ html: BUDGET_2, version: 2 });
+  });
+
+  test("a source edit that started before the agent's change is refused and leaves the page alone", async () => {
+    const { app, client, workspace } = start();
+    const file = writeApp(workspace, "budget", BUDGET_1);
+    await turn(app, client, "Build a budget");
+    const { version } = await client.getAppSource("default", "budget");
+    writeApp(workspace, "budget", BUDGET_2);
+    await turn(app, client, "Make it blue");
+
+    await expect(
+      client.saveAppSource("default", "budget", { html: "<title>Mine</title>", baseVersion: version }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("The agent changed this app") });
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_2);
+    expect((await client.listAppVersions("default", "budget")).map((v) => v.version)).toEqual([2, 1]);
+
+    writeApp(workspace, "budget", BUDGET_1);
+    await expect(
+      client.saveAppSource("default", "budget", { html: "<title>Mine</title>", baseVersion: 2 }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_1);
+  });
+
+  test("a source edit must be a page of at most 5 MB for an app that exists", async () => {
+    const { app, client, workspace, url } = start();
+    writeApp(workspace, "budget", BUDGET_1);
+    await turn(app, client, "Build a budget");
+    for (const html of ["", "  \n", "x".repeat(5 * 1024 * 1024 + 1)]) {
+      await expect(client.saveAppSource("default", "budget", { html, baseVersion: 1 })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(client.saveAppSource("default", "tasks", { html: BUDGET_2, baseVersion: 1 })).rejects.toMatchObject({ status: 404 });
+    await expect(client.getAppSource("default", "tasks")).rejects.toMatchObject({ status: 404 });
+    const bad = await fetch(`${url}/api/agents/default/apps/budget/source`, {
+      method: "PUT",
+      headers: { "x-staf-client": "1", "content-type": "application/json" },
+      body: JSON.stringify({ html: BUDGET_2 }),
+    });
+    expect(bad.status).toBe(400);
+    expect((await client.listAppVersions("default", "budget")).map((v) => v.version)).toEqual([1]);
+  });
+
+  test("keeping a widget makes an app from its page as version 1", async () => {
+    const { app, client, workspace } = start();
+    const page = "<!doctype html><title>Spending — November</title><p>Chart</p>";
+    const attachment = await replyWithPage(app, client, page, "chart.html");
+
+    let kept: unknown;
+    const event = await appsChangedBy(client, async () => {
+      kept = await client.keepAttachmentAsApp(attachment.id);
+    });
+
+    expect(kept).toMatchObject({ agentId: "default", slug: "spending-november", name: "Spending — November", version: 1 });
+    expect(event).toEqual({ type: "apps.changed", agentId: "default" });
+    expect(readFileSync(join(workspace, "apps", "spending-november", "index.html"), "utf8")).toBe(page);
+    expect(await client.listAppVersions("default", "spending-november")).toMatchObject([
+      { version: 1, author: "person", note: "Kept from a reply" },
+    ]);
+  });
+
+  test("keeping a widget never reuses an app's folder or slug", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "chart", "<title>Agent's chart</title>");
+    mkdirSync(join(workspace, "apps", "chart-2"), { recursive: true });
+    await turn(app, client, "hello");
+    const untitled = await replyWithPage(app, client, "<p>No title</p>", "chart.html");
+
+    expect(await client.keepAttachmentAsApp(untitled.id)).toMatchObject({ slug: "chart-3", name: "chart-3", version: 1 });
+    expect(await client.keepAttachmentAsApp(untitled.id)).toMatchObject({ slug: "chart-4", version: 1 });
+    expect(readFileSync(join(workspace, "apps", "chart", "index.html"), "utf8")).toBe("<title>Agent's chart</title>");
+
+    rmSync(join(workspace, "apps", "chart"), { recursive: true });
+    expect(await client.keepAttachmentAsApp(untitled.id)).toMatchObject({ slug: "chart-5", version: 1 });
+
+    const symbols = await replyWithPage(app, client, "<title>!!!</title>", "???.html");
+    expect(await client.keepAttachmentAsApp(symbols.id)).toMatchObject({ slug: "app", version: 1 });
+  });
+
+  test("only an HTML attachment on the person's own thread can become an app", async () => {
+    const { app, client, url, workspace } = start();
+    const text = await replyWithPage(app, client, "<title>Notes</title>", "notes.txt", "text/plain");
+    await expect(client.keepAttachmentAsApp(text.id)).rejects.toMatchObject({ status: 400 });
+    expect(existsSync(join(workspace, "apps", "notes"))).toBe(false);
+
+    const page = await replyWithPage(app, client, "<title>Chart</title>", "chart.html");
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ username: "owner", newPassword: "owner-password-1" });
+    const created = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-1" });
+    seedDefaultAgent(app, created.person.id);
+    const alex = browserClient(url).client;
+    await alex.login({ username: "alex", password: "alex-password-1" });
+    await expect(alex.keepAttachmentAsApp(page.id)).rejects.toMatchObject({ status: 404 });
+    expect(await alex.listApps("default")).toEqual([]);
+    expect(await owner.listApps("default")).toEqual([]);
+  });
+
+  test("an existing database gains the app column, and its threads are about no app", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    const before = new Store(path);
+    const thread = before.createThread({ title: "Old", agentId: "default", harness: "fake", model: null, effort: null, fast: false });
+    before.close();
+    const v24 = new Database(path);
+    v24.run("ALTER TABLE threads DROP COLUMN app");
+    v24.run("PRAGMA user_version = 24");
+    v24.close();
+
+    const store = new Store(path);
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(store.getThread(thread.id)).toMatchObject({ title: "Old", app: null });
+    const about = store.createThread({ title: "New", agentId: "default", harness: "fake", model: null, effort: null, fast: false, app: "budget" });
+    expect(store.getThread(about.id)!.app).toBe("budget");
+    store.close();
   });
 });

@@ -801,7 +801,7 @@ Build apps in three pull requests, each checked in the running app before the ne
    turn, **History** with preview and restore, and a page that reloads when the agent
    changes it. Check: ask the agent for a budget calculator, ask for a change, open the
    first version, and restore it.
-2. **Edit in place. Planned.** A chat panel beside the app that talks to the agent in the
+2. **Edit in place. Built.** A chat panel beside the app that talks to the agent in the
    app's own thread, a source editor that saves a version, and **Keep as app** on a
    widget. Check: change the app from the panel and from the editor, and see each change
    in **History**.

@@ -1,5 +1,5 @@
 import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import {
   modelName,
   openConversation,
@@ -26,14 +26,67 @@ const EMPTY: Message[] = [];
 export function ChatView() {
   const page = useStore((s) => s.view.page.kind);
   const threadId = useStore(openConversation);
+  const empty = useStore((s) => !threadId || !s.messages[threadId]?.length);
+  const agents = useStore((s) => s.agents);
+  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
+  const isFeed = page === "feed";
+
+  if (page === "new-thread" || (isFeed && empty)) {
+    return (
+      <main className="chat empty">
+        <div className="hero">
+          <h1>{name}</h1>
+          <Composer
+            running={false}
+            autoFocus
+            placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
+            onSend={(text, files) => void sendMessage(text, files)}
+            onStop={() => {}}
+          />
+          <div className="composer-meta">
+            <ChatPill direction="down" />
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="chat">
+      <Conversation
+        threadId={threadId}
+        placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
+        onSend={(text, files) => void sendMessage(text, files)}
+        onStop={() => void stopAnswer()}
+        meta={<ChatPill direction="up" />}
+      />
+    </main>
+  );
+}
+
+/**
+ * A conversation's messages, with its approvals and memory proposals, above a message box.
+ * Without a thread, it shows only the message box.
+ */
+export function Conversation({
+  threadId,
+  placeholder,
+  onSend,
+  onStop,
+  meta,
+}: {
+  threadId: string | null;
+  placeholder: string;
+  onSend: (text: string, files: File[]) => void;
+  onStop: () => void;
+  /** Shown under the message box, such as the model picker. */
+  meta?: ReactNode;
+}) {
   const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
   const messages = useStore((s) => (threadId ? (s.messages[threadId] ?? EMPTY) : EMPTY));
   const proposals = useThreadProposals(threadId);
   const pendingRequests = useThreadPendingRequests(threadId);
   const running = thread?.status === "running" || messages.some((m) => m.status === "streaming");
-  const agents = useStore((s) => s.agents);
-  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
-  const isFeed = page === "feed";
   const switches = useSwitchPoints(messages);
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -53,26 +106,6 @@ export function ChatView() {
     const el = scroller.current;
     if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
-
-  if (page === "new-thread" || (isFeed && messages.length === 0)) {
-    return (
-      <main className="chat empty">
-        <div className="hero">
-          <h1>{name}</h1>
-          <Composer
-            running={false}
-            autoFocus
-            placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
-            onSend={(text, files) => void sendMessage(text, files)}
-            onStop={() => {}}
-          />
-          <div className="composer-meta">
-            <ChatPill direction="down" />
-          </div>
-        </div>
-      </main>
-    );
-  }
 
   // Approvals and proposals sit under the answer that raised them. A card holds neither.
   const messageIds = new Set(messages.filter((m) => m.role !== "card").map((m) => m.id));
@@ -105,7 +138,7 @@ export function ChatView() {
   }
 
   return (
-    <main className="chat">
+    <>
       <div className="messages" ref={scroller} onScroll={onScroll}>
         <div className="column">
           {messages.map((message, index) => (
@@ -133,19 +166,11 @@ export function ChatView() {
       </div>
       <div className="dock">
         <div className="column">
-          <Composer
-            running={running}
-            autoFocus
-            placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
-            onSend={(text, files) => void sendMessage(text, files)}
-            onStop={() => void stopAnswer()}
-          />
-          <div className="composer-meta">
-            <ChatPill direction="up" />
-          </div>
+          <Composer running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
+          {meta && <div className="composer-meta">{meta}</div>}
         </div>
       </div>
-    </main>
+    </>
   );
 }
 

@@ -774,25 +774,92 @@ textarea:focus-visible {
   background: var(--surface);
 }
 
-.app-history {
-  flex: 0 0 320px;
+.app-panel {
+  flex: 0 0 360px;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
   background: var(--bg);
 }
 
-.app-history-head {
+.app-panel-head {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 12px 12px 8px 16px;
 }
 
-.app-history-head h2 {
+.app-panel-head h2 {
+  flex: 1;
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.app-panel-link {
+  font-size: 13px;
+}
+
+.app-panel .messages {
+  padding-top: 8px;
+}
+
+.app-panel .column {
+  padding: 0 14px;
+}
+
+.app-source {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.app-source-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-source-name {
+  font: 13px var(--code-font);
+}
+
+.app-source-error {
+  margin: 12px 16px 0;
+}
+
+.app-source-state {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.app-source-name + .button {
+  margin-left: auto;
+}
+
+.app-source-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  resize: none;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.5 var(--code-font);
+  tab-size: 2;
+}
+
+.app-source-text:focus-visible {
+  outline-offset: -2px;
 }
 
 .app-history-list {
@@ -3326,7 +3393,7 @@ button.link {
     display: none;
   }
 
-  .app-history {
+  .app-panel {
     position: absolute;
     inset: 0;
     z-index: 5;

@@ -40,7 +40,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -145,6 +145,7 @@ interface ThreadRow {
   fast: number;
   source: ThreadSource;
   task_id: string | null;
+  app: string | null;
   settled_at: number | null;
   session_id: string | null;
   memory_snapshot: string | null;
@@ -400,6 +401,15 @@ export class Store {
     if (version < 22) this.migrateToV22();
     if (version < 23) this.migrateToV23();
     if (version < 24) this.migrateToV24();
+    if (version < 25) this.migrateToV25();
+  }
+
+  private migrateToV25(): void {
+    this.db.transaction(() => {
+      // The slug of the personal app that a thread is about.
+      this.db.run("ALTER TABLE threads ADD COLUMN app TEXT");
+      this.db.run("PRAGMA user_version = 25");
+    })();
   }
 
   private migrateToV24(): void {
@@ -907,6 +917,7 @@ export class Store {
     fast: boolean;
     source?: ThreadSource;
     taskId?: string | null;
+    app?: string | null;
     reportDraft?: boolean;
   }): StoredThread {
     const now = Date.now();
@@ -923,6 +934,7 @@ export class Store {
       fast: input.fast,
       source: input.source ?? "chat",
       taskId: input.taskId ?? null,
+      app: input.app ?? null,
       reportDraft: input.reportDraft ?? false,
       settledAt: null,
       pendingProposals: 0,
@@ -936,8 +948,8 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO threads (id, person_id, title, agent_id, harness, model, effort, fast, source, task_id, report_draft, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
-         VALUES ($id, $personId, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, $reportDraft, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
+        `INSERT INTO threads (id, person_id, title, agent_id, harness, model, effort, fast, source, task_id, app, report_draft, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
+         VALUES ($id, $personId, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
       )
       .run({
         id: thread.id,
@@ -950,6 +962,7 @@ export class Store {
         fast: thread.fast ? 1 : 0,
         source: thread.source,
         taskId: thread.taskId,
+        app: thread.app,
         reportDraft: thread.reportDraft ? 1 : 0,
         status: thread.status,
         createdAt: thread.createdAt,
@@ -970,7 +983,7 @@ export class Store {
    * Creates the person's feed with an agent, or returns the feed that already exists. The
    * unique index keeps one feed per person and agent, even when two callers create it at once.
    */
-  createFeed(input: Omit<Parameters<Store["createThread"]>[0], "source" | "taskId" | "reportDraft">): {
+  createFeed(input: Omit<Parameters<Store["createThread"]>[0], "source" | "taskId" | "app" | "reportDraft">): {
     thread: StoredThread;
     created: boolean;
   } {
@@ -2840,6 +2853,7 @@ function toThread(row: ThreadRow): StoredThread {
     fast: row.fast === 1,
     source: toThreadSource(row.source),
     taskId: row.task_id,
+    app: row.app ?? null,
     reportDraft: row.report_draft === 1,
     settledAt: row.settled_at,
     ...(pendingProposals > 0 ? { pendingProposals } : {}),

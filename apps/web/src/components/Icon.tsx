@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CodeXml,
   Download,
   Ellipsis,
   ExternalLink,
@@ -87,6 +88,7 @@ const icons = {
   more: Ellipsis,
   list: List,
   history: History,
+  code: CodeXml,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

@@ -7,6 +7,7 @@ import type {
   AgentMemorySnapshot,
   AgentSummary,
   ApiErrorBody,
+  AppSource,
   AppSummary,
   AppVersion,
   ApproveMemoryRequest,
@@ -39,6 +40,7 @@ import type {
   PushStatus,
   PushSubscriptionSummary,
   RunScheduledTaskResponse,
+  SaveAppSourceRequest,
   SaveGoogleCredentialsRequest,
   ScheduledTask,
   SecretSummary,
@@ -289,6 +291,20 @@ export class StafClient {
 
   restoreAppVersion(agentId: string, slug: string, version: number): Promise<AppSummary> {
     return this.request("POST", `${appPath(agentId, slug)}/versions/${version}/restore`);
+  }
+
+  getAppSource(agentId: string, slug: string): Promise<AppSource> {
+    return this.request("GET", `${appPath(agentId, slug)}/source`);
+  }
+
+  /** Saves the person's edit of an app's page. A 409 means the agent changed the page after `baseVersion`. */
+  saveAppSource(agentId: string, slug: string, input: SaveAppSourceRequest): Promise<AppSummary> {
+    return this.request("PUT", `${appPath(agentId, slug)}/source`, input);
+  }
+
+  /** Makes a personal app on the thread's agent from an HTML attachment. */
+  keepAttachmentAsApp(attachmentId: string): Promise<AppSummary> {
+    return this.request("POST", `/api/attachments/${encodeURIComponent(attachmentId)}/keep-as-app`);
   }
 
   /** The address of an app's sandboxed page: the current file, or one saved version. */
