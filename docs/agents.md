@@ -91,7 +91,7 @@ defaults shown.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `"Staf"` | The name shown for the agent. |
-| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }`, `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
+| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
 | `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"sonnet"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |

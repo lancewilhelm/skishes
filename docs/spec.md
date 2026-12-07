@@ -174,7 +174,7 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
   speaking, waiting on a request, done, and so on. A person can choose another shape and
-  color (any color, through a picker), letters, or a picture in the agent's **Profile**.
+  color (any color, through a picker), add a smile, or use letters or a picture in the agent's **Profile**.
   The gallery at `/avatars` shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)

@@ -19,6 +19,12 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "image", version: 3 })).toEqual({ kind: "image", version: 3 });
   });
 
+  test("keeps a bot's mouth only when it is on", () => {
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "ink", mouth: true })).toEqual({ kind: "bot", shape: "egg", color: "ink", mouth: true });
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "ink", mouth: false })).toEqual({ kind: "bot", shape: "egg", color: "ink" });
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "ink", mouth: "yes" })).toBeNull();
+  });
+
   test("refuses unknown shapes, colors, and untidy letters", () => {
     expect(parseAvatar({ kind: "bot", shape: "star", color: "ink" })).toBeNull();
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "red" })).toBeNull();

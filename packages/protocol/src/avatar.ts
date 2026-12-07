@@ -16,7 +16,8 @@ export type AvatarPaletteColor = (typeof AVATAR_SOLIDS)[number] | (typeof AVATAR
 export type AvatarColor = AvatarPaletteColor | `#${string}`;
 
 export type AgentAvatar =
-  | { kind: "bot"; shape: AvatarShape; color: AvatarColor }
+  /** `mouth` adds a smile below the eyes. It is left out when false. */
+  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true }
   | { kind: "letters"; text: string; color: AvatarColor }
   /** `version` changes with each upload, so the picture's URL changes with it. */
   | { kind: "image"; version: number };
@@ -43,7 +44,8 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
   switch (v.kind) {
     case "bot":
       if (!(AVATAR_SHAPES as readonly unknown[]).includes(v.shape) || !isAvatarColor(v.color)) return null;
-      return { kind: "bot", shape: v.shape as AvatarShape, color: v.color };
+      if (v.mouth !== undefined && typeof v.mouth !== "boolean") return null;
+      return { kind: "bot", shape: v.shape as AvatarShape, color: v.color, ...(v.mouth ? { mouth: true as const } : {}) };
     case "letters": {
       if (typeof v.text !== "string" || !isAvatarColor(v.color)) return null;
       const text = cleanLetters(v.text);

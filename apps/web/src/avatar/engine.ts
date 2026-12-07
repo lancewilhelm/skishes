@@ -43,7 +43,18 @@ const CLIPS = {
   glanceR: { d: 5.2, keys: [[0, {}], [0.18, { yaw: 9, pitch: 2 }], [0.6, { yaw: 9, pitch: 2 }], [0.8, {}], [1, {}]] },
   settle: { d: 4.0, keys: [[0, {}], [0.35, { roll: -2.5, sc: 0.01 }], [0.7, { roll: 1 }], [1, {}]] },
   listenTilt: { d: 3.2, keys: [[0, {}], [0.25, { roll: -9, yaw: -6 }], [0.75, { roll: -9, yaw: -6 }], [1, {}]] },
-  listenNod: { d: 2.4, keys: [[0, {}], [0.2, { pitch: -9 }], [0.4, {}], [0.6, { pitch: -6 }], [0.8, {}], [1, {}]] },
+  // Two clear "mm-hm" nods: the body dips and squashes on each downbeat, so they read at sidebar size.
+  listenNod: {
+    d: 1.7,
+    keys: [
+      [0, {}],
+      [0.15, { pitch: -22, dy: 4, sy: -0.06, sx: 0.03 }],
+      [0.32, { pitch: 5, dy: -3, sy: 0.03 }],
+      [0.48, { pitch: -18, dy: 3, sy: -0.05, sx: 0.025 }],
+      [0.66, { pitch: 3, dy: -1 }],
+      [1, {}],
+    ],
+  },
   ack: { d: 0.8, keys: [[0, {}], [0.3, { pitch: -20, dy: 4, sy: -0.07, sx: 0.04 }], [0.65, { pitch: 6, dy: -6, sy: 0.05 }], [1, {}]] },
   think: { d: 2.6, keys: [[0, {}], [0.5, { dy: -4 }], [1, {}]] },
   workTap: {
@@ -114,6 +125,32 @@ const FACES = {
 } satisfies Record<string, Eye>;
 type Face = keyof typeof FACES;
 
+/** A mouth's width, curve, and opening, as multiples of `SMILE`. */
+interface Mouth {
+  w: number;
+  c: number;
+  o: number;
+}
+/** The mouth for each face: a small smile at rest, flat while focused, a frown when sad. */
+const MOUTHS: Record<Face, Mouth> = {
+  neutral: { w: 1, c: 0.4, o: 0 },
+  open: { w: 0.8, c: 0.6, o: 0.28 },
+  focused: { w: 0.75, c: 0, o: 0 },
+  happy: { w: 1.3, c: 1, o: 0.5 },
+  sad: { w: 0.9, c: -0.7, o: 0 },
+  sleep: { w: 0.45, c: 0, o: 0.3 },
+};
+/** States whose mouth differs from their face's: a small "o" when the bot needs you, and nearly flat while waiting. */
+const STATE_MOUTHS: Partial<Record<AvatarState, Mouth>> = {
+  blocked: { w: 0.5, c: 0, o: 0.55 },
+  waiting: { w: 0.7, c: 0.1, o: 0 },
+};
+/** The smile in body units: width, curve depth, how far it opens, and line width. */
+const SMILE = { w: 30, c: 16, o: 16, stroke: 7 };
+/** With a mouth, the eyes move up to make room, and the mouth sits below their usual place. */
+const EYES_UP = 7;
+const MOUTH_DOWN = 17;
+
 interface StateDef {
   face: Face;
   clips: ClipName[];
@@ -138,7 +175,7 @@ interface StateDef {
 
 const STATES: Record<AvatarState, StateDef> = {
   idle: { face: "neutral", clips: ["breathe", "breathe", "glanceL", "breathe", "settle", "breathe", "glanceR"], shuffle: true, gaze: 0.45 },
-  listening: { face: "open", pose: { sc: 0.05 }, clips: ["listenTilt", "listenNod"], gaze: 1, mic: true },
+  listening: { face: "open", pose: { sc: 0.05 }, clips: ["listenNod", "listenTilt"], gaze: 1, mic: true },
   ack: { face: "open", clips: ["ack"], next: "thinking", hold: 0 },
   thinking: { face: "neutral", morph: 1, clips: ["think"] },
   working: { face: "focused", pose: { pitch: -12, lids: 0.3 }, clips: ["workTap", "workScan", "workTap", "workShift"], shuffle: true, drift: 0.9 },
@@ -153,7 +190,7 @@ const STATES: Record<AvatarState, StateDef> = {
 /** What each state means and how it moves, for the gallery and the docs. */
 export const STATE_INFO: { state: AvatarState; label: string; trigger: string; motion: string }[] = [
   { state: "idle", label: "Idle", trigger: "Nothing is running.", motion: "Breathes, blinks, and glances a little. A large avatar faces the pointer." },
-  { state: "listening", label: "Listening", trigger: "The person is typing to this agent.", motion: "Leans in with wide eyes and a head tilt." },
+  { state: "listening", label: "Listening", trigger: "The person is typing to this agent.", motion: "Leans in with wide eyes, nods twice, and tilts its head." },
   { state: "ack", label: "Got it", trigger: "A reply starts.", motion: "One quick nod, then it moves on." },
   { state: "thinking", label: "Thinking", trigger: "Reasoning before the first text.", motion: "The body splits into three drops that ripple." },
   { state: "working", label: "Working", trigger: "A tool or command is running.", motion: "Looks down, half-lidded; quick hops and scans." },
@@ -383,6 +420,8 @@ export interface BotOptions {
   follow?: boolean;
   /** A still bot draws once at rest, for previews. */
   still?: boolean;
+  /** Whether the bot has a mouth. It follows the face and moves with the words while speaking. */
+  mouth?: boolean;
   /** Whether the bot blinks on its own. */
   blinks?: boolean;
 }
@@ -417,9 +456,12 @@ export class BotAvatar {
   private blobWrap: SVGGElement | null = null;
   private blobs: SVGGElement | null = null;
   private eyes: EyeNodes[] = [];
+  private mouth: Mouth = { ...MOUTHS.neutral };
+  private mouthGroup: SVGGElement | null = null;
+  private mouthPath: SVGPathElement | null = null;
 
   constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
-    this.opts = { compact: false, follow: false, still: false, blinks: true, ...options };
+    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, ...options };
     this.player = new Player(!options.follow);
     this.player.set("idle", performance.now());
     this.build();
@@ -433,10 +475,10 @@ export class BotAvatar {
     wake();
   }
 
-  /** Changes the shape or color, keeping the current state. */
-  configure(shape: AvatarShape, color: AvatarColor): void {
-    if (shape === this.opts.shape && color === this.opts.color) return;
-    this.opts = { ...this.opts, shape, color };
+  /** Changes the shape, color, or mouth, keeping the current state. */
+  configure(shape: AvatarShape, color: AvatarColor, mouth = this.opts.mouth): void {
+    if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth) return;
+    this.opts = { ...this.opts, shape, color, mouth };
     this.build();
     if (this.opts.still) this.draw(0, performance.now());
   }
@@ -528,6 +570,18 @@ export class BotAvatar {
       }, inner);
       return { side, group, inner, path, lid };
     });
+    this.mouthGroup = null;
+    this.mouthPath = null;
+    if (this.opts.mouth) {
+      this.mouthGroup = el("g", {}, eyeWrap);
+      this.mouthPath = el("path", {
+        stroke: paint.eye,
+        fill: paint.eye,
+        "stroke-width": SMILE.stroke,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }, this.mouthGroup);
+    }
   }
 
   /** Draws one frame. `dt` is in seconds. */
@@ -556,6 +610,13 @@ export class BotAvatar {
     const face = FACES[still ? "neutral" : def.face];
     const kf = still ? 1 : 1 - Math.exp(-dt * 18);
     for (let i = 0; i < 7; i++) this.face[i]! += (face[i]! - this.face[i]!) * kf;
+    // While speaking, the mouth opens and narrows with the words.
+    const mouth = still ? MOUTHS.neutral : (STATE_MOUTHS[this.player.state] ?? MOUTHS[def.face]);
+    const talk = !still && def.amp ? audio.amp : 0;
+    const km = still ? 1 : 1 - Math.exp(-dt * 22);
+    this.mouth.w += (mouth.w - talk * 0.25 - this.mouth.w) * km;
+    this.mouth.c += (mouth.c - this.mouth.c) * km;
+    this.mouth.o += (mouth.o + talk * 1.1 - this.mouth.o) * km;
     const morphTarget = still ? 0 : def.morph ?? 0;
     this.morph += (morphTarget - this.morph) * (still ? 1 : 1 - Math.exp(-dt * 7));
     const dimTarget = still ? 1 : def.dim ?? 1;
@@ -578,7 +639,8 @@ export class BotAvatar {
     const wave = (i: number) => Math.sin((now / 1000) * 5.5 - i * 1.15) * 7 * m;
     const shapes = [this.body, this.clipShape];
     let bottom: number;
-    let eyeAt: (side: 1 | -1) => { x: number; y: number; kx: number; ky: number; o: number };
+    // Where a face feature sits: side -1 or 1 for an eye, 0 for the mouth, moved down by `dy`.
+    let eyeAt: (side: -1 | 0 | 1, dy?: number) => { x: number; y: number; kx: number; ky: number; o: number };
 
     if (g.type === "prism") {
       // A box seen straight on, turned: its outline widens by its depth as it turns.
@@ -593,9 +655,9 @@ export class BotAvatar {
         node.setAttribute("rx", String(rx));
       }
       bottom = H / 2;
-      eyeAt = (side) => ({
+      eyeAt = (side, dy = 0) => ({
         x: (g.d / 2) * sth + side * g.eyeX * cth,
-        y: -(g.d / 2) * sph + g.eyeY * cph,
+        y: -(g.d / 2) * sph + (g.eyeY + dy) * cph,
         kx: cth,
         ky: cph,
         o: clamp(cth * 4) * clamp(cph * 4),
@@ -611,10 +673,9 @@ export class BotAvatar {
       bottom = RY;
       const er = g.rx * 0.86;
       const ery = g.ry * 0.86;
-      const lat0 = Math.asin(g.eyeY / ery);
-      eyeAt = (side) => {
+      eyeAt = (side, dy = 0) => {
         const a = th + side * rad(g.eyeAngle);
-        const lat = lat0 - ph;
+        const lat = Math.asin(clamp((g.eyeY + dy) / ery, -1, 1)) - ph;
         return { x: er * Math.sin(a), y: ery * Math.sin(lat), kx: Math.cos(a), ky: Math.cos(lat), o: clamp(Math.cos(a) * 4) };
       };
     }
@@ -634,7 +695,7 @@ export class BotAvatar {
     const top = Math.min(f[1]!, f[3]!, f[5]!) - f[6]! / 2;
     const bot = Math.max(f[1]!, f[3]!, f[5]!) + f[6]! / 2;
     for (const eye of this.eyes) {
-      const at = eyeAt(eye.side);
+      const at = eyeAt(eye.side, this.mouthPath ? -EYES_UP : 0);
       const s = -eye.side;
       eye.path.setAttribute("d", `M${f[0]! * s} ${f[1]} Q${f[2]! * s} ${f[3]} ${f[4]! * s} ${f[5]}`);
       eye.path.setAttribute("stroke-width", String(f[6]));
@@ -642,6 +703,17 @@ export class BotAvatar {
       eye.group.setAttribute("opacity", String(at.o * clamp(1 - m * 1.8)));
       eye.inner.setAttribute("transform", `scale(1 ${1 - 0.9 * c.bl})`);
       eye.lid.setAttribute("y", String(top + clamp(c.lids) * (bot - top)));
+    }
+    if (this.mouthGroup && this.mouthPath) {
+      // The upper lip runs left to right and the lower lip back. Closed, they meet, and the stroke draws a curved line.
+      const at = eyeAt(0, MOUTH_DOWN);
+      const mo = this.mouth;
+      const half = Math.max(0.5, SMILE.w * mo.w) / 2;
+      const curve = SMILE.c * mo.c;
+      const open = SMILE.o * clamp(mo.o, 0, 1.3);
+      this.mouthPath.setAttribute("d", `M${-half} 0 Q0 ${curve} ${half} 0 Q0 ${curve + open * 2} ${-half} 0Z`);
+      this.mouthGroup.setAttribute("transform", `translate(${at.x} ${at.y}) scale(${Math.max(0.001, at.kx)} ${Math.max(0.001, at.ky)})`);
+      this.mouthGroup.setAttribute("opacity", String(at.o * clamp(1 - m * 1.8)));
     }
     this.squash.setAttribute("transform", `translate(0 ${bottom}) scale(${1 + c.sx * move} ${1 + c.sy * move}) translate(0 ${-bottom})`);
     this.root.setAttribute("transform", `translate(${c.dx * move} ${c.dy * move}) rotate(${c.roll * tilt}) scale(${1 + c.sc * move})`);

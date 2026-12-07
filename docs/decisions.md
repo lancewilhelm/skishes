@@ -79,7 +79,8 @@ foundation that editing other agents will reuse in the next slice.
 ## 2026-12-06 — Agents get animated bot avatars
 
 Each agent now has an avatar. The default is an animated bot: a solid body (one of six
-shapes) with two eyes, painted in one of twelve palette colors or any custom color. Staf
+shapes) with two eyes and an optional smile, painted in one of twelve palette colors or any
+custom color. Staf
 gives each new agent a random bot that differs from the person's other agents, and it gives
 existing agents one at startup. A person can switch to letters or an uploaded picture in
 the agent's **Profile**, but a bot comes first.

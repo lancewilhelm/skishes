@@ -27,14 +27,17 @@ export function AgentAvatar({
   className?: string;
 }) {
   if (agent.avatar.kind !== "bot") return <StillAvatar agent={agent} avatar={agent.avatar} size={size} className={className} />;
-  if (state) return <BotFigure shape={agent.avatar.shape} color={agent.avatar.color} size={size} state={state} follow={follow} className={className} />;
-  return <LiveBot agent={agent} shape={agent.avatar.shape} color={agent.avatar.color} size={size} follow={follow} className={className} />;
+  const { shape, color } = agent.avatar;
+  const mouth = agent.avatar.mouth === true;
+  if (state) return <BotFigure shape={shape} color={color} mouth={mouth} size={size} state={state} follow={follow} className={className} />;
+  return <LiveBot agent={agent} shape={shape} color={color} mouth={mouth} size={size} follow={follow} className={className} />;
 }
 
 function LiveBot({
   agent,
   shape,
   color,
+  mouth,
   size,
   follow,
   className,
@@ -42,6 +45,7 @@ function LiveBot({
   agent: AgentLook;
   shape: AvatarShape;
   color: AvatarColor;
+  mouth: boolean;
   size: number;
   follow: boolean;
   className: string | undefined;
@@ -52,13 +56,14 @@ function LiveBot({
   const mood = useStore((s) =>
     agentMood(agent.id, s.threads, s.avatarSignals, Math.max(now, Date.now()), { composing: s.composingTo === agent.id }),
   );
-  return <BotFigure shape={shape} color={color} size={size} state={mood} follow={follow} className={className} />;
+  return <BotFigure shape={shape} color={color} mouth={mouth} size={size} state={mood} follow={follow} className={className} />;
 }
 
 /** A bot in an `<svg>`. `onBot` gives the engine to callers that play actions on it. */
 export function BotFigure({
   shape,
   color,
+  mouth = false,
   size,
   state = "idle",
   follow = false,
@@ -68,6 +73,7 @@ export function BotFigure({
 }: {
   shape: AvatarShape;
   color: AvatarColor;
+  mouth?: boolean;
   size: number;
   state?: AvatarState;
   follow?: boolean;
@@ -80,7 +86,7 @@ export function BotFigure({
   const compact = size < 64;
 
   useEffect(() => {
-    const created = new BotAvatar(svg.current!, { shape, color, compact, follow, still });
+    const created = new BotAvatar(svg.current!, { shape, color, mouth, compact, follow, still });
     bot.current = created;
     onBot?.(created);
     return () => {
@@ -88,11 +94,11 @@ export function BotFigure({
       bot.current = null;
       onBot?.(null);
     };
-    // Shape, color, and state change in place below; these need a new engine.
+    // Shape, color, mouth, and state change in place below; these need a new engine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact, follow, still]);
 
-  useEffect(() => bot.current?.configure(shape, color), [shape, color]);
+  useEffect(() => bot.current?.configure(shape, color, mouth), [shape, color, mouth]);
   useEffect(() => bot.current?.setState(state), [state]);
 
   return (

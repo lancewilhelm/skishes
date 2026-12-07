@@ -16,6 +16,13 @@ import { BotFigure, LettersAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 
 type Tab = "bot" | "letters" | "image";
+type Bot = Extract<AgentAvatar, { kind: "bot" }>;
+
+/** A bot with or without a mouth. The mouth is left out when false, so saved avatars compare equal. */
+function withMouth(bot: Bot, mouth: boolean): Bot {
+  const { mouth: _, ...rest } = bot;
+  return mouth ? { ...rest, mouth: true } : rest;
+}
 
 /**
  * Picks how an agent looks: a bot (shape and color), letters, or a picture. Bots come first.
@@ -83,7 +90,7 @@ export function AvatarEditor({
   return (
     <div className="avatar-editor">
       <div className="avatar-editor-preview">
-        {value.kind === "bot" && <BotFigure shape={value.shape} color={value.color} size={88} follow />}
+        {value.kind === "bot" && <BotFigure shape={value.shape} color={value.color} mouth={value.mouth === true} size={88} follow />}
         {value.kind === "letters" && <LettersAvatar text={value.text} color={value.color} size={72} />}
         {value.kind === "image" && agent && (
           <img className="avatar-picture" src={api.agentAvatarPath(agent.id, value.version)} alt="" width={72} height={72} />
@@ -111,14 +118,30 @@ export function AvatarEditor({
                 className="avatar-shuffle"
                 onClick={() => {
                   let next = randomAvatar([...others, value]);
-                  if (JSON.stringify(next) === JSON.stringify(value)) next = randomAvatar([...others, value, next]);
-                  choose(next);
+                  if (next.kind === "bot" && next.shape === value.shape && next.color === value.color) next = randomAvatar([...others, value, next]);
+                  // Shuffle changes the shape and color, and keeps the mouth choice.
+                  if (next.kind === "bot") choose(withMouth(next, value.mouth === true));
                 }}
                 title="Pick another look at random"
               >
                 <Icon name="shuffle" size={14} />
                 Shuffle
               </button>
+            </div>
+            <div className="avatar-shapes" role="radiogroup" aria-label="Mouth">
+              {[false, true].map((mouth) => (
+                <button
+                  key={String(mouth)}
+                  type="button"
+                  role="radio"
+                  aria-checked={(value.mouth === true) === mouth}
+                  className={`avatar-shape${(value.mouth === true) === mouth ? " selected" : ""}`}
+                  onClick={() => choose(withMouth(value, mouth))}
+                >
+                  <BotFigure shape={value.shape} color="ink" mouth={mouth} size={22} still />
+                  {mouth ? "Smile" : "No mouth"}
+                </button>
+              ))}
             </div>
             <ColorPicker value={color} onPick={setColor} />
           </>

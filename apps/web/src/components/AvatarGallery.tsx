@@ -5,13 +5,13 @@ import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avata
 import { BotFigure } from "./AgentAvatar.tsx";
 
 /** Sample agents for the roster. They are not real agents. */
-const SAMPLES: { name: string; shape: AvatarShape; color: AvatarColor }[] = [
-  { name: "Staf", shape: "block", color: "ink" },
-  { name: "Mail", shape: "capsule", color: "blue" },
-  { name: "Kitchen", shape: "egg", color: "amber" },
-  { name: "Money", shape: "coin", color: "green" },
-  { name: "Kids", shape: "tower", color: "sunset" },
-  { name: "Voice", shape: "sphere", color: "aurora" },
+const SAMPLES: { name: string; shape: AvatarShape; color: AvatarColor; mouth: boolean }[] = [
+  { name: "Staf", shape: "block", color: "ink", mouth: false },
+  { name: "Mail", shape: "capsule", color: "blue", mouth: false },
+  { name: "Kitchen", shape: "egg", color: "amber", mouth: true },
+  { name: "Money", shape: "coin", color: "green", mouth: false },
+  { name: "Kids", shape: "tower", color: "sunset", mouth: true },
+  { name: "Voice", shape: "sphere", color: "aurora", mouth: false },
 ];
 
 /** One made-up turn: the person asks, and the agent thinks, works, answers, and finishes. */
@@ -69,7 +69,7 @@ export function AvatarGallery() {
     };
     step();
   };
-  const restyle = (change: Partial<{ shape: AvatarShape; color: AvatarColor }>) =>
+  const restyle = (change: Partial<{ shape: AvatarShape; color: AvatarColor; mouth: boolean }>) =>
     setLooks((current) => current.map((item, i) => (i === selected ? { ...item, ...change } : item)));
   const info = STATE_INFO.find((item) => item.state === state)!;
 
@@ -105,7 +105,7 @@ export function AvatarGallery() {
       </p>
 
       <section className="gallery-card gallery-editor">
-        <TrackedBot shape={look.shape} color={look.color} size={220} state={state} follow track={track} />
+        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} size={220} state={state} follow track={track} />
         <div className="gallery-pick">
           <h2>Shape</h2>
           <div className="avatar-shapes">
@@ -113,6 +113,15 @@ export function AvatarGallery() {
               <button key={shape} type="button" className={`avatar-shape${look.shape === shape ? " selected" : ""}`} onClick={() => restyle({ shape })}>
                 <BotFigure shape={shape} color="ink" size={22} still />
                 {SHAPES[shape].label}
+              </button>
+            ))}
+          </div>
+          <h2>Mouth</h2>
+          <div className="avatar-shapes">
+            {[false, true].map((mouth) => (
+              <button key={String(mouth)} type="button" className={`avatar-shape${look.mouth === mouth ? " selected" : ""}`} onClick={() => restyle({ mouth })}>
+                <BotFigure shape={look.shape} color="ink" mouth={mouth} size={22} still />
+                {mouth ? "Smile" : "No mouth"}
               </button>
             ))}
           </div>
@@ -148,7 +157,7 @@ export function AvatarGallery() {
         <div className="gallery-roster">
           {looks.map((item, i) => (
             <button key={item.name} type="button" className={`gallery-person${i === selected ? " on" : ""}`} onClick={() => setSelected(i)}>
-              <TrackedBot shape={item.shape} color={item.color} size={48} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} size={48} state={state} track={track} />
               <span>{item.name}</span>
             </button>
           ))}
@@ -156,7 +165,7 @@ export function AvatarGallery() {
         <div className="gallery-sidebar">
           {looks.map((item) => (
             <span key={item.name}>
-              <TrackedBot shape={item.shape} color={item.color} size={20} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} size={20} state={state} track={track} />
               {item.name}
             </span>
           ))}
@@ -194,6 +203,7 @@ function TrackedBot({
 }: {
   shape: AvatarShape;
   color: AvatarColor;
+  mouth: boolean;
   size: number;
   state: AvatarState;
   follow?: boolean;
