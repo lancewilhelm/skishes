@@ -406,6 +406,9 @@ menu button in the top-left corner to reach the same sidebar.
 - **Read the feed.** The feed is a chat with the agent. It also shows a card for each
   scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
   The notice links to that thread.
+- **Follow a reply.** The agent's avatar and current status appear just above the message
+  box while the agent replies or waits for you to answer a request. The details of the
+  agent's steps are still in the conversation.
 - **Keep a long feed going.** When the feed reaches its context budget, Staf writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every

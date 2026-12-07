@@ -1,5 +1,7 @@
-import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
+import { Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
+import { useNow } from "../hooks.ts";
+import { formatElapsedVerbose } from "../sidebar.ts";
 import {
   modelName,
   openConversation,
@@ -11,6 +13,7 @@ import {
   useThreadProposals,
 } from "../store.ts";
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ChatPill } from "./ChatPill.tsx";
 import { Composer } from "./Composer.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
@@ -18,6 +21,13 @@ import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 const EMPTY: Message[] = [];
+const REPLY_STATUS_LABELS = {
+  thinking: "Thinking…",
+  working: "Working…",
+  speaking: "Typing…",
+  blocked: "Waiting for you",
+};
+type ReplyStatus = keyof typeof REPLY_STATUS_LABELS;
 
 /**
  * The open conversation: the agent's feed or one of its threads. The new thread page, and a
@@ -83,24 +93,28 @@ export function Conversation({
   meta?: ReactNode;
 }) {
   const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
+  const agent = useStore((s) => s.agents.find((item) => item.id === thread?.agentId));
   const messages = useStore((s) => (threadId ? (s.messages[threadId] ?? EMPTY) : EMPTY));
   const proposals = useThreadProposals(threadId);
   const pendingRequests = useThreadPendingRequests(threadId);
-  const running = thread?.status === "running" || messages.some((m) => m.status === "streaming");
+  const latestAnswer = messages.findLast((message) => message.role === "assistant");
+  const reply = latestAnswer?.status === "streaming" ? latestAnswer : null;
+  const running = thread?.status === "running" || reply !== null;
+  const showStatus = reply !== null && agent !== undefined;
   const switches = useSwitchPoints(messages);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
-  // Follow the answer while the reader is at the bottom.
+  useLayoutEffect(() => {
+    pinned.current = true;
+  }, [threadId]);
+
+  // Follow the answer while the reader is at the bottom, even when the dock changes height.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages, pendingRequests]);
-
-  useEffect(() => {
-    pinned.current = true;
-  }, [threadId]);
+  }, [threadId, messages, pendingRequests, showStatus]);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -166,10 +180,47 @@ export function Conversation({
       </div>
       <div className="dock">
         <div className="column">
+          <div className="reply-status" role="status">
+            {showStatus && (
+              <ReplyStatusContent
+                agent={agent}
+                status={replyStatus(reply, (thread?.pendingRequests ?? 0) > 0)}
+                startedAt={reply.createdAt}
+              />
+            )}
+          </div>
           <Composer running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
           {meta && <div className="composer-meta">{meta}</div>}
         </div>
       </div>
+    </>
+  );
+}
+
+function replyStatus(reply: Message, waiting: boolean): ReplyStatus {
+  if (waiting) return "blocked";
+  const step = reply.activities.findLast((activity) => activity.status === "running");
+  if (step) return step.kind === "reasoning" ? "thinking" : "working";
+  return reply.text ? "speaking" : "thinking";
+}
+
+function ReplyStatusContent({
+  agent,
+  status,
+  startedAt,
+}: {
+  agent: AgentSummary;
+  status: ReplyStatus;
+  startedAt: number;
+}) {
+  const elapsed = useNow(1000) - startedAt;
+  return (
+    <>
+      <AgentAvatar agent={agent} size={32} state={status} className="reply-status-avatar" />
+      <span>{REPLY_STATUS_LABELS[status]}</span>
+      {elapsed >= 1000 && (
+        <span className="reply-status-time" aria-hidden="true">· {formatElapsedVerbose(elapsed)}</span>
+      )}
     </>
   );
 }

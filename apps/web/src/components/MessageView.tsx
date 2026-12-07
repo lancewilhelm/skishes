@@ -1,7 +1,6 @@
 import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { memo, useEffect, useMemo, useState } from "react";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
-import { formatElapsedVerbose } from "../sidebar.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
@@ -153,7 +152,6 @@ function AssistantMessage({
   // External images stay placeholders until the reader loads each one.
   const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
   const html = useMemo(() => renderMarkdown(message.text, loadedImages), [message.text, loadedImages]);
-  const thinking = streaming && !message.text && !message.activities.some((a) => a.status === "running");
   const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
   const delegations = useMemo(
     () => message.activities.filter((activity) => activity.kind === "agent" && Boolean(activity.delegation)),
@@ -174,21 +172,9 @@ function AssistantMessage({
         completedAt={message.completedAt}
         elapsedMs={elapsedMs}
       />
-      {thinking && (
-        <div className="thinking-row">
-          <div className="thinking" aria-label="Thinking">
-            <span />
-            <span />
-            <span />
-          </div>
-          {elapsedMs !== undefined && elapsedMs >= 1000 && (
-            <span className="thinking-time">{formatElapsedVerbose(elapsedMs)}</span>
-          )}
-        </div>
-      )}
       {message.text && (
         <div
-          className={`prose${streaming ? " streaming" : ""}`}
+          className="prose"
           onClick={(event) => {
             const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);
             if (!url) return;
