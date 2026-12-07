@@ -31,6 +31,8 @@ export interface ThreadSummary {
   source: ThreadSource;
   /** The scheduled task that started this thread, if any. */
   taskId: string | null;
+  /** The slug of the personal app that this thread is about, if any. It shows beside the app. */
+  app: string | null;
   /** Unix time in milliseconds when this thread was settled, or null while active. */
   settledAt: number | null;
   /** Number of pending memory proposals attached to this thread. */
@@ -153,10 +155,22 @@ export interface AppSummary {
   updatedAt: number;
 }
 
+/** An app's current page and the latest version, which matches it. */
+export interface AppSource {
+  html: string;
+  version: number;
+}
+
+/** A source edit. Staf refuses it when the latest version is no longer `baseVersion`. */
+export interface SaveAppSourceRequest {
+  html: string;
+  baseVersion: number;
+}
+
 /** One saved version of an app's page. */
 export interface AppVersion {
   version: number;
-  /** "agent" when Staf saved the agent's change after a turn, "person" for a restore. */
+  /** "agent" when Staf saved the agent's change after a turn, "person" for the person's edit, restore, or kept widget. */
   author: "agent" | "person";
   /** The request that led to the version, or what the person did. */
   note: string;
@@ -609,6 +623,8 @@ export interface CreateThreadRequest {
   fast?: boolean;
   /** Defaults to "chat". */
   source?: ThreadSource;
+  /** The slug of one of the agent's personal apps that the thread is about. */
+  app?: string;
 }
 
 export const MAX_THREAD_TITLE_LENGTH = 120;

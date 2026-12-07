@@ -34,7 +34,7 @@ import {
   AgentNotFoundError,
   type Agents,
 } from "./agents.ts";
-import type { Apps } from "./apps.ts";
+import { AppError, type Apps } from "./apps.ts";
 import {
   contentDisposition,
   isInlineMime,
@@ -130,7 +130,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     try {
       return await run();
     } catch (error) {
-      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError) {
+      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError) {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
@@ -449,6 +449,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const slug = req.params.slug!;
         return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`);
+      }),
+    },
+    "/api/agents/:id/apps/:slug/source": {
+      GET: api((req, _server, ctx) => json(found(options.apps.source(ownAgent(req.params.id!, ctx), req.params.slug!)))),
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        if (typeof body.html !== "string") throw new ChatError(400, "Send the page as text.");
+        if (!Number.isSafeInteger(body.baseVersion)) throw new ChatError(400, "Name the version that the edit started from.");
+        const agent = ownAgent(req.params.id!, ctx);
+        return json(options.apps.saveSource(agent, req.params.slug!, body.html, body.baseVersion as number));
       }),
     },
     "/api/agents/:id/apps/:slug/versions": {
@@ -778,8 +788,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const agentId = typeof body.agentId === "string" ? body.agentId : undefined;
         const source = readSource(body.source);
+        const app = body.app;
+        if (app !== undefined && typeof app !== "string") throw new ChatError(400, "The app must be its slug.");
         return json(
-          chat.createThread(agentId, { ...readChoice(body), ...(source ? { source } : {}) }, ctx.person.id),
+          chat.createThread(agentId, { ...readChoice(body), ...(source ? { source } : {}), ...(app !== undefined ? { app } : {}) }, ctx.person.id),
           201,
         );
       }),
@@ -818,6 +830,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
         return fileResponse(new URL(req.url), { fullPath, name: attachment.name, mimeType: attachment.mimeType });
+      }),
+    },
+    "/api/attachments/:id/keep-as-app": {
+      POST: api(async (req, _server, ctx) => {
+        const { attachment, fullPath, agentId } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
+        const agent = ownAgent(agentId, ctx);
+        const bytes = new Uint8Array(await Bun.file(fullPath).arrayBuffer());
+        return json(options.apps.keep(agent, { name: attachment.name, mimeType: attachment.mimeType, bytes }), 201);
       }),
     },
     "/api/threads/:id/compact": {

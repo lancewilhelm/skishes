@@ -6,8 +6,9 @@ import {
   openAgent,
   openConversation,
   openSettings,
+  showAppSource,
   startThread,
-  toggleAppHistory,
+  toggleAppPanel,
   useAgentApps,
   useAuth,
   useStore,
@@ -107,7 +108,8 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
     return s.threads.find((t) => t.id === id) ?? null;
   });
   const apps = useAgentApps(view.agentId);
-  const historyOpen = useStore((s) => s.appHistory);
+  const appPanel = useStore((s) => s.appPanel);
+  const sourceOpen = useStore((s) => s.appSource);
   const tabs = useRef<HTMLDivElement>(null);
   const { page } = view;
   const tabKey = page.kind === "app" ? `app:${page.slug}` : page.kind;
@@ -201,17 +203,38 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
               </button>
             )}
             {page.kind === "app" && (
-              <button
-                type="button"
-                className="icon-button view-head-button"
-                onClick={toggleAppHistory}
-                aria-pressed={historyOpen}
-                aria-label="History"
-                title="History"
-              >
-                <Icon name="history" size={16} />
-                <span>History</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => toggleAppPanel("chat")}
+                  aria-pressed={appPanel === "chat"}
+                  aria-label="Chat"
+                  title="Chat"
+                >
+                  <Icon name="chat" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => showAppSource(true)}
+                  aria-pressed={sourceOpen}
+                  aria-label="Source"
+                  title="Source"
+                >
+                  <Icon name="code" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => toggleAppPanel("history")}
+                  aria-pressed={appPanel === "history"}
+                  aria-label="History"
+                  title="History"
+                >
+                  <Icon name="history" size={16} />
+                </button>
+              </>
             )}
           </div>
         </>

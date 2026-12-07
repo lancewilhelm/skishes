@@ -8,6 +8,7 @@ import {
   type AgentMemorySnapshot,
   type AgentSummary,
   type AppSummary,
+  type AppSource,
   type AppVersion,
   type AvailableUpdate,
   type ApproveMemoryRequest,
@@ -17,6 +18,7 @@ import {
   type CreateInviteResponse,
   type CreatePersonRequest,
   type CreatePersonResponse,
+  type CreateThreadRequest,
   type CreateScheduledTaskRequest,
   type GoogleServiceId,
   type HarnessInfo,
@@ -113,8 +115,10 @@ export interface State {
   botConnections: Record<string, ConnectionSummary[]>;
   /** Personal apps loaded per agent ID, sorted by name. */
   apps: Record<string, AppSummary[]>;
-  /** Whether the open app's History panel shows. */
-  appHistory: boolean;
+  /** The panel beside the open app, if one shows: its chat or its History. */
+  appPanel: AppPanel | null;
+  /** Whether the open app's source editor shows in place of the page. */
+  appSource: boolean;
   preferences: UserPreferences;
   settings: SettingsView | null;
   agentPanel: AgentPanelView | null;
@@ -122,6 +126,8 @@ export interface State {
   /** The last error from an action, shown once to the person. */
   error: string | null;
 }
+
+export type AppPanel = "chat" | "history";
 
 /** How a conversation is answered: by which harness and model, at which level, how fast. */
 export interface Choice {
@@ -252,7 +258,8 @@ let state: State = {
   artifacts: {},
   botConnections: {},
   apps: {},
-  appHistory: false,
+  appPanel: null,
+  appSource: false,
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
@@ -431,7 +438,8 @@ function showView(view: View, options: { replace?: boolean } = {}): void {
     ...(view.agentId !== state.view.agentId ? { draft: lastChoice(view.agentId) } : {}),
     settings: null,
     agentPanel: null,
-    appHistory: false,
+    appPanel: null,
+    appSource: false,
     error: null,
   });
 }
@@ -519,7 +527,8 @@ function storeDetail(current: State, detail: ThreadDetail): Partial<State> {
   };
 }
 
-async function loadThread(id: string): Promise<void> {
+/** Loads a thread's messages, proposals, and requests. */
+export async function loadThread(id: string): Promise<void> {
   const newest = startLoad(`thread:${id}`);
   try {
     const detail = await api.getThread(id);
@@ -1116,24 +1125,71 @@ export async function listAppVersions(agentId: string, slug: string): Promise<Ap
   }
 }
 
-export function toggleAppHistory(): void {
-  set((current) => ({ appHistory: !current.appHistory }));
+/** Shows a panel beside the open app, or hides it when it already shows. */
+export function toggleAppPanel(panel: AppPanel): void {
+  set((current) => ({ appPanel: current.appPanel === panel ? null : panel }));
+}
+
+export function showAppSource(open: boolean): void {
+  set({ appSource: open });
+}
+
+/** Replaces an app in the list with a newer summary, or adds it, keeping the list sorted by name. */
+function storeApp(app: AppSummary): void {
+  set((current) => {
+    const others = (current.apps[app.agentId] ?? []).filter((item) => item.slug !== app.slug);
+    const list = [...others, app].sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
+    return { apps: { ...current.apps, [app.agentId]: list } };
+  });
 }
 
 /** Restores an app's saved version as its current page. Returns false if it failed. */
 export async function restoreAppVersion(agentId: string, slug: string, version: number): Promise<boolean> {
   try {
-    const restored = await api.restoreAppVersion(agentId, slug, version);
-    set((current) => ({
-      apps: {
-        ...current.apps,
-        [agentId]: (current.apps[agentId] ?? []).map((app) => (app.slug === slug ? restored : app)),
-      },
-    }));
+    storeApp(await api.restoreAppVersion(agentId, slug, version));
     return true;
   } catch (error) {
     report(error);
     return false;
+  }
+}
+
+/** An app's page and its latest version, or null if they could not load. */
+export async function getAppSource(agentId: string, slug: string): Promise<AppSource | null> {
+  try {
+    return await api.getAppSource(agentId, slug);
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+/**
+ * Saves the person's edit of an app's page. Returns false if Staf refused it, such as when
+ * the agent changed the page after `baseVersion`, and shows why.
+ */
+/** Saves an app's source. Returns null on success, or the message to show in the editor. */
+export async function saveAppSource(agentId: string, slug: string, html: string, baseVersion: number): Promise<string | null> {
+  try {
+    storeApp(await api.saveAppSource(agentId, slug, { html, baseVersion }));
+    return null;
+  } catch (error) {
+    if (error instanceof StafApiError && error.status === 401) {
+      report(error);
+      return "Sign in again to save.";
+    }
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** Makes an app from an HTML attachment on a reply, and opens it. */
+export async function keepAsApp(attachmentId: string): Promise<void> {
+  try {
+    const app = await api.keepAttachmentAsApp(attachmentId);
+    storeApp(app);
+    openAgent(app.agentId, { kind: "app", slug: app.slug });
+  } catch (error) {
+    report(error);
   }
 }
 
@@ -1202,24 +1258,49 @@ export async function sendMessage(text: string, files: File[] = []): Promise<voi
     let id = openConversation(state);
     if (!id && view.page.kind === "feed") throw new Error("The feed has not loaded yet. Try again in a moment.");
     if (!id) {
-      const thread = await api.createThread({ agentId: view.agentId, ...state.draft });
-      id = thread.id;
-      set((current) => ({
-        draft: lastChoice(view.agentId),
-        threads: upsertThread(current.threads, thread),
-        messages: { ...current.messages, [thread.id]: current.messages[thread.id] ?? [] },
-      }));
+      id = (await createThread({ agentId: view.agentId, ...state.draft })).id;
+      set({ draft: lastChoice(view.agentId) });
       showView({ agentId: view.agentId, page: { kind: "thread", threadId: id } }, { replace: view.page.kind === "new-thread" });
     }
-    const attachmentIds: string[] = [];
-    for (const file of files) {
-      const uploaded = await api.uploadAttachment(id, file, file.name);
-      attachmentIds.push(uploaded.id);
-    }
-    await api.sendMessage(id, text, attachmentIds);
+    await sendTo(id, text, files);
   } catch (error) {
     report(error);
   }
+}
+
+/** Sends a message in an app's thread. Without a thread, the message starts one about the app. */
+export async function sendAppMessage(
+  agentId: string,
+  slug: string,
+  threadId: string | null,
+  text: string,
+  files: File[] = [],
+): Promise<void> {
+  if (!text.trim() && files.length === 0) return;
+  try {
+    await sendTo(threadId ?? (await createThread({ agentId, app: slug })).id, text, files);
+  } catch (error) {
+    report(error);
+  }
+}
+
+/** Creates a thread and keeps its messages, so that the answer's events show as they arrive. */
+async function createThread(input: CreateThreadRequest): Promise<ThreadSummary> {
+  const thread = await api.createThread(input);
+  set((current) => ({
+    threads: upsertThread(current.threads, thread),
+    messages: { ...current.messages, [thread.id]: current.messages[thread.id] ?? [] },
+  }));
+  return thread;
+}
+
+async function sendTo(threadId: string, text: string, files: File[]): Promise<void> {
+  const attachmentIds: string[] = [];
+  for (const file of files) {
+    const uploaded = await api.uploadAttachment(threadId, file, file.name);
+    attachmentIds.push(uploaded.id);
+  }
+  await api.sendMessage(threadId, text, attachmentIds);
 }
 
 export async function renameThread(id: string, title: string): Promise<void> {
@@ -1246,11 +1327,11 @@ export async function settleThread(id: string, settled: boolean): Promise<void> 
   }
 }
 
-export async function stopAnswer(): Promise<void> {
-  const open = openConversation(state);
-  if (!open) return;
+/** Stops the answer in a thread: the open conversation unless another one is named. */
+export async function stopAnswer(threadId = openConversation(state)): Promise<void> {
+  if (!threadId) return;
   try {
-    await api.interrupt(open);
+    await api.interrupt(threadId);
   } catch (error) {
     report(error);
   }
@@ -1515,7 +1596,8 @@ function showSignIn(): void {
     artifacts: {},
     botConnections: {},
     apps: {},
-    appHistory: false,
+    appPanel: null,
+    appSource: false,
     people: [],
     updateReady: null,
     settings: null,

@@ -48,6 +48,19 @@ Ask the agent for changes, and the open app reloads when the agent's turn ends. 
 a version after every change. **History** lists them, and you can open an old version and
 restore it. A restore is saved as a new version, so you can undo it too.
 
+Three buttons in the header work on an open app:
+
+- **Chat** opens a panel beside the app that talks to the agent in the app's own thread.
+  The agent knows which file to change, and the app reloads after each answer. The
+  thread also shows under **Threads**.
+- **Source** opens the page's HTML for editing. **Save** saves a version under your name.
+  If the agent changed the app while you were editing, Staf refuses the save and keeps
+  your text, so you can copy it and reopen the source.
+- **History** lists the versions.
+
+A widget in a reply has a **Keep as app** button. It copies the page into a new app on
+that agent and opens its tab.
+
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
 file tools and command sandbox protect these files from changes by the agent.
 
