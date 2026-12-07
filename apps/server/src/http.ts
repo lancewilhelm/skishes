@@ -10,6 +10,7 @@ import {
   isStafToolId,
   isReleaseChannel,
   isThemePreference,
+  parseAvatar,
   type AgentMemorySettings,
   type AgentSummary,
   type ApproveMemoryRequest,
@@ -451,6 +452,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
             fast: edit.fast ?? false,
             instructions: edit.instructions ?? "",
             ...(edit.network !== undefined ? { network: edit.network } : {}),
+            ...(edit.avatar ? { avatar: edit.avatar } : {}),
             ...(edit.memory ? { memory: edit.memory } : {}),
             ...(edit.tools ? { tools: edit.tools } : {}),
           },
@@ -485,6 +487,26 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.agents.remove(id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/agents/:id/avatar": {
+      GET: api(async (req, _server, ctx) => {
+        const image = options.agents.avatarImage(ownAgent(req.params.id!, ctx).id, ctx.person.id);
+        if (!image) throw new ChatError(404, "This agent has no picture.");
+        return new Response(Bun.file(image.path), {
+          headers: {
+            "content-type": image.mimeType,
+            // The URL carries the picture's version, so a new upload gets a new URL.
+            "cache-control": "private, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }),
+      POST: api(async (req, _server, ctx) => {
+        const uploaded = await readUploadedFile(req);
+        const agent = options.agents.setAvatarImage(ownAgent(req.params.id!, ctx).id, uploaded.bytes, ctx.person.id);
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
+        return json(summary(agent));
       }),
     },
     "/api/agents/:id/apps": {
@@ -957,6 +979,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return {
       id: agent.id,
       name: agent.name,
+      avatar: agent.avatar,
       harness: agent.harness,
       harnessLabel: options.harnesses.get(agent.harness)?.label ?? agent.harness,
       model: agent.model,
@@ -1009,6 +1032,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     if (body.tools !== undefined) {
       edit.tools = readToolsPatch(body.tools);
+    }
+    if (body.avatar !== undefined) {
+      const avatar = parseAvatar(body.avatar);
+      if (!avatar) throw new ChatError(400, "That avatar is not valid.");
+      edit.avatar = avatar;
     }
     return edit;
   }

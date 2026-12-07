@@ -2,6 +2,7 @@ import type { ThreadSummary } from "@staf/protocol";
 import { Fragment, useRef, useState } from "react";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import { type AgentRow, agentInitial, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import {
   logoutAccount,
   openAgent,
@@ -144,9 +145,7 @@ function AgentChatRow({
   return (
     <div className={`agent-row${current ? " current" : ""}${active ? " active" : ""}`}>
       <button type="button" className="agent-link" aria-current={active ? "page" : undefined} onClick={onOpen}>
-        <span className="agent-badge" aria-hidden="true">
-          {agentInitial(agent.name)}
-        </span>
+        <AgentAvatar agent={agent} size={32} className="agent-avatar" />
         <span className="agent-row-body">
           <span className="agent-row-line">
             <span className="agent-row-name">{agent.name}</span>

@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Agents get animated bot avatars
+
+Each agent now has an avatar. The default is an animated bot: a solid body (one of six
+shapes) with two eyes, painted in one of twelve palette colors or any custom color. Staf
+gives each new agent a random bot that differs from the person's other agents, and it gives
+existing agents one at startup. A person can switch to letters or an uploaded picture in
+the agent's **Profile**, but a bot comes first.
+
+The bot shows what the agent is doing through its own motion (thinking, working,
+speaking, needs you, done, error, asleep, and others) rather than through badges, dots,
+or spinners beside it. Idle, the most common state, stays very small. The web app derives
+the state from the events that it already receives, so the server sends nothing new. The
+engine draws with SVG and has no dependency, and a gallery at `/avatars` shows every
+state with that same engine.
+
+Why: the household runs several agents, and a person should tell them apart and see
+which ones are busy or need them without reading each row. The approach follows Grok
+Bot's avatars, which use simple solid shapes with expressive eyes and keyframed motion
+for the same reason. A dependency such as a 3D or Rive runtime would add weight that this
+look does not need.
+
 ## 2026-12-06 — Clear a feed from the agent's profile
 
 The agent's **Profile** offers **Clear feed**, which asks for confirmation and clears the

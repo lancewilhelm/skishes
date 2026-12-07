@@ -2,13 +2,18 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  AVATAR_IMAGE_MAX_BYTES,
   DEFAULT_MEMORY_SETTINGS,
   isStafToolId,
   MAX_MEMORY_LIMIT,
   MAX_NUDGE_INTERVAL,
   MIN_MEMORY_LIMIT,
   resolveEnabledTools,
+  parseAvatar,
+  randomAvatar,
+  seededAvatar,
   STAF_TOOL_CATALOG,
+  type AgentAvatar,
   type AgentMemorySettings,
   type StafToolId,
 } from "@staf/protocol";
@@ -36,6 +41,8 @@ export interface AgentSettings {
   memory: AgentMemorySettings;
   /** Per-agent overrides for built-in Staf MCP tools (omitted entries use Staf's default). */
   tools: Partial<Record<StafToolId, boolean>>;
+  /** How the agent looks. Staf picks a random bot when it is missing. */
+  avatar?: AgentAvatar;
 }
 
 /** What an agent may reach while it runs. */
@@ -50,6 +57,7 @@ export interface Agent {
   /** Owning person ID ("default" for the host owner). */
   personId: string;
   name: string;
+  avatar: AgentAvatar;
   harness: string;
   model: string | null;
   effort: string | null;
@@ -107,6 +115,29 @@ export interface AgentEdit {
   network?: boolean;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<StafToolId, boolean>>;
+  /** A bot or letters. Pictures are set with `setAvatarImage`. */
+  avatar?: AgentAvatar;
+}
+
+/** Picture formats that an avatar may use, by file extension. */
+const AVATAR_IMAGE_TYPES = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+} as const;
+type AvatarImageExt = keyof typeof AVATAR_IMAGE_TYPES;
+
+/** Finds a picture's format from its first bytes, so a renamed file of another kind is refused. */
+function avatarImageExt(bytes: Uint8Array): AvatarImageExt | null {
+  const starts = (...values: number[]) => values.every((value, i) => bytes[i] === value);
+  const ascii = (offset: number, text: string) =>
+    Array.from(text).every((char, i) => bytes[offset + i] === char.charCodeAt(0));
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "png";
+  if (starts(0xff, 0xd8, 0xff)) return "jpg";
+  if (ascii(0, "RIFF") && ascii(8, "WEBP")) return "webp";
+  if (ascii(0, "GIF87a") || ascii(0, "GIF89a")) return "gif";
+  return null;
 }
 
 /**
@@ -195,6 +226,7 @@ export class Agents {
       id,
       personId,
       name: settings.name,
+      avatar: settings.avatar ?? seededAvatar(`${personId}/${id}`),
       harness: settings.harness,
       model: settings.model,
       effort: settings.effort,
@@ -214,7 +246,7 @@ export class Agents {
   /** Creates an agent folder, and returns the new agent. */
   create(
     input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
-      Pick<AgentEdit, "memory" | "tools" | "network">,
+      Pick<AgentEdit, "memory" | "tools" | "network" | "avatar">,
     personId = DEFAULT_PERSON_ID,
     /** An exact ID instead of one made from the name. It must be free. */
     exactId?: string,
@@ -223,6 +255,8 @@ export class Agents {
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const name = checkName(input.name);
     checkInstructions(input.instructions);
+    if (input.avatar?.kind === "image") throw new AgentInputError("Upload a picture after the agent is made.");
+    const avatar = input.avatar ?? randomAvatar(this.list(personId).map((agent) => agent.avatar));
     const base = slug(name);
     let id = exactId ?? base;
     if (exactId !== undefined && (!AGENT_ID.test(exactId) || existsSync(join(root, exactId)))) {
@@ -243,6 +277,7 @@ export class Agents {
       network: input.network ?? DEFAULT_SETTINGS.network,
       memory,
       tools,
+      avatar,
     };
     writeFileSync(join(dir, "agent.json"), JSON.stringify(settings, null, 2) + "\n");
     writeFileSync(join(dir, "AGENTS.md"), input.instructions);
@@ -272,19 +307,87 @@ export class Agents {
       if (Object.keys(merged).length > 0) raw.tools = merged;
       else delete raw.tools;
     }
-    parseSettings(id, raw);
-    const stagedPath = `${settingsPath}.${crypto.randomUUID()}.tmp`;
-    try {
-      writeFileSync(stagedPath, JSON.stringify(raw, null, 2) + "\n", { mode: statSync(settingsPath).mode & 0o777 });
-      renameSync(stagedPath, settingsPath);
-    } finally {
-      rmSync(stagedPath, { force: true });
+    if (edit.avatar !== undefined) {
+      if (edit.avatar.kind === "image" && current.avatar.kind !== "image") {
+        throw new AgentInputError("Upload a picture to use one.");
+      }
+      raw.avatar = edit.avatar.kind === "image" ? current.avatar : edit.avatar;
     }
+    parseSettings(id, raw);
+    if (edit.avatar !== undefined && edit.avatar.kind !== "image") this.removeAvatarImages(current.dir);
+    writeSettings(settingsPath, raw);
     if (edit.instructions !== undefined) {
       checkInstructions(edit.instructions);
       writeFileSync(join(current.dir, "AGENTS.md"), edit.instructions);
     }
     return this.get(id, personId)!;
+  }
+
+  /**
+   * Saves a picture as the agent's avatar. It lives in the agent's folder, beside agent.json,
+   * where the agent cannot change it.
+   */
+  setAvatarImage(id: string, bytes: Uint8Array, personId = DEFAULT_PERSON_ID): Agent {
+    const current = this.get(id, personId);
+    if (!current) throw new AgentNotFoundError(id);
+    if (bytes.byteLength === 0) throw new AgentInputError("The picture is empty.");
+    if (bytes.byteLength > AVATAR_IMAGE_MAX_BYTES) {
+      throw new AgentInputError(`Use a picture under ${Math.round(AVATAR_IMAGE_MAX_BYTES / 1024)} KB.`);
+    }
+    const ext = avatarImageExt(bytes);
+    if (!ext) throw new AgentInputError("Use a PNG, JPEG, WebP, or GIF picture.");
+    this.removeAvatarImages(current.dir);
+    writeFileSync(join(current.dir, `avatar.${ext}`), bytes, { mode: 0o600 });
+    const settingsPath = realpathSync(join(current.dir, "agent.json"));
+    const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    const previous = current.avatar.kind === "image" ? current.avatar.version : 0;
+    raw.avatar = { kind: "image", version: Math.max(Date.now(), previous + 1) };
+    writeSettings(settingsPath, raw);
+    return this.get(id, personId)!;
+  }
+
+  /** The agent's uploaded picture, when its avatar is one. */
+  avatarImage(id: string, personId = DEFAULT_PERSON_ID): { path: string; mimeType: string } | null {
+    const agent = this.get(id, personId);
+    if (!agent || agent.avatar.kind !== "image") return null;
+    for (const [ext, mimeType] of Object.entries(AVATAR_IMAGE_TYPES)) {
+      const path = join(agent.dir, `avatar.${ext}`);
+      if (existsSync(path) && statSync(path).isFile()) return { path, mimeType };
+    }
+    return null;
+  }
+
+  /**
+   * Gives a random bot to each agent whose agent.json has no avatar, such as agents made
+   * before avatars existed. Each person's agents get looks that differ from each other.
+   */
+  assignMissingAvatars(): number {
+    if (!existsSync(this.peopleRoot)) return 0;
+    let assigned = 0;
+    for (const person of readdirSync(this.peopleRoot, { withFileTypes: true })) {
+      if (!person.isDirectory() || !PERSON_ID_RE.test(person.name)) continue;
+      const taken: AgentAvatar[] = [];
+      const missing: Agent[] = [];
+      for (const agent of this.list(person.name)) {
+        const raw = JSON.parse(readFileSync(join(agent.dir, "agent.json"), "utf8")) as Record<string, unknown>;
+        if (parseAvatar(raw.avatar)) taken.push(agent.avatar);
+        else missing.push(agent);
+      }
+      for (const agent of missing) {
+        const settingsPath = realpathSync(join(agent.dir, "agent.json"));
+        const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+        const avatar = randomAvatar(taken);
+        raw.avatar = avatar;
+        writeSettings(settingsPath, raw);
+        taken.push(avatar);
+        assigned++;
+      }
+    }
+    return assigned;
+  }
+
+  private removeAvatarImages(dir: string): void {
+    for (const ext of Object.keys(AVATAR_IMAGE_TYPES)) rmSync(join(dir, `avatar.${ext}`), { force: true });
   }
 
   /** Moves an agent's folder, with its workspace, to Staf's trash folder. */
@@ -335,6 +438,17 @@ export class Agents {
       throw new AgentConfigError(id, `"${folder}" overlaps Staf's data folder, ${home}.`);
     }
     return target;
+  }
+}
+
+/** Replaces agent.json in one step, keeping its file mode. */
+function writeSettings(settingsPath: string, raw: Record<string, unknown>): void {
+  const stagedPath = `${settingsPath}.${crypto.randomUUID()}.tmp`;
+  try {
+    writeFileSync(stagedPath, JSON.stringify(raw, null, 2) + "\n", { mode: statSync(settingsPath).mode & 0o777 });
+    renameSync(stagedPath, settingsPath);
+  } finally {
+    rmSync(stagedPath, { force: true });
   }
 }
 
@@ -404,6 +518,8 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
+    // A broken avatar only changes how the agent looks, so it never stops the agent from loading.
+    ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
   };
 }
 

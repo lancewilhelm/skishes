@@ -1,6 +1,5 @@
-import type { AgentSummary } from "@staf/protocol";
+import { randomAvatar, type AgentAvatar as Avatar, type AgentSummary } from "@staf/protocol";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { agentInitial } from "../sidebar.ts";
 import {
   type AgentPanelSection,
   type AgentPanelView,
@@ -18,7 +17,9 @@ import {
   useHarnesses,
   useStore,
 } from "../store.ts";
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ArtifactsPane } from "./ArtifactsPane.tsx";
+import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
@@ -88,9 +89,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
         <header className="modal-head">
           <div className="drawer-title">
             {agent && (
-              <span className="agent-badge panel-badge" aria-hidden="true">
-                {agentInitial(agent.name)}
-              </span>
+              <AgentAvatar agent={agent} size={32} className="agent-avatar" />
             )}
             <div className="drawer-title-text">
               <h2>{title}</h2>
@@ -196,7 +195,14 @@ function AgentProfileForm({
     ?? readyProviders[0]?.id
     ?? "chatgpt";
 
+  const others = useStore((s) => s.agents).filter((item) => item.id !== agentId).map((item) => item.avatar);
   const [name, setName] = useState(agent?.name ?? "");
+  // A new agent starts with a random bot that differs from the person's other agents.
+  const [avatar, setAvatar] = useState<Avatar>(() => agent?.avatar ?? randomAvatar(others));
+  // A picture uploads at once, so the saved agent's picture becomes the form's value too.
+  useEffect(() => {
+    if (agent?.avatar.kind === "image") setAvatar(agent.avatar);
+  }, [agent?.avatar]);
   const [harness, setHarness] = useState(defaultHarness);
   const [model, setModel] = useState<string | null>(agent?.model ?? null);
   const [effort, setEffort] = useState<string | null>(agent?.effort ?? null);
@@ -276,6 +282,7 @@ function AgentProfileForm({
     effort !== agent.effort ||
     fast !== agent.fast ||
     instructions !== agent.instructions ||
+    JSON.stringify(avatar) !== JSON.stringify(agent.avatar) ||
     networkChanged;
 
   const save = async () => {
@@ -283,6 +290,7 @@ function AgentProfileForm({
     const created = agent === null;
     const result = await saveAgent(agent?.id ?? null, {
       name, harness, model, effort, fast, instructions,
+      ...(avatar.kind !== "image" ? { avatar } : {}),
       ...(networkChanged ? { network } : {}),
     });
     setBusy(false);
@@ -340,6 +348,11 @@ function AgentProfileForm({
       }}
     >
       <div className="drawer-scroll">
+        <div className="field">
+          <span>Avatar</span>
+          <AvatarEditor agent={agent} name={name || agent?.name || ""} value={avatar} others={others} onChange={setAvatar} />
+        </div>
+
         <label className="field">
           <span>Name</span>
           <input

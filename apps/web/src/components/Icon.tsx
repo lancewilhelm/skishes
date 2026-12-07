@@ -17,6 +17,7 @@ import {
   File,
   Globe,
   History,
+  Image,
   Inbox,
   LayoutGrid,
   List,
@@ -33,6 +34,7 @@ import {
   Plus,
   Search,
   Settings,
+  Shuffle,
   Shield,
   Sparkles,
   Square,
@@ -40,6 +42,7 @@ import {
   Terminal,
   Trash2,
   TriangleAlert,
+  Upload,
   User,
   Users,
   Wrench,
@@ -91,6 +94,9 @@ const icons = {
   history: History,
   app: LayoutGrid,
   code: CodeXml,
+  image: Image,
+  upload: Upload,
+  shuffle: Shuffle,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

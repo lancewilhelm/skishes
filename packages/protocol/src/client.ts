@@ -462,6 +462,30 @@ export class StafClient {
     return (await res.json()) as Attachment;
   }
 
+  /** Uploads a picture for an agent's avatar and makes it the agent's avatar. */
+  async uploadAgentAvatar(agentId: string, image: Blob, name = "avatar.png"): Promise<AgentSummary> {
+    const form = new FormData();
+    form.append("file", image, name);
+    const res = await this.fetchImpl(`${this.baseUrl}/api/agents/${encodeURIComponent(agentId)}/avatar`, {
+      method: "POST",
+      headers: {
+        "x-staf-client": "1",
+        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
+      },
+      body: form,
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
+      throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+    }
+    return (await res.json()) as AgentSummary;
+  }
+
+  /** The path of an agent's uploaded picture. The version keeps caches correct. */
+  agentAvatarPath(agentId: string, version: number): string {
+    return `/api/agents/${encodeURIComponent(agentId)}/avatar?v=${version}`;
+  }
+
   interrupt(threadId: string): Promise<void> {
     return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/interrupt`);
   }

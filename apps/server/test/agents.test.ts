@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS } from "../src/agents.ts";
@@ -105,5 +105,56 @@ describe("Agents", () => {
     expect(text).toContain("running inside Staf");
     expect(text.endsWith("Speak like a pirate.")).toBe(true);
     expect(chatInstructions({ instructions: "  " })).not.toContain("own instructions");
+  });
+});
+
+describe("Agent avatars", () => {
+  const input = { name: "Paper", harness: "codex", model: null, effort: null, fast: false, instructions: "" };
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+  test("gives each new agent a different random bot, or the one it asks for", () => {
+    const { agents } = setup();
+    const first = agents.create(input);
+    const second = agents.create({ ...input, name: "Mail" });
+    expect(first.avatar.kind).toBe("bot");
+    expect(second.avatar).not.toEqual(first.avatar);
+    const chosen = agents.create({ ...input, name: "Kids", avatar: { kind: "letters", text: "K", color: "#ff0088" } });
+    expect(chosen.avatar).toEqual({ kind: "letters", text: "K", color: "#ff0088" });
+    expect(() => agents.create({ ...input, name: "Pic", avatar: { kind: "image", version: 1 } })).toThrow("Upload a picture");
+  });
+
+  test("assigns bots to older agents at startup, and ignores a broken avatar", () => {
+    const { agents, write, root } = setup();
+    write("older", { name: "Older", harness: "codex" });
+    write("broken", { name: "Broken", harness: "codex", avatar: { kind: "bot", shape: "star" } });
+    expect(agents.get("broken")!.avatar.kind).toBe("bot");
+    expect(agents.assignMissingAvatars()).toBe(2);
+    const saved = (id: string) => JSON.parse(readFileSync(join(root, id, "agent.json"), "utf8")).avatar;
+    expect(saved("older")).toEqual(agents.get("older")!.avatar);
+    expect(saved("broken")).not.toEqual(saved("older"));
+    expect(agents.assignMissingAvatars()).toBe(0);
+  });
+
+  test("stores a picture beside agent.json, and removes it when the avatar changes", () => {
+    const { agents } = setup();
+    const agent = agents.create(input);
+    expect(agents.avatarImage(agent.id)).toBeNull();
+    expect(() => agents.update(agent.id, { avatar: { kind: "image", version: 1 } })).toThrow("Upload a picture");
+    expect(() => agents.setAvatarImage(agent.id, new TextEncoder().encode("<svg/>"))).toThrow("PNG, JPEG, WebP, or GIF");
+    expect(() => agents.setAvatarImage(agent.id, new Uint8Array(600 * 1024).fill(0xff))).toThrow("under 512 KB");
+
+    const withPicture = agents.setAvatarImage(agent.id, png);
+    expect(withPicture.avatar.kind).toBe("image");
+    const image = agents.avatarImage(agent.id)!;
+    expect(image).toEqual({ path: join(agent.dir, "avatar.png"), mimeType: "image/png" });
+    // Keeping the picture leaves it in place; a new upload gets a newer version.
+    agents.update(agent.id, { avatar: { kind: "image", version: 0 } });
+    expect(existsSync(image.path)).toBe(true);
+    const again = agents.setAvatarImage(agent.id, png);
+    expect(again.avatar.kind === "image" && withPicture.avatar.kind === "image" && again.avatar.version > withPicture.avatar.version).toBe(true);
+
+    agents.update(agent.id, { avatar: { kind: "bot", shape: "egg", color: "dusk" } });
+    expect(existsSync(image.path)).toBe(false);
+    expect(agents.get(agent.id)!.avatar).toEqual({ kind: "bot", shape: "egg", color: "dusk" });
   });
 });

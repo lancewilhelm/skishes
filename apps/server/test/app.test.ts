@@ -944,3 +944,30 @@ describe("Store migration", () => {
     store.close();
   });
 });
+
+describe("agent avatars over HTTP", () => {
+  test("creates agents with bots, edits them, and serves an uploaded picture", async () => {
+    const { client, url } = start();
+    const made = await client.createAgent({ name: "Paper", harness: "fake", model: null, effort: null, fast: false, instructions: "" });
+    expect(made.avatar.kind).toBe("bot");
+
+    const letters = await client.updateAgent(made.id, { avatar: { kind: "letters", text: "PP", color: "#123abc" } });
+    expect(letters.avatar).toEqual({ kind: "letters", text: "PP", color: "#123abc" });
+    await expect(client.updateAgent(made.id, { avatar: { kind: "bot", shape: "star", color: "ink" } as never })).rejects.toThrow(
+      "That avatar is not valid.",
+    );
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const pictured = await client.uploadAgentAvatar(made.id, new Blob([png], { type: "image/png" }));
+    expect(pictured.avatar.kind).toBe("image");
+    if (pictured.avatar.kind !== "image") throw new Error("expected a picture");
+    const res = await fetch(url + client.agentAvatarPath(made.id, pictured.avatar.version));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(png);
+
+    const back = await client.updateAgent(made.id, { avatar: { kind: "bot", shape: "coin", color: "lagoon" } });
+    expect(back.avatar).toEqual({ kind: "bot", shape: "coin", color: "lagoon" });
+    expect((await fetch(`${url}/api/agents/${made.id}/avatar`)).status).toBe(404);
+  });
+});

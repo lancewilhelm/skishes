@@ -1,0 +1,70 @@
+import { describe, expect, test } from "bun:test";
+import {
+  AVATAR_GLOWS,
+  AVATAR_SHAPES,
+  AVATAR_SOLIDS,
+  cleanLetters,
+  defaultLetters,
+  parseAvatar,
+  randomAvatar,
+  seededAvatar,
+  type AgentAvatar,
+} from "../src/avatar.ts";
+
+describe("parseAvatar", () => {
+  test("accepts bots, letters, and pictures", () => {
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "aurora" })).toEqual({ kind: "bot", shape: "egg", color: "aurora" });
+    expect(parseAvatar({ kind: "bot", shape: "block", color: "#3f7cf0" })).toEqual({ kind: "bot", shape: "block", color: "#3f7cf0" });
+    expect(parseAvatar({ kind: "letters", text: "MP", color: "coral" })).toEqual({ kind: "letters", text: "MP", color: "coral" });
+    expect(parseAvatar({ kind: "image", version: 3 })).toEqual({ kind: "image", version: 3 });
+  });
+
+  test("refuses unknown shapes, colors, and untidy letters", () => {
+    expect(parseAvatar({ kind: "bot", shape: "star", color: "ink" })).toBeNull();
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "red" })).toBeNull();
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "#FFF" })).toBeNull();
+    expect(parseAvatar({ kind: "letters", text: "ABC", color: "ink" })).toBeNull();
+    expect(parseAvatar({ kind: "letters", text: " ", color: "ink" })).toBeNull();
+    expect(parseAvatar({ kind: "image", version: -1 })).toBeNull();
+    expect(parseAvatar("bot")).toBeNull();
+  });
+});
+
+describe("letters", () => {
+  test("keep at most two characters, counting an emoji as one", () => {
+    expect(cleanLetters(" a b c ")).toBe("ab");
+    expect(cleanLetters("🐻x")).toBe("🐻x");
+    expect(defaultLetters("morning paper today")).toBe("MP");
+    expect(defaultLetters("")).toBe("S");
+  });
+});
+
+describe("randomAvatar", () => {
+  test("gives each new agent a shape and a color that no other agent uses yet", () => {
+    const taken: AgentAvatar[] = [];
+    for (let i = 0; i < AVATAR_SHAPES.length; i++) taken.push(randomAvatar(taken));
+    const shapes = new Set(taken.map((a) => (a.kind === "bot" ? a.shape : "")));
+    const colors = new Set(taken.map((a) => (a.kind === "bot" ? a.color : "")));
+    expect(shapes.size).toBe(AVATAR_SHAPES.length);
+    expect(colors.size).toBe(AVATAR_SHAPES.length);
+  });
+
+  test("picks at random among the best choices", () => {
+    expect(randomAvatar([], () => 0)).toEqual({ kind: "bot", shape: AVATAR_SHAPES[0], color: AVATAR_SOLIDS[0] });
+    const last = randomAvatar([], () => 0.9999);
+    expect(last).toEqual({ kind: "bot", shape: AVATAR_SHAPES.at(-1)!, color: AVATAR_GLOWS.at(-1)! });
+  });
+
+  test("never repeats a look while unused ones remain", () => {
+    const taken: AgentAvatar[] = [];
+    const total = AVATAR_SHAPES.length * (AVATAR_SOLIDS.length + AVATAR_GLOWS.length);
+    for (let i = 0; i < total; i++) taken.push(randomAvatar(taken));
+    const looks = new Set(taken.map((a) => JSON.stringify(a)));
+    expect(looks.size).toBe(total);
+  });
+});
+
+test("seededAvatar is stable for one seed", () => {
+  expect(seededAvatar("default/paper")).toEqual(seededAvatar("default/paper"));
+  expect(parseAvatar(seededAvatar("x"))).not.toBeNull();
+});

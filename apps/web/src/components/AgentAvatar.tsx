@@ -1,0 +1,157 @@
+import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape } from "@staf/protocol";
+import { useEffect, useRef } from "react";
+import { type AvatarState, BotAvatar } from "../avatar/engine.ts";
+import { agentMood } from "../avatar/mood.ts";
+import { colorBackground, paintFor } from "../avatar/palette.ts";
+import { useNow } from "../hooks.ts";
+import { api, useStore } from "../store.ts";
+
+type AgentLook = Pick<AgentSummary, "id" | "name" | "avatar">;
+
+/**
+ * An agent's avatar. A bot moves with what the agent is doing, unless `state` sets it.
+ * Letters and pictures stay still.
+ */
+export function AgentAvatar({
+  agent,
+  size,
+  state,
+  follow = false,
+  className,
+}: {
+  agent: AgentLook;
+  size: number;
+  state?: AvatarState;
+  /** Whether the bot turns toward the pointer. Use it on large avatars only. */
+  follow?: boolean;
+  className?: string;
+}) {
+  if (agent.avatar.kind !== "bot") return <StillAvatar agent={agent} avatar={agent.avatar} size={size} className={className} />;
+  if (state) return <BotFigure shape={agent.avatar.shape} color={agent.avatar.color} size={size} state={state} follow={follow} className={className} />;
+  return <LiveBot agent={agent} shape={agent.avatar.shape} color={agent.avatar.color} size={size} follow={follow} className={className} />;
+}
+
+function LiveBot({
+  agent,
+  shape,
+  color,
+  size,
+  follow,
+  className,
+}: {
+  agent: AgentLook;
+  shape: AvatarShape;
+  color: AvatarColor;
+  size: number;
+  follow: boolean;
+  className: string | undefined;
+}) {
+  const running = useStore((s) => s.threads.some((t) => t.agentId === agent.id && t.status === "running"));
+  // A running reply can turn into "waiting" with no new event, so check it more often.
+  const now = useNow(running ? 5_000 : 60_000);
+  const mood = useStore((s) =>
+    agentMood(agent.id, s.threads, s.avatarSignals, Math.max(now, Date.now()), { composing: s.composingTo === agent.id }),
+  );
+  return <BotFigure shape={shape} color={color} size={size} state={mood} follow={follow} className={className} />;
+}
+
+/** A bot in an `<svg>`. `onBot` gives the engine to callers that play actions on it. */
+export function BotFigure({
+  shape,
+  color,
+  size,
+  state = "idle",
+  follow = false,
+  still = false,
+  className,
+  onBot,
+}: {
+  shape: AvatarShape;
+  color: AvatarColor;
+  size: number;
+  state?: AvatarState;
+  follow?: boolean;
+  still?: boolean;
+  className?: string | undefined;
+  onBot?: (bot: BotAvatar | null) => void;
+}) {
+  const svg = useRef<SVGSVGElement>(null);
+  const bot = useRef<BotAvatar | null>(null);
+  const compact = size < 64;
+
+  useEffect(() => {
+    const created = new BotAvatar(svg.current!, { shape, color, compact, follow, still });
+    bot.current = created;
+    onBot?.(created);
+    return () => {
+      created.destroy();
+      bot.current = null;
+      onBot?.(null);
+    };
+    // Shape, color, and state change in place below; these need a new engine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact, follow, still]);
+
+  useEffect(() => bot.current?.configure(shape, color), [shape, color]);
+  useEffect(() => bot.current?.setState(state), [state]);
+
+  return (
+    <svg
+      ref={svg}
+      className={`bot-avatar${className ? ` ${className}` : ""}`}
+      width={size}
+      height={size}
+      aria-hidden="true"
+      focusable="false"
+    />
+  );
+}
+
+function StillAvatar({
+  agent,
+  avatar,
+  size,
+  className,
+}: {
+  agent: AgentLook;
+  avatar: Exclude<Avatar, { kind: "bot" }>;
+  size: number;
+  className: string | undefined;
+}) {
+  const style = { width: size, height: size, borderRadius: Math.round(size * 0.28) };
+  if (avatar.kind === "image") {
+    return (
+      <img
+        className={`avatar-picture${className ? ` ${className}` : ""}`}
+        src={api.agentAvatarPath(agent.id, avatar.version)}
+        alt=""
+        aria-hidden="true"
+        style={style}
+        draggable={false}
+      />
+    );
+  }
+  return (
+    <LettersAvatar text={avatar.text} color={avatar.color} size={size} className={className} />
+  );
+}
+
+export function LettersAvatar({ text, color, size, className }: { text: string; color: AvatarColor; size: number; className?: string | undefined }) {
+  const ink = paintFor(color).eye;
+  return (
+    <span
+      className={`avatar-letters${className ? ` ${className}` : ""}`}
+      aria-hidden="true"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.28),
+        background: colorBackground(color),
+        color: ink,
+        fontSize: Math.round(size * (Array.from(text).length > 1 ? 0.38 : 0.46)),
+      }}
+    >
+      {text}
+    </span>
+  );
+}

@@ -1,0 +1,716 @@
+/**
+ * The bot avatar's motion engine. A bot is a solid body (a shape with depth, or a round one)
+ * with two stroked eyes. Its motion comes from clips: keyframes on rotation, position,
+ * squash, scale, lids, and blink. A state plays a list of clips over a base pose. Actions
+ * such as a nod play once on top. See docs/avatars.md, and the gallery at /avatars.
+ */
+import type { AvatarColor, AvatarShape } from "@staf/protocol";
+import { type Paint, paintFor } from "./palette.ts";
+
+export type AvatarState =
+  | "idle"
+  | "listening"
+  | "ack"
+  | "thinking"
+  | "working"
+  | "speaking"
+  | "waiting"
+  | "blocked"
+  | "done"
+  | "error"
+  | "asleep";
+
+export type AvatarAction = "blink" | "nod" | "bounce" | "spin" | "lookL" | "lookR";
+
+const P = ["yaw", "pitch", "roll", "dx", "dy", "sx", "sy", "sc", "lids", "bl"] as const;
+type Param = (typeof P)[number];
+type Pose = Partial<Record<Param, number>>;
+type Frame = Record<Param, number>;
+/** Lids and blinks are set directly. Everything else eases toward its target. */
+const RAW = new Set<Param>(["lids", "bl"]);
+
+interface Clip {
+  /** Seconds. */
+  d: number;
+  /** Keys at fractions from 0 to 1, as offsets from the state's pose. */
+  keys: [number, Pose][];
+}
+
+const CLIPS = {
+  // Idle is the most common state, so it stays small and slow.
+  breathe: { d: 4.6, keys: [[0, {}], [0.45, { sc: 0.018, sy: 0.014 }], [1, {}]] },
+  glanceL: { d: 5.2, keys: [[0, {}], [0.18, { yaw: -9, pitch: 3 }], [0.6, { yaw: -9, pitch: 3 }], [0.8, {}], [1, {}]] },
+  glanceR: { d: 5.2, keys: [[0, {}], [0.18, { yaw: 9, pitch: 2 }], [0.6, { yaw: 9, pitch: 2 }], [0.8, {}], [1, {}]] },
+  settle: { d: 4.0, keys: [[0, {}], [0.35, { roll: -2.5, sc: 0.01 }], [0.7, { roll: 1 }], [1, {}]] },
+  listenTilt: { d: 3.2, keys: [[0, {}], [0.25, { roll: -9, yaw: -6 }], [0.75, { roll: -9, yaw: -6 }], [1, {}]] },
+  listenNod: { d: 2.4, keys: [[0, {}], [0.2, { pitch: -9 }], [0.4, {}], [0.6, { pitch: -6 }], [0.8, {}], [1, {}]] },
+  ack: { d: 0.8, keys: [[0, {}], [0.3, { pitch: -20, dy: 4, sy: -0.07, sx: 0.04 }], [0.65, { pitch: 6, dy: -6, sy: 0.05 }], [1, {}]] },
+  think: { d: 2.6, keys: [[0, {}], [0.5, { dy: -4 }], [1, {}]] },
+  workTap: {
+    d: 1.1,
+    keys: [
+      [0, {}],
+      [0.15, { sy: -0.09, sx: 0.05, dy: 3 }],
+      [0.32, { sy: 0.05, dy: -6 }],
+      [0.5, {}],
+      [0.65, { sy: -0.09, sx: 0.05, dy: 3, yaw: 9 }],
+      [0.82, { sy: 0.05, dy: -6, yaw: 9 }],
+      [1, {}],
+    ],
+  },
+  workScan: { d: 1.8, keys: [[0, {}], [0.25, { yaw: -22 }], [0.5, { yaw: -22, pitch: -4 }], [0.75, { yaw: 22 }], [1, {}]] },
+  workShift: { d: 1.4, keys: [[0, {}], [0.3, { roll: -7, dx: -5 }], [0.6, { roll: 7, dx: 5, sy: -0.05 }], [1, {}]] },
+  speak: { d: 2.6, keys: [[0, {}], [0.25, { pitch: -6, yaw: -7 }], [0.5, { pitch: 3, yaw: 2 }], [0.75, { yaw: 8, pitch: -3 }], [1, {}]] },
+  waitGlance: { d: 5.5, keys: [[0, {}], [0.15, { yaw: -30, pitch: 8 }], [0.5, { yaw: -30, pitch: 8 }], [0.62, {}], [1, {}]] },
+  waitSway: { d: 4.4, keys: [[0, {}], [0.25, { roll: -6, dx: -4 }], [0.75, { roll: 6, dx: 4 }], [1, {}]] },
+  attention: {
+    d: 3.0,
+    keys: [
+      [0, {}],
+      [0.07, { sy: -0.13, sx: 0.07, dy: 5 }],
+      [0.16, { sy: 0.08, dy: -16 }],
+      [0.25, { sy: -0.07, sx: 0.03, dy: 2 }],
+      [0.32, { sy: 0.05, dy: -9 }],
+      [0.4, {}],
+      [0.46, { roll: -8 }],
+      [0.52, { roll: 8 }],
+      [0.58, { roll: -4 }],
+      [0.64, {}],
+      [1, {}],
+    ],
+  },
+  celebrate: {
+    d: 1.5,
+    keys: [
+      [0, {}],
+      [0.15, { sy: -0.14, sx: 0.08, dy: 6 }],
+      [0.5, { sy: 0.08, dy: -22, yaw: 180 }],
+      [0.78, { yaw: 360, sy: -0.09, sx: 0.05, dy: 3 }],
+      [0.9, { yaw: 360 }],
+      [1, { yaw: 360 }],
+    ],
+  },
+  shake: { d: 1.2, keys: [[0, {}], [0.2, { yaw: -12 }], [0.4, { yaw: 12 }], [0.6, { yaw: -7 }], [0.8, { yaw: 4 }], [1, {}]] },
+  still: { d: 2.4, keys: [[0, {}], [1, {}]] },
+  deep: { d: 5.0, keys: [[0, {}], [0.45, { sc: 0.045, sy: 0.035 }], [1, {}]] },
+  blink: { d: 0.18, keys: [[0, {}], [0.45, { bl: 1 }], [1, {}]] },
+  nod: { d: 0.7, keys: [[0, {}], [0.3, { pitch: -20, dy: 3 }], [0.65, { pitch: 5 }], [1, {}]] },
+  bounce: { d: 0.7, keys: [[0, {}], [0.2, { sy: -0.14, sx: 0.08, dy: 6 }], [0.55, { sy: 0.08, dy: -20 }], [0.8, { sy: -0.06, dy: 2 }], [1, {}]] },
+  spin: { d: 0.9, keys: [[0, {}], [0.15, { sy: -0.08, dy: 3 }], [0.85, { yaw: 360, dy: -6 }], [1, { yaw: 360 }]] },
+  lookL: { d: 1.6, keys: [[0, {}], [0.2, { yaw: -34, pitch: 4 }], [0.75, { yaw: -34, pitch: 4 }], [1, {}]] },
+  lookR: { d: 1.6, keys: [[0, {}], [0.2, { yaw: 34, pitch: 4 }], [0.75, { yaw: 34, pitch: 4 }], [1, {}]] },
+} satisfies Record<string, Clip>;
+type ClipName = keyof typeof CLIPS;
+
+/** The left eye's center curve and width: [p0x, p0y, cx, cy, p1x, p1y, width]. The right eye mirrors it. */
+type Eye = [number, number, number, number, number, number, number];
+const FACES = {
+  neutral: [0, -8, 0, 0, 0, 8, 15],
+  open: [0, -11, 0, 0, 0, 11, 18],
+  focused: [0, -6, 0, 0, 0, 6, 15],
+  happy: [-8, 3, 0, -12, 8, 3, 8],
+  sad: [-6, 3, 0, -1, 6, -4, 9],
+  sleep: [-8, -1, 0, 6, 8, -1, 6],
+} satisfies Record<string, Eye>;
+type Face = keyof typeof FACES;
+
+interface StateDef {
+  face: Face;
+  clips: ClipName[];
+  pose?: Pose;
+  shuffle?: boolean;
+  /** How much the bot turns toward the pointer, from 0 to 1. */
+  gaze?: number;
+  /** 1 splits the body into three drops. */
+  morph?: number;
+  /** Body opacity. */
+  dim?: number;
+  noBlink?: boolean;
+  /** How fast a glow's colors drift. */
+  drift?: number;
+  /** Follows the audio level. */
+  amp?: boolean;
+  mic?: boolean;
+  /** The state to enter after the clips play once, after `hold` seconds. */
+  next?: AvatarState;
+  hold?: number;
+}
+
+const STATES: Record<AvatarState, StateDef> = {
+  idle: { face: "neutral", clips: ["breathe", "breathe", "glanceL", "breathe", "settle", "breathe", "glanceR"], shuffle: true, gaze: 0.45 },
+  listening: { face: "open", pose: { sc: 0.05 }, clips: ["listenTilt", "listenNod"], gaze: 1, mic: true },
+  ack: { face: "open", clips: ["ack"], next: "thinking", hold: 0 },
+  thinking: { face: "neutral", morph: 1, clips: ["think"] },
+  working: { face: "focused", pose: { pitch: -12, lids: 0.3 }, clips: ["workTap", "workScan", "workTap", "workShift"], shuffle: true, drift: 0.9 },
+  speaking: { face: "neutral", clips: ["speak"], amp: true, gaze: 0.8, drift: 0.5 },
+  waiting: { face: "neutral", pose: { lids: 0.38 }, clips: ["waitGlance", "waitSway"] },
+  blocked: { face: "open", clips: ["attention"] },
+  done: { face: "happy", clips: ["celebrate"], next: "idle", hold: 1.6 },
+  error: { face: "sad", pose: { dy: 7, pitch: -14, sy: -0.04 }, clips: ["shake", "still", "still"], next: "idle", hold: 0 },
+  asleep: { face: "sleep", pose: { dy: 6, pitch: -8 }, clips: ["deep"], dim: 0.5, noBlink: true, drift: 0.05 },
+};
+
+/** What each state means and how it moves, for the gallery and the docs. */
+export const STATE_INFO: { state: AvatarState; label: string; trigger: string; motion: string }[] = [
+  { state: "idle", label: "Idle", trigger: "Nothing is running.", motion: "Breathes, blinks, and glances a little. A large avatar faces the pointer." },
+  { state: "listening", label: "Listening", trigger: "The person is typing to this agent.", motion: "Leans in with wide eyes and a head tilt." },
+  { state: "ack", label: "Got it", trigger: "A reply starts.", motion: "One quick nod, then it moves on." },
+  { state: "thinking", label: "Thinking", trigger: "Reasoning before the first text.", motion: "The body splits into three drops that ripple." },
+  { state: "working", label: "Working", trigger: "A tool or command is running.", motion: "Looks down, half-lidded; quick hops and scans." },
+  { state: "speaking", label: "Speaking", trigger: "The reply's text is streaming.", motion: "Stretches and settles with the words, with small nods." },
+  { state: "waiting", label: "Waiting", trigger: "One step has run for over 30 seconds.", motion: "Patient: looks away, sways, glances back." },
+  { state: "blocked", label: "Needs you", trigger: "An approval or secret request waits.", motion: "Faces you, hops twice and wiggles, then waits." },
+  { state: "done", label: "Done", trigger: "A reply finished.", motion: "Happy eyes, a hop with one spin, then idle." },
+  { state: "error", label: "Error", trigger: "A reply failed.", motion: "Sinks and shakes its head, then recovers." },
+  { state: "asleep", label: "Asleep", trigger: "No activity for a day.", motion: "Eyes shut, dimmed, slow deep breaths." },
+];
+
+export const ACTIONS: { action: AvatarAction; label: string }[] = [
+  { action: "blink", label: "Blink" },
+  { action: "nod", label: "Nod" },
+  { action: "bounce", label: "Bounce" },
+  { action: "spin", label: "Spin" },
+  { action: "lookL", label: "Look left" },
+  { action: "lookR", label: "Look right" },
+];
+
+/** Busy states that a quick nod leads into from a calm one. */
+const BUSY = new Set<AvatarState>(["thinking", "working", "speaking"]);
+const CALM = new Set<AvatarState>(["idle", "listening", "asleep", "done", "error"]);
+
+/**
+ * Prism shapes have depth, and their eyes sit on the front face. Round shapes keep their
+ * outline when they turn, and their eyes wrap around the surface.
+ */
+type Geometry =
+  | { type: "prism"; w: number; h: number; d: number; rx: number; eyeX: number; eyeY: number }
+  | { type: "round"; rx: number; ry: number; eyeAngle: number; eyeY: number };
+
+export const SHAPES: Record<AvatarShape, Geometry & { label: string }> = {
+  block: { label: "Block", type: "prism", w: 120, h: 120, d: 56, rx: 36, eyeX: 22, eyeY: 5 },
+  coin: { label: "Coin", type: "prism", w: 124, h: 124, d: 30, rx: 62, eyeX: 22, eyeY: 3 },
+  capsule: { label: "Capsule", type: "prism", w: 156, h: 96, d: 56, rx: 48, eyeX: 24, eyeY: 4 },
+  tower: { label: "Tower", type: "prism", w: 96, h: 140, d: 56, rx: 40, eyeX: 19, eyeY: -8 },
+  sphere: { label: "Sphere", type: "round", rx: 64, ry: 64, eyeAngle: 21, eyeY: 4 },
+  egg: { label: "Egg", type: "round", rx: 56, ry: 70, eyeAngle: 24, eyeY: -2 },
+};
+
+/**
+ * The square view box for a shape: just large enough for the farthest that any state or
+ * action carries its outline, so no pose is ever cut off. Small avatars move less (see
+ * `COMPACT_MOTION`), so they fill more of their box.
+ */
+export function viewBoxFor(shape: AvatarShape, compact: boolean): string {
+  const key = `${shape}:${compact}`;
+  let half = viewBoxes.get(key);
+  if (half === undefined) {
+    const poses = everyPose();
+    half = Math.ceil(Math.max(...poses.map((pose) => poseReach(shape, pose, compact)))) + 2;
+    viewBoxes.set(key, half);
+  }
+  return `${-half} ${-half} ${half * 2} ${half * 2}`;
+}
+const viewBoxes = new Map<string, number>();
+
+/**
+ * How much of each clip a bot plays. Small bots (under 64 px) hop, squash, and tilt less,
+ * but still turn fully, so they keep their character while their body fills the box.
+ */
+const FULL_MOTION = { move: 1, tilt: 1 };
+const COMPACT_MOTION = { move: 0.3, tilt: 0.5 };
+
+/** The farthest any part of a shape reaches from its center, at rest. */
+export function maxExtent(shape: AvatarShape): number {
+  const g = SHAPES[shape];
+  return g.type === "prism" ? Math.max(g.w, g.h, Math.hypot(g.w, g.d)) / 2 : Math.max(g.rx, g.ry);
+}
+
+const reduceMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ease = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
+const clamp = (x: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
+const rad = (deg: number) => (deg * Math.PI) / 180;
+const zero = (): Frame => ({ yaw: 0, pitch: 0, roll: 0, dx: 0, dy: 0, sx: 0, sy: 0, sc: 0, lids: 0, bl: 0 });
+
+/** Adds a clip's offsets at progress `u` (0 to 1) to `out`. */
+export function sampleClip(clip: Clip, u: number, out: Frame, gain = 1): void {
+  const keys = clip.keys;
+  let i = 0;
+  while (i < keys.length - 2 && u > keys[i + 1]![0]) i++;
+  const [t0, a] = keys[i]!;
+  const [t1, b] = keys[i + 1]!;
+  const f = ease((u - t0) / (t1 - t0 || 1));
+  for (const p of P) out[p] += lerp(a[p] ?? 0, b[p] ?? 0, f) * gain;
+}
+
+function shuffle<T>(list: T[]): void {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j]!, list[i]!];
+  }
+}
+
+/** Plays one bot's states and actions over time, and returns its target pose for each frame. */
+export class Player {
+  state: AvatarState = "idle";
+  private list: ClipName[] = [];
+  private index = 0;
+  private start = 0;
+  private holdUntil = 0;
+  private next: AvatarState | undefined;
+  private pokes: { clip: Clip; start: number }[] = [];
+
+  constructor(private readonly desync: boolean) {}
+
+  set(state: AvatarState, now: number, next?: AvatarState): void {
+    const def = STATES[state];
+    this.state = state;
+    this.list = [...def.clips];
+    this.index = 0;
+    this.start = now;
+    this.holdUntil = 0;
+    this.next = next ?? def.next;
+    if (def.shuffle) shuffle(this.list);
+    // Bots side by side should not move in step, so a looping state starts partway in.
+    if (this.desync && !this.next) this.start = now - Math.random() * CLIPS[this.list[0]!].d * 1000;
+  }
+
+  poke(action: AvatarAction, now: number): void {
+    this.pokes.push({ clip: CLIPS[action], start: now });
+  }
+
+  target(now: number, audio: { amp: number; mic: number }): Frame {
+    const def = STATES[this.state];
+    const out = zero();
+    for (const p of P) out[p] = def.pose?.[p] ?? 0;
+    const gain = reduceMotion ? 0.3 : 1;
+    if (this.holdUntil) {
+      if (now >= this.holdUntil && this.next) this.set(this.next, now);
+    } else {
+      let clip: Clip = CLIPS[this.list[this.index]!];
+      let u = (now - this.start) / (clip.d * 1000);
+      if (u >= 1) {
+        if (this.next && this.index === this.list.length - 1) {
+          this.holdUntil = now + (def.hold ?? 0) * 1000;
+        } else {
+          this.index = (this.index + 1) % this.list.length;
+          if (this.index === 0 && def.shuffle) shuffle(this.list);
+          this.start = now;
+          clip = CLIPS[this.list[this.index]!];
+          u = 0;
+        }
+      }
+      if (!this.holdUntil) sampleClip(clip, u, out, gain);
+    }
+    this.pokes = this.pokes.filter((poke) => {
+      const u = (now - poke.start) / (poke.clip.d * 1000);
+      if (u >= 1) return false;
+      sampleClip(poke.clip, u, out, poke.clip === CLIPS.blink ? 1 : gain);
+      return true;
+    });
+    if (def.amp) {
+      out.sy += audio.amp * 0.09;
+      out.sx -= audio.amp * 0.04;
+      out.dy -= audio.amp * 3;
+    }
+    if (def.mic) {
+      out.sc += audio.mic * 0.06;
+      out.sy += audio.mic * 0.03;
+    }
+    out.bl = clamp(out.bl);
+    return out;
+  }
+}
+
+// One loop draws every bot on the page, and it stops when none are left or the page is hidden.
+const bots = new Set<BotAvatar>();
+const pointer = { x: 0, y: 0, at: -1e9 };
+let frameId = 0;
+let last = 0;
+let speechTick = 0;
+const audio = { amp: 0, mic: 0 };
+
+function loop(now: number): void {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  // Until voice exists, speech and the mic follow a made-up rhythm of words and pauses.
+  speechTick += dt * 14;
+  const word = Math.sin(speechTick * 0.21) > -0.55;
+  const amp = word ? (0.35 + Math.random() * 0.65) * Math.abs(Math.sin(speechTick * 1.3)) : 0;
+  const mic = Math.max(0, Math.sin(speechTick * 0.18)) * (0.5 + Math.random() * 0.5);
+  audio.amp += (amp - audio.amp) * 0.4;
+  audio.mic += (mic - audio.mic) * 0.25;
+  for (const bot of bots) bot.draw(dt, now);
+  frameId = bots.size > 0 && document.visibilityState === "visible" ? requestAnimationFrame(loop) : 0;
+}
+
+function wake(): void {
+  if (frameId || bots.size === 0 || document.visibilityState !== "visible") return;
+  last = performance.now();
+  frameId = requestAnimationFrame(loop);
+}
+
+let listening = false;
+function listenOnce(): void {
+  if (listening) return;
+  listening = true;
+  window.addEventListener("pointermove", (event) => {
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    pointer.at = performance.now();
+  }, { passive: true });
+  document.addEventListener("visibilitychange", wake);
+}
+
+const NS = "http://www.w3.org/2000/svg";
+let uid = 0;
+function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(NS, tag);
+  for (const key in attrs) node.setAttribute(key, String(attrs[key]));
+  parent?.appendChild(node);
+  return node;
+}
+
+export interface BotOptions {
+  shape: AvatarShape;
+  color: AvatarColor;
+  /** Small avatars move less, so they can fill more of their box. */
+  compact?: boolean;
+  /** Whether the bot turns toward the pointer in states that allow it. */
+  follow?: boolean;
+  /** A still bot draws once at rest, for previews. */
+  still?: boolean;
+  /** Whether the bot blinks on its own. */
+  blinks?: boolean;
+}
+
+interface EyeNodes {
+  side: 1 | -1;
+  group: SVGGElement;
+  inner: SVGGElement;
+  path: SVGPathElement;
+  lid: SVGRectElement;
+}
+
+/** One bot drawn into an `<svg>`. Call `destroy` when the element goes away. */
+export class BotAvatar {
+  readonly player: Player;
+  private opts: Required<BotOptions>;
+  private cur = zero();
+  private face: number[] = [...FACES.neutral];
+  private morph = 0;
+  private opacity = 1;
+  private drift = Math.random() * 6;
+  private blinkTimer = 0;
+  private id = "";
+  private geometry!: Geometry;
+  private paint!: Paint;
+  private root!: SVGGElement;
+  private squash!: SVGGElement;
+  private bodyGroup!: SVGGElement;
+  private body!: SVGRectElement | SVGEllipseElement;
+  private clipShape!: SVGRectElement | SVGEllipseElement;
+  private dots: SVGCircleElement[] = [];
+  private blobWrap: SVGGElement | null = null;
+  private blobs: SVGGElement | null = null;
+  private eyes: EyeNodes[] = [];
+
+  constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
+    this.opts = { compact: false, follow: false, still: false, blinks: true, ...options };
+    this.player = new Player(!options.follow);
+    this.player.set("idle", performance.now());
+    this.build();
+    if (this.opts.still) {
+      this.draw(0, performance.now());
+      return;
+    }
+    listenOnce();
+    bots.add(this);
+    if (this.opts.blinks) this.scheduleBlink();
+    wake();
+  }
+
+  /** Changes the shape or color, keeping the current state. */
+  configure(shape: AvatarShape, color: AvatarColor): void {
+    if (shape === this.opts.shape && color === this.opts.color) return;
+    this.opts = { ...this.opts, shape, color };
+    this.build();
+    if (this.opts.still) this.draw(0, performance.now());
+  }
+
+  setState(state: AvatarState): void {
+    const current = this.player.state;
+    if (state === current) return;
+    const now = performance.now();
+    if (BUSY.has(state) && CALM.has(current)) this.player.set("ack", now, state);
+    else if (current === "ack" && BUSY.has(state)) this.player.set("ack", now, state);
+    else this.player.set(state, now);
+  }
+
+  poke(action: AvatarAction): void {
+    this.player.poke(action, performance.now());
+    wake();
+  }
+
+  destroy(): void {
+    bots.delete(this);
+    window.clearTimeout(this.blinkTimer);
+  }
+
+  private scheduleBlink(): void {
+    this.blinkTimer = window.setTimeout(() => {
+      const def = STATES[this.player.state];
+      if (!def.noBlink && !def.morph) {
+        this.poke("blink");
+        if (Math.random() < 0.2) window.setTimeout(() => this.poke("blink"), 230);
+      }
+      this.scheduleBlink();
+    }, 1800 + Math.random() * 4200);
+  }
+
+  private build(): void {
+    const { svg } = this;
+    const geometry = (this.geometry = SHAPES[this.opts.shape]);
+    const paint = (this.paint = paintFor(this.opts.color));
+    const id = (this.id = `bot${uid++}`);
+    svg.replaceChildren();
+    svg.setAttribute("viewBox", viewBoxFor(this.opts.shape, this.opts.compact));
+    const defs = el("defs", {}, svg);
+    const goo = el("filter", { id: `${id}goo`, x: "-50%", y: "-50%", width: "200%", height: "200%" }, defs);
+    el("feGaussianBlur", { stdDeviation: 5 }, goo);
+    el("feColorMatrix", { values: "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" }, goo);
+    let fill: string;
+    if (paint.kind === "glow") {
+      const light = el("radialGradient", { id: `${id}lit`, cx: "36%", cy: "30%", r: "80%" }, defs);
+      el("stop", { offset: 0, "stop-color": "#ffffff", "stop-opacity": 0.85 }, light);
+      el("stop", { offset: 0.35, "stop-color": paint.glow[0] }, light);
+      el("stop", { offset: 1, "stop-color": paint.deep }, light);
+      const soft = el("filter", { id: `${id}soft`, x: "-50%", y: "-50%", width: "200%", height: "200%" }, defs);
+      el("feGaussianBlur", { stdDeviation: 10 }, soft);
+      fill = `url(#${id}lit)`;
+    } else {
+      fill = paint.fill;
+    }
+    // The body's outline clips the glow and the eyes, so neither can leave the body.
+    const tag = geometry.type === "prism" ? "rect" : "ellipse";
+    const clip = el("clipPath", { id: `${id}clip` }, defs);
+    this.clipShape = el(tag, {}, clip);
+
+    this.root = el("g", {}, svg);
+    this.squash = el("g", {}, this.root);
+    this.bodyGroup = el("g", {}, this.squash);
+    this.body = el(tag, { fill }, this.bodyGroup);
+    this.dots = [el("circle", { fill }, this.bodyGroup), el("circle", { fill }, this.bodyGroup)];
+    this.blobWrap = null;
+    this.blobs = null;
+    if (paint.kind === "glow") {
+      this.blobWrap = el("g", { "clip-path": `url(#${id}clip)` }, this.squash);
+      this.blobs = el("g", { filter: `url(#${id}soft)` }, this.blobWrap);
+      const style = "mix-blend-mode:screen";
+      el("circle", { cx: -22, cy: -14, r: 32, fill: paint.glow[1], opacity: 0.8, style }, this.blobs);
+      el("circle", { cx: 26, cy: -2, r: 30, fill: paint.glow[2], opacity: 0.7, style }, this.blobs);
+      el("circle", { cx: 0, cy: 34, r: 28, fill: paint.glow[0], opacity: 0.8, style }, this.blobs);
+    }
+    const eyeWrap = el("g", { "clip-path": `url(#${id}clip)` }, this.squash);
+    this.eyes = ([-1, 1] as const).map((side) => {
+      const group = el("g", {}, eyeWrap);
+      const lidClip = el("clipPath", { id: `${id}lid${side}` }, defs);
+      const lid = el("rect", { x: -40, width: 80, height: 80 }, lidClip);
+      const inner = el("g", {}, group);
+      const path = el("path", {
+        "clip-path": `url(#${id}lid${side})`,
+        stroke: paint.eye,
+        fill: "none",
+        "stroke-linecap": "round",
+      }, inner);
+      return { side, group, inner, path, lid };
+    });
+  }
+
+  /** Draws one frame. `dt` is in seconds. */
+  draw(dt: number, now: number): void {
+    const def = STATES[this.player.state];
+    const still = this.opts.still;
+    const target = still ? zero() : this.player.target(now, audio);
+    if (!still && this.opts.follow && def.gaze && now - pointer.at < 2500) {
+      const box = this.svg.getBoundingClientRect();
+      const gx = clamp((pointer.x - (box.left + box.width / 2)) / 260, -1, 1) * def.gaze;
+      const gy = clamp((pointer.y - (box.top + box.height / 2)) / 260, -1, 1) * def.gaze;
+      target.yaw += gx * 30;
+      target.pitch -= gy * 18;
+    }
+    const k = still ? 1 : 1 - Math.exp(-dt * 14);
+    for (const p of P) {
+      if (RAW.has(p)) {
+        this.cur[p] = target[p];
+        continue;
+      }
+      let d = target[p] - this.cur[p];
+      // Angles take the short way round, so a full spin does not unwind.
+      if (p === "yaw" || p === "pitch" || p === "roll") d = (((d % 360) + 540) % 360) - 180;
+      this.cur[p] += d * k;
+    }
+    const face = FACES[still ? "neutral" : def.face];
+    const kf = still ? 1 : 1 - Math.exp(-dt * 18);
+    for (let i = 0; i < 7; i++) this.face[i]! += (face[i]! - this.face[i]!) * kf;
+    const morphTarget = still ? 0 : def.morph ?? 0;
+    this.morph += (morphTarget - this.morph) * (still ? 1 : 1 - Math.exp(-dt * 7));
+    const dimTarget = still ? 1 : def.dim ?? 1;
+    this.opacity += (dimTarget - this.opacity) * (still ? 1 : 1 - Math.exp(-dt * 4));
+    this.drift += dt * (def.drift ?? 0.25);
+    this.render(now);
+  }
+
+  private render(now: number): void {
+    const g = this.geometry;
+    const c = this.cur;
+    const m = this.morph;
+    const { move, tilt } = this.opts.compact ? COMPACT_MOTION : FULL_MOTION;
+    const th = rad(c.yaw);
+    const ph = rad(c.pitch);
+    const cth = Math.cos(th);
+    const sth = Math.sin(th);
+    const cph = Math.cos(ph);
+    const sph = Math.sin(ph);
+    const wave = (i: number) => Math.sin((now / 1000) * 5.5 - i * 1.15) * 7 * m;
+    const shapes = [this.body, this.clipShape];
+    let bottom: number;
+    let eyeAt: (side: 1 | -1) => { x: number; y: number; kx: number; ky: number; o: number };
+
+    if (g.type === "prism") {
+      // A box seen straight on, turned: its outline widens by its depth as it turns.
+      const W = lerp(g.w * Math.abs(cth) + g.d * Math.abs(sth), 24, m);
+      const H = lerp(g.h * Math.abs(cph) + g.d * Math.abs(sph), 24, m);
+      const rx = lerp(Math.min(g.rx, W / 2, H / 2), 12, m);
+      for (const node of shapes) {
+        node.setAttribute("x", String(-W / 2));
+        node.setAttribute("y", String(-H / 2 + wave(1)));
+        node.setAttribute("width", String(W));
+        node.setAttribute("height", String(H));
+        node.setAttribute("rx", String(rx));
+      }
+      bottom = H / 2;
+      eyeAt = (side) => ({
+        x: (g.d / 2) * sth + side * g.eyeX * cth,
+        y: -(g.d / 2) * sph + g.eyeY * cph,
+        kx: cth,
+        ky: cph,
+        o: clamp(cth * 4) * clamp(cph * 4),
+      });
+    } else {
+      const RX = lerp(g.rx, 13, m);
+      const RY = lerp(g.ry, 13, m);
+      for (const node of shapes) {
+        node.setAttribute("rx", String(RX));
+        node.setAttribute("ry", String(RY));
+        node.setAttribute("cy", String(wave(1)));
+      }
+      bottom = RY;
+      const er = g.rx * 0.86;
+      const ery = g.ry * 0.86;
+      const lat0 = Math.asin(g.eyeY / ery);
+      eyeAt = (side) => {
+        const a = th + side * rad(g.eyeAngle);
+        const lat = lat0 - ph;
+        return { x: er * Math.sin(a), y: ery * Math.sin(lat), kx: Math.cos(a), ky: Math.cos(lat), o: clamp(Math.cos(a) * 4) };
+      };
+    }
+    if (this.blobWrap && this.blobs) {
+      this.blobWrap.setAttribute("opacity", String(1 - m));
+      this.blobs.setAttribute("transform", `translate(${sth * 20} ${-sph * 12}) rotate(${this.drift * 57.3})`);
+    }
+    this.dots.forEach((dot, i) => {
+      dot.setAttribute("cx", String((i ? 1 : -1) * 36 * m));
+      dot.setAttribute("cy", String(wave(i ? 2 : 0)));
+      dot.setAttribute("r", String(12.5 * m));
+    });
+    if (m > 0.01) this.bodyGroup.setAttribute("filter", `url(#${this.id}goo)`);
+    else this.bodyGroup.removeAttribute("filter");
+
+    const f = this.face;
+    const top = Math.min(f[1]!, f[3]!, f[5]!) - f[6]! / 2;
+    const bot = Math.max(f[1]!, f[3]!, f[5]!) + f[6]! / 2;
+    for (const eye of this.eyes) {
+      const at = eyeAt(eye.side);
+      const s = -eye.side;
+      eye.path.setAttribute("d", `M${f[0]! * s} ${f[1]} Q${f[2]! * s} ${f[3]} ${f[4]! * s} ${f[5]}`);
+      eye.path.setAttribute("stroke-width", String(f[6]));
+      eye.group.setAttribute("transform", `translate(${at.x} ${at.y}) scale(${Math.max(0.001, at.kx)} ${Math.max(0.001, at.ky)})`);
+      eye.group.setAttribute("opacity", String(at.o * clamp(1 - m * 1.8)));
+      eye.inner.setAttribute("transform", `scale(1 ${1 - 0.9 * c.bl})`);
+      eye.lid.setAttribute("y", String(top + clamp(c.lids) * (bot - top)));
+    }
+    this.squash.setAttribute("transform", `translate(0 ${bottom}) scale(${1 + c.sx * move} ${1 + c.sy * move}) translate(0 ${-bottom})`);
+    this.root.setAttribute("transform", `translate(${c.dx * move} ${c.dy * move}) rotate(${c.roll * tilt}) scale(${1 + c.sc * move})`);
+    this.root.setAttribute("opacity", String(this.opacity));
+  }
+}
+
+/**
+ * Every pose that a state's clips can reach, including the turn toward the pointer and the
+ * one-shot actions. Tests use it to prove that no pose leaves the view box.
+ */
+export function everyPose(): Pose[] {
+  const poses: Pose[] = [];
+  const add = (base: Pose, key: Pose, gaze: number) => {
+    for (const gx of gaze ? [-1, 1] : [0]) {
+      for (const gy of gaze ? [-1, 1] : [0]) {
+        const pose: Pose = {};
+        for (const p of P) pose[p] = (base[p] ?? 0) + (key[p] ?? 0);
+        pose.yaw = (pose.yaw ?? 0) + gx * 30 * gaze;
+        pose.pitch = (pose.pitch ?? 0) - gy * 18 * gaze;
+        poses.push(pose);
+      }
+    }
+  };
+  for (const def of Object.values(STATES)) {
+    const base = def.pose ?? {};
+    const mic = def.mic ? { sc: 0.06, sy: 0.03 } : {};
+    const amp = def.amp ? { sy: 0.09, sx: -0.04, dy: -3 } : {};
+    for (const name of def.clips) {
+      for (const [, key] of (CLIPS[name] as Clip).keys) {
+        const extra: Pose = {};
+        for (const p of P) extra[p] = (key[p] ?? 0) + ((mic as Pose)[p] ?? 0) + ((amp as Pose)[p] ?? 0);
+        add(base, extra, def.gaze ?? 0);
+      }
+    }
+    for (const action of ACTIONS) for (const [, key] of (CLIPS[action.action] as Clip).keys) add(base, key, 0);
+  }
+  return poses;
+}
+
+/** How far a shape's outline reaches from the view box's center in one pose. */
+export function poseReach(shape: AvatarShape, pose: Pose, compact: boolean): number {
+  const g = SHAPES[shape];
+  const th = rad(pose.yaw ?? 0);
+  const ph = rad(pose.pitch ?? 0);
+  const outline: [number, number][] = [];
+  let bottom: number;
+  if (g.type === "prism") {
+    const W = g.w * Math.abs(Math.cos(th)) + g.d * Math.abs(Math.sin(th));
+    const H = g.h * Math.abs(Math.cos(ph)) + g.d * Math.abs(Math.sin(ph));
+    const r = Math.min(g.rx, W / 2, H / 2);
+    for (const [cx, cy, start] of [[W / 2 - r, -H / 2 + r, -90], [W / 2 - r, H / 2 - r, 0], [-W / 2 + r, H / 2 - r, 90], [-W / 2 + r, -H / 2 + r, 180]] as const) {
+      for (let a = 0; a <= 90; a += 5) outline.push([cx + r * Math.cos(rad(start + a)), cy + r * Math.sin(rad(start + a))]);
+    }
+    bottom = H / 2;
+  } else {
+    for (let a = 0; a < 360; a += 5) outline.push([g.rx * Math.cos(rad(a)), g.ry * Math.sin(rad(a))]);
+    bottom = g.ry;
+  }
+  const { move, tilt } = compact ? COMPACT_MOTION : FULL_MOTION;
+  const scale = 1 + (pose.sc ?? 0) * move;
+  const roll = rad((pose.roll ?? 0) * tilt);
+  let most = 0;
+  for (const [x0, y0] of outline) {
+    const x1 = x0 * (1 + (pose.sx ?? 0) * move) * scale;
+    const y1 = (bottom + (y0 - bottom) * (1 + (pose.sy ?? 0) * move)) * scale;
+    const x = x1 * Math.cos(roll) - y1 * Math.sin(roll) + (pose.dx ?? 0) * move;
+    const y = x1 * Math.sin(roll) + y1 * Math.cos(roll) + (pose.dy ?? 0) * move;
+    most = Math.max(most, Math.abs(x), Math.abs(y));
+  }
+  return most;
+}
