@@ -1503,6 +1503,97 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Reactions: one emoji from the other side, shown as a small badge. The person picks theirs
+   from a picker that hovering, or a long press on touch screens, shows under an answer. */
+
+.user-content {
+  position: relative;
+}
+
+.message.assistant.reactable {
+  position: relative;
+}
+
+.reaction-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  margin-top: 10px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reaction-badge.on-corner {
+  position: absolute;
+  top: -12px;
+  left: -14px;
+  margin: 0;
+  cursor: default;
+}
+
+.reaction-picker {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: -4px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.reaction-picker button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.reaction-picker button:hover {
+  background: var(--hover);
+}
+
+.reaction-picker button[aria-pressed="true"] {
+  background: var(--active);
+}
+
+.message.assistant.picking .reaction-picker,
+.message.assistant:focus-within .reaction-picker {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+@media (hover: hover) {
+  .message.assistant:hover .reaction-picker {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reaction-picker {
+    transition: none;
+  }
+}
+
 /* Attachments */
 
 .attachments {
@@ -5275,6 +5366,10 @@ button.link {
   display: flex;
   justify-content: center;
   margin: -8px 0 16px;
+}
+
+.delegation-bar.delegation-feed-bar {
+  margin: 0 0 24px;
 }
 
 .delegation-notice {

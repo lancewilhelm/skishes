@@ -34,7 +34,9 @@ export function phaseFromEvent(event: StreamEvent): { threadId: string; phase: R
     case "message.delta":
       return { threadId: event.threadId, phase: "speaking" };
     case "message.completed":
-      return { threadId: event.message.threadId, phase: completedPhase(event.message) };
+      return event.message.role === "assistant"
+        ? { threadId: event.message.threadId, phase: completedPhase(event.message) }
+        : undefined;
     default:
       return undefined;
   }

@@ -533,6 +533,8 @@ describe("editing apps", () => {
     v24.run("ALTER TABLE threads DROP COLUMN app");
     v24.run("DROP TABLE app_records");
     v24.run("DROP TABLE app_settings");
+    v24.run("ALTER TABLE messages DROP COLUMN reaction");
+    v24.run("ALTER TABLE messages DROP COLUMN reacted_at");
     v24.run("PRAGMA user_version = 24");
     v24.close();
 
@@ -557,6 +559,8 @@ describe("managing apps", () => {
     before.close();
     const old = new Database(path);
     old.run("DROP TABLE app_settings");
+    old.run("ALTER TABLE messages DROP COLUMN reaction");
+    old.run("ALTER TABLE messages DROP COLUMN reacted_at");
     old.run("PRAGMA user_version = 26");
     old.close();
     const { app, client, harness, workspace } = start(home);
@@ -929,6 +933,8 @@ describe("app data", () => {
     const v25 = new Database(path);
     v25.run("DROP TABLE app_records");
     v25.run("DROP TABLE app_settings");
+    v25.run("ALTER TABLE messages DROP COLUMN reaction");
+    v25.run("ALTER TABLE messages DROP COLUMN reacted_at");
     v25.run("PRAGMA user_version = 25");
     v25.close();
 

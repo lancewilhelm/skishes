@@ -119,6 +119,7 @@ describe("Native Staf tools", () => {
     try {
       expect(toolNames(req)).toEqual([
         "attach_file",
+        "react",
         "list_scheduled_tasks",
         "create_scheduled_task",
         "update_scheduled_task",
@@ -196,6 +197,7 @@ describe("Native Staf tools", () => {
     });
     expect(locked.tools).toEqual({
       attach_file: true,
+      reactions: true,
       image_generation: true,
       memory: false,
       conversation_search: true,
@@ -229,6 +231,7 @@ describe("Native Staf tools", () => {
     try {
       expect(toolNames(req)).toEqual([
         "attach_file",
+        "react",
         "conversation_search",
         "read_thread",
         "request_secret",
@@ -1605,6 +1608,10 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     // Nora returns quiet STAF_NO_REPLY on FYI turns, and a real reply otherwise.
     handlers.set(nora.id, async (req) => {
       if (req.input.includes("FYI")) {
+        expect(req.instructions).not.toContain("react tool");
+        const reaction = await callTool(req, "react", { emoji: "👍" });
+        expect(reaction.isError).toBe(true);
+        expect(reaction.text).toContain("require a message from the person");
         req.emit({ type: "text", text: NO_AGENT_REPLY });
         return { status: "completed" };
       }
@@ -1687,6 +1694,22 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         expect(mayaMem.proposed).toHaveLength(1);
         expect(mayaMem.proposed[0]!.text).toBe("Morning walk scheduled for 7am.");
 
+        // Maya's feed receives an inter-agent message card recording the exchange.
+        const mayaFeed = await client.getFeed(maya.id);
+        const mayaFeedCards = mayaFeed.messages.filter((m) => m.role === "card" && m.card?.kind === "agent-message");
+        expect(mayaFeedCards).toHaveLength(1);
+        expect(mayaFeedCards[0]!.card).toMatchObject({
+          kind: "agent-message",
+          threadId: mayaRes.data.threadId,
+          callerAgentId: director.id,
+          callerAgentName: "Director",
+          prompt: "Health advice (propose-memory)",
+          reply: "Hydrate early and walk before noon.",
+          status: "done",
+        });
+        expect(mayaFeedCards[0]!.text).toContain("Message from Director: Health advice (propose-memory)");
+        expect(mayaFeedCards[0]!.text).toContain("Hydrate early and walk before noon.");
+
         // Follow-up in the same delegated threadId works cleanly.
         const followUp = await callTool(directorReq, "message_agent", {
           agentId: maya.id,
@@ -1716,9 +1739,24 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         expect(quietRes.activity?.delegation).toMatchObject({ quiet: true, reply: null });
         // Raw STAF_NO_REPLY sentinel was stripped from the stored child message.
         const noraMsgs = app.store.listMessages(quietRes.data.threadId as string);
+        expect(noraMsgs.find((m) => m.role === "user")?.reaction).toBeUndefined();
         const noraReply = noraMsgs.find((m) => m.role === "assistant")!;
         expect(noraReply.text).toBe("");
         expect(seenInputs.get(nora.id)?.[0]).toContain("STAF_NO_REPLY");
+        // Nora's feed receives a quiet inter-agent message card.
+        const noraFeed = await client.getFeed(nora.id);
+        const noraCards = noraFeed.messages.filter((m) => m.role === "card" && m.card?.kind === "agent-message");
+        expect(noraCards).toHaveLength(1);
+        expect(noraCards[0]!.card).toMatchObject({
+          kind: "agent-message",
+          threadId: quietRes.data.threadId,
+          callerAgentId: director.id,
+          callerAgentName: "Director",
+          prompt: "FYI: morning plan already sent",
+          reply: null,
+          quiet: true,
+          status: "done",
+        });
       }
 
       // 5. Surfaced approval: Maya's approval card surfaces right on Director's parent thread!
@@ -1753,7 +1791,39 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       await app.chat.idle();
     }
 
-    // 7. Background script: list_coworkers works, message_agent is blocked.
+    // 7. Recipient's next feed turn sees the inter-agent message card in its feed context,
+    // and startup recovery marks any stale running agent-message card as failed.
+    const mayaFeedBefore = await client.getFeed(maya.id);
+    await client.sendMessage(mayaFeedBefore.thread.id, "What did Director ask you earlier?");
+    await app.chat.idle();
+    const mayaFeedPrompt = seenInputs.get(maya.id)?.at(-1) ?? "";
+    expect(mayaFeedPrompt).toContain("Message from agent Director");
+    expect(mayaFeedPrompt).toContain("Health advice (propose-memory)");
+    expect(mayaFeedPrompt).toContain("Hydrate early and walk before noon.");
+
+    const staleCard = app.chat.postCard(
+      nora.id,
+      app.store.getThread(parentThread.id)!.personId,
+      {
+        kind: "agent-message",
+        threadId: parentThread.id,
+        callerAgentId: director.id,
+        callerAgentName: "Director",
+        prompt: "Interrupted check",
+        status: "running",
+        startedAt: Date.now() - 1000,
+      },
+      "Message from Director: Interrupted check",
+    );
+    app.store.recoverInterrupted();
+    const recoveredCard = app.store.getMessage(staleCard.id);
+    expect(recoveredCard?.card).toMatchObject({
+      kind: "agent-message",
+      status: "failed",
+      error: "Staf restarted before this answer finished.",
+    });
+
+    // 8. Background script: list_coworkers works, message_agent is blocked.
     const task = await client.createScheduledTask(director.id, {
       name: "Check team",
       prompt: "Check",

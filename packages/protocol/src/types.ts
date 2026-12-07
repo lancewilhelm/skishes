@@ -77,6 +77,28 @@ export type MessageCard =
       threadId: string;
       platform: MessagingPlatform;
     }
+  | {
+      kind: "agent-message";
+      /** The delegated thread where this agent handled the inter-agent message. */
+      threadId: string;
+      callerAgentId: string;
+      callerAgentName: string;
+      /** Snapshot of the calling agent's avatar in case that agent is later deleted. */
+      callerAvatar?: AgentAvatar;
+      /** The message that the calling agent sent. */
+      prompt: string;
+      /** This agent's reply once finished, or null when it stayed quiet (STAF_NO_REPLY). */
+      reply?: string | null;
+      /** True when this agent decided that no reply was needed. */
+      quiet?: boolean;
+      /** Error text when the delegated turn failed or was stopped. */
+      error?: string;
+      /** Current state of the delegated turn. */
+      status: ActivityStatus;
+      /** Unix time in milliseconds when the message arrived and finished. */
+      startedAt: number;
+      completedAt?: number;
+    }
   | { kind: "summary" };
 
 export type MessageStatus = "streaming" | "complete" | "failed" | "interrupted";
@@ -259,6 +281,11 @@ export interface Message {
   stats?: MessageStats;
   /** Set only when the role is "card". */
   card?: MessageCard;
+  /**
+   * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
+   * user message. Cards and streaming messages have none.
+   */
+  reaction?: string;
   createdAt: number;
   completedAt?: number;
 }
@@ -840,6 +867,8 @@ export type StreamEvent =
   | { type: "message.activity"; threadId: string; messageId: string; activity: Activity }
   | { type: "message.attachment"; threadId: string; messageId: string; attachment: Attachment }
   | { type: "message.completed"; message: Message; notify?: false }
+  /** A message's reaction was set, changed, or removed (null). */
+  | { type: "message.reaction"; threadId: string; messageId: string; reaction: string | null }
   /** Agents were added, changed, or removed. */
   | { type: "agents.changed" }
   /** A harness signed in or out. */

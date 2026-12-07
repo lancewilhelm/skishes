@@ -42,7 +42,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -260,6 +260,9 @@ interface MessageRow {
   meta: string | null;
   /** The JSON `MessageCard` of a card message. */
   card: string | null;
+  reaction: string | null;
+  /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
+  reacted_at: number | null;
   created_at: number;
   completed_at: number | null;
 }
@@ -410,6 +413,7 @@ export interface MessagePatch {
   status?: MessageStatus;
   error?: string | null;
   meta?: StoredMessageMeta | null;
+  card?: MessageCard;
   completedAt?: number | null;
 }
 
@@ -459,6 +463,15 @@ export class Store {
     if (version < 25) this.migrateToV25();
     if (version < 26) this.migrateToV26();
     if (version < 27) this.migrateToV27();
+    if (version < 28) this.migrateToV28();
+  }
+
+  private migrateToV28(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE messages ADD COLUMN reaction TEXT");
+      this.db.run("ALTER TABLE messages ADD COLUMN reacted_at INTEGER");
+      this.db.run("PRAGMA user_version = 28");
+    })();
   }
 
   private migrateToV27(): void {
@@ -994,6 +1007,24 @@ export class Store {
          WHERE status = 'pending'`,
       )
       .run({ now });
+    const runningAgentCards = this.db
+      .query(
+        `SELECT id, card FROM messages
+         WHERE role = 'card' AND json_extract(card, '$.kind') = 'agent-message'
+           AND json_extract(card, '$.status') = 'running'`,
+      )
+      .all() as Array<{ id: string; card: string | null }>;
+    for (const row of runningAgentCards) {
+      const card = parseMessageCard(row.card);
+      if (card?.kind !== "agent-message") continue;
+      const error = "Staf restarted before this answer finished.";
+      const updatedCard: MessageCard = { ...card, status: "failed", error, completedAt: now };
+      this.updateMessage(row.id, {
+        card: updatedCard,
+        text: `Message from ${card.callerAgentName}: ${card.prompt}\n\nCouldn't answer: ${error}`,
+        completedAt: now,
+      });
+    }
     return changed.changes;
   }
 
@@ -1338,10 +1369,13 @@ export class Store {
     const currentMeta = patch.meta === undefined ? this.getMessageMeta(id) : patch.meta;
     if (currentMeta) next.stats = publicMessageStats(currentMeta);
     else delete next.stats;
+    const nextCard = patch.card === undefined ? current.card : patch.card;
+    if (nextCard) next.card = nextCard;
+    else delete next.card;
     this.db
       .query(
         `UPDATE messages SET text = $text, activities = $activities, status = $status,
-           error = $error, meta = $meta, completed_at = $completedAt WHERE id = $id`,
+           error = $error, meta = $meta, card = $card, completed_at = $completedAt WHERE id = $id`,
       )
       .run({
         id,
@@ -1350,9 +1384,45 @@ export class Store {
         status: next.status,
         error: next.error ?? null,
         meta: currentMeta ? JSON.stringify(currentMeta) : null,
+        card: nextCard ? JSON.stringify(nextCard) : null,
         completedAt: next.completedAt ?? null,
       });
     return next;
+  }
+
+  /** Sets or, with null, removes a message's reaction. Returns null when the message does not exist. */
+  setReaction(id: string, reaction: string | null): Message | null {
+    this.db
+      .query("UPDATE messages SET reaction = $reaction, reacted_at = $reactedAt WHERE id = $id")
+      .run({ id, reaction, reactedAt: reaction === null ? null : Date.now() });
+    return this.getMessage(id);
+  }
+
+  /**
+   * The person's reactions on a thread's answers that they set after their newest message,
+   * oldest answer first, with each answer's text.
+   */
+  reactionsSinceLastMessage(threadId: string): Array<{ reaction: string; text: string }> {
+    return this.db
+      .query(
+        `SELECT reaction, text FROM messages
+         WHERE thread_id = $threadId AND role = 'assistant' AND reaction IS NOT NULL
+           AND reacted_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
+         ORDER BY created_at, rowid`,
+      )
+      .all({ threadId }) as Array<{ reaction: string; text: string }>;
+  }
+
+  /** The person's newest message before a message in the same thread. */
+  userMessageBefore(threadId: string, messageId: string): Message | null {
+    const row = this.db
+      .query(
+        `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'user'
+           AND rowid < (SELECT rowid FROM messages WHERE id = $messageId AND thread_id = $threadId)
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get({ threadId, messageId }) as MessageRow | null;
+    return row ? toMessage(row, []) : null;
   }
 
   /** Reads the full stored metadata (including raw provider usage) for one message. */
@@ -3367,6 +3437,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (row.completed_at !== null) message.completedAt = row.completed_at;
   const card = parseMessageCard(row.card);
   if (card) message.card = card;
+  if (row.reaction !== null) message.reaction = row.reaction;
   return message;
 }
 
@@ -3384,6 +3455,30 @@ function parseMessageCard(raw: string | null): MessageCard | null {
     }
     if (card?.kind === "thread-started" && typeof card.threadId === "string") {
       return { kind: "thread-started", threadId: card.threadId, platform: card.platform === "slack" ? "slack" : "discord" };
+    }
+    if (
+      card?.kind === "agent-message" &&
+      typeof card.threadId === "string" &&
+      typeof card.callerAgentId === "string" &&
+      typeof card.callerAgentName === "string" &&
+      typeof card.prompt === "string"
+    ) {
+      const status = card.status === "running" || card.status === "failed" ? card.status : "done";
+      const parsed: Extract<MessageCard, { kind: "agent-message" }> = {
+        kind: "agent-message",
+        threadId: card.threadId,
+        callerAgentId: card.callerAgentId,
+        callerAgentName: card.callerAgentName,
+        prompt: card.prompt,
+        status,
+        startedAt: typeof card.startedAt === "number" ? card.startedAt : 0,
+      };
+      if (card.callerAvatar) parsed.callerAvatar = card.callerAvatar;
+      if (card.reply !== undefined) parsed.reply = typeof card.reply === "string" ? card.reply : null;
+      if (card.quiet === true) parsed.quiet = true;
+      if (typeof card.error === "string") parsed.error = card.error;
+      if (typeof card.completedAt === "number") parsed.completedAt = card.completedAt;
+      return parsed;
     }
     if (card?.kind === "summary") return { kind: "summary" };
   } catch {

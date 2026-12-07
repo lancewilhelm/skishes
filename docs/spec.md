@@ -130,10 +130,10 @@ The web app and CLI see normalized events for text, tool activity, and turn outc
 
 ## Staf tools and approvals
 
-The loop calls tools for files, attachments, image generation, schedules, conversation search, memory,
-secret requests, Gmail, and Calendar. Staf identifies the person and agent from the turn
-and enforces that agent's current permissions. An action that needs approval, such as
-sending an email, waits until the person answers its card.
+The loop calls tools for files, attachments, reactions, image generation, schedules,
+conversation search, memory, secret requests, Gmail, and Calendar. Staf identifies the
+person and agent from the turn and enforces that agent's current permissions. An action
+that needs approval, such as sending an email, waits until the person answers its card.
 
 Scheduled workspace scripts use `staf tool` with a run token that expires when the
 script ends. Sandboxed scripts reach the tools through a private socket.
@@ -988,19 +988,51 @@ and prepares the way for multi-agent group chats:
      send) surfaces directly in the calling conversation labeled with the specialist's
      name, pausing the specialist until the person approves or rejects it.
    - **UI presentation:** Each delegated turn runs in its own `source: "agent"` thread
-     under the target agent (kept out of the target's feed and sidebar unless waiting on
-     the person, and listed in the target's **Threads** tab). Above the coordinator's
-     reply, Staf renders one quiet line, centered in the thread, with each contacted
-     agent's avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …`
-     while running, or `· no reply needed` when every agent stayed quiet). Clicking it
-     opens the exchange as a group chat between the calling agent and the contacted
-     agents: the caller's messages, each addressed with an `@name` mention, then each
-     answer in the order it arrived, with the sender's avatar, name, time, and an **Open
-     thread** link. A quiet answer is a centered status line, a pending answer shows a
-     typing indicator, and a failed one shows its error.
+     under the target agent (kept out of the target's sidebar unless waiting on the
+     person, and listed in the target's **Threads** tab). Above the coordinator's reply,
+     Staf renders one quiet line, centered in the thread, with each contacted agent's
+     avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while
+     running, or `· no reply needed` when every agent stayed quiet). On the recipient
+     agent's feed, Staf also posts a matching centered notice (`Message from [avatar]
+     <Caller> · <time>`, updating live while the agent answers) and includes that update
+     in the recipient's next feed turn so the agent remembers incoming inter-agent
+     messages when the person talks to it directly. Clicking either notice opens the
+     exchange as a group chat between the calling agent and the contacted agents: the
+     caller's messages, each addressed with an `@name` mention, then each answer in the
+     order it arrived, with the sender's avatar, name, time, and an **Open thread** link.
+     A quiet answer is a centered status line, a pending answer shows a typing indicator,
+     and a failed one shows its error.
 2. **Multi-agent group chats. Planned.** Conversations that include several agents
    together, each identified by its avatar and name, reusing quiet replies so that agents
    stay silent when they have nothing to add.
+
+### Message reactions
+
+A person can react to an agent's answer with one emoji, as a tapback in the web app, and an
+agent can react to the person's message, including in place of a text reply.
+
+- **Shape.** A thread has one person and one agent, so a message can carry one reaction:
+  the other side's. `Message.reaction` is the person's emoji on an assistant message and
+  the agent's on a user message. Cards and streaming messages have none. Setting a new
+  reaction replaces the old one.
+- **Person.** In the web app, hovering over a finished answer (or a long press on a touch
+  screen) shows a picker with 👍 ❤️ 😂 😮 😢 🙏. Tapping the current reaction removes it.
+  The reaction shows as a small badge under the answer.
+  `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
+  `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
+- **The agent learns on its next turn.** A reaction does not start a turn. With the
+  person's next message, Staf adds one note to the prompt, such as `[Staf: since your
+  last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that
+  the person set since their previous message.
+- **Agent.** The `react` tool (`reactions` in **Tools**, on by default) takes `{ "emoji":
+  "👍" }` and reacts to the person's message that started the current turn. The web app
+  shows it as a badge on the corner of that message. The call is not a step. An answer
+  whose only result is a reaction leaves no row in the web app, sends no push notification,
+  and leaves the sidebar preview as it was. In scheduled runs, inter-agent turns, and
+  Discord or Slack conversations, Staf omits the reaction instructions and `react` returns
+  an error. Agents that have nothing to add in an inter-agent turn can use `STAF_NO_REPLY`.
+- **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
+  was set, which decides what the next note mentions. It stays inside the server.
 
 ### Product backlog
 
@@ -1028,8 +1060,6 @@ The remaining ideas have no assigned slice or release date.
 - **Copy message and copy conversation** (per-message copy button on hover/tap plus a
   one-click "Copy conversation" Markdown export in the thread header or menu for sharing
   and debugging).
-- **Message reactions** (letting a person react to agent messages and letting an agent
-  send lightweight emoji reactions back on messages instead of full text replies).
 - **An Expo app and more plugins.**
 
 ## Known gaps

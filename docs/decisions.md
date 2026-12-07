@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07 — Show received inter-agent messages on the recipient agent's feed
+
+When one agent messages another through `message_agent`, Staf now posts an `agent-message`
+card directly onto the recipient agent's feed in addition to showing the outgoing notice in
+the calling agent's thread. The card starts in the `running` state and updates in place via
+`message.completed` (with `notify: false`, so it never sends push or bot notifications)
+once the recipient finishes, stays quiet, or fails.
+
+In the web app, the recipient's feed renders the same centered inline avatar notice
+(`Message from [avatar] <Caller> · <time>`), and clicking it opens the shared agent chat
+modal between the caller and recipient with a link to the underlying `source: "agent"`
+thread. The card is also included in `feedContext` so that when the person later chats with
+the recipient in its feed, the recipient already knows what another agent asked it and what
+it replied.
+
 ## 2026-12-07 — Sidebar collapse is saved in the browser
 
 The sidebar can collapse to show just the agent avatars and an expand button. This
@@ -29,6 +44,27 @@ automatically unless `attach` is `false`, so the person sees the picture inline 
 extra `attach_file` round. For image edits, source inputs accept only local files within
 the agent's allowed folders or base64 `data:image/` URLs — never remote `http(s)` URLs —
 so the host process never performs arbitrary outbound fetches.
+
+## 2026-12-06 — One reaction per side, and the agent learns about it on its next turn
+
+A person can react to an agent's answer with one emoji, and an agent can react to the
+person's message with the `react` tool. Each thread has one person and one
+agent, and a message can be reacted to only by the other side, so one optional
+`reaction` field on a message covers it. A new reaction replaces the old one, as a tapback
+does, which keeps the shape simple and avoids reaction counts that a two-party chat does
+not need.
+
+A reaction does not start a turn. The agent hears about it as a short Staf note at the
+start of the person's next message. Starting a turn for every tap would cost a model call
+and could prompt a reply that nobody asked for.
+
+An agent may react instead of writing text, such as for thanks. Such an answer stays in
+the database with its usage stats, but the web app does not show it, and it sends no push
+notification. Reactions show only in the Staf app. Mirroring them to Discord or Slack is
+not built, so `react` returns an error in those threads and in scheduled runs, and the
+instructions in those turns leave out the paragraph about reacting. Inter-agent turns
+also omit the reaction instructions and reject `react`, because the message came from
+another agent. Those turns use `STAF_NO_REPLY` when no reply is warranted.
 
 ## 2026-12-06 — The installed app's extra top padding is saved per device
 

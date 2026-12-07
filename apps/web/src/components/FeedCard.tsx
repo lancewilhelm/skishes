@@ -7,7 +7,13 @@ import { Icon } from "./Icon.tsx";
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
 /** An update that Staf posted into an agent's feed. */
-export function FeedCard({ message, card }: { message: Message; card: Exclude<MessageCard, { kind: "summary" }> }) {
+export function FeedCard({
+  message,
+  card,
+}: {
+  message: Message;
+  card: Exclude<MessageCard, { kind: "summary" | "agent-message" }>;
+}) {
   // The card shows the thread's current title and state, which can change after it was posted.
   const thread = useStore((s) => s.threads.find((t) => t.id === card.threadId) ?? null);
   const time = cardTime(message.createdAt);
