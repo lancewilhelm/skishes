@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Show the agent's reply status above the message box
+
+The status row pairs the agent's avatar with what it is doing in the open conversation.
+That keeps the activity visible next to the message box while the transcript scrolls.
+The sidebar avatar continues to reflect what the agent is doing across its conversations.
+
 ## 2026-12-07. Message actions are in a footer
 
 Choose the emoji-plus button under a finished answer to open the reaction picker. The

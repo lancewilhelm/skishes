@@ -142,7 +142,10 @@ script ends. Sandboxed scripts reach the tools through a private socket.
 
 - **Chat** works like a search-engine chat. A new thread shows the current agent's name
   above one large input. Answers stream in as Markdown. A single collapsed line, such as
-  "Searched the web · 4 steps", opens to show the activity.
+  "Searched the web · 4 steps", opens to show the activity. During a reply, a row above
+  the message box shows the current conversation's status beside the agent's avatar.
+  The row also shows when the agent needs you to answer a request. It clears when the
+  conversation has no active reply or request.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
@@ -164,7 +167,7 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   sidebar opens as a drawer on a phone.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
-  changed (such as "2h"). In a thread, the step summary and the thinking indicator show the
+  changed (such as "2h"). In a conversation, the step summary and the status row show the
   elapsed time of the answer.
 - **Turn stats:** Staf records foundational stats for each answer in `staf.db`: duration,
   time to first token, time to first activity, step count, session action (`new`,
