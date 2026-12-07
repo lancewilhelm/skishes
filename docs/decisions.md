@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. A long press opens message actions on touch screens
+
+On a phone, the hidden footer still took up space under every message and left large gaps
+in the conversation. Touch screens now drop the footer. A long press on a message opens a
+sheet at the bottom of the screen with the quick reactions and **Copy**. The sheet has room
+for more actions later. A long press no longer selects text in a message, so **Copy** is
+the way to copy it on a phone. Mouse and keyboard users keep the hover footer.
+
 ## 2026-12-07. The message footer is hidden at rest
 
 Hover over a message to see its actions, so that idle conversations stay uncluttered.

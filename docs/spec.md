@@ -1020,15 +1020,18 @@ agent can react to the person's message, including in place of a text reply.
   the other side's. `Message.reaction` is the person's emoji on an assistant message and
   the agent's on a user message. Cards and streaming messages have none. Setting a new
   reaction replaces the old one.
-- **Person.** Hover over a message to reveal its footer, tap the message on a touch screen,
-  or tab to a footer button. Choose the emoji-plus button under a finished answer to open
-  the picker with 👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon.
-  Selecting that emoji again removes it.
+- **Person.** With a mouse, hover over a message to reveal its footer, or tab to a footer
+  button. Choose the emoji-plus button under a finished answer to open the picker with
+  👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon. Selecting
+  that emoji again removes it. On a touch screen, the footer is hidden and takes no space.
+  Instead, a long press on a message opens a sheet at the bottom of the screen. The sheet
+  shows the same reactions for a finished answer, then **Copy**. Later message actions go
+  in this sheet too.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has
-  stopped streaming. It copies the original text to the clipboard, including Markdown
-  and line breaks.
+  stopped streaming, or **Copy** in the long-press sheet. It copies the original text to
+  the clipboard, including Markdown and line breaks.
 - **The agent learns on its next turn.** A reaction does not start a turn. With the
   person's next message, Staf adds one note to the prompt, such as `[Staf: since your
   last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that

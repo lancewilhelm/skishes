@@ -20,6 +20,9 @@
 //   screenshot --path <file>               write a PNG of the viewport
 //   eval <js>                              evaluate an expression in the page and print the result
 //   dialog <accept|dismiss>                answer a native confirm() or alert() that is already open
+//   emulate <phone|desktop>                restart Chrome as a touch phone (390x844, no hover) or a desktop
+//   longpress --role <role> --name <name> [--nth N]
+//                                          rest a finger on the element for 800 ms (needs emulate phone)
 //   stop                                   close this run's Chrome
 //
 // A click that opens a native confirm() dialog fails and dismisses it unless you pass
@@ -36,6 +39,7 @@ const BASE_URL = process.env.STAF_BASE_URL;
 if (!RUN_DIR || !BASE_URL) fail("run this through staf-verify.sh browser, which sets RUN_DIR and STAF_BASE_URL");
 const PROFILE = join(RUN_DIR, "chrome-profile");
 const PID_FILE = join(RUN_DIR, "chrome.pid");
+const PHONE_FILE = join(RUN_DIR, "emulate-phone");
 
 function fail(message: string): never {
   process.stderr.write(`cdp: ${message}\n`);
@@ -81,6 +85,12 @@ function chromeAlive(): boolean {
   }
 }
 
+function stopChrome(): void {
+  if (chromeAlive()) process.kill(Number(readFileSync(PID_FILE, "utf8")));
+  rmSync(PID_FILE, { force: true });
+  rmSync(join(PROFILE, "DevToolsActivePort"), { force: true });
+}
+
 async function start(): Promise<void> {
   if (chromeAlive() && devtoolsPort()) return;
   mkdirSync(PROFILE, { recursive: true });
@@ -98,7 +108,7 @@ async function start(): Promise<void> {
       "--disable-background-networking",
       "--disable-sync",
       "--metrics-recording-only",
-      "--window-size=1280,900",
+      existsSync(PHONE_FILE) ? "--window-size=390,844" : "--window-size=1280,900",
       "about:blank",
     ],
     { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
@@ -145,6 +155,13 @@ class Cdp {
     const cdp = new Cdp(ws);
     // A page behind another tab is throttled, and clicks on it can stall.
     await cdp.send("Page.bringToFront");
+    // Chrome drops emulation when a session closes, so each command sets it again.
+    if (existsSync(PHONE_FILE)) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      // The new width can start CSS transitions, such as the sidebar sliding away. Let them finish.
+      await Bun.sleep(400);
+    }
     return cdp;
   }
 
@@ -191,9 +208,11 @@ async function center(cdp: Cdp, backendNodeId: number): Promise<{ x: number; y: 
     objectId: object.objectId,
     returnByValue: true,
     functionDeclaration: `function () {
-      const own = this.getBoundingClientRect();
+      // A text node has no box of its own, so measure the element that holds it.
+      const element = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
+      const own = element.getBoundingClientRect();
       const empty = own.width === 0 || own.height === 0;
-      const box = empty && this.parentElement ? this.parentElement.getBoundingClientRect() : own;
+      const box = empty && element.parentElement ? element.parentElement.getBoundingClientRect() : own;
       return { x: box.left + box.width / 2, y: box.top + box.height / 2, empty, seen: box.width > 0 && box.height > 0 };
     }`,
   });
@@ -270,15 +289,22 @@ function writeOut(path: string, data: string | Uint8Array): void {
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   if (command === "start") return start();
-  if (command === "stop") {
-    if (chromeAlive()) process.kill(Number(readFileSync(PID_FILE, "utf8")));
-    rmSync(PID_FILE, { force: true });
-    rmSync(join(PROFILE, "DevToolsActivePort"), { force: true });
-    return;
-  }
+  if (command === "stop") return stopChrome();
   // A wait may ask for a longer timeout than the usual 30-second limit for one command.
   const limitMs = Math.max(30_000, Number(flag(args, "timeout") ?? 0) + 5_000);
   setTimeout(() => fail(`"${command}" did not finish within ${limitMs / 1000} seconds`), limitMs).unref();
+  if (command === "emulate") {
+    if (args[0] === "phone") writeFileSync(PHONE_FILE, "");
+    else if (args[0] === "desktop") rmSync(PHONE_FILE, { force: true });
+    else fail("emulate needs phone or desktop");
+    // Chrome drops the override between commands, so restart it at this size. Otherwise the page
+    // would see a desktop width for a moment before each command.
+    stopChrome();
+    await Bun.sleep(1000); // let the old Chrome release the profile
+    await start();
+    process.stdout.write(`emulating ${args[0]}\n`);
+    return;
+  }
   const cdp = await Cdp.connect();
   if (command === "dialog") {
     await cdp.send("Page.enable");
@@ -325,6 +351,17 @@ async function main(): Promise<void> {
         const { x, y } = await center(cdp, node);
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
         await Bun.sleep(250);
+        break;
+      }
+      case "longpress": {
+        if (!existsSync(PHONE_FILE)) fail("longpress needs `browser emulate phone` first");
+        const node = await locate(cdp, args);
+        await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
+        const { x, y } = await center(cdp, node);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        await Bun.sleep(800);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await Bun.sleep(150);
         break;
       }
       case "fill": {

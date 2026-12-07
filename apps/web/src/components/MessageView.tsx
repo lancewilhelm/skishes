@@ -1,5 +1,6 @@
 import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { memo, useEffect, useMemo, useState } from "react";
+import { useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
@@ -32,24 +33,30 @@ export const MessageView = memo(function MessageView({
     if (scheduledTrigger) {
       return <ScheduledTriggerMessage message={message} />;
     }
-    return (
-      <div className="message user">
-        <div className="user-content">
-          {message.attachments.length > 0 && <Attachments attachments={message.attachments} align="right" />}
-          {message.text && <div className="bubble">{message.text}</div>}
-          {message.reaction && (
-            <span className="reaction-badge" role="img" aria-label={`Reacted ${message.reaction}`}>
-              {message.reaction}
-            </span>
-          )}
-        </div>
-        <MessageActions message={message} />
-      </div>
-    );
+    return <UserMessage message={message} />;
   }
   if (saysNothing(message) && !proposals?.length && !requests?.length) return null;
   return <AssistantMessage message={message} proposals={proposals} requests={requests} />;
 });
+
+function UserMessage({ message }: { message: Message }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
+  return (
+    <div className="message user" {...longPress}>
+      <div className="user-content">
+        {message.attachments.length > 0 && <Attachments attachments={message.attachments} align="right" />}
+        {message.text && <div className="bubble">{message.text}</div>}
+        {message.reaction && (
+          <span className="reaction-badge" role="img" aria-label={`Reacted ${message.reaction}`}>
+            {message.reaction}
+          </span>
+        )}
+      </div>
+      <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
+    </div>
+  );
+}
 
 /** A finished answer with no text, files, or steps beyond reasoning, such as one that was only a reaction. */
 function saysNothing(message: Message): boolean {
@@ -153,6 +160,8 @@ function AssistantMessage({
   const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
   const html = useMemo(() => renderMarkdown(message.text, loadedImages), [message.text, loadedImages]);
   const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
   const delegations = useMemo(
     () => message.activities.filter((activity) => activity.kind === "agent" && Boolean(activity.delegation)),
     [message.activities],
@@ -163,7 +172,7 @@ function AssistantMessage({
   );
 
   return (
-    <div className="message assistant">
+    <div className="message assistant" {...longPress}>
       <AgentDelegations activities={delegations} threadId={message.threadId} />
       <Activities
         activities={otherActivities}
@@ -207,7 +216,7 @@ function AssistantMessage({
         </div>
       )}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
-      <MessageActions message={message} />
+      <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
   );
 }
