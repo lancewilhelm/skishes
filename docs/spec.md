@@ -776,8 +776,7 @@ win. The agent leaves the page background transparent and uses these colors, so 
 widget matches Staf's light or dark theme. Buttons to open the page in a new tab and to
 download it appear just under the widget's bottom-right corner when the person points at
 the widget, and they always show on touch screens. They sit outside the page so that they
-never cover its own controls, and Staf leaves room for them when something follows the
-widget in the same reply.
+never cover its own controls. The usual chat spacing starts below the buttons.
 
 - A page can still navigate its own frame to another address. The agent already has
   network access through its tools, so this gives a misled agent no new way to send data

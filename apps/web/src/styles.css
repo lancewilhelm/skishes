@@ -1614,7 +1614,6 @@ textarea:focus-visible {
    past the column on each side, into the column's padding, so that a page with the
    browser's default 8px body margin lines up with the reply text. */
 .attachment-widget {
-  position: relative;
   margin: 0 -8px;
   width: calc(100% + 16px);
 }
@@ -1626,18 +1625,14 @@ textarea:focus-visible {
   background: transparent;
 }
 
-/* The controls sit just under the widget's bottom-right corner, in the space before the
-   next message, so they never cover the page's own controls. The page reports when the
-   pointer is over it (`pointer-inside`), because a frame in its own process does not count
-   as hovered here. The controls touch the frame, and hiding them waits for the fade, so
-   the pointer can move from the page onto them, where `:hover` keeps them shown. */
+/* The controls have their own row below the frame. The page reports when the pointer
+   is over it (`pointer-inside`), because a frame in its own process does not count as
+   hovered here. The row touches the frame so the pointer can move onto the controls. */
 .attachment-widget-tools {
-  position: absolute;
-  top: 100%;
-  right: 4px;
   display: flex;
+  justify-content: flex-end;
   gap: 2px;
-  padding-top: 2px;
+  padding: 2px 4px 0;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.15s, visibility 0s linear 0.15s;
@@ -1649,12 +1644,6 @@ textarea:focus-visible {
   opacity: 1;
   visibility: visible;
   transition: opacity 0.15s;
-}
-
-/* When something follows the widget in the same reply, leave room for the controls. */
-.attachment-widget:not(:last-child),
-.attachments:not(:last-child):has(> .attachment-widget:last-child) {
-  margin-bottom: 24px;
 }
 
 /* Touch screens have no hover, so the controls always show. */
