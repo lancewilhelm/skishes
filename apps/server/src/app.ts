@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@staf/protocol";
 import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
+import { Apps } from "./apps.ts";
 import { AuthService } from "./auth.ts";
 import { readCommandAccess } from "./command-access.ts";
 import { EventBus } from "./bus.ts";
@@ -193,6 +194,7 @@ export function createApp(options: AppOptions): App {
   });
   const gmail = new Gmail(google);
   const calendar = new Calendar(google);
+  const apps = new Apps(store, bus);
   const chat = new ChatService(
     store,
     agents,
@@ -203,6 +205,7 @@ export function createApp(options: AppOptions): App {
     memory,
     requests,
     () => stafTools,
+    apps,
   );
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
@@ -291,6 +294,7 @@ export function createApp(options: AppOptions): App {
     push,
     connections,
     agents,
+    apps,
     bus,
     harnesses,
     mcp,

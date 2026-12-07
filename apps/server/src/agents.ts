@@ -532,6 +532,11 @@ export function chatInstructions(
         "Describe what the page shows in your reply text, which is all that the CLI and messaging apps see.",
     );
   }
+  parts.push(
+    "To build an app that the person can keep and reopen, write one self-contained apps/<slug>/index.html in your workspace, with a slug of lowercase letters, digits, and hyphens. " +
+      "Put all of its CSS, JavaScript, and data inline, because the page has no network. Support light and dark with prefers-color-scheme. Its <title> is the name of its tab. " +
+      "The app appears as a tab on you, so do not also attach it to your reply; tell the person to open its tab. Staf saves a version after each turn, so edit the file in place rather than making copies.",
+  );
   if (enabledTools.memory && enabledTools.conversation_search) {
     parts.push(
       "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations, conversation_search to look up earlier chats, and read_thread to read one.",

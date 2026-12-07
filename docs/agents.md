@@ -41,6 +41,13 @@ Staf's API, so it uses only the data that the agent wrote into it. The caption u
 page opens it in a new tab or downloads the file. The CLI and messaging apps show the
 reply text instead.
 
+**Personal apps.** Ask an agent to make an app that you keep, such as a
+budget calculator. The agent writes it to `apps/<slug>/index.html` in its workspace, and
+the app appears as a tab next to **Feed** and **Threads**, named after the page's title.
+Ask the agent for changes, and the open app reloads when the agent's turn ends. Staf saves
+a version after every change. **History** lists them, and you can open an old version and
+restore it. A restore is saved as a new version, so you can undo it too.
+
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
 file tools and command sandbox protect these files from changes by the agent.
 

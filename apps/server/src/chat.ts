@@ -12,6 +12,7 @@ import type {
   UpdateThreadRequest,
 } from "@staf/protocol";
 import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, type Agents } from "./agents.ts";
+import { type Apps, versionNote } from "./apps.ts";
 import {
   deliverAttachments,
   deleteThreadAttachmentFiles,
@@ -94,6 +95,7 @@ export class ChatService {
     private readonly memory: MemoryBackend | null = null,
     private readonly requests: PendingRequestService | null = null,
     private readonly getStafTools: (() => StafTools) | null = null,
+    private readonly apps: Apps | null = null,
   ) {}
 
   listThreads(personId = DEFAULT_PERSON_ID): ThreadSummary[] {
@@ -595,6 +597,10 @@ export class ChatService {
       fast: thread.fast,
       trigger,
       taskId: thread.taskId,
+      appNote:
+        trigger === "schedule"
+          ? (thread.taskId && this.store.getScheduledTask(thread.taskId)?.name) || "Scheduled task"
+          : versionNote(text || pendingAttachments[0]!.name),
       input,
       ...(withHistory ? { inputWithHistory: withHistory } : {}),
       imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
@@ -663,6 +669,8 @@ export class ChatService {
     fast: boolean;
     trigger: RunTrigger;
     taskId: string | null;
+    /** The note on the app versions that this turn saves. */
+    appNote: string;
     input: string;
     inputWithHistory?: string;
     imageIds: string[];
@@ -816,6 +824,7 @@ export class ChatService {
       }
       this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
     }
+    this.apps?.snapshot({ id: input.agentId, personId, workspace: input.cwd }, input.appNote);
   }
 }
 
