@@ -7,6 +7,7 @@ describe("views", () => {
       { agentId: "staf", page: { kind: "feed" } },
       { agentId: "my agent", page: { kind: "threads" } },
       { agentId: "staf", page: { kind: "new-thread" } },
+      { agentId: "staf", page: { kind: "app", slug: "budget" } },
     ];
     for (const view of views) expect(viewFromPath(pathForView(view), "default")).toEqual(view);
   });
@@ -15,6 +16,10 @@ describe("views", () => {
     const path = pathForView({ agentId: "travel", page: { kind: "thread", threadId: "t/1" } });
     expect(path).toBe("/t/t%2F1");
     expect(viewFromPath(path, "staf")).toEqual({ agentId: "staf", page: { kind: "thread", threadId: "t/1" } });
+  });
+
+  test("an app page has its own path under the agent", () => {
+    expect(pathForView({ agentId: "staf", page: { kind: "app", slug: "budget" } })).toBe("/a/staf/apps/budget");
   });
 
   test("a view with no agent yet is the root path", () => {
@@ -34,5 +39,6 @@ describe("views", () => {
     expect(conversationId({ agentId: "staf", page: { kind: "thread", threadId: "t1" } }, feeds)).toBe("t1");
     expect(conversationId({ agentId: "staf", page: { kind: "threads" } }, feeds)).toBeNull();
     expect(conversationId({ agentId: "staf", page: { kind: "new-thread" } }, feeds)).toBeNull();
+    expect(conversationId({ agentId: "staf", page: { kind: "app", slug: "budget" } }, feeds)).toBeNull();
   });
 });

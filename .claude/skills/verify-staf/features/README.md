@@ -72,6 +72,9 @@ state, commands, and observable proof.
   session from the summary, and check the context readout in the model picker.
 - [Chat](./chat.md): start a thread with `New thread with Staf` and with the CLI, and see the
   streamed answer and the new thread.
+- [Personal apps](./apps.md): make an app in the agent's workspace, open its tab, see a version
+  saved after each turn, view and restore an old version from History, see the page reload and
+  the tab go away with its folder, and check the phone layout.
 - [Widgets](./widgets.md): attach an HTML page to an agent reply, see it inside the reply,
   check that its sandbox blocks the session cookie and Staf's API, open it directly, download
   it, and see it after a reload.

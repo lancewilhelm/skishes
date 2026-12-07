@@ -599,12 +599,13 @@ textarea:focus-visible {
 
 .view-head-menu {
   display: none;
+  flex-shrink: 0;
   margin-left: -8px;
 }
 
 .view-head-title {
   flex: 1;
-  min-width: 0;
+  min-width: 56px;
   margin: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -635,20 +636,34 @@ textarea:focus-visible {
 }
 
 .view-head-avatar {
+  flex-shrink: 0;
   width: 28px;
   height: 28px;
 }
 
+/* With many apps, the tabs scroll sideways instead of wrapping. */
 .view-tabs {
   display: inline-flex;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
 }
 
+.view-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .view-tabs button {
+  flex-shrink: 0;
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 3px 12px;
   border-radius: 999px;
   font-size: 13px;
@@ -671,7 +686,7 @@ textarea:focus-visible {
   justify-content: flex-end;
 }
 
-.view-head-new-thread {
+.view-head-button {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -681,6 +696,10 @@ textarea:focus-visible {
   white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
+}
+
+.view-head-button[aria-pressed="true"] {
+  background: var(--active);
 }
 
 .compaction-form {
@@ -711,6 +730,129 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   position: relative;
+}
+
+/* Personal apps */
+
+.app-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-version-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 13.5px;
+}
+
+.app-version-bar button.link {
+  color: inherit;
+  font-weight: 550;
+}
+
+.app-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.app-frame {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: var(--surface);
+}
+
+.app-history {
+  flex: 0 0 320px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.app-history-head {
+  display: flex;
+  align-items: center;
+  padding: 12px 12px 8px 16px;
+}
+
+.app-history-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 12px;
+}
+
+.app-history-empty {
+  margin: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.app-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.app-history-row:hover {
+  background: var(--hover);
+}
+
+.app-history-row.selected {
+  background: var(--active);
+}
+
+.app-history-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.app-history-version {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.app-history-tag {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.app-history-meta {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* Feed cards */
@@ -3175,13 +3317,21 @@ button.link {
     flex-basis: 36px;
   }
 
-  .view-head-new-thread {
+  .view-head-button {
     width: 36px;
     padding-inline: 0;
   }
 
-  .view-head-new-thread span {
+  .view-head-button span {
     display: none;
+  }
+
+  .app-history {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-left: 0;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   .attachment-pdf {

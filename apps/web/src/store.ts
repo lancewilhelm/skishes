@@ -7,6 +7,8 @@ import {
   type AgentMemorySettings,
   type AgentMemorySnapshot,
   type AgentSummary,
+  type AppSummary,
+  type AppVersion,
   type AvailableUpdate,
   type ApproveMemoryRequest,
   type AuthStatus,
@@ -109,6 +111,10 @@ export interface State {
   artifacts: Record<string, AgentArtifactsResponse>;
   /** Discord and Slack bots loaded per agent ID. */
   botConnections: Record<string, ConnectionSummary[]>;
+  /** Personal apps loaded per agent ID, sorted by name. */
+  apps: Record<string, AppSummary[]>;
+  /** Whether the open app's History panel shows. */
+  appHistory: boolean;
   preferences: UserPreferences;
   settings: SettingsView | null;
   agentPanel: AgentPanelView | null;
@@ -245,6 +251,8 @@ let state: State = {
   memories: {},
   artifacts: {},
   botConnections: {},
+  apps: {},
+  appHistory: false,
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
@@ -273,6 +281,7 @@ const NO_TASKS: ScheduledTask[] = [];
 const NO_CONNECTIONS: ConnectionSummary[] = [];
 const NO_PROPOSALS: MemoryEntry[] = [];
 const NO_REQUESTS: PendingRequest[] = [];
+const NO_APPS: AppSummary[] = [];
 
 /** The harnesses from the last status check. The fallback is one shared array, because a
  *  new array on every read makes useSyncExternalStore render forever. */
@@ -292,6 +301,10 @@ export function useAgentTasks(agentId: string): ScheduledTask[] {
 
 export function useAgentMemory(agentId: string): AgentMemorySnapshot | null {
   return useStore((s) => s.memories[agentId] ?? null);
+}
+
+export function useAgentApps(agentId: string): AppSummary[] {
+  return useStore((s) => s.apps[agentId] ?? NO_APPS);
 }
 
 export function useAgentArtifacts(agentId: string): AgentArtifactsResponse | null {
@@ -418,13 +431,18 @@ function showView(view: View, options: { replace?: boolean } = {}): void {
     ...(view.agentId !== state.view.agentId ? { draft: lastChoice(view.agentId) } : {}),
     settings: null,
     agentPanel: null,
+    appHistory: false,
     error: null,
   });
 }
 
 function loadView(view: View): void {
-  if (view.page.kind === "thread") void loadThread(view.page.threadId);
-  else if (view.page.kind === "feed") void loadFeed(view.agentId);
+  if (view.page.kind === "thread") {
+    void loadThread(view.page.threadId);
+    return;
+  }
+  if (view.page.kind === "feed") void loadFeed(view.agentId);
+  if (view.agentId) void loadApps(view.agentId);
 }
 
 function navigate(view: View, options: { replace?: boolean } = {}): void {
@@ -516,6 +534,22 @@ async function loadThread(id: string): Promise<void> {
       showView(feedView(agentId), { replace: true });
     } else if (agentId !== view.agentId) {
       showView({ agentId, page: view.page }, { replace: true });
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
+/** Loads an agent's apps. An open app that is gone leaves for the agent's feed. */
+async function loadApps(agentId: string): Promise<void> {
+  const newest = startLoad(`apps:${agentId}`);
+  try {
+    const list = await api.listApps(agentId);
+    if (!newest()) return;
+    set((current) => ({ apps: { ...current.apps, [agentId]: list } }));
+    const { agentId: openAgentId, page } = state.view;
+    if (openAgentId === agentId && page.kind === "app" && !list.some((app) => app.slug === page.slug)) {
+      navigate(feedView(agentId), { replace: true });
     }
   } catch (error) {
     report(error);
@@ -1062,6 +1096,37 @@ export async function loadAgentArtifacts(agentId: string): Promise<void> {
   }
 }
 
+/** An app's saved versions, newest first, or null if they could not load. */
+export async function listAppVersions(agentId: string, slug: string): Promise<AppVersion[] | null> {
+  try {
+    return await api.listAppVersions(agentId, slug);
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+export function toggleAppHistory(): void {
+  set((current) => ({ appHistory: !current.appHistory }));
+}
+
+/** Restores an app's saved version as its current page. Returns false if it failed. */
+export async function restoreAppVersion(agentId: string, slug: string, version: number): Promise<boolean> {
+  try {
+    const restored = await api.restoreAppVersion(agentId, slug, version);
+    set((current) => ({
+      apps: {
+        ...current.apps,
+        [agentId]: (current.apps[agentId] ?? []).map((app) => (app.slug === slug ? restored : app)),
+      },
+    }));
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
 export async function deleteAgentWorkspaceFile(agentId: string, path: string): Promise<boolean> {
   try {
     await api.deleteWorkspaceFile(agentId, path);
@@ -1295,6 +1360,9 @@ function apply(event: StreamEvent): void {
     case "agents.changed":
       void loadAgents().catch(() => {});
       return;
+    case "apps.changed":
+      if (event.agentId in state.apps) void loadApps(event.agentId);
+      return;
     case "harnesses.changed": {
       void loadHarnesses().catch(() => {});
       // A sign-in can change which models a harness offers, so reload the lists in use.
@@ -1422,6 +1490,8 @@ function showSignIn(): void {
     memories: {},
     artifacts: {},
     botConnections: {},
+    apps: {},
+    appHistory: false,
     people: [],
     updateReady: null,
     settings: null,

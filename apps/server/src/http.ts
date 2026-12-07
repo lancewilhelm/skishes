@@ -34,6 +34,7 @@ import {
   AgentNotFoundError,
   type Agents,
 } from "./agents.ts";
+import type { Apps } from "./apps.ts";
 import {
   contentDisposition,
   isInlineMime,
@@ -77,6 +78,7 @@ export interface HttpOptions {
   push: PushService;
   connections: ConnectionService;
   agents: Agents;
+  apps: Apps;
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
   mcp?: McpServer;
@@ -420,9 +422,35 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         await chat.deleteThreadsOf(id, ctx.person.id);
         options.scheduler.deleteTasksForAgent(id, ctx.person.id);
         options.memory.deleteForAgent(id, ctx.person.id);
+        options.apps.deleteForAgent(id, ctx.person.id);
         options.agents.remove(id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/agents/:id/apps": {
+      GET: api((req, _server, ctx) => json(options.apps.list(ownAgent(req.params.id!, ctx)))),
+    },
+    "/api/agents/:id/apps/:slug": {
+      GET: api((req, _server, ctx) => {
+        const slug = req.params.slug!;
+        return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`);
+      }),
+    },
+    "/api/agents/:id/apps/:slug/versions": {
+      GET: api((req, _server, ctx) => json(found(options.apps.versions(ownAgent(req.params.id!, ctx), req.params.slug!)))),
+    },
+    "/api/agents/:id/apps/:slug/versions/:version": {
+      GET: api((req, _server, ctx) => {
+        const { slug, version } = appVersionParams(req.params);
+        const html = options.apps.versionPage(ownAgent(req.params.id!, ctx), slug, version);
+        return widgetResponse(found(html), `${slug}-${version}.html`);
+      }),
+    },
+    "/api/agents/:id/apps/:slug/versions/:version/restore": {
+      POST: api((req, _server, ctx) => {
+        const { slug, version } = appVersionParams(req.params);
+        return json(found(options.apps.restore(ownAgent(req.params.id!, ctx), slug, version)));
       }),
     },
     "/api/agents/:id/feed": {
@@ -808,6 +836,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   };
   if (options.web) routes["/*"] = options.web;
 
+  function ownAgent(id: string, ctx: AuthContext): Agent {
+    const agent = options.agents.get(id, ctx.person.id);
+    if (!agent) throw new AgentNotFoundError(id);
+    return agent;
+  }
+
   function summary(agent: Agent): AgentSummary {
     return {
       id: agent.id,
@@ -884,16 +918,7 @@ async function fileResponse(
 ): Promise<Response> {
   const forceDownload = url.searchParams.get("download") === "1";
   if (!forceDownload && file.mimeType === "text/html") {
-    const html = await Bun.file(file.fullPath).text();
-    return new Response(html + WIDGET_HEIGHT_SCRIPT, {
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "content-disposition": contentDisposition(file.name, true),
-        "x-content-type-options": "nosniff",
-        "cache-control": PRIVATE_FILE_CACHE,
-        "content-security-policy": WIDGET_CSP,
-      },
-    });
+    return widgetResponse(await Bun.file(file.fullPath).text(), file.name);
   }
   const inline = !forceDownload && isInlineMime(file.mimeType);
   const headers: Record<string, string> = {
@@ -906,6 +931,31 @@ async function fileResponse(
     headers["content-security-policy"] = "default-src 'none'";
   }
   return new Response(Bun.file(file.fullPath), { headers });
+}
+
+/** Serves HTML as a sandboxed widget page, in an opaque origin with no network. */
+function widgetResponse(html: string, name: string): Response {
+  return new Response(html + WIDGET_HEIGHT_SCRIPT, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-disposition": contentDisposition(name, true),
+      "x-content-type-options": "nosniff",
+      "cache-control": PRIVATE_FILE_CACHE,
+      "content-security-policy": WIDGET_CSP,
+    },
+  });
+}
+
+/** A value that an app route found, or a 404. */
+function found<T>(value: T | null): T {
+  if (value === null) throw new ChatError(404, "There is no such app or version.");
+  return value;
+}
+
+function appVersionParams(params: Record<string, string>): { slug: string; version: number } {
+  const raw = params.version!;
+  if (!/^[1-9]\d{0,8}$/.test(raw)) throw new ChatError(404, "There is no such app or version.");
+  return { slug: params.slug!, version: Number(raw) };
 }
 
 /**

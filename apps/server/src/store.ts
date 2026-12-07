@@ -6,6 +6,7 @@ import {
   readFontPreference,
   type Activity,
   type AgentArtifact,
+  type AppVersion,
   type CompactionSettings,
   type ApprovalDetailRow,
   type Attachment,
@@ -39,7 +40,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -314,6 +315,13 @@ export interface StoredMemoryEntry extends MemoryEntry {
   personId: string;
 }
 
+/** The latest saved version of one app. */
+export interface LatestAppVersion {
+  version: number;
+  sha256: string;
+  createdAt: number;
+}
+
 export type StoredPendingRequest = PendingRequest & { personId: string };
 
 /** An agent's Discord or Slack bot. Its tokens live in `secrets.json`, never here. */
@@ -391,6 +399,27 @@ export class Store {
     if (version < 21) this.migrateToV21();
     if (version < 22) this.migrateToV22();
     if (version < 23) this.migrateToV23();
+    if (version < 24) this.migrateToV24();
+  }
+
+  private migrateToV24(): void {
+    this.db.transaction(() => {
+      // Each saved version of an agent's personal app, `apps/<slug>/index.html` in its workspace.
+      this.db.run(`
+        CREATE TABLE app_versions (
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          slug TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          html TEXT NOT NULL,
+          author TEXT NOT NULL CHECK (author IN ('agent', 'person')),
+          note TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (person_id, agent_id, slug, version)
+        )`);
+      this.db.run("PRAGMA user_version = 24");
+    })();
   }
 
   private migrateToV23(): void {
@@ -1930,6 +1959,66 @@ export class Store {
       .run({ personId, agentId }).changes;
   }
 
+  /** The latest saved version of each of an agent's apps, by slug. */
+  latestAppVersions(personId: string, agentId: string): Map<string, LatestAppVersion> {
+    const rows = this.db
+      .query(
+        `SELECT slug, MAX(version) AS version, sha256, created_at FROM app_versions
+         WHERE person_id = $personId AND agent_id = $agentId GROUP BY slug`,
+      )
+      .all({ personId, agentId }) as Array<{ slug: string; version: number; sha256: string; created_at: number }>;
+    return new Map(rows.map((row) => [row.slug, { version: row.version, sha256: row.sha256, createdAt: row.created_at }]));
+  }
+
+  /** Saves the next version of an app and returns it. */
+  addAppVersion(input: {
+    personId: string;
+    agentId: string;
+    slug: string;
+    sha256: string;
+    html: string;
+    author: AppVersion["author"];
+    note: string;
+  }): LatestAppVersion {
+    const createdAt = Date.now();
+    const row = this.db
+      .query(
+        `INSERT INTO app_versions (person_id, agent_id, slug, version, sha256, html, author, note, created_at)
+         SELECT $personId, $agentId, $slug, COALESCE(MAX(version), 0) + 1, $sha256, $html, $author, $note, $createdAt
+         FROM app_versions WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug
+         RETURNING version`,
+      )
+      .get({ ...input, createdAt }) as { version: number };
+    return { version: row.version, sha256: input.sha256, createdAt };
+  }
+
+  /** An app's versions, newest first. */
+  listAppVersions(personId: string, agentId: string, slug: string): AppVersion[] {
+    const rows = this.db
+      .query(
+        `SELECT version, author, note, created_at FROM app_versions
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug ORDER BY version DESC`,
+      )
+      .all({ personId, agentId, slug }) as Array<{ version: number; author: AppVersion["author"]; note: string; created_at: number }>;
+    return rows.map((row) => ({ version: row.version, author: row.author, note: row.note, createdAt: row.created_at }));
+  }
+
+  getAppVersionHtml(personId: string, agentId: string, slug: string, version: number): string | null {
+    const row = this.db
+      .query(
+        `SELECT html FROM app_versions
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND version = $version`,
+      )
+      .get({ personId, agentId, slug, version }) as { html: string } | null;
+    return row?.html ?? null;
+  }
+
+  deleteAppVersionsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): number {
+    return this.db
+      .query("DELETE FROM app_versions WHERE person_id = $personId AND agent_id = $agentId")
+      .run({ personId, agentId }).changes;
+  }
+
   getPreferences(personId = DEFAULT_PERSON_ID): UserPreferences {
     const row = this.db
       .query("SELECT data FROM preferences WHERE person_id = $personId")
@@ -2194,6 +2283,7 @@ export class Store {
       this.db.query("DELETE FROM scheduled_tasks WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM connections WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM memories WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM app_versions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM preferences WHERE person_id = $id").run({ id });

@@ -15,6 +15,7 @@ import {
   ExternalLink,
   File,
   Globe,
+  History,
   Inbox,
   List,
   Lock,
@@ -85,6 +86,7 @@ const icons = {
   compose: SquarePen,
   more: Ellipsis,
   list: List,
+  history: History,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

@@ -7,6 +7,8 @@ import type {
   AgentMemorySnapshot,
   AgentSummary,
   ApiErrorBody,
+  AppSummary,
+  AppVersion,
   ApproveMemoryRequest,
   Attachment,
   AuthStatus,
@@ -277,6 +279,23 @@ export class StafClient {
     );
   }
 
+  listApps(agentId: string): Promise<AppSummary[]> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/apps`);
+  }
+
+  listAppVersions(agentId: string, slug: string): Promise<AppVersion[]> {
+    return this.request("GET", `${appPath(agentId, slug)}/versions`);
+  }
+
+  restoreAppVersion(agentId: string, slug: string, version: number): Promise<AppSummary> {
+    return this.request("POST", `${appPath(agentId, slug)}/versions/${version}/restore`);
+  }
+
+  /** The address of an app's sandboxed page: the current file, or one saved version. */
+  appUrl(agentId: string, slug: string, version?: number): string {
+    return this.baseUrl + appPath(agentId, slug) + (version === undefined ? "" : `/versions/${version}`);
+  }
+
   listSecrets(): Promise<SecretSummary[]> {
     return this.request("GET", "/api/secrets");
   }
@@ -476,6 +495,10 @@ export class StafClient {
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
+}
+
+function appPath(agentId: string, slug: string): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/apps/${encodeURIComponent(slug)}`;
 }
 
 /** Collects the `data:` payload of each server-sent event from raw byte chunks. */

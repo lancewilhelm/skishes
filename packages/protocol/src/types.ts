@@ -141,6 +141,28 @@ export interface AgentArtifactsResponse {
   workspaceTruncated?: boolean;
 }
 
+/** A personal app: an agent's `apps/<slug>/index.html`, shown as a tab on that agent. */
+export interface AppSummary {
+  agentId: string;
+  slug: string;
+  /** The page's `<title>`, or the slug when it has none. */
+  name: string;
+  /** The number of the latest saved version. */
+  version: number;
+  /** When the latest version was saved. */
+  updatedAt: number;
+}
+
+/** One saved version of an app's page. */
+export interface AppVersion {
+  version: number;
+  /** "agent" when Staf saved the agent's change after a turn, "person" for a restore. */
+  author: "agent" | "person";
+  /** The request that led to the version, or what the person did. */
+  note: string;
+  createdAt: number;
+}
+
 /** Normalized token counts reported by a harness for one turn. */
 export interface TokenUsage {
   inputTokens?: number;
@@ -777,6 +799,8 @@ export type StreamEvent =
   | { type: "preferences.changed"; preferences: UserPreferences }
   /** Scheduled tasks for an agent were added, changed, removed, or ran. */
   | { type: "tasks.changed"; agentId: string }
+  /** An agent's apps were added, changed, or restored. */
+  | { type: "apps.changed"; agentId: string }
   /** Active memories or memory proposals changed for an agent. */
   | { type: "memories.changed"; agentId: string; threadId?: string | null }
   /** An interactive approval or secret request was created or resolved. */

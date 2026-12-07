@@ -3,7 +3,8 @@ export type Page =
   | { kind: "feed" }
   | { kind: "threads" }
   | { kind: "thread"; threadId: string }
-  | { kind: "new-thread" };
+  | { kind: "new-thread" }
+  | { kind: "app"; slug: string };
 
 /** Where the person is: the current agent, and which of its pages is open. */
 export interface View {
@@ -36,6 +37,8 @@ export function pathForView(view: View): string {
       return `${agent}/threads`;
     case "new-thread":
       return `${agent}/new`;
+    case "app":
+      return `${agent}/apps/${encodeURIComponent(view.page.slug)}`;
     case "thread":
       return `/t/${encodeURIComponent(view.page.threadId)}`;
   }
@@ -48,9 +51,10 @@ export function pathForView(view: View): string {
 export function viewFromPath(path: string, fallbackAgentId: string): View {
   const thread = /^\/t\/([^/]+)$/.exec(path);
   if (thread) return { agentId: fallbackAgentId, page: { kind: "thread", threadId: decodeURIComponent(thread[1]!) } };
-  const agent = /^\/a\/([^/]+)(?:\/(threads|new))?$/.exec(path);
+  const agent = /^\/a\/([^/]+)(?:\/(threads|new)|\/apps\/([^/]+))?$/.exec(path);
   if (!agent) return feedView(fallbackAgentId);
   const agentId = decodeURIComponent(agent[1]!);
+  if (agent[3]) return { agentId, page: { kind: "app", slug: decodeURIComponent(agent[3]) } };
   if (agent[2] === "threads") return { agentId, page: { kind: "threads" } };
   if (agent[2] === "new") return { agentId, page: { kind: "new-thread" } };
   return feedView(agentId);
