@@ -549,6 +549,15 @@ export async function loadThread(id: string): Promise<void> {
   }
 }
 
+type AppRecordsChange = Extract<StreamEvent, { type: "app.records.changed" }>;
+const recordListeners = new Set<(change: AppRecordsChange) => void>();
+
+/** Calls `listener` when a record of any app changes. Returns a function that stops it. */
+export function onAppRecordsChanged(listener: (change: AppRecordsChange) => void): () => void {
+  recordListeners.add(listener);
+  return () => recordListeners.delete(listener);
+}
+
 /** Loads an agent's apps. An open app that is gone leaves for the agent's feed. */
 async function loadApps(agentId: string): Promise<void> {
   const newest = startLoad(`apps:${agentId}`);
@@ -1468,6 +1477,9 @@ function apply(event: StreamEvent): void {
     case "apps.changed":
       if (event.agentId in state.apps) void loadApps(event.agentId);
       return;
+    case "app.records.changed":
+      for (const listener of recordListeners) listener(event);
+      return;
     case "harnesses.changed": {
       void loadHarnesses().catch(() => {});
       // A sign-in can change which models a harness offers, so reload the lists in use.
@@ -1835,6 +1847,18 @@ function loadEverything(): void {
   }
   // A thread names itself, so it loads at once. Other pages wait for the agent list.
   if (state.view.page.kind === "thread") loadView(state.view);
+  void refreshOpenAppRecords().catch(() => {});
+}
+
+/** Tells an open app to reload its data, which may have changed while the stream was down. */
+async function refreshOpenAppRecords(): Promise<void> {
+  const { agentId, page } = state.view;
+  if (page.kind !== "app") return;
+  const collections = await api.listAppRecordCollections(agentId, page.slug);
+  for (const { collection } of collections) {
+    const change: AppRecordsChange = { type: "app.records.changed", agentId, slug: page.slug, collection };
+    for (const listener of recordListeners) listener(change);
+  }
 }
 
 void loadAuthStatus();

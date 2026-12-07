@@ -1,16 +1,26 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import type { AppSource, AppSummary, AppVersion } from "@staf/protocol";
+import {
+  APP_RECORD_COLLECTION,
+  isAppRecordId,
+  type AppRecord,
+  type AppRecordCollection,
+  type AppSource,
+  type AppSummary,
+  type AppVersion,
+} from "@staf/protocol";
 import type { Agent } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
-import type { LatestAppVersion, Store } from "./store.ts";
+import type { AppKey, LatestAppVersion, Store } from "./store.ts";
 
 export const APP_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** Staf skips a page larger than this, so that one runaway file cannot fill `staf.db`. */
 const MAX_APP_BYTES = 5 * 1024 * 1024;
 const MAX_NAME_LENGTH = 60;
 const MAX_NOTE_LENGTH = 80;
+const MAX_RECORD_BYTES = 64 * 1024;
+const MAX_RECORDS = 10_000;
 
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
@@ -190,9 +200,44 @@ export class Apps {
     }
   }
 
+  /** The collections of an app's records, with how many records each one holds. */
+  recordCollections(agent: AppAgent, slug: string): AppRecordCollection[] {
+    return this.store.listAppRecordCollections(this.appKey(agent, slug));
+  }
+
+  /** The records of one of an app's collections, oldest first. */
+  records(agent: AppAgent, slug: string, collection: unknown): AppRecord[] {
+    return this.store.listAppRecords(this.appKey(agent, slug), checkCollection(collection));
+  }
+
+  /**
+   * Writes a whole record, from the app's page or from its agent. Without an ID, the record
+   * is new and Staf makes its ID. Clients hear which collection changed.
+   */
+  putRecord(agent: AppAgent, slug: string, collection: unknown, id: unknown, data: unknown): AppRecord {
+    const app = this.appKey(agent, slug);
+    const name = checkCollection(collection);
+    const recordId = id === undefined ? crypto.randomUUID() : checkRecordId(id);
+    const json = checkRecordData(data);
+    if (!this.store.hasAppRecord(app, name, recordId) && this.store.countAppRecords(app) >= MAX_RECORDS) {
+      throw new AppError(400, `An app holds at most ${MAX_RECORDS.toLocaleString("en-US")} records. Delete some first.`);
+    }
+    const record = this.store.putAppRecord(app, name, recordId, json);
+    this.recordsChanged(app, name);
+    return record;
+  }
+
+  deleteRecord(agent: AppAgent, slug: string, collection: unknown, id: unknown): void {
+    const app = this.appKey(agent, slug);
+    const name = checkCollection(collection);
+    if (!this.store.deleteAppRecord(app, name, checkRecordId(id))) throw new AppError(404, "There is no such record.");
+    this.recordsChanged(app, name);
+  }
+
   deleteForAgent(agentId: string, personId: string): void {
     this.present.delete(`${personId}/${agentId}`);
     this.store.deleteAppVersionsForAgent(agentId, personId);
+    this.store.deleteAppRecordsForAgent(agentId, personId);
   }
 
   /**
@@ -242,6 +287,16 @@ export class Apps {
     });
   }
 
+  /** Records belong to an app that exists: a folder in the agent's workspace with its page. */
+  private appKey(agent: AppAgent, slug: string): AppKey {
+    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app.");
+    return { personId: agent.personId, agentId: agent.id, slug };
+  }
+
+  private recordsChanged(app: AppKey, collection: string): void {
+    this.bus.publish({ type: "app.records.changed", agentId: app.agentId, slug: app.slug, collection }, app.personId);
+  }
+
   private changed(agent: AppAgent): void {
     this.bus.publish({ type: "apps.changed", agentId: agent.id }, agent.personId);
   }
@@ -250,6 +305,26 @@ export class Apps {
 function checkPage(html: string): void {
   if (!html.trim()) throw new AppError(400, "The page is empty.");
   if (Buffer.byteLength(html) > MAX_APP_BYTES) throw new AppError(400, "An app's page must be 5 MB or smaller.");
+}
+
+function checkCollection(value: unknown): string {
+  if (typeof value === "string" && APP_RECORD_COLLECTION.test(value)) return value;
+  throw new AppError(400, "A collection name uses lowercase letters, digits, _, and -, up to 40 characters.");
+}
+
+function checkRecordId(value: unknown): string {
+  if (isAppRecordId(value)) return value;
+  throw new AppError(400, 'A record ID is text of 1 to 100 characters, other than "." and "..".');
+}
+
+/** A record's data as JSON: a plain object of at most 64 KB. */
+function checkRecordData(value: unknown): string {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new AppError(400, "A record's data must be a JSON object.");
+  }
+  const json = JSON.stringify(value);
+  if (Buffer.byteLength(json) > MAX_RECORD_BYTES) throw new AppError(400, "A record's data must be 64 KB of JSON or smaller.");
+  return json;
 }
 
 function summary(agent: AppAgent, file: AppFile, latest: LatestAppVersion): AppSummary {

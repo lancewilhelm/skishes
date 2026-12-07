@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type StreamEvent } from "@staf/protocol";
+import { StafClient, type AppRecord, type StreamEvent } from "@staf/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
+import { callTool } from "./fixtures/staf-tools.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 
 const running: App[] = [];
@@ -42,8 +43,8 @@ async function turn(app: App, client: StafClient, text: string): Promise<void> {
   await app.chat.idle();
 }
 
-/** Runs `action` and waits for the `apps.changed` event that it causes. */
-async function appsChangedBy(client: StafClient, action: () => Promise<unknown>): Promise<StreamEvent> {
+/** Runs `action` and waits for the first event of `type` that it causes. */
+async function eventAfter(client: StafClient, type: StreamEvent["type"], action: () => Promise<unknown>): Promise<StreamEvent> {
   const controller = new AbortController();
   const stream = client.events(controller.signal)[Symbol.asyncIterator]();
   await stream.next();
@@ -51,7 +52,7 @@ async function appsChangedBy(client: StafClient, action: () => Promise<unknown>)
   try {
     for (;;) {
       const { value } = await stream.next();
-      if (value?.type === "apps.changed") return value;
+      if (value?.type === type) return value;
     }
   } finally {
     controller.abort();
@@ -65,6 +66,13 @@ function expectSandboxed(res: Response) {
   expect(csp).toStartWith("sandbox allow-scripts;");
   expect(csp).toContain("default-src 'none'");
   expect(csp).not.toContain("allow-same-origin");
+}
+
+/** An app's page as Staf serves it: its doctype first, and the rest of the page after Staf's bridge. */
+function expectServed(text: string, page: string) {
+  const doctype = "<!doctype html>";
+  expect(text).toStartWith(doctype);
+  expect(text).toContain(page.slice(doctype.length));
 }
 
 const BUDGET_1 = "<!doctype html><title>\n  Monthly   budget </title><p>v1</p>";
@@ -106,7 +114,7 @@ describe("personal apps", () => {
     await turn(app, client, "Build a budget");
     rmSync(join(workspace, "apps", "budget"), { recursive: true });
 
-    const event = await appsChangedBy(client, () => turn(app, client, "Remove the budget"));
+    const event = await eventAfter(client, "apps.changed", () => turn(app, client, "Remove the budget"));
     expect(event).toEqual({ type: "apps.changed", agentId: "default" });
     expect(await client.listApps("default")).toEqual([]);
   });
@@ -150,7 +158,7 @@ describe("personal apps", () => {
     await turn(app, client, "Make it blue");
 
     let restored: unknown;
-    const event = await appsChangedBy(client, async () => {
+    const event = await eventAfter(client, "apps.changed", async () => {
       restored = await client.restoreAppVersion("default", "budget", 1);
     });
 
@@ -177,7 +185,7 @@ describe("personal apps", () => {
     await client.restoreAppVersion("default", "budget", 1);
     const versions = await client.listAppVersions("default", "budget");
     expect(versions.map((v) => [v.version, v.author])).toEqual([[3, "person"], [2, "agent"], [1, "agent"]]);
-    expect(await (await fetch(client.appUrl("default", "budget", 2))).text()).toStartWith(BUDGET_2);
+    expectServed(await (await fetch(client.appUrl("default", "budget", 2))).text(), BUDGET_2);
   });
 
   test("the app page and each version are served in the widget sandbox", async () => {
@@ -189,12 +197,12 @@ describe("personal apps", () => {
     const page = await fetch(client.appUrl("default", "budget"));
     expect(page.status).toBe(200);
     expectSandboxed(page);
-    expect(await page.text()).toStartWith(BUDGET_2);
+    expectServed(await page.text(), BUDGET_2);
 
     const old = await fetch(client.appUrl("default", "budget", 1));
     expect(old.status).toBe(200);
     expectSandboxed(old);
-    expect(await old.text()).toStartWith(BUDGET_1);
+    expectServed(await old.text(), BUDGET_1);
 
     for (const path of ["missing", "budget/versions/7", "budget/versions/0", "budget/versions/one", "Budget"]) {
       expect((await fetch(`${client.baseUrl}/api/agents/default/apps/${path}`)).status).toBe(404);
@@ -285,7 +293,7 @@ describe("editing apps", () => {
 
     expect(await client.getAppSource("default", "budget")).toEqual({ html: BUDGET_1, version: 1 });
     let saved: unknown;
-    const event = await appsChangedBy(client, async () => {
+    const event = await eventAfter(client, "apps.changed", async () => {
       saved = await client.saveAppSource("default", "budget", { html: BUDGET_2, baseVersion: 1 });
     });
 
@@ -352,7 +360,7 @@ describe("editing apps", () => {
     const attachment = await replyWithPage(app, client, page, "chart.html");
 
     let kept: unknown;
-    const event = await appsChangedBy(client, async () => {
+    const event = await eventAfter(client, "apps.changed", async () => {
       kept = await client.keepAttachmentAsApp(attachment.id);
     });
 
@@ -407,6 +415,7 @@ describe("editing apps", () => {
     before.close();
     const v24 = new Database(path);
     v24.run("ALTER TABLE threads DROP COLUMN app");
+    v24.run("DROP TABLE app_records");
     v24.run("PRAGMA user_version = 24");
     v24.close();
 
@@ -415,6 +424,209 @@ describe("editing apps", () => {
     expect(store.getThread(thread.id)).toMatchObject({ title: "Old", app: null });
     const about = store.createThread({ title: "New", agentId: "default", harness: "fake", model: null, effort: null, fast: false, app: "budget" });
     expect(store.getThread(about.id)!.app).toBe("budget");
+    store.close();
+  });
+});
+
+const BOARD = "<!doctype html><title>Board</title><p>Cards</p>";
+
+describe("app data", () => {
+  test("records are written, replaced, listed oldest first, and deleted through the API", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+
+    const taxes = await client.putAppRecord("default", "board", "cards", { data: { title: "Taxes", column: "todo" } });
+    expect(taxes).toEqual({
+      id: expect.any(String),
+      data: { title: "Taxes", column: "todo" },
+      createdAt: expect.any(Number),
+      updatedAt: taxes.createdAt,
+    });
+    const dentist = await client.putAppRecord("default", "board", "cards", { data: { title: "Dentist" } }, "dentist");
+    await client.putAppRecord("default", "board", "columns", { data: { name: "Done" } }, "done");
+    await Bun.sleep(2);
+    const moved = await client.putAppRecord("default", "board", "cards", { data: { title: "Taxes", column: "done" } }, taxes.id);
+    expect(moved.createdAt).toBe(taxes.createdAt);
+    expect(moved.updatedAt).toBeGreaterThan(taxes.updatedAt);
+
+    expect(await client.listAppRecords("default", "board", "cards")).toEqual([moved, dentist]);
+    expect(await client.listAppRecordCollections("default", "board")).toEqual([
+      { collection: "cards", count: 2 },
+      { collection: "columns", count: 1 },
+    ]);
+
+    await client.deleteAppRecord("default", "board", "cards", "dentist");
+    expect((await client.listAppRecords("default", "board", "cards")).map((record) => record.id)).toEqual([taxes.id]);
+    await expect(client.deleteAppRecord("default", "board", "cards", "dentist")).rejects.toMatchObject({ status: 404 });
+    expect(await client.listAppRecords("default", "board", "empty")).toEqual([]);
+  });
+
+  test("an ID with any characters reaches its record", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const id = "card 1/2?x=#é%";
+    await client.putAppRecord("default", "board", "cards", { data: { title: "Odd" } }, id);
+    expect((await client.listAppRecords("default", "board", "cards")).map((record) => record.id)).toEqual([id]);
+    await client.deleteAppRecord("default", "board", "cards", id);
+    expect(await client.listAppRecords("default", "board", "cards")).toEqual([]);
+  });
+
+  test("Staf refuses a bad collection, ID, or data, and records of an app that does not exist", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const put = (collection: string, data: unknown, id?: string) =>
+      client.putAppRecord("default", "board", collection, { data } as { data: Record<string, unknown> }, id);
+
+    for (const collection of ["Cards", "_cards", "c".repeat(41)]) {
+      await expect(put(collection, { title: "x" })).rejects.toMatchObject({ status: 400 });
+      await expect(client.listAppRecords("default", "board", collection)).rejects.toMatchObject({ status: 400 });
+    }
+    for (const data of [null, "card", 7, ["card"], undefined]) {
+      await expect(put("cards", data)).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(put("cards", { title: "x".repeat(64 * 1024) })).rejects.toMatchObject({ status: 400 });
+    await expect(put("cards", { title: "x" }, "i".repeat(101))).rejects.toMatchObject({ status: 400 });
+    expect(await put("cards", { title: "x" }, "i".repeat(100))).toMatchObject({ id: "i".repeat(100) });
+    expect(await client.listAppRecordCollections("default", "board")).toEqual([{ collection: "cards", count: 1 }]);
+
+    await expect(client.putAppRecord("default", "missing", "cards", { data: { title: "x" } })).rejects.toMatchObject({ status: 404 });
+    await expect(client.listAppRecords("default", "missing", "cards")).rejects.toMatchObject({ status: 404 });
+    await expect(client.listAppRecordCollections("default", "missing")).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("an app holds at most 10,000 records, and a full app can still change the ones it has", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const key = { personId: "default", agentId: "default", slug: "board" };
+    app.store.db.transaction(() => {
+      for (let i = 0; i < 10_000; i++) app.store.putAppRecord(key, i % 2 ? "cards" : "notes", `r${i}`, "{}");
+    })();
+
+    await expect(client.putAppRecord("default", "board", "cards", { data: { title: "One more" } })).rejects.toMatchObject({ status: 400 });
+    expect(await client.putAppRecord("default", "board", "cards", { data: { title: "Changed" } }, "r1")).toMatchObject({ id: "r1" });
+  });
+
+  test("a write without the client header is refused", async () => {
+    const { url, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const res = await fetch(`${url}/api/agents/default/apps/board/records/cards`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data: { title: "x" } }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  test("another person cannot read or write an agent's records", async () => {
+    const { app, url, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ username: "owner", newPassword: "owner-password-1" });
+    await owner.putAppRecord("default", "board", "cards", { data: { title: "Taxes" } }, "taxes");
+    const created = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-1" });
+    seedDefaultAgent(app, created.person.id);
+    const alex = browserClient(url).client;
+    await alex.login({ username: "alex", password: "alex-password-1" });
+
+    await expect(alex.listAppRecords("default", "board", "cards")).rejects.toMatchObject({ status: 404 });
+    await expect(alex.putAppRecord("default", "board", "cards", { data: { title: "Mine" } }, "taxes")).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(alex.deleteAppRecord("default", "board", "cards", "taxes")).rejects.toMatchObject({ status: 404 });
+    expect(await owner.listAppRecords("default", "board", "cards")).toMatchObject([{ id: "taxes", data: { title: "Taxes" } }]);
+  });
+
+  test("the agent's tools change the same records that the page reads, and clients hear about each change", async () => {
+    const { app, client, harness, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await turn(app, client, "Make me a board");
+    const request = harness.requests.at(-1)!;
+    expect(request.instructions).toContain("staf.records");
+
+    const putEvent = await eventAfter(client, "app.records.changed", () =>
+      callTool(request, "app_records_put", {
+        app: "board",
+        collection: "cards",
+        id: "dentist",
+        data: { title: "Dentist", column: "todo" },
+      }),
+    );
+    expect(putEvent).toEqual({ type: "app.records.changed", agentId: "default", slug: "board", collection: "cards" });
+    expect(await client.listAppRecords("default", "board", "cards")).toMatchObject([{ id: "dentist", data: { column: "todo" } }]);
+
+    await client.putAppRecord("default", "board", "cards", { data: { title: "Dentist", column: "done" } }, "dentist");
+    const listed = await callTool(request, "app_records_list", { app: "board", collection: "cards" });
+    expect((listed.data.records as AppRecord[]).map((record) => record.data)).toEqual([{ title: "Dentist", column: "done" }]);
+    expect((await callTool(request, "app_records_list", { app: "board" })).data).toEqual({
+      collections: [{ collection: "cards", count: 1 }],
+    });
+
+    const deleteEvent = await eventAfter(client, "app.records.changed", () =>
+      callTool(request, "app_records_delete", { app: "board", collection: "cards", id: "dentist" }),
+    );
+    expect(deleteEvent).toMatchObject({ slug: "board", collection: "cards" });
+    expect(await client.listAppRecords("default", "board", "cards")).toEqual([]);
+
+    expect(await callTool(request, "app_records_put", { app: "nope", collection: "cards", data: {} })).toMatchObject({
+      isError: true,
+      text: "There is no such app.",
+    });
+    expect((await callTool(request, "app_records_put", { app: "board", collection: "cards", data: [1] })).isError).toBe(true);
+
+    for (let index = 0; index < 205; index++) {
+      await client.putAppRecord("default", "board", "notes", { data: { index } }, `n${index}`);
+    }
+    const first = await callTool(request, "app_records_list", { app: "board", collection: "notes" });
+    expect(first.data.records).toHaveLength(200);
+    expect(first.data).toMatchObject({ total: 205, nextOffset: 200 });
+    const rest = await callTool(request, "app_records_list", { app: "board", collection: "notes", offset: 200 });
+    expect((rest.data.records as AppRecord[]).map((record) => record.id)).toEqual(["n200", "n201", "n202", "n203", "n204"]);
+    expect(rest.data.nextOffset).toBeUndefined();
+  });
+
+  test("deleting an agent or a person deletes their records", async () => {
+    const { app, client, url, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await client.putAppRecord("default", "board", "cards", { data: { title: "Taxes" } });
+    await client.deleteAgent("default");
+    seedDefaultAgent(app);
+    writeApp(workspace, "board", BOARD);
+    expect(await client.listAppRecordCollections("default", "board")).toEqual([]);
+
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ username: "owner", newPassword: "owner-password-1" });
+    const created = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-1" });
+    const alexBoard = { personId: created.person.id, agentId: "default", slug: "board" };
+    app.store.putAppRecord(alexBoard, "cards", "taxes", "{}");
+    await owner.deletePerson(created.person.id);
+    expect(app.store.listAppRecordCollections(alexBoard)).toEqual([]);
+  });
+
+  test("an app's page and its versions get window.staf before their own scripts", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await turn(app, client, "Make me a board");
+    for (const url of [client.appUrl("default", "board"), client.appUrl("default", "board", 1)]) {
+      const html = await (await fetch(url)).text();
+      expect(html).toStartWith("<!doctype html><script>");
+      expect(html.indexOf("window.staf=")).toBeGreaterThan(0);
+      expect(html.indexOf("window.staf=")).toBeLessThan(html.indexOf("<title>Board"));
+    }
+  });
+
+  test("an existing database gains the records table", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    new Store(path).close();
+    const v25 = new Database(path);
+    v25.run("DROP TABLE app_records");
+    v25.run("PRAGMA user_version = 25");
+    v25.close();
+
+    const store = new Store(path);
+    expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    const key = { personId: "default", agentId: "default", slug: "board" };
+    store.putAppRecord(key, "cards", "taxes", JSON.stringify({ title: "Taxes" }));
+    expect(store.listAppRecords(key, "cards")).toMatchObject([{ id: "taxes", data: { title: "Taxes" } }]);
     store.close();
   });
 });

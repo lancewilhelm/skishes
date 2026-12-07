@@ -118,6 +118,28 @@ const WIDGET_HEIGHT_SCRIPT =
   "const post=()=>parent.postMessage({type:\"staf:widget-height\",height:Math.ceil(root.getBoundingClientRect().height)},\"*\");" +
   "addEventListener(\"load\",post);new ResizeObserver(post).observe(root);})();</script>";
 
+/** The doctype at the start of a page, or the empty start of a page without one. */
+const LEADING_DOCTYPE = /^(?:\uFEFF?\s*<!doctype[^>]*>)?/i;
+/**
+ * `window.staf.records` for an app's page. Each call posts a message to the web app, which
+ * calls Staf's API for the app that it shows and posts the result back. The page never names
+ * its agent or app, so it reaches only its own records.
+ */
+const APP_BRIDGE_SCRIPT =
+  "<script>(()=>{let next=0;const pending=new Map(),listeners=new Set();" +
+  "addEventListener(\"message\",(event)=>{if(event.source!==parent||parent===window)return;const m=event.data;if(!m||typeof m!==\"object\")return;" +
+  "if(m.type===\"staf:records-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
+  "if(m.ok)p.resolve(m.result);else p.reject(new Error(String(m.error)));}" +
+  "else if(m.type===\"staf:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}});" +
+  "const call=(op,collection,id,data)=>new Promise((resolve,reject)=>{" +
+  "if(parent===window)return reject(new Error(\"Open this app in Staf to use its data.\"));" +
+  "const requestId=++next;pending.set(requestId,{resolve,reject});" +
+  "parent.postMessage({type:\"staf:records\",requestId,op,collection,id,data},\"*\");});" +
+  "window.staf={records:{list:(collection)=>call(\"list\",collection)," +
+  "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
+  "delete:(collection,id)=>call(\"delete\",collection,id).then(()=>{})," +
+  "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};})();</script>";
+
 export function startHttp(options: HttpOptions): Server<undefined> {
   const { chat, bus } = options;
   const allowedHosts = new Set<string>(LOCAL_HOSTS);
@@ -448,7 +470,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/apps/:slug": {
       GET: api((req, _server, ctx) => {
         const slug = req.params.slug!;
-        return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`);
+        return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`, { app: true });
       }),
     },
     "/api/agents/:id/apps/:slug/source": {
@@ -461,6 +483,32 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(options.apps.saveSource(agent, req.params.slug!, body.html, body.baseVersion as number));
       }),
     },
+    "/api/agents/:id/apps/:slug/records": {
+      GET: api((req, _server, ctx) => json(options.apps.recordCollections(ownAgent(req.params.id!, ctx), req.params.slug!))),
+    },
+    "/api/agents/:id/apps/:slug/records/:collection": {
+      GET: api((req, _server, ctx) => {
+        const { id, slug, collection } = req.params;
+        return json(options.apps.records(ownAgent(id!, ctx), slug!, collection));
+      }),
+      POST: api(async (req, _server, ctx) => {
+        const { id, slug, collection } = req.params;
+        const body = await readJson(req);
+        return json(options.apps.putRecord(ownAgent(id!, ctx), slug!, collection, undefined, body.data), 201);
+      }),
+    },
+    "/api/agents/:id/apps/:slug/records/:collection/:recordId": {
+      PUT: api(async (req, _server, ctx) => {
+        const { id, slug, collection, recordId } = req.params;
+        const body = await readJson(req);
+        return json(options.apps.putRecord(ownAgent(id!, ctx), slug!, collection, recordId, body.data));
+      }),
+      DELETE: api((req, _server, ctx) => {
+        const { id, slug, collection, recordId } = req.params;
+        options.apps.deleteRecord(ownAgent(id!, ctx), slug!, collection, recordId);
+        return new Response(null, { status: 204 });
+      }),
+    },
     "/api/agents/:id/apps/:slug/versions": {
       GET: api((req, _server, ctx) => json(found(options.apps.versions(ownAgent(req.params.id!, ctx), req.params.slug!)))),
     },
@@ -468,7 +516,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const { slug, version } = appVersionParams(req.params);
         const html = options.apps.versionPage(ownAgent(req.params.id!, ctx), slug, version);
-        return widgetResponse(found(html), `${slug}-${version}.html`);
+        return widgetResponse(found(html), `${slug}-${version}.html`, { app: true });
       }),
     },
     "/api/agents/:id/apps/:slug/versions/:version/restore": {
@@ -973,9 +1021,13 @@ async function fileResponse(
   return new Response(Bun.file(file.fullPath), { headers });
 }
 
-/** Serves HTML as a sandboxed widget page, in an opaque origin with no network. */
-function widgetResponse(html: string, name: string): Response {
-  return new Response(html + WIDGET_THEME_STYLE + WIDGET_HEIGHT_SCRIPT, {
+/**
+ * Serves HTML as a sandboxed widget page, in an opaque origin with no network. An app's
+ * page also gets `window.staf`, before its own scripts so that they can use it at once.
+ */
+function widgetResponse(html: string, name: string, { app = false } = {}): Response {
+  const page = app ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + APP_BRIDGE_SCRIPT) : html;
+  return new Response(page + WIDGET_THEME_STYLE + WIDGET_HEIGHT_SCRIPT, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "content-disposition": contentDisposition(name, true),

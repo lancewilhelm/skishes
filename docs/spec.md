@@ -794,19 +794,40 @@ write to, and git's hooks and configuration in that folder would let a misled ag
 commands outside its sandbox. Versions in `staf.db` also go into the backup that Staf
 makes before each update.
 
-**Data.** Staf stores each app's data as collections of JSON records, such as `tasks`, in
-`staf.db` under the person and the agent:
+**Data.** Staf stores each app's data as collections of JSON records, such as `cards`, in
+`staf.db` under the person, the agent, and the app's slug. A record is a JSON object with an
+`id`, its data, and the times that it was made and last changed:
 
-- The page reads and writes records through a small bridge that Staf adds to the page:
-  list, put, delete, and a change event. The web app carries each request to Staf's API
-  for the app that it shows, so the bridge reaches only that app's own collections.
-- The agent reads and writes the same records through Staf tools. Dragging a card and
-  saying "move the dentist task to Friday" change the same record, and an open page
-  updates right away.
+```ts
+interface AppRecord { id: string; data: Record<string, unknown>; createdAt: number; updatedAt: number }
+```
+
+- A collection name uses lowercase letters, digits, `_`, and `-`, up to 40 characters. A
+  record ID is up to 100 characters, and Staf makes one when a write leaves it out. A
+  record's data is at most 64 KB of JSON, and an app holds at most 10,000 records.
+- A write replaces the whole record. The last write wins.
+- The page uses the bridge that Staf adds to every app page as `window.staf`:
+
+  ```js
+  const cards = await staf.records.list("cards");          // AppRecord[], oldest first
+  const card = await staf.records.put("cards", { title: "Taxes", column: "todo" });
+  await staf.records.put("cards", { ...card.data, column: "done" }, card.id);
+  await staf.records.delete("cards", card.id);
+  staf.records.onChange((collection) => render());          // after any write, from anywhere
+  ```
+
+  Each call sends a message to the web app, which calls Staf's API for the app that it
+  shows. The page never names its agent or slug, so it reaches only its own records.
+  While the person views an old version from **History**, the bridge only reads.
+- The agent uses the `app_records` tools: `app_records_list` (the collections and their
+  counts, or the records in one collection), `app_records_put`, and `app_records_delete`.
+  A scheduled script can call them through `staf tool`. Dragging a card and saying "move
+  the dentist card to Done" change the same record, and an open page hears about both.
 - The page runs in the same sandbox as a widget: no network access, no Staf session, and
   no credentials. When a dashboard needs Gmail data, a scheduled task writes that data
   into the app's records, so approvals stay in the agent loop.
 - Records are not part of an app's versions. Restoring an old page keeps today's data.
+  Deleting an agent or a person deletes their records.
 
 Apps are for the web app. The CLI and messaging apps reach app data through the agent.
 
@@ -820,7 +841,7 @@ Build apps in three pull requests, each checked in the running app before the ne
    app's own thread, a source editor that saves a version, and **Keep as app** on a
    widget. Check: change the app from the panel and from the editor, and see each change
    in **History**.
-3. **App data. Planned.** Records, the bridge, the agent's record tools, and live updates.
+3. **App data. Built.** Records, the bridge, the agent's record tools, and live updates.
    Check: a task board where the person moves a card, asks the agent about the task, and
    sees the board and the agent agree.
 

@@ -6,6 +6,8 @@ import {
   readFontPreference,
   type Activity,
   type AgentArtifact,
+  type AppRecord,
+  type AppRecordCollection,
   type AppVersion,
   type CompactionSettings,
   type ApprovalDetailRow,
@@ -40,7 +42,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -317,6 +319,24 @@ export interface StoredMemoryEntry extends MemoryEntry {
 }
 
 /** The latest saved version of one app. */
+/** Which app a record belongs to: the person, the agent, and the app's slug. */
+export interface AppKey {
+  personId: string;
+  agentId: string;
+  slug: string;
+}
+
+interface AppRecordRow {
+  id: string;
+  data: string;
+  created_at: number;
+  updated_at: number;
+}
+
+function appRecord(row: AppRecordRow): AppRecord {
+  return { id: row.id, data: JSON.parse(row.data) as AppRecord["data"], createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
 export interface LatestAppVersion {
   version: number;
   sha256: string;
@@ -402,6 +422,26 @@ export class Store {
     if (version < 23) this.migrateToV23();
     if (version < 24) this.migrateToV24();
     if (version < 25) this.migrateToV25();
+    if (version < 26) this.migrateToV26();
+  }
+
+  private migrateToV26(): void {
+    this.db.transaction(() => {
+      // The records that a personal app's page and its agent read and write, as JSON objects.
+      this.db.run(`
+        CREATE TABLE app_records (
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          slug TEXT NOT NULL,
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          data TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (person_id, agent_id, slug, collection, id)
+        )`);
+      this.db.run("PRAGMA user_version = 26");
+    })();
   }
 
   private migrateToV25(): void {
@@ -2044,6 +2084,79 @@ export class Store {
       .run({ personId, agentId }).changes;
   }
 
+  /** The collections of an app's records, by name, with how many records each one holds. */
+  listAppRecordCollections(app: AppKey): AppRecordCollection[] {
+    return this.db
+      .query(
+        `SELECT collection, COUNT(*) AS count FROM app_records
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug
+         GROUP BY collection ORDER BY collection`,
+      )
+      .all({ ...app }) as AppRecordCollection[];
+  }
+
+  /** The records of one collection, oldest first. */
+  listAppRecords(app: AppKey, collection: string): AppRecord[] {
+    const rows = this.db
+      .query(
+        `SELECT id, data, created_at, updated_at FROM app_records
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection
+         ORDER BY created_at, rowid`,
+      )
+      .all({ ...app, collection }) as AppRecordRow[];
+    return rows.map(appRecord);
+  }
+
+  hasAppRecord(app: AppKey, collection: string, id: string): boolean {
+    return (
+      this.db
+        .query(
+          `SELECT 1 FROM app_records
+           WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection AND id = $id`,
+        )
+        .get({ ...app, collection, id }) !== null
+    );
+  }
+
+  countAppRecords(app: AppKey): number {
+    const row = this.db
+      .query("SELECT COUNT(*) AS count FROM app_records WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug")
+      .get({ ...app }) as { count: number };
+    return row.count;
+  }
+
+  /** Writes a whole record, keeping the time that it was made when it already exists. */
+  putAppRecord(app: AppKey, collection: string, id: string, data: string): AppRecord {
+    const now = Date.now();
+    const row = this.db
+      .query(
+        `INSERT INTO app_records (person_id, agent_id, slug, collection, id, data, created_at, updated_at)
+         VALUES ($personId, $agentId, $slug, $collection, $id, $data, $now, $now)
+         ON CONFLICT (person_id, agent_id, slug, collection, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+         RETURNING id, data, created_at, updated_at`,
+      )
+      .get({ ...app, collection, id, data, now }) as AppRecordRow;
+    return appRecord(row);
+  }
+
+  /** Deletes one record. Returns false when there was no such record. */
+  deleteAppRecord(app: AppKey, collection: string, id: string): boolean {
+    return (
+      this.db
+        .query(
+          `DELETE FROM app_records
+           WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection AND id = $id`,
+        )
+        .run({ ...app, collection, id }).changes > 0
+    );
+  }
+
+  deleteAppRecordsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): number {
+    return this.db
+      .query("DELETE FROM app_records WHERE person_id = $personId AND agent_id = $agentId")
+      .run({ personId, agentId }).changes;
+  }
+
   getPreferences(personId = DEFAULT_PERSON_ID): UserPreferences {
     const row = this.db
       .query("SELECT data FROM preferences WHERE person_id = $personId")
@@ -2309,6 +2422,7 @@ export class Store {
       this.db.query("DELETE FROM connections WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM memories WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM app_versions WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM app_records WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM preferences WHERE person_id = $id").run({ id });

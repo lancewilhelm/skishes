@@ -538,6 +538,14 @@ export function chatInstructions(
       "Put all of its CSS, JavaScript, and data inline, because the page has no network. Support light and dark with prefers-color-scheme. Its <title> is the name of its tab. " +
       "The app appears as a tab on you, so do not also attach it to your reply; tell the person to open its tab. Staf saves a version after each turn, so edit the file in place rather than making copies.",
   );
+  if (enabledTools.app_records) {
+    parts.push(
+      "Keep an app's data, such as a board's cards, in Staf's records rather than in the HTML. The page loads and saves it with window.staf.records: " +
+        'await staf.records.list("cards") returns the records ({ id, data, createdAt, updatedAt }, oldest first), staf.records.put("cards", data, id) writes a whole record and returns it (leave out id to add one), ' +
+        'staf.records.delete("cards", id) deletes one, and staf.records.onChange((collection) => render()) runs after any change, including yours. ' +
+        "To read or change the data yourself, use the app_records tools rather than editing the file.",
+    );
+  }
   if (enabledTools.memory && enabledTools.conversation_search) {
     parts.push(
       "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations, conversation_search to look up earlier chats, and read_thread to read one.",

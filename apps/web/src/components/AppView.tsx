@@ -1,5 +1,5 @@
-import type { AppSource, AppVersion } from "@staf/protocol";
-import { useEffect, useState } from "react";
+import { APP_RECORD_COLLECTION, isAppRecordId, type AppSource, type AppVersion } from "@staf/protocol";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { useNow } from "../hooks.ts";
 import { formatThreadAge } from "../sidebar.ts";
@@ -8,6 +8,7 @@ import {
   getAppSource,
   listAppVersions,
   loadThread,
+  onAppRecordsChanged,
   openThread,
   restoreAppVersion,
   saveAppSource,
@@ -24,8 +25,9 @@ const PHONE = "(max-width: 760px)";
 
 /**
  * An agent's personal app in a sandboxed frame. The frame reloads when the agent saves a
- * newer version. Beside it, one panel shows at a time: the app's chat or its History, where
- * a saved version can be previewed and restored. The source editor takes the frame's place.
+ * newer version, and its page reads and writes the app's records through `window.staf`.
+ * Beside it, one panel shows at a time: the app's chat or its History, where a saved version
+ * can be previewed and restored. The source editor takes the frame's place.
  */
 export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
   const app = useStore((s) => s.apps[agentId]?.find((item) => item.slug === slug) ?? null);
@@ -33,6 +35,8 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
   const sourceOpen = useStore((s) => s.appSource);
   const [viewing, setViewing] = useState<number | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useRecordsBridge(frame, agentId, slug, viewing !== null);
 
   const choose = (version: number | null) => {
     setViewing(version === app?.version ? null : version);
@@ -67,6 +71,7 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
             <AppSourceEditor agentId={agentId} slug={slug} />
           ) : (
             <iframe
+              ref={frame}
               key={viewing === null ? `current-${app.version}` : `version-${viewing}`}
               className="app-frame"
               title={viewing === null ? app.name : `${app.name}, version ${viewing}`}
@@ -81,6 +86,87 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
       </div>
     </main>
   );
+}
+
+const OLD_VERSION = "This is an old version, so it can only read data.";
+
+type RecordsCall =
+  | { op: "list"; collection: string }
+  | { op: "put"; collection: string; id: string | undefined; data: unknown }
+  | { op: "delete"; collection: string; id: string };
+
+type RecordsReply = { ok: true; result: unknown } | { ok: false; error: string };
+
+/**
+ * Answers the records calls of the page in `frame` with Staf's API for this app, and tells
+ * the page when one of the app's records changes. The page is untrusted: only messages from
+ * the frame count, and the agent and app always come from what this view shows. An old
+ * version can only read.
+ */
+function useRecordsBridge(frame: RefObject<HTMLIFrameElement | null>, agentId: string, slug: string, readOnly: boolean) {
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const page = frame.current?.contentWindow;
+      if (!page || event.source !== page) return;
+      const request = readRecordsRequest(event.data);
+      if (!request) return;
+      void answerRecordsCall(request.call, agentId, slug, readOnly).then((reply) =>
+        // The page runs in an opaque origin, so no narrower target origin matches it.
+        page.postMessage({ type: "staf:records-result", requestId: request.requestId, ...reply }, "*"),
+      );
+    };
+    window.addEventListener("message", onMessage);
+    const stop = onAppRecordsChanged((change) => {
+      if (change.agentId !== agentId || change.slug !== slug) return;
+      frame.current?.contentWindow?.postMessage({ type: "staf:records-changed", collection: change.collection }, "*");
+    });
+    return () => {
+      window.removeEventListener("message", onMessage);
+      stop();
+    };
+  }, [frame, agentId, slug, readOnly]);
+}
+
+/** A records call from the page, or the reason that it is not one. Null when the message is not a call. */
+function readRecordsRequest(message: unknown): { requestId: number; call: RecordsCall | string } | null {
+  if (typeof message !== "object" || message === null) return null;
+  const { type, requestId, op, collection, id, data } = message as Record<string, unknown>;
+  if (type !== "staf:records" || typeof requestId !== "number") return null;
+  const badId = 'A record ID is text of 1 to 100 characters, other than "." and "..".';
+  let call: RecordsCall | string;
+  if (typeof collection !== "string" || !APP_RECORD_COLLECTION.test(collection)) {
+    call = "A collection name uses lowercase letters, digits, _, and -, up to 40 characters.";
+  } else if (op === "list") {
+    call = { op, collection };
+  } else if (op === "put") {
+    call = id === undefined || isAppRecordId(id) ? { op, collection, id, data } : badId;
+  } else if (op === "delete") {
+    call = isAppRecordId(id) ? { op, collection, id } : badId;
+  } else {
+    call = "staf.records has only list, put, delete, and onChange.";
+  }
+  return { requestId, call };
+}
+
+async function answerRecordsCall(call: RecordsCall | string, agentId: string, slug: string, readOnly: boolean): Promise<RecordsReply> {
+  if (typeof call === "string") return { ok: false, error: call };
+  if (readOnly && call.op !== "list") return { ok: false, error: OLD_VERSION };
+  try {
+    switch (call.op) {
+      case "list":
+        return { ok: true, result: await api.listAppRecords(agentId, slug, call.collection) };
+      case "put":
+        return {
+          ok: true,
+          result: await api.putAppRecord(agentId, slug, call.collection, { data: call.data as Record<string, unknown> }, call.id),
+        };
+      case "delete":
+        await api.deleteAppRecord(agentId, slug, call.collection, call.id);
+        return { ok: true, result: null };
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Staf could not reach the app's data." };
+  }
 }
 
 /**

@@ -127,6 +127,9 @@ describe("Native Staf tools", () => {
         "memory",
         "request_secret",
         "list_secrets",
+        "app_records_list",
+        "app_records_put",
+        "app_records_delete",
         "gmail_setup_status",
         "gmail_start_connect",
       ]);
@@ -191,6 +194,7 @@ describe("Native Staf tools", () => {
       memory: false,
       conversation_search: true,
       scheduled_tasks: false,
+      app_records: true,
       request_secret: true,
       integration_setup: true,
       gmail_read: false,
@@ -220,6 +224,9 @@ describe("Native Staf tools", () => {
         "read_thread",
         "request_secret",
         "list_secrets",
+        "app_records_list",
+        "app_records_put",
+        "app_records_delete",
         "gmail_setup_status",
         "gmail_start_connect",
       ]);

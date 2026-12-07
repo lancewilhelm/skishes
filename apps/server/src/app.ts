@@ -248,6 +248,7 @@ export function createApp(options: AppOptions): App {
   const stafTools = new StafTools({
     store,
     agents,
+    apps,
     chat,
     scheduler,
     memory,
