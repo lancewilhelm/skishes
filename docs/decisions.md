@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07 — Sidebar collapse is saved in the browser
+
+The sidebar can collapse to show just the agent avatars and an expand button. This
+gives the conversation more room while keeping agents one click away. The browser
+saves the layout because the preferred width can differ across devices. On phones,
+the menu button still opens the sidebar, and selecting an agent closes it.
+
 ## 2026-12-06 — Image generation uses the host's signed-in ChatGPT subscription across all providers
 
 Staf adds an `image_generate` tool backed by ChatGPT's native Codex image endpoints
