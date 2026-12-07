@@ -1,9 +1,11 @@
-import type { AppSummary } from "@staf/protocol";
-import { useId } from "react";
+import { MAX_APP_NAME_LENGTH, type AppSummary } from "@staf/protocol";
+import { useId, useState } from "react";
+import { confirmAction } from "../confirm.ts";
 import { useNow } from "../hooks.ts";
 import { formatThreadAge } from "../sidebar.ts";
-import { openAgent, useStore } from "../store.ts";
+import { deleteApp, openAgent, renameApp, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
 
 /** The agent's Apps tab: each personal app that the agent keeps. A row opens the app. */
 export function AppsView() {
@@ -42,8 +44,21 @@ export function AppsView() {
 /** A row named after the app, described by its version and when it last changed. */
 function AppsRow({ app, now }: { app: AppSummary; now: number }) {
   const id = useId();
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+
+  const remove = async () => {
+    const ok = await confirmAction({
+      title: `Delete "${app.name}"?`,
+      body: "This removes the app from Staf and deletes its saved records and version history. The source file and chat are kept.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (ok) await deleteApp(app.agentId, app.slug);
+  };
+
   return (
-    <div className="thread-row threads-row">
+    <div className="thread-row threads-row app-list-row">
       <button
         type="button"
         className="thread-link"
@@ -71,6 +86,25 @@ function AppsRow({ app, now }: { app: AppSummary; now: number }) {
           {formatThreadAge(app.updatedAt, now)}
         </time>
       </button>
+      <RowActionsMenu name={app.name} open={open} onOpenChange={setOpen}>
+        <button type="button" className="menu-item" role="menuitem" onClick={() => setRenaming(true)}>
+          <Icon name="edit" size={15} />
+          <span className="menu-label">Rename</span>
+        </button>
+        <button type="button" className="menu-item danger" role="menuitem" onClick={() => void remove()}>
+          <Icon name="trash" size={15} />
+          <span className="menu-label">Delete</span>
+        </button>
+      </RowActionsMenu>
+      {renaming && (
+        <RenameDialog
+          kind="app"
+          name={app.name}
+          maxLength={MAX_APP_NAME_LENGTH}
+          onRename={(name) => renameApp(app.agentId, app.slug, name)}
+          onClose={() => setRenaming(false)}
+        />
+      )}
     </div>
   );
 }

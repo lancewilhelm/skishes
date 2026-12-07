@@ -517,6 +517,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const slug = req.params.slug!;
         return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`, appBridgeScript(req));
       }),
+      PATCH: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        return json(options.apps.rename(ownAgent(req.params.id!, ctx), req.params.slug!, body.name));
+      }),
+      DELETE: api((req, _server, ctx) => {
+        options.apps.delete(ownAgent(req.params.id!, ctx), req.params.slug!);
+        return new Response(null, { status: 204 });
+      }),
     },
     "/api/agents/:id/apps/:slug/source": {
       GET: api((req, _server, ctx) => json(found(options.apps.source(ownAgent(req.params.id!, ctx), req.params.slug!)))),

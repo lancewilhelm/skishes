@@ -42,7 +42,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -318,12 +318,17 @@ export interface StoredMemoryEntry extends MemoryEntry {
   personId: string;
 }
 
-/** The latest saved version of one app. */
-/** Which app a record belongs to: the person, the agent, and the app's slug. */
+/** The person, agent, and slug that identify an app. */
 export interface AppKey {
   personId: string;
   agentId: string;
   slug: string;
+}
+
+export type AppDisposition = { kind: "renamed"; name: string } | { kind: "deleted" };
+
+function appDisposition(name: string | null): AppDisposition {
+  return name === null ? { kind: "deleted" } : { kind: "renamed", name };
 }
 
 interface AppRecordRow {
@@ -423,6 +428,21 @@ export class Store {
     if (version < 24) this.migrateToV24();
     if (version < 25) this.migrateToV25();
     if (version < 26) this.migrateToV26();
+    if (version < 27) this.migrateToV27();
+  }
+
+  private migrateToV27(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE app_settings (
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          slug TEXT NOT NULL,
+          name TEXT,
+          PRIMARY KEY (person_id, agent_id, slug)
+        )`);
+      this.db.run("PRAGMA user_version = 27");
+    })();
   }
 
   private migrateToV26(): void {
@@ -2024,6 +2044,51 @@ export class Store {
       .run({ personId, agentId }).changes;
   }
 
+  /** The names and reserved slugs that the person has set, by slug. */
+  appSettings(personId: string, agentId: string): Map<string, AppDisposition> {
+    const rows = this.db
+      .query<{ slug: string; name: string | null }, [string, string]>(
+        "SELECT slug, name FROM app_settings WHERE person_id = ? AND agent_id = ?",
+      )
+      .all(personId, agentId);
+    return new Map(rows.map((row) => [row.slug, appDisposition(row.name)]));
+  }
+
+  appSetting(app: AppKey): AppDisposition | undefined {
+    const row = this.db
+      .query<{ name: string | null }, [string, string, string]>(
+        "SELECT name FROM app_settings WHERE person_id = ? AND agent_id = ? AND slug = ?",
+      )
+      .get(app.personId, app.agentId, app.slug);
+    return row ? appDisposition(row.name) : undefined;
+  }
+
+  setAppName(app: AppKey, name: string): void {
+    this.writeAppSetting(app, name);
+  }
+
+  /** Returns no app for this slug again, even when its old workspace folder reappears. */
+  deleteApp(app: AppKey): void {
+    this.db.transaction(() => {
+      this.writeAppSetting(app, null);
+      this.db.query("DELETE FROM app_versions WHERE person_id = ? AND agent_id = ? AND slug = ?")
+        .run(app.personId, app.agentId, app.slug);
+      this.db.query("DELETE FROM app_records WHERE person_id = ? AND agent_id = ? AND slug = ?")
+        .run(app.personId, app.agentId, app.slug);
+    })();
+  }
+
+  deleteAppSettingsForAgent(agentId: string, personId: string): void {
+    this.db.query("DELETE FROM app_settings WHERE person_id = $personId AND agent_id = $agentId").run({ personId, agentId });
+  }
+
+  private writeAppSetting(app: AppKey, name: string | null): void {
+    this.db
+      .query(`INSERT INTO app_settings (person_id, agent_id, slug, name) VALUES ($personId, $agentId, $slug, $name)
+        ON CONFLICT (person_id, agent_id, slug) DO UPDATE SET name = excluded.name`)
+      .run({ ...app, name });
+  }
+
   /** The latest saved version of each of an agent's apps, by slug. */
   latestAppVersions(personId: string, agentId: string): Map<string, LatestAppVersion> {
     const rows = this.db
@@ -2444,6 +2509,7 @@ export class Store {
       this.db.query("DELETE FROM memories WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM app_versions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM app_records WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM app_settings WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM preferences WHERE person_id = $id").run({ id });

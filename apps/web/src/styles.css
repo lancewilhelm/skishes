@@ -1059,6 +1059,23 @@ textarea:focus-visible {
   padding: 9px 12px;
 }
 
+.threads-row.app-list-row .thread-actions {
+  position: static;
+  transform: none;
+  margin-right: 6px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.threads-row.app-list-row .thread-time {
+  display: inline;
+}
+
+.app-list-row .thread-action {
+  width: 32px;
+  height: 32px;
+}
+
 .thread-meta {
   flex: 1;
   min-width: 0;
@@ -3089,7 +3106,7 @@ button.link {
   overflow-wrap: anywhere;
 }
 
-.rename-thread-form .field {
+.rename-form .field {
   margin-top: 12px;
 }
 

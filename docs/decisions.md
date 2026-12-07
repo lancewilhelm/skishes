@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06. Personal apps can be renamed and deleted
+
+The menu beside each app offers **Rename** and **Delete**. Staf saves the display name
+separately from the source so that edits and restores keep the person's chosen name.
+After the person confirms a deletion, Staf removes the app's records and versions and
+reserves its slug. Old links cannot open another app. Staf keeps the source in the
+workspace and the chat in Threads so that the person can refer to them later.
+
 ## 2026-12-06 — Agents edit their own profile through Staf tools rather than writable config files
 
 Agents can inspect and update their own profile (`name`, `avatar`, `instructions`,
