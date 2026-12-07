@@ -1555,20 +1555,50 @@ textarea:focus-visible {
   object-fit: contain;
 }
 
+/* A widget sits on the reply with no frame. The server gives the page a transparent
+   background and Staf's colors, and the controls appear on hover. The frame reaches 8px
+   past the column on each side, into the column's padding, so that a page with the
+   browser's default 8px body margin lines up with the reply text. */
 .attachment-widget {
-  margin: 0;
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  overflow: hidden;
+  position: relative;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
 }
 
 .attachment-widget iframe {
   display: block;
   width: 100%;
   border: 0;
-  background: var(--bg);
+  background: transparent;
+}
+
+.attachment-widget-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(0, 0, 0, 0.08);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.attachment-widget:hover .attachment-widget-tools,
+.attachment-widget:focus-within .attachment-widget-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Touch screens have no hover, so the controls always show. */
+@media (hover: none) {
+  .attachment-widget-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .attachment-caption {

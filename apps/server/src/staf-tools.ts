@@ -148,6 +148,7 @@ const STAF_TOOLS = [
       "Attach a file from your workspace directly to your current reply so the person can preview or download it in Staf (for example, a generated PDF, image, CSV, or report). " +
       "To show something interactive, such as a chart, a filterable table, or a calculator, attach one self-contained .html file with inline CSS, inline JavaScript, and all of its data. " +
       "Staf shows the page inside the reply. The page cannot load anything from the network: no CDN scripts, no fetch, and no remote images or fonts. " +
+      "Staf shows the page with no frame around it, so leave the html and body backgrounds transparent, add no outer card or border, and use Staf's colors (var(--staf-text), --staf-muted, --staf-line, --staf-surface, --staf-accent, --staf-link). " +
       "Support light and dark themes with prefers-color-scheme, and describe what the page shows in your reply text, because the CLI and messaging apps show only the text.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {

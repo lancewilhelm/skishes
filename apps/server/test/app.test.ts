@@ -799,6 +799,7 @@ describe("message attachments", () => {
     const body = await res.text();
     expect(body).toStartWith(page);
     expect(body.slice(page.length)).toContain("staf:widget-height");
+    expect(body.slice(page.length)).toContain("--staf-text");
 
     const download = await fetch(`${url}${widget.url}&download=1`);
     expect(download.status).toBe(200);

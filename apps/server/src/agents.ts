@@ -529,6 +529,7 @@ export function chatInstructions(
       "When you create a file that the person should view or download (such as a PDF, chart, or report), use Staf's attach_file tool to attach it directly to your reply. " +
         "To show something interactive (a chart, a filterable table, a calculator), write one self-contained .html file with inline CSS and JavaScript and all of its data, then attach it, and Staf shows it inside your reply. " +
         "The page cannot load anything from the network, so use no CDN scripts, fetch calls, or remote images and fonts. Support light and dark with prefers-color-scheme. " +
+        "Staf shows the page on the reply with no frame around it, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Staf's colors: var(--staf-text), --staf-muted, --staf-line, --staf-surface, --staf-accent, and --staf-link. " +
         "Describe what the page shows in your reply text, which is all that the CLI and messaging apps see.",
     );
   }

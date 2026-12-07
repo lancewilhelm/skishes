@@ -3,8 +3,9 @@
 An agent reply that has an HTML attachment shows the page inside the reply, under the
 reply text, instead of a download card. The page runs in a sandbox. It cannot read Staf's
 session or call Staf's API, even when someone opens its address in a new tab. The frame
-grows to fit the page, and the widget is still there after a reload. A caption under the
-frame links to the page in a new tab and to a download of the original file.
+grows to fit the page, and the widget is still there after a reload. The widget has no
+border or caption. Staf adds its colors to the page as `--staf-*` variables, and buttons
+that open the page in a new tab and download the original file appear on hover.
 
 ## Sub-features
 
@@ -15,13 +16,16 @@ frame links to the page in a new tab and to a download of the original file.
 - `widget-direct` keeps the sandbox when the page's address is opened in its own tab, and
   the page's own controls still work there.
 - `widget-download` downloads the original file as an attachment.
+- `widget-theme` adds Staf's `--staf-*` colors to the page and keeps the frame transparent,
+  so a page that uses them matches Staf's light or dark theme.
 - `widget-reload` keeps the widget with the reply after a page reload.
 
 ## How to get to it (user POV)
 
 - Ask an agent for something interactive, such as a filterable table. The agent attaches an
   HTML file to its reply, and the reply shows it.
-- The caption under the widget has `Open <file name>` (a new tab) and `Download <file name>`.
+- Pointing at the widget shows `Open <file name>` (a new tab) and `Download <file name>`
+  at its top right. On touch screens they always show.
 
 ## Driving it with staf-verify
 
@@ -43,8 +47,9 @@ Preconditions:
   The JSON response has `"mimeType": "text/html"` and a `url` such as `/api/attachments/<id>?v=2`.
 - **See it inline.** Run `$V browser open /t/<thread id>` and
   `$V browser wait-role --role Iframe --name widget-probe.html`. The snapshot has the iframe
-  under the reply `You said: verify widget one`, and the caption has
-  `link: Open widget-probe.html` and `link: Download widget-probe.html`.
+  under the reply `You said: verify widget one`, followed by
+  `link: Open widget-probe.html` and `link: Download widget-probe.html`. The links stay
+  hidden until the pointer is over the widget.
 - **Check the sandbox.** Run
   `$V browser eval '(() => { const f = document.querySelector("iframe[sandbox]"); return { sandbox: f.getAttribute("sandbox"), parentReadable: f.contentDocument !== null, height: f.getBoundingClientRect().height }; })()'`.
   It prints `"sandbox": "allow-scripts"`, `"parentReadable": false`, and a height other
@@ -65,7 +70,9 @@ Preconditions:
   screenshot into `evidence/widgets/`.
 - **Theme.** Run `curl -s -X PATCH -H "x-staf-client: verify" -H "content-type: application/json" -d '{"theme":"light"}' "$STAF_BASE_URL/api/preferences"`,
   reload the thread, and take a screenshot. The probe draws dark text on a light page, even
-  when the computer uses a dark theme.
+  when the computer uses a dark theme. Set `dark` and check the reverse. The widget shows
+  the thread's background, with no border. `curl -s "$STAF_BASE_URL<url>"` ends with a
+  `<style>` that defines `--staf-text`, followed by the height script.
 - **Real model.** In a `$V up --real` run, ask ChatGPT for "a filterable table of five pantry
   items with their aisle numbers" with `$V cli ask --harness chatgpt --effort low`. The reply
   has an HTML attachment, and the thread shows it as an iframe.

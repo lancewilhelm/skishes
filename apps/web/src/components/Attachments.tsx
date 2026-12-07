@@ -101,17 +101,14 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
         loading="lazy"
         style={{ height }}
       />
-      <figcaption className="attachment-caption">
-        <span className="attachment-name" title={attachment.name}>
-          {attachment.name}
-        </span>
+      <div className="attachment-widget-tools">
         <a
           className="attachment-icon-link"
           href={attachment.url}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Open ${attachment.name}`}
-          title="Open in new tab"
+          title={`Open ${attachment.name} in a new tab`}
         >
           <Icon name="external" size={14} />
         </a>
@@ -124,7 +121,7 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
         >
           <Icon name="download" size={14} />
         </a>
-      </figcaption>
+      </div>
     </figure>
   );
 }
