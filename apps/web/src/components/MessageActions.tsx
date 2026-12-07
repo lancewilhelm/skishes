@@ -22,6 +22,16 @@ export function MessageActions({
 
   useDismiss(picking, reactionControl, () => setPicking(false));
   useEffect(() => {
+    if (!picking) return;
+    const row = reactionControl.current?.closest(".message");
+    if (!row) return;
+    const closeOnLeave = () => {
+      if (!reactionControl.current?.querySelector(":focus-visible")) setPicking(false);
+    };
+    row.addEventListener("mouseleave", closeOnLeave);
+    return () => row.removeEventListener("mouseleave", closeOnLeave);
+  }, [picking]);
+  useEffect(() => {
     if (copyStatus !== "copied") return;
     const timer = window.setTimeout(() => setCopyStatus("idle"), 2500);
     return () => window.clearTimeout(timer);

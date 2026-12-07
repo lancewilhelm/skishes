@@ -1015,9 +1015,10 @@ agent can react to the person's message, including in place of a text reply.
   the other side's. `Message.reaction` is the person's emoji on an assistant message and
   the agent's on a user message. Cards and streaming messages have none. Setting a new
   reaction replaces the old one.
-- **Person.** Choose the emoji-plus button under a finished answer to open the picker
-  with 👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon. Selecting
-  that emoji again removes it.
+- **Person.** Hover over a message to reveal its footer, tap the message on a touch screen,
+  or tab to a footer button. Choose the emoji-plus button under a finished answer to open
+  the picker with 👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon.
+  Selecting that emoji again removes it.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has

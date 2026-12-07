@@ -1532,6 +1532,14 @@ textarea:focus-visible {
   align-items: center;
   gap: 2px;
   margin-top: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.message:hover .message-actions,
+.message-actions:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .message-action {
