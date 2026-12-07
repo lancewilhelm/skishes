@@ -15,6 +15,10 @@ to the Apps list when the app's folder goes away.
   apps it lists `<agent>'s apps · N` and a `button: <title>` for each one.
 - `apps-open` opens an app from the list at `/a/<agent>/apps/<slug>`, with
   `button: Back to apps`, `heading: <title>`, and the page in `Iframe: <title>`.
+- `apps-rename` changes the name in the list and the app header. The link, versions, and
+  records stay with the app.
+- `apps-delete` asks for confirmation, then removes the app, versions, and records.
+  Its chat and workspace file remain. The old app address stays retired.
 - `apps-version-after-turn` saves version 1 for a new app and one more version for each turn
   that changed the page, with the turn's request as the note.
 - `apps-history` lists `Version N, current` first, then older versions, each with its author
@@ -68,6 +72,10 @@ Preconditions:
   `/a/default/apps/budget`, and the header has `button: Back to apps`,
   `heading: Budget calculator`, `button: Chat`, `button: Source`, and `button: History`.
   `Back to apps` returns to `/a/default/apps`.
+- **Rename.** In the Apps list click `--role button --name 'More actions for "Budget calculator"'`.
+  Choose `--role menuitem --name Rename`. Fill the `App name` textbox with `Household budget`
+  and click **Save**. Check that the app opens at `/a/default/apps/budget` with the new name.
+  Check that the source and versions are the same. Rename it back before continuing.
 - **Change it.** With the app open, change the heading in the file to `Monthly budget v2` and
   run `$V cli ask "Add a savings row"`. The frame shows the new heading without a reload.
   `curl -s "$STAF_BASE_URL/api/agents/default/apps/budget/versions"` lists version 2 first, with
@@ -109,6 +117,11 @@ Preconditions:
   `This is an old version, so it can only read data.`, and the records do not change.
 - **Removed app.** Move `apps/budget` out of `apps/` and run `$V cli ask "tidy up"`. The
   address becomes `/a/default/apps`, and the list no longer has the app.
+- **Delete.** After testing app data, open the Apps list and choose **Delete** from the board's
+  menu. Cancel once and check that the board is still there. Repeat and confirm **Delete**.
+  The board disappears from the list. Reopen its old address and check that Staf returns to
+  the Apps list. Read back the records and versions routes. Both return 404, and the original
+  workspace file still exists.
 - **Phone.** Repeat **Apps list**, **Open it**, and **History** with a 375-pixel viewport. Check
   `document.documentElement.scrollWidth <= innerWidth` with `$V browser eval`, and take
   screenshots into `evidence/apps/`.

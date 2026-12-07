@@ -1174,6 +1174,20 @@ function storeApp(app: AppSummary): void {
   });
 }
 
+export async function renameApp(agentId: string, slug: string, name: string): Promise<void> {
+  await api.renameApp(agentId, slug, { name });
+  await loadApps(agentId);
+}
+
+export async function deleteApp(agentId: string, slug: string): Promise<void> {
+  try {
+    await api.deleteApp(agentId, slug);
+    await loadApps(agentId);
+  } catch (error) {
+    report(error);
+  }
+}
+
 /** Restores an app's saved version as its current page. Returns false if it failed. */
 export async function restoreAppVersion(agentId: string, slug: string, version: number): Promise<boolean> {
   try {

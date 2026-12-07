@@ -39,6 +39,7 @@ import type {
   PushPreferences,
   PushStatus,
   PushSubscriptionSummary,
+  RenameAppRequest,
   RunScheduledTaskResponse,
   SaveAppSourceRequest,
   SaveGoogleCredentialsRequest,
@@ -284,6 +285,14 @@ export class StafClient {
 
   listApps(agentId: string): Promise<AppSummary[]> {
     return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/apps`);
+  }
+
+  renameApp(agentId: string, slug: string, input: RenameAppRequest): Promise<AppSummary> {
+    return this.request("PATCH", appPath(agentId, slug), input);
+  }
+
+  deleteApp(agentId: string, slug: string): Promise<void> {
+    return this.request("DELETE", appPath(agentId, slug));
   }
 
   listAppVersions(agentId: string, slug: string): Promise<AppVersion[]> {

@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdi
 import { extname, join } from "node:path";
 import {
   APP_RECORD_COLLECTION,
+  MAX_APP_NAME_LENGTH,
   isAppRecordId,
   type AppRecord,
   type AppRecordCollection,
@@ -12,12 +13,11 @@ import {
 } from "@staf/protocol";
 import type { Agent } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
-import type { AppKey, LatestAppVersion, Store } from "./store.ts";
+import type { AppDisposition, AppKey, LatestAppVersion, Store } from "./store.ts";
 
 export const APP_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** Staf skips a page larger than this, so that one runaway file cannot fill `staf.db`. */
 const MAX_APP_BYTES = 5 * 1024 * 1024;
-const MAX_NAME_LENGTH = 60;
 const MAX_NOTE_LENGTH = 80;
 const MAX_RECORD_BYTES = 64 * 1024;
 const MAX_RECORDS = 10_000;
@@ -44,11 +44,11 @@ interface AppFile {
   sha256: string;
 }
 
-/** The tab name for an app: the text of its `<title>`, or the slug when it has none. */
-export function appName(html: string, slug: string): string {
+/** The app's default name: the text of its `<title>`, or the slug when it has none. */
+function appName(html: string, slug: string): string {
   const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const title = match?.[1]?.replace(/\s+/g, " ").trim() ?? "";
-  return title ? title.slice(0, MAX_NAME_LENGTH).trimEnd() : slug;
+  return title ? title.slice(0, MAX_APP_NAME_LENGTH).trimEnd() : slug;
 }
 
 /**
@@ -114,19 +114,19 @@ function appFile(slug: string, bytes: Buffer): AppFile {
   return { slug, html: bytes.toString("utf8"), sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
-function readAppFiles(workspace: string): AppFile[] {
+function readAppFiles(workspace: string, settings: ReadonlyMap<string, AppDisposition>): AppFile[] {
   let slugs: string[];
   try {
     slugs = readdirSync(join(workspace, "apps"));
   } catch {
     return [];
   }
-  return slugs.flatMap((slug) => readAppFile(workspace, slug) ?? []);
+  return slugs.filter((slug) => settings.get(slug)?.kind !== "deleted").flatMap((slug) => readAppFile(workspace, slug) ?? []);
 }
 
 /**
- * An agent's personal apps. The folders in its workspace say which apps exist, and
- * `staf.db` keeps each saved version of their pages.
+ * An agent's personal apps. The pages live in its workspace. Staf keeps names, deleted
+ * slugs, versions, and records in its database.
  */
 export class Apps {
   /** The slugs that each agent had at its last snapshot, so that a removed app is noticed. */
@@ -139,27 +139,58 @@ export class Apps {
 
   /** The agent's apps, sorted by name. Each one has at least one saved version. */
   list(agent: AppAgent): AppSummary[] {
-    const { files, latest } = this.snapshot(agent, "");
+    const { files, latest, settings } = this.snapshot(agent, "");
     return files
-      .map((file) => summary(agent, file, latest.get(file.slug)!))
+      .map((file) => summary(agent, file, latest.get(file.slug)!, settings.get(file.slug)))
       .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
+  }
+
+  rename(agent: AppAgent, slug: string, value: unknown): AppSummary {
+    const name = typeof value === "string" ? value.trim() : "";
+    if (!name || name.length > MAX_APP_NAME_LENGTH || !name.isWellFormed()) {
+      throw new AppError(400, `An app name must be between 1 and ${MAX_APP_NAME_LENGTH} characters.`);
+    }
+    const key = appKey(agent, slug);
+    const app = this.open(agent, slug);
+    if (!app) throw new AppError(404, "There is no such app.");
+    const { file, setting } = app;
+    const latest = this.store.latestAppVersions(agent.personId, agent.id).get(slug) ?? this.save(agent, file, "agent", "");
+    if (setting?.kind !== "renamed" || setting.name !== name) {
+      this.store.setAppName(key, name);
+      this.changed(agent);
+    }
+    return summary(agent, file, latest, { kind: "renamed", name });
+  }
+
+  delete(agent: AppAgent, slug: string): void {
+    const key = appKey(agent, slug);
+    if (this.store.appSetting(key)?.kind === "deleted") return;
+    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app.");
+    this.store.deleteApp(key);
+    this.changed(agent);
+  }
+
+  /** The app's display name, or null when it is no longer available. */
+  name(agent: AppAgent, slug: string): string | null {
+    const app = this.open(agent, slug);
+    return app && displayName(app.file, app.setting);
   }
 
   /** The current page of an app, or null when there is no such app. */
   page(agent: AppAgent, slug: string): string | null {
-    return readAppFile(agent.workspace, slug)?.html ?? null;
+    return this.open(agent, slug)?.file.html ?? null;
   }
 
   /** An app's versions, newest first, or null when there is no such app. */
   versions(agent: AppAgent, slug: string): AppVersion[] | null {
-    if (!readAppFile(agent.workspace, slug)) return null;
+    if (!this.open(agent, slug)) return null;
     this.snapshot(agent, "");
     return this.store.listAppVersions(agent.personId, agent.id, slug);
   }
 
   /** The page of one saved version, or null when the app or the version does not exist. */
   versionPage(agent: AppAgent, slug: string, version: number): string | null {
-    if (!readAppFile(agent.workspace, slug)) return null;
+    if (!this.open(agent, slug)) return null;
     return this.store.getAppVersionHtml(agent.personId, agent.id, slug, version);
   }
 
@@ -176,7 +207,7 @@ export class Apps {
 
   /** The app's page and its latest version. A change that has no version yet is saved first. */
   source(agent: AppAgent, slug: string): AppSource | null {
-    if (!readAppFile(agent.workspace, slug)) return null;
+    if (!this.open(agent, slug)) return null;
     const { files, latest } = this.snapshot(agent, "");
     const file = files.find((item) => item.slug === slug);
     return file ? { html: file.html, version: latest.get(slug)!.version } : null;
@@ -189,7 +220,7 @@ export class Apps {
    */
   saveSource(agent: AppAgent, slug: string, html: string, baseVersion: number): AppSummary {
     checkPage(html);
-    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app or version.");
+    if (!this.open(agent, slug)) throw new AppError(404, "There is no such app or version.");
     const base = this.snapshot(agent, "").latest.get(slug);
     if (base?.version !== baseVersion) throw new AppError(409, AGENT_CHANGED);
     return this.write(agent, slug, html, "Edited the source", base.sha256, "refuse");
@@ -197,9 +228,8 @@ export class Apps {
 
   /**
    * Makes a new app from a widget: an HTML page that the agent attached to a reply. The
-   * slug comes from the page's `<title>`, or its file name. It never reuses the slug of an
-   * app that has versions or records, even after that app's folder is gone, so that the new
-   * app starts with no history and no data.
+   * slug comes from the page's `<title>` or its file name. Staf skips deleted slugs and
+   * slugs with existing history, records, or a custom name.
    */
   keep(agent: AppAgent, file: { name: string; mimeType: string; bytes: Uint8Array }): AppSummary {
     if (file.mimeType !== "text/html") throw new AppError(400, "Only an HTML page can become an app.");
@@ -210,11 +240,12 @@ export class Apps {
     if (!lstatSync(root).isDirectory()) throw new AppError(400, "The agent's apps folder is not a folder.");
     const versioned = this.store.latestAppVersions(agent.personId, agent.id);
     const withRecords = this.store.appRecordSlugs(agent.personId, agent.id);
+    const settings = this.store.appSettings(agent.personId, agent.id);
     const base = appSlug(appName(html, "") || file.name.slice(0, file.name.length - extname(file.name).length));
     for (let n = 1; ; n++) {
       const suffix = n === 1 ? "" : `-${n}`;
       const slug = `${base.slice(0, 40 - suffix.length).replace(/-+$/, "")}${suffix}`;
-      if (versioned.has(slug) || withRecords.has(slug)) continue;
+      if (versioned.has(slug) || withRecords.has(slug) || settings.has(slug)) continue;
       try {
         mkdirSync(join(root, slug));
       } catch (error) {
@@ -275,6 +306,7 @@ export class Apps {
     this.present.delete(`${personId}/${agentId}`);
     this.store.deleteAppVersionsForAgent(agentId, personId);
     this.store.deleteAppRecordsForAgent(agentId, personId);
+    this.store.deleteAppSettingsForAgent(agentId, personId);
   }
 
   /**
@@ -282,8 +314,9 @@ export class Apps {
    * none yet. Running it again without a change saves nothing. Clients hear about a save
    * and about an app that was removed since the last snapshot.
    */
-  snapshot(agent: AppAgent, note: string): { files: AppFile[]; latest: Map<string, LatestAppVersion> } {
-    const files = readAppFiles(agent.workspace);
+  snapshot(agent: AppAgent, note: string) {
+    const settings = this.store.appSettings(agent.personId, agent.id);
+    const files = readAppFiles(agent.workspace, settings);
     const latest = this.store.latestAppVersions(agent.personId, agent.id);
     const changed = files.filter((file) => latest.get(file.slug)?.sha256 !== file.sha256);
     for (const file of changed) latest.set(file.slug, this.save(agent, file, "agent", note));
@@ -292,7 +325,7 @@ export class Apps {
     const before = this.present.get(key);
     this.present.set(key, slugs);
     if (changed.length || (before !== undefined && before !== slugs)) this.changed(agent);
-    return { files, latest };
+    return { files, latest, settings };
   }
 
   /**
@@ -329,7 +362,7 @@ export class Apps {
     const file = appFile(slug, Buffer.from(html));
     const saved = this.save(agent, file, "person", note);
     this.changed(agent);
-    return summary(agent, file, saved);
+    return summary(agent, file, saved, this.store.appSetting(appKey(agent, slug)));
   }
 
   private save(agent: AppAgent, file: AppFile, author: AppVersion["author"], note: string): LatestAppVersion {
@@ -344,10 +377,17 @@ export class Apps {
     });
   }
 
-  /** Records belong to an app that exists: a folder in the agent's workspace with its page. */
+  private open(agent: AppAgent, slug: string): { file: AppFile; setting: AppDisposition | undefined } | null {
+    const setting = this.store.appSetting(appKey(agent, slug));
+    if (setting?.kind === "deleted") return null;
+    const file = readAppFile(agent.workspace, slug);
+    return file ? { file, setting } : null;
+  }
+
+  /** Records belong to an available app. */
   private appKey(agent: AppAgent, slug: string): AppKey {
-    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app.");
-    return { personId: agent.personId, agentId: agent.id, slug };
+    if (!this.open(agent, slug)) throw new AppError(404, "There is no such app.");
+    return appKey(agent, slug);
   }
 
   private recordsChanged(app: AppKey, collection: string): void {
@@ -384,11 +424,19 @@ function checkRecordData(value: unknown): string {
   return json;
 }
 
-function summary(agent: AppAgent, file: AppFile, latest: LatestAppVersion): AppSummary {
+function appKey(agent: AppAgent, slug: string): AppKey {
+  return { personId: agent.personId, agentId: agent.id, slug };
+}
+
+function displayName(file: AppFile, setting: AppDisposition | undefined): string {
+  return setting?.kind === "renamed" ? setting.name : appName(file.html, file.slug);
+}
+
+function summary(agent: AppAgent, file: AppFile, latest: LatestAppVersion, setting: AppDisposition | undefined): AppSummary {
   return {
     agentId: agent.id,
     slug: file.slug,
-    name: appName(file.html, file.slug),
+    name: displayName(file, setting),
     version: latest.version,
     updatedAt: latest.createdAt,
   };

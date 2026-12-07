@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type AppRecord, type StreamEvent } from "@staf/protocol";
+import { MAX_APP_NAME_LENGTH, StafClient, type AppRecord, type StreamEvent } from "@staf/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
@@ -18,8 +18,7 @@ afterEach(async () => {
   await Promise.all(running.splice(0).map((app) => app.stop()));
 });
 
-function start() {
-  const home = mkdtempSync(join(tmpdir(), "staf-apps-"));
+function start(home = mkdtempSync(join(tmpdir(), "staf-apps-"))) {
   const paths = resolvePaths({ STAF_HOME: home });
   const harness = new FakeHarness();
   const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
@@ -293,6 +292,9 @@ describe("personal apps", () => {
     expect(await alex.listApps("default")).toEqual([]);
     await expect(alex.listAppVersions("default", "budget")).rejects.toMatchObject({ status: 404 });
     await expect(alex.restoreAppVersion("default", "budget", 1)).rejects.toMatchObject({ status: 404 });
+    await expect(alex.renameApp("default", "budget", { name: "Alex's budget" })).rejects.toMatchObject({ status: 404 });
+    await expect(alex.deleteApp("default", "budget")).rejects.toMatchObject({ status: 404 });
+    expect(await owner.listApps("default")).toMatchObject([{ name: "Monthly budget" }]);
   });
 
   test("deleting an agent deletes its versions", async () => {
@@ -530,6 +532,7 @@ describe("editing apps", () => {
     const v24 = new Database(path);
     v24.run("ALTER TABLE threads DROP COLUMN app");
     v24.run("DROP TABLE app_records");
+    v24.run("DROP TABLE app_settings");
     v24.run("PRAGMA user_version = 24");
     v24.close();
 
@@ -539,6 +542,102 @@ describe("editing apps", () => {
     const about = store.createThread({ title: "New", agentId: "default", harness: "fake", model: null, effort: null, fast: false, app: "budget" });
     expect(store.getThread(about.id)!.app).toBe("budget");
     store.close();
+  });
+});
+
+describe("managing apps", () => {
+  test("an older app keeps its page, versions, and records when renamed", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-migrate-"));
+    const path = resolvePaths({ STAF_HOME: home }).db;
+    const before = new Store(path);
+    const key = { personId: "default", agentId: "default", slug: "budget" };
+    const sha256 = Bun.CryptoHasher.hash("sha256", BUDGET_1, "hex");
+    const version = before.addAppVersion({ ...key, sha256, html: BUDGET_1, author: "agent", note: "Created the budget" });
+    const record = before.putAppRecord(key, "expenses", "rent", '{"amount":1000}');
+    before.close();
+    const old = new Database(path);
+    old.run("DROP TABLE app_settings");
+    old.run("PRAGMA user_version = 26");
+    old.close();
+    const { app, client, harness, workspace } = start(home);
+    const file = writeApp(workspace, "budget", BUDGET_1);
+    const original = (await client.listApps("default"))[0]!;
+    expect(original).toMatchObject({ name: "Monthly budget", version: 1, updatedAt: version.createdAt });
+    const versions = await client.listAppVersions("default", "budget");
+
+    const event = await eventAfter(client, "apps.changed", async () => {
+      const renamed = await client.renameApp("default", "budget", { name: "  Family budget  " });
+      expect(renamed).toEqual({ ...original, name: "Family budget" });
+    });
+    expect(event).toEqual({ type: "apps.changed", agentId: "default" });
+    expect(await client.listApps("default")).toMatchObject([{ slug: "budget", name: "Family budget", version: 1 }]);
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_1);
+    expect(await client.listAppVersions("default", "budget")).toEqual(versions);
+    expect(await client.listAppRecords("default", "budget", "expenses")).toEqual([record]);
+
+    const thread = await client.createThread({ agentId: "default", app: "budget" });
+    await client.sendMessage(thread.id, "Check the budget");
+    await app.chat.idle();
+    expect(harness.requests.at(-1)?.instructions).toContain('app "Family budget" at apps/budget/index.html');
+    const saved = await client.saveAppSource("default", "budget", { html: BUDGET_2, baseVersion: 1 });
+    expect(saved).toMatchObject({ slug: "budget", name: "Family budget", version: 2 });
+    expect(await client.restoreAppVersion("default", "budget", 1)).toMatchObject({
+      slug: "budget", name: "Family budget", version: 3,
+    });
+  });
+
+  test("rename refuses blank, oversized, and non-string names", async () => {
+    const { client, url, workspace } = start();
+    writeApp(workspace, "budget", BUDGET_1);
+    for (const name of [" ", "x".repeat(MAX_APP_NAME_LENGTH + 1), 7]) {
+      const response = await fetch(`${url}/api/agents/default/apps/budget`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-staf-client": "test" },
+        body: JSON.stringify({ name }),
+      });
+      expect(response.status).toBe(400);
+    }
+    expect(await client.listApps("default")).toMatchObject([{ name: "Monthly budget" }]);
+  });
+
+  test("delete retires the address and clears its saved data, leaving the conversation and workspace page", async () => {
+    const { app, client, harness, workspace } = start();
+    const key = { personId: "default", agentId: "default", slug: "monthly-budget" };
+    const file = writeApp(workspace, key.slug, BUDGET_1);
+    writeApp(workspace, "other", "<title>Other</title>");
+    const otherRecord = await client.putAppRecord("default", "other", "expenses", { data: { amount: 5 } });
+    await client.putAppRecord("default", key.slug, "expenses", { data: { amount: 1000 } });
+    const renamed = await client.renameApp("default", key.slug, { name: "Family budget" });
+    expect(renamed).toMatchObject({ slug: key.slug, name: "Family budget", version: 1 });
+    expect(await client.listAppVersions("default", key.slug)).toMatchObject([{ version: 1, author: "agent" }]);
+    const thread = await client.createThread({ agentId: "default", app: key.slug });
+    const event = await eventAfter(client, "apps.changed", () => client.deleteApp("default", key.slug));
+    expect(event).toEqual({ type: "apps.changed", agentId: "default" });
+    await client.deleteApp("default", key.slug);
+    await expect(client.deleteApp("default", "missing")).rejects.toMatchObject({ status: 404 });
+    expect(await client.listApps("default")).toMatchObject([{ slug: "other" }]);
+    expect(await client.listAppRecords("default", "other", "expenses")).toEqual([otherRecord]);
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_1);
+    expect(app.store.listAppVersions(key.personId, key.agentId, key.slug)).toEqual([]);
+    expect(app.store.listAppRecordCollections(key)).toEqual([]);
+    expect((await fetch(client.appUrl("default", key.slug))).status).toBe(404);
+    expect((await fetch(client.appUrl("default", key.slug, 1))).status).toBe(404);
+    await expect(client.getAppSource("default", key.slug)).rejects.toMatchObject({ status: 404 });
+    await expect(client.renameApp("default", key.slug, { name: "Restored" })).rejects.toMatchObject({ status: 404 });
+    await expect(client.putAppRecord("default", key.slug, "expenses", { data: {} })).rejects.toMatchObject({ status: 404 });
+    await expect(client.createThread({ agentId: "default", app: key.slug })).rejects.toMatchObject({ status: 404 });
+    await client.sendMessage(thread.id, "What was I working on?");
+    await app.chat.idle();
+    expect((await client.getThread(thread.id)).thread.app).toBe(key.slug);
+    expect(harness.requests.at(-1)?.instructions).not.toContain("apps/monthly-budget/index.html");
+
+    rmSync(join(workspace, "apps", key.slug), { recursive: true });
+    const page = await replyWithPage(app, client, BUDGET_1, "budget.html");
+    const kept = await client.keepAttachmentAsApp(page.id);
+    expect(kept).toMatchObject({ slug: "monthly-budget-2", name: "Monthly budget", version: 1 });
+    expect(await client.listAppRecordCollections("default", kept.slug)).toEqual([]);
+    writeApp(workspace, key.slug, BUDGET_2);
+    expect(await client.listApps("default")).toMatchObject([{ slug: kept.slug }, { slug: "other" }]);
   });
 });
 
@@ -829,6 +928,7 @@ describe("app data", () => {
     new Store(path).close();
     const v25 = new Database(path);
     v25.run("DROP TABLE app_records");
+    v25.run("DROP TABLE app_settings");
     v25.run("PRAGMA user_version = 25");
     v25.close();
 

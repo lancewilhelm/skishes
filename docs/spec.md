@@ -530,8 +530,8 @@ point the host runs as a service on the owner's MacBook or Linux box.
 
 After daily use starts, real use decides the order of the following work:
 
-- **Personal apps.** Widgets are built. Next, let a person keep a widget as an app with
-  saved data. See [Widgets and personal apps](#widgets-and-personal-apps).
+- **Personal apps.** Widgets, saved apps, and app data are built. See
+  [Widgets and personal apps](#widgets-and-personal-apps) for follow-up work.
 - **Agent profile and fleet management.** Self-editing is built; editing other agents and
   auditing the fleet come next. See
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
@@ -797,10 +797,16 @@ way back to **Apps**, the app's name, and the app's **Chat**, **Source**, and **
 buttons. Each app does not get a tab of its own, because the header has room for only a
 few tabs, and a phone has room for fewer.
 
+Each app in the list has a menu with **Rename** and **Delete**. Rename sets the display
+name and keeps the app's address, source, versions, and records. Delete asks for
+confirmation, removes the app from Staf, and deletes its versions and records. Staf keeps
+the workspace files and app chat. The deleted app's slug stays reserved so that an old
+link never opens a different app. To use the source again, create an app with a new slug.
+
 **Where an app lives.** Each app is a folder in the agent's workspace,
-`apps/<slug>/index.html`. The slug uses lowercase letters, digits, and hyphens. The page's
-`<title>` is the app's name. The agent makes and changes an app with its file tools, as it
-does with any other file. Everything goes in `index.html`, because the sandbox cannot load
+`apps/<slug>/index.html`. The slug uses lowercase letters, digits, and hyphens. Staf uses
+the page's `<title>` as the display name until the person renames it. The agent makes and
+changes an app with its file tools. Everything goes in `index.html`, because the sandbox cannot load
 a second file from the app's folder.
 
 **Versions.** Staf saves a version of `index.html` in `staf.db` whenever it changes:

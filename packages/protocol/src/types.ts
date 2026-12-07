@@ -144,16 +144,22 @@ export interface AgentArtifactsResponse {
   workspaceTruncated?: boolean;
 }
 
-/** A personal app: an agent's `apps/<slug>/index.html`, shown as a tab on that agent. */
+export const MAX_APP_NAME_LENGTH = 60;
+
+/** A personal app shown in its agent's Apps list. */
 export interface AppSummary {
   agentId: string;
   slug: string;
-  /** The page's `<title>`, or the slug when it has none. */
+  /** The person's chosen name, with the page's title or slug as the default. */
   name: string;
   /** The number of the latest saved version. */
   version: number;
   /** When the latest version was saved. */
   updatedAt: number;
+}
+
+export interface RenameAppRequest {
+  name: string;
 }
 
 /** An app's current page and the latest version, which matches it. */
