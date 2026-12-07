@@ -15,7 +15,18 @@ import {
 import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
+const SIDEBAR_COLLAPSED_KEY = "staf.sidebarCollapsed";
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const threads = useStore((s) => s.threads);
   const agents = useStore((s) => s.agents);
   const view = useStore((s) => s.view);
@@ -28,26 +39,52 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const anyRunning = threads.some((thread) => thread.status === "running");
   const now = useNow(anyRunning ? 1000 : 30_000);
 
+  const toggleSidebar = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+    } catch {
+      return;
+    }
+  };
+
   const go = (action: () => void) => () => {
     action();
     onClose();
   };
 
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+
   return (
-    <aside className={`sidebar${open ? " open" : ""}`}>
+    <aside id="agent-sidebar" className={`sidebar${open ? " open" : ""}${collapsed ? " collapsed" : ""}`}>
       <div className="sidebar-top-actions">
-        <button type="button" className="sidebar-action" disabled aria-label="Search" title="Search is coming soon">
-          <Icon name="search" size={18} />
-        </button>
         <button
           type="button"
-          className="sidebar-action"
-          onClick={go(() => openAgentPanel({ mode: "create" }))}
-          aria-label="New agent"
-          title="New agent"
+          className="sidebar-action sidebar-toggle"
+          onClick={toggleSidebar}
+          aria-expanded={!collapsed}
+          aria-label={toggleLabel}
+          title={toggleLabel}
         >
-          <Icon name="plus" size={18} />
+          <Icon name={collapsed ? "panel-left-open" : "panel-left-close"} size={18} />
         </button>
+        {!collapsed && (
+          <>
+            <button type="button" className="sidebar-action" disabled aria-label="Search" title="Search is coming soon">
+              <Icon name="search" size={18} />
+            </button>
+            <button
+              type="button"
+              className="sidebar-action"
+              onClick={go(() => openAgentPanel({ mode: "create" }))}
+              aria-label="New agent"
+              title="New agent"
+            >
+              <Icon name="plus" size={18} />
+            </button>
+          </>
+        )}
       </div>
 
       <nav className="sidebar-chats" aria-label="Agents">
@@ -57,13 +94,14 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
             <Fragment key={row.agent.id}>
               <AgentChatRow
                 row={row}
+                collapsed={collapsed}
                 current={isCurrent}
                 active={isCurrent && view.page.kind === "feed"}
                 now={now}
                 onOpen={go(() => openAgent(row.agent.id))}
                 onEdit={go(() => openAgentPanel({ mode: "edit", agentId: row.agent.id, section: "profile" }))}
               />
-              {isCurrent && showThreads && (
+              {!collapsed && isCurrent && showThreads && (
                 <div className="agent-threads" role="group" aria-label={`${row.agent.name}'s open threads`}>
                   {model.openThreads.map((thread) => (
                     <ThreadRow
@@ -90,30 +128,32 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
         })}
       </nav>
 
-      <div className="sidebar-foot">
-        {updateReady && (
-          <button
-            type="button"
-            className="sidebar-button sidebar-update"
-            title={`Staf ${updateReady.version} is ready to install`}
-            onClick={go(() => openSettings({ section: "updates" }))}
-          >
-            <span className="sidebar-update-dot" aria-hidden="true" />
-            <span className="sidebar-update-text">
-              Update ready
-              <span className="sidebar-update-version">{updateReady.version}</span>
-            </span>
-          </button>
-        )}
-        <AccountMenu onClose={onClose} />
-      </div>
+      {!collapsed && (
+        <div className="sidebar-foot">
+          {updateReady && (
+            <button
+              type="button"
+              className="sidebar-button sidebar-update"
+              title={`Staf ${updateReady.version} is ready to install`}
+              onClick={go(() => openSettings({ section: "updates" }))}
+            >
+              <span className="sidebar-update-dot" aria-hidden="true" />
+              <span className="sidebar-update-text">
+                Update ready
+                <span className="sidebar-update-version">{updateReady.version}</span>
+              </span>
+            </button>
+          )}
+          <AccountMenu onClose={onClose} />
+        </div>
+      )}
     </aside>
   );
 }
 
-/** An agent as a chat: its name, its latest thread, the time, and one status dot. */
 function AgentChatRow({
   row,
+  collapsed,
   current,
   active,
   now,
@@ -121,6 +161,7 @@ function AgentChatRow({
   onEdit,
 }: {
   row: AgentRow;
+  collapsed: boolean;
   current: boolean;
   active: boolean;
   now: number;
@@ -128,32 +169,44 @@ function AgentChatRow({
   onEdit: () => void;
 }) {
   const { agent, latest } = row;
+  const label = collapsed ? agent.name : undefined;
   return (
     <div className={`agent-row${current ? " current" : ""}${active ? " active" : ""}`}>
-      <button type="button" className="agent-link" aria-current={active ? "page" : undefined} onClick={onOpen}>
-        <AgentAvatar agent={agent} size={32} className="agent-avatar" />
-        <span className="agent-row-body">
-          <span className="agent-row-line">
-            <span className="agent-row-name">{agent.name}</span>
-            <StatusDotMark dot={row.dot} />
-            {latest && (
-              <span className={`thread-time${latest.status === "running" ? " working" : ""}`}>
-                {threadTimeLabel(latest, now)}
-              </span>
-            )}
-          </span>
-          <span className="agent-row-preview">{row.preview}</span>
-        </span>
-      </button>
       <button
         type="button"
-        className="agent-edit"
-        aria-label={`Edit ${agent.name}`}
-        title={`Edit ${agent.name}`}
-        onClick={onEdit}
+        className="agent-link"
+        aria-current={active ? "page" : (collapsed && current) || undefined}
+        aria-label={label}
+        title={label}
+        onClick={onOpen}
       >
-        <Icon name="edit" size={14} />
+        <AgentAvatar agent={agent} size={37} className="agent-avatar" />
+        {!collapsed && (
+          <span className="agent-row-body">
+            <span className="agent-row-line">
+              <span className="agent-row-name">{agent.name}</span>
+              <StatusDotMark dot={row.dot} />
+              {latest && (
+                <span className={`thread-time${latest.status === "running" ? " working" : ""}`}>
+                  {threadTimeLabel(latest, now)}
+                </span>
+              )}
+            </span>
+            <span className="agent-row-preview">{row.preview}</span>
+          </span>
+        )}
       </button>
+      {!collapsed && (
+        <button
+          type="button"
+          className="agent-edit"
+          aria-label={`Edit ${agent.name}`}
+          title={`Edit ${agent.name}`}
+          onClick={onEdit}
+        >
+          <Icon name="edit" size={14} />
+        </button>
+      )}
     </div>
   );
 }

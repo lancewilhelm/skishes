@@ -158,7 +158,10 @@ script ends. Sandboxed scripts reach the tools through a private socket.
 - **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
   button that opens the **New agent** window. The agent list sits directly below them.
   The bottom of the sidebar shows the signed-in person, and their menu opens
-  **Settings** and **Sign out** (when sign-in is on).
+  **Settings** and **Sign out** (when sign-in is on). **Collapse sidebar** leaves one
+  avatar button per agent and a control to expand the sidebar. The current agent stays
+  highlighted. The layout choice is saved in the browser and also applies when the
+  sidebar opens as a drawer on a phone.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a thread, the step summary and the thinking indicator show the

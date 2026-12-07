@@ -76,7 +76,7 @@ export function App() {
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <div className="main">
-        <ViewHeader onMenu={() => setMenuOpen(true)} />
+        <ViewHeader menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
         <div className="main-body">
           <Notices />
           {page.kind === "threads" ? (
@@ -109,7 +109,7 @@ const AGENT_TABS = [
  * agent. An open app shows its name, a way back to the Apps tab, and its Chat, Source, and
  * History buttons.
  */
-function ViewHeader({ onMenu }: { onMenu: () => void }) {
+function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => void }) {
   const view = useStore((s) => s.view);
   const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
   const name = agent?.name ?? "Staf";
@@ -139,7 +139,14 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
 
   return (
     <header className="view-head">
-      <button type="button" className="icon-button view-head-menu" onClick={onMenu} aria-label="Open menu">
+      <button
+        type="button"
+        className="icon-button view-head-menu"
+        onClick={onMenu}
+        aria-controls="agent-sidebar"
+        aria-expanded={menuOpen}
+        aria-label="Open menu"
+      >
         <Icon name="menu" />
       </button>
       {page.kind === "thread" ? (

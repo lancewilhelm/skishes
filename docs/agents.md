@@ -400,6 +400,9 @@ menu button in the top-left corner to reach the same sidebar.
   still empty shows its newest thread's title instead. An amber
   dot means that one of the agent's conversations waits for you, such as an approval. A
   blue dot means that one has memory proposals to review.
+- **Collapse the sidebar** with the button at the top left. Select an avatar to switch
+  agents. Choose **Expand sidebar** to see previews and reach agent settings and the
+  account menu. Staf remembers the layout in this browser.
 - **Read the feed.** The feed is a chat with the agent. It also shows a card for each
   scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
   The notice links to that thread.
