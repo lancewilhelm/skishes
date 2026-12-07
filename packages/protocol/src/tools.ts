@@ -2,6 +2,7 @@
 export type StafToolId =
   | "attach_file"
   | "reactions"
+  | "image_generation"
   | "memory"
   | "conversation_search"
   | "scheduled_tasks"
@@ -52,6 +53,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     description:
       "React to your message with one emoji, such as 👍 for an acknowledgement, sometimes in place of a short reply. Reactions show only in the Staf app.",
     mcpTools: ["react"],
+    defaultEnabled: true,
+  },
+  {
+    id: "image_generation",
+    name: "Image generation",
+    description:
+      "Generate and edit images with ChatGPT's GPT Image 2 model using the host's signed-in ChatGPT subscription.",
+    mcpTools: ["image_generate"],
     defaultEnabled: true,
   },
   {

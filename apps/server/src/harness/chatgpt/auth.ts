@@ -27,6 +27,8 @@ export interface Credentials {
   accessToken: string;
   /** The ChatGPT workspace that the token belongs to, sent as `ChatGPT-Account-ID`. */
   accountId: string | null;
+  /** Workspace region header for residency-enforced ChatGPT accounts, when present in the JWT. */
+  residency?: string | null;
 }
 
 export class ChatGptAuthError extends Error {}
@@ -186,6 +188,22 @@ function claims(token: string): Record<string, unknown> {
 }
 
 function toCredentials(tokens: SavedTokens): Credentials {
-  const auth = claims(tokens.access_token)["https://api.openai.com/auth"] as { chatgpt_account_id?: unknown } | undefined;
-  return { accessToken: tokens.access_token, accountId: typeof auth?.chatgpt_account_id === "string" ? auth.chatgpt_account_id : null };
+  const auth = claims(tokens.access_token)["https://api.openai.com/auth"] as
+    | {
+        chatgpt_account_id?: unknown;
+        chatgpt_data_residency?: unknown;
+        chatgpt_compute_residency?: unknown;
+      }
+    | undefined;
+  const residencyRaw =
+    typeof auth?.chatgpt_data_residency === "string" && auth.chatgpt_data_residency.trim()
+      ? auth.chatgpt_data_residency.trim()
+      : typeof auth?.chatgpt_compute_residency === "string" && auth.chatgpt_compute_residency.trim()
+        ? auth.chatgpt_compute_residency.trim()
+        : null;
+  return {
+    accessToken: tokens.access_token,
+    accountId: typeof auth?.chatgpt_account_id === "string" ? auth.chatgpt_account_id : null,
+    residency: residencyRaw,
+  };
 }

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, resolve, sep } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
   AVATAR_GLOWS,
   AVATAR_SHAPES,
@@ -30,6 +30,22 @@ import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import { canReact, MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
+import {
+  ChatGptImageGen,
+  ChatGptImageGenError,
+  DEFAULT_IMAGE_ASPECT_RATIO,
+  DEFAULT_IMAGE_BACKGROUND,
+  DEFAULT_IMAGE_QUALITY,
+  encodeInputImageDataUrl,
+  IMAGE_ASPECT_RATIOS,
+  IMAGE_BACKGROUNDS,
+  IMAGE_QUALITIES,
+  MAX_IMAGE_REFERENCES,
+  normalizeDataImageUrl,
+  type ImageAspectRatio,
+  type ImageBackground,
+  type ImageQuality,
+} from "./harness/chatgpt/image-gen.ts";
 import type { MemoryBackend } from "./memory.ts";
 import {
   type Calendar,
@@ -278,13 +294,72 @@ const STAF_TOOLS = [
     description:
       "React with one emoji to the person's message that started this turn, such as 👍, ❤️, or 😂. A new reaction replaces your earlier one on that message. " +
       "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text. " +
-      "Reactions show only in the Staf app, so this fails in scheduled runs and in Discord or Slack conversations.",
+      "Use this tool during a conversation with the person in the Staf app.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       required: ["emoji"],
       properties: {
         emoji: { type: "string", description: "Exactly one emoji." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "image_generate",
+    description:
+      "Generate or edit an image using ChatGPT's GPT Image 2 model via the host's signed-in ChatGPT subscription. " +
+      "Pass image_url (and optional reference_image_urls) to edit or transform existing images; omit them for text-to-image generation. " +
+      "Saves the generated image into your workspace and attaches it to your current reply automatically unless attach is set to false (do not call attach_file again for the same image).",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["prompt"],
+      properties: {
+        prompt: {
+          type: "string",
+          description:
+            "Detailed text description of the image to generate (text-to-image) or the edits to apply (image-to-image).",
+        },
+        aspect_ratio: {
+          type: "string",
+          enum: [...IMAGE_ASPECT_RATIOS],
+          description:
+            'Image aspect ratio: "landscape" (1536x1024, default), "square" (1024x1024), or "portrait" (1024x1536).',
+        },
+        quality: {
+          type: "string",
+          enum: [...IMAGE_QUALITIES],
+          description:
+            'Rendering quality tier: "low" (fastest), "medium" (balanced, default), or "high" (highest fidelity).',
+        },
+        background: {
+          type: "string",
+          enum: [...IMAGE_BACKGROUNDS],
+          description: 'Background mode: "opaque" (default), "transparent" (for cutouts/stickers/icons), or "auto".',
+        },
+        image_url: {
+          type: "string",
+          description:
+            "Primary source image to edit or transform. Provide a local file path inside your workspace (such as an uploaded attachment or earlier generated image) or a base64 data:image URL. Omit for text-to-image.",
+        },
+        reference_image_urls: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: MAX_IMAGE_REFERENCES,
+          description:
+            `Up to ${MAX_IMAGE_REFERENCES} total source/reference images (including image_url) guiding an edit (style, character, or composition). Provide local workspace paths or base64 data:image URLs.`,
+        },
+        output_path: {
+          type: "string",
+          description:
+            'Optional path inside your workspace where the generated image should be saved (for example "generated-images/poster.png"). Defaults to a timestamped file under generated-images/.',
+        },
+        attach: {
+          type: "boolean",
+          description:
+            "Whether to attach the generated image directly to your current reply so the person sees it inline. Defaults to true; set to false for intermediate drafts.",
+        },
       },
       additionalProperties: false,
     },
@@ -1143,6 +1218,7 @@ interface StafToolsDeps {
   google: GoogleAccount;
   gmail: Gmail;
   calendar: Calendar;
+  imageGen?: ChatGptImageGen;
 }
 
 type ToolArguments = Record<string, unknown>;
@@ -1175,8 +1251,23 @@ export class StafTools {
     };
   }
 
+  /** Whether ChatGPT subscription image generation is currently signed in and ready. */
+  isImageGenerationAvailable(): boolean {
+    return this.deps.imageGen?.isAvailable() ?? false;
+  }
+
   /** Optional richer initial activity metadata emitted before a tool starts running. */
   prepareActivity(run: RunContext, name: string, args: ToolArguments): Partial<Activity> | null {
+    if (name === "image_generate") {
+      const hasSource =
+        (typeof args.image_url === "string" && args.image_url.trim().length > 0) ||
+        (Array.isArray(args.reference_image_urls) &&
+          args.reference_image_urls.some((v) => typeof v === "string" && v.trim().length > 0));
+      return {
+        kind: "tool",
+        title: hasSource ? "Editing an image" : "Generating an image",
+      };
+    }
     if (name !== "message_agent") return null;
     const agentId = typeof args.agentId === "string" ? args.agentId.trim() : "";
     const message = typeof args.message === "string" ? args.message.trim() : "";
@@ -1197,7 +1288,13 @@ export class StafTools {
 
   list(scope: Pick<RunContext, "agentId" | "personId">): readonly ToolDefinition[] {
     const agent = this.deps.agents.get(scope.agentId, scope.personId);
-    return agent ? STAF_TOOLS.filter(({ name }) => isMcpToolEnabled(name, agent.tools)) : [];
+    if (!agent) return [];
+    const imageGenReady = this.isImageGenerationAvailable();
+    return STAF_TOOLS.filter(({ name }) => {
+      if (!isMcpToolEnabled(name, agent.tools)) return false;
+      if (name === "image_generate" && !imageGenReady) return false;
+      return true;
+    });
   }
 
   async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
@@ -1216,6 +1313,8 @@ export class StafTools {
           return success(this.attachFile(run, args));
         case "react":
           return success(this.react(run, args));
+        case "image_generate":
+          return await this.handleImageGenerate(run, args);
         case "list_scheduled_tasks":
           return success(this.listScheduledTasks(run));
         case "create_scheduled_task":
@@ -1376,6 +1475,159 @@ export class StafTools {
     }
     const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji);
     return { reacted: true, emoji: args.emoji, messageId: message.id };
+  }
+
+  private async handleImageGenerate(run: RunContext, args: Record<string, unknown>): Promise<ToolResult> {
+    const prompt = requireString(args.prompt, "Provide a prompt describing the image to generate or edit.");
+    const aspectRatio = parseEnumArg<ImageAspectRatio>(
+      args.aspect_ratio,
+      "aspect_ratio",
+      IMAGE_ASPECT_RATIOS,
+      DEFAULT_IMAGE_ASPECT_RATIO,
+    );
+    const quality = parseEnumArg<ImageQuality>(
+      args.quality,
+      "quality",
+      IMAGE_QUALITIES,
+      DEFAULT_IMAGE_QUALITY,
+    );
+    const background = parseEnumArg<ImageBackground>(
+      args.background,
+      "background",
+      IMAGE_BACKGROUNDS,
+      DEFAULT_IMAGE_BACKGROUND,
+    );
+    const imageUrl = optionalString(args.image_url, "image_url");
+    const referenceImageUrls = optionalStringArray(args.reference_image_urls, "reference_image_urls") ?? [];
+    const outputPath = optionalString(args.output_path, "output_path");
+    const attach = optionalBoolean(args.attach, "attach") ?? true;
+
+    if (!this.deps.imageGen?.isAvailable()) {
+      throw new ToolInputError(
+        "Image generation requires a signed-in ChatGPT subscription. Sign in under Settings → Providers, or run `staf login chatgpt`.",
+      );
+    }
+
+    const agent = this.deps.agents.get(run.agentId, run.personId);
+    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+
+    const workspaceReal = realpathSync(agent.workspace);
+    const homeDir = join(agent.dir, "home");
+    const readRoots = [
+      workspaceReal,
+      ...(existsSync(homeDir) ? [realpathSync(homeDir)] : []),
+      ...agent.access.writableFolders.filter((dir) => existsSync(dir)).map((dir) => realpathSync(dir)),
+    ];
+
+    const rawSources = [...(imageUrl ? [imageUrl] : []), ...referenceImageUrls];
+    if (rawSources.length > MAX_IMAGE_REFERENCES) {
+      throw new ToolInputError(`Provide at most ${MAX_IMAGE_REFERENCES} source images in total.`);
+    }
+
+    let inputImages: string[];
+    try {
+      inputImages = rawSources.map((source) => resolveInputImageSource(source, readRoots, homeDir));
+    } catch (error) {
+      if (error instanceof ChatGptImageGenError) throw new ToolInputError(error.message);
+      throw error;
+    }
+
+    // Validate a caller-chosen output_path before contacting ChatGPT so bad paths fail fast.
+    const plannedOutput = outputPath ? resolveWorkspaceOutputPath(workspaceReal, outputPath) : null;
+
+    let generated;
+    try {
+      generated = await this.deps.imageGen.generate({
+        prompt,
+        aspectRatio,
+        quality,
+        background,
+        inputImages,
+        signal: run.signal,
+      });
+    } catch (error) {
+      if (error instanceof ChatGptImageGenError) throw new ToolInputError(error.message);
+      throw error;
+    }
+
+    const fullPath =
+      plannedOutput ??
+      resolveWorkspaceOutputPath(workspaceReal, defaultGeneratedImagePath(prompt, generated.ext));
+    mkdirSync(dirname(fullPath), { recursive: true });
+    // Re-check after creating directories in case a concurrent change introduced a symlink.
+    const parentReal = realpathSync(dirname(fullPath));
+    if (parentReal !== workspaceReal && !parentReal.startsWith(workspaceReal + sep)) {
+      throw new ToolInputError("output_path must stay inside your workspace.");
+    }
+    if (existsSync(fullPath)) {
+      const existing = lstatSync(fullPath);
+      if (existing.isSymbolicLink() || existing.isDirectory()) {
+        throw new ToolInputError("output_path cannot overwrite a directory or symbolic link.");
+      }
+    }
+    writeFileSync(fullPath, generated.bytes);
+
+    const relPath = relative(workspaceReal, fullPath).split(sep).join("/");
+    const fileName = basename(fullPath);
+    let attachmentId: string | null = null;
+    let attached = false;
+    if (attach) {
+      if (generated.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+        throw new ToolInputError(
+          `The generated image was saved to ${relPath}, but it exceeds the 25 MB attachment limit.`,
+        );
+      }
+      const attachment = this.deps.chat.attachToMessage(
+        run.threadId,
+        run.messageId,
+        {
+          name: fileName,
+          mimeType: generated.mimeType,
+          bytes: generated.bytes,
+        },
+        run.personId,
+        true,
+      );
+      attachmentId = attachment.id;
+      attached = true;
+    }
+
+    const detailLines = [
+      `Prompt: ${prompt}`,
+      `Size: ${generated.pixelSize ?? generated.requestedSize} · Quality: ${generated.quality}${
+        generated.inputImageCount > 0 ? ` · Source images: ${generated.inputImageCount}` : ""
+      }`,
+      `Saved to: ${relPath}`,
+    ];
+
+    return success(
+      {
+        success: true,
+        path: relPath,
+        attached,
+        ...(attachmentId ? { attachmentId } : {}),
+        name: fileName,
+        mimeType: generated.mimeType,
+        sizeBytes: generated.bytes.byteLength,
+        provider: "chatgpt",
+        model: generated.model,
+        modality: generated.modality,
+        aspectRatio: generated.aspectRatio,
+        quality: generated.quality,
+        background: generated.background,
+        requestedSize: generated.requestedSize,
+        ...(generated.pixelSize ? { pixelSize: generated.pixelSize } : {}),
+        ...(generated.reportedQuality ? { reportedQuality: generated.reportedQuality } : {}),
+        ...(generated.reportedSize ? { reportedSize: generated.reportedSize } : {}),
+        inputImageCount: generated.inputImageCount,
+        ...(generated.requestId ? { requestId: generated.requestId } : {}),
+      },
+      {
+        kind: "tool",
+        title: generated.modality === "image" ? `Edited image: ${fileName}` : `Generated image: ${fileName}`,
+        detail: detailLines.join("\n"),
+      },
+    );
   }
 
   private listScheduledTasks(run: RunContext): Record<string, unknown> {
@@ -2834,6 +3086,7 @@ export class StafTools {
 
 const SCRIPT_BLOCKED_TOOLS = new Set([
   "attach_file",
+  "image_generate",
   "request_secret",
   "update_my_profile",
   "message_agent",
@@ -3338,4 +3591,105 @@ function optionalStringArray(value: unknown, field: string): string[] | undefine
     throw new ToolInputError(`${field} must be an array of non-empty strings.`);
   }
   return (value as string[]).map((item) => item.trim());
+}
+
+function parseEnumArg<T extends string>(
+  value: unknown,
+  field: string,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string") {
+    throw new ToolInputError(`${field} must be one of: ${allowed.join(", ")}.`);
+  }
+  const normalized = value.trim().toLowerCase() as T;
+  if (!allowed.includes(normalized)) {
+    throw new ToolInputError(`${field} must be one of: ${allowed.join(", ")}.`);
+  }
+  return normalized;
+}
+
+/** Resolves a local path or base64 data URL into a canonical `data:image/...` URL for ChatGPT edits. */
+function resolveInputImageSource(source: string, readRoots: readonly string[], homeDir: string): string {
+  const lowered = source.toLowerCase();
+  if (lowered.startsWith("http://") || lowered.startsWith("https://")) {
+    throw new ToolInputError(
+      "Remote image URLs are not fetched directly. Save the image into your workspace first, or pass a local file path inside your workspace.",
+    );
+  }
+  if (lowered.startsWith("data:")) {
+    return normalizeDataImageUrl(source);
+  }
+  if (source.includes("\0")) {
+    throw new ToolInputError("Invalid image file path.");
+  }
+  const expanded = source === "~" ? homeDir : source.startsWith("~/") ? join(homeDir, source.slice(2)) : source;
+  const candidate = resolve(readRoots[0]!, expanded);
+  if (!existsSync(candidate)) {
+    throw new ToolInputError(`The source image "${source}" does not exist.`);
+  }
+  const real = realpathSync(candidate);
+  if (!readRoots.some((root) => real === root || real.startsWith(root + sep))) {
+    throw new ToolInputError(`The source image "${source}" is outside the folders that you can read.`);
+  }
+  const stat = statSync(real);
+  if (!stat.isFile()) {
+    throw new ToolInputError(`The source image "${source}" is not a regular file.`);
+  }
+  return encodeInputImageDataUrl(new Uint8Array(readFileSync(real)), `The source image "${source}"`);
+}
+
+/** Resolves a target path inside `workspaceReal`, rejecting traversal, symlinks escaping it, and directories. */
+function resolveWorkspaceOutputPath(workspaceReal: string, rawPath: string): string {
+  const cleaned = rawPath.trim();
+  if (!cleaned || cleaned.includes("\0") || cleaned.endsWith("/") || cleaned.endsWith(sep)) {
+    throw new ToolInputError("output_path must be a file path inside your workspace.");
+  }
+  let existing = resolve(workspaceReal, cleaned);
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      lstatSync(existing);
+      break;
+    } catch {
+      const parent = dirname(existing);
+      if (parent === existing) break;
+      missing.unshift(basename(existing));
+      existing = parent;
+    }
+  }
+  let realBase: string;
+  try {
+    realBase = realpathSync(existing);
+  } catch {
+    throw new ToolInputError(`output_path "${rawPath}" points through a broken symbolic link.`);
+  }
+  const full = join(realBase, ...missing);
+  if (full === workspaceReal || !full.startsWith(workspaceReal + sep)) {
+    throw new ToolInputError("output_path must stay inside your workspace.");
+  }
+  if (missing.length === 0) {
+    const stat = lstatSync(existing);
+    if (stat.isSymbolicLink() || stat.isDirectory()) {
+      throw new ToolInputError("output_path cannot overwrite a directory or symbolic link.");
+    }
+  }
+  return full;
+}
+
+function defaultGeneratedImagePath(prompt: string, ext: string): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
+  const slug =
+    prompt
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40)
+      .replace(/-+$/g, "") || "image";
+  const shortId = crypto.randomUUID().slice(0, 6);
+  const safeExt = extname(ext) ? ext : ".png";
+  return join("generated-images", `${stamp}-${slug}-${shortId}${safeExt}`);
 }
