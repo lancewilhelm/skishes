@@ -1,4 +1,4 @@
-import { seededAvatar, type Activity, type AgentAvatar as Avatar } from "@staf/protocol";
+import { seededAvatar, type Activity, type AgentAvatar as Avatar, type Message, type MessageCard } from "@staf/protocol";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { type DelegationChatEntry, delegationActivities, delegationChat } from "../delegation-chat.ts";
 import { renderMarkdown } from "../markdown.ts";
@@ -107,6 +107,118 @@ export function AgentDelegations({ activities, threadId }: { activities: Activit
         <DelegationChat
           activities={activities}
           callerId={callerId}
+          participants={participants}
+          onClose={close}
+          onOpenThread={(id) => {
+            setOpen(false);
+            openThread(id);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A centered line on a recipient agent's feed showing that another agent messaged it
+ * (for example, "Message from [avatar] Staf · 11:29 PM"). Clicking it opens the same
+ * agent chat modal between the calling agent and this agent.
+ */
+export function ReceivedAgentMessage({
+  message,
+  card,
+}: {
+  message: Message;
+  card: Extract<MessageCard, { kind: "agent-message" }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const notice = useRef<HTMLButtonElement>(null);
+  const agents = useStore((s) => s.agents);
+  const recipientId = useStore((s) => s.threads.find((t) => t.id === message.threadId)?.agentId ?? s.view.agentId);
+
+  const caller = useMemo<Participant>(() => {
+    const live = agents.find((a) => a.id === card.callerAgentId);
+    return {
+      id: card.callerAgentId,
+      name: live?.name ?? card.callerAgentName,
+      avatar: live?.avatar ?? card.callerAvatar ?? seededAvatar(card.callerAgentId),
+    };
+  }, [agents, card.callerAgentId, card.callerAgentName, card.callerAvatar]);
+
+  const recipient = useMemo<Participant>(() => {
+    const live = agents.find((a) => a.id === recipientId);
+    return {
+      id: recipientId,
+      name: live?.name ?? "Agent",
+      avatar: live?.avatar ?? seededAvatar(recipientId),
+    };
+  }, [agents, recipientId]);
+
+  const participants = useMemo(() => {
+    const byId = new Map<string, Participant>();
+    byId.set(caller.id, caller);
+    byId.set(recipient.id, recipient);
+    return byId;
+  }, [caller, recipient]);
+
+  const activities = useMemo<Activity[]>(
+    () => [
+      {
+        id: message.id,
+        kind: "agent",
+        title: `Message from ${caller.name}`,
+        status: card.status,
+        startedAt: card.startedAt || message.createdAt,
+        ...(card.completedAt !== undefined ? { completedAt: card.completedAt } : {}),
+        delegation: {
+          targetAgentId: recipient.id,
+          targetAgentName: recipient.name,
+          targetAvatar: recipient.avatar,
+          prompt: card.prompt,
+          threadId: card.threadId,
+          ...(card.reply !== undefined ? { reply: card.reply } : {}),
+          ...(card.quiet ? { quiet: true } : {}),
+          ...(card.error !== undefined ? { error: card.error } : {}),
+        },
+      },
+    ],
+    [message.id, message.createdAt, card, caller.name, recipient],
+  );
+
+  const running = card.status === "running";
+  const time = formatNoticeTime(card.startedAt || message.createdAt);
+
+  const close = () => {
+    setOpen(false);
+    notice.current?.focus();
+  };
+
+  return (
+    <>
+      <div className="message delegation-bar delegation-feed-bar">
+        <button
+          ref={notice}
+          type="button"
+          className={`delegation-notice${running ? " live" : ""}`}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`Message from ${caller.name}${card.quiet ? ", no reply needed" : ""}. Open the agent chat.`}
+        >
+          <span className="delegation-verb">Message from</span>
+          <span className="delegation-agent-chip">
+            <AgentAvatar agent={caller} size={18} state={running ? undefined : "idle"} />
+            <span className="delegation-agent-name">{caller.name}</span>
+          </span>
+          {running && <span className="delegation-sep">…</span>}
+          {!running && card.quiet && <span className="delegation-sep"> · no reply needed</span>}
+          {!running && <span className="delegation-sep"> · {time}</span>}
+        </button>
+      </div>
+
+      {open && (
+        <DelegationChat
+          activities={activities}
+          callerId={caller.id}
           participants={participants}
           onClose={close}
           onOpenThread={(id) => {
@@ -311,6 +423,14 @@ function MessageBody({ entry, sender, target }: { entry: DelegationChatEntry; se
 
 function formatClock(at: number): string {
   return new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function formatNoticeTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const today = new Date().toDateString() === date.toDateString();
+  return today
+    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function joinNames(names: string[]): string {

@@ -77,6 +77,28 @@ export type MessageCard =
       threadId: string;
       platform: MessagingPlatform;
     }
+  | {
+      kind: "agent-message";
+      /** The delegated thread where this agent handled the inter-agent message. */
+      threadId: string;
+      callerAgentId: string;
+      callerAgentName: string;
+      /** Snapshot of the calling agent's avatar in case that agent is later deleted. */
+      callerAvatar?: AgentAvatar;
+      /** The message that the calling agent sent. */
+      prompt: string;
+      /** This agent's reply once finished, or null when it stayed quiet (STAF_NO_REPLY). */
+      reply?: string | null;
+      /** True when this agent decided that no reply was needed. */
+      quiet?: boolean;
+      /** Error text when the delegated turn failed or was stopped. */
+      error?: string;
+      /** Current state of the delegated turn. */
+      status: ActivityStatus;
+      /** Unix time in milliseconds when the message arrived and finished. */
+      startedAt: number;
+      completedAt?: number;
+    }
   | { kind: "summary" };
 
 export type MessageStatus = "streaming" | "complete" | "failed" | "interrupted";

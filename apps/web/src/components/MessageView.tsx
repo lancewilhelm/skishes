@@ -4,7 +4,7 @@ import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { reactToMessage } from "../store.ts";
 import { Activities } from "./Activities.tsx";
-import { AgentDelegations } from "./AgentDelegations.tsx";
+import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
@@ -24,6 +24,9 @@ export const MessageView = memo(function MessageView({
 }) {
   if (message.role === "card") {
     if (message.card?.kind === "summary") return <SummaryDivider message={message} />;
+    if (message.card?.kind === "agent-message") {
+      return <ReceivedAgentMessage message={message} card={message.card} />;
+    }
     return message.card ? <FeedCard message={message} card={message.card} /> : null;
   }
   if (message.role === "user") {

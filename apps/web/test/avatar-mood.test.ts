@@ -39,6 +39,7 @@ describe("phaseFromEvent", () => {
     expect(phaseFromEvent({ type: "message.completed", message: message({}) })?.phase).toBe("done");
     expect(phaseFromEvent({ type: "message.completed", message: message({ status: "failed" }) })?.phase).toBe("error");
     expect(phaseFromEvent({ type: "message.completed", message: message({ status: "interrupted" }) })?.phase).toBeNull();
+    expect(phaseFromEvent({ type: "message.completed", message: message({ role: "card" }) })).toBeUndefined();
     expect(phaseFromEvent({ type: "message.created", message: message({ role: "user" }) })).toBeUndefined();
   });
 

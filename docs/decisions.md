@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07 — Show received inter-agent messages on the recipient agent's feed
+
+When one agent messages another through `message_agent`, Staf now posts an `agent-message`
+card directly onto the recipient agent's feed in addition to showing the outgoing notice in
+the calling agent's thread. The card starts in the `running` state and updates in place via
+`message.completed` (with `notify: false`, so it never sends push or bot notifications)
+once the recipient finishes, stays quiet, or fails.
+
+In the web app, the recipient's feed renders the same centered inline avatar notice
+(`Message from [avatar] <Caller> · <time>`), and clicking it opens the shared agent chat
+modal between the caller and recipient with a link to the underlying `source: "agent"`
+thread. The card is also included in `feedContext` so that when the person later chats with
+the recipient in its feed, the recipient already knows what another agent asked it and what
+it replied.
+
 ## 2026-12-06 — Image generation uses the host's signed-in ChatGPT subscription across all providers
 
 Staf adds an `image_generate` tool backed by ChatGPT's native Codex image endpoints

@@ -248,6 +248,19 @@ export class ChatService {
     return message;
   }
 
+  /**
+   * Updates an existing feed card in place and publishes the update to connected clients
+   * without triggering push notifications or messaging bot deliveries.
+   */
+  updateCard(messageId: string, personId: string, card: MessageCard, text: string): Message | null {
+    const updated = this.store.updateMessage(messageId, { card, text });
+    if (!updated) return null;
+    const thread = this.store.updateThread(updated.threadId, { touch: true });
+    this.bus.publish({ type: "message.completed", message: updated, notify: false }, personId);
+    if (thread) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
+    return updated;
+  }
+
   getThread(id: string, personId = DEFAULT_PERSON_ID): ThreadDetail {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
@@ -637,37 +650,116 @@ export class ChatService {
         parentSignal: input.signal,
       },
     });
-    const running = this.running.get(threadId);
-    if (running) await running.done;
+    const callerAvatar = this.loadAgent(input.callerAgentId, input.personId)?.avatar;
+    const prompt = sent.userMessage.text;
+    const startedAt = sent.assistantMessage.createdAt;
+    const baseCard: Extract<MessageCard, { kind: "agent-message" }> = {
+      kind: "agent-message",
+      threadId,
+      callerAgentId: input.callerAgentId,
+      callerAgentName: input.callerAgentName,
+      ...(callerAvatar ? { callerAvatar } : {}),
+      prompt,
+      status: "running",
+      startedAt,
+    };
+    let feedCardId: string | null = null;
+    try {
+      feedCardId = this.postCard(
+        target.id,
+        input.personId,
+        baseCard,
+        `Message from ${input.callerAgentName}: ${prompt}`,
+      ).id;
+    } catch (error) {
+      console.error(`Staf could not post an inter-agent feed card for ${target.id}:`, error);
+    }
+
+    const finalizeFeedCard = (
+      outcome:
+        | { status: "done"; reply: string | null; quiet: boolean; completedAt: number }
+        | { status: "failed"; error: string; completedAt: number },
+    ) => {
+      if (!feedCardId) return;
+      try {
+        if (outcome.status === "done") {
+          const text = outcome.quiet
+            ? `Message from ${input.callerAgentName}: ${prompt}\n\nStayed quiet (no reply needed).`
+            : `Message from ${input.callerAgentName}: ${prompt}\n\nReply: ${outcome.reply ?? ""}`;
+          this.updateCard(
+            feedCardId,
+            input.personId,
+            {
+              ...baseCard,
+              status: "done",
+              reply: outcome.reply,
+              ...(outcome.quiet ? { quiet: true } : {}),
+              completedAt: outcome.completedAt,
+            },
+            text,
+          );
+        } else {
+          this.updateCard(
+            feedCardId,
+            input.personId,
+            {
+              ...baseCard,
+              status: "failed",
+              error: outcome.error,
+              completedAt: outcome.completedAt,
+            },
+            `Message from ${input.callerAgentName}: ${prompt}\n\nCouldn't answer: ${outcome.error}`,
+          );
+        }
+      } catch (error) {
+        console.error(`Staf could not update inter-agent feed card ${feedCardId}:`, error);
+      }
+    };
+
+    try {
+      const running = this.running.get(threadId);
+      if (running) await running.done;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      finalizeFeedCard({ status: "failed", error: detail, completedAt: Date.now() });
+      throw error;
+    }
 
     const finalMessage = this.store.listMessages(threadId).find((m) => m.id === sent.assistantMessage.id);
     if (!finalMessage) {
+      const error = "The contacted agent did not produce a result.";
+      finalizeFeedCard({ status: "failed", error, completedAt: Date.now() });
       return {
         threadId,
         messageId: sent.assistantMessage.id,
         reply: null,
         quiet: false,
         status: "failed",
-        error: "The contacted agent did not produce a result.",
+        error,
       };
     }
+    const completedAt = finalMessage.completedAt ?? Date.now();
     if (finalMessage.status === "complete") {
       const quiet = isQuietAgentReply(finalMessage.text);
+      const reply = quiet ? null : finalMessage.text;
+      finalizeFeedCard({ status: "done", reply, quiet, completedAt });
       return {
         threadId,
         messageId: finalMessage.id,
-        reply: quiet ? null : finalMessage.text,
+        reply,
         quiet,
         status: "complete",
       };
     }
+    const error = finalMessage.error ?? "The contacted agent stopped before finishing.";
+    finalizeFeedCard({ status: "failed", error, completedAt });
     return {
       threadId,
       messageId: finalMessage.id,
       reply: null,
       quiet: false,
       status: finalMessage.status === "interrupted" ? "interrupted" : "failed",
-      error: finalMessage.error ?? "The contacted agent stopped before finishing.",
+      error,
     };
   }
 
@@ -1203,6 +1295,22 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
     const card = message.card;
     if (card?.kind === "thread-started") {
       return `- ${SOURCE_NAMES[card.platform]} conversation started: ${titleOf(card.threadId)}, at ${when(message.createdAt)}.`;
+    }
+    if (card?.kind === "agent-message") {
+      const prompt = card.prompt.length > FEED_CARD_LENGTH ? `${card.prompt.slice(0, FEED_CARD_LENGTH)}… [cut]` : card.prompt;
+      const outcome =
+        card.status === "running"
+          ? "Still answering."
+          : card.status === "failed"
+            ? `Could not answer: ${card.error ?? "error"}`
+            : card.quiet
+              ? "Stayed quiet (no reply needed)."
+              : `Your reply: ${
+                  card.reply && card.reply.length > FEED_CARD_LENGTH
+                    ? `${card.reply.slice(0, FEED_CARD_LENGTH)}… [cut]`
+                    : (card.reply ?? "")
+                }`;
+      return `- Message from agent ${card.callerAgentName} (${card.callerAgentId}) in ${titleOf(card.threadId)}, at ${when(message.createdAt)}.\nMessage: ${prompt}\n${outcome}`;
     }
     const body = message.text.length > FEED_CARD_LENGTH ? `${message.text.slice(0, FEED_CARD_LENGTH)}… [cut]` : message.text;
     const report = card?.kind === "report" ? card : null;

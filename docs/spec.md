@@ -985,16 +985,20 @@ and prepares the way for multi-agent group chats:
      send) surfaces directly in the calling conversation labeled with the specialist's
      name, pausing the specialist until the person approves or rejects it.
    - **UI presentation:** Each delegated turn runs in its own `source: "agent"` thread
-     under the target agent (kept out of the target's feed and sidebar unless waiting on
-     the person, and listed in the target's **Threads** tab). Above the coordinator's
-     reply, Staf renders one quiet line, centered in the thread, with each contacted
-     agent's avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …`
-     while running, or `· no reply needed` when every agent stayed quiet). Clicking it
-     opens the exchange as a group chat between the calling agent and the contacted
-     agents: the caller's messages, each addressed with an `@name` mention, then each
-     answer in the order it arrived, with the sender's avatar, name, time, and an **Open
-     thread** link. A quiet answer is a centered status line, a pending answer shows a
-     typing indicator, and a failed one shows its error.
+     under the target agent (kept out of the target's sidebar unless waiting on the
+     person, and listed in the target's **Threads** tab). Above the coordinator's reply,
+     Staf renders one quiet line, centered in the thread, with each contacted agent's
+     avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while
+     running, or `· no reply needed` when every agent stayed quiet). On the recipient
+     agent's feed, Staf also posts a matching centered notice (`Message from [avatar]
+     <Caller> · <time>`, updating live while the agent answers) and includes that update
+     in the recipient's next feed turn so the agent remembers incoming inter-agent
+     messages when the person talks to it directly. Clicking either notice opens the
+     exchange as a group chat between the calling agent and the contacted agents: the
+     caller's messages, each addressed with an `@name` mention, then each answer in the
+     order it arrived, with the sender's avatar, name, time, and an **Open thread** link.
+     A quiet answer is a centered status line, a pending answer shows a typing indicator,
+     and a failed one shows its error.
 2. **Multi-agent group chats. Planned.** Conversations that include several agents
    together, each identified by its avatar and name, reusing quiet replies so that agents
    stay silent when they have nothing to add.

@@ -413,6 +413,7 @@ export interface MessagePatch {
   status?: MessageStatus;
   error?: string | null;
   meta?: StoredMessageMeta | null;
+  card?: MessageCard;
   completedAt?: number | null;
 }
 
@@ -1006,6 +1007,24 @@ export class Store {
          WHERE status = 'pending'`,
       )
       .run({ now });
+    const runningAgentCards = this.db
+      .query(
+        `SELECT id, card FROM messages
+         WHERE role = 'card' AND json_extract(card, '$.kind') = 'agent-message'
+           AND json_extract(card, '$.status') = 'running'`,
+      )
+      .all() as Array<{ id: string; card: string | null }>;
+    for (const row of runningAgentCards) {
+      const card = parseMessageCard(row.card);
+      if (card?.kind !== "agent-message") continue;
+      const error = "Staf restarted before this answer finished.";
+      const updatedCard: MessageCard = { ...card, status: "failed", error, completedAt: now };
+      this.updateMessage(row.id, {
+        card: updatedCard,
+        text: `Message from ${card.callerAgentName}: ${card.prompt}\n\nCouldn't answer: ${error}`,
+        completedAt: now,
+      });
+    }
     return changed.changes;
   }
 
@@ -1350,10 +1369,13 @@ export class Store {
     const currentMeta = patch.meta === undefined ? this.getMessageMeta(id) : patch.meta;
     if (currentMeta) next.stats = publicMessageStats(currentMeta);
     else delete next.stats;
+    const nextCard = patch.card === undefined ? current.card : patch.card;
+    if (nextCard) next.card = nextCard;
+    else delete next.card;
     this.db
       .query(
         `UPDATE messages SET text = $text, activities = $activities, status = $status,
-           error = $error, meta = $meta, completed_at = $completedAt WHERE id = $id`,
+           error = $error, meta = $meta, card = $card, completed_at = $completedAt WHERE id = $id`,
       )
       .run({
         id,
@@ -1362,6 +1384,7 @@ export class Store {
         status: next.status,
         error: next.error ?? null,
         meta: currentMeta ? JSON.stringify(currentMeta) : null,
+        card: nextCard ? JSON.stringify(nextCard) : null,
         completedAt: next.completedAt ?? null,
       });
     return next;
@@ -3432,6 +3455,30 @@ function parseMessageCard(raw: string | null): MessageCard | null {
     }
     if (card?.kind === "thread-started" && typeof card.threadId === "string") {
       return { kind: "thread-started", threadId: card.threadId, platform: card.platform === "slack" ? "slack" : "discord" };
+    }
+    if (
+      card?.kind === "agent-message" &&
+      typeof card.threadId === "string" &&
+      typeof card.callerAgentId === "string" &&
+      typeof card.callerAgentName === "string" &&
+      typeof card.prompt === "string"
+    ) {
+      const status = card.status === "running" || card.status === "failed" ? card.status : "done";
+      const parsed: Extract<MessageCard, { kind: "agent-message" }> = {
+        kind: "agent-message",
+        threadId: card.threadId,
+        callerAgentId: card.callerAgentId,
+        callerAgentName: card.callerAgentName,
+        prompt: card.prompt,
+        status,
+        startedAt: typeof card.startedAt === "number" ? card.startedAt : 0,
+      };
+      if (card.callerAvatar) parsed.callerAvatar = card.callerAvatar;
+      if (card.reply !== undefined) parsed.reply = typeof card.reply === "string" ? card.reply : null;
+      if (card.quiet === true) parsed.quiet = true;
+      if (typeof card.error === "string") parsed.error = card.error;
+      if (typeof card.completedAt === "number") parsed.completedAt = card.completedAt;
+      return parsed;
     }
     if (card?.kind === "summary") return { kind: "summary" };
   } catch {
