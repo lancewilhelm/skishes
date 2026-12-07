@@ -963,6 +963,25 @@ and participate in multi-agent group chats (for a "director of staff" workflow):
 2. **Multi-agent group chats:** Conversations that include several agents together, each
    identified by its avatar and name.
 
+### Message reactions
+
+A person can react to an agent's answer with one emoji, as a tapback in the web app.
+
+- **Shape.** A thread has one person and one agent, so a message can carry one reaction:
+  the other side's. `Message.reaction` is the person's emoji on an assistant message.
+  Cards and streaming messages have none. Setting a new reaction replaces the old one.
+- **Person.** In the web app, hovering over a finished answer (or a long press on a touch
+  screen) shows a picker with 👍 ❤️ 😂 😮 😢 🙏. Tapping the current reaction removes it.
+  The reaction shows as a small badge under the answer.
+  `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
+  `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
+- **The agent learns on its next turn.** A reaction does not start a turn. With the
+  person's next message, Staf adds one note to the prompt, such as `[Staf: since your
+  last answer, the person reacted ❤️ to your message: "…"]`, for each reaction that the
+  person set since their previous message.
+- **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
+  was set, which decides what the next note mentions. It stays inside the server.
+
 ### Product backlog
 
 **Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
@@ -989,8 +1008,8 @@ The remaining ideas have no assigned slice or release date.
 - **Copy message and copy conversation** (per-message copy button on hover/tap plus a
   one-click "Copy conversation" Markdown export in the thread header or menu for sharing
   and debugging).
-- **Message reactions** (letting a person react to agent messages and letting an agent
-  send lightweight emoji reactions back on messages instead of full text replies).
+- **Message reactions** from the agent (letting an agent react to the person's message
+  with one emoji instead of a full text reply).
 - **An Expo app and more plugins.**
 
 ## Known gaps

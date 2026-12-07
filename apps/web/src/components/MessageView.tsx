@@ -1,7 +1,8 @@
-import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { memo, useEffect, useMemo, useState } from "react";
+import { type MemoryEntry, type Message, type PendingRequest, QUICK_REACTIONS } from "@staf/protocol";
+import { memo, type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
+import { reactToMessage } from "../store.ts";
 import { Activities } from "./Activities.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { FeedCard } from "./FeedCard.tsx";
@@ -33,6 +34,11 @@ export const MessageView = memo(function MessageView({
         <div className="user-content">
           {message.attachments.length > 0 && <Attachments attachments={message.attachments} align="right" />}
           {message.text && <div className="bubble">{message.text}</div>}
+          {message.reaction && (
+            <span className="reaction-badge on-corner" role="img" aria-label={`Reacted ${message.reaction}`}>
+              {message.reaction}
+            </span>
+          )}
         </div>
       </div>
     );
@@ -133,9 +139,35 @@ function AssistantMessage({
   const html = useMemo(() => renderMarkdown(message.text, loadedImages), [message.text, loadedImages]);
   const thinking = streaming && !message.text && !message.activities.some((a) => a.status === "running");
   const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
+  const canReact = message.status === "complete";
+  const [picking, setPicking] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const longPress = useLongPress(() => {
+    window.getSelection()?.removeAllRanges();
+    setPicking(true);
+  });
+
+  // A tap outside the answer closes the picker that a long press opened.
+  useEffect(() => {
+    if (!picking) return;
+    const close = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setPicking(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [picking]);
+
+  const pick = (emoji: string) => {
+    setPicking(false);
+    void reactToMessage(message.threadId, message.id, emoji === message.reaction ? null : emoji);
+  };
 
   return (
-    <div className="message assistant">
+    <div
+      ref={root}
+      className={`message assistant${canReact ? " reactable" : ""}${picking ? " picking" : ""}`}
+      {...(canReact ? longPress : {})}
+    >
       <Activities
         activities={message.activities}
         streaming={streaming}
@@ -190,8 +222,66 @@ function AssistantMessage({
         </div>
       )}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
+      {canReact && message.reaction && (
+        <button
+          type="button"
+          className="reaction-badge"
+          aria-label={`You reacted ${message.reaction}. Change your reaction`}
+          onClick={() => setPicking(!picking)}
+        >
+          {message.reaction}
+        </button>
+      )}
+      {canReact && (
+        <div className="reaction-picker" role="toolbar" aria-label="React to this answer">
+          {QUICK_REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-label={`React ${emoji}`}
+              aria-pressed={emoji === message.reaction}
+              onClick={() => pick(emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
+}
+
+/** Handlers that call `onLongPress` when a finger rests on the element, as touch screens have no hover. */
+function useLongPress(onLongPress: () => void) {
+  const timer = useRef<number | null>(null);
+  const start = useRef({ x: 0, y: 0 });
+  const fired = useRef(false);
+  const cancel = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      fired.current = false;
+      if (event.pointerType !== "touch") return;
+      start.current = { x: event.clientX, y: event.clientY };
+      cancel();
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        fired.current = true;
+        onLongPress();
+      }, 450);
+    },
+    onPointerMove: (event: PointerEvent) => {
+      if (Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    // The long press opened the picker, so the browser's own menu stays closed.
+    onContextMenu: (event: MouseEvent) => {
+      if (fired.current) event.preventDefault();
+    },
+  };
 }
 
 /**

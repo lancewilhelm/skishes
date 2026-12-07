@@ -340,6 +340,24 @@ export class ChatService {
     return attachment;
   }
 
+  /** Sets or, with null, removes the person's reaction on one of the agent's finished answers. */
+  setReaction(threadId: string, messageId: string, reaction: string | null, personId = DEFAULT_PERSON_ID): Message {
+    const thread = this.store.getThread(threadId);
+    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    const message = this.store.getMessage(messageId);
+    if (!message || message.threadId !== threadId) throw new ChatError(404, "That message does not exist in this thread.");
+    if (message.role !== "assistant" || message.status !== "complete") {
+      throw new ChatError(400, "You can react only to the agent's finished answers.");
+    }
+    return this.publishReaction(thread, messageId, reaction);
+  }
+
+  private publishReaction(thread: StoredThread, messageId: string, reaction: string | null): Message {
+    const message = this.store.setReaction(messageId, reaction)!;
+    if (!thread.reportDraft) this.bus.publish({ type: "message.reaction", threadId: thread.id, messageId, reaction }, thread.personId);
+    return message;
+  }
+
   /** Looks up an attachment's metadata, its path on disk, and the agent of its thread. */
   getAttachmentFile(id: string, personId = DEFAULT_PERSON_ID): { attachment: Attachment; fullPath: string; agentId: string } {
     const stored = this.store.getAttachment(id);
@@ -562,6 +580,12 @@ export class ChatService {
       const note = `[Staf: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
       promptText = promptText ? `${note}\n\n${promptText}` : note;
     }
+    // The agent hears about the person's new reactions with their next message. Read them before it is saved.
+    const reactions = this.store.reactionsSinceLastMessage(threadId);
+    if (reactions.length) {
+      const list = reactions.map(({ reaction, text }) => `${reaction} to your message: "${excerpt(text)}"`).join("; ");
+      promptText = `[Staf: since your last answer, the person reacted ${list}]\n\n${promptText}`;
+    }
 
     // Periodic memory reminder every N person messages in a chat thread.
     const userMessageCount = earlier.user + 1;
@@ -623,7 +647,7 @@ export class ChatService {
       settledAt: null,
       touch: true,
       ...(isFirst && !thread.titleEdited && thread.title === "New chat"
-        ? { title: titleFrom(text || pendingAttachments[0]!.name) } : {}),
+        ? { title: excerpt(text || pendingAttachments[0]!.name, TITLE_LENGTH) } : {}),
     })!;
     if (!thread.reportDraft) {
       this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
@@ -1008,7 +1032,8 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
   return parts.join("\n\n");
 }
 
-function titleFrom(text: string): string {
+/** The start of a text on one line, cut to at most `length` characters. */
+function excerpt(text: string, length = 200): string {
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line;
+  return line.length > length ? `${line.slice(0, length - 1)}…` : line;
 }

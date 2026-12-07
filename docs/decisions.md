@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — One reaction per side, and the agent learns about it on its next turn
+
+A person can react to an agent's answer with one emoji. Each thread has one person and one
+agent, and a message can be reacted to only by the other side, so one optional
+`reaction` field on a message covers it. A new reaction replaces the old one, as a tapback
+does, which keeps the shape simple and avoids reaction counts that a two-party chat does
+not need.
+
+A reaction does not start a turn. The agent hears about it as a short Staf note at the
+start of the person's next message. Starting a turn for every tap would cost a model call
+and could prompt a reply that nobody asked for.
+
 ## 2026-12-06 — Put New agent at the top of the sidebar
 
 The sidebar lists agents directly below the search icon and **New agent** button.

@@ -8,6 +8,7 @@ import {
   isFontPreference,
   isMemoryBlock,
   isStafToolId,
+  isReaction,
   isReleaseChannel,
   isThemePreference,
   parseAvatar,
@@ -925,6 +926,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (req, _server, ctx) => {
         const uploaded = await readUploadedFile(req);
         return json(chat.attachToMessage(req.params.id!, req.params.messageId!, uploaded, ctx.person.id), 201);
+      }),
+    },
+    "/api/threads/:id/messages/:messageId/reaction": {
+      PUT: api(async (req, _server, ctx) => {
+        const { emoji } = await readJson(req);
+        if (emoji !== null && !isReaction(emoji)) throw new ChatError(400, "A reaction is one emoji, or null to remove it.");
+        return json(chat.setReaction(req.params.id!, req.params.messageId!, emoji, ctx.person.id));
       }),
     },
     "/api/attachments/:id": {

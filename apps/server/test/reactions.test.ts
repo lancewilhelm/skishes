@@ -2,13 +2,65 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
+import type { App } from "../src/app.ts";
+import { resolvePaths } from "../src/config.ts";
+import { FakeHarness } from "../src/harness/fake.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
+import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 
 const stores: Store[] = [];
+const apps: App[] = [];
 
-afterEach(() => {
+afterEach(async () => {
   for (const store of stores.splice(0)) store.close();
+  await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
+
+function startHost() {
+  const harness = new FakeHarness();
+  const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-reactions-")) });
+  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], harnessOverride: "fake" });
+  apps.push(app);
+  return { app, harness, client: new StafClient(app.url.origin) };
+}
+
+/** Sends a message, waits for the answer, and returns the thread's messages. */
+async function exchange(app: App, client: StafClient, threadId: string, text: string) {
+  await client.sendMessage(threadId, text);
+  await app.chat.idle();
+  return (await client.getThread(threadId)).messages;
+}
+
+async function statusOf(promise: Promise<unknown>): Promise<number> {
+  try {
+    await promise;
+    return 200;
+  } catch (error) {
+    if (error instanceof StafApiError) return error.status;
+    throw error;
+  }
+}
+
+/** Collects the host's live events until `stop` is called. */
+function listen(client: StafClient) {
+  const events: StreamEvent[] = [];
+  const controller = new AbortController();
+  const done = (async () => {
+    try {
+      for await (const event of client.events(controller.signal)) events.push(event);
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    }
+  })();
+  return {
+    events,
+    async stop() {
+      controller.abort();
+      await done;
+    },
+  };
+}
 
 function openStore(path = join(mkdtempSync(join(tmpdir(), "staf-reactions-")), "staf.db")): Store {
   const store = new Store(path);
@@ -59,5 +111,68 @@ describe("Stored reactions", () => {
     expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(store.getMessage(answer.id)).toMatchObject({ text: "Try the noodle place.", status: "complete" });
     expect(store.setReaction(answer.id, "👍")!.reaction).toBe("👍");
+  });
+});
+
+describe("The person's reactions", () => {
+  test("the person reacts to an answer, changes it, and removes it, and the change streams live", async () => {
+    const { app, client } = startHost();
+    const thread = await client.createThread();
+    const [question, answer] = await exchange(app, client, thread.id, "Where should we eat?");
+    const live = listen(client);
+    await Bun.sleep(20);
+
+    expect((await client.setReaction(thread.id, answer!.id, "❤️")).reaction).toBe("❤️");
+    expect((await client.getThread(thread.id)).messages[1]!.reaction).toBe("❤️");
+    await client.setReaction(thread.id, answer!.id, "👍");
+    const removed = await client.setReaction(thread.id, answer!.id, null);
+    expect(removed.reaction).toBeUndefined();
+    expect((await client.getThread(thread.id)).messages[1]!.reaction).toBeUndefined();
+
+    await Bun.sleep(20);
+    await live.stop();
+    expect(live.events.filter((event) => event.type === "message.reaction")).toEqual([
+      { type: "message.reaction", threadId: thread.id, messageId: answer!.id, reaction: "❤️" },
+      { type: "message.reaction", threadId: thread.id, messageId: answer!.id, reaction: "👍" },
+      { type: "message.reaction", threadId: thread.id, messageId: answer!.id, reaction: null },
+    ]);
+
+    // Only one emoji, only on the agent's answers, and only in this thread.
+    expect(await statusOf(client.setReaction(thread.id, answer!.id, "ok"))).toBe(400);
+    expect(await statusOf(client.setReaction(thread.id, answer!.id, "👍👍"))).toBe(400);
+    expect(await statusOf(client.setReaction(thread.id, question!.id, "👍"))).toBe(400);
+    const other = await client.createThread();
+    expect(await statusOf(client.setReaction(other.id, answer!.id, "👍"))).toBe(404);
+  });
+
+  test("a person cannot react in another person's thread", async () => {
+    const { app, client: owner } = startHost();
+    await owner.updateAccount({ newPassword: "owner-strong-password" });
+    owner.setToken((await owner.login({ username: "owner", password: "owner-strong-password", mode: "cli" })).token!);
+    const sam = await owner.createPerson({ name: "Sam", username: "sam", password: "sam-strong-password" });
+    seedDefaultAgent(app, sam.person.id);
+    const samClient = new StafClient(app.url.origin);
+    samClient.setToken((await samClient.login({ username: "sam", password: "sam-strong-password", mode: "cli" })).token!);
+
+    const thread = await owner.createThread();
+    const [, answer] = await exchange(app, owner, thread.id, "Hello");
+    expect(await statusOf(samClient.setReaction(thread.id, answer!.id, "👍"))).toBe(404);
+    expect((await owner.getThread(thread.id)).messages[1]!.reaction).toBeUndefined();
+  });
+
+  test("the agent hears about a new reaction with the person's next message, once", async () => {
+    const { app, harness, client } = startHost();
+    const thread = await client.createThread();
+    const [, answer] = await exchange(app, client, thread.id, "Suggest a film");
+    await client.setReaction(thread.id, answer!.id, "😂");
+    expect(harness.requests).toHaveLength(1);
+
+    await exchange(app, client, thread.id, "Another one?");
+    expect(harness.requests[1]!.input).toStartWith(
+      '[Staf: since your last answer, the person reacted 😂 to your message: "You said: **Suggest a film**"]\n\nAnother one?',
+    );
+
+    await exchange(app, client, thread.id, "Thanks");
+    expect(harness.requests[2]!.input).toBe("Thanks");
   });
 });

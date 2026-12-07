@@ -1382,6 +1382,26 @@ export async function stopAnswer(threadId = openConversation(state)): Promise<vo
   }
 }
 
+/** Sets the person's reaction on an answer at once, or removes it with null, and saves it. */
+export async function reactToMessage(threadId: string, messageId: string, reaction: string | null): Promise<void> {
+  const before = state.messages[threadId]?.find((message) => message.id === messageId)?.reaction ?? null;
+  setReaction(threadId, messageId, reaction);
+  try {
+    await api.setReaction(threadId, messageId, reaction);
+  } catch (error) {
+    setReaction(threadId, messageId, before);
+    report(error);
+  }
+}
+
+function setReaction(threadId: string, messageId: string, reaction: string | null): void {
+  set((current) => ({
+    messages: updateMessage(current.messages, threadId, messageId, ({ reaction: _old, ...message }) =>
+      reaction === null ? message : { ...message, reaction },
+    ),
+  }));
+}
+
 export async function deleteThread(id: string): Promise<void> {
   try {
     await api.deleteThread(id);
@@ -1512,6 +1532,9 @@ function apply(event: StreamEvent): void {
       }
       return;
     }
+    case "message.reaction":
+      setReaction(event.threadId, event.messageId, event.reaction);
+      return;
     case "agents.changed":
       void loadAgents().catch(() => {});
       return;
