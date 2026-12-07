@@ -746,7 +746,10 @@ sandbox:
   fonts. It blocks `fetch`, remote images, remote scripts, and forms, so the page uses
   only the data that the agent wrote into it.
 - The web app embeds the page in an `iframe` with `sandbox="allow-scripts"`. Staf adds a
-  short script to the page that reports its height, so the frame fits its content.
+  short script to the page that reports its height, so the frame fits its content, and
+  reports when the pointer enters or leaves the page. A browser that runs the frame in its
+  own process does not count the frame as hovered in Staf's page, so the web app uses these
+  reports to show the widget's buttons.
 
 A widget sits on the reply like the text around it, with no border, background, or
 caption. Staf adds a style sheet to every page that it serves. The sheet defines Staf's
@@ -755,8 +758,10 @@ colors as `--staf-*` variables (`--staf-text`, `--staf-muted`, `--staf-line`,
 color, font, and `color-scheme`. Its rules have no specificity, so the page's own styles
 win. The agent leaves the page background transparent and uses these colors, so the
 widget matches Staf's light or dark theme. Buttons to open the page in a new tab and to
-download it appear when the person points at the widget, and they always show on touch
-screens.
+download it appear just under the widget's bottom-right corner when the person points at
+the widget, and they always show on touch screens. They sit outside the page so that they
+never cover its own controls, and Staf leaves room for them when something follows the
+widget in the same reply.
 
 - A page can still navigate its own frame to another address. The agent already has
   network access through its tools, so this gives a misled agent no new way to send data

@@ -316,6 +316,15 @@ async function main(): Promise<void> {
           fail(`the click opened a dialog ("${unexpectedDialog}"), which was dismissed; pass --dialog accept to confirm it`);
         }
         break;
+      case "hover": {
+        // Move the pointer to the element's center without clicking, to show hover-only controls.
+        const node = await locate(cdp, args);
+        await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
+        const { x, y } = await center(cdp, node);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await Bun.sleep(250);
+        break;
+      }
       case "fill": {
         const node = await locate(cdp, args);
         const value = requireFlag(args, "value");
