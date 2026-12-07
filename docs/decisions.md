@@ -10,6 +10,12 @@ button gives the picker a visible entry point that works with a mouse, a touch s
 and a keyboard. The footer's **Copy message** button preserves the original text,
 including Markdown and line breaks, so that it can be pasted elsewhere.
 
+## 2026-12-07 — The agent header follows the chat column
+
+The avatar and name share the chat's left edge on desktop. The tabs share its right
+edge, or sit at the right edge of the screen on phones. **New thread** sits above the
+Threads list so the tabs stay in place as you switch views.
+
 ## 2026-12-07 — Show received inter-agent messages on the recipient agent's feed
 
 When one agent messages another through `message_agent`, Staf now posts an `agent-message`

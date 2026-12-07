@@ -2,7 +2,7 @@ import type { ThreadSummary } from "@staf/protocol";
 import { useState } from "react";
 import { useLongPress, useNow } from "../hooks.ts";
 import { threadDot, threadGroups, threadOriginLabel, threadTimeLabel } from "../sidebar.ts";
-import { openThread, sendMessage, useStore } from "../store.ts";
+import { openThread, sendMessage, startThread, useStore } from "../store.ts";
 import { ChatPill } from "./ChatPill.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
@@ -21,20 +21,26 @@ export function ThreadsView() {
 
   return (
     <main className="chat threads-view">
+      <div className="column threads-toolbar">
+        {total > 0 && (
+          <label className="threads-search">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              value={query}
+              placeholder={`Search ${name}'s threads`}
+              aria-label={`Search ${name}'s threads`}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        )}
+        <button type="button" className="button threads-new" onClick={() => startThread(agentId)}>
+          <Icon name="compose" size={16} />
+          New thread
+        </button>
+      </div>
       <div className="messages">
         <div className="column">
-          {total > 0 && (
-            <label className="threads-search">
-              <Icon name="search" size={16} />
-              <input
-                type="search"
-                value={query}
-                placeholder={`Search ${name}'s threads`}
-                aria-label={`Search ${name}'s threads`}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-          )}
           {total === 0 ? (
             <p className="threads-empty">No threads with {name} yet. A message below starts one.</p>
           ) : shown.open.length + shown.settled.length === 0 ? (

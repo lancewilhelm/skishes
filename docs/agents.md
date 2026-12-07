@@ -415,10 +415,10 @@ menu button in the top-left corner to reach the same sidebar.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread, open and settled, with where each one started. In **Settings →
   Appearance**, you can also show up to eight open threads under the agent's row.
-- **Start a new thread** with **New thread** in the **Threads** tab. You can also send
-  a message from the **Threads** list. A new thread starts
-  empty and leaves nothing in the feed. In a thread, the button next to its title goes back
-  to the agent's feed.
+- **Start a new thread** with **New thread** above the list in the **Threads** tab. You
+  can also send a message from the **Threads** list. A new thread starts empty and
+  leaves nothing in the feed. In a thread, the button next to its title goes back to
+  the agent's feed.
 - **Rename, settle, or delete a thread** from its ⋯ button, which shows when you point at
   the row or move to it with the keyboard. On a touch screen, press and hold the row
   instead. **Settle** takes the thread out of the sidebar, and **Move back to open**, in the

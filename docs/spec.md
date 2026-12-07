@@ -681,12 +681,14 @@ Inbox and the two sidebar modes.
   its time. The dot is amber when the thread waits for the person and blue when it has
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
-- **Threads tab.** The agent's header has **Feed** and **Threads** tabs. The Threads tab
-  lists every thread for the agent, open and settled, with where each one started, and
-  has a search box. The tabs stay in the same position as the header's actions change.
-- **Starting a thread.** Choose **New thread** in the Threads header. Sending a message
-  from the Threads list also starts a thread. A new thread starts empty and leaves
-  nothing in the feed.
+- **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
+  and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
+  the tabs sit at the right edge of the screen with space for the safe area.
+- **Threads tab.** The Threads tab lists every thread for the agent, open and settled, with
+  where each one started. It has a search box when there are threads to search.
+- **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
+  from the Threads list also starts a thread. A new thread starts empty and leaves nothing
+  in the feed.
 - **Scheduled reports.** A run that reports posts a card to the feed with **Open run**
   and **Settle**. A reply in the feed's message box continues the conversation about it. The run is still kept as a thread that
   the card opens, but it does not appear among the open threads. Quiet runs post nothing.
