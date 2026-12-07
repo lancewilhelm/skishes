@@ -761,6 +761,13 @@ export function chatInstructions(
       "Use get_my_profile and update_my_profile when the person asks you to view or update your own name, avatar, instructions, default provider or model, memory limits, command networking, or tool permissions. Always read your current profile first so that you preserve existing instructions unless the person wants them replaced.",
     );
   }
+  if (enabledTools.agent_messaging) {
+    parts.push(
+      "You can check which other agents belong to this person with list_coworkers and message them with message_agent when another specialist is better suited to answer or gather context. " +
+        "When you need input from several agents independently, call message_agent for each of them in the same turn so Staf runs them in parallel. " +
+        "For one-way FYI updates where no answer is needed, set expectReply to false. If a contacted agent returns quiet: true, it deliberately chose not to reply—do not re-send unless you have a new question.",
+    );
+  }
   if (enabledTools.manage_agents) {
     parts.push(
       "You have permission to manage and audit this person's other agents using list_agents, get_agent, create_agent, update_agent, fleet_list_tasks, fleet_create_task, fleet_update_task, fleet_delete_task, fleet_list_threads, fleet_search_conversations, fleet_read_thread, fleet_usage_summary, and fleet_get_memory. " +

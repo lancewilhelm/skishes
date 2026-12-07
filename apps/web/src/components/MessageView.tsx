@@ -4,6 +4,7 @@ import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { reactToMessage } from "../store.ts";
 import { Activities } from "./Activities.tsx";
+import { AgentDelegations } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
@@ -173,14 +174,24 @@ function AssistantMessage({
     void reactToMessage(message.threadId, message.id, emoji === message.reaction ? null : emoji);
   };
 
+  const delegations = useMemo(
+    () => message.activities.filter((activity) => activity.kind === "agent" && Boolean(activity.delegation)),
+    [message.activities],
+  );
+  const otherActivities = useMemo(
+    () => message.activities.filter((activity) => !(activity.kind === "agent" && Boolean(activity.delegation))),
+    [message.activities],
+  );
+
   return (
     <div
       ref={root}
       className={`message assistant${canReact ? " reactable" : ""}${picking ? " picking" : ""}`}
       {...(canReact ? longPress : {})}
     >
+      <AgentDelegations activities={delegations} threadId={message.threadId} />
       <Activities
-        activities={message.activities}
+        activities={otherActivities}
         streaming={streaming}
         startedAt={message.createdAt}
         completedAt={message.completedAt}

@@ -537,10 +537,10 @@ After daily use starts, real use decides the order of the following work:
 - **Agent profile and fleet management.** Self-editing, opt-in management of other
   agents, and fleet audits are built. See
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
-- **Inter-agent messaging and group chats. Planned.** Let a director or coordinator agent
-  message other agents directly (showing a compact clickable inline notice in the thread
-  with each contacted agent's avatar, such as "Messaged [avatar] Maya and [avatar] Nora",
-  that opens the full exchange), and let a person hold group chats with multiple agents.
+- **Inter-agent messaging and group chats.** Agent-to-agent messaging is built (including
+  quiet replies, parallel fan-out, surfaced approvals, and clickable inline avatar notices);
+  multi-agent group chats come next. See
+  [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
   and push into its workspace and work on it in the background. Each person gives Staf
@@ -952,19 +952,47 @@ before the next:
      `profile` and `notes` blocks and limits so that an auditor can spot stale or bloated
      memory.
 
-### Inter-agent messaging and group chats (Planned)
+### Inter-agent messaging and group chats
 
-Next after fleet management, Staf will let agents communicate directly with one another
-and participate in multi-agent group chats (for a "director of staff" workflow):
+Staf lets agents communicate directly with one another for a "director of staff" workflow,
+and prepares the way for multi-agent group chats:
 
-1. **Agent-to-agent messaging:** A coordinator agent can message one or more specialist
-   agents to gather information or delegate a bounded check. In the person's feed or
-   thread, the exchange appears as a compact, clickable inline line that uses each
-   contacted agent's own avatar (for example, `Messaged [avatar] Maya · Health and
-   [avatar] Nora · Intel`). Clicking it opens the underlying messages so that everyday
-   chat stays quiet on the surface while keeping every delegation inspectable.
-2. **Multi-agent group chats:** Conversations that include several agents together, each
-   identified by its avatar and name.
+1. **Agent-to-agent messaging. Built.** The `agent_messaging` capability starts enabled on
+   every agent (and can be turned off per agent in **Tools**). It exposes two tools,
+   strictly scoped to the calling turn's person:
+   - `list_coworkers` lists the person's other agents with each agent's ID, name, avatar,
+     and a short summary of its role (without exposing full `AGENTS.md`, transcripts, or
+     secrets).
+   - `message_agent` sends a message to another agent (optionally continuing an earlier
+     delegated `threadId`, or marking an FYI with `expectReply: false`) and runs a real
+     turn on that agent with that agent's own model, instructions, memory, workspace, and
+     tool permissions. Consecutive `message_agent` calls to distinct agents run in
+     parallel (up to four at once), and stopping the parent turn cancels all active child
+     turns.
+   - **Quiet replies:** When a contacted agent decides that no reply is warranted (such as
+     an FYI, a duplicate notice, or nothing relevant to add), it returns `STAF_NO_REPLY`.
+     Staf strips the marker, records the exchange as quiet, and tells the caller that the
+     agent chose not to reply so that turns are not wasted.
+   - **Guardrails and surfaced approvals:** Self-messaging and cycles (such as A → B → A)
+     are blocked, and delegation depth is capped at two hops. Memory writes during a
+     delegated turn become proposals for review rather than silent direct edits. Any
+     approval card raised by a contacted agent (such as a Google Calendar change or Gmail
+     send) surfaces directly in the calling conversation labeled with the specialist's
+     name, pausing the specialist until the person approves or rejects it.
+   - **UI presentation:** Each delegated turn runs in its own `source: "agent"` thread
+     under the target agent (kept out of the target's feed and sidebar unless waiting on
+     the person, and listed in the target's **Threads** tab). Above the coordinator's
+     reply, Staf renders one quiet line, centered in the thread, with each contacted
+     agent's avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …`
+     while running, or `· no reply needed` when every agent stayed quiet). Clicking it
+     opens the exchange as a group chat between the calling agent and the contacted
+     agents: the caller's messages, each addressed with an `@name` mention, then each
+     answer in the order it arrived, with the sender's avatar, name, time, and an **Open
+     thread** link. A quiet answer is a centered status line, a pending answer shows a
+     typing indicator, and a failed one shows its error.
+2. **Multi-agent group chats. Planned.** Conversations that include several agents
+   together, each identified by its avatar and name, reusing quiet replies so that agents
+   stay silent when they have nothing to add.
 
 ### Message reactions
 
@@ -986,11 +1014,11 @@ agent can react to the person's message, including in place of a text reply.
   the person set since their previous message.
 - **Agent.** The `react` tool (`reactions` in **Tools**, on by default) takes `{ "emoji":
   "👍" }` and reacts to the person's message that started the current turn. The web app
-  shows it as a badge on the corner of that message. The call is not a step. When the
-  agent reacts and writes no text, the empty answer leaves no row in the web app, sends no
-  push notification, and leaves the sidebar preview as it was. `react` returns an error in
-  scheduled runs and in Discord or Slack threads, because reactions show only in the Staf
-  app, and the instructions in those turns do not mention it. Mirroring reactions to Discord or Slack is not built.
+  shows it as a badge on the corner of that message. The call is not a step. An answer
+  whose only result is a reaction leaves no row in the web app, sends no push notification,
+  and leaves the sidebar preview as it was. In scheduled runs, inter-agent turns, and
+  Discord or Slack conversations, Staf omits the reaction instructions and `react` returns
+  an error. Agents that have nothing to add in an inter-agent turn can use `STAF_NO_REPLY`.
 - **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
   was set, which decides what the next note mentions. It stays inside the server.
 

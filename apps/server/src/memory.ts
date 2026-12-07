@@ -339,14 +339,21 @@ export class MemoryService implements MemoryBackend {
       target = findMatchingEntry(snapshot.active.filter((e) => e.block === block), match);
     }
 
-    // Scheduled runs may read outside content, so they can only create proposals for review.
-    if (run.trigger === "schedule") {
-      const source: MemorySource = {
-        kind: "schedule",
-        threadId: run.threadId,
-        messageId: run.messageId,
-        taskId: run.taskId,
-      };
+    // Scheduled and inter-agent delegated runs create proposals for review rather than mutating memory silently.
+    if (run.trigger === "schedule" || run.trigger === "agent") {
+      const source: MemorySource =
+        run.trigger === "schedule"
+          ? {
+              kind: "schedule",
+              threadId: run.threadId,
+              messageId: run.messageId,
+              taskId: run.taskId,
+            }
+          : {
+              kind: "thread",
+              threadId: run.threadId,
+              messageId: run.messageId,
+            };
       const proposal = this.store.createMemory({
         personId: run.personId,
         agentId: run.agentId,
@@ -357,11 +364,11 @@ export class MemoryService implements MemoryBackend {
         targetId: target?.id ?? null,
         source,
       });
-      this.store.publishReport(run.threadId);
+      if (run.trigger === "schedule") this.store.publishReport(run.threadId);
       this.notifyChanged(run.personId, run.agentId, run.threadId);
       return {
         status: "proposed",
-        message: "Saved as a memory proposal for the person to review in this thread.",
+        message: "Saved as a memory proposal for the person to review.",
         proposal: {
           id: proposal.id,
           block: proposal.block,

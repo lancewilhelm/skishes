@@ -52,7 +52,9 @@ export interface TurnRequest {
   /** Whether to use fast mode. Adapters ignore it when the model has none. */
   fast: boolean;
   /** In-process Staf tools scoped to this turn. */
-  stafTools?: ReturnType<StafTools["forTurn"]>;
+  stafTools?: Omit<ReturnType<StafTools["forTurn"]>, "prepareActivity"> & {
+    prepareActivity?: ReturnType<StafTools["forTurn"]>["prepareActivity"];
+  };
   /** Image uploads in this message and a lookup scoped to this conversation. */
   images?: {
     ids: readonly string[];

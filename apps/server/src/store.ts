@@ -3268,7 +3268,9 @@ function toPersonInvite(row: PersonInviteRow): StoredPersonInvite {
 }
 
 function toThreadSource(source: string): ThreadSource {
-  return source === "feed" || source === "schedule" || source === "discord" || source === "slack" ? source : "chat";
+  return source === "feed" || source === "schedule" || source === "agent" || source === "discord" || source === "slack"
+    ? source
+    : "chat";
 }
 
 interface ConnectionRow {

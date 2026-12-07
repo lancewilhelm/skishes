@@ -142,6 +142,12 @@ export function describeStafTool(
       return { kind: "tool", title: "Checked own profile" };
     case "update_my_profile":
       return { kind: "tool", title: "Updated own profile" };
+    case "list_coworkers":
+      return { kind: "tool", title: "Checked other agents" };
+    case "message_agent": {
+      const id = str("agentId");
+      return { kind: "agent", title: id ? `Messaged ${id}` : "Messaged another agent" };
+    }
     case "list_agents":
       return { kind: "tool", title: "Listed agents" };
     case "get_agent": {

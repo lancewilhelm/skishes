@@ -20,7 +20,9 @@ An agent may react instead of writing text, such as for thanks. Such an answer s
 the database with its usage stats, but the web app does not show it, and it sends no push
 notification. Reactions show only in the Staf app. Mirroring them to Discord or Slack is
 not built, so `react` returns an error in those threads and in scheduled runs, and the
-instructions in those turns leave out the paragraph about reacting.
+instructions in those turns leave out the paragraph about reacting. Inter-agent turns
+also omit the reaction instructions and reject `react`, because the message came from
+another agent. Those turns use `STAF_NO_REPLY` when no reply is warranted.
 
 ## 2026-12-06 — The installed app's extra top padding is saved per device
 
@@ -34,6 +36,34 @@ Why per device: the other appearance choices sync through the host, but the blur
 depends on the phone and its iOS version, and a laptop never needs the padding. The value
 lives in `localStorage` under `staf.appTopPadding`, and `index.html` applies it before the
 page draws.
+
+## 2026-12-06 — Agents can message one another with quiet replies, surfaced approvals, and avatar notices
+
+Every agent now starts with the `agent_messaging` capability (`list_coworkers` and
+`message_agent`) enabled by default, toggleable off per agent in **Tools**. Calling
+`message_agent` runs a real turn on the target agent in a dedicated `source: "agent"`
+thread (outside the target's feed and sidebar) using that agent's own instructions,
+workspace, memory, model, and tool permissions. Consecutive calls to distinct target
+agents execute in parallel, cycles and self-messages are rejected, depth is capped at two
+hops, and stopping the calling turn cancels all active child turns.
+
+Three behavioral rules keep inter-agent messaging trustworthy and lean:
+- **Quiet replies (`STAF_NO_REPLY`).** A contacted agent that has nothing to add returns
+  `STAF_NO_REPLY`, which Staf strips and reports back as `quiet: true` so neither agent
+  wastes turns acknowledging an FYI.
+- **Surfaced approvals.** When a contacted agent invokes an approval-gated tool (such as
+  Google Calendar or Gmail send), the approval card appears directly in the calling
+  conversation labeled with the specialist's name so that the person can approve or reject
+  it in place.
+- **Stricter memory.** Memory writes during a delegated turn (`trigger: "agent"`) create
+  proposals for review rather than mutating the target agent's saved memory silently.
+
+In the web app, delegations appear above the reply as one quiet line, centered in the
+thread, with each contacted agent's avatar (`Messaged [avatar] Maya and [avatar] Nora`).
+Clicking it opens the exchange as a group chat between the calling agent and the agents
+that it contacted, in the order that the messages happened, rather than as one card per
+agent. A chat shows parallel requests and answers as they really occurred, and it reads
+like the group chats that are planned next. Each answer links to its underlying thread.
 
 ## 2026-12-06 — Put New agent at the top of the sidebar
 

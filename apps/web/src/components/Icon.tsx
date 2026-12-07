@@ -103,6 +103,7 @@ export type IconName = keyof typeof icons;
 
 const ORIGIN_ICONS: Partial<Record<ThreadSource, IconName>> = {
   schedule: "clock",
+  agent: "users",
   discord: "chat",
   slack: "chat",
 };
@@ -141,6 +142,7 @@ export const activityIcon: Record<ActivityKind, IconName> = {
   command: "terminal",
   tool: "tool",
   file: "file",
+  agent: "users",
   note: "note",
   reasoning: "spark",
   other: "spark",

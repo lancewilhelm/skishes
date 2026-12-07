@@ -409,9 +409,22 @@ async function runCalls(input: {
   for (let index = 0; index < calls.length; ) {
     request.signal.throwIfAborted();
     let end = index + 1;
-    // A write, command, or interactive request must finish before the next call starts.
+    // A write, command, or interactive request must finish before the next call starts,
+    // except consecutive message_agent calls targeting distinct agents which run in parallel.
     if (parallelReads.has(calls[index]!.name)) {
       while (end < calls.length && end - index < MAX_PARALLEL_READS && parallelReads.has(calls[end]!.name)) end++;
+    } else if (calls[index]!.name === "message_agent") {
+      const seenTargets = new Set<string>();
+      const firstTarget = agentTargetOf(calls[index]!);
+      if (firstTarget) {
+        seenTargets.add(firstTarget);
+        while (end < calls.length && end - index < MAX_PARALLEL_READS && calls[end]!.name === "message_agent") {
+          const nextTarget = agentTargetOf(calls[end]!);
+          if (!nextTarget || seenTargets.has(nextTarget)) break;
+          seenTargets.add(nextTarget);
+          end++;
+        }
+      }
     }
     const outputs = await Promise.all(calls.slice(index, end).map(async (call) => ({
       type: "function_call_output",
@@ -480,9 +493,11 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
 async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<string> {
   const args = parseArguments(call.arguments);
   const shown = showsAsStep(call.name);
+  const prepared = typeof args === "string" ? null : request.stafTools?.prepareActivity?.(call.name, args) ?? null;
   const step: Activity = {
     id: call.call_id,
     ...describeCall(call.name, typeof args === "string" ? {} : args),
+    ...(prepared ?? {}),
     status: "running",
     startedAt: Date.now(),
   };
@@ -491,12 +506,27 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
     ? { output: `Error: ${args}`, detail: args, failed: true }
     : await executeTool(call.name, args, context, request.stafTools, web);
   if (shown) {
+    const finishedDelegation = result.activity?.delegation;
+    const delegation = finishedDelegation ? { ...step.delegation, ...finishedDelegation } : step.delegation;
     request.emit({
       type: "activity",
-      activity: { ...step, status: result.failed ? "failed" : "done", completedAt: Date.now(), ...(result.detail ? { detail: result.detail } : {}) },
+      activity: {
+        ...step,
+        ...(result.activity ?? {}),
+        ...(delegation ? { delegation } : {}),
+        status: result.failed ? "failed" : "done",
+        completedAt: Date.now(),
+        ...(result.detail ? { detail: result.detail } : {}),
+      },
     });
   }
   return result.output;
+}
+
+function agentTargetOf(call: FunctionCall): string | null {
+  const args = parseArguments(call.arguments);
+  if (typeof args === "string") return null;
+  return typeof args.agentId === "string" && args.agentId.trim() ? args.agentId.trim() : null;
 }
 
 async function executeTool(
@@ -505,7 +535,7 @@ async function executeTool(
   context: ToolContext,
   stafTools: TurnRequest["stafTools"],
   web: ExaWeb | undefined,
-): Promise<ToolResult> {
+): Promise<ToolResult & { activity?: Partial<Activity> }> {
   if (web && isExaTool(name)) {
     try {
       return { output: await web.call(name, args, context.signal), failed: false };
@@ -517,8 +547,8 @@ async function executeTool(
   if (!stafTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
   const result = await stafTools.call(name, args);
   return result.kind === "success"
-    ? { output: JSON.stringify(result.data), failed: false }
-    : { output: `Error: ${result.message}`, failed: true };
+    ? { output: JSON.stringify(result.data), failed: false, ...(result.activity ? { activity: result.activity } : {}) }
+    : { output: `Error: ${result.message}`, failed: true, ...(result.activity ? { activity: result.activity } : {}) };
 }
 
 /**
