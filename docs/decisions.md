@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Message actions are in a footer
+
+Choose the emoji-plus button under a finished answer to open the reaction picker. The
+button gives the picker a visible entry point that works with a mouse, a touch screen,
+and a keyboard. The footer's **Copy message** button preserves the original text,
+including Markdown and line breaks, so that it can be pasted elsewhere.
+
 ## 2026-12-07 — Show received inter-agent messages on the recipient agent's feed
 
 When one agent messages another through `message_agent`, Staf now posts an `agent-message`

@@ -1484,10 +1484,12 @@ textarea:focus-visible {
 
 .message.user {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .user-content {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -1503,24 +1505,16 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* Reactions: one emoji from the other side, shown as a small badge. The person picks theirs
-   from a picker that hovering, or a long press on touch screens, shows under an answer. */
-
-.user-content {
-  position: relative;
-}
-
-.message.assistant.reactable {
-  position: relative;
-}
-
+/* The agent's reaction sits on the person's message. */
 .reaction-badge {
+  position: absolute;
+  top: -12px;
+  left: -14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 28px;
   height: 24px;
-  margin-top: 10px;
   padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1528,69 +1522,112 @@ textarea:focus-visible {
   box-shadow: var(--shadow);
   font-size: 14px;
   line-height: 1;
-  cursor: pointer;
 }
 
-.reaction-badge.on-corner {
+.message-actions {
+  --message-action-size: 32px;
+  --reaction-option-size: 36px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.message-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--message-action-size);
+  height: var(--message-action-size);
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.message-action:focus-visible,
+.message-action[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.message-reaction {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.message-copy {
+  position: relative;
+}
+
+.message-copy-status {
   position: absolute;
-  top: -12px;
-  left: -14px;
-  margin: 0;
-  cursor: default;
+  inset-inline-start: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.message.user .message-copy-status {
+  inset-inline-start: auto;
+  inset-inline-end: calc(100% + 4px);
+}
+
+.message-copy-status.failed {
+  color: var(--error-text);
 }
 
 .reaction-picker {
   position: absolute;
-  top: calc(100% - 2px);
-  left: -4px;
+  bottom: calc(100% + 4px);
+  inset-inline-start: 0;
   z-index: 5;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  width: min(100%, calc(6 * var(--reaction-option-size) + 18px));
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-3px);
-  transition: opacity 120ms ease, transform 120ms ease;
 }
 
 .reaction-picker button {
-  width: 28px;
-  height: 28px;
+  display: grid;
+  place-items: center;
+  height: var(--reaction-option-size);
   border-radius: 50%;
   font-size: 16px;
   line-height: 1;
 }
 
-.reaction-picker button:hover {
+.reaction-picker button:focus-visible {
   background: var(--hover);
+}
+
+@media (hover: hover) {
+  .message-action:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .reaction-picker button:hover {
+    background: var(--hover);
+  }
 }
 
 .reaction-picker button[aria-pressed="true"] {
   background: var(--active);
 }
 
-.message.assistant.picking .reaction-picker,
-.message.assistant:focus-within .reaction-picker {
-  opacity: 1;
-  pointer-events: auto;
-  transform: none;
-}
-
-@media (hover: hover) {
-  .message.assistant:hover .reaction-picker {
-    opacity: 1;
-    pointer-events: auto;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .reaction-picker {
-    transition: none;
+@media (any-pointer: coarse) {
+  .message-actions {
+    --message-action-size: 44px;
+    --reaction-option-size: 44px;
   }
 }
 

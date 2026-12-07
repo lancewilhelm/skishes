@@ -1015,11 +1015,14 @@ agent can react to the person's message, including in place of a text reply.
   the other side's. `Message.reaction` is the person's emoji on an assistant message and
   the agent's on a user message. Cards and streaming messages have none. Setting a new
   reaction replaces the old one.
-- **Person.** In the web app, hovering over a finished answer (or a long press on a touch
-  screen) shows a picker with 👍 ❤️ 😂 😮 😢 🙏. Tapping the current reaction removes it.
-  The reaction shows as a small badge under the answer.
+- **Person.** Choose the emoji-plus button under a finished answer to open the picker
+  with 👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon. Selecting
+  that emoji again removes it.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
+- **Copy.** Use **Copy message** under a person's text or under an answer that has
+  stopped streaming. It copies the original text to the clipboard, including Markdown
+  and line breaks.
 - **The agent learns on its next turn.** A reaction does not start a turn. With the
   person's next message, Staf adds one note to the prompt, such as `[Staf: since your
   last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that
@@ -1057,9 +1060,8 @@ The remaining ideas have no assigned slice or release date.
   The feed's model picker already shows the last reply's context usage.
 - **Google Drive integration** (opt-in read and approval-gated write tools per agent,
   reusing the Google OAuth client from Gmail and Calendar).
-- **Copy message and copy conversation** (per-message copy button on hover/tap plus a
-  one-click "Copy conversation" Markdown export in the thread header or menu for sharing
-  and debugging).
+- **Copy conversation** (a one-click Markdown export from the thread header or menu for
+  sharing and debugging).
 - **An Expo app and more plugins.**
 
 ## Known gaps
