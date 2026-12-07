@@ -43,7 +43,9 @@ tab or download the file. The CLI and messaging apps show the reply text instead
 
 **Personal apps.** Ask an agent to make an app that you keep, such as a
 budget calculator. The agent writes it to `apps/<slug>/index.html` in its workspace, and
-the app appears as a tab next to **Feed** and **Threads**, named after the page's title.
+the app appears in the agent's **Apps** tab, next to **Feed** and **Threads**, named after
+the page's title. Choose an app there to open it, and use the back button to return to the
+list.
 Ask the agent for changes, and the open app reloads when the agent's turn ends. Staf saves
 a version after every change. **History** lists them, and you can open an old version and
 restore it. A restore is saved as a new version, so you can undo it too.
@@ -67,7 +69,7 @@ the page keeps today's data. While you view an old version from **History**, the
 read its data but not change it.
 
 A widget in a reply has a **Keep as app** button. It copies the page into a new app on
-that agent and opens its tab.
+that agent and opens it.
 
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
 file tools and command sandbox protect these files from changes by the agent.
