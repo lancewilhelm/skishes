@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DEFAULT_PERSON_ID } from "../store.ts";
 
 /** How the currently active turn was started. */
-export type RunTrigger = "chat" | "schedule";
+export type RunTrigger = "chat" | "schedule" | "agent";
 
 /** Prefix for thread IDs used by background script runs (no conversation thread open). */
 export const SCRIPT_THREAD_PREFIX = "script:";
@@ -21,6 +21,14 @@ export interface RunContext {
   trigger: RunTrigger;
   taskId: string | null;
   signal?: AbortSignal;
+  /** Display name of the running agent (used on surfaced approval cards). */
+  agentName?: string;
+  /** When delegated by another agent, the top-level conversation where approval cards surface. */
+  surfaceThreadId?: string;
+  surfaceMessageId?: string;
+  surfaceAgentId?: string;
+  /** Ordered agent IDs in the active delegation chain (prevents cycles and bounds depth). */
+  delegationChain?: readonly string[];
 }
 
 /**

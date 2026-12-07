@@ -68,12 +68,15 @@ function newestFirst(threads: ThreadSummary[]): ThreadSummary[] {
 }
 
 /**
- * A thread that belongs in the sidebar under its agent: open, and not the feed. A scheduled
- * run reports to the feed, so it shows here only while it waits for the person.
+ * A thread that belongs in the sidebar under its agent: open, and not the feed. Scheduled
+ * runs and inter-agent delegations show here only while they wait for the person.
  */
 function isSidebarThread(thread: ThreadSummary): boolean {
   if (!isListedThread(thread) || thread.settledAt !== null) return false;
-  return thread.source !== "schedule" || (thread.pendingRequests ?? 0) > 0;
+  if (thread.source === "schedule" || thread.source === "agent") {
+    return (thread.pendingRequests ?? 0) > 0;
+  }
+  return true;
 }
 
 /** Everything the sidebar shows, derived from the thread list, in the agents' own order. */
@@ -132,6 +135,7 @@ const ORIGIN_LABELS: Record<ThreadSource, string> = {
   discord: "Started on Discord",
   slack: "Started on Slack",
   schedule: "Scheduled run",
+  agent: "From another agent",
 };
 
 /** Where a thread started, as the Threads tab says it. */

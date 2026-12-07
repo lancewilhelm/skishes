@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { Activities } from "./Activities.tsx";
+import { AgentDelegations } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
@@ -134,10 +135,20 @@ function AssistantMessage({
   const thinking = streaming && !message.text && !message.activities.some((a) => a.status === "running");
   const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
 
+  const delegations = useMemo(
+    () => message.activities.filter((activity) => activity.kind === "agent" && Boolean(activity.delegation)),
+    [message.activities],
+  );
+  const otherActivities = useMemo(
+    () => message.activities.filter((activity) => !(activity.kind === "agent" && Boolean(activity.delegation))),
+    [message.activities],
+  );
+
   return (
     <div className="message assistant">
+      <AgentDelegations activities={delegations} threadId={message.threadId} />
       <Activities
-        activities={message.activities}
+        activities={otherActivities}
         streaming={streaming}
         startedAt={message.createdAt}
         completedAt={message.completedAt}

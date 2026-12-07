@@ -14,7 +14,7 @@ export type MessagingPlatform = "discord" | "slack";
  * direct message to the agent's Discord or Slack bot. Each agent has one feed per person: its
  * ongoing conversation, which also collects report cards and notices about new bot threads.
  */
-export type ThreadSource = "feed" | "chat" | "schedule" | MessagingPlatform;
+export type ThreadSource = "feed" | "chat" | "schedule" | "agent" | MessagingPlatform;
 
 export interface ThreadSummary {
   id: string;
@@ -87,11 +87,30 @@ export type ActivityKind =
   | "command"
   | "tool"
   | "file"
+  | "agent"
   | "note"
   | "reasoning"
   | "other";
 
 export type ActivityStatus = "running" | "done" | "failed";
+
+/** Metadata for one inter-agent message step, shown as a clickable avatar notice. */
+export interface AgentDelegation {
+  targetAgentId: string;
+  targetAgentName: string;
+  /** Snapshot of the target's avatar in case the agent is later deleted. */
+  targetAvatar?: AgentAvatar;
+  /** The message sent to the target agent. */
+  prompt: string;
+  /** The delegated thread ID once created. */
+  threadId?: string;
+  /** The target agent's reply text, or null when it stayed quiet (STAF_NO_REPLY). */
+  reply?: string | null;
+  /** True when the target agent decided no reply was warranted. */
+  quiet?: boolean;
+  /** Error text when the delegated turn failed. */
+  error?: string;
+}
 
 /** One step that the agent took while it answered, such as a web search. */
 export interface Activity {
@@ -101,6 +120,8 @@ export interface Activity {
   title: string;
   /** Optional longer text, shown only when someone opens the step. */
   detail?: string;
+  /** Populated when kind is "agent" (a message_agent call). */
+  delegation?: AgentDelegation;
   status: ActivityStatus;
   startedAt: number;
   completedAt?: number;

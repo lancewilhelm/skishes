@@ -57,8 +57,11 @@ describe("sidebar model", () => {
       makeThread({ id: "quiet run", source: "schedule", updatedAt: 20 }),
       makeThread({ id: "run with a proposal", source: "schedule", pendingProposals: 2, updatedAt: 30 }),
       makeThread({ id: "waiting run", source: "schedule", pendingRequests: 1, updatedAt: 10 }),
+      makeThread({ id: "agent delegation", source: "agent", updatedAt: 40 }),
+      makeThread({ id: "waiting delegation", source: "agent", pendingRequests: 1, updatedAt: 5 }),
     ];
-    expect(ids(sidebarModel(threads, AGENTS, "staf").openThreads)).toEqual(["waiting run"]);
+    expect(ids(sidebarModel(threads, AGENTS, "staf").openThreads)).toEqual(["waiting run", "waiting delegation"]);
+    expect(threadOriginLabel("agent")).toBe("From another agent");
   });
 
   test("lists at most 8 open threads under the agent", () => {

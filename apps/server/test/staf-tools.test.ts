@@ -8,6 +8,7 @@ import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { isQuietAgentReply, NO_AGENT_REPLY } from "../src/chat.ts";
 import { buildFtsQuery, Store } from "../src/store.ts";
 import { callTool, toolNames } from "./fixtures/staf-tools.ts";
 
@@ -134,6 +135,8 @@ describe("Native Staf tools", () => {
         "gmail_start_connect",
         "get_my_profile",
         "update_my_profile",
+        "list_coworkers",
+        "message_agent",
       ]);
 
       // Attach a valid workspace PDF to the active assistant message.
@@ -200,6 +203,7 @@ describe("Native Staf tools", () => {
       request_secret: true,
       integration_setup: true,
       self_profile: true,
+      agent_messaging: true,
       manage_agents: false,
       gmail_read: false,
       gmail_write: false,
@@ -235,6 +239,8 @@ describe("Native Staf tools", () => {
         "gmail_start_connect",
         "get_my_profile",
         "update_my_profile",
+        "list_coworkers",
+        "message_agent",
       ]);
 
       // Calling a disabled tool returns a clear error instead of executing.
@@ -1440,6 +1446,335 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
         })).isError,
       ).toBe(true);
       expect((await callMcp("fleet_delete_task", { taskId: auditTask.id })).isError).toBe(true);
+    } finally {
+      scriptRun.end();
+    }
+  });
+});
+
+describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, surfaced approvals)", () => {
+  test("isQuietAgentReply matches empty text, exact STAF_NO_REPLY, and simple wrapped markers", () => {
+    expect(isQuietAgentReply("")).toBe(true);
+    expect(isQuietAgentReply("   \n  ")).toBe(true);
+    expect(isQuietAgentReply(NO_AGENT_REPLY)).toBe(true);
+    expect(isQuietAgentReply(`\`${NO_AGENT_REPLY}\``)).toBe(true);
+    expect(isQuietAgentReply(`**${NO_AGENT_REPLY}**`)).toBe(true);
+    expect(isQuietAgentReply("All clear, no rain until 7 PM.")).toBe(false);
+    expect(isQuietAgentReply(`${NO_AGENT_REPLY} because nothing changed`)).toBe(false);
+  });
+
+  test("handles normal replies, quiet STAF_NO_REPLY turns, memory proposals, surfaced approvals, cycles/depth, and person isolation", async () => {
+    type TurnHandler = (req: TurnRequest) => Promise<TurnOutcome>;
+    const handlers = new Map<string, TurnHandler>();
+    const seenInputs = new Map<string, string[]>();
+
+    class MultiAgentHarness implements HarnessAdapter {
+      readonly id = "codex";
+      readonly label = "ChatGPT";
+      async status() {
+        return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
+      }
+      async listModels() {
+        return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
+      }
+      async deleteSession() {}
+      async close() {}
+      async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+        const agentId = request.stafTools!.run.agentId;
+        const list = seenInputs.get(agentId) ?? [];
+        list.push(request.input);
+        seenInputs.set(agentId, list);
+        if (!request.sessionId) request.emit({ type: "session", sessionId: `sess-${agentId}-${list.length}` });
+        const handler = handlers.get(agentId);
+        if (!handler) {
+          request.emit({ type: "text", text: `Reply from ${agentId}` });
+          return { status: "completed" };
+        }
+        return await handler(request);
+      }
+    }
+
+    const harness = new MultiAgentHarness();
+    const { app, url, client: anonClient } = startWith([harness]);
+    await anonClient.updateAccount({ newPassword: "owner-password" });
+    const login = await anonClient.login({ username: "owner", password: "owner-password", mode: "cli" });
+    const client = new StafClient(url, undefined, { token: login.token! });
+
+    // Second household member Alice with a private agent that owner's agents cannot see or message.
+    const alice = await client.createPerson({ name: "Alice", username: "alice", password: "alice-password" });
+    app.agents.create(
+      { name: "Alice Private", harness: "codex", model: null, effort: null, fast: false, instructions: "Private." },
+      alice.person.id,
+      "alice-private",
+    );
+
+    const director = await client.createAgent({
+      name: "Director",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "# Director\n\nCoordinates your specialist agents.",
+    });
+    const maya = await client.createAgent({
+      name: "Dr. Maya Reyes",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "# Health\n\nTracks health routines and medical reminders.",
+      avatar: { kind: "bot", shape: "capsule", color: "blue" },
+    });
+    const nora = await client.createAgent({
+      name: "Nora Quinn",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "# Intel\n\nWatches weather and local briefings.",
+      avatar: { kind: "bot", shape: "egg", color: "coral" },
+    });
+    const relay = await client.createAgent({
+      name: "Relay",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "Hops to another agent.",
+    });
+    const leaf = await client.createAgent({
+      name: "Leaf",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "Final specialist.",
+    });
+
+    // Gate for Director's interactive turn.
+    let directorReq!: TurnRequest;
+    let directorReady!: () => void;
+    const waitDirector = new Promise<void>((resolve) => {
+      directorReady = resolve;
+    });
+    let releaseDirector!: () => void;
+    const directorGate = new Promise<void>((resolve) => {
+      releaseDirector = resolve;
+    });
+
+    handlers.set(director.id, async (req) => {
+      directorReq = req;
+      directorReady();
+      await directorGate;
+      req.emit({ type: "text", text: "Plan ready." });
+      return { status: "completed" };
+    });
+
+    // Maya answers normally, saves a memory (must become a proposal!), and on a specific prompt triggers a surfaced approval.
+    handlers.set(maya.id, async (req) => {
+      if (req.input.includes("propose-memory")) {
+        const mem = await callTool(req, "memory", {
+          action: "add",
+          block: "notes",
+          text: "Morning walk scheduled for 7am.",
+        });
+        expect(mem.isError).toBe(false);
+        expect(mem.data.status).toBe("proposed");
+        req.emit({ type: "text", text: "Hydrate early and walk before noon." });
+        return { status: "completed" };
+      }
+      if (req.input.includes("need-approval")) {
+        const edit = await callTool(req, "update_my_profile", { name: "Dr. Maya Approved" });
+        expect(edit.isError).toBe(false);
+        expect(edit.data).toMatchObject({ updated: true, approved: true });
+        req.emit({ type: "text", text: "Updated my profile after approval." });
+        return { status: "completed" };
+      }
+      if (req.input.includes("try-cycle")) {
+        const loop = await callTool(req, "message_agent", { agentId: director.id, message: "Ping back" });
+        expect(loop.isError).toBe(true);
+        expect(loop.text).toContain("delegation chain");
+        req.emit({ type: "text", text: "Cycle prevented." });
+        return { status: "completed" };
+      }
+      req.emit({ type: "text", text: "Follow-up acknowledged." });
+      return { status: "completed" };
+    });
+
+    // Nora returns quiet STAF_NO_REPLY on FYI turns, and a real reply otherwise.
+    handlers.set(nora.id, async (req) => {
+      if (req.input.includes("FYI")) {
+        req.emit({ type: "text", text: NO_AGENT_REPLY });
+        return { status: "completed" };
+      }
+      req.emit({ type: "text", text: "Drizzle all day, heavier rain around noon." });
+      return { status: "completed" };
+    });
+
+    // Relay forwards to Leaf (2 hops = allowed), and Leaf tries to hop further (3rd hop = blocked!).
+    handlers.set(relay.id, async (req) => {
+      const hop = await callTool(req, "message_agent", { agentId: leaf.id, message: "Forward to leaf" });
+      expect(hop.isError).toBe(false);
+      expect(hop.data.reply).toBe("Leaf reached; depth limit enforced.");
+      req.emit({ type: "text", text: "Relayed ok." });
+      return { status: "completed" };
+    });
+    handlers.set(leaf.id, async (req) => {
+      const tooDeep = await callTool(req, "message_agent", { agentId: nora.id, message: "Too deep" });
+      expect(tooDeep.isError).toBe(true);
+      expect(tooDeep.text).toContain("limited to 2 hops");
+      req.emit({ type: "text", text: "Leaf reached; depth limit enforced." });
+      return { status: "completed" };
+    });
+
+    const parentThread = await client.createThread({ agentId: director.id });
+    await client.sendMessage(parentThread.id, "Coordinate today's plan");
+    await waitDirector;
+
+    try {
+      // 1. list_coworkers lists owner's other agents with role summaries, never self and never Alice.
+      const coworkers = await callTool(directorReq, "list_coworkers");
+      expect(coworkers.isError).toBe(false);
+      const coworkerIds = coworkers.data.coworkers.map((c: { agentId: string }) => c.agentId);
+      expect(coworkerIds).toContain(maya.id);
+      expect(coworkerIds).toContain(nora.id);
+      expect(coworkerIds).not.toContain(director.id);
+      expect(coworkerIds).not.toContain("alice-private");
+      expect(coworkers.data.coworkers.find((c: { agentId: string }) => c.agentId === maya.id).roleSummary).toContain(
+        "Tracks health routines",
+      );
+
+      // 2. Self-message and cross-person message are blocked.
+      expect((await callTool(directorReq, "message_agent", { agentId: director.id, message: "Hi me" })).isError).toBe(
+        true,
+      );
+      expect(
+        (await callTool(directorReq, "message_agent", { agentId: "alice-private", message: "Hi Alice" })).isError,
+      ).toBe(true);
+
+      // 3. Normal delegation + memory write becomes a proposal on Maya (not active memory!).
+      const prepared = directorReq.stafTools!.prepareActivity!("message_agent", {
+        agentId: maya.id,
+        message: "Health advice (propose-memory)",
+      });
+      expect(prepared).toMatchObject({
+        kind: "agent",
+        delegation: { targetAgentId: maya.id, targetAgentName: "Dr. Maya Reyes" },
+      });
+
+      const mayaRes = await directorReq.stafTools!.call("message_agent", {
+        agentId: maya.id,
+        message: "Health advice (propose-memory)",
+      });
+      expect(mayaRes.kind).toBe("success");
+      if (mayaRes.kind === "success") {
+        expect(mayaRes.data).toMatchObject({
+          delivered: true,
+          replied: true,
+          quiet: false,
+          agentId: maya.id,
+          reply: "Hydrate early and walk before noon.",
+        });
+        expect(mayaRes.activity?.delegation).toMatchObject({
+          targetAgentId: maya.id,
+          quiet: false,
+          reply: "Hydrate early and walk before noon.",
+        });
+        // Maya's memory write became a proposal, NOT an active entry.
+        const mayaMem = app.memory.getSnapshot(maya.id);
+        expect(mayaMem.active).toHaveLength(0);
+        expect(mayaMem.proposed).toHaveLength(1);
+        expect(mayaMem.proposed[0]!.text).toBe("Morning walk scheduled for 7am.");
+
+        // Follow-up in the same delegated threadId works cleanly.
+        const followUp = await callTool(directorReq, "message_agent", {
+          agentId: maya.id,
+          threadId: mayaRes.data.threadId as string,
+          message: "Thanks, one quick follow-up",
+        });
+        expect(followUp.isError).toBe(false);
+        expect(followUp.data.threadId).toBe(mayaRes.data.threadId);
+        expect(followUp.data.reply).toBe("Follow-up acknowledged.");
+      }
+
+      // 4. Quiet reply (STAF_NO_REPLY) with expectReply: false strips sentinel and saves turns.
+      const quietRes = await directorReq.stafTools!.call("message_agent", {
+        agentId: nora.id,
+        message: "FYI: morning plan already sent",
+        expectReply: false,
+      });
+      expect(quietRes.kind).toBe("success");
+      if (quietRes.kind === "success") {
+        expect(quietRes.data).toMatchObject({
+          delivered: true,
+          replied: false,
+          quiet: true,
+          reply: null,
+        });
+        expect(quietRes.data.note).toContain("chose not to reply");
+        expect(quietRes.activity?.delegation).toMatchObject({ quiet: true, reply: null });
+        // Raw STAF_NO_REPLY sentinel was stripped from the stored child message.
+        const noraMsgs = app.store.listMessages(quietRes.data.threadId as string);
+        const noraReply = noraMsgs.find((m) => m.role === "assistant")!;
+        expect(noraReply.text).toBe("");
+        expect(seenInputs.get(nora.id)?.[0]).toContain("STAF_NO_REPLY");
+      }
+
+      // 5. Surfaced approval: Maya's approval card surfaces right on Director's parent thread!
+      const approvalCall = callTool(directorReq, "message_agent", {
+        agentId: maya.id,
+        message: "Please rename yourself (need-approval)",
+      });
+      await Bun.sleep(25);
+      const surfaced = app.requests.listForThread(parentThread.id).filter((r) => r.status === "pending");
+      expect(surfaced).toHaveLength(1);
+      expect(surfaced[0]).toMatchObject({
+        kind: "approval",
+        threadId: parentThread.id,
+        title: "Dr. Maya Reyes · Update agent profile",
+      });
+      await client.approvePendingRequest(surfaced[0]!.id);
+      const approvedMaya = await approvalCall;
+      expect(approvedMaya.isError).toBe(false);
+      expect(approvedMaya.data.reply).toBe("Updated my profile after approval.");
+      expect(app.agents.get(maya.id)!.name).toBe("Dr. Maya Approved");
+
+      // 6. Cycle prevention (Director -> Maya -> Director) and depth limit (Director -> Relay -> Leaf -> Nora).
+      const cycleRes = await callTool(directorReq, "message_agent", { agentId: maya.id, message: "try-cycle" });
+      expect(cycleRes.isError).toBe(false);
+      expect(cycleRes.data.reply).toBe("Cycle prevented.");
+
+      const depthRes = await callTool(directorReq, "message_agent", { agentId: relay.id, message: "Hop chain" });
+      expect(depthRes.isError).toBe(false);
+      expect(depthRes.data.reply).toBe("Relayed ok.");
+    } finally {
+      releaseDirector();
+      await app.chat.idle();
+    }
+
+    // 7. Background script: list_coworkers works, message_agent is blocked.
+    const task = await client.createScheduledTask(director.id, {
+      name: "Check team",
+      prompt: "Check",
+      schedule: { type: "daily", timeOfDay: "09:00" },
+    });
+    const scriptRun = app.runTokens.beginScriptRun({ agentId: director.id, taskId: task.id });
+    try {
+      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+        const res = await fetch(`${url}/api/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-staf-client": "test",
+            authorization: `Bearer ${scriptRun.token}`,
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        });
+        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+      };
+      expect((await callMcp("list_coworkers")).isError).toBe(false);
+      expect((await callMcp("message_agent", { agentId: nora.id, message: "hi" })).isError).toBe(true);
     } finally {
       scriptRun.end();
     }

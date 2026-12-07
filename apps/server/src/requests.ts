@@ -67,31 +67,51 @@ export class PendingRequestService {
   ): Promise<ApprovalDecision> {
     run.signal?.throwIfAborted();
     const id = crypto.randomUUID();
-    const details = (input.details ?? []).slice(0, 16);
+    const surfaceThreadId = run.surfaceThreadId ?? run.threadId;
+    const surfaceMessageId = run.surfaceMessageId ?? run.messageId;
+    const surfaceAgentId = run.surfaceAgentId ?? run.agentId;
+    const delegated = surfaceThreadId !== run.threadId;
+    const requesterLabel = run.agentName ?? run.agentId;
+    const baseTitle = input.title.trim() || "Approval required";
+    const title = delegated ? `${requesterLabel} · ${baseTitle}` : baseTitle;
+    const details = [
+      ...(delegated ? [{ label: "Requested by", value: requesterLabel }] : []),
+      ...(input.details ?? []),
+    ].slice(0, 16);
     const created = this.store.createPendingRequest({
       id,
       personId: run.personId,
       kind: "approval",
-      threadId: run.threadId,
-      messageId: run.messageId,
-      agentId: run.agentId,
+      threadId: surfaceThreadId,
+      messageId: surfaceMessageId,
+      agentId: surfaceAgentId,
       toolName: input.toolName,
-      title: input.title.trim() || "Approval required",
+      title,
       payload: {
         summary: input.summary.trim(),
         details,
       },
     });
-    this.store.publishReport(run.threadId);
-    this.publishChange(run.personId, run.threadId, run.agentId);
+    this.store.publishReport(surfaceThreadId);
+    this.publishChange(run.personId, surfaceThreadId, surfaceAgentId);
     this.onCreated?.(publicPendingRequest(created), run.personId);
 
     return new Promise<ApprovalDecision>((resolve) => {
+      const onAbort = () => {
+        if (!this.waiters.has(id)) return;
+        this.store.resolvePendingRequest(id, { status: "cancelled", resolutionNote: "The turn was stopped." });
+        this.finishWaiter(id, { decision: "cancelled", note: "The turn was stopped." } satisfies ApprovalDecision);
+        this.publishChange(run.personId, surfaceThreadId, surfaceAgentId);
+      };
+      if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
       this.waiters.set(id, {
         kind: "approval",
-        threadId: run.threadId,
-        agentId: run.agentId,
-        resolve: resolve as (value: unknown) => void,
+        threadId: surfaceThreadId,
+        agentId: surfaceAgentId,
+        resolve: (value: unknown) => {
+          if (run.signal) run.signal.removeEventListener("abort", onAbort);
+          resolve(value as ApprovalDecision);
+        },
       });
     });
   }

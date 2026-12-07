@@ -8,6 +8,7 @@ export type StafToolId =
   | "request_secret"
   | "integration_setup"
   | "self_profile"
+  | "agent_messaging"
   | "manage_agents"
   | "gmail_read"
   | "gmail_write"
@@ -99,6 +100,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     description:
       "Read and update this agent's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Changes apply immediately in chat and wait for your approval during scheduled runs.",
     mcpTools: ["get_my_profile", "update_my_profile"],
+    defaultEnabled: true,
+  },
+  {
+    id: "agent_messaging",
+    name: "Message other agents",
+    description:
+      "List your other agents and message them to gather information or delegate bounded work. Contacted agents keep their own permissions, can stay quiet when no reply is needed, propose memory changes for review, and surface approvals in this conversation.",
+    mcpTools: ["list_coworkers", "message_agent"],
     defaultEnabled: true,
   },
   {
