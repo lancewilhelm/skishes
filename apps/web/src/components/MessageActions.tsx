@@ -4,10 +4,19 @@ import { useDismiss } from "../hooks.ts";
 import { reactToMessage } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
+/**
+ * A message's reaction and copy actions. With a mouse or keyboard they sit in a footer that
+ * hover reveals. On a touch screen, a long press on the message sets `menuOpen`, and they open
+ * in a sheet at the bottom of the screen instead.
+ */
 export function MessageActions({
   message,
+  menuOpen,
+  onMenuClose,
 }: {
   message: Pick<Message, "id" | "threadId" | "role" | "status" | "text" | "reaction">;
+  menuOpen: boolean;
+  onMenuClose: () => void;
 }) {
   const assistant = message.role === "assistant";
   const canReact = assistant && message.status === "complete";
@@ -19,6 +28,7 @@ export function MessageActions({
   const pickerId = useId();
   const reactionControl = useRef<HTMLDivElement>(null);
   const reactionButton = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
 
   useDismiss(picking, reactionControl, () => setPicking(false));
   useEffect(() => {
@@ -31,6 +41,10 @@ export function MessageActions({
     row.addEventListener("mouseleave", closeOnLeave);
     return () => row.removeEventListener("mouseleave", closeOnLeave);
   }, [picking]);
+  useEffect(() => {
+    const element = sheet.current;
+    if (menuOpen && element && !element.open) element.showModal();
+  }, [menuOpen]);
   useEffect(() => {
     if (copyStatus !== "copied") return;
     const timer = window.setTimeout(() => setCopyStatus("idle"), 2500);
@@ -47,15 +61,63 @@ export function MessageActions({
     reactionButton.current?.focus({ preventScroll: true });
   }
 
-  async function copy() {
-    if (copyStatus === "copying") return;
+  function react(emoji: string) {
+    void reactToMessage(message.threadId, message.id, emoji === message.reaction ? null : emoji);
+  }
+
+  async function copy(): Promise<boolean> {
+    if (copyStatus === "copying") return false;
     setCopyStatus("copying");
     try {
       const copied = await copyText(message.text);
       setCopyStatus(copied ? "copied" : "failed");
+      return copied;
     } catch {
       setCopyStatus("failed");
+      return false;
     }
+  }
+
+  if (menuOpen) {
+    return (
+      <dialog
+        ref={sheet}
+        className="message-sheet"
+        aria-label="Message actions"
+        onCancel={(event) => {
+          event.preventDefault();
+          onMenuClose();
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onMenuClose();
+        }}
+      >
+        {canReact && (
+          <QuickReactions
+            current={message.reaction}
+            onPick={(emoji) => {
+              onMenuClose();
+              react(emoji);
+            }}
+          />
+        )}
+        {canCopy && (
+          <div className="message-sheet-items">
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                void copy().then((copied) => copied && onMenuClose());
+              }}
+            >
+              <Icon name="copy" size={18} />
+              <span className="menu-label">{copyStatus === "failed" ? "Couldn’t copy" : "Copy"}</span>
+            </button>
+          </div>
+        )}
+      </dialog>
+    );
   }
 
   return (
@@ -90,22 +152,14 @@ export function MessageActions({
             {message.reaction && <span className="message-reaction" aria-hidden="true">{message.reaction}</span>}
           </button>
           {picking && (
-            <div className="reaction-picker" id={pickerId} role="group" aria-label="Quick reactions">
-              {QUICK_REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  aria-label={`React ${emoji}`}
-                  aria-pressed={emoji === message.reaction}
-                  onClick={() => {
-                    closePicker();
-                    void reactToMessage(message.threadId, message.id, emoji === message.reaction ? null : emoji);
-                  }}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
+            <QuickReactions
+              id={pickerId}
+              current={message.reaction}
+              onPick={(emoji) => {
+                closePicker();
+                react(emoji);
+              }}
+            />
           )}
         </div>
       )}
@@ -124,6 +178,32 @@ export function MessageActions({
           <span className={`message-copy-status ${copyStatus}`} role="status">{copyFeedback}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+function QuickReactions({
+  id,
+  current,
+  onPick,
+}: {
+  id?: string;
+  current: string | undefined;
+  onPick: (emoji: string) => void;
+}) {
+  return (
+    <div className="reaction-picker" id={id} role="group" aria-label="Quick reactions">
+      {QUICK_REACTIONS.map((emoji) => (
+        <button
+          key={emoji}
+          type="button"
+          aria-label={`React ${emoji}`}
+          aria-pressed={emoji === current}
+          onClick={() => onPick(emoji)}
+        >
+          {emoji}
+        </button>
+      ))}
     </div>
   );
 }
