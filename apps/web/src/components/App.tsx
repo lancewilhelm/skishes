@@ -6,7 +6,6 @@ import {
   openConversation,
   openSettings,
   showAppSource,
-  startThread,
   toggleAppPanel,
   useAuth,
   useStore,
@@ -137,18 +136,48 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
     </button>
   );
 
+  const menu = (
+    <button
+      type="button"
+      className="icon-button view-head-menu"
+      onClick={onMenu}
+      aria-controls="agent-sidebar"
+      aria-expanded={menuOpen}
+      aria-label="Open menu"
+    >
+      <Icon name="menu" />
+    </button>
+  );
+
+  if (page.kind === "feed" || page.kind === "threads" || page.kind === "apps") {
+    return (
+      <header className="view-head">
+        <div className="column view-head-agent">
+          {menu}
+          {agent && <AgentAvatar agent={agent} size={30} follow className="agent-avatar view-head-avatar" />}
+          <h1 className="view-head-title">{name}</h1>
+          <div className="view-tabs" role="tablist" aria-label={name}>
+            {AGENT_TABS.map((tab) => (
+              <button
+                key={tab.kind}
+                type="button"
+                role="tab"
+                aria-selected={page.kind === tab.kind}
+                className={page.kind === tab.kind ? "selected" : undefined}
+                onClick={() => openAgent(view.agentId, { kind: tab.kind })}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+    );
+  }
+
   return (
-    <header className="view-head">
-      <button
-        type="button"
-        className="icon-button view-head-menu"
-        onClick={onMenu}
-        aria-controls="agent-sidebar"
-        aria-expanded={menuOpen}
-        aria-label="Open menu"
-      >
-        <Icon name="menu" />
-      </button>
+    <header className="view-head view-head-detail">
+      {menu}
       {page.kind === "thread" ? (
         <>
           {back}
@@ -161,7 +190,7 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
           {back}
           <h1 className="view-head-title">New thread with {name}</h1>
         </>
-      ) : page.kind === "app" ? (
+      ) : (
         <>
           <button
             type="button"
@@ -174,7 +203,7 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
             <span className="view-head-back-label">Apps</span>
           </button>
           <h1 className="view-head-title">{appName ?? "App"}</h1>
-          <div className="view-head-actions app-head-actions">
+          <div className="app-head-actions">
             <button
               type="button"
               className="icon-button"
@@ -205,39 +234,6 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
             >
               <Icon name="history" size={16} />
             </button>
-          </div>
-        </>
-      ) : (
-        <>
-          {agent && <AgentAvatar agent={agent} size={30} follow className="agent-avatar view-head-avatar" />}
-          <h1 className="view-head-title">{name}</h1>
-          <div className="view-tabs" role="tablist" aria-label={name}>
-            {AGENT_TABS.map((tab) => (
-              <button
-                key={tab.kind}
-                type="button"
-                role="tab"
-                aria-selected={page.kind === tab.kind}
-                className={page.kind === tab.kind ? "selected" : undefined}
-                onClick={() => openAgent(view.agentId, { kind: tab.kind })}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div className="view-head-actions">
-            {page.kind === "threads" && (
-              <button
-                type="button"
-                className="icon-button view-head-button"
-                onClick={() => startThread(view.agentId)}
-                aria-label="New thread"
-                title="New thread"
-              >
-                <Icon name="compose" size={16} />
-                <span>New thread</span>
-              </button>
-            )}
           </div>
         </>
       )}

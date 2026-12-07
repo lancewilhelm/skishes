@@ -603,8 +603,18 @@ textarea:focus-visible {
   align-items: center;
   gap: 8px;
   min-height: 52px;
-  padding: 8px 16px;
+  padding-block: 8px;
   border-bottom: 1px solid var(--line);
+}
+
+.view-head-detail {
+  padding-inline: 16px;
+}
+
+.view-head-agent {
+  display: flex;
+  align-items: center;
+  gap: inherit;
 }
 
 .view-head-menu {
@@ -679,32 +689,11 @@ textarea:focus-visible {
   color: var(--accent-text);
 }
 
-.view-head-actions {
-  display: flex;
-  flex: 0 0 112px;
-  min-height: 36px;
-  justify-content: flex-end;
-}
-
-.view-head-button {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding-inline: 8px;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 550;
-}
-
 /* An open app's Chat, Source, and History buttons. */
-.view-head-actions.app-head-actions {
-  flex-basis: auto;
-}
-
-.view-head-button[aria-pressed="true"] {
-  background: var(--active);
+.app-head-actions {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 36px;
 }
 
 .compaction-form {
@@ -1030,11 +1019,24 @@ textarea:focus-visible {
 
 /* The Threads tab */
 
+.threads-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block: 32px 12px;
+}
+
+.threads-view .messages {
+  padding-top: 0;
+}
+
 .threads-search {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
   padding: 8px 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1056,6 +1058,14 @@ textarea:focus-visible {
   font: inherit;
   font-size: 15px;
   color: var(--text);
+}
+
+.threads-new {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .threads-group h2 {
@@ -1119,10 +1129,7 @@ textarea:focus-visible {
 }
 
 .hero {
-  width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 0 20px 12vh;
+  padding-bottom: 12vh;
 }
 
 .hero h1 {
@@ -1478,6 +1485,29 @@ textarea:focus-visible {
   background: linear-gradient(to bottom, transparent, var(--bg) 30%);
 }
 
+.reply-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.reply-status:not(:empty) {
+  padding: 0 12px 8px;
+}
+
+.reply-status-avatar {
+  flex: none;
+}
+
+.reply-status-time {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .message {
   margin: 0 0 28px;
 }
@@ -1532,6 +1562,14 @@ textarea:focus-visible {
   align-items: center;
   gap: 2px;
   margin-top: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.message:hover .message-actions,
+.message-actions:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .message-action {
@@ -2092,52 +2130,6 @@ textarea:focus-visible {
   margin: 20px 0;
 }
 
-.prose.streaming > :last-child::after {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-left: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-  vertical-align: middle;
-  animation: pulse 1s ease-in-out infinite;
-}
-
-.thinking-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.thinking-time {
-  font-size: 12.5px;
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.thinking {
-  display: flex;
-  gap: 5px;
-  padding: 8px 0;
-}
-
-.thinking span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--faint);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.thinking span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.thinking span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
 .stopped {
   margin-top: 8px;
   font-size: 13px;
@@ -2354,16 +2346,6 @@ button.activity-head:hover {
 .notice.warn p {
   margin: 6px 0 0 24px;
   font-size: 13px;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 
 @keyframes shimmer {
@@ -3590,7 +3572,11 @@ button.link {
 
   .view-head {
     gap: 6px;
-    padding: calc(max(8px, env(safe-area-inset-top)) + var(--top-extra)) 12px 8px;
+    padding-block-start: calc(max(8px, env(safe-area-inset-top)) + var(--top-extra));
+  }
+
+  .view-head-detail {
+    padding-inline: 12px;
   }
 
   .view-head-menu {
@@ -3607,22 +3593,8 @@ button.link {
     padding: 3px 8px;
   }
 
-  .view-head-actions {
-    flex-basis: 44px;
-  }
-
-  .view-head-actions:empty {
-    display: none;
-  }
-
-  .view-head-button {
-    width: 44px;
-    height: 44px;
-    padding-inline: 0;
-  }
-
-  .view-head-button span {
-    display: none;
+  .threads-new {
+    min-height: 44px;
   }
 
   .app-panel {
@@ -3638,7 +3610,11 @@ button.link {
   }
 
   .column {
-    padding: 0 14px;
+    padding-inline: 14px;
+  }
+
+  .view-head-agent {
+    padding-inline: 12px max(12px, env(safe-area-inset-right));
   }
 
   .modal-scrim {

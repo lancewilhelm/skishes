@@ -3,12 +3,30 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. The message footer is hidden at rest
+
+Hover over a message to see its actions, so that idle conversations stay uncluttered.
+A tap on a touch screen or keyboard focus also reveals the footer. The reaction picker
+still opens from the emoji-plus button.
+
+## 2026-12-07. Show the agent's reply status above the message box
+
+The status row pairs the agent's avatar with what it is doing in the open conversation.
+That keeps the activity visible next to the message box while the transcript scrolls.
+The sidebar avatar continues to reflect what the agent is doing across its conversations.
+
 ## 2026-12-07. Message actions are in a footer
 
 Choose the emoji-plus button under a finished answer to open the reaction picker. The
 button gives the picker a visible entry point that works with a mouse, a touch screen,
 and a keyboard. The footer's **Copy message** button preserves the original text,
 including Markdown and line breaks, so that it can be pasted elsewhere.
+
+## 2026-12-07 — The agent header follows the chat column
+
+The avatar and name share the chat's left edge on desktop. The tabs share its right
+edge, or sit at the right edge of the screen on phones. **New thread** sits above the
+Threads list so the tabs stay in place as you switch views.
 
 ## 2026-12-07 — Show received inter-agent messages on the recipient agent's feed
 

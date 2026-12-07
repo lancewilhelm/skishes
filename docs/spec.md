@@ -142,7 +142,10 @@ script ends. Sandboxed scripts reach the tools through a private socket.
 
 - **Chat** works like a search-engine chat. A new thread shows the current agent's name
   above one large input. Answers stream in as Markdown. A single collapsed line, such as
-  "Searched the web · 4 steps", opens to show the activity.
+  "Searched the web · 4 steps", opens to show the activity. During a reply, a row above
+  the message box shows the current conversation's status beside the agent's avatar.
+  The row also shows when the agent needs you to answer a request. It clears when the
+  conversation has no active reply or request.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
@@ -164,7 +167,7 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   sidebar opens as a drawer on a phone.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
-  changed (such as "2h"). In a thread, the step summary and the thinking indicator show the
+  changed (such as "2h"). In a conversation, the step summary and the status row show the
   elapsed time of the answer.
 - **Turn stats:** Staf records foundational stats for each answer in `staf.db`: duration,
   time to first token, time to first activity, step count, session action (`new`,
@@ -681,12 +684,14 @@ Inbox and the two sidebar modes.
   its time. The dot is amber when the thread waits for the person and blue when it has
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
-- **Threads tab.** The agent's header has **Feed** and **Threads** tabs. The Threads tab
-  lists every thread for the agent, open and settled, with where each one started, and
-  has a search box. The tabs stay in the same position as the header's actions change.
-- **Starting a thread.** Choose **New thread** in the Threads header. Sending a message
-  from the Threads list also starts a thread. A new thread starts empty and leaves
-  nothing in the feed.
+- **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
+  and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
+  the tabs sit at the right edge of the screen with space for the safe area.
+- **Threads tab.** The Threads tab lists every thread for the agent, open and settled, with
+  where each one started. It has a search box when there are threads to search.
+- **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
+  from the Threads list also starts a thread. A new thread starts empty and leaves nothing
+  in the feed.
 - **Scheduled reports.** A run that reports posts a card to the feed with **Open run**
   and **Settle**. A reply in the feed's message box continues the conversation about it. The run is still kept as a thread that
   the card opens, but it does not appear among the open threads. Quiet runs post nothing.
@@ -1015,9 +1020,10 @@ agent can react to the person's message, including in place of a text reply.
   the other side's. `Message.reaction` is the person's emoji on an assistant message and
   the agent's on a user message. Cards and streaming messages have none. Setting a new
   reaction replaces the old one.
-- **Person.** Choose the emoji-plus button under a finished answer to open the picker
-  with 👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon. Selecting
-  that emoji again removes it.
+- **Person.** Hover over a message to reveal its footer, tap the message on a touch screen,
+  or tab to a footer button. Choose the emoji-plus button under a finished answer to open
+  the picker with 👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon.
+  Selecting that emoji again removes it.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has

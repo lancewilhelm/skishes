@@ -1,7 +1,8 @@
 # Agent avatars
 
 Each agent has an avatar that shows in the sidebar, in the bar above its feed and threads,
-and in its settings. An avatar is one of three kinds:
+and in its settings. During a reply, the avatar also appears in the status row above the
+message box. That avatar follows the open conversation. An avatar is one of three kinds:
 
 - **Bot** (the default): a small animated body with two eyes, and a smile if the person
   turns one on. It moves with what the agent
