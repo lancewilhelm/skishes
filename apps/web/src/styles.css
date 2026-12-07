@@ -331,7 +331,6 @@ textarea:focus-visible {
 
 .sidebar.collapsed .agent-row.current {
   background: var(--active);
-  box-shadow: inset 2px 0 var(--link);
 }
 
 .agent-badge {
