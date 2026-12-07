@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pantry widget</title>
+<style>
+  :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+  body { margin: 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 4px 8px; border-bottom: 1px solid #8884; text-align: left; }
+</style>
+</head>
+<body>
+<label>Filter rows <input id="filter" type="search" aria-label="Filter rows"></label>
+<p id="count"></p>
+<table>
+  <thead><tr><th>Item</th><th>Aisle</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<p id="probe">probe pending</p>
+<script>
+  const items = [["Apples", 1], ["Bread", 4], ["Carrots", 1], ["Dates", 6], ["Eggs", 9]];
+  const rows = document.getElementById("rows");
+  const filter = document.getElementById("filter");
+  const result = { type: "staf-verify-probe" };
+  function render() {
+    const query = filter.value.toLowerCase();
+    const shown = items.filter(([name]) => name.toLowerCase().includes(query));
+    rows.innerHTML = shown.map(([name, aisle]) => `<tr><td>${name}</td><td>${aisle}</td></tr>`).join("");
+    document.getElementById("count").textContent = `${shown.length} ${shown.length === 1 ? "row" : "rows"}`;
+  }
+  filter.addEventListener("input", render);
+  render();
+  try { result.cookie = document.cookie === "" ? "empty" : "readable"; } catch { result.cookie = "blocked"; }
+  fetch("/api/threads").then(() => "allowed", () => "blocked").then((outcome) => {
+    result.fetch = outcome;
+    document.getElementById("probe").textContent = `fetch ${result.fetch}, cookie ${result.cookie}`;
+    parent.postMessage(result, "*");
+  });
+</script>
+</body>
+</html>

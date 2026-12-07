@@ -1413,6 +1413,22 @@ textarea:focus-visible {
   object-fit: contain;
 }
 
+.attachment-widget {
+  margin: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.attachment-widget iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--bg);
+}
+
 .attachment-caption {
   display: flex;
   align-items: center;

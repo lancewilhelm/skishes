@@ -735,7 +735,7 @@ describe("message attachments", () => {
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
-  test("attaches files directly to an assistant message, streams message.attachment, and forces download for HTML", async () => {
+  test("attaches files directly to an assistant message and streams message.attachment", async () => {
     const { client, app, url } = start();
     const thread = await client.createThread({ source: "schedule" });
     await client.sendMessage(thread.id, "Make today's briefing");
@@ -766,12 +766,6 @@ describe("message attachments", () => {
     const refreshed = await client.getThread(thread.id);
     expect(refreshed.messages[1]!.attachments).toHaveLength(1);
 
-    // HTML attachments must never be served inline.
-    const htmlRes = await fetch(`${url}${refreshed.messages[1]!.attachments[0]!.url}`);
-    expect(htmlRes.status).toBe(200);
-    expect(htmlRes.headers.get("content-disposition")).toStartWith("attachment;");
-    expect(htmlRes.headers.get("x-content-type-options")).toBe("nosniff");
-
     // Empty uploads and missing x-staf-client header are rejected.
     await expect(
       client.uploadAttachment(thread.id, new Blob([], { type: "text/plain" }), "empty.txt"),
@@ -784,6 +778,50 @@ describe("message attachments", () => {
       body: form,
     });
     expect(csrfRes.status).toBe(403);
+  });
+
+  test("serves an HTML attachment as a sandboxed widget that reports its height, and downloads the original on request", async () => {
+    const { client, app, url } = start();
+    const thread = await client.createThread();
+    const sent = await client.sendMessage(thread.id, "Chart my spending");
+    await app.chat.idle();
+    const page = "<!doctype html><title>Spending</title><h1>Spending</h1>";
+    const widget = await client.uploadAttachment(
+      thread.id,
+      new Blob([page], { type: "text/html" }),
+      "spending.html",
+      sent.assistantMessage.id,
+    );
+
+    const res = await fetch(`${url}${widget.url}`);
+    expect(res.status).toBe(200);
+    expectWidgetHeaders(res);
+    const body = await res.text();
+    expect(body).toStartWith(page);
+    expect(body.slice(page.length)).toContain("staf:widget-height");
+
+    const download = await fetch(`${url}${widget.url}&download=1`);
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-disposition")).toStartWith("attachment;");
+    expect(download.headers.get("content-security-policy")).toBeNull();
+    expect(await download.text()).toBe(page);
+  });
+
+  test("serves an HTML file from a workspace as a sandboxed widget", async () => {
+    const { paths, url } = start();
+    const page = "<!doctype html><p>Budget</p>";
+    writeFileSync(join(paths.people, "default", "agents", "default", "workspace", "budget.html"), page);
+
+    const res = await fetch(`${url}/api/agents/default/workspace?path=budget.html`);
+    expect(res.status).toBe(200);
+    expectWidgetHeaders(res);
+    const body = await res.text();
+    expect(body).toStartWith(page);
+    expect(body.slice(page.length)).toContain("staf:widget-height");
+
+    const download = await fetch(`${url}/api/agents/default/workspace?path=budget.html&download=1`);
+    expect(download.headers.get("content-disposition")).toStartWith("attachment;");
+    expect(await download.text()).toBe(page);
   });
 
   test("lists delivered artifacts and workspace files for an agent, serves them safely, and deletes workspace files", async () => {
@@ -832,6 +870,18 @@ describe("message attachments", () => {
     expect(afterFileDelete.workspace.map((f) => f.path)).toEqual(["issues/2026-11-26.pdf"]);
   });
 });
+
+function expectWidgetHeaders(res: Response) {
+  expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(res.headers.get("content-disposition")).toStartWith("inline;");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
+  const csp = res.headers.get("content-security-policy") ?? "";
+  expect(csp).toStartWith("sandbox allow-scripts;");
+  expect(csp).toContain("default-src 'none'");
+  expect(csp).toContain("form-action 'none'");
+  expect(csp).not.toContain("allow-same-origin");
+}
 
 describe("Store migration", () => {
   test("upgrades a version 1 database, records its sessions, and adds preferences", () => {
