@@ -12,12 +12,14 @@ conversation with the feed's current model settings.
 ## 2026-12-06 — Widgets have no frame
 
 A widget now sits on the reply with no border, background, or caption bar, and its open
-and download buttons appear on hover. Staf adds its colors to every page that it serves
+and download buttons appear on hover, just under the widget's bottom-right corner. Staf adds its colors to every page that it serves
 as `--staf-*` variables, and the agent leaves the page background transparent.
 
 Why: a framed card with a caption bar made a widget look like a file preview rather than
 part of the answer. Without the frame, the page has to match the thread, so Staf supplies
-its own colors rather than leaving each agent to guess them.
+its own colors rather than leaving each agent to guess them. The buttons first floated over
+the page's top-right corner, but pages often put their own controls there, such as a time
+range menu, so the buttons moved to the space below the widget, which the page never uses.
 
 ## 2026-12-07 — Staf keeps app versions in its database, not in git
 

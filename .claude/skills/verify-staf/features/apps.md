@@ -80,12 +80,11 @@ Preconditions:
   `curl -s "$STAF_BASE_URL/api/agents/default/apps"`, which saves the disk change as a version.
   Click Save. The editor shows `The agent changed this app while you were editing.` above the
   text, and the file keeps the disk change.
-- **Keep as app.** Attach `scripts/widget-probe.html` to a reply as in [Widgets](./widgets.md),
-  open that thread, and click `Keep widget-probe.html as app`. The widget's buttons show only on
-  hover, and the browser commands do not hover, so click it with
-  `$V browser eval 'document.querySelector("[aria-label=\"Keep widget-probe.html as app\"]").click()'`. The address
-  becomes `/a/default/apps/pantry-widget`, at version 1, `You · Kept from a reply`. Keeping it
-  again makes `pantry-widget-2`.
+- **Keep as app.** Attach `scripts/widget-probe.html` to a reply as in [Widgets](./widgets.md)
+  and open that thread. Hover with `$V browser hover --role Iframe --name widget-probe.html`.
+  Click with `$V browser click --role button --name "Keep widget-probe.html as app"`. The
+  address becomes `/a/default/apps/pantry-widget`, at version 1, `You · Kept from a reply`.
+  Keeping it again makes `pantry-widget-2`.
 - **App data.** Write `apps/board/index.html` as a small Kanban board that keeps cards in the
   `cards` collection with `staf.records` and redraws on `staf.records.onChange`, and run a fake
   turn. Open its tab. The browser commands cannot reach inside the frame, so drive it with

@@ -743,12 +743,12 @@ sandbox:
   so the page runs in an opaque origin even when someone opens its address in a new tab.
   It cannot read Staf's session cookie or call Staf's API.
 - The policy allows inline scripts, inline styles, and `data:` and `blob:` images and
-  fonts. It blocks `fetch`, remote images, remote scripts, and form submissions, so the
-  page uses only the data that the agent wrote into it. A form's `submit` event still
-  runs, so a page can handle a form in JavaScript.
+  fonts. It blocks `fetch`, remote images, remote scripts, and form submissions. The page
+  can still handle a form's `submit` event in JavaScript.
 - The web app embeds the page in an `iframe` with `sandbox="allow-scripts allow-forms"`.
-  Staf adds a short script to the page that reports its height, so the frame fits its
-  content.
+  Staf adds a short script that reports the page's height so that the frame fits its
+  content. The script also reports when the pointer enters or leaves the page, so the web
+  app can show the widget's buttons even when the browser runs the frame in its own process.
 
 A widget sits on the reply like the text around it, with no border, background, or
 caption. Staf adds a style sheet to every page that it serves. The sheet defines Staf's
@@ -757,8 +757,10 @@ colors as `--staf-*` variables (`--staf-text`, `--staf-muted`, `--staf-line`,
 color, font, and `color-scheme`. Its rules have no specificity, so the page's own styles
 win. The agent leaves the page background transparent and uses these colors, so the
 widget matches Staf's light or dark theme. Buttons to open the page in a new tab and to
-download it appear when the person points at the widget, and they always show on touch
-screens.
+download it appear just under the widget's bottom-right corner when the person points at
+the widget, and they always show on touch screens. They sit outside the page so that they
+never cover its own controls, and Staf leaves room for them when something follows the
+widget in the same reply.
 
 - A page can still navigate its own frame to another address. The agent already has
   network access through its tools, so this gives a misled agent no new way to send data

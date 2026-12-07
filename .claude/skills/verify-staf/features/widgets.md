@@ -25,7 +25,7 @@ that open the page in a new tab and download the original file appear on hover.
 - Ask an agent for something interactive, such as a filterable table. The agent attaches an
   HTML file to its reply, and the reply shows it.
 - Pointing at the widget shows `Open <file name>` (a new tab) and `Download <file name>`
-  at its top right. On touch screens they always show.
+  just under its bottom-right corner, outside the page. On touch screens they always show.
 
 ## Driving it with staf-verify
 
@@ -50,6 +50,12 @@ Preconditions:
   under the reply `You said: verify widget one`, followed by
   `link: Open widget-probe.html` and `link: Download widget-probe.html`. The links stay
   hidden until the pointer is over the widget.
+- **Buttons on hover.** Run `$V browser hover --role Iframe --name widget-probe.html`, then
+  `$V browser eval 'document.querySelector(".attachment-widget").className'`. It prints
+  `attachment-widget pointer-inside`, because the page reported the pointer. Run
+  `$V browser hover --role link --name "Open widget-probe.html"`, and the class stays.
+  Hover the reply text, and the class goes away. The buttons sit below the frame, so they
+  never cover the page's own controls.
 - **Check the sandbox.** Run
   `$V browser eval '(() => { const f = document.querySelector("iframe[sandbox]"); return { sandbox: f.getAttribute("sandbox"), parentReadable: f.contentDocument !== null, height: f.getBoundingClientRect().height }; })()'`.
   It prints `"sandbox": "allow-scripts allow-forms"`, `"parentReadable": false`, and a height other

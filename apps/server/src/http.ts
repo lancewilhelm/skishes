@@ -112,11 +112,19 @@ const WIDGET_THEME_STYLE =
   "color:var(--staf-text);font-family:var(--staf-font)}" +
   "@media (prefers-color-scheme:dark){:where(:root){" +
   "--staf-bg:#151515;--staf-surface:#1f1f1f;--staf-text:#ececea;--staf-muted:#a3a39f;--staf-line:#2c2c2b;--staf-accent:#ececea;--staf-link:#8ab4ff}}</style>";
-/** Reports the page height to the frame that embeds it, so the frame fits its content. */
-const WIDGET_HEIGHT_SCRIPT =
+/**
+ * Reports the page height to the frame that embeds it, so the frame fits its content, and
+ * reports when the pointer enters or leaves the page. Browsers that run the frame in its
+ * own process do not mark the frame as hovered in the embedding page, so the web app
+ * uses these reports to show the widget's buttons.
+ */
+const WIDGET_SCRIPT =
   "<script>(()=>{const root=document.documentElement;" +
   "const post=()=>parent.postMessage({type:\"staf:widget-height\",height:Math.ceil(root.getBoundingClientRect().height)},\"*\");" +
-  "addEventListener(\"load\",post);new ResizeObserver(post).observe(root);})();</script>";
+  "addEventListener(\"load\",post);new ResizeObserver(post).observe(root);" +
+  "let inside=false;const point=(next)=>{if(next===inside)return;inside=next;parent.postMessage({type:\"staf:widget-pointer\",inside},\"*\");};" +
+  "document.addEventListener(\"mouseover\",()=>point(true));" +
+  "document.addEventListener(\"mouseout\",(e)=>{if(!e.relatedTarget)point(false);});})();</script>";
 
 /**
  * The doctype at the start of a page, after any whitespace and comments, or the empty start
@@ -1044,7 +1052,7 @@ async function fileResponse(
  */
 function widgetResponse(html: string, name: string, bridge = ""): Response {
   const page = bridge ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + bridge) : html;
-  return new Response(page + WIDGET_THEME_STYLE + WIDGET_HEIGHT_SCRIPT, {
+  return new Response(page + WIDGET_THEME_STYLE + WIDGET_SCRIPT, {
     headers: {
       "referrer-policy": "no-referrer",
       "content-type": "text/html; charset=utf-8",

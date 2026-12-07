@@ -800,6 +800,7 @@ describe("message attachments", () => {
     expect(body).toStartWith(page);
     expect(body.slice(page.length)).toContain("staf:widget-height");
     expect(body.slice(page.length)).toContain("--staf-text");
+    expect(body.slice(page.length)).toContain("staf:widget-pointer");
     expect(body).not.toContain("window.staf");
 
     const download = await fetch(`${url}${widget.url}&download=1`);

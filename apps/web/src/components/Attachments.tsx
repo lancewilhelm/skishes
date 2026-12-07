@@ -79,12 +79,19 @@ function ImageAttachment({ attachment }: { attachment: Attachment }) {
 
 function WidgetAttachment({ attachment }: { attachment: Attachment }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const figure = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(WIDGET_HEIGHT.initial);
+  // The page reports the pointer, because the browser may not mark the frame as hovered.
+  const [pointerInside, setPointerInside] = useState(false);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow) return;
-      const data = event.data as { type?: unknown; height?: unknown } | null;
+      const data = event.data as { type?: unknown; height?: unknown; inside?: unknown } | null;
+      if (data?.type === "staf:widget-pointer" && typeof data.inside === "boolean") {
+        setPointerInside(data.inside);
+        return;
+      }
       if (data?.type !== "staf:widget-height" || typeof data.height !== "number" || !Number.isFinite(data.height)) return;
       setHeight(Math.min(WIDGET_HEIGHT.max, Math.max(WIDGET_HEIGHT.min, Math.ceil(data.height))));
     };
@@ -92,8 +99,19 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // The frame does not always report that the pointer left, so any pointer movement over
+  // Staf's page outside this widget also means that the pointer is no longer on it.
+  useEffect(() => {
+    if (!pointerInside) return;
+    const onPointerOver = (event: PointerEvent) => {
+      if (!figure.current?.contains(event.target as Node)) setPointerInside(false);
+    };
+    document.addEventListener("pointerover", onPointerOver);
+    return () => document.removeEventListener("pointerover", onPointerOver);
+  }, [pointerInside]);
+
   return (
-    <figure className="attachment-widget">
+    <figure ref={figure} className={`attachment-widget${pointerInside ? " pointer-inside" : ""}`}>
       <iframe
         ref={frame}
         src={attachment.url}
