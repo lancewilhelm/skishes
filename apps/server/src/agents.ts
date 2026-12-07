@@ -702,12 +702,6 @@ export function chatInstructions(
         "Describe what the page shows in your reply text, which is all that the CLI and messaging apps see.",
     );
   }
-  if (enabledTools.reactions) {
-    parts.push(
-      "You can react to the person's message with one emoji with Staf's react tool. " +
-        "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text.",
-    );
-  }
   parts.push(
     "To build an app that the person can keep and reopen, write one self-contained apps/<slug>/index.html in your workspace, with a slug of lowercase letters, digits, and hyphens. " +
       "Put all of its CSS, JavaScript, and data inline, because the page has no network. Support light and dark with prefers-color-scheme. Its <title> is the app's name. " +

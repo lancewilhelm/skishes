@@ -987,7 +987,7 @@ agent can react to the person's message, including in place of a text reply.
   agent reacts and writes no text, the empty answer leaves no row in the web app, sends no
   push notification, and leaves the sidebar preview as it was. `react` returns an error in
   scheduled runs and in Discord or Slack threads, because reactions show only in the Staf
-  app. Mirroring reactions to Discord or Slack is not built.
+  app, and the instructions in those turns do not mention it. Mirroring reactions to Discord or Slack is not built.
 - **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
   was set, which decides what the next note mentions. It stays inside the server.
 

@@ -47,6 +47,7 @@ class ReactingHarness implements HarnessAdapter {
   readonly label = "Reacting";
   reactions: unknown[] = [];
   readonly replies: ToolReply[] = [];
+  readonly instructions: string[] = [];
   async status() {
     return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
   }
@@ -56,6 +57,7 @@ class ReactingHarness implements HarnessAdapter {
   async deleteSession() {}
   async close() {}
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    this.instructions.push(request.instructions);
     for (const emoji of this.reactions) this.replies.push(await callTool(request, "react", { emoji }));
     return { status: "completed" };
   }
@@ -224,6 +226,7 @@ describe("The agent's reactions", () => {
     const messages = await exchange(app, client, thread.id, "Thanks, that worked");
 
     expect(harness.replies.map((reply) => reply.isError)).toEqual([false, false]);
+    expect(harness.instructions.at(-1)).toContain("react tool");
     expect(messages.map((message) => [message.role, message.text, message.reaction])).toEqual([
       ["user", "First", undefined],
       ["assistant", "", undefined],
@@ -238,7 +241,7 @@ describe("The agent's reactions", () => {
     expect(harness.replies.at(-1)!.isError).toBe(true);
   });
 
-  test("the agent cannot react in a scheduled run or in a Discord or Slack conversation", async () => {
+  test("the agent cannot react, and is not told it can, in a scheduled run or a Discord or Slack conversation", async () => {
     const harness = new ReactingHarness();
     harness.reactions = ["👍"];
     const { app } = startHost({ harness });
@@ -248,12 +251,14 @@ describe("The agent's reactions", () => {
       await app.chat.idle();
       expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Staf app") });
       expect(app.store.listMessages(thread.id)[0]!.reaction).toBeUndefined();
+      expect(harness.instructions.at(-1)).not.toContain("react tool");
     }
     const thread = app.chat.createThread("default", { source: "schedule" });
     app.chat.send(thread.id, "Check the weather", [], { trigger: "schedule" });
     await app.chat.idle();
     expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Staf app") });
     expect(app.store.listMessages(thread.id)[0]!.reaction).toBeUndefined();
+    expect(harness.instructions.at(-1)).not.toContain("react tool");
   });
 
   test("an answer that is only a reaction sends no notification, and one with text does", async () => {

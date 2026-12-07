@@ -27,7 +27,7 @@ import type { Agent, AgentEdit, Agents } from "./agents.ts";
 import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import type { ChatService } from "./chat.ts";
+import { canReact, type ChatService } from "./chat.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import type { MemoryBackend } from "./memory.ts";
 import {
@@ -1307,7 +1307,7 @@ export class StafTools {
   private react(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     if (!isReaction(args.emoji)) throw new ToolInputError("Give exactly one emoji, such as 👍.");
     const source = this.deps.store.getThread(run.threadId)?.source;
-    if (run.trigger === "schedule" || source === "discord" || source === "slack") {
+    if (!source || !canReact(source, run.trigger)) {
       throw new ToolInputError("Reactions show only in the Staf app, so you cannot react here. Reply with text instead.");
     }
     const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji);

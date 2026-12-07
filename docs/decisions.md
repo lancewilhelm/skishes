@@ -19,7 +19,8 @@ and could prompt a reply that nobody asked for.
 An agent may react instead of writing text, such as for thanks. Such an answer stays in
 the database with its usage stats, but the web app does not show it, and it sends no push
 notification. Reactions show only in the Staf app. Mirroring them to Discord or Slack is
-not built, so `react` returns an error in those threads and in scheduled runs.
+not built, so `react` returns an error in those threads and in scheduled runs, and the
+instructions in those turns leave out the paragraph about reacting.
 
 ## 2026-12-06 — Put New agent at the top of the sidebar
 
