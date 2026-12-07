@@ -42,7 +42,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -260,6 +260,9 @@ interface MessageRow {
   meta: string | null;
   /** The JSON `MessageCard` of a card message. */
   card: string | null;
+  reaction: string | null;
+  /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
+  reacted_at: number | null;
   created_at: number;
   completed_at: number | null;
 }
@@ -459,6 +462,15 @@ export class Store {
     if (version < 25) this.migrateToV25();
     if (version < 26) this.migrateToV26();
     if (version < 27) this.migrateToV27();
+    if (version < 28) this.migrateToV28();
+  }
+
+  private migrateToV28(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE messages ADD COLUMN reaction TEXT");
+      this.db.run("ALTER TABLE messages ADD COLUMN reacted_at INTEGER");
+      this.db.run("PRAGMA user_version = 28");
+    })();
   }
 
   private migrateToV27(): void {
@@ -1353,6 +1365,41 @@ export class Store {
         completedAt: next.completedAt ?? null,
       });
     return next;
+  }
+
+  /** Sets or, with null, removes a message's reaction. Returns null when the message does not exist. */
+  setReaction(id: string, reaction: string | null): Message | null {
+    this.db
+      .query("UPDATE messages SET reaction = $reaction, reacted_at = $reactedAt WHERE id = $id")
+      .run({ id, reaction, reactedAt: reaction === null ? null : Date.now() });
+    return this.getMessage(id);
+  }
+
+  /**
+   * The person's reactions on a thread's answers that they set after their newest message,
+   * oldest answer first, with each answer's text.
+   */
+  reactionsSinceLastMessage(threadId: string): Array<{ reaction: string; text: string }> {
+    return this.db
+      .query(
+        `SELECT reaction, text FROM messages
+         WHERE thread_id = $threadId AND role = 'assistant' AND reaction IS NOT NULL
+           AND reacted_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
+         ORDER BY created_at, rowid`,
+      )
+      .all({ threadId }) as Array<{ reaction: string; text: string }>;
+  }
+
+  /** The person's newest message before a message in the same thread. */
+  userMessageBefore(threadId: string, messageId: string): Message | null {
+    const row = this.db
+      .query(
+        `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'user'
+           AND rowid < (SELECT rowid FROM messages WHERE id = $messageId AND thread_id = $threadId)
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get({ threadId, messageId }) as MessageRow | null;
+    return row ? toMessage(row, []) : null;
   }
 
   /** Reads the full stored metadata (including raw provider usage) for one message. */
@@ -3365,6 +3412,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (row.completed_at !== null) message.completedAt = row.completed_at;
   const card = parseMessageCard(row.card);
   if (card) message.card = card;
+  if (row.reaction !== null) message.reaction = row.reaction;
   return message;
 }
 

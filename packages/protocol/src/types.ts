@@ -238,6 +238,11 @@ export interface Message {
   stats?: MessageStats;
   /** Set only when the role is "card". */
   card?: MessageCard;
+  /**
+   * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
+   * user message. Cards and streaming messages have none.
+   */
+  reaction?: string;
   createdAt: number;
   completedAt?: number;
 }
@@ -819,6 +824,8 @@ export type StreamEvent =
   | { type: "message.activity"; threadId: string; messageId: string; activity: Activity }
   | { type: "message.attachment"; threadId: string; messageId: string; attachment: Attachment }
   | { type: "message.completed"; message: Message; notify?: false }
+  /** A message's reaction was set, changed, or removed (null). */
+  | { type: "message.reaction"; threadId: string; messageId: string; reaction: string | null }
   /** Agents were added, changed, or removed. */
   | { type: "agents.changed" }
   /** A harness signed in or out. */
