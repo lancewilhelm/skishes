@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./components/App.tsx";
+import { AvatarGallery } from "./components/AvatarGallery.tsx";
 import { openThread } from "./store.ts";
 import { applyFont, applyTheme } from "./theme.ts";
 
@@ -21,8 +22,9 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// The avatar gallery needs no sign-in and shows no household data, so it renders on its own.
+const gallery = location.pathname === "/avatars";
+
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <StrictMode>{gallery ? <AvatarGallery /> : <App />}</StrictMode>,
 );

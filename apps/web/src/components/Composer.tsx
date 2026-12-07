@@ -1,4 +1,5 @@
 import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { getState, setComposing } from "../store.ts";
 import { formatFileSize } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -16,6 +17,13 @@ export function Composer({ running, autoFocus, placeholder = "Ask anything", onS
   const [dragging, setDragging] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // While the person types, the agent's avatar listens.
+  const typing = text.trim() !== "";
+  useEffect(() => {
+    setComposing(typing ? getState().view.agentId : null);
+  }, [typing]);
+  useEffect(() => () => setComposing(null), []);
 
   // Grow with the text, up to a limit set in CSS.
   useEffect(() => {

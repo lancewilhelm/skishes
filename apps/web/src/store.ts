@@ -48,6 +48,7 @@ import {
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@staf/protocol";
+import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { listenShared } from "./events.ts";
 import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
@@ -125,6 +126,10 @@ export interface State {
   connection: Connection;
   /** The last error from an action, shown once to the person. */
   error: string | null;
+  /** What each thread's latest reply is doing, which drives the agents' avatars. */
+  avatarSignals: Record<string, ThreadSignal>;
+  /** The agent that the person is typing to, if any. Its avatar listens. */
+  composingTo: string | null;
 }
 
 export type AppPanel = "chat" | "history";
@@ -269,6 +274,8 @@ let state: State = {
   agentPanel: null,
   connection: "connecting",
   error: null,
+  avatarSignals: {},
+  composingTo: null,
 };
 const listeners = new Set<() => void>();
 
@@ -855,6 +862,22 @@ export async function updatePreferences(patch: UpdatePreferencesRequest): Promis
   }
 }
 
+/** Marks whether the person is typing to an agent, so its avatar can listen. */
+export function setComposing(agentId: string | null): void {
+  if (state.composingTo !== agentId) set({ composingTo: agentId });
+}
+
+/** Uploads a picture as an agent's avatar. Returns an error message, or null when it worked. */
+export async function uploadAgentAvatar(agentId: string, image: Blob): Promise<string | null> {
+  try {
+    await api.uploadAgentAvatar(agentId, image, image.type === "image/webp" ? "avatar.webp" : "avatar.png");
+    await loadAgents();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : "Staf could not save the picture.";
+  }
+}
+
 export async function saveAgent(id: string | null, input: AgentInput): Promise<AgentSummary | null> {
   try {
     const agent = id ? await api.updateAgent(id, input) : await api.createAgent(input);
@@ -1384,6 +1407,11 @@ function upsertActivity(activities: Activity[], activity: Activity): Activity[] 
 }
 
 function apply(event: StreamEvent): void {
+  const change = phaseFromEvent(event);
+  if (change) {
+    const next = recordPhase(state.avatarSignals, change.threadId, change.phase, Date.now());
+    if (next !== state.avatarSignals) set({ avatarSignals: next });
+  }
   switch (event.type) {
     case "ready":
       set({ connection: "open" });

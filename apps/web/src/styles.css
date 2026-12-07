@@ -642,8 +642,6 @@ textarea:focus-visible {
 
 .view-head-avatar {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
 }
 
 .view-tabs {
@@ -4864,4 +4862,341 @@ button.link {
 
 .provider .field-note code {
   white-space: nowrap;
+}
+
+/* Agent avatars: an animated bot, letters, or a picture. See docs/avatars.md. */
+.bot-avatar {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.avatar-letters {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  user-select: none;
+}
+
+.avatar-picture {
+  display: block;
+  flex-shrink: 0;
+  object-fit: cover;
+  border-radius: 20px;
+}
+
+.avatar-editor {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.avatar-editor-preview {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 108px;
+  height: 108px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.avatar-picture-empty {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: 1px dashed var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+}
+
+.avatar-editor-controls {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.avatar-tabs {
+  align-self: flex-start;
+}
+
+.avatar-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.avatar-shape,
+.avatar-shuffle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.avatar-shape:hover,
+.avatar-shuffle:hover {
+  background: var(--hover);
+}
+
+.avatar-shape.selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.avatar-shuffle {
+  padding: 5px 10px;
+  color: var(--muted);
+}
+
+.avatar-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.avatar-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.avatar-swatch {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.avatar-swatch.selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.avatar-swatch-custom {
+  background: conic-gradient(#ff5f5f, #ffd36b, #7be07b, #5ab8ff, #b68cff, #ff7ac6, #ff5f5f);
+}
+
+.avatar-swatch-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.avatar-letters-field {
+  margin: 0;
+}
+
+.avatar-letters-field input {
+  width: 96px;
+}
+
+.avatar-picture-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.avatar-picture-pick .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .avatar-editor {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .avatar-editor-preview {
+    width: 100%;
+  }
+}
+
+/* The avatar gallery at /avatars. */
+.avatar-gallery {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 16px 48px;
+  color: var(--text);
+}
+
+.avatar-gallery h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.avatar-gallery header p,
+.gallery-note,
+.gallery-caption {
+  margin: 4px 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.gallery-caption b {
+  color: var(--text);
+}
+
+.gallery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.gallery-label {
+  width: 52px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.gallery-row button {
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.gallery-row button.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.gallery-row .gallery-play {
+  font-weight: 600;
+}
+
+.gallery-card {
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.gallery-card h2 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+}
+
+.gallery-editor {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 24px;
+  align-items: center;
+}
+
+.gallery-editor .bot-avatar {
+  justify-self: center;
+}
+
+.gallery-pick h2 + * {
+  margin-bottom: 16px;
+}
+
+.gallery-roster {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.gallery-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.gallery-person:hover {
+  border-color: var(--line);
+}
+
+.gallery-person.on {
+  border-color: var(--accent);
+}
+
+.gallery-sidebar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.gallery-sidebar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gallery-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.gallery-table th {
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.gallery-table th,
+.gallery-table td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.gallery-table td:not(:first-child) {
+  color: var(--muted);
+}
+
+.gallery-table tr.on {
+  background: var(--hover);
+}
+
+@media (max-width: 640px) {
+  .gallery-editor {
+    grid-template-columns: 1fr;
+  }
+
+  .gallery-roster {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }

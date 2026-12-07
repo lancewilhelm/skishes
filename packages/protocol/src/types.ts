@@ -1,6 +1,7 @@
 // Types shared by the Staf host, the web app, and the CLI.
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
+import type { AgentAvatar } from "./avatar.ts";
 import type { GoogleServiceId, StafToolId } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
@@ -506,6 +507,8 @@ export interface ApproveMemoryRequest {
 export interface AgentSummary {
   id: string;
   name: string;
+  /** How the agent looks: an animated bot, letters, or a picture. */
+  avatar: AgentAvatar;
   /** The default provider ID for new conversations, such as "chatgpt". */
   harness: string;
   /** Provider name to show, such as "ChatGPT". */
@@ -538,6 +541,8 @@ export interface AgentInput {
   instructions: string;
   /** Requires a signed-in session. */
   network?: boolean;
+  /** A bot or letters. A picture is set by uploading it. A new agent without one gets a random bot. */
+  avatar?: AgentAvatar;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<StafToolId, boolean>>;
 }

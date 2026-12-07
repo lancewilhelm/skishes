@@ -7,4 +7,5 @@ export * from "./activities.ts";
 export * from "./updates.ts";
 export * from "./compaction.ts";
 export * from "./app-records.ts";
+export * from "./avatar.ts";
 export { SseParser, StafApiError, StafClient } from "./client.ts";

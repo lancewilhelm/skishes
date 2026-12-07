@@ -169,6 +169,7 @@ export function createApp(options: AppOptions): App {
   // New agents use ChatGPT, or the first provider when Staf runs on test fakes.
   const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
   moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
+  agents.assignMissingAvatars();
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
   const push = new PushService({

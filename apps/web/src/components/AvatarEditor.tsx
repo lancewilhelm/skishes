@@ -1,0 +1,235 @@
+import {
+  AVATAR_SHAPES,
+  cleanLetters,
+  defaultLetters,
+  randomAvatar,
+  type AgentAvatar,
+  type AgentSummary,
+  type AvatarColor,
+  type AvatarShape,
+} from "@staf/protocol";
+import { useRef, useState } from "react";
+import { SHAPES } from "../avatar/engine.ts";
+import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avatar/palette.ts";
+import { api, uploadAgentAvatar } from "../store.ts";
+import { BotFigure, LettersAvatar } from "./AgentAvatar.tsx";
+import { Icon } from "./Icon.tsx";
+
+type Tab = "bot" | "letters" | "image";
+
+/**
+ * Picks how an agent looks: a bot (shape and color), letters, or a picture. Bots come first.
+ * A picture needs a saved agent, because it uploads straight away.
+ */
+export function AvatarEditor({
+  agent,
+  name,
+  value,
+  others,
+  onChange,
+}: {
+  /** The saved agent, or null while it is being made. */
+  agent: AgentSummary | null;
+  name: string;
+  value: AgentAvatar;
+  /** The other agents' avatars, so Shuffle can pick a look that differs from theirs. */
+  others: AgentAvatar[];
+  onChange: (avatar: AgentAvatar) => void;
+}) {
+  const [tab, setTab] = useState<Tab>(value.kind);
+  // Remember the last bot and letters, so switching tabs back and forth keeps them.
+  const [lastBot, setLastBot] = useState(() => (value.kind === "bot" ? value : randomAvatar(others)) as Extract<AgentAvatar, { kind: "bot" }>);
+  const [lastLetters, setLastLetters] = useState(() =>
+    (value.kind === "letters" ? value : { kind: "letters", text: defaultLetters(name), color: lastBot.color }) as Extract<AgentAvatar, { kind: "letters" }>,
+  );
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const choose = (avatar: AgentAvatar) => {
+    if (avatar.kind === "bot") setLastBot(avatar);
+    if (avatar.kind === "letters") setLastLetters(avatar);
+    onChange(avatar);
+  };
+  const pickTab = (next: Tab) => {
+    setTab(next);
+    // The color carries over between a bot and letters.
+    const carried = value.kind === "bot" || value.kind === "letters" ? value.color : undefined;
+    if (next === "bot") choose(carried ? { ...lastBot, color: carried } : lastBot);
+    if (next === "letters") choose(carried ? { ...lastLetters, color: carried } : lastLetters);
+    if (next === "image" && agent?.avatar.kind === "image") onChange(agent.avatar);
+  };
+  const color: AvatarColor = value.kind === "bot" || value.kind === "letters" ? value.color : lastBot.color;
+  const setColor = (next: AvatarColor) => {
+    if (value.kind === "bot") choose({ ...value, color: next });
+    if (value.kind === "letters") choose({ ...value, color: next });
+  };
+
+  const upload = async (file: File) => {
+    if (!agent) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const image = await squareImage(file, 256);
+      const error = await uploadAgentAvatar(agent.id, image);
+      if (error) setUploadError(error);
+    } catch {
+      setUploadError("Staf could not read that picture. Try a PNG or JPEG.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="avatar-editor">
+      <div className="avatar-editor-preview">
+        {value.kind === "bot" && <BotFigure shape={value.shape} color={value.color} size={88} follow />}
+        {value.kind === "letters" && <LettersAvatar text={value.text} color={value.color} size={72} />}
+        {value.kind === "image" && agent && (
+          <img className="avatar-picture" src={api.agentAvatarPath(agent.id, value.version)} alt="" width={72} height={72} />
+        )}
+        {tab === "image" && value.kind !== "image" && <span className="avatar-picture-empty"><Icon name="image" size={22} /></span>}
+      </div>
+
+      <div className="avatar-editor-controls">
+        <div className="artifact-subtabs avatar-tabs" role="tablist" aria-label="Avatar type">
+          {(["bot", "letters", "image"] as const).map((kind) => (
+            <button key={kind} type="button" role="tab" aria-selected={tab === kind} className={tab === kind ? "active" : undefined} onClick={() => pickTab(kind)}>
+              {kind === "bot" ? "Bot" : kind === "letters" ? "Letters" : "Picture"}
+            </button>
+          ))}
+        </div>
+
+        {tab === "bot" && value.kind === "bot" && (
+          <>
+            <div className="avatar-shapes" role="radiogroup" aria-label="Shape">
+              {AVATAR_SHAPES.map((shape) => (
+                <ShapeChip key={shape} shape={shape} selected={value.shape === shape} onPick={() => choose({ ...value, shape })} />
+              ))}
+              <button
+                type="button"
+                className="avatar-shuffle"
+                onClick={() => {
+                  let next = randomAvatar([...others, value]);
+                  if (JSON.stringify(next) === JSON.stringify(value)) next = randomAvatar([...others, value, next]);
+                  choose(next);
+                }}
+                title="Pick another look at random"
+              >
+                <Icon name="shuffle" size={14} />
+                Shuffle
+              </button>
+            </div>
+            <ColorPicker value={color} onPick={setColor} />
+          </>
+        )}
+
+        {tab === "letters" && value.kind === "letters" && (
+          <>
+            <label className="field avatar-letters-field">
+              <span>Letters</span>
+              <input
+                value={value.text}
+                maxLength={8}
+                onChange={(event) => {
+                  const text = cleanLetters(event.target.value);
+                  if (text) choose({ ...value, text });
+                }}
+                aria-label="Letters, up to two"
+              />
+            </label>
+            <ColorPicker value={color} onPick={setColor} />
+          </>
+        )}
+
+        {tab === "image" && (
+          <div className="avatar-picture-pick">
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void upload(file);
+              }}
+            />
+            <button type="button" className="button" disabled={!agent || uploading} onClick={() => fileInput.current?.click()}>
+              <Icon name="upload" size={15} />
+              {uploading ? "Uploading…" : value.kind === "image" ? "Choose another picture" : "Choose a picture"}
+            </button>
+            <p className="field-note">
+              {agent
+                ? "Staf crops it to a square and keeps it on this host. A picture stays still; bots move with what the agent is doing."
+                : "Make the agent first, then add a picture."}
+            </p>
+            {uploadError && <p className="field-note error">{uploadError}</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ShapeChip({ shape, selected, onPick }: { shape: AvatarShape; selected: boolean; onPick: () => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={selected} className={`avatar-shape${selected ? " selected" : ""}`} onClick={onPick}>
+      <BotFigure shape={shape} color="ink" size={22} still />
+      {SHAPES[shape].label}
+    </button>
+  );
+}
+
+function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: AvatarColor) => void }) {
+  const custom = value.startsWith("#");
+  const swatch = (color: AvatarColor) => (
+    <button
+      key={color}
+      type="button"
+      role="radio"
+      aria-checked={value === color}
+      aria-label={colorLabel(color)}
+      title={colorLabel(color)}
+      className={`avatar-swatch${value === color ? " selected" : ""}`}
+      style={{ background: colorBackground(color) }}
+      onClick={() => onPick(color)}
+    />
+  );
+  return (
+    <div className="avatar-colors" role="radiogroup" aria-label="Color">
+      <div className="avatar-swatch-row">{SOLID_COLORS.map(swatch)}</div>
+      <div className="avatar-swatch-row">
+        {GLOW_COLORS.map(swatch)}
+        <label
+          className={`avatar-swatch avatar-swatch-custom${custom ? " selected" : ""}`}
+          title="Pick any color"
+          style={custom ? { background: value } : undefined}
+        >
+          <input
+            type="color"
+            value={custom ? value : "#3f7cf0"}
+            onChange={(event) => onPick(event.target.value.toLowerCase() as AvatarColor)}
+            aria-label="Pick any color"
+          />
+          {!custom && <Icon name="plus" size={14} />}
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** Crops a picture to its center square and shrinks it, so uploads stay small. */
+async function squareImage(file: File, size: number): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
+  if (blob && blob.type === "image/webp") return blob;
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("encode"))), "image/png"));
+}

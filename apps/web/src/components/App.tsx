@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { agentInitial } from "../sidebar.ts";
 import {
   dismissError,
   loadAuthStatus,
@@ -12,6 +11,7 @@ import {
   useAuth,
   useStore,
 } from "../store.ts";
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { AppView } from "./AppView.tsx";
 import { AppsView } from "./AppsView.tsx";
@@ -111,7 +111,8 @@ const AGENT_TABS = [
  */
 function ViewHeader({ onMenu }: { onMenu: () => void }) {
   const view = useStore((s) => s.view);
-  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
+  const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
+  const name = agent?.name ?? "Staf";
   const thread = useStore((s) => {
     const id = s.view.page.kind === "thread" ? s.view.page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
@@ -132,9 +133,7 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
       title={`Back to ${name}`}
     >
       <Icon name="back" size={16} />
-      <span className="agent-badge" aria-hidden="true">
-        {agentInitial(name)}
-      </span>
+      {agent && <AgentAvatar agent={agent} size={24} className="agent-avatar" />}
     </button>
   );
 
@@ -203,9 +202,7 @@ function ViewHeader({ onMenu }: { onMenu: () => void }) {
         </>
       ) : (
         <>
-          <span className="agent-badge view-head-avatar" aria-hidden="true">
-            {agentInitial(name)}
-          </span>
+          {agent && <AgentAvatar agent={agent} size={30} follow className="agent-avatar view-head-avatar" />}
           <h1 className="view-head-title">{name}</h1>
           <div className="view-tabs" role="tablist" aria-label={name}>
             {AGENT_TABS.map((tab) => (

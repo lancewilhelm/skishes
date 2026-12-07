@@ -11,6 +11,7 @@ about what it should help with.
 ~/.staf/people/<person-id>/agents/<agent-id>/
 ├─ agent.json      settings (you edit this; the agent cannot)
 ├─ AGENTS.md       instructions (you edit this; the agent cannot)
+├─ avatar.png      the agent's picture, when its avatar is one (or .jpg, .webp, .gif)
 ├─ workspace/      the agent's working folder
 └─ home/           the agent's home folder
 ```
@@ -82,6 +83,7 @@ defaults shown.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `"Staf"` | The name shown for the agent. |
+| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }`, `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
 | `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"sonnet"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |

@@ -108,6 +108,7 @@ staf/
 └─ people/<person-id>/agents/<agent-id>/
    ├─ agent.json            settings; the agent cannot write here
    ├─ AGENTS.md             instructions; the agent cannot write here
+   ├─ avatar.<ext>          the agent's uploaded picture, if it has one
    └─ workspace/            the agent's working folder: notes, scripts, skills, outputs
 ```
 
@@ -170,6 +171,12 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   them. The raw usage payload from each provider is kept only in the database for later
   analysis. Clients receive the normalized stats on each message, but the web app does not
   show them yet. Per-provider usage views come in a later slice.
+- **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
+  its settings. The default is an animated bot whose shape and color are picked at random
+  when the agent is made, and which moves with what the agent is doing: thinking, working,
+  speaking, waiting on a request, done, and so on. A person can choose another shape and
+  color (any color, through a picker), letters, or a picture in the agent's **Profile**.
+  The gallery at `/avatars` shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
   open in a dedicated modal window with a left navigation rail, matching global Settings.
