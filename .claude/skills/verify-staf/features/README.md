@@ -72,6 +72,9 @@ state, commands, and observable proof.
   session from the summary, and check the context readout in the model picker.
 - [Chat](./chat.md): start a thread with `New thread with Staf` and with the CLI, and see the
   streamed answer and the new thread.
+- [Widgets](./widgets.md): attach an HTML page to an agent reply, see it inside the reply,
+  check that its sandbox blocks the session cookie and Staf's API, open it directly, download
+  it, and see it after a reload.
 - [Threads](./threads.md): list, open, rename, settle, search, and delete threads from the
   sidebar, the Threads tab, and the CLI.
 - [Onboarding](./onboarding.md): on a host with no agents, make the first agent in the walkthrough,

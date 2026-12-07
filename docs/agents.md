@@ -33,6 +33,14 @@ When you send attachments, Staf puts the files together in a new
 copy fails, you can retry with the same uploads. On a separately mounted
 workspace, the files appear directly in the workspace with an `upload-` prefix.
 
+**Widgets.** Ask an agent for something interactive, such as a chart, a filterable
+table, or a calculator. The agent writes one self-contained HTML file and attaches it
+with `attach_file`, and the web app shows the page inside the reply. The page runs in a
+sandbox. It cannot load anything from the network, read your Staf session, or call
+Staf's API, so it uses only the data that the agent wrote into it. The caption under the
+page opens it in a new tab or downloads the file. The CLI and messaging apps show the
+reply text instead.
+
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
 file tools and command sandbox protect these files from changes by the agent.
 

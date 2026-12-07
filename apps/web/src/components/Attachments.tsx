@@ -1,9 +1,10 @@
 import type { Attachment } from "@staf/protocol";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon.tsx";
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const TEXT_PREVIEW_MIMES = new Set(["text/plain", "text/markdown", "text/csv", "application/json"]);
+const WIDGET_HEIGHT = { initial: 320, min: 80, max: 720 };
 
 export function downloadUrl(url: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}download=1`;
@@ -40,6 +41,8 @@ export function Attachments({
       {attachments.map((attachment) =>
         IMAGE_MIMES.has(attachment.mimeType) ? (
           <ImageAttachment key={attachment.id} attachment={attachment} />
+        ) : attachment.mimeType === "text/html" ? (
+          <WidgetAttachment key={attachment.id} attachment={attachment} />
         ) : (
           <FileAttachment key={attachment.id} attachment={attachment} />
         ),
@@ -59,6 +62,59 @@ function ImageAttachment({ attachment }: { attachment: Attachment }) {
           {attachment.name}
         </span>
         <span className="attachment-size">{formatFileSize(attachment.sizeBytes)}</span>
+        <a
+          className="attachment-icon-link"
+          href={downloadUrl(attachment.url)}
+          download={attachment.name}
+          aria-label={`Download ${attachment.name}`}
+          title="Download"
+        >
+          <Icon name="download" size={14} />
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+
+function WidgetAttachment({ attachment }: { attachment: Attachment }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(WIDGET_HEIGHT.initial);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!frame.current || event.source !== frame.current.contentWindow) return;
+      const data = event.data as { type?: unknown; height?: unknown } | null;
+      if (data?.type !== "staf:widget-height" || typeof data.height !== "number" || !Number.isFinite(data.height)) return;
+      setHeight(Math.min(WIDGET_HEIGHT.max, Math.max(WIDGET_HEIGHT.min, Math.ceil(data.height))));
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  return (
+    <figure className="attachment-widget">
+      <iframe
+        ref={frame}
+        src={attachment.url}
+        sandbox="allow-scripts"
+        title={attachment.name}
+        loading="lazy"
+        style={{ height }}
+      />
+      <figcaption className="attachment-caption">
+        <span className="attachment-name" title={attachment.name}>
+          {attachment.name}
+        </span>
+        <a
+          className="attachment-icon-link"
+          href={attachment.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open ${attachment.name}`}
+          title="Open in new tab"
+        >
+          <Icon name="external" size={14} />
+        </a>
         <a
           className="attachment-icon-link"
           href={downloadUrl(attachment.url)}

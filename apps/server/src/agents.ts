@@ -526,7 +526,10 @@ export function chatInstructions(
   ];
   if (enabledTools.attach_file) {
     parts.push(
-      "When you create a file that the person should view or download (such as a PDF, chart, or report), use Staf's attach_file tool to attach it directly to your reply.",
+      "When you create a file that the person should view or download (such as a PDF, chart, or report), use Staf's attach_file tool to attach it directly to your reply. " +
+        "To show something interactive (a chart, a filterable table, a calculator), write one self-contained .html file with inline CSS and JavaScript and all of its data, then attach it, and Staf shows it inside your reply. " +
+        "The page cannot load anything from the network, so use no CDN scripts, fetch calls, or remote images and fonts. Support light and dark with prefers-color-scheme. " +
+        "Describe what the page shows in your reply text, which is all that the CLI and messaging apps see.",
     );
   }
   if (enabledTools.memory && enabledTools.conversation_search) {

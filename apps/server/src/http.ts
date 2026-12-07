@@ -92,6 +92,15 @@ const PING_MS = 15_000;
 /** A shared browser must not keep one person's files for the next person who uses it. */
 const PRIVATE_FILE_CACHE = "private, no-store";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** HTML runs as a widget in an opaque origin: inline code and data only, no network, no forms. */
+const WIDGET_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+/** Reports the page height to the frame that embeds it, so the frame fits its content. */
+const WIDGET_HEIGHT_SCRIPT =
+  "<script>(()=>{const root=document.documentElement;" +
+  "const post=()=>parent.postMessage({type:\"staf:widget-height\",height:Math.ceil(root.getBoundingClientRect().height)},\"*\");" +
+  "addEventListener(\"load\",post);new ResizeObserver(post).observe(root);})();</script>";
 
 export function startHttp(options: HttpOptions): Server<undefined> {
   const { chat, bus } = options;
@@ -495,18 +504,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           const message = error instanceof Error ? error.message : String(error);
           throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
         }
-        const forceDownload = url.searchParams.get("download") === "1";
-        const inline = !forceDownload && isInlineMime(resolved.mimeType);
-        const headers: Record<string, string> = {
-          "content-type": resolved.mimeType,
-          "content-disposition": contentDisposition(resolved.name, inline),
-          "x-content-type-options": "nosniff",
-          "cache-control": PRIVATE_FILE_CACHE,
-        };
-        if (inline && resolved.mimeType !== "application/pdf") {
-          headers["content-security-policy"] = "default-src 'none'";
-        }
-        return new Response(Bun.file(resolved.fullPath), { headers });
+        return fileResponse(url, resolved);
       }),
       DELETE: api((req, _server, ctx) => {
         const agent = options.agents.get(req.params.id!, ctx.person.id);
@@ -771,19 +769,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/attachments/:id": {
       GET: api((req, _server, ctx) => {
         const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
-        const url = new URL(req.url);
-        const forceDownload = url.searchParams.get("download") === "1";
-        const inline = !forceDownload && isInlineMime(attachment.mimeType);
-        const headers: Record<string, string> = {
-          "content-type": attachment.mimeType,
-          "content-disposition": contentDisposition(attachment.name, inline),
-          "x-content-type-options": "nosniff",
-          "cache-control": PRIVATE_FILE_CACHE,
-        };
-        if (inline && attachment.mimeType !== "application/pdf") {
-          headers["content-security-policy"] = "default-src 'none'";
-        }
-        return new Response(Bun.file(fullPath), { headers });
+        return fileResponse(new URL(req.url), { fullPath, name: attachment.name, mimeType: attachment.mimeType });
       }),
     },
     "/api/threads/:id/compact": {
@@ -889,6 +875,37 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     routes: routes as never,
     fetch: () => new Response("Not found", { status: 404 }),
   });
+}
+
+/** Serves a private file: HTML as a sandboxed widget, safe types inline, everything else (and `?download=1`) as a download. */
+async function fileResponse(
+  url: URL,
+  file: { fullPath: string; name: string; mimeType: string },
+): Promise<Response> {
+  const forceDownload = url.searchParams.get("download") === "1";
+  if (!forceDownload && file.mimeType === "text/html") {
+    const html = await Bun.file(file.fullPath).text();
+    return new Response(html + WIDGET_HEIGHT_SCRIPT, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-disposition": contentDisposition(file.name, true),
+        "x-content-type-options": "nosniff",
+        "cache-control": PRIVATE_FILE_CACHE,
+        "content-security-policy": WIDGET_CSP,
+      },
+    });
+  }
+  const inline = !forceDownload && isInlineMime(file.mimeType);
+  const headers: Record<string, string> = {
+    "content-type": file.mimeType,
+    "content-disposition": contentDisposition(file.name, inline),
+    "x-content-type-options": "nosniff",
+    "cache-control": PRIVATE_FILE_CACHE,
+  };
+  if (inline && file.mimeType !== "application/pdf") {
+    headers["content-security-policy"] = "default-src 'none'";
+  }
+  return new Response(Bun.file(file.fullPath), { headers });
 }
 
 /**
