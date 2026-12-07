@@ -22,6 +22,19 @@ notification. Reactions show only in the Staf app. Mirroring them to Discord or 
 not built, so `react` returns an error in those threads and in scheduled runs, and the
 instructions in those turns leave out the paragraph about reacting.
 
+## 2026-12-06 — The installed app's extra top padding is saved per device
+
+**Settings → Appearance → Installed app** has an **Extra top padding** slider (0 to
+48 px). It moves the top bars of the installed app down, and it has no effect in a
+browser tab. Recent iOS versions draw a blurred band below the status bar in Home Screen
+web apps ([WebKit bug 301994](https://bugs.webkit.org/show_bug.cgi?id=301994)), and web
+apps cannot turn that blur off, so the setting lets a person move the controls out of it.
+
+Why per device: the other appearance choices sync through the host, but the blurred band
+depends on the phone and its iOS version, and a laptop never needs the padding. The value
+lives in `localStorage` under `staf.appTopPadding`, and `index.html` applies it before the
+page draws.
+
 ## 2026-12-06 — Put New agent at the top of the sidebar
 
 The sidebar lists agents directly below the search icon and **New agent** button.
