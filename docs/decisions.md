@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. The message footer is hidden at rest
+
+Hover over a message to see its actions, so that idle conversations stay uncluttered.
+A tap on a touch screen or keyboard focus also reveals the footer. The reaction picker
+still opens from the emoji-plus button.
+
 ## 2026-12-07. Show the agent's reply status above the message box
 
 The status row pairs the agent's avatar with what it is doing in the open conversation.
