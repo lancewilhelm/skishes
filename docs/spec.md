@@ -739,17 +739,16 @@ widget in its reply text, which is what the CLI and messaging apps show.
 Every HTML file that Staf serves, from an attachment or from a workspace, runs in a
 sandbox:
 
-- The response has a `Content-Security-Policy` with `sandbox allow-scripts`, so the page
-  runs in an opaque origin even when someone opens its address in a new tab. It cannot
-  read Staf's session cookie or call Staf's API.
+- The response has a `Content-Security-Policy` with `sandbox allow-scripts allow-forms`,
+  so the page runs in an opaque origin even when someone opens its address in a new tab.
+  It cannot read Staf's session cookie or call Staf's API.
 - The policy allows inline scripts, inline styles, and `data:` and `blob:` images and
-  fonts. It blocks `fetch`, remote images, remote scripts, and forms, so the page uses
-  only the data that the agent wrote into it.
-- The web app embeds the page in an `iframe` with `sandbox="allow-scripts"`. Staf adds a
-  short script to the page that reports its height, so the frame fits its content, and
-  reports when the pointer enters or leaves the page. A browser that runs the frame in its
-  own process does not count the frame as hovered in Staf's page, so the web app uses these
-  reports to show the widget's buttons.
+  fonts. It blocks `fetch`, remote images, remote scripts, and form submissions. The page
+  can still handle a form's `submit` event in JavaScript.
+- The web app embeds the page in an `iframe` with `sandbox="allow-scripts allow-forms"`.
+  Staf adds a short script that reports the page's height so that the frame fits its
+  content. The script also reports when the pointer enters or leaves the page, so the web
+  app can show the widget's buttons even when the browser runs the frame in its own process.
 
 A widget sits on the reply like the text around it, with no border, background, or
 caption. Staf adds a style sheet to every page that it serves. The sheet defines Staf's
@@ -799,19 +798,47 @@ write to, and git's hooks and configuration in that folder would let a misled ag
 commands outside its sandbox. Versions in `staf.db` also go into the backup that Staf
 makes before each update.
 
-**Data.** Staf stores each app's data as collections of JSON records, such as `tasks`, in
-`staf.db` under the person and the agent:
+**Data.** Staf stores each app's data as collections of JSON records, such as `cards`, in
+`staf.db` under the person, the agent, and the app's slug. A record is a JSON object with an
+`id`, its data, and the times that it was made and last changed:
 
-- The page reads and writes records through a small bridge that Staf adds to the page:
-  list, put, delete, and a change event. The web app carries each request to Staf's API
-  for the app that it shows, so the bridge reaches only that app's own collections.
-- The agent reads and writes the same records through Staf tools. Dragging a card and
-  saying "move the dentist task to Friday" change the same record, and an open page
-  updates right away.
+```ts
+interface AppRecord { id: string; data: Record<string, unknown>; createdAt: number; updatedAt: number }
+```
+
+- A collection name uses lowercase letters, digits, `_`, and `-`, up to 40 characters. A
+  record ID is up to 100 characters, and Staf makes one when a write leaves it out. A
+  record's data is at most 64 KB of JSON. An app holds at most 10,000 records and 20 MB of
+  record data. The agent's list tool returns at most 200 records at a time.
+- A write replaces the whole record. The last write wins.
+- The page uses the bridge that Staf adds to every app page as `window.staf`:
+
+  ```js
+  const cards = await staf.records.list("cards");          // AppRecord[], oldest first
+  const card = await staf.records.put("cards", { title: "Taxes", column: "todo" });
+  await staf.records.put("cards", { ...card.data, column: "done" }, card.id);
+  await staf.records.delete("cards", card.id);
+  staf.records.onChange((collection) => render());          // after any write, from anywhere
+  ```
+
+  Each call goes to the web app, which calls Staf's API for the app that it shows. The page
+  never names its agent or slug, so it reaches only its own records. While the person views
+  an old version from **History**, the bridge only reads.
+- The bridge works only for the page that Staf loaded. Each time the web app loads the
+  frame, it puts a new random token in the frame's address, and Staf writes that token
+  into the bridge script. The bridge sends the token to the web app with a private
+  message channel, and every request, answer, and change notice uses that channel. When
+  the page goes to another address, such as through a link, the new page has neither the
+  token nor the channel, so it cannot reach the records.
+- The agent uses the `app_records` tools: `app_records_list` (the collections and their
+  counts, or the records in one collection), `app_records_put`, and `app_records_delete`.
+  A scheduled script can call them through `staf tool`. Dragging a card and saying "move
+  the dentist card to Done" change the same record, and an open page hears about both.
 - The page runs in the same sandbox as a widget: no network access, no Staf session, and
   no credentials. When a dashboard needs Gmail data, a scheduled task writes that data
   into the app's records, so approvals stay in the agent loop.
 - Records are not part of an app's versions. Restoring an old page keeps today's data.
+  Deleting an agent or a person deletes their records.
 
 Apps are for the web app. The CLI and messaging apps reach app data through the agent.
 
@@ -825,7 +852,7 @@ Build apps in three pull requests, each checked in the running app before the ne
    app's own thread, a source editor that saves a version, and **Keep as app** on a
    widget. Check: change the app from the panel and from the editor, and see each change
    in **History**.
-3. **App data. Planned.** Records, the bridge, the agent's record tools, and live updates.
+3. **App data. Built.** Records, the bridge, the agent's record tools, and live updates.
    Check: a task board where the person moves a card, asks the agent about the task, and
    sees the board and the agent agree.
 

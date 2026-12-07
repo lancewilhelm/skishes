@@ -6,6 +6,24 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## Can an agent swap an app's folder while Staf reads or writes it?
+
+**Why it matters.** Staf's own process reads `apps/<slug>/index.html` to save versions and
+writes it to restore a version or save the source. Staf refuses a symbolic link for the
+`apps` folder, the app's folder, and the page, but it checks the folders before it opens
+the page. An agent's command that replaces the app's folder with a link in between could
+make Staf read a file outside the workspace into the app's versions, or write a page named
+`index.html` into another folder that Staf can write.
+
+**What we know.** The window is a few milliseconds, and the agent must win a race with
+Staf's process. The page that Staf writes is always an earlier version of the same app,
+and the file that Staf reads goes into History, which only the person sees. Node and Bun
+have no `openat` with `O_NOFOLLOW` on every part of a path.
+
+**What would settle it.** Opening each folder in turn and checking each one's device and
+inode before and after the read, or moving the app files out of the agent's workspace so
+that the agent changes them only through Staf's tools.
+
 ## What is a long project?
 
 **Why it matters.** Long projects that span many conversations are one of the three jobs

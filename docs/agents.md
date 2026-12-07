@@ -58,6 +58,14 @@ Three buttons in the header work on an open app:
   your text, so you can copy it and reopen the source.
 - **History** lists the versions.
 
+**App data.** An app keeps its data, such as a Kanban board's cards, in records that Staf
+stores rather than in the page. The page loads and saves them as you use it, and the agent
+reads and changes the same records with its **App data** tools. You can drag a card and
+then ask the agent "what's in Doing?", or ask it to move a card, and the open board updates
+right away. A scheduled task can fill an app's records too. Restoring an old version of
+the page keeps today's data. While you view an old version from **History**, the app can
+read its data but not change it.
+
 A widget in a reply has a **Keep as app** button. It copies the page into a new app on
 that agent and opens its tab.
 
@@ -79,7 +87,7 @@ defaults shown.
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
+| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `memory`, `conversation_search`, `scheduled_tasks`, `request_secret`, `integration_setup`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`, `app_records`). The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The Gmail and Google Calendar tools start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.

@@ -801,6 +801,7 @@ describe("message attachments", () => {
     expect(body.slice(page.length)).toContain("staf:widget-height");
     expect(body.slice(page.length)).toContain("--staf-text");
     expect(body.slice(page.length)).toContain("staf:widget-pointer");
+    expect(body).not.toContain("window.staf");
 
     const download = await fetch(`${url}${widget.url}&download=1`);
     expect(download.status).toBe(200);
@@ -879,7 +880,7 @@ function expectWidgetHeaders(res: Response) {
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   const csp = res.headers.get("content-security-policy") ?? "";
-  expect(csp).toStartWith("sandbox allow-scripts;");
+  expect(csp).toStartWith("sandbox allow-scripts allow-forms;");
   expect(csp).toContain("default-src 'none'");
   expect(csp).toContain("form-action 'none'");
   expect(csp).not.toContain("allow-same-origin");

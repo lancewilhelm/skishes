@@ -26,6 +26,11 @@ when its folder does.
   The editor keeps the text and shows `The agent changed this app while you were editing.`
 - `apps-keep` adds `Keep <file name> as app` to a widget. It makes a new app on the thread's
   agent at version 1, `You · Kept from a reply`, and opens its tab.
+- `apps-data` lets the page list, add, change, and delete records through `staf.records`.
+  A write from the page, the API, or the agent's `app_records` tools reaches an open page
+  without a reload, and the records outlast a page reload.
+- `apps-data-old-version` refuses page writes while History shows an old version, with
+  `This is an old version, so it can only read data.`
 - `apps-phone` keeps the page free of sideways scroll at 375 pixels, scrolls the tab row
   instead, and shows **History** as a full-width sheet.
 
@@ -75,12 +80,23 @@ Preconditions:
   `curl -s "$STAF_BASE_URL/api/agents/default/apps"`, which saves the disk change as a version.
   Click Save. The editor shows `The agent changed this app while you were editing.` above the
   text, and the file keeps the disk change.
-- **Keep as app.** Attach `scripts/widget-probe.html` to a reply as in [Widgets](./widgets.md),
-  open that thread, and click `Keep widget-probe.html as app`. The widget's buttons show only on
-  hover, and the browser commands do not hover, so click it with
-  `$V browser eval 'document.querySelector("[aria-label=\"Keep widget-probe.html as app\"]").click()'`. The address
-  becomes `/a/default/apps/pantry-widget`, at version 1, `You · Kept from a reply`. Keeping it
-  again makes `pantry-widget-2`.
+- **Keep as app.** Attach `scripts/widget-probe.html` to a reply as in [Widgets](./widgets.md)
+  and open that thread. Hover with `$V browser hover --role Iframe --name widget-probe.html`.
+  Click with `$V browser click --role button --name "Keep widget-probe.html as app"`. The
+  address becomes `/a/default/apps/pantry-widget`, at version 1, `You · Kept from a reply`.
+  Keeping it again makes `pantry-widget-2`.
+- **App data.** Write `apps/board/index.html` as a small Kanban board that keeps cards in the
+  `cards` collection with `staf.records` and redraws on `staf.records.onChange`, and run a fake
+  turn. Open its tab. The browser commands cannot reach inside the frame, so drive it with
+  `bun .claude/skills/verify-staf/scripts/app-frame.ts`: `type 'input' 'Pay taxes'` adds a card,
+  and `drag 'article' 'section:nth-of-type(2)'` moves it. Second view:
+  `curl -s "$STAF_BASE_URL/api/agents/default/apps/board/records/cards"` shows the change.
+- **Outside write.** Set a marker with `$V browser eval 'window.__marker = 1'`. Then run
+  `curl -s -X PUT -H "x-staf-client: verify" -H "content-type: application/json" -d '{"data":{"title":"Renew passport","column":"todo"}}' "$STAF_BASE_URL/api/agents/default/apps/board/records/cards/passport"`.
+  `app-frame.ts text` shows `Renew passport`, and `window.__marker` is still `1`, so the page
+  did not reload. Reload the page, and the cards are still there.
+- **Old version.** View version 1 from History and try to add a card. The page reports
+  `This is an old version, so it can only read data.`, and the records do not change.
 - **Removed app.** Move `apps/budget` out of `apps/` and run `$V cli ask "tidy up"`. The
   address becomes `/a/default`, and the tab is gone.
 - **Phone.** Repeat **Open its tab** and **History** with a 375-pixel viewport. Check
@@ -93,6 +109,11 @@ Preconditions:
   person to open the tab instead of attaching the page. Then open the app's Chat panel in the
   browser and ask for a change. The agent edits `apps/<slug>/index.html`, and a new version has
   the request as its note.
+  Then ask in the same run for "a Kanban board app with To do, Doing, and Done, starting with two
+  cards". The agent writes the page and adds the cards with `app_records_put`. Drag a card with
+  `app-frame.ts`, then ask in the Chat panel "What's in Doing? Move <card> to Done." The answer
+  names the dragged card, the board shows the move without a reload, and the page keeps its
+  version, because the agent changed records rather than the file.
 
 ## Gotchas
 
@@ -100,6 +121,8 @@ Preconditions:
   shows in History only after the next turn, a restore, or a fresh list of the apps.
 - Slugs use lowercase letters, digits, and hyphens. A folder such as `My App` is not an app,
   and neither is a folder whose `index.html` is a symbolic link or larger than 5 MB.
+- `app-frame.ts` finds the frame by an address that contains `/apps/`. After the page goes to
+  another address, such as a `data:` page, the script cannot reach it.
 - The browser window cannot shrink below 500 pixels. Hold a 375-pixel device-metrics override
   over CDP for the phone step, and confirm it with `innerWidth`.
 - On a phone, opening an app tab scrolls the tab row so that the tab is visible, which can

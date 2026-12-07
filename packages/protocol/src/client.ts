@@ -64,6 +64,7 @@ import type {
   UpdateThreadRequest,
   UserPreferences,
 } from "./types.ts";
+import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { GoogleServiceId } from "./tools.ts";
@@ -307,6 +308,27 @@ export class StafClient {
     return this.request("POST", `/api/attachments/${encodeURIComponent(attachmentId)}/keep-as-app`);
   }
 
+  /** The collections of an app's records, with how many records each one holds. */
+  listAppRecordCollections(agentId: string, slug: string): Promise<AppRecordCollection[]> {
+    return this.request("GET", `${appPath(agentId, slug)}/records`);
+  }
+
+  /** The records of one collection, oldest first. */
+  listAppRecords(agentId: string, slug: string, collection: string): Promise<AppRecord[]> {
+    return this.request("GET", recordPath(agentId, slug, collection));
+  }
+
+  /** Writes a whole record. Without an ID, Staf makes a new record with its own ID. */
+  putAppRecord(agentId: string, slug: string, collection: string, input: PutAppRecordRequest, id?: string): Promise<AppRecord> {
+    return id === undefined
+      ? this.request("POST", recordPath(agentId, slug, collection), input)
+      : this.request("PUT", recordPath(agentId, slug, collection, id), input);
+  }
+
+  deleteAppRecord(agentId: string, slug: string, collection: string, id: string): Promise<void> {
+    return this.request("DELETE", recordPath(agentId, slug, collection, id));
+  }
+
   /** The address of an app's sandboxed page: the current file, or one saved version. */
   appUrl(agentId: string, slug: string, version?: number): string {
     return this.baseUrl + appPath(agentId, slug) + (version === undefined ? "" : `/versions/${version}`);
@@ -519,6 +541,11 @@ export class StafClient {
 
 function appPath(agentId: string, slug: string): string {
   return `/api/agents/${encodeURIComponent(agentId)}/apps/${encodeURIComponent(slug)}`;
+}
+
+function recordPath(agentId: string, slug: string, collection: string, id?: string): string {
+  const path = `${appPath(agentId, slug)}/records/${encodeURIComponent(collection)}`;
+  return id === undefined ? path : `${path}/${encodeURIComponent(id)}`;
 }
 
 /** Collects the `data:` payload of each server-sent event from raw byte chunks. */

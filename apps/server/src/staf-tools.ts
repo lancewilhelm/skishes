@@ -14,6 +14,7 @@ import {
   type UpdateScheduledTaskRequest,
 } from "@staf/protocol";
 import type { Agents } from "./agents.ts";
+import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { ChatService } from "./chat.ts";
 import type { MemoryBackend } from "./memory.ts";
@@ -140,6 +141,15 @@ const EVENT_FIELD_PROPERTIES = {
 
 const PROVIDER_OVERRIDE =
   'Optional provider ID for this task, such as "chatgpt", "claude-subscription", "openai", "anthropic", "openrouter", or "local". Omit or pass null to use the agent\'s default provider.';
+
+const APP_PROPERTY = { type: "string", description: "The app's slug, the folder name in apps/<slug>/index.html." } as const;
+const COLLECTION_PROPERTY = {
+  type: "string",
+  description: 'The collection, such as "cards": lowercase letters, digits, _, and -, up to 40 characters.',
+} as const;
+
+/** The most records that one app_records_list call returns, so that a large app does not fill the context. */
+const APP_RECORDS_PAGE = 200;
 
 const STAF_TOOLS = [
   {
@@ -396,6 +406,54 @@ const STAF_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "app_records_list",
+    description:
+      "Read the data of one of your personal apps. Without a collection, lists the app's collections and how many records each holds. With one, returns up to 200 of its records, oldest first, with the total and the next offset when there are more.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["app"],
+      properties: {
+        app: APP_PROPERTY,
+        collection: COLLECTION_PROPERTY,
+        offset: { type: "integer", minimum: 0, description: "How many records to skip. Each call returns at most 200, oldest first." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "app_records_put",
+    description:
+      "Write one record of an app's data. The data replaces the whole record. Leave out the id to add a new record. The app's open page updates at once.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["app", "collection", "data"],
+      properties: {
+        app: APP_PROPERTY,
+        collection: COLLECTION_PROPERTY,
+        id: { type: "string", description: "The record's ID. Leave it out to add a new record." },
+        data: { type: "object", description: "The record's fields, as a JSON object of at most 64 KB." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "app_records_delete",
+    description: "Delete one record of an app's data.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["app", "collection", "id"],
+      properties: {
+        app: APP_PROPERTY,
+        collection: COLLECTION_PROPERTY,
+        id: { type: "string", description: "The record's ID." },
+      },
       additionalProperties: false,
     },
   },
@@ -682,6 +740,7 @@ const STAF_TOOLS = [
 interface StafToolsDeps {
   store: Store;
   agents: Agents;
+  apps: Apps;
   chat: ChatService;
   scheduler: Scheduler;
   memory: MemoryBackend;
@@ -750,6 +809,13 @@ export class StafTools {
           return success(this.readThread(run, args));
         case "memory":
           return success(this.handleMemory(run, args));
+        case "app_records_list":
+          return success(this.appRecordsList(run, args));
+        case "app_records_put":
+          return success({ record: this.deps.apps.putRecord(this.appAgent(run), appArg(args), args.collection, args.id, args.data) });
+        case "app_records_delete":
+          this.deps.apps.deleteRecord(this.appAgent(run), appArg(args), args.collection, args.id);
+          return success({ deleted: true });
         case "request_secret":
           return success(await this.handleRequestSecret(run, args));
         case "list_secrets":
@@ -1000,6 +1066,28 @@ export class StafTools {
       hasEarlier: page.hasEarlier,
       cursor: page.hasEarlier ? page.messages[0]!.id : null,
     };
+  }
+
+  private appRecordsList(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const agent = this.appAgent(run);
+    const app = appArg(args);
+    if (args.collection === undefined) return { collections: this.deps.apps.recordCollections(agent, app) };
+    const offset = args.offset ?? 0;
+    if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) {
+      throw new ToolInputError("offset must be a whole number of 0 or more.");
+    }
+    const { records, total } = this.deps.apps.recordsPage(agent, app, args.collection, offset, APP_RECORDS_PAGE);
+    return {
+      records,
+      total,
+      ...(offset + records.length < total ? { nextOffset: offset + records.length } : {}),
+    };
+  }
+
+  private appAgent(run: RunContext) {
+    const agent = this.deps.agents.get(run.agentId, run.personId);
+    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+    return agent;
   }
 
   private handleMemory(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
@@ -1503,6 +1591,10 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "calendar_update_event",
   "calendar_delete_event",
 ]);
+
+function appArg(args: Record<string, unknown>): string {
+  return requireString(args.app, "Name the app by its slug, the folder name in apps/<slug>/index.html.");
+}
 
 function calendarIdArg(args: Record<string, unknown>): string {
   return optionalString(args.calendarId, "calendarId") ?? "primary";

@@ -818,6 +818,8 @@ export type StreamEvent =
   | { type: "tasks.changed"; agentId: string }
   /** An agent's apps were added, changed, or restored. */
   | { type: "apps.changed"; agentId: string }
+  /** A record in one of an agent's apps was written or deleted, by its page or by the agent. */
+  | { type: "app.records.changed"; agentId: string; slug: string; collection: string }
   /** Active memories or memory proposals changed for an agent. */
   | { type: "memories.changed"; agentId: string; threadId?: string | null }
   /** An interactive approval or secret request was created or resolved. */
