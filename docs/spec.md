@@ -519,6 +519,8 @@ point the host runs as a service on the owner's MacBook or Linux box.
 
 After daily use starts, real use decides the order of the following work:
 
+- **Personal apps.** Widgets are built. Next, let a person keep a widget as an app with
+  saved data. See [Widgets and personal apps](#widgets-and-personal-apps).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
   and push into its workspace and work on it in the background. Each person gives Staf
@@ -709,6 +711,84 @@ Build it in two stages:
 2. **Start a thread from here** on any message, which seeds the new thread with that
    message and the recent messages before it.
 
+### Widgets and personal apps
+
+A person asks an agent for a chart, a filterable table, or a task board, and uses it in
+Staf. Staf builds this in two stages. A widget is a page inside one reply. A personal app
+is a page that an agent keeps and that has saved data.
+
+| | Widget | Personal app |
+|---|---|---|
+| Where it lives | Inside one reply | On its agent, as a tab next to **Feed** and **Threads** |
+| Its data | Written into the HTML when the agent makes it | Records that Staf stores, which the page and the agent both read and change |
+| How it changes | The agent sends a new widget | The person uses the page, or asks the agent to change it |
+| Example | "Chart my spending this month" | A task board |
+
+#### Widgets
+
+A widget is an HTML attachment on a reply. The agent writes one
+self-contained HTML file in its workspace and attaches it with `attach_file`, and the web
+app shows the page inside the reply instead of a download card. The page stays with the
+reply, so it is still there when the person reopens the thread. The agent describes the
+widget in its reply text, which is what the CLI and messaging apps show.
+
+Every HTML file that Staf serves, from an attachment or from a workspace, runs in a
+sandbox:
+
+- The response has a `Content-Security-Policy` with `sandbox allow-scripts`, so the page
+  runs in an opaque origin even when someone opens its address in a new tab. It cannot
+  read Staf's session cookie or call Staf's API.
+- The policy allows inline scripts, inline styles, and `data:` and `blob:` images and
+  fonts. It blocks `fetch`, remote images, remote scripts, and forms, so the page uses
+  only the data that the agent wrote into it.
+- The web app embeds the page in an `iframe` with `sandbox="allow-scripts"`. Staf adds a
+  short script to the page that reports its height, so the frame fits its content.
+- A page can still navigate its own frame to another address. The agent already has
+  network access through its tools, so this gives a misled agent no new way to send data
+  out.
+
+The first check is a filterable table that an agent makes in a thread. Filter the rows,
+reload the thread, and check that the table still works. Then check that the page cannot
+call Staf's API and that only the person who owns the thread can load it.
+
+#### Personal apps
+
+**Planned.** A personal app belongs to one agent, because the agent already owns its
+tools, workspace, scheduled tasks, and memory. The agent that builds a task board also
+keeps it up to date. Each app is a folder in the agent's workspace, `apps/<name>/`, with
+the page and a small `app.json` that names the app and its collections. The agent edits
+the page with its file tools, and Staf keeps the previous version so that the person can
+roll back a change.
+
+A widget can become an app. The widget's **Keep as app** action copies its page into the
+agent's `apps/` folder, and the agent moves the data out of the HTML into records.
+
+Staf stores each app's data as collections of JSON records, such as `tasks`, in
+`staf.db` under the person and the agent:
+
+- The page reads and writes records through a small bridge that Staf passes into the
+  sandboxed frame: list, put, delete, and a change event. The bridge reaches only that
+  app's own collections.
+- The agent reads and writes the same records through Staf tools. Dragging a card and
+  saying "move the dentist task to Friday" change the same record, and an open page
+  updates right away.
+- The page has no network access, no Staf session, and no credentials. When a dashboard
+  needs Gmail data, a scheduled task writes that data into the app's records, so
+  approvals stay in the agent loop.
+- A page can send a request to its agent, such as a **Plan my week** button. The request
+  appears in the agent's feed as a message from the person.
+
+Apps are for the web app. The CLI and messaging apps reach app data through the agent.
+The first check is a task board: move a card, ask the agent about the task, and check
+that the board and the agent agree.
+
+Later work, after real use:
+
+- Agent runs that a change in an app starts, using scheduled task triggers.
+- A home page for each person that shows apps from several agents.
+- Apps that several people in the household share, such as a grocery list. Today every
+  app, like everything else in Staf, belongs to one person.
+
 ### Product backlog
 
 **Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
@@ -737,10 +817,6 @@ The remaining ideas have no assigned slice or release date.
   and debugging).
 - **Message reactions** (letting a person react to agent messages and letting an agent
   send lightweight emoji reactions back on messages instead of full text replies).
-- **Custom user-built surfaces ("build your own software")** (letting each person work
-  with their agents to create personal UI views inside Staf — such as a single-person
-  Twitter-style personal feed where you and your agents post, like, and reply, or a custom
-  personal dashboard — scoped to that person rather than forced onto every user).
 - **An Expo app and more plugins.**
 
 ## Known gaps

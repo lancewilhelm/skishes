@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Widgets lead to personal apps that belong to agents
+
+An agent shows interactive HTML in a reply as a widget, and a widget can become a
+personal app. An app is a tab on the agent that made it. Its data lives in records that
+Staf stores, and the page and the agent both use them. Pages run in a sandbox with no
+network access, no session, and no credentials.
+
+Why: the agent already owns tools, a workspace, schedules, and memory, so the person
+knows who keeps each app working. Records rather than plain files let the page and the
+agent change the same task at the same time and let an open page update right away.
+Keeping credentials out of pages means that integrations and approvals stay in the agent
+loop. Shared household apps wait until single-person apps have been used.
+
 ## 2026-12-06 — Keep the Feed and Threads tabs in place
 
 Both views reserve the same space for their header actions so the tabs stay where
