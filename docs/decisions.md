@@ -19,6 +19,16 @@ Why: a framed card with a caption bar made a widget look like a file preview rat
 part of the answer. Without the frame, the page has to match the thread, so Staf supplies
 its own colors rather than leaving each agent to guess them.
 
+## 2026-12-07 — Apps open from one Apps tab
+
+An agent's header always shows **Feed**, **Threads**, and **Apps**. The **Apps** tab
+lists the agent's apps, and an open app shows a way back to that list, like an open
+thread. Apps no longer get a tab each.
+
+Why: a tab for every app crowded the header, and on a phone the tab row had to scroll,
+which pushed **Feed** off screen. One fixed tab keeps the header the same for every agent.
+Pinning a favorite app to the header can come later, after people use apps.
+
 ## 2026-12-07 — Staf keeps app versions in its database, not in git
 
 Staf saves a version of each personal app's page in `staf.db` after every agent turn

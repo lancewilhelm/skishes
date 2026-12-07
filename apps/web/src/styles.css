@@ -629,6 +629,11 @@ textarea:focus-visible {
   color: var(--text);
 }
 
+.view-head-back-label {
+  font-size: 13px;
+  font-weight: 550;
+}
+
 .view-head-back .agent-badge {
   width: 24px;
   height: 24px;
@@ -641,29 +646,16 @@ textarea:focus-visible {
   height: 28px;
 }
 
-/* With many apps, the tabs scroll sideways instead of wrapping. */
 .view-tabs {
   display: inline-flex;
-  flex-shrink: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-shrink: 0;
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
 }
 
-.view-tabs::-webkit-scrollbar {
-  display: none;
-}
-
 .view-tabs button {
-  flex-shrink: 0;
-  max-width: 180px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   padding: 3px 12px;
   border-radius: 999px;
   font-size: 13px;
@@ -696,6 +688,11 @@ textarea:focus-visible {
   white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
+}
+
+/* An open app's Chat, Source, and History buttons. */
+.view-head-actions.app-head-actions {
+  flex-basis: auto;
 }
 
 .view-head-button[aria-pressed="true"] {

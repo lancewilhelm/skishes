@@ -18,6 +18,7 @@ import {
   Globe,
   History,
   Inbox,
+  LayoutGrid,
   List,
   Lock,
   LogOut,
@@ -88,6 +89,7 @@ const icons = {
   more: Ellipsis,
   list: List,
   history: History,
+  app: LayoutGrid,
   code: CodeXml,
 } satisfies Record<string, LucideIcon>;
 

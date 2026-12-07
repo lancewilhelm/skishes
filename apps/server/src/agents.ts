@@ -535,8 +535,8 @@ export function chatInstructions(
   }
   parts.push(
     "To build an app that the person can keep and reopen, write one self-contained apps/<slug>/index.html in your workspace, with a slug of lowercase letters, digits, and hyphens. " +
-      "Put all of its CSS, JavaScript, and data inline, because the page has no network. Support light and dark with prefers-color-scheme. Its <title> is the name of its tab. " +
-      "The app appears as a tab on you, so do not also attach it to your reply; tell the person to open its tab. Staf saves a version after each turn, so edit the file in place rather than making copies.",
+      "Put all of its CSS, JavaScript, and data inline, because the page has no network. Support light and dark with prefers-color-scheme. Its <title> is the app's name. " +
+      "The app appears in your Apps tab, so do not also attach it to your reply; tell the person to open it from Apps. Staf saves a version after each turn, so edit the file in place rather than making copies.",
   );
   if (enabledTools.app_records) {
     parts.push(
