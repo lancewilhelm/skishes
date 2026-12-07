@@ -23,6 +23,27 @@ extra `attach_file` round. For image edits, source inputs accept only local file
 the agent's allowed folders or base64 `data:image/` URLs — never remote `http(s)` URLs —
 so the host process never performs arbitrary outbound fetches.
 
+## 2026-12-06 — One reaction per side, and the agent learns about it on its next turn
+
+A person can react to an agent's answer with one emoji, and an agent can react to the
+person's message with the `react` tool. Each thread has one person and one
+agent, and a message can be reacted to only by the other side, so one optional
+`reaction` field on a message covers it. A new reaction replaces the old one, as a tapback
+does, which keeps the shape simple and avoids reaction counts that a two-party chat does
+not need.
+
+A reaction does not start a turn. The agent hears about it as a short Staf note at the
+start of the person's next message. Starting a turn for every tap would cost a model call
+and could prompt a reply that nobody asked for.
+
+An agent may react instead of writing text, such as for thanks. Such an answer stays in
+the database with its usage stats, but the web app does not show it, and it sends no push
+notification. Reactions show only in the Staf app. Mirroring them to Discord or Slack is
+not built, so `react` returns an error in those threads and in scheduled runs, and the
+instructions in those turns leave out the paragraph about reacting. Inter-agent turns
+also omit the reaction instructions and reject `react`, because the message came from
+another agent. Those turns use `STAF_NO_REPLY` when no reply is warranted.
+
 ## 2026-12-06 — The installed app's extra top padding is saved per device
 
 **Settings → Appearance → Installed app** has an **Extra top padding** slider (0 to

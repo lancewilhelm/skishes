@@ -4,7 +4,7 @@ import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
-import { AnswerText, describeError } from "../activities.ts";
+import { AnswerText, describeError, showsAsStep } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
@@ -209,7 +209,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         };
         const callbacks: ModelCallbacks = {
           text: (delta) => answer.append(delta),
-          toolStarted: () => answer.toolStarted(),
+          toolStarted: (name) => answer.toolStarted(name),
           item: (item) => turn.push(item),
         };
         const response = await this.send(target, { ...modelRequest, allowTools }, {
@@ -454,7 +454,7 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
         if (item.type === "reasoning") emit({ type: "activity", activity: reasoningStep(item, "running", "") });
         if (item.type === "message") answer.separate();
         // Text before a tool call was commentary, so it moves into a step.
-        if (item.type === "function_call") answer.toolStarted();
+        if (item.type === "function_call") answer.toolStarted(String(item.name ?? ""));
         break;
       }
       case "response.reasoning_summary_text.delta": {
@@ -490,9 +490,10 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
   throw new Error(`${label} ended the answer early.`);
 }
 
-/** Runs one tool call and shows it as a step. Returns what the model reads. */
+/** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
 async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<string> {
   const args = parseArguments(call.arguments);
+  const shown = showsAsStep(call.name);
   const prepared = typeof args === "string" ? null : request.stafTools?.prepareActivity?.(call.name, args) ?? null;
   const step: Activity = {
     id: call.call_id,
@@ -501,23 +502,25 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
     status: "running",
     startedAt: Date.now(),
   };
-  request.emit({ type: "activity", activity: step });
+  if (shown) request.emit({ type: "activity", activity: step });
   const result = typeof args === "string"
     ? { output: `Error: ${args}`, detail: args, failed: true }
     : await executeTool(call.name, args, context, request.stafTools, web);
-  request.emit({
-    type: "activity",
-    activity: {
-      ...step,
-      ...(result.activity ?? {}),
-      ...(step.delegation || result.activity?.delegation
-        ? { delegation: { ...(step.delegation ?? {}), ...(result.activity?.delegation ?? {}) } as Activity["delegation"] }
-        : {}),
-      status: result.failed ? "failed" : "done",
-      completedAt: Date.now(),
-      ...(result.detail ? { detail: result.detail } : {}),
-    },
-  });
+  if (shown) {
+    const finishedDelegation = result.activity?.delegation;
+    const delegation = finishedDelegation ? { ...step.delegation, ...finishedDelegation } : step.delegation;
+    request.emit({
+      type: "activity",
+      activity: {
+        ...step,
+        ...(result.activity ?? {}),
+        ...(delegation ? { delegation } : {}),
+        status: result.failed ? "failed" : "done",
+        completedAt: Date.now(),
+        ...(result.detail ? { detail: result.detail } : {}),
+      },
+    });
+  }
   return result.output;
 }
 

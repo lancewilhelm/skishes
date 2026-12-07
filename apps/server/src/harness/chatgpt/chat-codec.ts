@@ -141,15 +141,16 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
           const call = object(rawCall);
           if (!call || typeof call.index !== "number" || !Number.isInteger(call.index) || call.index < 0) throw new Error("The model returned a tool call without an index.");
           let current = pending.get(call.index);
+          const started = !current;
           if (!current) {
             current = { id: "", name: "", arguments: "" };
             pending.set(call.index, current);
-            callbacks.toolStarted();
           }
           const fn = object(call.function);
           if (typeof call.id === "string") current.id += call.id;
           if (typeof fn?.name === "string") current.name += fn.name;
           if (typeof fn?.arguments === "string") current.arguments += fn.arguments;
+          if (started) callbacks.toolStarted(current.name);
         }
       }
     }

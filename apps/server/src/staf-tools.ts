@@ -8,6 +8,7 @@ import {
   GOOGLE_SERVICES,
   isMcpToolEnabled,
   isMemoryBlock,
+  isReaction,
   isStafToolId,
   parseAvatar,
   STAF_TOOL_CATALOG,
@@ -27,7 +28,7 @@ import type { Agent, AgentEdit, Agents } from "./agents.ts";
 import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import { MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
+import { canReact, MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import {
   ChatGptImageGen,
@@ -284,6 +285,22 @@ const STAF_TOOLS = [
           type: "string",
           description: "Optional MIME type, such as application/pdf or image/png. Inferred from the filename if omitted.",
         },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "react",
+    description:
+      "React with one emoji to the person's message that started this turn, such as 👍, ❤️, or 😂. A new reaction replaces your earlier one on that message. " +
+      "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text. " +
+      "Use this tool during a conversation with the person in the Staf app.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["emoji"],
+      properties: {
+        emoji: { type: "string", description: "Exactly one emoji." },
       },
       additionalProperties: false,
     },
@@ -1294,6 +1311,8 @@ export class StafTools {
       switch (name) {
         case "attach_file":
           return success(this.attachFile(run, args));
+        case "react":
+          return success(this.react(run, args));
         case "image_generate":
           return await this.handleImageGenerate(run, args);
         case "list_scheduled_tasks":
@@ -1446,6 +1465,16 @@ export class StafTools {
       mimeType: attachment.mimeType,
       sizeBytes: attachment.sizeBytes,
     };
+  }
+
+  private react(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    if (!isReaction(args.emoji)) throw new ToolInputError("Give exactly one emoji, such as 👍.");
+    const source = this.deps.store.getThread(run.threadId)?.source;
+    if (!source || !canReact(source, run.trigger)) {
+      throw new ToolInputError("Reactions show only in the Staf app and require a message from the person.");
+    }
+    const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji);
+    return { reacted: true, emoji: args.emoji, messageId: message.id };
   }
 
   private async handleImageGenerate(run: RunContext, args: Record<string, unknown>): Promise<ToolResult> {

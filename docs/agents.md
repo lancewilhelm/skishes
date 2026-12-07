@@ -42,6 +42,12 @@ Staf's API, so it uses only the data that the agent wrote into it. The page sits
 reply with no border, in Staf's colors. Point at it to show buttons that open it in a new
 tab or download the file. The CLI and messaging apps show the reply text instead.
 
+**Reactions.** Point at an answer, or press and hold it on a touch screen, to react with
+👍 ❤️ 😂 😮 😢 or 🙏. Choose the same emoji again to remove it. The agent does not answer a
+reaction. It sees your new reactions with your next message. The agent can react to your
+message too, with the `react` tool, and its emoji shows on the corner of your message. When
+a reaction says everything, such as for thanks, the agent may send no text at all.
+
 **Personal apps.** Ask an agent to make an app that you keep, such as a
 budget calculator. The agent writes it to `apps/<slug>/index.html` in its workspace, and
 the app appears in the agent's **Apps** tab, next to **Feed** and **Threads**. It starts
@@ -99,7 +105,10 @@ defaults shown.
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `memory` | `{ notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers` and `message_agent`, which let an agent message your other agents directly (supporting quiet `STAF_NO_REPLY` replies, parallel calls, surfaced approval cards, and proposal-only memory writes on the contacted agent). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_create_task`, `fleet_update_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
+| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Staf app with one emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers` and `message_agent`, which let an agent message your other agents directly (supporting quiet `STAF_NO_REPLY` replies, parallel calls, surfaced approval cards, and proposal-only memory writes on the contacted agent). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_create_task`, `fleet_update_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
+
+An agent can use `react` when replying to you in the Staf app. The tool returns an error
+during scheduled runs, inter-agent turns, and Discord or Slack conversations.
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
@@ -313,6 +322,8 @@ agent or removing the person disconnects their bots too.
   wait. Staf does not queue it.
 - **Planned:** files that the agent sends with `attach_file` appear in the web app only. They
   do not reach Discord or Slack yet.
+- Reactions are not mirrored. The agent cannot react in a bot conversation, and a reaction
+  that you set on its answer in the web app does not appear in Discord or Slack.
 
 ### Approvals and scheduled results
 

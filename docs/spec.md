@@ -130,10 +130,10 @@ The web app and CLI see normalized events for text, tool activity, and turn outc
 
 ## Staf tools and approvals
 
-The loop calls tools for files, attachments, image generation, schedules, conversation search, memory,
-secret requests, Gmail, and Calendar. Staf identifies the person and agent from the turn
-and enforces that agent's current permissions. An action that needs approval, such as
-sending an email, waits until the person answers its card.
+The loop calls tools for files, attachments, reactions, image generation, schedules,
+conversation search, memory, secret requests, Gmail, and Calendar. Staf identifies the
+person and agent from the turn and enforces that agent's current permissions. An action
+that needs approval, such as sending an email, waits until the person answers its card.
 
 Scheduled workspace scripts use `staf tool` with a run token that expires when the
 script ends. Sandboxed scripts reach the tools through a private socket.
@@ -999,6 +999,34 @@ and prepares the way for multi-agent group chats:
    together, each identified by its avatar and name, reusing quiet replies so that agents
    stay silent when they have nothing to add.
 
+### Message reactions
+
+A person can react to an agent's answer with one emoji, as a tapback in the web app, and an
+agent can react to the person's message, including in place of a text reply.
+
+- **Shape.** A thread has one person and one agent, so a message can carry one reaction:
+  the other side's. `Message.reaction` is the person's emoji on an assistant message and
+  the agent's on a user message. Cards and streaming messages have none. Setting a new
+  reaction replaces the old one.
+- **Person.** In the web app, hovering over a finished answer (or a long press on a touch
+  screen) shows a picker with 👍 ❤️ 😂 😮 😢 🙏. Tapping the current reaction removes it.
+  The reaction shows as a small badge under the answer.
+  `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
+  `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
+- **The agent learns on its next turn.** A reaction does not start a turn. With the
+  person's next message, Staf adds one note to the prompt, such as `[Staf: since your
+  last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that
+  the person set since their previous message.
+- **Agent.** The `react` tool (`reactions` in **Tools**, on by default) takes `{ "emoji":
+  "👍" }` and reacts to the person's message that started the current turn. The web app
+  shows it as a badge on the corner of that message. The call is not a step. An answer
+  whose only result is a reaction leaves no row in the web app, sends no push notification,
+  and leaves the sidebar preview as it was. In scheduled runs, inter-agent turns, and
+  Discord or Slack conversations, Staf omits the reaction instructions and `react` returns
+  an error. Agents that have nothing to add in an inter-agent turn can use `STAF_NO_REPLY`.
+- **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
+  was set, which decides what the next note mentions. It stays inside the server.
+
 ### Product backlog
 
 **Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
@@ -1025,8 +1053,6 @@ The remaining ideas have no assigned slice or release date.
 - **Copy message and copy conversation** (per-message copy button on hover/tap plus a
   one-click "Copy conversation" Markdown export in the thread header or menu for sharing
   and debugging).
-- **Message reactions** (letting a person react to agent messages and letting an agent
-  send lightweight emoji reactions back on messages instead of full text replies).
 - **An Expo app and more plugins.**
 
 ## Known gaps

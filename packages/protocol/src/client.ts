@@ -442,6 +442,15 @@ export class StafClient {
     });
   }
 
+  /** Sets the person's reaction on one of the agent's answers, or removes it with null. */
+  setReaction(threadId: string, messageId: string, emoji: string | null): Promise<Message> {
+    return this.request(
+      "PUT",
+      `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/reaction`,
+      { emoji },
+    );
+  }
+
   /**
    * Uploads a file to a thread (pending for the next message) or directly onto an existing message.
    */

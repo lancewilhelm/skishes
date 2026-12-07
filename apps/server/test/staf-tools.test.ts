@@ -119,6 +119,7 @@ describe("Native Staf tools", () => {
     try {
       expect(toolNames(req)).toEqual([
         "attach_file",
+        "react",
         "list_scheduled_tasks",
         "create_scheduled_task",
         "update_scheduled_task",
@@ -196,6 +197,7 @@ describe("Native Staf tools", () => {
     });
     expect(locked.tools).toEqual({
       attach_file: true,
+      reactions: true,
       image_generation: true,
       memory: false,
       conversation_search: true,
@@ -229,6 +231,7 @@ describe("Native Staf tools", () => {
     try {
       expect(toolNames(req)).toEqual([
         "attach_file",
+        "react",
         "conversation_search",
         "read_thread",
         "request_secret",
@@ -1605,6 +1608,10 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     // Nora returns quiet STAF_NO_REPLY on FYI turns, and a real reply otherwise.
     handlers.set(nora.id, async (req) => {
       if (req.input.includes("FYI")) {
+        expect(req.instructions).not.toContain("react tool");
+        const reaction = await callTool(req, "react", { emoji: "👍" });
+        expect(reaction.isError).toBe(true);
+        expect(reaction.text).toContain("require a message from the person");
         req.emit({ type: "text", text: NO_AGENT_REPLY });
         return { status: "completed" };
       }
@@ -1716,6 +1723,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         expect(quietRes.activity?.delegation).toMatchObject({ quiet: true, reply: null });
         // Raw STAF_NO_REPLY sentinel was stripped from the stored child message.
         const noraMsgs = app.store.listMessages(quietRes.data.threadId as string);
+        expect(noraMsgs.find((m) => m.role === "user")?.reaction).toBeUndefined();
         const noraReply = noraMsgs.find((m) => m.role === "assistant")!;
         expect(noraReply.text).toBe("");
         expect(seenInputs.get(nora.id)?.[0]).toContain("STAF_NO_REPLY");

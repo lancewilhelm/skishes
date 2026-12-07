@@ -49,8 +49,9 @@ export class AnswerText {
     }
   }
 
-  /** Call before reporting a tool step. */
-  toolStarted(): void {
+  /** Call before reporting a tool step. Text before a call that is not a step stays in the answer. */
+  toolStarted(name: string): void {
+    if (!showsAsStep(name)) return;
     const text = this.visible.trim();
     this.visible = "";
     if (!text) return;
@@ -82,6 +83,11 @@ export function truncate(text: string): string {
 
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Whether a tool call shows as a step. A reaction shows on the person's message instead. */
+export function showsAsStep(toolName: string): boolean {
+  return toolName !== "react";
 }
 
 /** Returns a plain-English step title for a built-in Staf tool call, or null if unknown. */
