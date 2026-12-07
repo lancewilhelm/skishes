@@ -150,6 +150,40 @@ export function describeStafTool(
       const id = str("agentId");
       return { kind: "tool", title: id ? `Updated agent: ${id}` : "Updated an agent" };
     }
+    case "fleet_list_tasks": {
+      const id = str("agentId");
+      return { kind: "tool", title: id ? `Checked scheduled tasks for ${id}` : "Checked fleet scheduled tasks" };
+    }
+    case "fleet_create_task": {
+      const name = str("name");
+      const id = str("agentId");
+      return {
+        kind: "tool",
+        title: name && id ? `Created scheduled task "${name}" on ${id}` : "Created a scheduled task on another agent",
+      };
+    }
+    case "fleet_update_task":
+      return { kind: "tool", title: "Updated a scheduled task on another agent" };
+    case "fleet_delete_task":
+      return { kind: "tool", title: "Deleted a scheduled task on another agent" };
+    case "fleet_list_threads": {
+      const id = str("agentId");
+      return { kind: "search", title: id ? `Listed recent threads for ${id}` : "Listed recent fleet threads" };
+    }
+    case "fleet_search_conversations": {
+      const query = str("query");
+      return { kind: "search", title: query ? `Searched fleet conversations: ${query}` : "Searched fleet conversations" };
+    }
+    case "fleet_read_thread":
+      return { kind: "search", title: "Read another agent's thread" };
+    case "fleet_usage_summary": {
+      const id = str("agentId");
+      return { kind: "tool", title: id ? `Audited usage for ${id}` : "Audited fleet usage and routines" };
+    }
+    case "fleet_get_memory": {
+      const id = str("agentId");
+      return { kind: "note", title: id ? `Checked saved memory for ${id}` : "Checked another agent's memory" };
+    }
     case "gmail_search": {
       const q = str("query");
       return { kind: "search", title: q ? `Searched Gmail: ${q}` : "Searched Gmail" };

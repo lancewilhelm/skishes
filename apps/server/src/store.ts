@@ -374,6 +374,36 @@ export interface ConversationSearchHit {
   createdAt: number;
 }
 
+export interface FleetConversationSearchHit extends ConversationSearchHit {
+  agentId: string;
+}
+
+export interface FleetThreadSummary {
+  id: string;
+  agentId: string;
+  title: string;
+  source: ThreadSource;
+  taskId: string | null;
+  settled: boolean;
+  status: ThreadStatus;
+  messageCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface FleetAssistantTurnRow {
+  agentId: string;
+  threadId: string;
+  source: ThreadSource;
+  taskId: string | null;
+  reportDraft: boolean;
+  status: MessageStatus;
+  harness: string | null;
+  model: string | null;
+  stats: MessageStats | null;
+  createdAt: number;
+}
+
 export interface MessagePatch {
   text?: string;
   activities?: Activity[];
@@ -1515,6 +1545,176 @@ export class Store {
       snippet: row.snippet,
       createdAt: row.created_at,
     }));
+  }
+
+  /** Searches past messages across one person's agents (or one named agent) with SQLite FTS5. */
+  searchMessagesForPerson(
+    personId: string,
+    rawQuery: string,
+    options: { agentId?: string; limit?: number; excludeThreadId?: string } = {},
+  ): FleetConversationSearchHit[] {
+    const ftsQuery = buildFtsQuery(rawQuery);
+    if (!ftsQuery) return [];
+    const limit = Math.max(1, Math.min(25, options.limit ?? 10));
+    const agentId = options.agentId ?? null;
+    const excludeThreadId = options.excludeThreadId ?? null;
+    const rows = this.db
+      .query(
+        `SELECT
+           t.agent_id,
+           m.id AS message_id,
+           m.thread_id,
+           t.title AS thread_title,
+           t.source AS thread_source,
+           m.role,
+           snippet(messages_fts, 0, '[', ']', '…', 24) AS snippet,
+           m.created_at
+         FROM messages_fts
+         JOIN messages m ON m.rowid = messages_fts.rowid
+         JOIN threads t ON t.id = m.thread_id
+         WHERE messages_fts MATCH $ftsQuery
+           AND t.person_id = $personId
+           AND ($agentId IS NULL OR t.agent_id = $agentId)
+           AND t.report_draft = 0
+           AND m.status != 'streaming'
+           AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
+         ORDER BY bm25(messages_fts), m.created_at DESC
+         LIMIT $limit`,
+      )
+      .all({ ftsQuery, personId, agentId, excludeThreadId, limit }) as Array<{
+      agent_id: string;
+      message_id: string;
+      thread_id: string;
+      thread_title: string;
+      thread_source: ThreadSource;
+      role: MessageRole;
+      snippet: string;
+      created_at: number;
+    }>;
+    return rows.map((row) => ({
+      agentId: row.agent_id,
+      threadId: row.thread_id,
+      threadTitle: row.thread_title,
+      threadSource: toThreadSource(row.thread_source),
+      messageId: row.message_id,
+      role: row.role,
+      snippet: row.snippet,
+      createdAt: row.created_at,
+    }));
+  }
+
+  /** Lists recent visible threads across one person's agents for fleet auditing. */
+  listFleetThreads(
+    personId: string,
+    options: { agentId?: string; source?: ThreadSource; sinceMs?: number; limit?: number } = {},
+  ): FleetThreadSummary[] {
+    const limit = Math.max(1, Math.min(50, options.limit ?? 25));
+    const agentId = options.agentId ?? null;
+    const source = options.source ?? null;
+    const sinceMs = options.sinceMs ?? null;
+    const rows = this.db
+      .query(
+        `SELECT
+           t.id,
+           t.agent_id,
+           t.title,
+           t.source,
+           t.task_id,
+           t.settled_at,
+           t.status,
+           t.created_at,
+           t.updated_at,
+           (SELECT COUNT(*) FROM messages m WHERE m.thread_id = t.id AND ${NOT_SUMMARY}) AS message_count
+         FROM threads t
+         WHERE t.person_id = $personId
+           AND t.report_draft = 0
+           AND ($agentId IS NULL OR t.agent_id = $agentId)
+           AND ($source IS NULL OR t.source = $source)
+           AND ($sinceMs IS NULL OR t.updated_at >= $sinceMs)
+         ORDER BY t.updated_at DESC
+         LIMIT $limit`,
+      )
+      .all({ personId, agentId, source, sinceMs, limit }) as Array<{
+      id: string;
+      agent_id: string;
+      title: string;
+      source: ThreadSource;
+      task_id: string | null;
+      settled_at: number | null;
+      status: ThreadStatus;
+      created_at: number;
+      updated_at: number;
+      message_count: number;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      agentId: row.agent_id,
+      title: row.title,
+      source: toThreadSource(row.source),
+      taskId: row.task_id,
+      settled: row.settled_at !== null,
+      status: row.status,
+      messageCount: row.message_count,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  /** Lists non-streaming assistant turns since a timestamp across one person's agents, including quiet scheduled runs. */
+  listAssistantUsageSince(
+    personId: string,
+    sinceMs: number,
+    agentId?: string,
+  ): FleetAssistantTurnRow[] {
+    const rows = this.db
+      .query(
+        `SELECT
+           t.agent_id,
+           m.thread_id,
+           t.source,
+           t.task_id,
+           t.report_draft,
+           m.status,
+           m.harness,
+           m.model,
+           m.meta,
+           m.created_at
+         FROM messages m
+         JOIN threads t ON t.id = m.thread_id
+         WHERE t.person_id = $personId
+           AND m.role = 'assistant'
+           AND m.status != 'streaming'
+           AND m.created_at >= $sinceMs
+           AND ($agentId IS NULL OR t.agent_id = $agentId)
+         ORDER BY m.created_at DESC`,
+      )
+      .all({ personId, sinceMs, agentId: agentId ?? null }) as Array<{
+      agent_id: string;
+      thread_id: string;
+      source: ThreadSource;
+      task_id: string | null;
+      report_draft: number;
+      status: MessageStatus;
+      harness: string | null;
+      model: string | null;
+      meta: string | null;
+      created_at: number;
+    }>;
+    return rows.map((row) => {
+      const meta = parseMessageMeta(row.meta);
+      return {
+        agentId: row.agent_id,
+        threadId: row.thread_id,
+        source: toThreadSource(row.source),
+        taskId: row.task_id,
+        reportDraft: row.report_draft === 1,
+        status: row.status,
+        harness: row.harness,
+        model: row.model,
+        stats: meta ? publicMessageStats(meta) : null,
+        createdAt: row.created_at,
+      };
+    });
   }
 
   createAttachment(input: {

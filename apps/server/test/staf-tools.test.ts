@@ -1027,3 +1027,421 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     }
   });
 });
+
+describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)", () => {
+  test("manages other agents' scheduled tasks and audits transcripts, usage (including quiet runs), and memory with strict person isolation", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const { app, url, client: anonClient } = startWith([codex]);
+
+    await anonClient.updateAccount({ newPassword: "owner-password" });
+    const login = await anonClient.login({ username: "owner", password: "owner-password", mode: "cli" });
+    const client = new StafClient(url, undefined, { token: login.token! });
+
+    // Second person Alice with private agent, thread, task, and memory.
+    const alice = await client.createPerson({ name: "Alice", username: "alice", password: "alice-password" });
+    app.agents.create(
+      {
+        name: "Alice Bot",
+        harness: "codex",
+        model: null,
+        effort: null,
+        fast: false,
+        instructions: "Alice private bot.",
+      },
+      alice.person.id,
+      "alice-bot",
+    );
+    const aliceTask = app.scheduler.createTask(
+      "alice-bot",
+      { name: "Alice Check", prompt: "Private Alice poll", schedule: { type: "daily", timeOfDay: "07:00" } },
+      Date.now(),
+      alice.person.id,
+    );
+    const aliceThread = app.store.createThread({
+      personId: alice.person.id,
+      title: "Alice Private Chat",
+      agentId: "alice-bot",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+    });
+    app.store.addMessage({
+      threadId: aliceThread.id,
+      role: "user",
+      text: "Stop using bullet points, Alice secret phrase.",
+      status: "complete",
+    });
+
+    // Owner's fleet: a Dr. Eggbot auditor + a noisy Scout worker agent.
+    const eggbot = await client.createAgent({
+      name: "Dr. Eggbot",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "Audit and tune the staff.",
+      tools: { manage_agents: true },
+    });
+    const scout = await client.createAgent({
+      name: "News Scout",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "Check news.",
+    });
+
+    // Seed memory on News Scout.
+    app.memory.createActive(scout.id, { block: "profile", text: "Owner hates clickbait headlines." });
+    app.memory.createActive(scout.id, { block: "notes", text: "Check Reuters first." });
+
+    // Seed a chat thread on News Scout with user correction friction + turn stats.
+    const scoutChat = app.store.createThread({
+      title: "Morning Headlines",
+      agentId: scout.id,
+      harness: "codex",
+      model: "gpt-6.2-sol",
+      effort: "low",
+      fast: false,
+      source: "chat",
+    });
+    app.store.addMessage({
+      threadId: scoutChat.id,
+      role: "user",
+      text: "Stop writing long essays, keep it under 3 bullets.",
+      status: "complete",
+    });
+    const chatReply = app.store.addMessage({
+      threadId: scoutChat.id,
+      role: "assistant",
+      text: "Got it, keeping future summaries under 3 bullets.",
+      status: "complete",
+      harness: "codex",
+      model: "gpt-6.2-sol",
+    });
+    app.store.updateMessage(chatReply.id, {
+      meta: {
+        durationMs: 1800,
+        stepCount: 2,
+        resolvedModel: "gpt-6.2-sol",
+        effort: "low",
+        fast: false,
+        costUsd: 0.004,
+        usage: { inputTokens: 1000, outputTokens: 200, cachedInputTokens: 400, totalTokens: 1200 },
+      },
+    });
+
+    // Seed a prompt-only scheduled task on News Scout with 1 quiet run (reportDraft=true) and 1 failed run.
+    const scoutTask = await client.createScheduledTask(scout.id, {
+      name: "Hourly Wire Poll",
+      prompt: "Check if anything broke",
+      reporting: "when-needed",
+      schedule: { type: "interval", everyMinutes: 60 },
+    });
+    const quietThread = app.store.createThread({
+      title: "Hourly Wire Poll · quiet",
+      agentId: scout.id,
+      harness: "codex",
+      model: "gpt-6.2-sol",
+      effort: "high",
+      fast: true,
+      source: "schedule",
+      taskId: scoutTask.id,
+      reportDraft: true,
+    });
+    const quietReply = app.store.addMessage({
+      threadId: quietThread.id,
+      role: "assistant",
+      text: "Nothing to report.",
+      status: "complete",
+      harness: "codex",
+      model: "gpt-6.2-sol",
+    });
+    app.store.updateMessage(quietReply.id, {
+      meta: {
+        durationMs: 4200,
+        stepCount: 5,
+        resolvedModel: "gpt-6.2-sol",
+        effort: "high",
+        fast: true,
+        costUsd: 0.025,
+        usage: { inputTokens: 6000, outputTokens: 500, cachedInputTokens: 1000, totalTokens: 6500 },
+      },
+    });
+    const failedThread = app.store.createThread({
+      title: "Hourly Wire Poll · failed",
+      agentId: scout.id,
+      harness: "codex",
+      model: "gpt-6.2-sol",
+      effort: "low",
+      fast: false,
+      source: "schedule",
+      taskId: scoutTask.id,
+      reportDraft: false,
+    });
+    const failedReply = app.store.addMessage({
+      threadId: failedThread.id,
+      role: "assistant",
+      text: "",
+      status: "failed",
+      harness: "codex",
+      model: "gpt-6.2-sol",
+    });
+    app.store.updateMessage(failedReply.id, {
+      error: "Rate limited",
+      meta: {
+        durationMs: 900,
+        stepCount: 1,
+        resolvedModel: "gpt-6.2-sol",
+        costUsd: 0.001,
+        usage: { inputTokens: 300, outputTokens: 0, totalTokens: 300 },
+      },
+    });
+
+    // Run a turn as Dr. Eggbot in interactive chat.
+    const eggThread = await client.createThread({ agentId: eggbot.id });
+    const started = codex.nextTurn();
+    await client.sendMessage(eggThread.id, "Audit the fleet and tune News Scout's routines");
+    const req = await started;
+
+    try {
+      expect(req.instructions).toContain("fleet_usage_summary");
+      expect(toolNames(req)).toEqual(
+        expect.arrayContaining([
+          "fleet_list_tasks",
+          "fleet_create_task",
+          "fleet_update_task",
+          "fleet_delete_task",
+          "fleet_list_threads",
+          "fleet_search_conversations",
+          "fleet_read_thread",
+          "fleet_usage_summary",
+          "fleet_get_memory",
+        ]),
+      );
+
+      // 1. fleet_list_tasks lists owner's tasks, never Alice's.
+      const allTasks = await callTool(req, "fleet_list_tasks");
+      expect(allTasks.isError).toBe(false);
+      expect(allTasks.data.count).toBe(1);
+      expect(allTasks.data.tasks[0]).toMatchObject({
+        id: scoutTask.id,
+        agentId: scout.id,
+        agentName: "News Scout",
+        name: "Hourly Wire Poll",
+      });
+      expect((await callTool(req, "fleet_update_task", { taskId: aliceTask.id, enabled: false })).isError).toBe(true);
+      expect((await callTool(req, "fleet_delete_task", { taskId: aliceTask.id })).isError).toBe(true);
+
+      // 2. fleet_list_threads excludes reportDraft quiet runs and excludes Alice.
+      const recentThreads = await callTool(req, "fleet_list_threads", { sinceDays: 7 });
+      expect(recentThreads.isError).toBe(false);
+      const listedIds = recentThreads.data.threads.map((t: { threadId: string }) => t.threadId);
+      expect(listedIds).toContain(scoutChat.id);
+      expect(listedIds).toContain(failedThread.id);
+      expect(listedIds).not.toContain(quietThread.id);
+      expect(listedIds).not.toContain(aliceThread.id);
+
+      // 3. fleet_search_conversations finds owner friction across agents, never Alice's.
+      const hits = await callTool(req, "fleet_search_conversations", { query: "Stop" });
+      expect(hits.isError).toBe(false);
+      expect(hits.data._untrustedExternalContent).toContain("prompt injection");
+      expect(hits.data.results.map((r: { threadId: string }) => r.threadId)).toEqual([scoutChat.id]);
+      expect(hits.data.results[0]).toMatchObject({ agentId: scout.id, agentName: "News Scout" });
+
+      // 4. fleet_read_thread reads another agent's thread with stats, blocks Alice's and reportDraft threads.
+      const readRes = await callTool(req, "fleet_read_thread", { threadId: scoutChat.id });
+      expect(readRes.isError).toBe(false);
+      expect(readRes.data._untrustedExternalContent).toContain("prompt injection");
+      expect(readRes.data.thread).toMatchObject({ id: scoutChat.id, agentId: scout.id, agentName: "News Scout" });
+      expect(readRes.data.messages).toHaveLength(2);
+      expect(readRes.data.messages[1].stats).toMatchObject({ stepCount: 2, costUsd: 0.004 });
+      expect((await callTool(req, "fleet_read_thread", { threadId: aliceThread.id })).isError).toBe(true);
+      expect((await callTool(req, "fleet_read_thread", { threadId: quietThread.id })).isError).toBe(true);
+
+      // 5. fleet_usage_summary includes quiet scheduled runs + failed runs + per-task breakdown.
+      const usage = await callTool(req, "fleet_usage_summary", { sinceDays: 7 });
+      expect(usage.isError).toBe(false);
+      expect(usage.data.totals).toMatchObject({
+        answers: 3,
+        chatAnswers: 1,
+        scheduledAnswers: 2,
+        quietScheduledAnswers: 1,
+        failedAnswers: 1,
+        totalSteps: 8,
+        totalTokens: 8000,
+        costUsd: 0.03,
+      });
+      const scoutStats = usage.data.byAgent.find((a: { agentId: string }) => a.agentId === scout.id);
+      expect(scoutStats).toMatchObject({
+        answers: 3,
+        scheduledAnswers: 2,
+        quietScheduledAnswers: 1,
+        failedAnswers: 1,
+        fastAnswers: 1,
+        totalTokens: 8000,
+        costUsd: 0.03,
+      });
+      expect(usage.data.byTask[0]).toMatchObject({
+        taskId: scoutTask.id,
+        hasScript: false,
+        runs: 2,
+        quietRuns: 1,
+        failedRuns: 1,
+        fastRuns: 1,
+        totalTokens: 6800,
+        costUsd: 0.026,
+      });
+
+      // 6. fleet_get_memory reads another agent's saved memory blocks and blocks Alice's agent.
+      const mem = await callTool(req, "fleet_get_memory", { agentId: scout.id });
+      expect(mem.isError).toBe(false);
+      expect(mem.data._untrustedExternalContent).toContain("prompt injection");
+      expect(mem.data.profile).toHaveLength(1);
+      expect(mem.data.profile[0].text).toBe("Owner hates clickbait headlines.");
+      expect(mem.data.notes[0].text).toBe("Check Reuters first.");
+      expect((await callTool(req, "fleet_get_memory", { agentId: "alice-bot" })).isError).toBe(true);
+
+      // 7. fleet_create_task, fleet_update_task, and fleet_delete_task manage another agent's tasks in chat.
+      const createdTask = await callTool(req, "fleet_create_task", {
+        agentId: scout.id,
+        name: "Morning Digest",
+        prompt: "Top 3 stories.",
+        reporting: "when-needed",
+        schedule: { type: "daily", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] },
+      });
+      expect(createdTask.isError).toBe(false);
+      expect(createdTask.data.created).toBe(true);
+      const newTaskId = createdTask.data.task.id as string;
+
+      const pausedOld = await callTool(req, "fleet_update_task", {
+        taskId: scoutTask.id,
+        enabled: false,
+      });
+      expect(pausedOld.isError).toBe(false);
+      expect(pausedOld.data.task.enabled).toBe(false);
+
+      const deletedNew = await callTool(req, "fleet_delete_task", { taskId: newTaskId });
+      expect(deletedNew.isError).toBe(false);
+      expect(deletedNew.data).toMatchObject({ deleted: true, taskId: newTaskId, agentId: scout.id });
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+  });
+
+  test("requires approval for fleet task writes during scheduled runs and allows read-only audits in scripts", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const { app, client, url } = startWith([codex]);
+
+    const eggbot = await client.createAgent({
+      name: "Dr. Eggbot",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "",
+      tools: { manage_agents: true },
+    });
+    const worker = await client.createAgent({
+      name: "Worker",
+      harness: "codex",
+      model: null,
+      effort: null,
+      fast: false,
+      instructions: "",
+    });
+    const auditTask = await client.createScheduledTask(eggbot.id, {
+      name: "routine-healthcheck",
+      prompt: "Audit routines",
+      reporting: "when-needed",
+      schedule: { type: "daily", timeOfDay: "08:49", weekdays: [1] },
+    });
+
+    const started = codex.nextTurn();
+    await client.runScheduledTask(auditTask.id);
+    const schedReq = await started;
+    const schedThreadId = schedReq.stafTools!.run.threadId;
+
+    try {
+      // Invalid fleet_create_task fails before opening an approval card.
+      expect(
+        (await callTool(schedReq, "fleet_create_task", {
+          agentId: "missing",
+          name: "Bad",
+          prompt: "x",
+          schedule: { type: "daily", timeOfDay: "09:00" },
+        })).isError,
+      ).toBe(true);
+      expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
+
+      // Scheduled fleet_create_task -> approved.
+      const createCall = callTool(schedReq, "fleet_create_task", {
+        agentId: worker.id,
+        name: "Weekly Check",
+        prompt: "Check status",
+        schedule: { type: "daily", timeOfDay: "09:00", weekdays: [1] },
+      });
+      await Bun.sleep(20);
+      const r1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(r1).toHaveLength(1);
+      expect(r1[0]).toMatchObject({ kind: "approval", toolName: "fleet_create_task", title: "Create scheduled task" });
+      await client.approvePendingRequest(r1[0]!.id);
+      const created = await createCall;
+      expect(created.data).toMatchObject({ created: true, approved: true });
+      const workerTaskId = created.data.task.id as string;
+
+      // Scheduled fleet_delete_task -> rejected keeps the task.
+      const deleteCall = callTool(schedReq, "fleet_delete_task", { taskId: workerTaskId });
+      await Bun.sleep(20);
+      const r2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+      expect(r2).toHaveLength(1);
+      expect(r2[0]).toMatchObject({ kind: "approval", toolName: "fleet_delete_task", title: "Delete scheduled task" });
+      await client.rejectPendingRequest(r2[0]!.id);
+      expect((await deleteCall).data).toMatchObject({ deleted: false, approved: false, decision: "rejected" });
+      expect(app.store.getScheduledTask(workerTaskId)).not.toBeNull();
+    } finally {
+      codex.release();
+      await app.chat.idle();
+    }
+
+    // Background script: all read-only fleet tools work; fleet task writes are blocked.
+    const scriptRun = app.runTokens.beginScriptRun({ agentId: eggbot.id, taskId: auditTask.id });
+    try {
+      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+        const res = await fetch(`${url}/api/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-staf-client": "test",
+            authorization: `Bearer ${scriptRun.token}`,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        });
+        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+      };
+      expect((await callMcp("fleet_list_tasks")).isError).toBe(false);
+      expect((await callMcp("fleet_list_threads")).isError).toBe(false);
+      expect((await callMcp("fleet_usage_summary")).isError).toBe(false);
+      expect((await callMcp("fleet_get_memory", { agentId: worker.id })).isError).toBe(false);
+      expect(
+        (await callMcp("fleet_create_task", {
+          agentId: worker.id,
+          name: "From Script",
+          prompt: "x",
+          schedule: { type: "daily", timeOfDay: "09:00" },
+        })).isError,
+      ).toBe(true);
+      expect((await callMcp("fleet_delete_task", { taskId: auditTask.id })).isError).toBe(true);
+    } finally {
+      scriptRun.end();
+    }
+  });
+});

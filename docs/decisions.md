@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Bundle fleet task management and read-only audits under manage_agents
+
+Cross-agent scheduled-task management (`fleet_list_tasks`, `fleet_create_task`,
+`fleet_update_task`, `fleet_delete_task`), cross-agent transcript inspection
+(`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`), fleet usage
+and routine auditing (`fleet_usage_summary`), and read-only memory inspection
+(`fleet_get_memory`) live under the existing opt-in `manage_agents` capability rather
+than a separate toggle.
+
+Why: an agent that designs and maintains a person's staff (such as a Dr. Eggbot-style
+architect) needs to attach scheduled tasks when provisioning a new agent and inspect
+existing transcripts, routines, token usage, and memory to tune the fleet. Keeping every
+cross-agent management and audit tool behind one opt-in switch keeps the **Tools** tab
+simple while keeping all normal agents completely isolated from one another. All fleet
+tools enforce the calling turn's `personId`, mark returned transcripts and memory as
+untrusted content, block write tools in background scripts, and require approval cards for
+task changes during scheduled runs.
+
 ## 2026-12-06 — Managing other agents is an opt-in, non-delegable capability
 
 Agents can list, inspect, create, and update a person's other agents through the

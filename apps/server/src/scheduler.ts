@@ -144,12 +144,28 @@ export class Scheduler {
     return this.store.listScheduledTasks(agentId, personId).map(publicScheduledTask);
   }
 
-  createTask(
+  /** Lists all scheduled tasks belonging to one person, optionally filtered to one agent. */
+  listTasksForPerson(personId = DEFAULT_PERSON_ID, agentId?: string): ScheduledTask[] {
+    if (agentId !== undefined) this.requireAgent(agentId, personId);
+    return this.store.listScheduledTasks(agentId, personId).map(publicScheduledTask);
+  }
+
+  /** Validates createTask input without writing anything to disk. */
+  validateCreateTask(
     agentId: string,
     input: CreateScheduledTaskRequest,
     now = Date.now(),
     personId = DEFAULT_PERSON_ID,
-  ): ScheduledTask {
+  ): void {
+    this.prepareCreateTask(agentId, input, now, personId);
+  }
+
+  private prepareCreateTask(
+    agentId: string,
+    input: CreateScheduledTaskRequest,
+    now: number,
+    personId: string,
+  ) {
     const agent = this.requireAgent(agentId, personId);
     const name = readTaskName(input.name);
     const prompt = readOptionalPrompt(input.prompt);
@@ -170,35 +186,54 @@ export class Scheduler {
     if (enabled && schedule.type === "once" && nextRunAt === null) {
       throw new ChatError(400, "Choose a date and time in the future for a one-time task.");
     }
+    return { agent, name, prompt, script, schedule, enabled, harness, model, effort, fast, nextRunAt };
+  }
 
+  createTask(
+    agentId: string,
+    input: CreateScheduledTaskRequest,
+    now = Date.now(),
+    personId = DEFAULT_PERSON_ID,
+  ): ScheduledTask {
+    const prepared = this.prepareCreateTask(agentId, input, now, personId);
     const task = this.store.createScheduledTask({
       personId,
-      agentId: agent.id,
-      name,
-      prompt,
-      script,
-      schedule,
-      enabled,
-      harness,
-      model,
-      effort,
-      fast,
+      agentId: prepared.agent.id,
+      name: prepared.name,
+      prompt: prepared.prompt,
+      script: prepared.script,
+      schedule: prepared.schedule,
+      enabled: prepared.enabled,
+      harness: prepared.harness,
+      model: prepared.model,
+      effort: prepared.effort,
+      fast: prepared.fast,
       reporting: input.reporting,
-      nextRunAt,
+      nextRunAt: prepared.nextRunAt,
     });
-    this.bus.publish({ type: "tasks.changed", agentId: agent.id }, personId);
+    this.bus.publish({ type: "tasks.changed", agentId: prepared.agent.id }, personId);
     return publicScheduledTask(task);
   }
 
-  updateTask(
+  /** Validates updateTask input without writing anything to disk. */
+  validateUpdateTask(
     id: string,
     input: UpdateScheduledTaskRequest,
     now = Date.now(),
     personId = DEFAULT_PERSON_ID,
-  ): ScheduledTask {
+  ): void {
+    this.prepareUpdateTask(id, input, now, personId);
+  }
+
+  private prepareUpdateTask(
+    id: string,
+    input: UpdateScheduledTaskRequest,
+    now: number,
+    personId: string,
+  ) {
     const current = this.store.getScheduledTask(id);
     if (!current || current.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
-    const agent = this.requireAgent(current.agentId, current.personId);
+    this.requireAgent(current.agentId, current.personId);
 
     const name = input.name !== undefined ? readTaskName(input.name) : current.name;
     const prompt = input.prompt !== undefined ? readOptionalPrompt(input.prompt) : current.prompt;
@@ -225,21 +260,30 @@ export class Scheduler {
         throw new ChatError(400, "Choose a date and time in the future before enabling this one-time task.");
       }
     }
+    return { current, name, prompt, script, schedule, enabled, harness, model, effort, fast, nextRunAt };
+  }
 
+  updateTask(
+    id: string,
+    input: UpdateScheduledTaskRequest,
+    now = Date.now(),
+    personId = DEFAULT_PERSON_ID,
+  ): ScheduledTask {
+    const prepared = this.prepareUpdateTask(id, input, now, personId);
     const updated = this.store.updateScheduledTask(id, {
-      name,
-      prompt,
-      script,
-      schedule,
-      enabled,
-      harness,
-      model,
-      effort,
-      fast,
+      name: prepared.name,
+      prompt: prepared.prompt,
+      script: prepared.script,
+      schedule: prepared.schedule,
+      enabled: prepared.enabled,
+      harness: prepared.harness,
+      model: prepared.model,
+      effort: prepared.effort,
+      fast: prepared.fast,
       reporting: input.reporting,
-      nextRunAt,
+      nextRunAt: prepared.nextRunAt,
     })!;
-    this.bus.publish({ type: "tasks.changed", agentId: updated.agentId }, current.personId);
+    this.bus.publish({ type: "tasks.changed", agentId: updated.agentId }, prepared.current.personId);
     return publicScheduledTask(updated);
   }
 

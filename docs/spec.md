@@ -532,9 +532,13 @@ After daily use starts, real use decides the order of the following work:
 
 - **Personal apps.** Widgets, saved apps, and app data are built. See
   [Widgets and personal apps](#widgets-and-personal-apps) for follow-up work.
-- **Agent profile and fleet management.** Self-editing and opt-in management of other
-  agents are built; fleet audits come next. See
+- **Agent profile and fleet management.** Self-editing, opt-in management of other
+  agents, and fleet audits are built. See
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
+- **Inter-agent messaging and group chats. Planned.** Let a director or coordinator agent
+  message other agents directly (showing a compact clickable inline notice in the thread
+  with each contacted agent's avatar, such as "Messaged [avatar] Maya and [avatar] Nora",
+  that opens the full exchange), and let a person hold group chats with multiple agents.
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
   and push into its workspace and work on it in the background. Each person gives Staf
@@ -927,9 +931,39 @@ before the next:
      human-only in the web app. During interactive chat, creates and edits apply
      immediately; during scheduled runs, each create or edit waits for an approval card;
      scheduled scripts cannot call them.
-3. **Fleet audits and meta-agent tooling. Planned.** Opt-in read-only inspection of the
-   person's other agents' scheduled tasks, recent threads, and turn stats so that a
-   builder or auditor agent can check the fleet for repeated friction and token waste.
+3. **Fleet audits and meta-agent tooling. Built.** Bundled under the same opt-in
+   `manage_agents` capability (so granting an agent permission to manage your staff gives
+   it both provisioning and auditing tools, all scoped to your person ID):
+   - **Cross-agent scheduled tasks:** `fleet_list_tasks`, `fleet_create_task`,
+     `fleet_update_task`, and `fleet_delete_task` let a granted agent inspect, attach,
+     tune, or remove scheduled tasks on any of the person's agents. Writes apply
+     immediately in interactive chat, wait for an approval card during scheduled runs, and
+     are blocked in background scripts.
+   - **Cross-agent transcript inspection (read-only):** `fleet_list_threads`,
+     `fleet_search_conversations`, and `fleet_read_thread` let an auditor review recent
+     conversations across all of the person's agents for repeated friction or corrections.
+     Returned transcripts carry an untrusted-content notice.
+   - **Routine and token-usage audit (read-only):** `fleet_usage_summary` aggregates
+     answers, quiet scheduled runs, failures, step counts, token usage, and reported cost
+     by agent and by scheduled task over a configurable window (default 7 days), including
+     quiet runs that did not publish a report.
+   - **Read-only memory inspection:** `fleet_get_memory` reads another agent's saved
+     `profile` and `notes` blocks and limits so that an auditor can spot stale or bloated
+     memory.
+
+### Inter-agent messaging and group chats (Planned)
+
+Next after fleet management, Staf will let agents communicate directly with one another
+and participate in multi-agent group chats (for a "director of staff" workflow):
+
+1. **Agent-to-agent messaging:** A coordinator agent can message one or more specialist
+   agents to gather information or delegate a bounded check. In the person's feed or
+   thread, the exchange appears as a compact, clickable inline line that uses each
+   contacted agent's own avatar (for example, `Messaged [avatar] Maya · Health and
+   [avatar] Nora · Intel`). Clicking it opens the underlying messages so that everyday
+   chat stays quiet on the surface while keeping every delegation inspectable.
+2. **Multi-agent group chats:** Conversations that include several agents together, each
+   identified by its avatar and name.
 
 ### Product backlog
 
