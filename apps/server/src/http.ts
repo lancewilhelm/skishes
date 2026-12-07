@@ -98,6 +98,20 @@ const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const WIDGET_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+/**
+ * Staf's colors as `--staf-*` variables, plus defaults that let a page sit on the reply
+ * without a frame of its own. `:where` gives the rules no specificity, so the page's own
+ * styles always win. `color-scheme` keeps the frame transparent in both themes, and inside
+ * the frame `prefers-color-scheme` follows Staf's theme. Keep the values in step with
+ * `apps/web/src/styles.css`.
+ */
+const WIDGET_THEME_STYLE =
+  "<style>:where(:root){color-scheme:light dark;" +
+  "--staf-bg:#f7f7f5;--staf-surface:#fff;--staf-text:#1b1b1a;--staf-muted:#6d6d69;--staf-line:#e2e2de;--staf-accent:#1b1b1a;--staf-link:#2457c5;" +
+  "--staf-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Inter,system-ui,sans-serif;" +
+  "color:var(--staf-text);font-family:var(--staf-font)}" +
+  "@media (prefers-color-scheme:dark){:where(:root){" +
+  "--staf-bg:#151515;--staf-surface:#1f1f1f;--staf-text:#ececea;--staf-muted:#a3a39f;--staf-line:#2c2c2b;--staf-accent:#ececea;--staf-link:#8ab4ff}}</style>";
 /** Reports the page height to the frame that embeds it, so the frame fits its content. */
 const WIDGET_HEIGHT_SCRIPT =
   "<script>(()=>{const root=document.documentElement;" +
@@ -465,6 +479,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/feed": {
       GET: api((req, _server, ctx) => json(chat.getFeed(req.params.id!, ctx.person.id))),
+    },
+    "/api/agents/:id/feed/clear": {
+      POST: api(async (req, _server, ctx) => {
+        await chat.clearFeed(req.params.id!, ctx.person.id);
+        return new Response(null, { status: 204 });
+      }),
     },
     "/api/agents/:id/connections": {
       GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
@@ -955,7 +975,7 @@ async function fileResponse(
 
 /** Serves HTML as a sandboxed widget page, in an opaque origin with no network. */
 function widgetResponse(html: string, name: string): Response {
-  return new Response(html + WIDGET_HEIGHT_SCRIPT, {
+  return new Response(html + WIDGET_THEME_STYLE + WIDGET_HEIGHT_SCRIPT, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "content-disposition": contentDisposition(name, true),

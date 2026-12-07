@@ -4,6 +4,7 @@ import { agentInitial } from "../sidebar.ts";
 import {
   type AgentPanelSection,
   type AgentPanelView,
+  clearAgentFeed,
   closeAgentPanel,
   effortName,
   loadModels,
@@ -130,6 +131,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
                 key={agent?.id ?? "new"}
                 agent={agent}
                 notice={notice}
+                onFeedCleared={() => flashNotice("Feed cleared")}
                 onSaved={(saved, created) => {
                   flashNotice(created ? "Created" : "Saved");
                   if (created) {
@@ -170,11 +172,13 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
 function AgentProfileForm({
   agent,
   notice,
+  onFeedCleared,
   onSaved,
   onDeleted,
 }: {
   agent: AgentSummary | null;
   notice: string | null;
+  onFeedCleared: () => void;
   onSaved: (agent: AgentSummary, created: boolean) => void;
   onDeleted: () => void;
 }) {
@@ -200,6 +204,7 @@ function AgentProfileForm({
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const [networkChoice, setNetworkChoice] = useState<boolean>();
   const [busy, setBusy] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRoot = useRef<HTMLDivElement>(null);
@@ -303,6 +308,27 @@ function AgentProfileForm({
     const removed = await removeAgent(agent.id);
     setBusy(false);
     if (removed) onDeleted();
+  };
+
+  const clearFeed = async () => {
+    if (!agent) return;
+    const ok = await confirmAction({
+      title: `Clear ${agent.name}'s feed?`,
+      body: "This permanently deletes the feed's messages, cards, and attachments. The next message starts a fresh conversation.",
+      confirmLabel: "Clear feed",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setClearError(null);
+    try {
+      await clearAgentFeed(agent.id);
+      onFeedCleared();
+    } catch (error) {
+      setClearError(error instanceof Error ? error.message : "Staf could not clear the feed.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -416,16 +442,22 @@ function AgentProfileForm({
           )}
           {agent && <AccessSummary agent={agent} />}
         </details>
+        {clearError && <p className="field-note error" role="alert">{clearError}</p>}
       </div>
 
       <footer className="drawer-foot">
         {agent && (
-          <button type="button" className="button danger" onClick={() => void remove()} disabled={busy}>
-            Delete
-          </button>
+          <>
+            <button type="button" className="button danger" onClick={() => void remove()} disabled={busy}>
+              Delete
+            </button>
+            <button type="button" className="button danger" onClick={() => void clearFeed()} disabled={busy}>
+              Clear feed
+            </button>
+          </>
         )}
         <span className="spacer" />
-        {notice && <span className="saved">{notice}</span>}
+        {notice && <span className="saved" role="status">{notice}</span>}
         <button type="submit" className="button primary" disabled={busy || !changed || !name.trim()}>
           {agent ? "Save" : "Create agent"}
         </button>

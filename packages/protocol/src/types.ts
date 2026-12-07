@@ -800,6 +800,7 @@ export type StreamEvent =
   | { type: "ready" }
   | { type: "thread.upserted"; thread: ThreadSummary }
   | { type: "thread.deleted"; threadId: string }
+  | { type: "feed.cleared"; thread: ThreadSummary }
   | { type: "message.created"; message: Message }
   | { type: "message.delta"; threadId: string; messageId: string; text: string }
   /** Replaces the whole text of a streaming message. */

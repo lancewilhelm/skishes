@@ -76,7 +76,9 @@ Preconditions:
   Click Save. The editor shows `The agent changed this app while you were editing.` above the
   text, and the file keeps the disk change.
 - **Keep as app.** Attach `scripts/widget-probe.html` to a reply as in [Widgets](./widgets.md),
-  open that thread, and click `--role button --name "Keep widget-probe.html as app"`. The address
+  open that thread, and click `Keep widget-probe.html as app`. The widget's buttons show only on
+  hover, and the browser commands do not hover, so click it with
+  `$V browser eval 'document.querySelector("[aria-label=\"Keep widget-probe.html as app\"]").click()'`. The address
   becomes `/a/default/apps/pantry-widget`, at version 1, `You · Kept from a reply`. Keeping it
   again makes `pantry-widget-2`.
 - **Removed app.** Move `apps/budget` out of `apps/` and run `$V cli ask "tidy up"`. The

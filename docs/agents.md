@@ -37,9 +37,9 @@ workspace, the files appear directly in the workspace with an `upload-` prefix.
 table, or a calculator. The agent writes one self-contained HTML file and attaches it
 with `attach_file`, and the web app shows the page inside the reply. The page runs in a
 sandbox. It cannot load anything from the network, read your Staf session, or call
-Staf's API, so it uses only the data that the agent wrote into it. The caption under the
-page opens it in a new tab or downloads the file. The CLI and messaging apps show the
-reply text instead.
+Staf's API, so it uses only the data that the agent wrote into it. The page sits on the
+reply with no border, in Staf's colors. Point at it to show buttons that open it in a new
+tab or download the file. The CLI and messaging apps show the reply text instead.
 
 **Personal apps.** Ask an agent to make an app that you keep, such as a
 budget calculator. The agent writes it to `apps/<slug>/index.html` in its workspace, and
@@ -83,6 +83,12 @@ defaults shown.
 
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
+
+### Clear an agent's feed
+
+Open the agent's settings and choose **Profile → Clear feed**. Confirm **Clear feed** to
+permanently delete the feed's messages, cards, and attachments. The next message starts
+a fresh conversation. You can still open earlier scheduled runs from the **Threads** tab.
 
 ### Model providers
 

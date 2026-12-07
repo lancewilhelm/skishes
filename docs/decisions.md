@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Clear a feed from the agent's profile
+
+The agent's **Profile** offers **Clear feed**, which asks for confirmation and clears the
+conversation and model session under the same feed ID. This gives the person a fresh
+conversation with the feed's current model settings.
+
+## 2026-12-06 — Widgets have no frame
+
+A widget now sits on the reply with no border, background, or caption bar, and its open
+and download buttons appear on hover. Staf adds its colors to every page that it serves
+as `--staf-*` variables, and the agent leaves the page background transparent.
+
+Why: a framed card with a caption bar made a widget look like a file preview rather than
+part of the answer. Without the frame, the page has to match the thread, so Staf supplies
+its own colors rather than leaving each agent to guess them.
+
 ## 2026-12-07 — Staf keeps app versions in its database, not in git
 
 Staf saves a version of each personal app's page in `staf.db` after every agent turn
