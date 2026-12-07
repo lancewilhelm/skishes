@@ -753,34 +753,61 @@ call Staf's API and that only the person who owns the thread can load it.
 
 #### Personal apps
 
-**Planned.** A personal app belongs to one agent, because the agent already owns its
-tools, workspace, scheduled tasks, and memory. The agent that builds a task board also
-keeps it up to date. Each app is a folder in the agent's workspace, `apps/<name>/`, with
-the page and a small `app.json` that names the app and its collections. The agent edits
-the page with its file tools, and Staf keeps the previous version so that the person can
-roll back a change.
+A personal app is a small web app that Staf hosts for one agent. The person uses it in a
+tab next to **Feed** and **Threads**, changes it by talking to the agent or by editing its
+source, and can go back to any earlier version.
 
-A widget can become an app. The widget's **Keep as app** action copies its page into the
-agent's `apps/` folder, and the agent moves the data out of the HTML into records.
+**Where an app lives.** Each app is a folder in the agent's workspace,
+`apps/<slug>/index.html`. The slug uses lowercase letters, digits, and hyphens. The page's
+`<title>` is the tab's name. The agent makes and changes an app with its file tools, as it
+does with any other file. Everything goes in `index.html`, because the sandbox cannot load
+a second file from the app's folder.
 
-Staf stores each app's data as collections of JSON records, such as `tasks`, in
+**Versions.** Staf saves a version of `index.html` in `staf.db` whenever it changes:
+
+- After every agent turn, Staf compares each app's file with its latest version and saves
+  the ones that differ. The version names the agent and the request.
+- When the person saves the source in Staf, Staf saves a version under their name. The save
+  names the version that the edit started from, and Staf refuses it when the agent changed
+  the file in the meantime, so neither edit is lost.
+- **History** lists the versions. The person can open an old version and restore it.
+  A restore writes that version back to the file and saves it as a new version, so it can
+  be undone too.
+
+Staf does not use git for this. Staf would have to run git in a folder that the agent can
+write to, and git's hooks and configuration in that folder would let a misled agent run
+commands outside its sandbox. Versions in `staf.db` also go into the backup that Staf
+makes before each update.
+
+**Data.** Staf stores each app's data as collections of JSON records, such as `tasks`, in
 `staf.db` under the person and the agent:
 
-- The page reads and writes records through a small bridge that Staf passes into the
-  sandboxed frame: list, put, delete, and a change event. The bridge reaches only that
-  app's own collections.
+- The page reads and writes records through a small bridge that Staf adds to the page:
+  list, put, delete, and a change event. The web app carries each request to Staf's API
+  for the app that it shows, so the bridge reaches only that app's own collections.
 - The agent reads and writes the same records through Staf tools. Dragging a card and
   saying "move the dentist task to Friday" change the same record, and an open page
   updates right away.
-- The page has no network access, no Staf session, and no credentials. When a dashboard
-  needs Gmail data, a scheduled task writes that data into the app's records, so
-  approvals stay in the agent loop.
-- A page can send a request to its agent, such as a **Plan my week** button. The request
-  appears in the agent's feed as a message from the person.
+- The page runs in the same sandbox as a widget: no network access, no Staf session, and
+  no credentials. When a dashboard needs Gmail data, a scheduled task writes that data
+  into the app's records, so approvals stay in the agent loop.
+- Records are not part of an app's versions. Restoring an old page keeps today's data.
 
 Apps are for the web app. The CLI and messaging apps reach app data through the agent.
-The first check is a task board: move a card, ask the agent about the task, and check
-that the board and the agent agree.
+
+Build apps in three pull requests, each checked in the running app before the next:
+
+1. **Apps and versions. Built.** The agent tabs for apps, hosting, versions after each
+   turn, **History** with preview and restore, and a page that reloads when the agent
+   changes it. Check: ask the agent for a budget calculator, ask for a change, open the
+   first version, and restore it.
+2. **Edit in place. Planned.** A chat panel beside the app that talks to the agent in the
+   app's own thread, a source editor that saves a version, and **Keep as app** on a
+   widget. Check: change the app from the panel and from the editor, and see each change
+   in **History**.
+3. **App data. Planned.** Records, the bridge, the agent's record tools, and live updates.
+   Check: a task board where the person moves a card, asks the agent about the task, and
+   sees the board and the agent agree.
 
 Later work, after real use:
 

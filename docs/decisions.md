@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07 — Staf keeps app versions in its database, not in git
+
+Staf saves a version of each personal app's page in `staf.db` after every agent turn
+that changed it and on every save by the person. **History** shows the versions, and a
+restore saves a new version.
+
+Why: git would run in a folder that the agent can write to. Hooks and configuration in
+that folder would let a misled agent run commands outside its sandbox through Staf's own
+process. Moving the git folder out of the workspace avoids that but still needs git on the
+host, which a fresh macOS or server install may lack. An app is one HTML file, so whole
+copies are small. Versions in `staf.db` also go into the backup before each update.
+
 ## 2026-12-06 — Widgets lead to personal apps that belong to agents
 
 An agent shows interactive HTML in a reply as a widget, and a widget can become a
