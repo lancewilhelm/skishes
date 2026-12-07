@@ -2095,34 +2095,55 @@ export class Store {
       .all({ ...app }) as AppRecordCollection[];
   }
 
-  /** The records of one collection, oldest first. */
-  listAppRecords(app: AppKey, collection: string): AppRecord[] {
+  /** The records of one collection, oldest first: all of them, or one page. */
+  listAppRecords(app: AppKey, collection: string, { offset = 0, limit = -1 } = {}): AppRecord[] {
     const rows = this.db
       .query(
         `SELECT id, data, created_at, updated_at FROM app_records
          WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection
-         ORDER BY created_at, rowid`,
+         ORDER BY created_at, rowid LIMIT $limit OFFSET $offset`,
       )
-      .all({ ...app, collection }) as AppRecordRow[];
+      .all({ ...app, collection, limit, offset }) as AppRecordRow[];
     return rows.map(appRecord);
   }
 
-  hasAppRecord(app: AppKey, collection: string, id: string): boolean {
-    return (
-      this.db
-        .query(
-          `SELECT 1 FROM app_records
-           WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection AND id = $id`,
-        )
-        .get({ ...app, collection, id }) !== null
-    );
+  countAppRecords(app: AppKey, collection: string): number {
+    const row = this.db
+      .query(
+        `SELECT COUNT(*) AS count FROM app_records
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection`,
+      )
+      .get({ ...app, collection }) as { count: number };
+    return row.count;
   }
 
-  countAppRecords(app: AppKey): number {
+  /** How many records an app holds, and the bytes of their JSON. */
+  appRecordUsage(app: AppKey): { count: number; bytes: number } {
+    return this.db
+      .query(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(octet_length(data)), 0) AS bytes FROM app_records
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug`,
+      )
+      .get({ ...app }) as { count: number; bytes: number };
+  }
+
+  /** The bytes of one record's JSON, or null when there is no such record. */
+  appRecordSize(app: AppKey, collection: string, id: string): number | null {
     const row = this.db
-      .query("SELECT COUNT(*) AS count FROM app_records WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug")
-      .get({ ...app }) as { count: number };
-    return row.count;
+      .query(
+        `SELECT octet_length(data) AS bytes FROM app_records
+         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection AND id = $id`,
+      )
+      .get({ ...app, collection, id }) as { bytes: number } | null;
+    return row?.bytes ?? null;
+  }
+
+  /** The slugs of an agent's apps that hold records, including apps whose folder is gone. */
+  appRecordSlugs(personId: string, agentId: string): Set<string> {
+    const rows = this.db
+      .query("SELECT DISTINCT slug FROM app_records WHERE person_id = $personId AND agent_id = $agentId")
+      .all({ personId, agentId }) as Array<{ slug: string }>;
+    return new Set(rows.map((row) => row.slug));
   }
 
   /** Writes a whole record, keeping the time that it was made when it already exists. */

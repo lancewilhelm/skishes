@@ -1073,15 +1073,14 @@ export class StafTools {
     const app = appArg(args);
     if (args.collection === undefined) return { collections: this.deps.apps.recordCollections(agent, app) };
     const offset = args.offset ?? 0;
-    if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0) {
+    if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) {
       throw new ToolInputError("offset must be a whole number of 0 or more.");
     }
-    const records = this.deps.apps.records(agent, app, args.collection);
-    const page = records.slice(offset, offset + APP_RECORDS_PAGE);
+    const { records, total } = this.deps.apps.recordsPage(agent, app, args.collection, offset, APP_RECORDS_PAGE);
     return {
-      records: page,
-      total: records.length,
-      ...(offset + page.length < records.length ? { nextOffset: offset + page.length } : {}),
+      records,
+      total,
+      ...(offset + records.length < total ? { nextOffset: offset + records.length } : {}),
     };
   }
 

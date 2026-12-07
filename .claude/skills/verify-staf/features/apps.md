@@ -132,5 +132,7 @@ Preconditions:
   shows in History only after the next turn, a restore, or a fresh list of the apps.
 - Slugs use lowercase letters, digits, and hyphens. A folder such as `My App` is not an app,
   and neither is a folder whose `index.html` is a symbolic link or larger than 5 MB.
+- `app-frame.ts` finds the frame by an address that contains `/apps/`. After the page goes to
+  another address, such as a `data:` page, the script cannot reach it.
 - The browser window cannot shrink below 500 pixels. Hold a 375-pixel device-metrics override
   over CDP for the phone step, and confirm it with `innerWidth`.

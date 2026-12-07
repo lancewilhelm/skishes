@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,7 +63,7 @@ function expectSandboxed(res: Response) {
   expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   const csp = res.headers.get("content-security-policy") ?? "";
-  expect(csp).toStartWith("sandbox allow-scripts;");
+  expect(csp).toStartWith("sandbox allow-scripts allow-forms;");
   expect(csp).toContain("default-src 'none'");
   expect(csp).not.toContain("allow-same-origin");
 }
@@ -73,6 +73,62 @@ function expectServed(text: string, page: string) {
   const doctype = "<!doctype html>";
   expect(text).toStartWith(doctype);
   expect(text).toContain(page.slice(doctype.length));
+}
+
+/**
+ * Writes `html` to an app's page, as the agent would, in the middle of Staf's next snapshot,
+ * after Staf has read the page. Returns whether the write happened.
+ */
+function writeDuringNextSnapshot(app: App, path: string, html: string): () => boolean {
+  const store = app.store;
+  const latest = store.latestAppVersions;
+  let wrote = false;
+  store.latestAppVersions = (personId, agentId) => {
+    store.latestAppVersions = latest;
+    writeFileSync(path, html);
+    wrote = true;
+    return latest.call(store, personId, agentId);
+  };
+  return () => wrote;
+}
+
+interface BridgePage {
+  staf: {
+    records: {
+      list(collection: string): Promise<unknown>;
+      put(collection: string, data: unknown, id?: string): Promise<unknown>;
+      onChange(listener: (collection: string) => void): () => void;
+    };
+  };
+  /** What the page posted to its parent window. */
+  posted: Array<{ message: unknown; targetOrigin: string; ports: MessagePort[] }>;
+  /** Posts a message to the page's window from its parent, outside the bridge's channel. */
+  forge(data: unknown): void;
+}
+
+/**
+ * Runs the first script of a served app page, which is Staf's bridge, with a stand-in for its
+ * window and its parent. Without `inFrame`, the page is its own parent, as in a tab of its own.
+ */
+function runBridge(html: string, { inFrame = true } = {}): BridgePage {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+  const posted: BridgePage["posted"] = [];
+  const listeners: Array<(event: unknown) => void> = [];
+  const addEventListener = (type: string, listener: (event: unknown) => void) => {
+    if (type === "message") listeners.push(listener);
+  };
+  const page: Record<string, unknown> = { addEventListener };
+  const parent = inFrame
+    ? { postMessage: (message: unknown, targetOrigin: string, ports: MessagePort[] = []) => posted.push({ message, targetOrigin, ports }) }
+    : page;
+  new Function("window", "self", "parent", "addEventListener", script)(page, page, parent, addEventListener);
+  return {
+    staf: page.staf as BridgePage["staf"],
+    posted,
+    forge: (data) => {
+      for (const listener of listeners) listener({ data, source: parent, origin: "null" });
+    },
+  };
 }
 
 const BUDGET_1 = "<!doctype html><title>\n  Monthly   budget </title><p>v1</p>";
@@ -148,6 +204,19 @@ describe("personal apps", () => {
     expect((await client.listApps("default")).map((a) => a.slug)).toEqual(["tasks-2"]);
     await expect(client.listAppVersions("default", "linked")).rejects.toMatchObject({ status: 404 });
     await expect(client.listAppVersions("default", "empty")).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("a named pipe or a page over 5 MB is not an app, and Staf does not wait on the pipe", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    writeApp(workspace, "huge", `<title>Huge</title>${"x".repeat(5 * 1024 * 1024)}`);
+    mkdirSync(join(workspace, "apps", "pipe"), { recursive: true });
+    expect(Bun.spawnSync(["mkfifo", join(workspace, "apps", "pipe", "index.html")]).exitCode).toBe(0);
+
+    expect((await client.listApps("default")).map((a) => a.slug)).toEqual(["board"]);
+    for (const slug of ["pipe", "huge"]) {
+      expect((await fetch(client.appUrl("default", slug))).status).toBe(404);
+    }
   });
 
   test("restore writes the old page back and saves it as a new version by the person", async () => {
@@ -336,6 +405,39 @@ describe("editing apps", () => {
     expect(readFileSync(file, "utf8")).toBe(BUDGET_1);
   });
 
+  test("an agent change that lands while the person saves the source becomes a version, and the save is refused", async () => {
+    const { app, client, workspace } = start();
+    const file = writeApp(workspace, "budget", BUDGET_1);
+    await turn(app, client, "Build a budget");
+    const wrote = writeDuringNextSnapshot(app, file, BUDGET_2);
+
+    await expect(
+      client.saveAppSource("default", "budget", { html: "<title>Mine</title>", baseVersion: 1 }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("The agent changed this app") });
+    expect(wrote()).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_2);
+    expect(await client.listAppVersions("default", "budget")).toMatchObject([{ version: 2, author: "agent" }, { version: 1 }]);
+    expect(readdirSync(join(workspace, "apps", "budget"))).toEqual(["index.html"]);
+  });
+
+  test("an agent change that lands during a restore is saved as a version before the restore", async () => {
+    const { app, client, workspace } = start();
+    const file = writeApp(workspace, "budget", BUDGET_1);
+    await turn(app, client, "Build a budget");
+    const agentChange = "<!doctype html><title>Monthly budget</title><p>agent</p>";
+    const wrote = writeDuringNextSnapshot(app, file, agentChange);
+
+    expect(await client.restoreAppVersion("default", "budget", 1)).toMatchObject({ version: 3 });
+    expect(wrote()).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(BUDGET_1);
+    expect(await client.listAppVersions("default", "budget")).toMatchObject([
+      { version: 3, author: "person", note: "Restored version 1" },
+      { version: 2, author: "agent" },
+      { version: 1, author: "agent" },
+    ]);
+    expectServed(await (await fetch(client.appUrl("default", "budget", 2))).text(), agentChange);
+  });
+
   test("a source edit must be a page of at most 5 MB for an app that exists", async () => {
     const { app, client, workspace, url } = start();
     writeApp(workspace, "budget", BUDGET_1);
@@ -388,6 +490,18 @@ describe("editing apps", () => {
 
     const symbols = await replyWithPage(app, client, "<title>!!!</title>", "???.html");
     expect(await client.keepAttachmentAsApp(symbols.id)).toMatchObject({ slug: "app", version: 1 });
+  });
+
+  test("keeping a widget never takes the slug of a removed app that still has records", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "notes", "<title>Notes</title>");
+    await client.putAppRecord("default", "notes", "items", { data: { text: "Old note" } });
+    rmSync(join(workspace, "apps", "notes"), { recursive: true });
+    const page = await replyWithPage(app, client, "<title>Notes</title>", "notes.html");
+    expect(app.store.latestAppVersions("default", "default").has("notes")).toBe(false);
+
+    expect(await client.keepAttachmentAsApp(page.id)).toMatchObject({ slug: "notes-2", version: 1 });
+    expect(await client.listAppRecordCollections("default", "notes-2")).toEqual([]);
   });
 
   test("only an HTML attachment on the person's own thread can become an app", async () => {
@@ -506,6 +620,39 @@ describe("app data", () => {
     expect(await client.putAppRecord("default", "board", "cards", { data: { title: "Changed" } }, "r1")).toMatchObject({ id: "r1" });
   });
 
+  test("an app holds at most 20 MB of record data, and a rewrite counts only its change in size", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const key = { personId: "default", agentId: "default", slug: "board" };
+    const full = { t: "x".repeat(64 * 1024 - 8) };
+    expect(JSON.stringify(full).length).toBe(64 * 1024);
+    app.store.db.transaction(() => {
+      for (let i = 0; i < 320; i++) app.store.putAppRecord(key, "notes", `n${i}`, JSON.stringify(full));
+    })();
+    const put = (data: Record<string, unknown>, id?: string) => client.putAppRecord("default", "board", "notes", { data }, id);
+
+    await expect(put({})).rejects.toMatchObject({ status: 400, message: expect.stringContaining("20 MB") });
+    expect(await put(full, "n0")).toMatchObject({ id: "n0" });
+    expect(await put({ t: "small" }, "n1")).toMatchObject({ id: "n1" });
+    const freed = 64 * 1024 - JSON.stringify({ t: "small" }).length;
+    expect(await put({ t: "x".repeat(freed - 8) }, "new")).toMatchObject({ id: "new" });
+    await expect(put({})).rejects.toMatchObject({ status: 400 });
+    await expect(put({ t: "x".repeat(freed - 7) }, "new")).rejects.toMatchObject({ status: 400 });
+  });
+
+  test("a record ID must be well-formed text", async () => {
+    const { app, client, harness, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await turn(app, client, "Make me a board");
+    const request = harness.requests.at(-1)!;
+    for (const id of ["\uD800", "card \uDC00", "\uDC00\uD800"]) {
+      expect((await callTool(request, "app_records_put", { app: "board", collection: "cards", id, data: {} })).isError).toBe(true);
+      expect((await callTool(request, "app_records_delete", { app: "board", collection: "cards", id })).isError).toBe(true);
+    }
+    expect((await callTool(request, "app_records_put", { app: "board", collection: "cards", id: "card \uD83D\uDE00", data: {} })).isError).toBe(false);
+    expect(await client.listAppRecordCollections("default", "board")).toEqual([{ collection: "cards", count: 1 }]);
+  });
+
   test("a write without the client header is refused", async () => {
     const { url, workspace } = start();
     writeApp(workspace, "board", BOARD);
@@ -611,6 +758,69 @@ describe("app data", () => {
       expect(html).toStartWith("<!doctype html><script>");
       expect(html.indexOf("window.staf=")).toBeGreaterThan(0);
       expect(html.indexOf("window.staf=")).toBeLessThan(html.indexOf("<title>Board"));
+    }
+  });
+
+  test("an app's bridge sends its load's token with a channel, and only that channel carries calls and notices", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await turn(app, client, "Make me a board");
+    const token = "Abc_def-0123456789xyzXYZ01234567";
+
+    for (const url of [client.appUrl("default", "board"), client.appUrl("default", "board", 1)]) {
+      const page = runBridge(await (await fetch(`${url}?bridge=${token}`)).text());
+      expect(page.posted).toEqual([{ message: { type: "staf:bridge", token }, targetOrigin: "*", ports: [expect.any(MessagePort)] }]);
+      const web = page.posted[0]!.ports[0]!;
+      const change = new Promise((resolve) => page.staf.records.onChange(resolve));
+
+      const listed = page.staf.records.list("cards");
+      page.forge({ type: "staf:records-result", requestId: 1, ok: true, result: "forged" });
+      page.forge({ type: "staf:records-changed", collection: "forged" });
+      const calls: unknown[] = [];
+      web.onmessage = (event) => {
+        calls.push(event.data);
+        web.postMessage({ type: "staf:records-result", requestId: event.data.requestId, ok: true, result: [{ id: "taxes" }] });
+      };
+      expect(await listed).toEqual([{ id: "taxes" }]);
+      expect(calls).toMatchObject([{ type: "staf:records", requestId: 1, op: "list", collection: "cards" }]);
+      web.postMessage({ type: "staf:records-changed", collection: "cards" });
+      expect(await change).toBe("cards");
+      expect(page.posted).toHaveLength(1);
+      web.close();
+    }
+  });
+
+  test("an app page without a well-formed token, or outside a frame, gets a bridge whose calls fail", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    const url = client.appUrl("default", "board");
+    const bad = ["", "?bridge=", "?bridge=short", `?bridge=${"a".repeat(65)}`, `?bridge=${encodeURIComponent('abcdefghijklmnop"</script>')}`];
+
+    for (const query of bad) {
+      const html = await (await fetch(url + query)).text();
+      expect(html).not.toContain("abcdefghijklmnop");
+      const page = runBridge(html);
+      await expect(page.staf.records.list("cards")).rejects.toThrow("Open this app in Staf to use its data.");
+      expect(page.posted).toEqual([]);
+    }
+    const alone = runBridge(await (await fetch(`${url}?bridge=Abc_def-0123456789xyzXYZ01234567`)).text(), { inFrame: false });
+    await expect(alone.staf.records.put("cards", { title: "x" })).rejects.toThrow("Open this app in Staf to use its data.");
+  });
+
+  test("the bridge goes after a doctype that follows whitespace and comments, and first in a page without one", async () => {
+    const { client, workspace } = start();
+    const cases = [
+      ["\n<!-- Board, by the agent -->\n<!--\n  v2\n-->\n<!DOCTYPE html>", "<title>Board</title>"],
+      ["", "<!-- no doctype --><title>Board</title>"],
+      ["", `${"<!-- note -->".repeat(20_000)}<title>Board</title>`],
+      ["", "<title>Board</title><!doctype html>"],
+    ] as const;
+    for (const [head, rest] of cases) {
+      writeApp(workspace, "board", head + rest);
+      const html = await (await fetch(client.appUrl("default", "board"))).text();
+      expect(html.startsWith(`${head}<script>`)).toBe(true);
+      expect(html.indexOf("window.staf=")).toBeLessThan(html.indexOf("<title>Board"));
+      expect(html).toContain(rest);
     }
   });
 

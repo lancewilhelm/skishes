@@ -544,11 +544,15 @@ export async function loadThread(id: string): Promise<void> {
   }
 }
 
-type AppRecordsChange = Extract<StreamEvent, { type: "app.records.changed" }>;
-const recordListeners = new Set<(change: AppRecordsChange) => void>();
+/**
+ * A change to one collection of an app's records, or `resync` when the event stream opens
+ * again, after which any app's records may have changed without a notice.
+ */
+type AppRecordsNotice = Extract<StreamEvent, { type: "app.records.changed" }> | { type: "resync" };
+const recordListeners = new Set<(notice: AppRecordsNotice) => void>();
 
-/** Calls `listener` when a record of any app changes. Returns a function that stops it. */
-export function onAppRecordsChanged(listener: (change: AppRecordsChange) => void): () => void {
+/** Calls `listener` when a record of any app changes, or may have changed. Returns a function that stops it. */
+export function onAppRecordsChanged(listener: (notice: AppRecordsNotice) => void): () => void {
   recordListeners.add(listener);
   return () => recordListeners.delete(listener);
 }
@@ -1842,18 +1846,8 @@ function loadEverything(): void {
   }
   // A thread names itself, so it loads at once. Other pages wait for the agent list.
   if (state.view.page.kind === "thread") loadView(state.view);
-  void refreshOpenAppRecords().catch(() => {});
-}
-
-/** Tells an open app to reload its data, which may have changed while the stream was down. */
-async function refreshOpenAppRecords(): Promise<void> {
-  const { agentId, page } = state.view;
-  if (page.kind !== "app") return;
-  const collections = await api.listAppRecordCollections(agentId, page.slug);
-  for (const { collection } of collections) {
-    const change: AppRecordsChange = { type: "app.records.changed", agentId, slug: page.slug, collection };
-    for (const listener of recordListeners) listener(change);
-  }
+  // An open app's records may have changed while the stream was down.
+  for (const listener of recordListeners) listener({ type: "resync" });
 }
 
 void loadAuthStatus();

@@ -96,7 +96,7 @@ const PRIVATE_FILE_CACHE = "private, no-store";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 /** HTML runs as a widget in an opaque origin: inline code and data only, no network, no forms. */
 const WIDGET_CSP =
-  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 /**
  * Staf's colors as `--staf-*` variables, plus defaults that let a page sit on the reply
@@ -118,27 +118,42 @@ const WIDGET_HEIGHT_SCRIPT =
   "const post=()=>parent.postMessage({type:\"staf:widget-height\",height:Math.ceil(root.getBoundingClientRect().height)},\"*\");" +
   "addEventListener(\"load\",post);new ResizeObserver(post).observe(root);})();</script>";
 
-/** The doctype at the start of a page, or the empty start of a page without one. */
-const LEADING_DOCTYPE = /^(?:\uFEFF?\s*<!doctype[^>]*>)?/i;
 /**
- * `window.staf.records` for an app's page. Each call posts a message to the web app, which
- * calls Staf's API for the app that it shows and posts the result back. The page never names
- * its agent or app, so it reaches only its own records.
+ * The doctype at the start of a page, after any whitespace and comments, or the empty start
+ * of a page without one. A comment cannot contain "-->", so each one matches in one way only.
  */
-const APP_BRIDGE_SCRIPT =
-  "<script>(()=>{let next=0;const pending=new Map(),listeners=new Set();" +
-  "addEventListener(\"message\",(event)=>{if(event.source!==parent||parent===window)return;const m=event.data;if(!m||typeof m!==\"object\")return;" +
-  "if(m.type===\"staf:records-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
-  "if(m.ok)p.resolve(m.result);else p.reject(new Error(String(m.error)));}" +
-  "else if(m.type===\"staf:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}});" +
-  "const call=(op,collection,id,data)=>new Promise((resolve,reject)=>{" +
-  "if(parent===window)return reject(new Error(\"Open this app in Staf to use its data.\"));" +
-  "const requestId=++next;pending.set(requestId,{resolve,reject});" +
-  "parent.postMessage({type:\"staf:records\",requestId,op,collection,id,data},\"*\");});" +
-  "window.staf={records:{list:(collection)=>call(\"list\",collection)," +
-  "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
-  "delete:(collection,id)=>call(\"delete\",collection,id).then(()=>{})," +
-  "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};})();</script>";
+const LEADING_DOCTYPE = /^(?:\uFEFF?(?:\s|<!--(?:(?!-->)[\s\S])*-->)*<!doctype[^>]*>)?/i;
+/** A bridge token, which the web app makes at random for each load of an app's frame. */
+const BRIDGE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * `window.staf.records` for an app's page that the web app loaded with `?bridge=<token>`.
+ * The bridge sends the token to the web app with one end of a new message channel, and every
+ * call, answer, and change notice then uses that channel. The web app makes a new token for
+ * each load and accepts it once, so a page that the frame goes to next cannot reach the
+ * records, even when it is given the token. Without a well-formed token, or outside a frame,
+ * every call fails.
+ */
+function appBridgeScript(req: Request): string {
+  const param = new URL(req.url).searchParams.get("bridge");
+  const token = param !== null && BRIDGE_TOKEN.test(param) ? param : null;
+  return (
+    `<script>(()=>{const token=${JSON.stringify(token)};let next=0,port=null;const pending=new Map(),listeners=new Set();` +
+    "if(token&&parent!==window){const channel=new MessageChannel();port=channel.port1;" +
+    "port.onmessage=(event)=>{const m=event.data;if(!m||typeof m!==\"object\")return;" +
+    "if(m.type===\"staf:records-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
+    "if(m.ok)p.resolve(m.result);else p.reject(new Error(String(m.error)));}" +
+    "else if(m.type===\"staf:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}};" +
+    "parent.postMessage({type:\"staf:bridge\",token},\"*\",[channel.port2]);}" +
+    "const call=(op,collection,id,data)=>new Promise((resolve,reject)=>{" +
+    "if(!port)return reject(new Error(\"Open this app in Staf to use its data.\"));" +
+    "const requestId=++next;port.postMessage({type:\"staf:records\",requestId,op,collection,id,data});pending.set(requestId,{resolve,reject});});" +
+    "window.staf={records:{list:(collection)=>call(\"list\",collection)," +
+    "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
+    "delete:(collection,id)=>call(\"delete\",collection,id).then(()=>{})," +
+    "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};})();</script>"
+  );
+}
 
 export function startHttp(options: HttpOptions): Server<undefined> {
   const { chat, bus } = options;
@@ -470,7 +485,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/apps/:slug": {
       GET: api((req, _server, ctx) => {
         const slug = req.params.slug!;
-        return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`, { app: true });
+        return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`, appBridgeScript(req));
       }),
     },
     "/api/agents/:id/apps/:slug/source": {
@@ -516,7 +531,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const { slug, version } = appVersionParams(req.params);
         const html = options.apps.versionPage(ownAgent(req.params.id!, ctx), slug, version);
-        return widgetResponse(found(html), `${slug}-${version}.html`, { app: true });
+        return widgetResponse(found(html), `${slug}-${version}.html`, appBridgeScript(req));
       }),
     },
     "/api/agents/:id/apps/:slug/versions/:version/restore": {
@@ -1022,13 +1037,16 @@ async function fileResponse(
 }
 
 /**
- * Serves HTML as a sandboxed widget page, in an opaque origin with no network. An app's
- * page also gets `window.staf`, before its own scripts so that they can use it at once.
+ * Serves HTML as a sandboxed widget page, in an opaque origin with no network. An app's page
+ * also gets its `bridge` script right after its doctype, before its own scripts, so that they
+ * can use `window.staf` at once. No referrer leaves the page, so the address of the page,
+ * with its bridge token, never reaches the next page that the frame shows.
  */
-function widgetResponse(html: string, name: string, { app = false } = {}): Response {
-  const page = app ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + APP_BRIDGE_SCRIPT) : html;
+function widgetResponse(html: string, name: string, bridge = ""): Response {
+  const page = bridge ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + bridge) : html;
   return new Response(page + WIDGET_THEME_STYLE + WIDGET_HEIGHT_SCRIPT, {
     headers: {
+      "referrer-policy": "no-referrer",
       "content-type": "text/html; charset=utf-8",
       "content-disposition": contentDisposition(name, true),
       "x-content-type-options": "nosniff",

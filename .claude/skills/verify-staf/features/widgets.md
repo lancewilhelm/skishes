@@ -10,7 +10,7 @@ that open the page in a new tab and download the original file appear on hover.
 ## Sub-features
 
 - `widget-inline` shows an HTML attachment as `Iframe: <file name>` in the reply.
-- `widget-sandbox` gives the frame `sandbox="allow-scripts"` and an opaque origin, so a
+- `widget-sandbox` gives the frame `sandbox="allow-scripts allow-forms"` and an opaque origin, so a
   script in the page cannot read the parent page, the session cookie, or Staf's API.
 - `widget-height` sizes the frame to the page's height instead of the 320-pixel start.
 - `widget-direct` keeps the sandbox when the page's address is opened in its own tab, and
@@ -52,7 +52,7 @@ Preconditions:
   hidden until the pointer is over the widget.
 - **Check the sandbox.** Run
   `$V browser eval '(() => { const f = document.querySelector("iframe[sandbox]"); return { sandbox: f.getAttribute("sandbox"), parentReadable: f.contentDocument !== null, height: f.getBoundingClientRect().height }; })()'`.
-  It prints `"sandbox": "allow-scripts"`, `"parentReadable": false`, and a height other
+  It prints `"sandbox": "allow-scripts allow-forms"`, `"parentReadable": false`, and a height other
   than `320`.
 - **Read the probe from the frame.** Run
   `$V browser eval 'new Promise((done) => { addEventListener("message", (e) => { if (e.data?.type === "staf-verify-probe") done(e.data); }); const f = document.querySelector("iframe[sandbox]"); f.src = f.src; })'`.
@@ -60,7 +60,7 @@ Preconditions:
 - **Open it directly.** Run `$V browser open <url>`. Fill `--role searchbox --name "Filter rows"`
   with `br`. `$V browser text` shows `1 row` and `Bread`, and `fetch blocked, cookie blocked`.
   Second view: `curl -s -D - -o /dev/null "$STAF_BASE_URL<url>"` shows
-  `content-security-policy: sandbox allow-scripts; ...` and `content-disposition: inline`.
+  `content-security-policy: sandbox allow-scripts allow-forms; ...` and `content-disposition: inline`.
 - **Download.** Run `curl -s -D "$STAF_VERIFY_RUN/evidence/widgets/download.headers" -o "$STAF_VERIFY_RUN/evidence/widgets/download.html" "$STAF_BASE_URL<url>&download=1"`.
   The headers have `content-disposition: attachment`, and
   `cmp .claude/skills/verify-staf/scripts/widget-probe.html "$STAF_VERIFY_RUN/evidence/widgets/download.html"`

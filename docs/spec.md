@@ -739,14 +739,16 @@ widget in its reply text, which is what the CLI and messaging apps show.
 Every HTML file that Staf serves, from an attachment or from a workspace, runs in a
 sandbox:
 
-- The response has a `Content-Security-Policy` with `sandbox allow-scripts`, so the page
-  runs in an opaque origin even when someone opens its address in a new tab. It cannot
-  read Staf's session cookie or call Staf's API.
+- The response has a `Content-Security-Policy` with `sandbox allow-scripts allow-forms`,
+  so the page runs in an opaque origin even when someone opens its address in a new tab.
+  It cannot read Staf's session cookie or call Staf's API.
 - The policy allows inline scripts, inline styles, and `data:` and `blob:` images and
-  fonts. It blocks `fetch`, remote images, remote scripts, and forms, so the page uses
-  only the data that the agent wrote into it.
-- The web app embeds the page in an `iframe` with `sandbox="allow-scripts"`. Staf adds a
-  short script to the page that reports its height, so the frame fits its content.
+  fonts. It blocks `fetch`, remote images, remote scripts, and form submissions, so the
+  page uses only the data that the agent wrote into it. A form's `submit` event still
+  runs, so a page can handle a form in JavaScript.
+- The web app embeds the page in an `iframe` with `sandbox="allow-scripts allow-forms"`.
+  Staf adds a short script to the page that reports its height, so the frame fits its
+  content.
 
 A widget sits on the reply like the text around it, with no border, background, or
 caption. Staf adds a style sheet to every page that it serves. The sheet defines Staf's
@@ -811,7 +813,8 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
 
 - A collection name uses lowercase letters, digits, `_`, and `-`, up to 40 characters. A
   record ID is up to 100 characters, and Staf makes one when a write leaves it out. A
-  record's data is at most 64 KB of JSON, and an app holds at most 10,000 records.
+  record's data is at most 64 KB of JSON. An app holds at most 10,000 records and 20 MB of
+  record data. The agent's list tool returns at most 200 records at a time.
 - A write replaces the whole record. The last write wins.
 - The page uses the bridge that Staf adds to every app page as `window.staf`:
 
@@ -823,9 +826,15 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
   staf.records.onChange((collection) => render());          // after any write, from anywhere
   ```
 
-  Each call sends a message to the web app, which calls Staf's API for the app that it
-  shows. The page never names its agent or slug, so it reaches only its own records.
-  While the person views an old version from **History**, the bridge only reads.
+  Each call goes to the web app, which calls Staf's API for the app that it shows. The page
+  never names its agent or slug, so it reaches only its own records. While the person views
+  an old version from **History**, the bridge only reads.
+- The bridge works only for the page that Staf loaded. Each time the web app loads the
+  frame, it puts a new random token in the frame's address, and Staf writes that token
+  into the bridge script. The bridge sends the token to the web app with a private
+  message channel, and every request, answer, and change notice uses that channel. When
+  the page goes to another address, such as through a link, the new page has neither the
+  token nor the channel, so it cannot reach the records.
 - The agent uses the `app_records` tools: `app_records_list` (the collections and their
   counts, or the records in one collection), `app_records_put`, and `app_records_delete`.
   A scheduled script can call them through `staf tool`. Dragging a card and saying "move

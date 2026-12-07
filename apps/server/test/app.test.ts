@@ -879,7 +879,7 @@ function expectWidgetHeaders(res: Response) {
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   const csp = res.headers.get("content-security-policy") ?? "";
-  expect(csp).toStartWith("sandbox allow-scripts;");
+  expect(csp).toStartWith("sandbox allow-scripts allow-forms;");
   expect(csp).toContain("default-src 'none'");
   expect(csp).toContain("form-action 'none'");
   expect(csp).not.toContain("allow-same-origin");
