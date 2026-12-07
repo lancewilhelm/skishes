@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07 — The agent header follows the chat column
+
+The avatar and name share the chat's left edge on desktop. The tabs share its right
+edge, or sit at the right edge of the screen on phones. **New thread** sits above the
+Threads list so the tabs stay in place as you switch views.
+
 ## 2026-12-07 — Show received inter-agent messages on the recipient agent's feed
 
 When one agent messages another through `message_agent`, Staf now posts an `agent-message`

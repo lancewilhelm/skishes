@@ -34,7 +34,7 @@ export function ChatView() {
   if (page === "new-thread" || (isFeed && empty)) {
     return (
       <main className="chat empty">
-        <div className="hero">
+        <div className="column hero">
           <h1>{name}</h1>
           <Composer
             running={false}
