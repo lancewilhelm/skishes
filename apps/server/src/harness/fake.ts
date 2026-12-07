@@ -3,7 +3,8 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
 
 /**
  * A harness that answers without a model. Tests use it, and `STAF_HARNESS=fake`
- * uses it for offline work on the web app.
+ * uses it for offline work on the web app. A message that ends with `fake react <emoji>`
+ * gets only that reaction, or the react tool's error as text when Staf refuses it.
  */
 export class FakeHarness implements HarnessAdapter {
   readonly id: string;
@@ -54,6 +55,13 @@ export class FakeHarness implements HarnessAdapter {
     const delay = this.options.delayMs ?? 0;
     const sessionId = request.sessionId ?? `fake-${crypto.randomUUID()}`;
     if (!request.sessionId) request.emit({ type: "session", sessionId });
+
+    const reaction = /fake react (\S+)\s*$/u.exec(request.input)?.[1];
+    if (reaction && request.stafTools) {
+      const result = await request.stafTools.call("react", { emoji: reaction });
+      if (result.kind !== "success") request.emit({ type: "text", text: result.message });
+      return { status: "completed" };
+    }
 
     if (this.options.commentary) {
       // Match the loop when text before a tool call moves into a step.

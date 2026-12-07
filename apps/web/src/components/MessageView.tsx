@@ -43,8 +43,19 @@ export const MessageView = memo(function MessageView({
       </div>
     );
   }
+  if (saysNothing(message) && !proposals?.length && !requests?.length) return null;
   return <AssistantMessage message={message} proposals={proposals} requests={requests} />;
 });
+
+/** A finished answer with no text, files, or steps beyond reasoning, such as one that was only a reaction. */
+function saysNothing(message: Message): boolean {
+  return (
+    message.status === "complete" &&
+    !message.text.trim() &&
+    message.attachments.length === 0 &&
+    message.activities.every((activity) => activity.kind === "reasoning")
+  );
+}
 
 const SCRIPT_PREFIX = "[Scheduled check script output]\n";
 const SCRIPT_DIVIDER = "\n\nTask instructions:\n";

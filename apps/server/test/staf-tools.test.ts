@@ -118,6 +118,7 @@ describe("Native Staf tools", () => {
     try {
       expect(toolNames(req)).toEqual([
         "attach_file",
+        "react",
         "list_scheduled_tasks",
         "create_scheduled_task",
         "update_scheduled_task",
@@ -193,6 +194,7 @@ describe("Native Staf tools", () => {
     });
     expect(locked.tools).toEqual({
       attach_file: true,
+      reactions: true,
       memory: false,
       conversation_search: true,
       scheduled_tasks: false,
@@ -224,6 +226,7 @@ describe("Native Staf tools", () => {
     try {
       expect(toolNames(req)).toEqual([
         "attach_file",
+        "react",
         "conversation_search",
         "read_thread",
         "request_secret",

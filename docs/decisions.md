@@ -5,7 +5,8 @@ how Staf is built or used. Newest first.
 
 ## 2026-12-06 — One reaction per side, and the agent learns about it on its next turn
 
-A person can react to an agent's answer with one emoji. Each thread has one person and one
+A person can react to an agent's answer with one emoji, and an agent can react to the
+person's message with the `react` tool. Each thread has one person and one
 agent, and a message can be reacted to only by the other side, so one optional
 `reaction` field on a message covers it. A new reaction replaces the old one, as a tapback
 does, which keeps the shape simple and avoids reaction counts that a two-party chat does
@@ -14,6 +15,11 @@ not need.
 A reaction does not start a turn. The agent hears about it as a short Staf note at the
 start of the person's next message. Starting a turn for every tap would cost a model call
 and could prompt a reply that nobody asked for.
+
+An agent may react instead of writing text, such as for thanks. Such an answer stays in
+the database with its usage stats, but the web app does not show it, and it sends no push
+notification. Reactions show only in the Staf app. Mirroring them to Discord or Slack is
+not built, so `react` returns an error in those threads and in scheduled runs.
 
 ## 2026-12-06 — Put New agent at the top of the sidebar
 

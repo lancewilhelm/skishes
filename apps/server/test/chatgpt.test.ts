@@ -525,6 +525,28 @@ describe("Staf's agent loop tools", () => {
     expect(answerText).toBe("Done.");
   });
 
+  test("a reaction is not a step, and the text before it stays in the answer", async () => {
+    const reacted: unknown[] = [];
+    const { outputs, events } = await runTools([["react", { emoji: "👍" }]], {
+      stafTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+        list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
+        call: async (_name, args) => {
+          reacted.push(args.emoji);
+          return { kind: "success", data: { reacted: true } };
+        },
+      },
+    });
+
+    expect(reacted).toEqual(["👍"]);
+    expect(outputs).toEqual(['{"reacted":true}']);
+    const steps = events.flatMap((event) => (event.type === "activity" ? [event.activity] : []));
+    expect(steps.map((step) => step.kind)).toEqual(["reasoning", "reasoning"]);
+    const answerText = events.reduce((text, event) => (event.type === "text.set" ? event.text : event.type === "text" ? text + event.text : text), "");
+    expect(answerText).toStartWith("Let me check.");
+    expect(answerText).toEndWith("Done.");
+  });
+
   test("reads, edits, and searches files", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "plan.md"), "# Plan\nbuy eggs\nbuy milk\n");

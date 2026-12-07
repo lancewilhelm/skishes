@@ -33,7 +33,8 @@ $V up [run-id]
 - `STAF_HOME=<run>/home`: a fresh, empty data folder. Your real `~/.staf` is never touched.
 - `STAF_PORT=<free port>` and `STAF_HOST=127.0.0.1`, so runs never collide.
 - `STAF_HARNESS=fake`: every turn goes to the fake harness. It answers `You said: **<input>**`
-  after one "search" step, with no model and no sign-in.
+  after one "search" step, with no model and no sign-in. A message that ends with
+  `fake react <emoji>` gets only that reaction from the agent, with no text.
 - The agent `Staf` (id `default`) for the host owner, written before the host starts, and the
   sidebar's open threads turned on. Staf makes no first agent by itself, and the recipes use this
   one. `up --empty` skips both, so the web app opens the first-run walkthrough.

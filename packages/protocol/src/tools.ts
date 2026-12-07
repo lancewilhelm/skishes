@@ -1,6 +1,7 @@
 /** Built-in Staf tool capability IDs that can be enabled or restricted per agent. */
 export type StafToolId =
   | "attach_file"
+  | "reactions"
   | "memory"
   | "conversation_search"
   | "scheduled_tasks"
@@ -42,6 +43,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     name: "Attach files",
     description: "Attach generated PDFs, images, or other files from the agent's workspace directly to replies.",
     mcpTools: ["attach_file"],
+    defaultEnabled: true,
+  },
+  {
+    id: "reactions",
+    name: "Reactions",
+    description:
+      "React to your message with one emoji, such as 👍 for an acknowledgement, sometimes in place of a short reply. Reactions show only in the Staf app.",
+    mcpTools: ["react"],
     defaultEnabled: true,
   },
   {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createECDH, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,8 +7,15 @@ import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
 import type { App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
+import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
+import { callTool, type ToolReply } from "./fixtures/staf-tools.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
+
+const subscriber = createECDH("prime256v1");
+subscriber.generateKeys();
+const PUSH_KEY = subscriber.getPublicKey().toString("base64url");
+const PUSH_AUTH = randomBytes(16).toString("base64url");
 
 const stores: Store[] = [];
 const apps: App[] = [];
@@ -17,12 +25,40 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
-function startHost() {
-  const harness = new FakeHarness();
+function startHost(options: { harness?: HarnessAdapter; pushFetch?: (url: string) => void } = {}) {
+  const harness = options.harness ?? new FakeHarness();
   const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-reactions-")) });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], harnessOverride: "fake" });
+  const pushFetch = options.pushFetch;
+  const app = createTestApp({
+    paths,
+    hostname: "127.0.0.1",
+    port: 0,
+    harnesses: [harness],
+    harnessOverride: harness.id,
+    ...(pushFetch ? { pushFetch: async (url: string) => (pushFetch(url), new Response(null, { status: 201 })) } : {}),
+  });
   apps.push(app);
-  return { app, harness, client: new StafClient(app.url.origin) };
+  return { app, client: new StafClient(app.url.origin) };
+}
+
+/** A harness whose turns call the react tool with each emoji in `reactions`, and say nothing. */
+class ReactingHarness implements HarnessAdapter {
+  readonly id = "reacting";
+  readonly label = "Reacting";
+  reactions: unknown[] = [];
+  readonly replies: ToolReply[] = [];
+  async status() {
+    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
+  }
+  async listModels() {
+    return [{ id: "fake", name: "Fake", isDefault: true }];
+  }
+  async deleteSession() {}
+  async close() {}
+  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    for (const emoji of this.reactions) this.replies.push(await callTool(request, "react", { emoji }));
+    return { status: "completed" };
+  }
 }
 
 /** Sends a message, waits for the answer, and returns the thread's messages. */
@@ -161,7 +197,8 @@ describe("The person's reactions", () => {
   });
 
   test("the agent hears about a new reaction with the person's next message, once", async () => {
-    const { app, harness, client } = startHost();
+    const harness = new FakeHarness();
+    const { app, client } = startHost({ harness });
     const thread = await client.createThread();
     const [, answer] = await exchange(app, client, thread.id, "Suggest a film");
     await client.setReaction(thread.id, answer!.id, "😂");
@@ -174,5 +211,65 @@ describe("The person's reactions", () => {
 
     await exchange(app, client, thread.id, "Thanks");
     expect(harness.requests[2]!.input).toBe("Thanks");
+  });
+});
+
+describe("The agent's reactions", () => {
+  test("the agent reacts to the message that started its turn, and a new reaction replaces the old one", async () => {
+    const harness = new ReactingHarness();
+    const { app, client } = startHost({ harness });
+    const thread = await client.createThread();
+    await exchange(app, client, thread.id, "First");
+    harness.reactions = ["👍", "🙏"];
+    const messages = await exchange(app, client, thread.id, "Thanks, that worked");
+
+    expect(harness.replies.map((reply) => reply.isError)).toEqual([false, false]);
+    expect(messages.map((message) => [message.role, message.text, message.reaction])).toEqual([
+      ["user", "First", undefined],
+      ["assistant", "", undefined],
+      ["user", "Thanks, that worked", "🙏"],
+      ["assistant", "", undefined],
+    ]);
+    expect(messages[3]!.activities).toEqual([]);
+    expect(app.store.getThread(thread.id)!.lastMessage).toEqual({ role: "user", text: "Thanks, that worked" });
+
+    harness.reactions = ["nice"];
+    await exchange(app, client, thread.id, "Again");
+    expect(harness.replies.at(-1)!.isError).toBe(true);
+  });
+
+  test("the agent cannot react in a scheduled run or in a Discord or Slack conversation", async () => {
+    const harness = new ReactingHarness();
+    harness.reactions = ["👍"];
+    const { app } = startHost({ harness });
+    for (const source of ["discord", "slack"] as const) {
+      const thread = app.chat.createThread("default", { source });
+      app.chat.send(thread.id, "Thanks");
+      await app.chat.idle();
+      expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Staf app") });
+      expect(app.store.listMessages(thread.id)[0]!.reaction).toBeUndefined();
+    }
+    const thread = app.chat.createThread("default", { source: "schedule" });
+    app.chat.send(thread.id, "Check the weather", [], { trigger: "schedule" });
+    await app.chat.idle();
+    expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Staf app") });
+    expect(app.store.listMessages(thread.id)[0]!.reaction).toBeUndefined();
+  });
+
+  test("an answer that is only a reaction sends no notification, and one with text does", async () => {
+    const pushed: string[] = [];
+    const { app, client } = startHost({ pushFetch: (url) => pushed.push(url) });
+    await client.subscribePush({ endpoint: "https://fcm.googleapis.com/phone", keys: { p256dh: PUSH_KEY, auth: PUSH_AUTH } });
+    await client.updatePushPreferences({ replies: true });
+    const thread = await client.createThread();
+
+    const messages = await exchange(app, client, thread.id, "Thanks! fake react 👍");
+    expect(messages[0]!.reaction).toBe("👍");
+    await Bun.sleep(50);
+    expect(pushed).toEqual([]);
+
+    await exchange(app, client, thread.id, "What's next?");
+    for (let waited = 0; pushed.length === 0 && waited < 2_000; waited += 10) await Bun.sleep(10);
+    expect(pushed).toEqual(["https://fcm.googleapis.com/phone"]);
   });
 });

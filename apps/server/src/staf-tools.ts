@@ -8,6 +8,7 @@ import {
   GOOGLE_SERVICES,
   isMcpToolEnabled,
   isMemoryBlock,
+  isReaction,
   isStafToolId,
   parseAvatar,
   STAF_TOOL_CATALOG,
@@ -267,6 +268,22 @@ const STAF_TOOLS = [
           type: "string",
           description: "Optional MIME type, such as application/pdf or image/png. Inferred from the filename if omitted.",
         },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "react",
+    description:
+      "React with one emoji to the person's message that started this turn, such as 👍, ❤️, or 😂. A new reaction replaces your earlier one on that message. " +
+      "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text. " +
+      "Reactions show only in the Staf app, so this fails in scheduled runs and in Discord or Slack conversations.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["emoji"],
+      properties: {
+        emoji: { type: "string", description: "Exactly one emoji." },
       },
       additionalProperties: false,
     },
@@ -1137,6 +1154,8 @@ export class StafTools {
       switch (name) {
         case "attach_file":
           return success(this.attachFile(run, args));
+        case "react":
+          return success(this.react(run, args));
         case "list_scheduled_tasks":
           return success(this.listScheduledTasks(run));
         case "create_scheduled_task":
@@ -1283,6 +1302,16 @@ export class StafTools {
       mimeType: attachment.mimeType,
       sizeBytes: attachment.sizeBytes,
     };
+  }
+
+  private react(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    if (!isReaction(args.emoji)) throw new ToolInputError("Give exactly one emoji, such as 👍.");
+    const source = this.deps.store.getThread(run.threadId)?.source;
+    if (run.trigger === "schedule" || source === "discord" || source === "slack") {
+      throw new ToolInputError("Reactions show only in the Staf app, so you cannot react here. Reply with text instead.");
+    }
+    const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji);
+    return { reacted: true, emoji: args.emoji, messageId: message.id };
   }
 
   private listScheduledTasks(run: RunContext): Record<string, unknown> {

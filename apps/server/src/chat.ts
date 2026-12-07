@@ -93,8 +93,11 @@ export class ChatService {
   private readonly clearingFeeds = new Set<string>();
   /** Aborts summaries that are still being written when Staf shuts down. */
   private readonly closing = new AbortController();
-  /** Text and steps of answers that are still streaming, which the store saves only now and then. */
-  private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean }>();
+  /**
+   * Text and steps of answers that are still streaming, which the store saves only now and then,
+   * and whether the agent reacted to the person's message during the turn.
+   */
+  private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean; reacted: boolean }>();
 
   constructor(
     private readonly store: Store,
@@ -350,6 +353,19 @@ export class ChatService {
       throw new ChatError(400, "You can react only to the agent's finished answers.");
     }
     return this.publishReaction(thread, messageId, reaction);
+  }
+
+  /**
+   * Sets the agent's reaction on the person's message that started the turn, which replaces
+   * its earlier one. Returns that message.
+   */
+  reactToPerson(threadId: string, turnMessageId: string, reaction: string): Message {
+    const thread = this.store.getThread(threadId);
+    const target = this.store.userMessageBefore(threadId, turnMessageId);
+    if (!thread || !target) throw new ChatError(404, "There is no message from the person to react to.");
+    const live = this.live.get(turnMessageId);
+    if (live) live.reacted = true;
+    return this.publishReaction(thread, target.id, reaction);
   }
 
   private publishReaction(thread: StoredThread, messageId: string, reaction: string | null): Message {
@@ -765,7 +781,7 @@ export class ChatService {
     let firstTokenAt: number | null = null;
     let firstActivityAt: number | null = null;
     let lastSave = Date.now();
-    const live = { text, activities, reportDraft: input.reportDraft };
+    const live = { text, activities, reportDraft: input.reportDraft, reacted: false };
     this.live.set(message.id, live);
 
     const save = () => {
@@ -895,13 +911,15 @@ export class ChatService {
       meta,
       completedAt: now,
     });
+    // An answer that is only a reaction says nothing new, so it sends no notification.
+    const reactionOnly = live.reacted && !finished?.text.trim() && !finished?.attachments.length;
     const thread = this.store.updateThread(threadId, { status: "idle", runningSince: null, touch: true });
     if (thread && !thread.reportDraft) {
       if (finished) {
         this.bus.publish({
           type: "message.completed",
           message: finished,
-          ...(stripMarker && outcome.status === "completed" ? { notify: false } : {}),
+          ...((stripMarker || reactionOnly) && outcome.status === "completed" ? { notify: false } : {}),
         }, personId);
       }
       this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
