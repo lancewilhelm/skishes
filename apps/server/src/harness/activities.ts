@@ -95,6 +95,12 @@ export function describeStafTool(
       const label = str("name") || (str("path") ? basename(str("path")) : "");
       return { kind: "file", title: label ? `Attached ${label}` : "Attached a file" };
     }
+    case "image_generate": {
+      const hasSource =
+        Boolean(str("image_url")) ||
+        (Array.isArray(input.reference_image_urls) && input.reference_image_urls.some((v) => typeof v === "string" && v.trim()));
+      return { kind: "tool", title: hasSource ? "Edited an image" : "Generated an image" };
+    }
     case "list_scheduled_tasks":
       return { kind: "tool", title: "Checked scheduled tasks" };
     case "create_scheduled_task": {

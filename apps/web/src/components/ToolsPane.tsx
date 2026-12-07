@@ -7,11 +7,12 @@ import {
   type StafToolId,
 } from "@staf/protocol";
 import { useEffect, useState } from "react";
-import { loadIntegrations, openSettings, saveAgentTools, useIntegrations } from "../store.ts";
+import { loadIntegrations, openSettings, saveAgentTools, useHarnesses, useIntegrations } from "../store.ts";
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const integrations = useIntegrations();
+  const harnesses = useHarnesses();
 
   useEffect(() => {
     if (!integrations) void loadIntegrations();
@@ -22,6 +23,8 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const hasCustom = STAF_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
   const builtIn = builtInToolsForAgent(agent);
   const google = integrations?.google ?? null;
+  const chatGptUnavailable =
+    harnesses.length > 0 && !harnesses.some((harness) => harness.id === "chatgpt" && harness.ready);
 
   const toggle = async (toolId: StafToolId, enabled: boolean) => {
     setBusyId(toolId);
@@ -55,6 +58,19 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             <p className="tool-card-desc">{tool.description}</p>
             {missingService && (
               <p className="field-note">Needs {missingService} on your Google connection in Settings → Integrations.</p>
+            )}
+            {tool.id === "image_generation" && chatGptUnavailable && (
+              <p className="field-note">
+                Needs a ChatGPT sign-in in{" "}
+                <button
+                  type="button"
+                  className="link artifact-thread-link"
+                  onClick={() => openSettings({ section: "providers" })}
+                >
+                  Settings → Providers
+                </button>
+                .
+              </p>
             )}
           </div>
           <button

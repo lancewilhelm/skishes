@@ -681,6 +681,7 @@ export function chatInstructions(
   agent: Pick<Agent, "instructions"> & { tools?: Partial<Record<StafToolId, boolean>> },
   now = new Date(),
   memoryBlock = "",
+  options?: { imageGenerationAvailable?: boolean },
 ): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const date = now.toLocaleString("en-US", {
@@ -700,6 +701,13 @@ export function chatInstructions(
         "The page cannot load anything from the network, so use no CDN scripts, fetch calls, or remote images and fonts. Support light and dark with prefers-color-scheme. " +
         "Staf shows the page on the reply with no frame around it, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Staf's colors: var(--staf-text), --staf-muted, --staf-line, --staf-surface, --staf-accent, and --staf-link. " +
         "Describe what the page shows in your reply text, which is all that the CLI and messaging apps see.",
+    );
+  }
+  if (enabledTools.image_generation && options?.imageGenerationAvailable) {
+    parts.push(
+      "When the person asks you to create, illustrate, or edit an image, use Staf's image_generate tool instead of calling image APIs directly. " +
+        "It saves the image in your workspace and attaches it to your reply automatically unless you set attach to false, so do not call attach_file again for the same image. " +
+        "To edit or restyle an existing image, pass a local path from your workspace (such as an uploaded attachment or an earlier generated image) in image_url or reference_image_urls.",
     );
   }
   parts.push(

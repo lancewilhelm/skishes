@@ -196,6 +196,7 @@ describe("Native Staf tools", () => {
     });
     expect(locked.tools).toEqual({
       attach_file: true,
+      image_generation: true,
       memory: false,
       conversation_search: true,
       scheduled_tasks: false,

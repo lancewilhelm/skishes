@@ -130,7 +130,7 @@ The web app and CLI see normalized events for text, tool activity, and turn outc
 
 ## Staf tools and approvals
 
-The loop calls tools for files, attachments, schedules, conversation search, memory,
+The loop calls tools for files, attachments, image generation, schedules, conversation search, memory,
 secret requests, Gmail, and Calendar. Staf identifies the person and agent from the turn
 and enforces that agent's current permissions. An action that needs approval, such as
 sending an email, waits until the person answers its card.
@@ -607,7 +607,12 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
 4. **Web, images, and long threads.** Done. Web search and page reading use Exa's free hosted
    service. The host owner can save `exa.api_key` in Settings → Secrets to use their
    Exa plan. This works independently of the command sandbox's network setting.
-   Image uploads go to ChatGPT as image input. The loop stores references to the files
+   Image uploads go to ChatGPT as image input. When the host is signed in to ChatGPT,
+   agents also get `image_generate` (controlled by the `image_generation` toggle in each
+   agent's **Tools** tab), which generates and edits images through ChatGPT's native Codex
+   `images/generations` and `images/edits` endpoints with `gpt-image-2`, saves each result
+   into the agent's workspace, and attaches it to the reply automatically across any model
+   provider. The loop stores references to the files
    in the conversation's attachment store. A model can request several tools at once.
    Staf runs up to four consecutive read-only calls in parallel. Commands, writes, and
    requests for approval or private input run one at a time. Near the model's context

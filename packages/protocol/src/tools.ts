@@ -1,6 +1,7 @@
 /** Built-in Staf tool capability IDs that can be enabled or restricted per agent. */
 export type StafToolId =
   | "attach_file"
+  | "image_generation"
   | "memory"
   | "conversation_search"
   | "scheduled_tasks"
@@ -43,6 +44,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     name: "Attach files",
     description: "Attach generated PDFs, images, or other files from the agent's workspace directly to replies.",
     mcpTools: ["attach_file"],
+    defaultEnabled: true,
+  },
+  {
+    id: "image_generation",
+    name: "Image generation",
+    description:
+      "Generate and edit images with ChatGPT's GPT Image 2 model using the host's signed-in ChatGPT subscription.",
+    mcpTools: ["image_generate"],
     defaultEnabled: true,
   },
   {

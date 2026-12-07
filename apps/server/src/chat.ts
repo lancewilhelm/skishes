@@ -786,7 +786,9 @@ export class ChatService {
       cwd: agent.workspace,
       access: agent.access,
       instructions: [
-        chatInstructions(agent, new Date(), memorySnapshot ?? ""),
+        chatInstructions(agent, new Date(), memorySnapshot ?? "", {
+          imageGenerationAvailable: this.getStafTools?.().isImageGenerationAvailable() ?? false,
+        }),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : []),
         ...(thread.app && appName

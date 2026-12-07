@@ -20,6 +20,7 @@ import { ClaudeSubscription } from "./harness/chatgpt/claude-subscription.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { ExaWeb } from "./harness/chatgpt/exa.ts";
+import { ChatGptImageGen } from "./harness/chatgpt/image-gen.ts";
 import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
@@ -57,6 +58,10 @@ export interface AppOptions {
   harnesses?: HarnessAdapter[];
   /** Optional fetch implementation for Google calls (used in tests). */
   googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Optional fetch implementation for ChatGPT image generation calls (used in tests). */
+  chatgptImageFetch?: typeof fetch;
+  /** Sends ChatGPT image generation calls to this base URL instead of ChatGPT (used in tests). */
+  chatgptApiBase?: string | null;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
   googleApiBase?: string | null;
   /** Sends every Discord call to this REST base instead of Discord, for a fake Discord in checks. */
@@ -113,6 +118,11 @@ export function createApp(options: AppOptions): App {
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
+  const chatGptImageGen = new ChatGptImageGen({
+    auth: chatGptAuth,
+    ...(options.chatgptApiBase ? { baseUrl: options.chatgptApiBase } : {}),
+    ...(options.chatgptImageFetch ? { fetch: options.chatgptImageFetch } : {}),
+  });
   const providerSettings = new ModelProviderSettings(`${dirname(paths.chatgptAuth)}/providers.json`);
   const loopOptions = {
     history: store,
@@ -260,6 +270,7 @@ export function createApp(options: AppOptions): App {
     google,
     gmail,
     calendar,
+    imageGen: chatGptImageGen,
   });
   const mcp = new McpServer(runTokens, stafTools);
   const updater = new Updater({

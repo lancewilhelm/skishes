@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Image generation uses the host's signed-in ChatGPT subscription across all providers
+
+Staf adds an `image_generate` tool backed by ChatGPT's native Codex image endpoints
+(`POST /backend-api/codex/images/generations` and `POST /backend-api/codex/images/edits`
+with `gpt-image-2`), reusing the host's existing ChatGPT OAuth tokens and refresh lock
+rather than requiring an OpenAI API key. It is governed by a per-agent `image_generation`
+capability (enabled by default in **Tools**) and is offered to models only when the host
+is signed in to ChatGPT. Because it lives in `StafTools`, agents running on Claude
+Subscription or any API provider can also generate and edit images whenever the host has
+a ChatGPT sign-in.
+
+Why: this matches Hermes Agent's `openai-codex` image generation backend, which avoids
+pinning a chat model on `/responses` (which can fail when a chat model ID changes or
+answer in text instead of generating an image). Each generated image is saved inside the
+agent's workspace (`generated-images/` by default) and attached to the active reply
+automatically unless `attach` is `false`, so the person sees the picture inline without an
+extra `attach_file` round. For image edits, source inputs accept only local files within
+the agent's allowed folders or base64 `data:image/` URLs — never remote `http(s)` URLs —
+so the host process never performs arbitrary outbound fetches.
+
 ## 2026-12-06 — The installed app's extra top padding is saved per device
 
 **Settings → Appearance → Installed app** has an **Extra top padding** slider (0 to

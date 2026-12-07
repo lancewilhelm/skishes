@@ -358,6 +358,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           originator: "staf",
           "user-agent": `Staf/${VERSION}`,
           ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
+          ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
           ...(options.sessionId ? { session_id: options.sessionId } : {}),
           ...(options.body ? { "content-type": "application/json", accept: "text/event-stream" } : {}),
         },
