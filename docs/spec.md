@@ -723,7 +723,7 @@ is a page that an agent keeps and that has saved data.
 
 | | Widget | Personal app |
 |---|---|---|
-| Where it lives | Inside one reply | On its agent, as a tab next to **Feed** and **Threads** |
+| Where it lives | Inside one reply | On its agent, in the **Apps** tab |
 | Its data | Written into the HTML when the agent makes it | Records that Staf stores, which the page and the agent both read and change |
 | How it changes | The agent sends a new widget | The person uses the page, or asks the agent to change it |
 | Example | "Chart my spending this month" | A task board |

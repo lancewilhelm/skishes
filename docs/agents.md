@@ -69,7 +69,7 @@ the page keeps today's data. While you view an old version from **History**, the
 read its data but not change it.
 
 A widget in a reply has a **Keep as app** button. It copies the page into a new app on
-that agent and opens its tab.
+that agent and opens it.
 
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
 file tools and command sandbox protect these files from changes by the agent.
