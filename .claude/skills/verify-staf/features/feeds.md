@@ -46,8 +46,8 @@ Preconditions:
   `$V browser snapshot --path "$STAF_VERIFY_RUN/evidence/feeds/empty.aria.txt"`. The `banner`
   has `heading: Staf` and `tablist: Staf` with `tab: Feed` and `tab: Threads`. The page shows
   `heading: Staf` again above `textbox: Message`. The sidebar has `button: Search` (disabled),
-  `button: New thread with Staf`, and `navigation: Agents` with `heading: AGENTS`,
-  `button: New agent`, the agent row `button: Staf No messages yet`, `button: Edit Staf`, and
+  `button: New agent`, and `navigation: Agents` with the agent row
+  `button: Staf No messages yet`, `button: Edit Staf`, and
   `group: Staf's open threads` with only `button: All threads · 0`. The account button
   `button: Owner` is at the bottom. `$V cli threads` lists one line, titled `Feed`.
 - **Send in the feed.** Run `$V browser fill --role textbox --name Message --value "verify feed one"`,
@@ -60,7 +60,8 @@ Preconditions:
   `curl -s "$STAF_BASE_URL/api/agents/default/feed" | jq -r '.messages[] | select(.role == "user") | .text'`
   prints `verify feed one`, exactly as typed.
 - **See an open thread in the context.** Run
-  `$V browser click --role button --name "New thread with Staf"`, fill `Message` with
+  `$V browser click --role tab --name Threads`, then
+  `$V browser click --role button --name "New thread"`. Fill `Message` with
   `verify thread one`, press Enter, and run `$V browser wait --text "You said: verify thread one"`.
   The group has `button: verify thread one now` and `button: All threads · 1`. Run
   `$V browser click --role button --name "Back to Staf"`. The address is `/a/default`, and the
@@ -111,8 +112,8 @@ Preconditions:
   context block, not the person's words. `You said: verify feed one` never appears as one
   phrase. Wait for `this is your feed`, or for `Stop the answer` to go away. The block is long,
   and the fake waits 40 ms per word, so a feed turn takes a few seconds.
-- A message typed in the feed never makes a thread. Use `New thread with <agent>` or the Threads
-  tab's message box to make one.
+- A message typed in the feed goes to the feed. In the Threads tab, use `New thread` or send a
+  message to make a thread.
 - The feed is not in the sidebar's open threads, the Threads tab, or `All threads · N`. It has no
   ⋯ menu, so it cannot be renamed, settled, or deleted. `staf threads` lists it as `Feed`, and an
   agent's delete dialog counts it as a thread.

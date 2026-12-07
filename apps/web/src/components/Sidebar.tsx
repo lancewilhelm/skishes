@@ -9,7 +9,6 @@ import {
   openAgentPanel,
   openSettings,
   openThread,
-  startThread,
   useAuth,
   useStore,
 } from "../store.ts";
@@ -25,7 +24,6 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const showThreads = useStore((s) => s.preferences.sidebarThreads);
 
   const model = sidebarModel(threads, agents, view.agentId);
-  const currentName = agents.find((agent) => agent.id === view.agentId)?.name ?? "Staf";
   const openThreadId = view.page.kind === "thread" ? view.page.threadId : null;
   const anyRunning = threads.some((thread) => thread.status === "running");
   const now = useNow(anyRunning ? 1000 : 30_000);
@@ -38,33 +36,21 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   return (
     <aside className={`sidebar${open ? " open" : ""}`}>
       <div className="sidebar-top-actions">
-        <button type="button" className="sidebar-action large" disabled aria-label="Search" title="Search is coming soon">
+        <button type="button" className="sidebar-action" disabled aria-label="Search" title="Search is coming soon">
           <Icon name="search" size={18} />
         </button>
         <button
           type="button"
-          className="sidebar-action large"
-          onClick={go(() => startThread())}
-          aria-label={`New thread with ${currentName}`}
-          title={`New thread with ${currentName}`}
+          className="sidebar-action"
+          onClick={go(() => openAgentPanel({ mode: "create" }))}
+          aria-label="New agent"
+          title="New agent"
         >
-          <Icon name="compose" size={18} />
+          <Icon name="plus" size={18} />
         </button>
       </div>
 
       <nav className="sidebar-chats" aria-label="Agents">
-        <div className="sidebar-section-head">
-          <h2>Agents</h2>
-          <button
-            type="button"
-            className="sidebar-action"
-            onClick={go(() => openAgentPanel({ mode: "create" }))}
-            aria-label="New agent"
-            title="New agent"
-          >
-            <Icon name="plus" size={16} />
-          </button>
-        </div>
         {model.agents.map((row) => {
           const isCurrent = row.agent.id === view.agentId;
           return (

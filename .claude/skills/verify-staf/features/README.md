@@ -26,7 +26,7 @@ before you drive the app. Then use the matching feature file as the recipe.
 
 - Start each recipe from the baseline state unless its preconditions say otherwise. The
   sign-in journey changes the baseline, so run it last or in its own run.
-- Target elements by role and accessible name, as in `--role button --name "New thread with Staf"`. Take a
+- Target elements by role and accessible name, as in `--role button --name "New thread"`. Take a
   `snapshot` to find a handle. Never use coordinates.
 - Treat every command as literal. Keep quoted names exactly as written, including the straight
   quotes inside names such as `Delete "verify ping one"`.
@@ -70,7 +70,7 @@ state, commands, and observable proof.
 - [Compaction](./compaction.md): lower the budget in Settings → Conversations, see the feed
   compact after its session passes it, read the summary divider, see the next turn start a new
   session from the summary, and check the context readout in the model picker.
-- [Chat](./chat.md): start a thread with `New thread with Staf` and with the CLI, and see the
+- [Chat](./chat.md): start a thread from the Threads tab and with the CLI, and see the
   streamed answer and the new thread.
 - [Personal apps](./apps.md): make an app in the agent's workspace, open its tab, see a version
   saved after each turn, view and restore an old version from History, see the page reload and

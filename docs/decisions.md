@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Put New agent at the top of the sidebar
+
+The sidebar lists agents directly below the search icon and **New agent** button.
+**New thread** belongs in the agent's **Threads** tab, where you can see its existing
+threads before starting another one. This gives the sidebar one row of controls.
+
 ## 2026-12-06 — Bundle fleet task management and read-only audits under manage_agents
 
 Cross-agent scheduled-task management (`fleet_list_tasks`, `fleet_create_task`,

@@ -155,10 +155,9 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   person chooses whether the new agent may read Gmail and the calendar. The agent uses the
   first ready provider, preferring ChatGPT, with the provider's default model. Every agent
   can be deleted, and deleting the last one brings the walkthrough back.
-- **Sidebar layout:** the top of the sidebar has a search icon that waits for search
-  (**Planned**) and a compose button that starts a new thread with the current agent.
-  Below them, the agents are listed like chats, and a `+` beside the list creates an
-  agent. The bottom of the sidebar shows the signed-in person, and their menu opens
+- **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
+  button that opens the **New agent** window. The agent list sits directly below them.
+  The bottom of the sidebar shows the signed-in person, and their menu opens
   **Settings** and **Sign out** (when sign-in is on).
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
@@ -674,9 +673,9 @@ Inbox and the two sidebar modes.
 - **Threads tab.** The agent's header has **Feed** and **Threads** tabs. The Threads tab
   lists every thread for the agent, open and settled, with where each one started, and
   has a search box. The tabs stay in the same position as the header's actions change.
-- **Starting a thread.** Choose **New thread** in the Threads header or use the compose
-  button at the top of the sidebar. Sending a message from the Threads list also starts
-  a thread. A new thread starts empty and leaves nothing in the feed.
+- **Starting a thread.** Choose **New thread** in the Threads header. Sending a message
+  from the Threads list also starts a thread. A new thread starts empty and leaves
+  nothing in the feed.
 - **Scheduled reports.** A run that reports posts a card to the feed with **Open run**
   and **Settle**. A reply in the feed's message box continues the conversation about it. The run is still kept as a thread that
   the card opens, but it does not appear among the open threads. Quiet runs post nothing.

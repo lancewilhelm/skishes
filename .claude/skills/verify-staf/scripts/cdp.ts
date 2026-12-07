@@ -27,7 +27,7 @@
 // after its --timeout when that is longer.
 //
 // Roles and names are accessibility roles and accessible names (aria-label or text), matched
-// exactly, such as `--role button --name "New thread with Staf"` or `--role textbox --name Message`.
+// exactly, such as `--role button --name "New thread"` or `--role textbox --name Message`.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 

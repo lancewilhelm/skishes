@@ -25,7 +25,7 @@ person approves. Disconnecting Google stops Calendar for every agent.
   one checkbox per agent and permission, such as `Allow Staf to read Google Calendar`.
 - An agent's `Tools` tab, under Integrations, with the `Google Calendar (read)` and
   `Google Calendar (propose changes)` switches.
-- A new thread from `New thread with Staf`, and `staf ask`. A proposed change shows an approval
+- A new thread from the Threads tab or `staf ask`. A proposed change shows an approval
   card in the thread, with `Approve` and `Reject` buttons. While the card waits, the thread's row
   and the agent's row in the sidebar show an amber dot named `Waiting for you`.
 
@@ -63,7 +63,7 @@ Preconditions:
   Save a snapshot and a screenshot of the panel. Both services show `Granted`. Second view:
   `home/people/default/agents/default/agent.json` has `"calendar_read": true` and
   `"calendar_write": true`.
-- **Read and propose.** Click `Close settings`, then `New thread with Staf`. Fill `Message` with
+- **Read and propose.** Click `Close settings`. Choose `New thread` in the Threads tab. Fill `Message` with
   `real calendar: what is on my calendar tomorrow? Then propose adding an event titled Staf verify lunch tomorrow from 12:00 to 13:00 my local time on my primary calendar, with no guests.`
   and press Enter. Run `$V browser wait --text "Add calendar event" --timeout 180000`. Save a
   snapshot and a screenshot. The card reads `Approval needed` and lists `Event` (`Staf verify

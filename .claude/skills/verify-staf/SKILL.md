@@ -149,7 +149,8 @@ DevTools Protocol. It looks for Google Chrome or Chromium, or uses `CHROME=<bina
 ```sh
 $V browser start                                   # once per run
 $V browser open /                                  # a path joins the run's URL
-$V browser click --role button --name "New thread with Staf"
+$V browser click --role tab --name Threads
+$V browser click --role button --name "New thread"
 $V browser fill --role textbox --name Message --value "hello"
 $V browser select --role combobox --name "Interval unit" --value minutes   # pick a <select> option
 $V browser hover --role link --name "Open x.html" # move the pointer there, without a click
@@ -246,9 +247,9 @@ through every entry point that the file lists.
   If one ever does, a click without `--dialog` fails and dismisses it, so the page never gets
   stuck.
 - Each agent has a feed and threads. Opening Staf shows the default agent's feed, and a message
-  typed there goes to the feed and makes no thread. To make a thread, click
-  `New thread with Staf` (or use the agent's Threads tab, or `staf ask`). `staf threads` lists the
-  feed as `Feed` once the web app has opened it.
+  typed there goes to the feed. To make a thread, choose `New thread` on the agent's
+  Threads tab or run `staf ask`. `staf threads` lists the feed as `Feed` once the web
+  app has opened it.
 - The sidebar has no Settings or Sign out button. The account button at its bottom, named after
   the person (`Owner` on a fresh run), opens a menu with `menuitem: Settings` and, once sign-in is
   on, `menuitem: Sign out`.

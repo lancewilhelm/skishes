@@ -8,8 +8,7 @@ feed.
 ## Sub-features
 
 - `agents-create` creates an agent from the `New agent` window and opens its feed and settings.
-- `agents-select` chooses an agent in the sidebar, which opens its feed at `/a/<agent id>`, and
-  `New thread with <agent>` then starts threads with it.
+- `agents-select` chooses an agent in the sidebar, which opens its feed at `/a/<agent id>`.
 - `agents-empty` shows a new agent's empty feed and its empty Threads tab.
 - `agents-edit` changes an agent's name or instructions under Profile.
 - `agents-sections` opens the Profile, Scheduled tasks, Memory, Tools, Connections, and Artifacts sections.
@@ -18,7 +17,7 @@ feed.
 
 ## How to get to it (user POV)
 
-- The `New agent` button next to the sidebar's `AGENTS` heading.
+- The `New agent` button next to `Search` at the top of the sidebar.
 - The agent's row in `navigation: Agents`. Its name joins the agent's name, the time of its
   feed's latest message, and that message, such as `Staf now You: verify ping one`.
 - The `Edit <name>` button next to each agent's row.
@@ -38,9 +37,8 @@ Preconditions:
   `$V browser fill --role textbox --name Instructions --value "Answer in one line."`, then
   `$V browser click --role button --name "Create agent"`. The dialog becomes
   `dialog: Verify Bot settings`, and `$V browser eval 'location.pathname'` prints
-  `/a/verify-bot`. The sidebar has a `Verify Bot` row, `button: Edit Verify Bot`,
-  `group: Verify Bot's open threads` with `button: All threads · 0`, and
-  `button: New thread with Verify Bot` at the top.
+  `/a/verify-bot`. The sidebar has a `Verify Bot` row, `button: Edit Verify Bot`, and
+  `group: Verify Bot's open threads` with `button: All threads · 0`.
 - **See the sections.** Take a snapshot. `navigation: Agent sections` lists `Profile`,
   `Scheduled tasks`, `Memory`, `Tools`, `Connections`, and `Artifacts`.
 - **Close.** Run `$V browser click --role button --name "Close agent settings"`. The agent's
@@ -49,7 +47,7 @@ Preconditions:
   `Message` box.
 - **Empty Threads tab.** Run `$V browser click --role tab --name Threads`, then
   `$V browser wait --text "No threads with Verify Bot yet. A message below starts one."`. The
-  address is `/a/verify-bot/threads`.
+  address is `/a/verify-bot/threads`, and the header has `button: New thread`.
 - **Select another agent.** Take a snapshot and read the `Staf` row's name, such as
   `Staf No messages yet` or `Staf now You said: …`. Click it with `--role button --name "<that name>"`. The address is
   `/a/default`, and the header's heading reads `Staf`.

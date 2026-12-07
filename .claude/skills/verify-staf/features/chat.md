@@ -1,14 +1,14 @@
 # Chat
 
 A person starts a thread with an agent in the web app or the CLI. In the web app, the
-`New thread with <agent>` button opens an empty page, and the first message there creates a
+`New thread` button in the Threads tab opens an empty page. The first message there creates a
 thread that is named after that message. The answer streams back, with the agent's steps shown
 above it. Both surfaces list the new thread. Messages in the agent's feed do not create threads.
 The [feed recipe](./feeds.md) covers them.
 
 ## Sub-features
 
-- `chat-web-new` opens the new thread page from the sidebar and creates the thread on the first send.
+- `chat-web-new` opens the new thread page from the Threads tab and creates the thread on the first send.
 - `chat-web-steps` shows the agent's steps (a "Searched" step on the fake harness) above the answer.
 - `chat-web-followup` continues the same thread from the composer.
 - `chat-cli-ask` asks one question with `staf ask`, which starts a new thread, and prints the
@@ -17,7 +17,7 @@ The [feed recipe](./feeds.md) covers them.
 
 ## How to get to it (user POV)
 
-- The `New thread with <agent>` button at the top of the sidebar. It opens `/a/<agent id>/new`,
+- The `New thread` button in the Threads tab. It opens `/a/<agent id>/new`,
   which shows `heading: New thread with <agent>` in the header and a `Message` box. Type and
   choose `Send`, or press Enter.
 - The message box on the agent's Threads tab, which also starts a new thread. The
@@ -35,7 +35,8 @@ Preconditions:
 - Baseline state, with `$V doctor` passing and the browser open at `/`.
 - No thread is titled `verify ping one` or `cli ping two`.
 
-- **Open the new thread page.** Run `$V browser click --role button --name "New thread with Staf"`.
+- **Open the new thread page.** Run `$V browser click --role tab --name Threads`, then
+  `$V browser click --role button --name "New thread"`.
   `$V browser eval 'location.pathname'` prints `/a/default/new`. The header has
   `button: Back to Staf` and `heading: New thread with Staf`.
 - **Send the first message.** Run
@@ -73,8 +74,7 @@ Preconditions:
 - `staf threads` lists the agent's feed as `Feed` once the web app has opened it. Opening `/`
   opens the default agent's feed, so a run that opened the browser always has it. With no
   threads and no feed, the CLI prints `No conversations yet.`
-- Typing in the feed's `Message` box sends to the feed and creates no thread. To make a thread
-  in the web app, start from `New thread with Staf` or the Threads tab.
+- Typing in the feed's `Message` box sends to the feed. Use the Threads tab to start a thread.
 - `staf ask --thread ""` (an empty ID, for example from a failed capture) exits `1` with
   `--thread needs a thread ID. Run staf threads to list them.` and starts no turn.
 - Under the fake harness, `--harness` is ignored, so an unknown name such as `--harness nope`
