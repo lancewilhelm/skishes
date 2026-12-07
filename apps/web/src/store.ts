@@ -891,6 +891,16 @@ export async function removeAgent(id: string): Promise<boolean> {
   }
 }
 
+export async function clearAgentFeed(agentId: string): Promise<void> {
+  try {
+    await api.clearFeed(agentId);
+  } catch (error) {
+    if (error instanceof StafApiError && error.status === 401) report(error);
+    throw error;
+  }
+  if (state.connection !== "open" && state.feeds[agentId]) await loadFeed(agentId);
+}
+
 export async function loadAgentConnections(agentId: string): Promise<void> {
   try {
     const list = await api.listConnections(agentId);
@@ -1307,6 +1317,20 @@ function apply(event: StreamEvent): void {
       });
       leaveThread(event.threadId);
       return;
+    case "feed.cleared": {
+      const { thread } = event;
+      startLoad(`feed:${thread.agentId}`);
+      startLoad(`thread:${thread.id}`);
+      set((current) => ({
+        ...storeDetail(current, { thread, messages: [] }),
+        feeds: { ...current.feeds, [thread.agentId]: thread.id },
+        threads: upsertThread(current.threads, thread),
+      }));
+      void loadThreads().catch(report);
+      if (thread.agentId in state.artifacts) void loadAgentArtifacts(thread.agentId);
+      if (thread.agentId in state.memories) void loadAgentMemory(thread.agentId);
+      return;
+    }
     case "message.created":
       set((current) => {
         const list = current.messages[event.message.threadId];

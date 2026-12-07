@@ -71,6 +71,12 @@ defaults shown.
 If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
 says what is wrong.
 
+### Clear an agent's feed
+
+Open the agent's settings and choose **Profile → Clear feed**. Confirm **Clear feed** to
+permanently delete the feed's messages, cards, and attachments. The next message starts
+a fresh conversation. You can still open earlier scheduled runs from the **Threads** tab.
+
 ### Model providers
 
 | `harness` | Provider | Set it up |

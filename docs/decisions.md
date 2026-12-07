@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-06 — Clear a feed from the agent's profile
+
+The agent's **Profile** offers **Clear feed**, which asks for confirmation and clears the
+conversation and model session under the same feed ID. This gives the person a fresh
+conversation with the feed's current model settings.
+
 ## 2026-12-06 — Widgets have no frame
 
 A widget now sits on the reply with no border, background, or caption bar, and its open

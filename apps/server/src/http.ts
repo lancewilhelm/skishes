@@ -470,6 +470,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/feed": {
       GET: api((req, _server, ctx) => json(chat.getFeed(req.params.id!, ctx.person.id))),
     },
+    "/api/agents/:id/feed/clear": {
+      POST: api(async (req, _server, ctx) => {
+        await chat.clearFeed(req.params.id!, ctx.person.id);
+        return new Response(null, { status: 204 });
+      }),
+    },
     "/api/agents/:id/connections": {
       GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
       POST: api(async (req, _server, ctx) => {

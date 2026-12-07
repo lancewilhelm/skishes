@@ -1162,6 +1162,18 @@ export class Store {
     return this.db.query("DELETE FROM threads WHERE id = $id").run({ id }).changes > 0;
   }
 
+  /** Removes the feed's conversation in one transaction, keeping its identity and model choices. */
+  clearFeed(id: string): StoredThread | null {
+    return this.db.transaction(() => {
+      this.db.query("DELETE FROM attachments WHERE thread_id = $id").run({ id });
+      this.db.query("DELETE FROM pending_requests WHERE thread_id = $id").run({ id });
+      this.db.query("DELETE FROM memories WHERE thread_id = $id AND status = 'proposed'").run({ id });
+      this.db.query("DELETE FROM messages WHERE thread_id = $id").run({ id });
+      this.db.query("DELETE FROM harness_sessions WHERE thread_id = $id").run({ id });
+      return this.updateThread(id, { sessionId: null, memorySnapshot: null, status: "idle", runningSince: null });
+    })();
+  }
+
   addMessage(input: {
     threadId: string;
     role: MessageRole;

@@ -79,6 +79,7 @@ export class ChatService {
   private readonly running = new Map<string, RunningTurn>();
   /** Feeds whose summary Staf is writing now. */
   private readonly compacting = new Map<string, Promise<Message>>();
+  private readonly clearingFeeds = new Set<string>();
   /** Aborts summaries that are still being written when Staf shuts down. */
   private readonly closing = new AbortController();
   /** Text and steps of answers that are still streaming, which the store saves only now and then. */
@@ -160,6 +161,30 @@ export class ChatService {
     return this.getThread(this.feedFor(agentId, personId).id, personId);
   }
 
+  async clearFeed(agentId: string, personId = DEFAULT_PERSON_ID): Promise<void> {
+    if (!this.loadAgent(agentId, personId)) throw new ChatError(404, `There is no agent named "${agentId}".`);
+    const feed = this.store.findFeed(personId, agentId);
+    if (!feed) return;
+    const { id } = feed;
+    if (this.running.has(id)) throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
+    if (this.compacting.has(id)) throw new ChatError(409, "Wait for the feed summary to finish, then try again.");
+    this.checkFeedClearing(id);
+    this.clearingFeeds.add(id);
+    try {
+      await this.deleteSessions(id);
+      deleteThreadAttachmentFiles(this.attachmentsDir, id);
+      this.requests?.cancelForThread(id, "The feed was cleared.");
+      const cleared = this.store.clearFeed(id);
+      if (cleared) this.bus.publish({ type: "feed.cleared", thread: publicThread(cleared) }, personId);
+    } finally {
+      this.clearingFeeds.delete(id);
+    }
+  }
+
+  private checkFeedClearing(id: string): void {
+    if (this.clearingFeeds.has(id)) throw new ChatError(409, "Wait for the feed to finish clearing, then try again.");
+  }
+
   /**
    * Posts a card into the person's feed with an agent. The card is part of the feed's history,
    * and the next feed turn tells the model about it. It sends no push notification and never
@@ -239,6 +264,13 @@ export class ChatService {
       await run.done;
     }
     if (!this.store.getThread(id)) throw new ChatError(404, "That conversation does not exist.");
+    await this.deleteSessions(id);
+    this.store.deleteThread(id);
+    deleteThreadAttachmentFiles(this.attachmentsDir, id);
+    if (!existing.reportDraft) this.bus.publish({ type: "thread.deleted", threadId: id }, existing.personId);
+  }
+
+  private async deleteSessions(id: string): Promise<void> {
     for (const session of this.store.listSessions(id)) {
       const harness = this.harnesses.get(session.harness);
       // A harness that Staf no longer has cannot be asked; its copy stays where it is.
@@ -253,9 +285,6 @@ export class ChatService {
         );
       }
     }
-    this.store.deleteThread(id);
-    deleteThreadAttachmentFiles(this.attachmentsDir, id);
-    if (!existing.reportDraft) this.bus.publish({ type: "thread.deleted", threadId: id }, existing.personId);
   }
 
   /** Uploads a pending file to a thread before the next message sends. */
@@ -266,6 +295,7 @@ export class ChatService {
   ): Attachment {
     const thread = this.store.getThread(threadId);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    this.checkFeedClearing(threadId);
     return this.saveAttachment(threadId, null, input);
   }
 
@@ -279,6 +309,7 @@ export class ChatService {
   ): Attachment {
     const thread = this.store.getThread(threadId);
     if (!thread || (thread.reportDraft && !includeDraft) || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    this.checkFeedClearing(threadId);
     const message = this.store.getMessage(messageId);
     if (!message || message.threadId !== threadId) {
       throw new ChatError(404, "That message does not exist in this thread.");
@@ -381,6 +412,7 @@ export class ChatService {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     if (thread.source !== "feed") throw new ChatError(400, "Only an agent's feed can be summarized.");
+    this.checkFeedClearing(id);
     if (this.running.has(id)) throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
     if (!this.compacting.has(id) && this.store.messagesSinceSummary(id).length === 0) {
       throw new ChatError(409, "The feed has no new messages since it last started fresh.");
@@ -474,6 +506,7 @@ export class ChatService {
     ) {
       throw new ChatError(404, "That conversation does not exist.");
     }
+    this.checkFeedClearing(threadId);
     if (this.running.has(threadId)) {
       throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
     }

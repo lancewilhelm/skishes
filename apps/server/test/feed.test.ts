@@ -120,6 +120,76 @@ describe("the feed", () => {
     await expect(client.getThread(otherFeed.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  test("clearing empties the feed, deletes its attachments and sessions, and keeps its model", async () => {
+    const ctx = start();
+    const { client, app, model, url } = ctx;
+    await client.clearFeed("default");
+    expect(await client.listThreads()).toEqual([]);
+    await expect(client.clearFeed("missing")).rejects.toMatchObject({ status: 404 });
+
+    const task = await client.createScheduledTask("default", { name: "House check", prompt: "Check the house.", schedule });
+    await runTask(ctx, task.id);
+    const run = (await client.listThreads()).find((thread) => thread.source === "schedule")!;
+    const { thread: feed } = await client.getFeed("default");
+    await client.updateThread(feed.id, { model: "fake-large" });
+    const file = await client.uploadAttachment(feed.id, new Blob(["feed attachment"]), "feed.txt");
+    await client.sendMessage(feed.id, "Feed history to remove", [file.id]);
+    await app.chat.idle();
+    await client.compactThread(feed.id);
+    await client.sendMessage(feed.id, "Feed history after the summary");
+    await app.chat.idle();
+    const sessions = app.store.listSessions(feed.id);
+    expect(sessions).toHaveLength(2);
+    expect((await fetch(url + file.url)).status).toBe(200);
+
+    await client.clearFeed("default");
+    await client.clearFeed("default");
+    expect(await client.getFeed("default")).toMatchObject({
+      thread: { id: feed.id, model: "fake-large", lastMessage: null },
+      messages: [],
+    });
+    expect(app.store.listSessions(feed.id)).toEqual([]);
+    expect(model.deleted).toEqual(expect.arrayContaining(sessions.map((session) => session.sessionId)));
+    expect((await fetch(url + file.url)).status).toBe(404);
+    expect((await client.getThread(run.id)).messages).toHaveLength(2);
+
+    await client.sendMessage(feed.id, "Fresh message");
+    await app.chat.idle();
+    expect(model.requests.at(-1)).toMatchObject({ sessionId: null, model: "fake-large" });
+    expect(model.requests.at(-1)!.input).not.toContain("Feed history");
+  });
+
+  test("an active turn blocks clearing, and clearing blocks new turns and summaries", async () => {
+    const { client, app, model } = start();
+    const { thread: feed } = await client.getFeed("default");
+    const turn = gate();
+    model.onTurn = () => turn.promise;
+    await client.sendMessage(feed.id, "Running turn");
+    try {
+      await expect(client.clearFeed("default")).rejects.toMatchObject({ status: 409 });
+    } finally {
+      turn.open();
+    }
+    await app.chat.idle();
+
+    const deleting = gate();
+    const finishDelete = gate();
+    model.deleteSession = async () => {
+      deleting.open();
+      await finishDelete.promise;
+    };
+    const clear = client.clearFeed("default");
+    await Promise.race([deleting.promise, clear]);
+    try {
+      await expect(client.sendMessage(feed.id, "Racing turn")).rejects.toMatchObject({ status: 409 });
+      await expect(client.compactThread(feed.id)).rejects.toMatchObject({ status: 409 });
+    } finally {
+      finishDelete.open();
+      await clear;
+    }
+    expect((await client.getFeed("default")).messages).toEqual([]);
+  });
+
   test("a thread summary carries the start of its newest message for the sidebar preview", async () => {
     const { client, app, model } = start();
     const { thread: feed } = await client.getFeed("default");

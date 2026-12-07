@@ -364,6 +364,10 @@ export class StafClient {
     return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/feed`);
   }
 
+  clearFeed(agentId: string): Promise<void> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(agentId)}/feed/clear`);
+  }
+
   /**
    * Compacts the feed now: Staf writes a summary, and the next message starts a fresh session
    * from it. Resolves with the summary card when it is posted.

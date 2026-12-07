@@ -635,6 +635,10 @@ Inbox and the two sidebar modes.
   agent's updates as cards, so it reads like an interactive feed. The feed is never
   settled. When it grows long, Staf compacts it (see **Compaction** below) and keeps its
   visible history.
+- **Clear feed.** In the agent's **Profile**, **Clear feed** asks for confirmation before
+  removing the feed's messages, cards, attachments, and pending proposals. The next message
+  starts a fresh model session with the feed's current model settings. A person can clear
+  the feed once the current answer or summary finishes.
 - **Threads.** A thread records where it started: fresh in Staf, from a Discord or Slack
   conversation, from a scheduled task, or from a message in another conversation. A
   thread that started from a message links back to that message, and the message links
