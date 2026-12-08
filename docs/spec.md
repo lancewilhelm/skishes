@@ -1120,11 +1120,12 @@ agent can react to the person's message, including in place of a text reply.
   the person set since their previous message.
 - **Agent.** The `react` tool (`reactions` in **Tools**, on by default) takes `{ "emoji":
   "👍" }` and reacts to the person's message that started the current turn. The web app
-  shows it as a badge on the corner of that message. The call is not a step. An answer
-  whose only result is a reaction leaves no row in the web app, sends no push notification,
-  and leaves the sidebar preview as it was. In scheduled runs, inter-agent turns, and
-  Discord or Slack conversations, Staf omits the reaction instructions and `react` returns
-  an error. Agents that have nothing to add in an inter-agent turn can use `STAF_NO_REPLY`.
+  shows the emoji by itself over the upper-left corner of that message. The call is not
+  a step. An answer whose only result is a reaction leaves no row in the web app, sends
+  no push notification, and leaves the sidebar preview as it was. In scheduled runs,
+  inter-agent turns, and Discord or Slack conversations, Staf omits the reaction
+  instructions and `react` returns an error. Agents that have nothing to add in an
+  inter-agent turn can use `STAF_NO_REPLY`.
 - **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
   was set, which decides what the next note mentions. It stays inside the server.
 

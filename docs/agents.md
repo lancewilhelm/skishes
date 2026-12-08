@@ -49,8 +49,9 @@ tab or download the file. The CLI and messaging apps show the reply text instead
 **Reactions.** Point at an answer, or press and hold it on a touch screen, to react with
 👍 ❤️ 😂 😮 😢 or 🙏. Choose the same emoji again to remove it. The agent does not answer a
 reaction. It sees your new reactions with your next message. The agent can react to your
-message too, with the `react` tool, and its emoji shows on the corner of your message. When
-a reaction says everything, such as for thanks, the agent may send no text at all.
+message too, with the `react` tool, and its emoji appears by itself over the upper-left
+corner of your message. When a reaction says everything, such as for thanks, the agent may
+send no text at all.
 
 **Personal apps.** Ask an agent to make an app that you keep, such as a
 budget calculator. The agent writes it to `apps/<slug>/index.html` in its workspace, and
