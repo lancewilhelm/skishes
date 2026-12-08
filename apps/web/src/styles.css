@@ -386,29 +386,6 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-.agent-edit {
-  display: grid;
-  place-items: center;
-  width: 0;
-  height: 28px;
-  flex-shrink: 0;
-  overflow: hidden;
-  border-radius: 8px;
-  color: var(--faint);
-  opacity: 0;
-}
-
-.agent-row:hover .agent-edit,
-.agent-edit:focus-visible {
-  width: 28px;
-  margin-right: 4px;
-  opacity: 1;
-}
-
-.agent-edit:hover {
-  color: var(--text);
-}
-
 /* The current agent's open threads sit under its row. */
 
 .agent-threads {
@@ -550,12 +527,6 @@ textarea:focus-visible {
 }
 
 @media (hover: none) {
-  .agent-edit {
-    width: 28px;
-    margin-right: 4px;
-    opacity: 1;
-  }
-
   /* Touch screens have no hover, so the ⋯ button always shows beside the time. */
   .thread-row .thread-actions {
     position: static;
@@ -632,6 +603,33 @@ textarea:focus-visible {
   text-overflow: ellipsis;
   font-size: 15px;
   font-weight: 600;
+}
+
+.view-head-agent-title {
+  display: flex;
+  gap: inherit;
+  overflow: visible;
+}
+
+.view-head-edit {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  border-radius: 8px;
+  text-align: left;
+  cursor: default;
+}
+
+.view-head-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .view-head-edit {
+    cursor: pointer;
+  }
 }
 
 .view-head-back {
@@ -3653,7 +3651,6 @@ button.link {
 
 @media (max-width: 760px), (hover: none) {
   .sidebar-action,
-  .sidebar .agent-edit,
   .sidebar .thread-action {
     min-width: 44px;
     min-height: 44px;
@@ -3662,7 +3659,8 @@ button.link {
   .sidebar .thread-link,
   .sidebar .all-threads,
   .sidebar .sidebar-button,
-  .sidebar .menu-item {
+  .sidebar .menu-item,
+  .view-head-edit {
     min-height: 44px;
   }
 }

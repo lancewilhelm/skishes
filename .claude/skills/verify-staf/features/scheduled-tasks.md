@@ -22,8 +22,8 @@ script prints nothing stays quiet and posts nothing. There is no Inbox.
 
 ## How to get to it (user POV)
 
-- `Edit <agent name>` next to the agent's row in the sidebar, then `Scheduled tasks` under
-  Agent sections, then `New task`.
+- `Edit <agent name>` in the agent's header, then `Scheduled tasks` under Agent sections,
+  then `New task`.
 - Each task card's `Open last run`, `Run now`, `Edit`, `Delete`, and `Pause <name>` controls.
 - The report card in the agent's feed, with `Open run` and `Settle`.
 - The run's thread, titled `<task name> · <date>`, on the agent's Threads tab. The sidebar's open

@@ -88,9 +88,9 @@ server sends nothing extra. When several things are true, the first one in this 
 | Idle | Anything else. | Breathes, blinks, and glances a little. |
 
 Moving from a calm state into a busy one plays one quick nod first. Idle is the most common
-state, so it stays very small: no spins and no hops. Large avatars, such as the one above
-the feed, also turn a little toward the pointer. Bots respect the system's reduced-motion
-setting by moving about a third as far.
+state, so it stays very small: no spins and no hops. The large bot previews in **Profile**
+and the avatar gallery turn a little toward the pointer. Bots respect the system's
+reduced-motion setting by moving about a third as far.
 
 Speaking follows a made-up rhythm of words and pauses for now. When voice conversations
 arrive (see the spec's product backlog), it can follow the audio level instead.
