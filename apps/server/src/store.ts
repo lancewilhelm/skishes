@@ -1532,12 +1532,13 @@ export class Store {
   }
 
   /**
-   * One page of a thread's finished messages, oldest first: the newest `limit` messages, or the
-   * ones before the message `beforeId`. Returns null when `beforeId` is not in the thread.
+   * One page of a thread's messages with their attachments, oldest first: the newest `limit`
+   * messages, or the ones before the message `beforeId`. Leaves out streaming messages unless
+   * `includeStreaming` is set. Returns null when `beforeId` is not in the thread.
    */
   pageMessages(
     threadId: string,
-    options: { beforeId?: string; limit: number },
+    options: { beforeId?: string; limit: number; includeStreaming?: boolean },
   ): { messages: Message[]; hasEarlier: boolean } | null {
     let before: { created_at: number; rowid: number } | null = null;
     if (options.beforeId !== undefined) {
@@ -1549,19 +1550,33 @@ export class Store {
     const rows = this.db
       .query(
         `SELECT * FROM messages
-         WHERE thread_id = $threadId AND status != 'streaming'
+         WHERE thread_id = $threadId AND ($includeStreaming OR status != 'streaming')
            AND ($beforeAt IS NULL OR created_at < $beforeAt OR (created_at = $beforeAt AND rowid < $beforeRowid))
          ORDER BY created_at DESC, rowid DESC
          LIMIT $take`,
       )
       .all({
         threadId,
+        includeStreaming: options.includeStreaming ? 1 : 0,
         beforeAt: before?.created_at ?? null,
         beforeRowid: before?.rowid ?? null,
         take: options.limit + 1,
       }) as MessageRow[];
     const hasEarlier = rows.length > options.limit;
-    return { messages: rows.slice(0, options.limit).reverse().map((row) => toMessage(row, [])), hasEarlier };
+    const page = rows.slice(0, options.limit).reverse();
+    const attachments = this.db
+      .query(
+        `SELECT * FROM attachments WHERE message_id IN (SELECT value FROM json_each($ids))
+         ORDER BY created_at, rowid`,
+      )
+      .all({ ids: JSON.stringify(page.map((row) => row.id)) }) as AttachmentRow[];
+    const byMessage = new Map<string, Attachment[]>();
+    for (const row of attachments) {
+      const list = byMessage.get(row.message_id!) ?? [];
+      list.push(publicAttachment(toAttachment(row)));
+      byMessage.set(row.message_id!, list);
+    }
+    return { messages: page.map((row) => toMessage(row, byMessage.get(row.id) ?? [])), hasEarlier };
   }
 
   /** Searches one agent's past messages with SQLite FTS5. Never returns another agent's or person's messages. */

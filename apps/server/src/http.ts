@@ -46,7 +46,7 @@ import {
 } from "./attachments.ts";
 import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
-import { ChatError, type ChatService } from "./chat.ts";
+import { ChatError, type ChatService, MAX_MESSAGE_PAGE_SIZE } from "./chat.ts";
 import { normalizeHostEntry, VERSION } from "./config.ts";
 import { fontRoutes } from "./fonts.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
@@ -909,6 +909,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/threads/:id/messages": {
+      GET: api((req, _server, ctx) => {
+        const query = new URL(req.url).searchParams;
+        const before = query.get("before");
+        const limit = readPageLimit(query.get("limit"));
+        return json(
+          chat.listMessages(
+            req.params.id!,
+            { ...(before !== null ? { before } : {}), ...(limit !== undefined ? { limit } : {}) },
+            ctx.person.id,
+          ),
+        );
+      }),
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         if (typeof body.text !== "string") throw new ChatError(400, "Send a text message.");
@@ -1368,6 +1380,14 @@ function readThreadPatch(body: Record<string, unknown>): UpdateThreadRequest {
     patch.settled = body.settled;
   }
   return patch;
+}
+
+/** A page size from a query string: a positive whole number, lowered to the largest page that the host serves. */
+function readPageLimit(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1) throw new ChatError(400, "The limit must be a whole number of at least 1.");
+  return Math.min(limit, MAX_MESSAGE_PAGE_SIZE);
 }
 
 function readAttachmentIds(value: unknown): string[] {

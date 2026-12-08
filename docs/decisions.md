@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Conversations load one page at a time
+
+Opening a feed or thread used to return every message and attachment, and the web app
+fetched it all again after many events and rendered all of it. A feed never ends, and
+compaction keeps every message, so a feed of 2,000 messages sent 1.3 MB and took about
+450 ms to show in the browser. Now the host returns the newest 50 messages with
+`hasEarlier`, and the web app fetches older pages as the reader scrolls up. The same feed
+sends 33 KB and shows in about 60 ms. The pager that agent tools such as `read_thread`
+use now serves the web app too, so Staf has one pager.
+
+The app still renders every message that the reader loaded. We did not use
+`content-visibility` or a virtualization library. Both make the view jump while it scrolls
+on iOS Safari, because heights that are only estimated change as messages come into view,
+and a library would add a dependency. Paging alone keeps a conversation fast to open,
+because a reader rarely scrolls back far enough for the loaded messages to slow it down.
+
 ## 2026-12-07. Bot faces use the theme's background color
 
 The eyes and optional smile use the page background so they look like cutouts in the bot.

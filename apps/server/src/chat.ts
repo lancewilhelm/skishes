@@ -5,6 +5,7 @@ import type {
   Attachment,
   Message,
   MessageCard,
+  MessagePage,
   SendMessageResponse,
   ThreadDetail,
   ThreadSource,
@@ -36,6 +37,10 @@ import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type Sto
 export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
 export const NO_AGENT_REPLY = "STAF_NO_REPLY";
 export const MAX_DELEGATION_DEPTH = 2;
+/** How many messages a conversation page holds when the request names no limit. */
+export const MESSAGE_PAGE_SIZE = 50;
+/** The most messages that one page request may ask for. */
+export const MAX_MESSAGE_PAGE_SIZE = 200;
 
 const SCHEDULED_REPORT_HEADER = "[Staf scheduled task with optional reporting]";
 
@@ -261,16 +266,42 @@ export class ChatService {
     return updated;
   }
 
+  /** A thread with its newest page of messages. `listMessages` reads the pages before it. */
   getThread(id: string, personId = DEFAULT_PERSON_ID): ThreadDetail {
+    const thread = this.visibleThread(id, personId);
+    const page = this.pageMessages(id, { limit: MESSAGE_PAGE_SIZE })!;
+    const proposals = this.memory ? this.memory.listThreadProposals(id) : [];
+    const pendingRequests = this.requests ? this.requests.listForThread(id) : [];
+    return { thread: publicThread(thread), ...page, proposals, pendingRequests };
+  }
+
+  /** One page of a thread's messages: the newest ones, or the ones before the message `before`. */
+  listMessages(id: string, options: { before?: string; limit?: number }, personId = DEFAULT_PERSON_ID): MessagePage {
+    this.visibleThread(id, personId);
+    const page = this.pageMessages(id, {
+      limit: options.limit ?? MESSAGE_PAGE_SIZE,
+      ...(options.before !== undefined ? { beforeId: options.before } : {}),
+    });
+    if (!page) throw new ChatError(404, "That message is not in this conversation.");
+    return page;
+  }
+
+  /** A thread that the person may read: theirs, and not an unpublished report. */
+  private visibleThread(id: string, personId: string): StoredThread {
     const thread = this.store.getThread(id);
     if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
-    const messages = this.store.listMessages(id).map((message) => {
+    return thread;
+  }
+
+  /** A page of messages that includes streaming ones, with the text and steps that they have so far. */
+  private pageMessages(id: string, options: { beforeId?: string; limit: number }): MessagePage | null {
+    const page = this.store.pageMessages(id, { ...options, includeStreaming: true });
+    if (!page) return null;
+    const messages = page.messages.map((message) => {
       const live = this.live.get(message.id);
       return live && !live.reportDraft ? { ...message, text: live.text, activities: [...live.activities] } : message;
     });
-    const proposals = this.memory ? this.memory.listThreadProposals(id) : [];
-    const pendingRequests = this.requests ? this.requests.listForThread(id) : [];
-    return { thread: publicThread(thread), messages, proposals, pendingRequests };
+    return { messages, hasEarlier: page.hasEarlier };
   }
 
   /**
