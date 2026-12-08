@@ -301,6 +301,33 @@ describe("Gmail integration (slice 4b)", () => {
     const disconnected = await client.disconnectGoogle(false);
     expect(disconnected.connected).toBe(false);
     expect(disconnected.configured).toBe(true);
+
+    const tAfterDisconnect = await client.createThread({ agentId: "default" });
+    const pAfterDisconnect = harness.nextTurn();
+    await client.sendMessage(tAfterDisconnect.id, "Check Google setup");
+    const turnAfterDisconnect = await pAfterDisconnect;
+    const savedCredsStatus = await callTool(turnAfterDisconnect, "gmail_setup_status");
+    expect(savedCredsStatus.isError).toBe(false);
+    expect(savedCredsStatus.data.setupNote).toContain("credentials are saved");
+    expect(savedCredsStatus.data.setupNote).toContain('service "calendar"');
+    harness.release();
+    await app.chat.idle();
+
+    await client.disconnectGoogle(true);
+    const tUnconfigured = await client.createThread({ agentId: "default" });
+    const pUnconfigured = harness.nextTurn();
+    await client.sendMessage(tUnconfigured.id, "Set up Google");
+    const turnUnconfigured = await pUnconfigured;
+    const unconfiguredStatus = await callTool(turnUnconfigured, "gmail_setup_status");
+    expect(unconfiguredStatus.isError).toBe(false);
+    expect(unconfiguredStatus.data.setupNote).toContain("Google Cloud");
+    expect(unconfiguredStatus.data.setupNote).toContain("Google Calendar API");
+    expect(unconfiguredStatus.data.setupNote).toContain("Google Auth Platform");
+    expect(unconfiguredStatus.data.setupNote).toContain("Test users");
+    expect(unconfiguredStatus.data.setupNote).toContain("gmail.client_id");
+    expect(unconfiguredStatus.data.setupNote).toContain("request_secret");
+    harness.release();
+    await app.chat.idle();
   });
 
   test("gmail_send_message and gmail_modify_labels enforce inline approvals while gmail_create_draft runs directly", async () => {

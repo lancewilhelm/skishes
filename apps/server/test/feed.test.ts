@@ -695,4 +695,74 @@ describe("compaction", () => {
       setSystemTime();
     }
   });
+
+  test("passes previous session contextTokens and feed compaction settings in contextCue, and clears them after compaction or switch", async () => {
+    const { app, model, other, client } = start();
+    const feed = (await client.getFeed("default")).thread;
+
+    model.contextTokens = 90_000;
+    await client.sendMessage(feed.id, "Feed turn one");
+    await app.chat.idle();
+    expect(model.requests[0]!.contextCue).toEqual({
+      compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 },
+    });
+
+    model.contextTokens = 95_000;
+    await client.sendMessage(feed.id, "Feed turn two");
+    await app.chat.idle();
+    expect(model.requests[1]!.contextCue).toEqual({
+      previousTokens: 90_000,
+      compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 },
+    });
+
+    await client.compactThread(feed.id);
+    await app.chat.idle();
+    await client.sendMessage(feed.id, "Feed turn after compaction");
+    await app.chat.idle();
+    expect(model.requests[2]!.contextCue).toEqual({
+      compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 },
+    });
+
+    const thread = await client.createThread();
+    model.contextTokens = 160_000;
+    await client.sendMessage(thread.id, "Thread turn one");
+    await app.chat.idle();
+    expect(model.requests[3]!.contextCue).toBeUndefined();
+
+    await client.sendMessage(thread.id, "Thread turn two");
+    await app.chat.idle();
+    expect(model.requests[4]!.contextCue).toEqual({ previousTokens: 160_000 });
+
+    await client.updateThread(thread.id, { harness: "other" });
+    await client.sendMessage(thread.id, "Thread after switch");
+    await app.chat.idle();
+    expect(other.requests[0]!.contextCue).toBeUndefined();
+
+    // Same-millisecond session reset where the new session's first answer reports no usage must not inherit old tokens.
+    setSystemTime(new Date("2026-06-15T19:00:00.000Z"));
+    try {
+      const sameMs = await client.createThread();
+      model.contextTokens = 180_000;
+      await client.sendMessage(sameMs.id, "Old session turn");
+      await app.chat.idle();
+
+      await client.updateThread(sameMs.id, { harness: "other" });
+      await client.updateThread(sameMs.id, { harness: "fake" });
+      model.contextTokens = undefined;
+      await client.sendMessage(sameMs.id, "New session first turn without usage");
+      await app.chat.idle();
+      expect(model.requests.at(-1)!.contextCue).toBeUndefined();
+
+      await client.sendMessage(sameMs.id, "New session second turn");
+      await app.chat.idle();
+      expect(model.requests.at(-1)!.contextCue).toBeUndefined();
+
+      const detail = await client.getThread(sameMs.id);
+      for (const message of detail.messages) {
+        if (message.stats) expect("sessionId" in message.stats).toBe(false);
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
 });

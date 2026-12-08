@@ -267,7 +267,7 @@ const STAF_TOOLS = [
       "Attach a file from your workspace directly to your current reply so the person can preview or download it in Staf (for example, a generated PDF, image, CSV, or report). " +
       "To show something interactive, such as a chart, a filterable table, or a calculator, attach one self-contained .html file with inline CSS, inline JavaScript, and all of its data. " +
       "Staf shows the page inside the reply. The page cannot load anything from the network: no CDN scripts, no fetch, and no remote images or fonts. " +
-      "Staf shows the page with no frame around it, so leave the html and body backgrounds transparent, add no outer card or border, and use Staf's colors (var(--staf-text), --staf-muted, --staf-line, --staf-surface, --staf-accent, --staf-link). " +
+      "Staf shows the page with no frame around it, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Staf's colors (var(--staf-text), --staf-muted, --staf-line, --staf-surface, --staf-accent, --staf-link). " +
       "Support light and dark themes with prefers-color-scheme, and describe what the page shows in your reply text, because the CLI and messaging apps show only the text.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
@@ -1866,31 +1866,52 @@ export class StafTools {
       read: agent?.tools.gmail_read ?? false,
       write: agent?.tools.gmail_write ?? false,
     };
-    let setupNote = status.usingSharedClient
-      ? "The household Google OAuth app is already configured. Call gmail_start_connect to get a sign-in link for this person's Gmail account."
-      : "Create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID in Google Cloud Console with the Gmail API enabled, collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect.";
+    const calendarAccess = {
+      read: agent?.tools.calendar_read ?? false,
+      write: agent?.tools.calendar_write ?? false,
+    };
     const gmailGranted = status.services.includes("gmail");
-    if (gmailGranted && !agentAccess.read && !agentAccess.write) {
-      setupNote =
-        "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.";
-    } else if (gmailGranted) {
-      setupNote = "Gmail is connected and enabled for this agent.";
-    }
-    if (status.connected && !status.services.includes("calendar")) {
-      setupNote += ' Google Calendar is not granted yet. Call gmail_start_connect with service "calendar" to add it; Google keeps the services already granted.';
+    const calendarGranted = status.services.includes("calendar");
+    const notes: string[] = [];
+    if (!status.configured) {
+      notes.push(
+        'Guide the person to create a Google Cloud project with the Gmail API or Google Calendar API enabled, under Google Auth Platform → Audience choose External (Testing mode) and add their Google address under Test users, create a Desktop app (recommended for localhost) or Web application OAuth 2.0 Client ID (adding redirectUri under Authorized redirect URIs for Web application clients), collect gmail.client_id and gmail.client_secret via request_secret, then call gmail_start_connect (with service "calendar" for Google Calendar).',
+      );
+    } else if (!status.connected) {
+      notes.push(
+        status.usingSharedClient
+          ? 'The household Google OAuth app is already configured. Call gmail_start_connect (or pass service "calendar" for Google Calendar) to get a sign-in link for this person\'s Google account.'
+          : 'Google OAuth credentials are saved. Call gmail_start_connect (or pass service "calendar" for Google Calendar) to get a sign-in link for this person\'s Google account.',
+      );
+    } else {
+      if (gmailGranted && !agentAccess.read && !agentAccess.write) {
+        notes.push(
+          "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.",
+        );
+      } else if (gmailGranted) {
+        notes.push("Gmail is connected and enabled for this agent.");
+      } else {
+        notes.push('Gmail is not granted yet. Call gmail_start_connect with service "gmail" to add it; Google keeps the services already granted.');
+      }
+      if (calendarGranted && !calendarAccess.read && !calendarAccess.write) {
+        notes.push(
+          "Google Calendar is connected for this account, but Calendar tools are currently turned off for this agent. Ask the person to enable Calendar tools in Settings → Integrations or in this agent's Tools tab.",
+        );
+      } else if (calendarGranted) {
+        notes.push("Google Calendar is connected and enabled for this agent.");
+      } else {
+        notes.push('Google Calendar is not granted yet. Call gmail_start_connect with service "calendar" to add it; Google keeps the services already granted.');
+      }
     }
     return {
       ...status,
       agentAccess,
-      calendarAccess: {
-        read: agent?.tools.calendar_read ?? false,
-        write: agent?.tools.calendar_write ?? false,
-      },
+      calendarAccess,
       secretKeys: {
         clientId: "gmail.client_id",
         clientSecret: "gmail.client_secret",
       },
-      setupNote,
+      setupNote: notes.join(" "),
     };
   }
 

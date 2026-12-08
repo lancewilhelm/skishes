@@ -106,6 +106,21 @@ describe("Agents", () => {
     expect(text.endsWith("Speak like a pirate.")).toBe(true);
     expect(chatInstructions({ instructions: "  " })).not.toContain("own instructions");
   });
+
+  test("keeps always-on instructions lean while preserving first-turn app and records contracts", () => {
+    const text = chatInstructions({ instructions: "" }, new Date("2026-12-07T12:00:00Z"), "", {
+      imageGenerationAvailable: true,
+    });
+    expect(text).toContain("attach_file");
+    expect(text).toContain("gmail_setup_status");
+    expect(text).toContain("lowercase letters, digits, and hyphens");
+    expect(text).toContain("prefers-color-scheme");
+    expect(text).toContain("window.staf.records");
+    expect(text).toContain("createdAt, updatedAt");
+    expect(text).not.toContain("--staf-text");
+    expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
+    expect(text.length).toBeLessThan(2_400);
+  });
 });
 
 describe("Agent avatars", () => {

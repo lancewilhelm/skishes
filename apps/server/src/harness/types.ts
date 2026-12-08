@@ -1,4 +1,4 @@
-import type { Activity, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
+import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
 import type { AgentAccess } from "../agents.ts";
 import type { StafTools } from "../staf-tools.ts";
 
@@ -67,6 +67,16 @@ export interface TurnRequest {
    * then the new message. Absent when the conversation has no earlier messages.
    */
   inputWithHistory?: string;
+  /**
+   * Optional context-usage hint so the loop can warn the model before compaction or window
+   * exhaustion without mutating the system prompt.
+   */
+  contextCue?: {
+    /** Context tokens reported at the end of the previous turn in this same session. */
+    previousTokens?: number;
+    /** Feed compaction settings when automatic feed compaction is enabled for this thread. */
+    compaction?: CompactionSettings;
+  };
   /** Aborting the signal interrupts the turn. */
   signal: AbortSignal;
   emit: (event: HarnessEvent) => void;

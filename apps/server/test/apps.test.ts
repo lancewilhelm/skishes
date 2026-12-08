@@ -339,13 +339,20 @@ describe("editing apps", () => {
     expect((await client.listThreads()).find((t) => t.id === thread.id)?.app).toBe("budget");
     await client.sendMessage(thread.id, "Make it blue");
     await app.chat.idle();
-    expect(harness.requests.at(-1)!.instructions).toContain('the person\'s app "Monthly budget" at apps/budget/index.html');
+    const appInstructions = harness.requests.at(-1)!.instructions;
+    expect(appInstructions).toContain('the person\'s app "Monthly budget" at apps/budget/index.html');
+    expect(appInstructions).toContain('await staf.records.list("cards")');
 
     const plain = await client.createThread({ agentId: "default" });
     expect(plain.app).toBeNull();
     await client.sendMessage(plain.id, "Hello");
     await app.chat.idle();
-    expect(harness.requests.at(-1)!.instructions).not.toContain("apps/budget/index.html");
+    const plainInstructions = harness.requests.at(-1)!.instructions;
+    expect(plainInstructions).not.toContain("apps/budget/index.html");
+    expect(plainInstructions).toContain("lowercase letters, digits, and hyphens");
+    expect(plainInstructions).toContain("prefers-color-scheme");
+    expect(plainInstructions).toContain('await staf.records.list("cards")');
+    expect(plainInstructions).toContain("createdAt, updatedAt");
   });
 
   test("a thread cannot name an app that is not a slug or that the agent does not have", async () => {

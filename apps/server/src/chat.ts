@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { compactionBudget, isMcpToolEnabled, type TokenUsage } from "@staf/protocol";
+import { compactionBudget, isMcpToolEnabled, type CompactionSettings, type TokenUsage } from "@staf/protocol";
 import type {
   Activity,
   Attachment,
@@ -74,11 +74,10 @@ export function isQuietAgentReply(text: string): boolean {
   return unwrapped === NO_AGENT_REPLY;
 }
 
-/** The paragraph that a thread about a personal app adds to the instructions. */
 function appThreadInstructions(slug: string, name: string, records: boolean): string {
   return (
     `This conversation is about the person's app "${name}" at apps/${slug}/index.html in your workspace. ` +
-    "The person sees the app beside this chat, and it reloads after your turn. Edit that file in place to make the changes that they ask for." +
+    "The person sees the app beside this chat, and it reloads after your turn. Edit that file in place (Staf saves a version after each turn)." +
     (records
       ? ` To read or change the app's data, such as its cards or rows, use the app_records tools with app "${slug}" rather than editing the file. The open page updates at once.`
       : "")
@@ -921,6 +920,8 @@ export class ChatService {
     const sessionStartedAt = hasSession
       ? (this.store.sessionStartedAt(thread.harness, thread.sessionId!) ?? thread.createdAt)
       : userMessage.createdAt;
+    const compaction = thread.source === "feed" ? this.store.getCompactionSettings() : undefined;
+    const previousContextTokens = hasSession ? this.store.lastContextTokens(threadId, thread.sessionId!) : undefined;
 
     // A thread without a session but with earlier messages has moved to another harness.
     const input = !thread.sessionId && withHistory ? withHistory : promptText;
@@ -978,6 +979,8 @@ export class ChatService {
       ].join("\n\n"),
       reportDraft: thread.reportDraft,
       feed: thread.source === "feed",
+      ...(compaction?.enabled ? { compaction } : {}),
+      ...(previousContextTokens !== undefined ? { previousContextTokens } : {}),
       model: thread.model,
       effort: thread.effort,
       fast: thread.fast,
@@ -1064,6 +1067,8 @@ export class ChatService {
     reportDraft: boolean;
     /** Whether the thread is the agent's feed, which Staf compacts when its context fills up. */
     feed: boolean;
+    compaction?: CompactionSettings;
+    previousContextTokens?: number;
     model: string | null;
     effort: string | null;
     fast: boolean;
@@ -1086,6 +1091,7 @@ export class ChatService {
     const activities: Activity[] = [];
     let firstTokenAt: number | null = null;
     let firstActivityAt: number | null = null;
+    let activeSessionId = input.sessionId;
     let lastSave = Date.now();
     const live = { text, activities, reportDraft: input.reportDraft, reacted: false };
     this.live.set(message.id, live);
@@ -1099,6 +1105,7 @@ export class ChatService {
     const emit = (event: HarnessEvent) => {
       switch (event.type) {
         case "session":
+          activeSessionId = event.sessionId;
           this.store.updateThread(threadId, { sessionId: event.sessionId });
           this.store.addSession({
             harness: input.harnessId,
@@ -1151,6 +1158,13 @@ export class ChatService {
     let outcome: TurnOutcome;
     try {
       const stafTools = this.getStafTools?.().forTurn(run);
+      const contextCue =
+        input.previousContextTokens !== undefined || input.compaction?.enabled
+          ? {
+              ...(input.previousContextTokens !== undefined ? { previousTokens: input.previousContextTokens } : {}),
+              ...(input.compaction?.enabled ? { compaction: input.compaction } : {}),
+            }
+          : undefined;
       outcome = harness
         ? await harness.runTurn({
             personId,
@@ -1172,6 +1186,7 @@ export class ChatService {
             },
             input: input.input,
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
+            ...(contextCue ? { contextCue } : {}),
             signal: input.signal,
             emit,
           })
@@ -1215,6 +1230,7 @@ export class ChatService {
       ...(report?.usage ? { usage: report.usage } : {}),
       ...(report?.lastModelRequest ? { lastModelRequest: report.lastModelRequest } : {}),
       ...(report?.providerMeta ? { providerMeta: report.providerMeta } : {}),
+      ...(activeSessionId ? { sessionId: activeSessionId } : {}),
     };
     // A new session's first turn holds the summary and the recent messages, so only a resumed session can compact.
     const turn = this.running.get(threadId);

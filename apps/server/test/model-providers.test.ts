@@ -727,3 +727,104 @@ test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_detail
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Anthropic and OpenRouter encode mid-turn context cues after tool results without mutating the cached system prompt", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-provider-context-cue-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
+    settings.configure("openrouter", { apiKey: "fixture-key", model: "anthropic/claude-test" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+    writeFileSync(join(workspace, "note.txt"), "hello");
+
+    const anthBodies: Array<Record<string, unknown>> = [];
+    const anthropic = new ApiModelProvider("anthropic", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test", max_input_tokens: 200_000 }] });
+      anthBodies.push(JSON.parse(String(init?.body)));
+      if (anthBodies.length === 1) {
+        return events([
+          { type: "message_start", message: { model: "claude-test", usage: { input_tokens: 155_000 } } },
+          { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "read_file", input: { path: "note.txt" } } },
+          { type: "content_block_stop", index: 0 },
+          { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 500 } },
+          { type: "message_stop" },
+        ]);
+      }
+      return wireAnswer("anthropic")();
+    }) as typeof fetch);
+
+    const anthLoop = new ChatGptLoopAdapter({ provider: anthropic, history: store });
+    const outcome = await anthLoop.runTurn({
+      sessionId: null,
+      input: "Read note.txt",
+      cwd: workspace,
+      instructions: "Be brief.",
+      model: null,
+      effort: null,
+      fast: false,
+      access: { network: false, writableFolders: [] },
+      signal: new AbortController().signal,
+      emit: () => {},
+    });
+    expect(outcome.status).toBe("completed");
+    expect(anthBodies).toHaveLength(2);
+    expect(anthBodies[1]!.system).toBe(anthBodies[0]!.system);
+    expect(anthBodies[1]!.cache_control).toEqual({ type: "ephemeral" });
+    const lastAnthMsg = (anthBodies[1]!.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>).at(-1)!;
+    expect(lastAnthMsg.role).toBe("user");
+    expect(lastAnthMsg.content.some((block) => block.type === "tool_result")).toBe(true);
+    expect(lastAnthMsg.content.some((block) => block.type === "text" && String(block.text).includes("[Staf: context 156k / 200k tokens.]"))).toBe(true);
+
+    const orBodies: Array<Record<string, unknown>> = [];
+    const openrouter = new ApiModelProvider("openrouter", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "anthropic/claude-test", context_length: 200_000, supported_parameters: ["tools"] }] });
+      orBodies.push(JSON.parse(String(init?.body)));
+      if (orBodies.length === 1) {
+        return events([
+          {
+            model: "anthropic/claude-test",
+            choices: [{
+              index: 0,
+              delta: { tool_calls: [{ index: 0, id: "tc_1", type: "function", function: { name: "read_file", arguments: '{"path":"note.txt"}' } }] },
+              finish_reason: "tool_calls",
+            }],
+            usage: { prompt_tokens: 152_000, completion_tokens: 1_000, total_tokens: 153_000 },
+          },
+          "[DONE]",
+        ]);
+      }
+      return wireAnswer("openrouter")();
+    }) as typeof fetch);
+
+    const orLoop = new ChatGptLoopAdapter({ provider: openrouter, history: store });
+    const orOutcome = await orLoop.runTurn({
+      sessionId: null,
+      input: "Read note.txt",
+      cwd: workspace,
+      instructions: "Be brief.",
+      model: null,
+      effort: null,
+      fast: false,
+      access: { network: false, writableFolders: [] },
+      signal: new AbortController().signal,
+      emit: () => {},
+    });
+    expect(orOutcome.status).toBe("completed");
+    expect(orBodies).toHaveLength(2);
+    const orSys0 = (orBodies[0]!.messages as Array<Record<string, unknown>>)[0];
+    const orSys1 = (orBodies[1]!.messages as Array<Record<string, unknown>>)[0];
+    expect(orSys1).toEqual(orSys0);
+    const lastOrMsg = (orBodies[1]!.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>).at(-1)!;
+    expect(lastOrMsg.role).toBe("user");
+    expect(lastOrMsg.content[0]).toMatchObject({
+      type: "text",
+      cache_control: { type: "ephemeral" },
+    });
+    expect(String(lastOrMsg.content[0]!.text)).toContain("[Staf: context 153k / 200k tokens.]");
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

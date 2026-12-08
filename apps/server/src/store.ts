@@ -122,6 +122,7 @@ interface PersonInviteRow {
 /** Full per-message metadata stored in SQLite, including raw provider fields not exposed to clients. */
 export interface StoredMessageMeta extends MessageStats {
   providerMeta?: Record<string, unknown>;
+  sessionId?: string;
 }
 
 /** A condition for a message query that leaves out the summary cards that mark a compaction. */
@@ -1500,6 +1501,20 @@ export class Store {
       )
       .get({ threadId }) as { window: number } | null;
     return row?.window ?? undefined;
+  }
+
+  /** The context token count that the newest finished answer in `sessionId` reported, if any did. */
+  lastContextTokens(threadId: string, sessionId: string): number | undefined {
+    const row = this.db
+      .query(
+        `SELECT json_extract(meta, '$.usage.contextTokens') AS tokens FROM messages
+         WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete'
+           AND json_extract(meta, '$.sessionId') = $sessionId
+           AND json_extract(meta, '$.usage.contextTokens') > 0
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get({ threadId, sessionId }) as { tokens: number } | null;
+    return typeof row?.tokens === "number" && Number.isFinite(row.tokens) && row.tokens > 0 ? row.tokens : undefined;
   }
 
   /** The newest summary card in a thread, which marks its latest compaction. */
@@ -3543,7 +3558,7 @@ function parseMessageMeta(raw: string | null): StoredMessageMeta | null {
 }
 
 function publicMessageStats(meta: StoredMessageMeta): MessageStats {
-  const { providerMeta: _providerMeta, ...stats } = meta;
+  const { providerMeta: _providerMeta, sessionId: _sessionId, ...stats } = meta;
   return stats;
 }
 

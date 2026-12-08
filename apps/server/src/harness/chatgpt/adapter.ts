@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import type { Activity, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, TokenUsage } from "@staf/protocol";
+import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type TokenUsage } from "@staf/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
 import { VERSION } from "../../config.ts";
@@ -248,6 +248,27 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const allowTools = apiModel?.tools ?? (this.options.provider?.id === "local" ? target.configuration?.tools === true : true);
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
       let contextTokens: number | undefined;
+      let contextCueShown = false;
+      const hasMemoryTool = (toolsList: ReadonlyArray<{ name: string }>) =>
+        allowTools && toolsList.some((tool) => tool.name === "memory");
+      const nextContextCue = (tokens: number | undefined, toolsList: ReadonlyArray<{ name: string }>): string | null => {
+        if (contextCueShown) return null;
+        const cue = contextFullnessCue({
+          contextTokens: tokens,
+          contextWindow: target.contextWindow,
+          compaction: request.contextCue?.compaction,
+          hasMemoryTool: hasMemoryTool(toolsList),
+        });
+        if (cue) contextCueShown = true;
+        return cue;
+      };
+      if (resumed && request.contextCue?.previousTokens !== undefined) {
+        const initialCue = nextContextCue(request.contextCue.previousTokens, request.stafTools?.list() ?? []);
+        if (initialCue) {
+          const firstContent = turn[0]?.content;
+          if (Array.isArray(firstContent)) firstContent.push({ type: "input_text", text: initialCue });
+        }
+      }
       const folders = shell.paths();
       const fullAccess = access?.fullAccess === true && folders.network;
       const tools: ToolContext = {
@@ -297,6 +318,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         };
         let response: ModelRound;
         let pendingCleanedHistory: { saved: unknown[]; turn: Item[] } | null = null;
+        let roundItemsStart = turn.length;
         for (;;) {
           const roundTurnStart = turn.length;
           let roundTextEmitted = false;
@@ -373,6 +395,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               turn = [turn[emptyCheckpoint]!];
               saved = [];
               replaceHistory = true;
+              contextTokens = undefined;
+              contextCueShown = false;
             } else {
               turn.length = effectiveTurnStart;
             }
@@ -387,6 +411,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             }
             throw new Error(`${this.label} returned an empty reply.`);
           }
+          roundItemsStart = effectiveTurnStart;
           break;
         }
         continuingText = false;
@@ -404,14 +429,20 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           if (callOutcome.reacted) reactedThisTurn = true;
         }
         const checkpoint = compactionIndex(turn);
-        if (checkpoint >= 0) {
+        const compactedThisRound = checkpoint >= roundItemsStart;
+        if (compactedThisRound) {
           turn.splice(0, checkpoint);
           saved = [];
           replaceHistory = true;
+          contextTokens = undefined;
+          contextCueShown = false;
         }
         if (response.calls.length > 0) {
-          const warning = roundLimitWarning(round, maxRounds);
-          if (warning) turn.push(userTextItem(warning));
+          const notes = [
+            roundLimitWarning(round, maxRounds),
+            compactedThisRound ? null : nextContextCue(contextTokens, stafTools),
+          ].filter((note): note is string => Boolean(note));
+          if (notes.length > 0) turn.push(userTextItem(notes.join("\n")));
           continue;
         }
         if (response.truncated) {
@@ -424,8 +455,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             response.truncated === "tool_call"
               ? "[Staf: your previous response reached the output length limit before finishing its tool call, so nothing was run. Retry using smaller writes or patches.]"
               : "[Staf: your previous response reached the output length limit. Continue directly from where you stopped without repeating earlier text.]";
-          const warning = roundLimitWarning(round, maxRounds);
-          turn.push(userTextItem(warning ? `${prompt}\n${warning}` : prompt));
+          const notes = [
+            prompt,
+            roundLimitWarning(round, maxRounds),
+            !compactedThisRound && response.truncated === "tool_call" ? nextContextCue(contextTokens, stafTools) : null,
+          ].filter((note): note is string => Boolean(note));
+          turn.push(userTextItem(notes.join("\n")));
           continue;
         }
         // The last request shows how full the model's context is, which decides when Staf compacts.
@@ -802,6 +837,44 @@ function roundLimitWarning(round: number, maxRounds: number): string | null {
 
 function userTextItem(text: string): Item {
   return { type: "message", role: "user", content: [{ type: "input_text", text }] };
+}
+
+function formatTokenCount(tokens: number): string {
+  if (tokens >= 10_000) return `${Math.round(tokens / 1000)}k`;
+  if (tokens >= 1_000) return `${(tokens / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  return String(Math.round(tokens));
+}
+
+export function contextFullnessCue(input: {
+  contextTokens: number | undefined;
+  contextWindow: number | undefined;
+  compaction?: CompactionSettings;
+  hasMemoryTool: boolean;
+}): string | null {
+  const { contextTokens, contextWindow, compaction, hasMemoryTool } = input;
+  if (contextTokens === undefined || !Number.isFinite(contextTokens) || contextTokens <= 0) return null;
+  const window = contextWindow !== undefined && Number.isFinite(contextWindow) && contextWindow > 0 ? contextWindow : undefined;
+  if (compaction?.enabled) {
+    const budget = compactionBudget(compaction, window);
+    if (!Number.isFinite(budget) || budget <= 0) return null;
+    const threshold = window !== undefined
+      ? Math.min(Math.floor(budget * 0.8), Math.floor(window * 0.75))
+      : Math.floor(budget * 0.8);
+    if (contextTokens < threshold) return null;
+    const memoryHint = hasMemoryTool
+      ? " Save any important durable facts or preferences with the memory tool before older turns are compacted."
+      : "";
+    if (window !== undefined) {
+      return `[Staf: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(window)} tokens (compacts at ${formatTokenCount(budget)}).${memoryHint}]`;
+    }
+    return `[Staf: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(budget)} tokens before compaction.${memoryHint}]`;
+  }
+  if (window === undefined) return null;
+  if (contextTokens < Math.floor(window * 0.75)) return null;
+  const memoryHint = hasMemoryTool
+    ? " Save any important durable facts with the memory tool while space remains."
+    : "";
+  return `[Staf: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(window)} tokens.${memoryHint}]`;
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */

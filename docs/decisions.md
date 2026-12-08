@@ -3,6 +3,33 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Trim always-on chat instructions and add cache-safe context fullness cues
+
+Every turn's system prompt previously repeated full tool documentation for HTML widgets,
+image generation, scheduled scripts, profile editing, agent messaging, Google OAuth setup,
+and the `window.staf.records` JavaScript API, adding roughly 5,000 characters to a default
+agent's base prompt even on simple questions. Models also had no visibility into how close
+a long feed or thread was to compaction or its context window limit.
+
+- **Lean always-on instructions.** `chatInstructions` now keeps short pointers, first-turn
+  app and `window.staf.records` authoring rules, and security boundaries in the base prompt
+  (cutting a default agent's base instructions from 4,970 to 2,202 characters). Specialized
+  reference text stays on the paths that need it: the `--staf-*` HTML widget styling
+  contract lives on `attach_file`, and the Google Cloud OAuth walkthrough for Gmail and
+  Google Calendar (including Google Auth Platform Audience and Test users) is returned in
+  `gmail_setup_status`'s `setupNote`.
+- **Cache-safe context fullness cues.** When a feed reaches 80% of its compaction budget
+  (or 75% of its model's context window, whichever is lower) or a thread reaches 75% of its
+  model's context window, Staf appends a one-line `[Staf: context ...]` cue once per turn
+  (resetting after a server-side compaction checkpoint) to the latest user or post-tool item
+  (never to the system prompt, so prompt caches stay warm). Previous-turn context token
+  lookups are scoped by `sessionId` so a new session never inherits an earlier session's
+  token count. When the `memory` tool is enabled and tools are allowed, the cue reminds the
+  agent to save durable facts before compaction or window exhaustion. Mid-sentence text
+  continuations and the immediate round after server-side compaction skip the cue (clearing
+  the pre-compaction token count), while later rounds in the same turn evaluate fresh
+  post-compaction usage normally.
+
 ## 2026-12-07. Agent computers start off in Labs and in each agent's Tools
 
 The host owner makes agent computers available in Labs and requests package

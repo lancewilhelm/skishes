@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
-import { ChatGptLoopAdapter } from "../src/harness/chatgpt/adapter.ts";
+import { ChatGptLoopAdapter, contextFullnessCue } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
@@ -1367,6 +1367,172 @@ describe("Staf's agent loop tools", () => {
     } finally {
       strippedThenCompacted.store.close();
       rmSync(strippedThenCompacted.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("contextFullnessCue triggers near feed compaction budget or 75% of contextWindow and omits memory hint when unavailable", () => {
+    expect(
+      contextFullnessCue({
+        contextTokens: 149_999,
+        contextWindow: 200_000,
+        hasMemoryTool: true,
+      }),
+    ).toBeNull();
+    expect(
+      contextFullnessCue({
+        contextTokens: 150_000,
+        contextWindow: 200_000,
+        hasMemoryTool: true,
+      }),
+    ).toBe("[Staf: context 150k / 200k tokens. Save any important durable facts with the memory tool while space remains.]");
+    expect(
+      contextFullnessCue({
+        contextTokens: 150_000,
+        contextWindow: 200_000,
+        hasMemoryTool: false,
+      }),
+    ).toBe("[Staf: context 150k / 200k tokens.]");
+
+    const feedCompaction = { enabled: true, percent: 60, fallbackTokens: 100_000 };
+    expect(
+      contextFullnessCue({
+        contextTokens: 95_999,
+        contextWindow: 200_000,
+        compaction: feedCompaction,
+        hasMemoryTool: true,
+      }),
+    ).toBeNull();
+    expect(
+      contextFullnessCue({
+        contextTokens: 96_000,
+        contextWindow: 200_000,
+        compaction: feedCompaction,
+        hasMemoryTool: true,
+      }),
+    ).toBe("[Staf: context 96k / 200k tokens (compacts at 120k). Save any important durable facts or preferences with the memory tool before older turns are compacted.]");
+    expect(
+      contextFullnessCue({
+        contextTokens: 80_000,
+        contextWindow: undefined,
+        compaction: feedCompaction,
+        hasMemoryTool: false,
+      }),
+    ).toBe("[Staf: context 80k / 100k tokens before compaction.]");
+    expect(
+      contextFullnessCue({
+        contextTokens: 90_000,
+        contextWindow: undefined,
+        compaction: { enabled: false, percent: 60, fallbackTokens: 100_000 },
+        hasMemoryTool: true,
+      }),
+    ).toBeNull();
+  });
+
+  test("appends context fullness cue once per turn on user/tool items without changing instructions, and skips text continuations or post-compaction rounds", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "a.txt"), "alpha");
+    writeFileSync(join(workspace, "b.txt"), "beta");
+    const memoryStafTools: TurnRequest["stafTools"] = {
+      run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+      list: () => [{ name: "memory", description: "Save memory", inputSchema: { type: "object" } }],
+      call: async () => ({ kind: "success", data: { ok: true } }),
+    };
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/models": () => Response.json({
+        models: [{ slug: "gpt-test", display_name: "GPT Test", context_window: 200_000 }],
+      }),
+      "/backend-api/codex/responses": (_body, call) => {
+        if (call === 1) {
+          return sse([
+            { type: "response.output_item.done", item: { type: "function_call", call_id: "c1", name: "read_file", arguments: '{"path":"a.txt"}' } },
+            { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 150_000, output_tokens: 2_000 } } },
+          ]);
+        }
+        if (call === 2) {
+          return sse([
+            { type: "response.output_item.done", item: { type: "function_call", call_id: "c2", name: "read_file", arguments: '{"path":"b.txt"}' } },
+            { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 160_000, output_tokens: 2_000 } } },
+          ]);
+        }
+        if (call === 3) return sse(answer("Mid-turn cue worked."));
+        if (call === 4) return sse(answer("Resumed turn cue worked."));
+        if (call === 5) return sse(answer("Lost session skipped cue."));
+        if (call === 6) {
+          return sse([
+            { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+            { type: "response.output_text.delta", delta: "Half " },
+            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Half " }] } },
+            { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 155_000, output_tokens: 5_000 } } },
+          ]);
+        }
+        if (call === 7) return sse(answer("done."));
+        if (call === 8) {
+          return sse([
+            { type: "response.output_item.done", item: { type: "compaction", id: "cmp_mid", encrypted_content: "enc_mid" } },
+            { type: "response.output_item.done", item: { type: "function_call", call_id: "c3", name: "read_file", arguments: '{"path":"a.txt"}' } },
+            { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 170_000, output_tokens: 1_000 } } },
+          ]);
+        }
+        if (call === 9) {
+          return sse([
+            { type: "response.output_item.done", item: { type: "function_call", call_id: "c4", name: "read_file", arguments: '{"path":"b.txt"}' } },
+            { type: "response.completed", response: { model: "gpt-test" } },
+          ]);
+        }
+        if (call === 10) {
+          return sse([
+            { type: "response.output_item.done", item: { type: "function_call", call_id: "c5", name: "read_file", arguments: '{"path":"a.txt"}' } },
+            { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 160_000, output_tokens: 1_000 } } },
+          ]);
+        }
+        return sse(answer("After mid-turn compaction."));
+      },
+    });
+    try {
+      const responseCalls = () => calls.filter((call) => call.path.includes("/responses"));
+      const first = turn({ cwd: workspace, stafTools: memoryStafTools });
+      expect((await adapter.runTurn(first.request)).status).toBe("completed");
+      expect(responseCalls()).toHaveLength(3);
+      expect(responseCalls()[1]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
+      expect(responseCalls()[2]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
+      expect(JSON.stringify(responseCalls()[0]!.body.input)).not.toContain("[Staf: context");
+      expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("[Staf: context 152k / 200k tokens.");
+      expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("memory tool");
+      const cueMatches = JSON.stringify(responseCalls()[2]!.body.input).match(/\[Staf: context /g) ?? [];
+      expect(cueMatches).toHaveLength(1);
+
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      const resumed = turn({
+        cwd: workspace,
+        sessionId,
+        stafTools: memoryStafTools,
+        contextCue: { previousTokens: 100_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
+      });
+      expect((await adapter.runTurn(resumed.request)).status).toBe("completed");
+      expect(responseCalls()[3]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
+      expect(JSON.stringify(responseCalls()[3]!.body.input.at(-1))).toContain("[Staf: context 100k / 200k tokens (compacts at 120k).");
+
+      const lost = turn({
+        cwd: workspace,
+        sessionId: "missing-session",
+        contextCue: { previousTokens: 180_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
+      });
+      expect((await adapter.runTurn(lost.request)).status).toBe("completed");
+      expect(JSON.stringify(responseCalls()[4]!.body.input)).not.toContain("[Staf: context");
+
+      const textCont = turn({ cwd: workspace, stafTools: memoryStafTools });
+      expect((await adapter.runTurn(textCont.request)).status).toBe("completed");
+      expect(JSON.stringify(responseCalls()[6]!.body.input)).toContain("Continue directly from where you stopped");
+      expect(JSON.stringify(responseCalls()[6]!.body.input)).not.toContain("[Staf: context");
+
+      const compacted = turn({ cwd: workspace, stafTools: memoryStafTools });
+      expect((await adapter.runTurn(compacted.request)).status).toBe("completed");
+      expect(JSON.stringify(responseCalls()[8]!.body.input)).not.toContain("[Staf: context");
+      expect(JSON.stringify(responseCalls()[9]!.body.input)).not.toContain("[Staf: context");
+      expect(JSON.stringify(responseCalls()[10]!.body.input)).toContain("[Staf: context 161k / 200k tokens.");
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

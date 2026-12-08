@@ -626,7 +626,11 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      calls and asks the model to continue, up to three times in a row. Transient HTTP
      errors, network drops before output starts, and empty replies retry with bounded
      backoff, and rejected image or reasoning items in history are stripped and healed in
-     SQLite once the retried request succeeds.
+     SQLite once the retried request succeeds. When a feed reaches 80% of its compaction
+     budget (or 75% of its context window, whichever is lower) or a thread reaches 75% of
+     its context window, the loop appends a one-line `[Staf: context ...]` cue to the latest
+     user or post-tool item (never to the system prompt) so that the agent can save durable
+     facts to `memory` before compaction.
    - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home
