@@ -256,6 +256,7 @@ function AppChat({ agentId, slug }: { agentId: string; slug: string }) {
       </div>
       <div className="chat">
         <Conversation
+          agentId={agentId}
           threadId={threadId}
           placeholder="Ask for a change"
           onSend={(text, files) => void sendAppMessage(agentId, slug, threadId, text, files)}

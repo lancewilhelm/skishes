@@ -1931,6 +1931,7 @@ textarea:focus-visible {
 /* Composer */
 
 .composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1972,6 +1973,69 @@ textarea:focus-visible {
   cursor: default;
 }
 
+.composer-mention-picker {
+  position: absolute;
+  z-index: 6;
+  inset-inline: -1px;
+  bottom: calc(100% + 8px);
+  max-height: min(260px, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+
+.composer-mention-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 4px 9px;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.composer-mention-option > :first-child,
+.composer-mention > :first-child {
+  flex-shrink: 0;
+}
+
+.composer-mention-option > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer-mention-option[aria-selected="true"] {
+  background: var(--active);
+}
+
+.composer-mention-empty {
+  padding: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.composer-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 5px;
+  border: 1px solid color-mix(in srgb, var(--link) 20%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--link) 8%, var(--surface));
+  color: var(--link);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.composer-mentions,
 .composer-files {
   display: flex;
   flex-wrap: wrap;
@@ -2021,6 +2085,7 @@ textarea:focus-visible {
 
 .composer textarea {
   flex: 1;
+  min-width: 0;
   resize: none;
   border: 0;
   outline: none;

@@ -146,6 +146,11 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   the message box shows the current conversation's status beside the agent's avatar.
   The row also shows when the agent needs you to answer a request. It clears when the
   conversation has no active reply or request.
+- **Agent mentions.** Type `@` in the web composer to open a list of your other agents
+  above the message box. The list matches names as you type, even when you skip letters.
+  Choose an agent with the arrow keys and Enter, or click or tap its row. The composer
+  inserts `@Name` at the cursor and shows a chip that you can use to remove the mention.
+  The current conversation's agent receives the text as part of the message.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
