@@ -100,6 +100,8 @@ state, commands, and observable proof.
   feed's notice for each new bot thread, continue a Slack thread, and approve a Calendar change
   from the Discord card. This one needs
   `$V messaging start`, and its approval step also needs `$V up --real` and `$V google start`.
+- [MCP servers](./mcp-client.md): connect a fixture server in chat, grant a tool, approve a call,
+  and verify both owner switches. Start with `$V up --mcp`.
 - [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
   Releases from Settings → Updates, click Update and restart, see the page come back on the new
   build, and roll back from the CLI. This one needs `$V updates start`.

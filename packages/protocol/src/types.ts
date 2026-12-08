@@ -351,6 +351,7 @@ export interface SecretRequestField {
   name: string;
   label: string;
   placeholder?: string;
+  optional?: boolean;
   /** True (default) masks the typed value like a password field. */
   secret: boolean;
   /** When set, the submitted value is persisted under this person-scoped key in Staf's secret store. */
@@ -419,6 +420,8 @@ export interface GoogleIntegrationStatus {
 export type PersonRole = "owner" | "member";
 
 export interface PersonSummary {
+  /** The person's access to MCP, managed by the host owner. */
+  mcpEnabled?: boolean;
   id: string;
   username: string;
   name: string;
@@ -917,6 +920,7 @@ export type StreamEvent =
   | { type: "secrets.changed" }
   /** A person's integration (such as Gmail) connected, disconnected, or changed configuration. */
   | { type: "integrations.changed" }
+  | { type: "mcp.changed" }
   /** Household people or invites changed. */
   | { type: "people.changed" }
   /** A person's Web Push subscriptions or notification preferences changed. */

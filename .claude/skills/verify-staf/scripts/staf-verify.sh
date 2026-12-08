@@ -70,10 +70,12 @@ start_host() {
   [ -n "${GOOGLE_API_BASE:-}" ] && harness_env+=(STAF_GOOGLE_API_BASE="$GOOGLE_API_BASE")
   # After `messaging start`, every host start talks to the run's fake Discord and fake Slack.
   [ -n "${DISCORD_API_BASE:-}" ] && harness_env+=(STAF_DISCORD_API_BASE="$DISCORD_API_BASE" STAF_SLACK_API_BASE="$SLACK_API_BASE")
+  local host_args=(apps/server/src/main.ts serve)
+  [ "${MCP_FIXTURE:-0}" = 1 ] && host_args=("$SCRIPT_DIR/mcp-host.ts" "$run/evidence")
   (
     cd "$REPO"
     env -i "${CLEAN_ENV[@]}" STAF_HOME="$run/home" STAF_PORT="$port" STAF_HOST=127.0.0.1 ${harness_env[@]+"${harness_env[@]}"} "$@" \
-      nohup bun apps/server/src/main.ts serve >>"$run/logs/server.log" 2>&1 &
+      nohup bun "${host_args[@]}" >>"$run/logs/server.log" 2>&1 &
     echo $! >"$run/server.pid"
   )
 }
@@ -123,11 +125,12 @@ seed_agent() {
 }
 
 cmd_up() {
-  local mode=fake empty=0
+  local mode=fake empty=0 MCP_FIXTURE=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --real) mode=real; shift ;;
       --empty) empty=1; shift ;;
+      --mcp) MCP_FIXTURE=1; shift ;;
       *) break ;;
     esac
   done
@@ -154,6 +157,7 @@ SERVER_PID='$pid'
 EVIDENCE_DIR='$run/evidence'
 GIT_REV='$(current_rev)'
 MODE='$mode'
+MCP_FIXTURE='$MCP_FIXTURE'
 EOF
   wait_ready "$run" "$port" "$mode" "$pid"
   # The recipes read the agent's open threads in the sidebar, which is off by default. An empty

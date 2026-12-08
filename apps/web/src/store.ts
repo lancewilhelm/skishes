@@ -12,6 +12,7 @@ import {
   type AppVersion,
   type ApproveMemoryRequest,
   type AuthStatus,
+  type ConnectMcpInput,
   type ConnectionSummary,
   type CreateConnectionRequest,
   type CreateInviteResponse,
@@ -23,6 +24,8 @@ import {
   type HarnessInfo,
   type IntegrationsSummary,
   type LoginStart,
+  type McpGrant,
+  type McpSettings,
   type MemoryBlock,
   type MemoryEntry,
   type Message,
@@ -105,6 +108,9 @@ export interface State {
   secrets: SecretSummary[];
   /** Status of person-scoped integrations (such as Gmail). */
   integrations: IntegrationsSummary | null;
+  mcpSettings: McpSettings | null;
+  mcpSettingsError: string | null;
+  mcpGrants: Record<string, McpGrant[]>;
   /** Self-hosted Web Push notification status and registered devices for the current person. */
   push: PushStatus | null;
   harnesses: HarnessInfo[] | null;
@@ -275,6 +281,9 @@ let state: State = {
   pendingRequests: {},
   secrets: [],
   integrations: null,
+  mcpSettings: null,
+  mcpSettingsError: null,
+  mcpGrants: {},
   push: null,
   harnesses: null,
   agents: [],
@@ -358,6 +367,14 @@ export function useSecrets(): SecretSummary[] {
 
 export function useIntegrations(): IntegrationsSummary | null {
   return useStore((s) => s.integrations);
+}
+
+export function useMcpSettings(): McpSettings | null {
+  return useStore((s) => s.mcpSettings);
+}
+
+export function useMcpGrants(agentId: string): McpGrant[] | undefined {
+  return useStore((s) => s.mcpGrants[agentId]);
 }
 
 export function usePush(): PushStatus | null {
@@ -707,6 +724,75 @@ export async function loadIntegrations(): Promise<void> {
   } catch (error) {
     report(error);
   }
+}
+
+export async function loadMcpSettings(): Promise<void> {
+  const newest = startLoad("mcp-settings");
+  try {
+    const mcpSettings = await api.mcpSettings();
+    if (newest()) set({ mcpSettings, mcpSettingsError: null });
+  } catch (error) {
+    if (newest()) set({ mcpSettingsError: mcpErrorMessage(error) });
+  }
+}
+
+export async function loadMcpGrants(agentId: string): Promise<void> {
+  const newest = startLoad(`mcp-grants:${agentId}`);
+  try {
+    const grants = await api.mcpGrants(agentId);
+    if (newest()) set((current) => ({ mcpGrants: { ...current.mcpGrants, [agentId]: grants } }));
+  } catch (error) {
+    if (newest()) report(error);
+  }
+}
+
+function reloadMcp(): void {
+  const panel = state.agentPanel;
+  const tools = panel?.mode === "edit" && panel.section === "tools" ? panel : null;
+  if (state.mcpSettings || state.settings?.section === "integrations" || tools) {
+    void loadMcpSettings();
+  }
+  if (tools) void loadMcpGrants(tools.agentId);
+}
+
+function mcpErrorMessage(error: unknown): string {
+  if (error instanceof StafApiError && error.status === 401) report(error);
+  return errorMessage(error);
+}
+
+async function changeMcp(change: () => Promise<unknown>, reload: () => Promise<void>): Promise<string | null> {
+  const scope = state.auth?.streamScope;
+  try {
+    await change();
+    if (state.auth?.streamScope === scope) await reload();
+    return null;
+  } catch (error) {
+    return state.auth?.streamScope === scope ? mcpErrorMessage(error) : null;
+  }
+}
+
+export function saveMcpHostAccess(enabled: boolean): Promise<string | null> {
+  return changeMcp(() => api.setMcpHostEnabled(enabled), loadMcpSettings);
+}
+
+export function connectMcp(input: ConnectMcpInput): Promise<string | null> {
+  return changeMcp(() => api.connectMcp(input), loadMcpSettings);
+}
+
+export function refreshMcpConnection(connectionId: string): Promise<string | null> {
+  return changeMcp(() => api.refreshMcpConnection(connectionId), loadMcpSettings);
+}
+
+export function disconnectMcp(connectionId: string): Promise<string | null> {
+  return changeMcp(() => api.disconnectMcp(connectionId), loadMcpSettings);
+}
+
+export function saveMcpPersonAccess(personId: string, enabled: boolean): Promise<string | null> {
+  return changeMcp(() => api.setMcpPersonEnabled(personId, enabled), loadPeople);
+}
+
+export function saveMcpGrants(agentId: string, connectionId: string, tools: string[]): Promise<string | null> {
+  return changeMcp(() => api.setMcpGrants(agentId, connectionId, tools), () => loadMcpGrants(agentId));
 }
 
 export async function saveGoogleCredentials(input: SaveGoogleCredentialsRequest): Promise<boolean> {
@@ -1706,6 +1792,9 @@ function apply(event: StreamEvent): void {
     case "integrations.changed":
       void loadIntegrations();
       return;
+    case "mcp.changed":
+      reloadMcp();
+      return;
     case "people.changed":
       if (state.auth?.person?.role === "owner") void loadPeople();
       return;
@@ -1775,6 +1864,9 @@ function showSignIn(): void {
     pendingRequests: {},
     secrets: [],
     integrations: null,
+    mcpSettings: null,
+    mcpSettingsError: null,
+    mcpGrants: {},
     push: null,
     harnesses: null,
     agents: [],
@@ -2111,6 +2203,7 @@ function loadEverything(): void {
   void loadAgents({ openView: true }).catch(report);
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
+  reloadMcp();
   if (state.auth?.person?.role === "owner") {
     void loadPeople().catch(() => {});
     void loadUpdateStatus();

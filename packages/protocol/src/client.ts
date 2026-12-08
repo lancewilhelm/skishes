@@ -1,4 +1,5 @@
 import type { AgentComputer, ComputerLab } from "./computers.ts";
+import type { ConnectMcpInput, McpConnectionSummary, McpGrant, McpSettings } from "./mcp.ts";
 // A small API client that works in browsers, Bun, and (later) React Native.
 
 import type {
@@ -203,6 +204,10 @@ export class StafClient {
     return this.request("GET", "/api/people");
   }
 
+  setMcpPersonEnabled(personId: string, enabled: boolean): Promise<{ enabled: boolean }> {
+    return this.request("PATCH", `/api/people/${encodeURIComponent(personId)}/mcp`, { enabled });
+  }
+
   createPerson(input: CreatePersonRequest): Promise<CreatePersonResponse> {
     return this.request("POST", "/api/people", input);
   }
@@ -405,6 +410,34 @@ export class StafClient {
 
   getIntegrations(): Promise<IntegrationsSummary> {
     return this.request("GET", "/api/integrations");
+  }
+
+  mcpSettings(): Promise<McpSettings> {
+    return this.request("GET", "/api/integrations/mcp");
+  }
+
+  setMcpHostEnabled(enabled: boolean): Promise<McpSettings> {
+    return this.request("PATCH", "/api/integrations/mcp", { enabled });
+  }
+
+  connectMcp(input: ConnectMcpInput): Promise<McpConnectionSummary> {
+    return this.request("POST", "/api/integrations/mcp", input);
+  }
+
+  refreshMcpConnection(id: string): Promise<McpConnectionSummary> {
+    return this.request("POST", `/api/integrations/mcp/${encodeURIComponent(id)}/refresh`);
+  }
+
+  disconnectMcp(id: string): Promise<void> {
+    return this.request("DELETE", `/api/integrations/mcp/${encodeURIComponent(id)}`);
+  }
+
+  mcpGrants(agentId: string): Promise<McpGrant[]> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/mcp`);
+  }
+
+  setMcpGrants(agentId: string, connectionId: string, tools: string[]): Promise<McpGrant[]> {
+    return this.request("PUT", `/api/agents/${encodeURIComponent(agentId)}/mcp/${encodeURIComponent(connectionId)}`, { tools });
   }
 
   // The Google routes keep their /gmail/ paths, because live installs registered the callback URL.

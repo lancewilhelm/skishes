@@ -42,7 +42,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -465,6 +465,34 @@ export class Store {
     if (version < 26) this.migrateToV26();
     if (version < 27) this.migrateToV27();
     if (version < 28) this.migrateToV28();
+    if (version < 29) this.migrateToV29();
+  }
+
+  private migrateToV29(): void {
+    this.db.transaction(() => {
+      this.db.run("ALTER TABLE people ADD COLUMN mcp_enabled INTEGER NOT NULL DEFAULT 0");
+      this.db.run(`CREATE TABLE mcp_connections (
+        id TEXT PRIMARY KEY,
+        person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        endpoint TEXT NOT NULL,
+        authenticated INTEGER NOT NULL,
+        tools TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (person_id, id)
+      )`);
+      this.db.run(`CREATE TABLE mcp_grants (
+        person_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        connection_id TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        PRIMARY KEY (person_id, agent_id, connection_id, tool_name),
+        FOREIGN KEY (person_id, connection_id) REFERENCES mcp_connections(person_id, id) ON DELETE CASCADE
+      )`);
+      this.db.run("CREATE INDEX mcp_grants_connection ON mcp_grants(person_id, connection_id)");
+      this.db.run("PRAGMA user_version = 29");
+    })();
   }
 
   private migrateToV28(): void {

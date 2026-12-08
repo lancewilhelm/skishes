@@ -138,6 +138,25 @@ that needs approval, such as sending an email, waits until the person answers it
 Scheduled workspace scripts use `staf tool` with a run token that expires when the
 script ends. Sandboxed scripts reach the tools through a private socket.
 
+### MCP connections for agents
+
+Staf also acts as an MCP client for tools that people connect. The host owner enables
+MCP in **Settings → Integrations** and allows each person in **Settings → People**.
+Both controls start off. An allowed person can connect a public HTTPS MCP server in
+**Integrations** or ask an agent with **Integration setup** to open a private setup
+card in chat. Staf tests the connection before saving it to the person's account.
+
+The person grants individual tools to each agent. Agents can propose grants in a
+direct chat. Staf waits for the person to approve the grant and each subsequent tool
+call. Both the host and person settings apply before discovery and each call.
+Pausing access preserves that person's connections and grants. A refresh revokes
+grants for tools that were removed or whose definitions changed.
+
+The outbound client uses Streamable HTTP and supports public and bearer-token
+connections. Staf uses the host secret store for tokens and keeps them outside the
+model, agent workspace, and command environment. Direct chat in Staf is the supported
+entry point. See [MCP servers](agents.md#mcp-servers) for setup.
+
 ## Interface
 
 - **Chat** works like a search-engine chat. A new thread shows the current agent's name

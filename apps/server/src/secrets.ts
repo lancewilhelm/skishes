@@ -20,6 +20,7 @@ interface StoredSecretRecord {
 interface SecretsFile {
   version: 1;
   people: Record<string, Record<string, StoredSecretRecord>>;
+  mcpTokens?: Record<string, Record<string, string>>;
 }
 
 interface EphemeralSecret {
@@ -140,13 +141,34 @@ export class SecretStore {
   /** Removes every saved and ephemeral secret belonging to one person. */
   deletePerson(personId: string): void {
     const data = this.readFile();
-    if (personId in data.people) {
+    if (personId in data.people || data.mcpTokens?.[personId]) {
       delete data.people[personId];
+      if (data.mcpTokens) delete data.mcpTokens[personId];
       this.writeFile(data);
     }
     for (const [ref, entry] of this.ephemeral) {
       if (entry.personId === personId) this.ephemeral.delete(ref);
     }
+  }
+
+  getMcpToken(personId: string, connectionId: string): string | null {
+    return this.readFile().mcpTokens?.[personId]?.[connectionId] ?? null;
+  }
+
+  setMcpToken(personId: string, connectionId: string, value: string): void {
+    const data = this.readFile();
+    const people = (data.mcpTokens ??= {});
+    const tokens = (people[personId] ??= {});
+    tokens[connectionId] = normalizeSecretValue(value);
+    this.writeFile(data);
+  }
+
+  deleteMcpToken(personId: string, connectionId: string): void {
+    const data = this.readFile();
+    const tokens = data.mcpTokens?.[personId];
+    if (!tokens?.[connectionId]) return;
+    delete tokens[connectionId];
+    this.writeFile(data);
   }
 
   /**

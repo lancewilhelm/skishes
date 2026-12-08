@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
+import { removeMcpSchema } from "./fixtures/mcp-migration.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_APP_NAME_LENGTH, StafClient, type AppRecord, type StreamEvent } from "@staf/protocol";
@@ -542,6 +543,7 @@ describe("editing apps", () => {
     v24.run("DROP TABLE app_settings");
     v24.run("ALTER TABLE messages DROP COLUMN reaction");
     v24.run("ALTER TABLE messages DROP COLUMN reacted_at");
+    removeMcpSchema(v24);
     v24.run("PRAGMA user_version = 24");
     v24.close();
 
@@ -568,6 +570,7 @@ describe("managing apps", () => {
     old.run("DROP TABLE app_settings");
     old.run("ALTER TABLE messages DROP COLUMN reaction");
     old.run("ALTER TABLE messages DROP COLUMN reacted_at");
+    removeMcpSchema(old);
     old.run("PRAGMA user_version = 26");
     old.close();
     const { app, client, harness, workspace } = start(home);
@@ -942,6 +945,7 @@ describe("app data", () => {
     v25.run("DROP TABLE app_settings");
     v25.run("ALTER TABLE messages DROP COLUMN reaction");
     v25.run("ALTER TABLE messages DROP COLUMN reacted_at");
+    removeMcpSchema(v25);
     v25.run("PRAGMA user_version = 25");
     v25.close();
 

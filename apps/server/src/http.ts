@@ -51,6 +51,8 @@ import { ChatError, type ChatService, MAX_MESSAGE_PAGE_SIZE } from "./chat.ts";
 import { normalizeHostEntry, VERSION } from "./config.ts";
 import { fontRoutes } from "./fonts.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
+import { McpClientError } from "./mcp/client.ts";
+import { readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
@@ -85,6 +87,7 @@ export interface HttpOptions {
   bus: EventBus;
   harnesses: Map<string, HarnessAdapter>;
   mcp?: McpServer;
+  mcpConnections: McpConnections;
   updater: Updater;
   computers: ComputerService;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
@@ -184,6 +187,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
       if (error instanceof UpdateError) return json({ error: error.message }, error.status);
+      if (error instanceof McpClientError) return json({ error: error.message }, error.status === 401 ? 422 : error.status);
       if (error instanceof AgentInputError || error instanceof AgentConfigError || error instanceof ModelProviderInputError) {
         return json({ error: error.message }, 400);
       }
@@ -361,7 +365,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/people": {
-      GET: api((_req, _server, ctx) => json(options.auth.listPeople(ctx.person))),
+      GET: api((_req, _server, ctx) => json(options.auth.listPeople(ctx.person)
+        .map((person) => ({ ...person, mcpEnabled: options.mcpConnections.personEnabled(person.id) })))),
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const name = typeof body.name === "string" ? body.name : "";
@@ -384,6 +389,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           201,
         ),
       ),
+    },
+    "/api/people/:id/mcp": {
+      PATCH: ownerApi(async (req) => {
+        const enabled = readEnabled(await readJson(req));
+        options.mcpConnections.setPersonEnabled(req.params.id!, enabled);
+        return json({ enabled });
+      }),
     },
     "/api/people/:id": {
       DELETE: api(async (req, _server, ctx) => {
@@ -515,6 +527,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.memory.deleteForAgent(id, ctx.person.id);
         options.apps.deleteForAgent(id, ctx.person.id);
         options.computers.stopAgent({ id, personId: ctx.person.id });
+        options.mcpConnections.removeAgent(ctx.person.id, id);
         options.agents.remove(id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
@@ -798,6 +811,38 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/integrations": {
       GET: api((req, _server, ctx) => json({ google: options.google.getStatus(requestOrigin(req), ctx.person.id) })),
+    },
+    "/api/integrations/mcp": {
+      GET: api((_req, _server, ctx) => json(options.mcpConnections.settings(ctx.person.id))),
+      PATCH: ownerApi(async (req, _server, ctx) => {
+        options.mcpConnections.setHostEnabled(readEnabled(await readJson(req)));
+        return json(options.mcpConnections.settings(ctx.person.id));
+      }),
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        if (body.token !== undefined && typeof body.token !== "string") throw new McpClientError("Provide a token as text.", 400);
+        return json(await options.mcpConnections.connect(ctx.person.id, { name: body.name, endpoint: body.endpoint, token: body.token },
+          { signal: req.signal }), 201);
+      }),
+    },
+    "/api/integrations/mcp/:id/refresh": {
+      POST: api(async (req, _server, ctx) => json(await options.mcpConnections.refresh(ctx.person.id, req.params.id!, req.signal))),
+    },
+    "/api/integrations/mcp/:id": {
+      DELETE: api((req, _server, ctx) => {
+        options.mcpConnections.disconnect(ctx.person.id, req.params.id!);
+        return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/agents/:id/mcp": {
+      GET: api((req, _server, ctx) => json(options.mcpConnections.grants(ctx.person.id, ownAgent(req.params.id!, ctx).id))),
+    },
+    "/api/agents/:id/mcp/:connectionId": {
+      PUT: api(async (req, _server, ctx) => {
+        const names = readMcpToolNames((await readJson(req)).tools);
+        const agent = ownAgent(req.params.id!, ctx);
+        return json(options.mcpConnections.setGrants(ctx.person.id, agent.id, req.params.connectionId!, names));
+      }),
     },
     "/api/plugins/gmail/credentials": {
       PUT: api(async (req, _server, ctx) => {

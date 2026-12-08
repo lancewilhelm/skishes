@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Let people connect MCP servers and grant tools to agents
+
+The host owner enables MCP for the host and decides which people can use it. Enabled
+people add their own public HTTPS endpoints and credentials. This gives the owner a
+way to pause access and lets each person set up services independently.
+
+Settings and guided setup use the same connection service. The person confirms the
+endpoint and enters credentials privately. Individual grants and approval for each
+call apply through the host's normal tool dispatcher. The outbound client validates
+the destination, pins it to a public address, and uses the official TypeScript SDK
+for protocol negotiation, discovery, streaming, and session handling.
+
 ## 2026-12-08. Updates live in one sidebar icon, and every install asks first
 
 The **Update ready** banner above the account button is gone. An icon on the right of the
