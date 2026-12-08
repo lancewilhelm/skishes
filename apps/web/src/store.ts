@@ -10,7 +10,6 @@ import {
   type AppSummary,
   type AppSource,
   type AppVersion,
-  type AvailableUpdate,
   type ApproveMemoryRequest,
   type AuthStatus,
   type ConnectionSummary,
@@ -46,13 +45,17 @@ import {
   type ThreadSummary,
   type UpdateAccountRequest,
   type UpdatePreferencesRequest,
+  type UpdateSettingsPatch,
+  type UpdateStatus,
   type UserPreferences,
 } from "@staf/protocol";
 import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
+import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest } from "./transcript.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
 import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
+import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
 import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import {
@@ -74,8 +77,12 @@ export interface State {
   inviteToken: string | null;
   /** Household members list (loaded for the host owner). */
   people: PersonSummary[];
-  /** A newer build that the host owner can install, shown in the sidebar. Always null for members. */
-  updateReady: AvailableUpdate | null;
+  /** Update status and active check/install state for the host owner. Always null for members. */
+  updateStatus: UpdateStatus | null;
+  updateChecking: boolean;
+  updateSaving: boolean;
+  updateInstall: UpdateInstallState | null;
+  updateError: string | null;
   /** The current agent and the page that is open for it. */
   view: View;
   /** Each agent's feed thread ID, once the feed has loaded. */
@@ -253,7 +260,11 @@ let state: State = {
   bootError: null,
   inviteToken: inviteFromSearch(location.search),
   people: [],
-  updateReady: null,
+  updateStatus: null,
+  updateChecking: false,
+  updateSaving: false,
+  updateInstall: null,
+  updateError: null,
   view: initialView,
   feeds: {},
   threads: [],
@@ -1699,7 +1710,7 @@ function apply(event: StreamEvent): void {
       if (state.auth?.person?.role === "owner") void loadPeople();
       return;
     case "updates.changed":
-      if (state.auth?.person?.role === "owner") void loadUpdateReady();
+      if (state.auth?.person?.role === "owner") void loadUpdateStatus();
       return;
     case "push.changed":
       if (state.settings?.section === "notifications" || state.push !== null) {
@@ -1778,7 +1789,11 @@ function showSignIn(): void {
     appPanel: null,
     appSource: false,
     people: [],
-    updateReady: null,
+    updateStatus: null,
+    updateChecking: false,
+    updateSaving: false,
+    updateInstall: null,
+    updateError: null,
     settings: null,
     agentPanel: null,
     connection: "connecting",
@@ -1889,15 +1904,103 @@ export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok
   }
 }
 
-/** Reads whether a newer build is ready to install. A failure leaves the sidebar without the notice. */
-export async function loadUpdateReady(): Promise<void> {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Loads the host's update status. Background loads leave the sidebar quiet on failure. */
+export async function loadUpdateStatus(options?: { reportError?: boolean }): Promise<void> {
   const newest = startLoad("updates");
   try {
     const status = await api.getUpdates();
-    if (newest()) set({ updateReady: status.progress ? null : status.available });
-  } catch {
-    if (newest()) set({ updateReady: null });
+    if (newest()) {
+      set(options?.reportError ? { updateStatus: status, updateError: null } : { updateStatus: status });
+    }
+  } catch (err) {
+    if (!newest()) return;
+    if (options?.reportError) {
+      set({ updateError: errorMessage(err) });
+    } else {
+      set({ updateStatus: null });
+    }
   }
+}
+
+export async function checkForUpdates(): Promise<void> {
+  if (state.updateChecking || state.updateSaving || state.updateInstall) return;
+  set({ updateChecking: true, updateError: null });
+  try {
+    const status = await api.checkForUpdates();
+    set({ updateStatus: status });
+  } catch (err) {
+    set({ updateError: errorMessage(err) });
+  } finally {
+    set({ updateChecking: false });
+  }
+}
+
+export async function saveUpdateSettings(patch: UpdateSettingsPatch): Promise<void> {
+  if (state.updateChecking || state.updateSaving || state.updateInstall) return;
+  set({ updateSaving: true, updateError: null });
+  try {
+    const status = await api.updateUpdateSettings(patch);
+    set({ updateStatus: status });
+  } catch (err) {
+    set({ updateError: errorMessage(err) });
+  } finally {
+    set({ updateSaving: false });
+  }
+}
+
+export async function installAvailableUpdate(): Promise<void> {
+  if (state.updateInstall) return;
+  const status = state.updateStatus;
+  const available = status?.available;
+  if (!status || !available || status.cannotInstall) return;
+  const request = updateConfirmRequest(status);
+  if (!request) return;
+  const ok = await confirmAction(request);
+  if (!ok || state.updateInstall) return;
+
+  set({ updateError: null, updateInstall: { version: available.version, step: "checking" } });
+  try {
+    set({ updateStatus: await api.applyUpdate({ allowOlder: available.older }) });
+  } catch (err) {
+    set({ updateInstall: null, updateError: errorMessage(err) });
+    return;
+  }
+
+  for (;;) {
+    await sleep(1000);
+    if (!state.updateInstall) return;
+    const next = await api.getUpdates().catch(() => null);
+    if (!next) break;
+    set({ updateStatus: next });
+    const progress = next.progress;
+    if (progress?.phase === "failed") {
+      set({ updateInstall: null, updateError: progress.error });
+      return;
+    }
+    if (progress) set({ updateInstall: { version: available.version, step: progress.phase } });
+    if (progress?.phase === "restarting") break;
+  }
+
+  set({ updateInstall: { version: available.version, step: "reconnecting" } });
+  for (;;) {
+    await sleep(1000);
+    if (!state.updateInstall) return;
+    const health = await api.health().catch(() => null);
+    if (health?.version === available.version) break;
+  }
+
+  if (state.settings?.section === "updates") {
+    reopenSettingsAfterReload("updates");
+  }
+  location.reload();
 }
 
 export async function loadPeople(): Promise<void> {
@@ -2010,7 +2113,7 @@ function loadEverything(): void {
   void loadIntegrations().catch(() => {});
   if (state.auth?.person?.role === "owner") {
     void loadPeople().catch(() => {});
-    void loadUpdateReady();
+    void loadUpdateStatus();
   }
   // A thread names itself, so it loads at once. Other pages wait for the agent list.
   if (state.view.page.kind === "thread") loadView(state.view);

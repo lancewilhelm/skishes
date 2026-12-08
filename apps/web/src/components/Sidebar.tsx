@@ -4,6 +4,8 @@ import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import { type AgentRow, agentInitial, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import {
+  checkForUpdates,
+  installAvailableUpdate,
   logoutAccount,
   openAgent,
   openAgentPanel,
@@ -12,6 +14,7 @@ import {
   useAuth,
   useStore,
 } from "../store.ts";
+import { sidebarUpdateControl } from "../updates.ts";
 import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
@@ -30,7 +33,6 @@ export function Sidebar() {
   const threads = useStore((s) => s.threads);
   const agents = useStore((s) => s.agents);
   const view = useStore((s) => s.view);
-  const updateReady = useStore((s) => s.updateReady);
   // Off by default: the Threads tab in the header lists an agent's threads.
   const showThreads = useStore((s) => s.preferences.sidebarThreads);
 
@@ -126,21 +128,8 @@ export function Sidebar() {
 
       {!collapsed && (
         <div className="sidebar-foot">
-          {updateReady && (
-            <button
-              type="button"
-              className="sidebar-button sidebar-update"
-              title={`Staf ${updateReady.version} is ready to install`}
-              onClick={go(() => openSettings({ section: "updates" }))}
-            >
-              <span className="sidebar-update-dot" aria-hidden="true" />
-              <span className="sidebar-update-text">
-                Update ready
-                <span className="sidebar-update-version">{updateReady.version}</span>
-              </span>
-            </button>
-          )}
           <AccountMenu />
+          <SidebarUpdateButton />
         </div>
       )}
     </aside>
@@ -273,5 +262,43 @@ function AccountMenu() {
         </div>
       )}
     </div>
+  );
+}
+
+function SidebarUpdateButton() {
+  const updateStatus = useStore((s) => s.updateStatus);
+  const updateChecking = useStore((s) => s.updateChecking);
+  const updateInstall = useStore((s) => s.updateInstall);
+  const updateError = useStore((s) => s.updateError);
+  const control = sidebarUpdateControl(updateStatus, updateChecking, updateInstall, updateError);
+  if (control.kind === "hidden") return null;
+
+  const isBusy = control.kind === "checking" || control.kind === "installing";
+  const className = `sidebar-update-button${control.kind === "ready" ? " ready" : ""}${isBusy ? " busy" : ""}`;
+
+  const handleClick = () => {
+    if (isBusy) return;
+    if (control.kind === "check") {
+      void checkForUpdates();
+      return;
+    }
+    if (control.canInstall) {
+      void installAvailableUpdate();
+    } else {
+      openSettings({ section: "updates" });
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={control.label}
+      title={control.tooltip}
+      aria-disabled={isBusy || undefined}
+      onClick={handleClick}
+    >
+      <Icon name={control.icon} size={16} />
+    </button>
   );
 }

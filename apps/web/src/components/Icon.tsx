@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleArrowUp,
   Clock,
   CodeXml,
   Copy,
@@ -37,6 +38,7 @@ import {
   Play,
   Plug,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shuffle,
@@ -109,6 +111,8 @@ const icons = {
   upload: Upload,
   shuffle: Shuffle,
   spinner: LoaderCircle,
+  refresh: RefreshCw,
+  "update-ready": CircleArrowUp,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

@@ -303,12 +303,16 @@ from `releases/latest/download/`.
 
 - **Check.** Off by default. The host owner turns on **Check automatically** (10 seconds
   after start, then hourly on Stable and every 15 minutes on Dev, with backoff after a
-  failure) or presses **Check now** in **Settings → Updates**. A check sends `If-None-Match`
-  and treats 304 as no change. It offers the channel's build whenever that build is not the
-  running one, and asks first when it is older. `STAF_DISABLE_UPDATES=1` and source runs
-  turn the updater off.
-- **Install.** Only under `staf service` (`STAF_SERVICE` is set), with a writable binary,
-  and never to a build whose schema is older than the database. Staf downloads to
+  failure), presses **Check now** in **Settings → Updates**, or clicks the update icon
+  beside their profile name in the sidebar footer. That sidebar icon shows a check button
+  when idle, a spinner while checking or installing, and an update-ready icon when a build
+  is available. A check sends `If-None-Match` and treats 304 as no change. It offers the
+  channel's build whenever that build is not the running one. `STAF_DISABLE_UPDATES=1` and
+  source runs turn the updater off.
+- **Install.** Installing from either the sidebar icon or **Settings → Updates** asks for
+  confirmation in Staf's dialog first, with an explicit warning when the target build is
+  older. Installs run only under `staf service` (`STAF_SERVICE` is set), with a writable
+  binary, and never to a build whose schema is older than the database. Staf downloads to
   `updates/`, checks size and SHA-256, backs up `staf.db` to `backups/before-<version>/`,
   checks the new binary's `version --json`, keeps the old binary as `staf.previous`,
   renames the new one into place, and exits so that the service manager starts it.

@@ -250,11 +250,19 @@ and nothing about your household. Set `STAF_DISABLE_UPDATES=1` and rerun
 
 ### Updating from the app
 
-When a check finds a newer build, the host owner sees **Update ready** with the new version
-above **Settings** at the bottom of the sidebar. It appears in every open tab as soon as the
-check finishes, and other people in the household never see it. Clicking it opens
-**Settings → Updates**, which shows the version, a link to its release notes, and **Update and
-restart**. Staf then:
+On a host with updates enabled, the host owner sees an update icon on the right side of the
+sidebar footer beside their profile name. Other people in the household never see it.
+
+- When idle, clicking the icon checks for updates and shows a spinner while the check runs.
+- When a check finds another build, the icon switches to an update-ready mark in every open
+  tab, and its tooltip names the version. Clicking it opens a confirmation dialog to install
+  that build and restart the host (or opens **Settings → Updates** when the host cannot
+  install updates directly).
+- You can also open **Settings → Updates** to see the running version, when the host was
+  last updated, the release notes link, and the **Update and restart** button.
+
+After you confirm the update in Staf's dialog, the sidebar icon spins with the current step
+in its tooltip, and Staf:
 
 1. Reads the manifest again and checks its Ed25519 signature against the public key in the
    build. It refuses a build whose database schema is older than your database.
@@ -265,8 +273,9 @@ restart**. Staf then:
 5. Keeps the old binary as `staf.previous` next to it, renames the new one into place, and
    exits. launchd or systemd starts the new build.
 
-The page shows each step, waits for the host to come back, reloads, and shows
-"Updated to <version>". Clicks during an install join the same install.
+The page follows each step, waits for the host to come back, reloads, and shows "Updated to
+<version>" in **Settings → Updates** when that pane was open. Clicks during an install join
+the same install.
 
 Staf installs updates only when it runs under `staf service`, because it relies on the
 service manager to start it again. Its binary and the binary's folder must be writable by

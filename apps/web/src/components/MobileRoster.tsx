@@ -409,7 +409,9 @@ function Highlight({ text, query }: { text: string; query: string }) {
 /** The signed-in person, with a menu for Settings, a ready update, and signing out. */
 function AccountMenu() {
   const auth = useAuth();
-  const updateReady = useStore((s) => s.updateReady);
+  const updateStatus = useStore((s) => s.updateStatus);
+  const updateInstall = useStore((s) => s.updateInstall);
+  const updateReady = updateStatus && !updateStatus.progress && !updateInstall ? updateStatus.available : null;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useDismiss(open, root, () => setOpen(false));

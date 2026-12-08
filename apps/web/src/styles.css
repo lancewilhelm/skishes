@@ -2632,6 +2632,9 @@ button.activity-head:hover {
 /* Sidebar footer */
 
 .sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding: 8px;
   border-top: 1px solid var(--line);
 }
@@ -2654,6 +2657,8 @@ button.activity-head:hover {
 
 .account-menu {
   position: relative;
+  flex: 1;
+  min-width: 0;
 }
 
 .account-menu-list {
@@ -2674,8 +2679,32 @@ button.activity-head:hover {
   line-height: 1;
 }
 
-.sidebar-update {
+.sidebar-update-button {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.sidebar-update-button:hover:not(.busy) {
+  background: var(--hover);
   color: var(--text);
+}
+
+.sidebar-update-button.ready,
+.sidebar-update-button.ready:hover {
+  color: var(--link);
+}
+
+.sidebar-update-button.busy {
+  cursor: default;
+}
+
+.sidebar-update-button.busy svg {
+  animation: mobile-spin 1.2s linear infinite;
 }
 
 .sidebar-update-dot {
@@ -2685,23 +2714,6 @@ button.activity-head:hover {
   margin: 0 4px;
   border-radius: 50%;
   background: var(--link);
-}
-
-.sidebar-update-text {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.25;
-}
-
-.sidebar-update-version {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 button.link {
@@ -4822,13 +4834,15 @@ button.link {
   white-space: nowrap;
 }
 
-.secrets-head h3 {
+.secrets-head h3,
+.secrets-intro h3 {
   margin: 0 0 4px;
   font-size: 15px;
   font-weight: 600;
 }
 
-.secrets-head .field-note {
+.secrets-head .field-note,
+.secrets-intro .field-note {
   margin: 0;
   line-height: 1.5;
 }
@@ -5079,6 +5093,7 @@ button.link {
 }
 
 .sidebar-person-name {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -5163,36 +5178,46 @@ button.link {
   flex-wrap: wrap;
 }
 
-.update-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 16px;
-  margin: 10px 0 0;
-  font-size: 14px;
+.updates-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.update-facts dt {
-  color: var(--muted);
+.updates-header h3 {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.update-facts dd {
+.update-version {
   margin: 0;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.update-version code {
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.update-done {
-  margin-top: 12px;
+.update-last-applied {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.update-last-applied.ok {
+  color: var(--ok, #2e9e5b);
 }
 
 .update-channels {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-bottom: 16px;
 }
 
-.updates-pane .connection-switch {
-  margin-bottom: 16px;
+.updates-pane .update-available {
+  margin-bottom: 0;
 }
 
 .update-check-row {
@@ -5200,7 +5225,6 @@ button.link {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
 }
 
 .update-check-row .field-note {

@@ -1,17 +1,23 @@
 # Updates
 
-The host owner opens **Settings → Updates**, sees this host's version, channel, and commit,
-presses **Check now**, and sees a newer build with a link to its release. **Update and
-restart** shows each step, waits while the service restarts the host, reloads, and shows
-"Updated to <version>". `staf update rollback` puts the previous build back. Nothing is
-fetched until the owner checks or turns on automatic checks.
+The host owner checks for updates from the icon button beside their profile name in the
+sidebar footer or from **Settings → Updates**, sees this host's version (including channel
+and commit) and last-updated line directly under the heading, and sees a newer build with a
+link to its release. Clicking the ready icon in the sidebar or **Update and restart** asks
+for confirmation in Staf's dialog, then shows each step, waits while the service restarts
+the host, reloads, and shows "Updated to <version>". `staf update rollback` puts the
+previous build back. Nothing is fetched until the owner checks or turns on automatic checks.
 
 ## Sub-features
 
-- `updates-panel`: the Updates pane shows the version, channel, and commit, and only the owner sees it.
-- `updates-no-fetch`: the release server receives no request before the owner presses Check now.
-- `updates-check`: Check now offers the channel's newer build and links to its release.
-- `updates-apply`: Update and restart installs the build, and the page comes back on the new version.
+- `updates-panel`: the Updates pane shows the version (with channel and commit) and
+  last-updated line directly under its heading, and only the owner sees it.
+- `updates-no-fetch`: the release server receives no request before the owner presses Check now
+  or clicks the sidebar check icon.
+- `updates-check`: Check now (or the sidebar check icon) offers the channel's newer build,
+  links to its release, and switches the sidebar icon to the update-ready state.
+- `updates-apply`: Update and restart (or the update-ready sidebar icon) asks for
+  confirmation, installs the build, and brings the page back on the new version.
 - `updates-older`: switching to a channel whose build is older asks for confirmation in Staf's
   own dialog first.
 - `updates-cli`: `staf update status` and `staf update apply` report and install through the host.
@@ -19,9 +25,10 @@ fetched until the owner checks or turns on automatic checks.
 
 ## How to get to it (user POV)
 
-- Web app: the account button at the bottom of the sidebar (`Owner`), then **Settings** in its
-  menu, then **Updates** (host owner only). Once a newer build is found, **Update ready** above
-  the account button opens the same pane.
+- Web app: the update icon button beside the profile name (`Owner`) at the bottom of the
+  sidebar checks for updates when idle, spins while checking or installing, and prompts to
+  install when an update is ready. To open the full settings view, click the account button
+  (`Owner`), then **Settings**, then **Updates** (host owner only).
 - CLI: `staf update [status|check|apply|rollback] [--channel dev|stable] [--allow-older]`, run as
   the installed binary.
 
@@ -35,20 +42,22 @@ with its service file in `<run>/service`), and dev build 2, which it signs with
 systemd entries are untouched. Below, `E=$STAF_VERIFY_RUN/evidence/updates`.
 
 1. `updates-no-fetch`: `$V updates requests` prints `[]`.
-2. `updates-panel`: `$V browser start`, `$V browser open /`,
+2. `updates-panel`: `$V browser start`, `$V browser open /`. Verify the sidebar footer shows
+   the `Check for updates` icon button beside `Owner`. Then
    `$V browser click --role button --name Owner`, `$V browser click --role menuitem --name Settings`,
    `$V browser click --role button --name Updates`,
-   `$V browser wait --text "This host"`. Save `$V browser snapshot --path $E/01-before.aria.txt` and
-   `$V browser screenshot --path $E/01-before.png`. It shows `0.2.0-dev.1+<commit>`, Dev, and the
-   commit, with **Check automatically** off.
+   `$V browser wait --text "0.2.0-dev.1"`. Save `$V browser snapshot --path $E/01-before.aria.txt` and
+   `$V browser screenshot --path $E/01-before.png`. Directly under the `Updates` heading, it shows
+   `Version 0.2.0-dev.1+<commit>` and `Not updated yet.`, with **Check automatically** off.
 3. `updates-check`: `$V browser click --role button --name "Check now"`, then
    `$V browser wait --text "is available"`. The pane names `0.2.0-dev.2+<commit>` with a
-   **Release notes** link and an **Update and restart** button. The sidebar shows **Update ready**
-   with that version above the account button without a reload, and clicking it opens
-   Settings → Updates.
+   **Release notes** link and an **Update and restart** button. The sidebar footer icon switches
+   to `Update ready: 0.2.0-dev.2+<commit>` without a reload.
    `$V updates requests` now lists
    `manifest.json` and `manifest.json.sig`, each with the user agent `staf/<version> (dev)`.
 4. `updates-apply`: `$V browser click --role button --name "Update and restart"`, then
+   `$V browser wait-role --role dialog --name "Update Staf?"`, then confirm with
+   `$V browser click --role button --name "Update and restart"` inside the dialog. Wait with
    `$V browser wait --text "Updated to 0.2.0-dev.2" --timeout 90000`. Save the `04-after` snapshot
    and screenshot. Second view: `ls <run>/install/bin` shows `staf` and `staf.previous`, and
    `<run>/home/backups/before-0.2.0-dev.2+<commit>/staf.db` exists.

@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Updates live in one sidebar icon, and every install asks first
+
+The **Update ready** banner above the account button is gone. An icon on the right of the
+profile row now shows the update state: a refresh icon that checks when clicked, a spinner
+while a check or install runs, and an arrow when a build is ready. Its tooltip names the
+version or the current install step. An install from the icon or from **Settings → Updates**
+now always opens Staf's confirm dialog, because it restarts the host for everyone in the
+household. Before, only an older build asked first. **Settings → Updates** drops its
+explanation of how checks work, which lives in `docs/deployment.md`, and its "This host" card.
+The version line and the last-updated line now sit under the heading.
+
 ## 2026-12-08. Clear the status row when a reply ends
 
 The status row above the message box now clears as soon as the reply ends. Holding
