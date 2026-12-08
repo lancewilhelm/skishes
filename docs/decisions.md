@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. The phone sidebar opens in full
+
+The phone drawer opens with agent names and the full set of controls. The button at
+the top closes the drawer, so the conversation can use the whole screen. The browser
+applies the saved avatar-only layout on desktop.
+
 ## 2026-12-07. Retry transient provider failures, heal rejected history items, and spill long command output
 
 Long turns across different model providers previously failed on single transient network
