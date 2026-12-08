@@ -6745,16 +6745,11 @@ button.link {
     padding-top: 8px;
   }
 
-  /* Each page leaves room for the header, and conversations scroll beneath it. The dock
-     overlaps the end of the conversation, so the bottom padding is the gap above the message box. */
+  /* Each page leaves room for the header, and conversations scroll beneath it. */
   .app.phone .main-body > .chat > .messages {
     padding-top: calc(var(--head-space) + 12px);
-    padding-bottom: 16px;
+    padding-bottom: 56px;
     scrollbar-width: none;
-  }
-
-  .app.phone .main-body > .chat > .messages > .column > :last-child {
-    margin-bottom: 0;
   }
 
   .app.phone .main-body > .chat > .threads-toolbar {
@@ -6783,16 +6778,10 @@ button.link {
   .app.phone .main-body > .chat > .dock {
     position: relative;
     z-index: 11;
-    margin-top: -28px;
-    padding: 28px 0 calc(max(var(--safe-bottom), 10px) + 6px);
+    margin-top: -44px;
+    padding: 44px 0 calc(max(var(--safe-bottom), 10px) + 6px);
     background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent) 46%, var(--bg));
     pointer-events: none;
-  }
-
-  /* While the person types, the keyboard covers the home indicator, so the message box sits
-     just above the keyboard. */
-  .app.phone .main-body > .chat > .dock:has(.composer:focus-within) {
-    padding-bottom: 8px;
   }
 
   .app.phone .dock .column > * {
