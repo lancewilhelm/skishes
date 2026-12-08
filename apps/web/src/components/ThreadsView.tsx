@@ -56,6 +56,7 @@ export function ThreadsView() {
       <div className="dock">
         <div className="column">
           <Composer
+            agentId={agentId}
             running={false}
             placeholder={`Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}

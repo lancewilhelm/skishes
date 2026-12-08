@@ -35,10 +35,11 @@ type ReplyStatus = keyof typeof REPLY_STATUS_LABELS;
  */
 export function ChatView() {
   const page = useStore((s) => s.view.page.kind);
+  const agentId = useStore((s) => s.view.agentId);
   const threadId = useStore(openConversation);
   const empty = useStore((s) => !threadId || !s.messages[threadId]?.length);
   const agents = useStore((s) => s.agents);
-  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
+  const name = agents.find((agent) => agent.id === agentId)?.name ?? "Staf";
   const isFeed = page === "feed";
 
   if (page === "new-thread" || (isFeed && empty)) {
@@ -47,6 +48,7 @@ export function ChatView() {
         <div className="column hero">
           <h1>{name}</h1>
           <Composer
+            agentId={agentId}
             running={false}
             autoFocus
             placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
@@ -64,6 +66,7 @@ export function ChatView() {
   return (
     <main className="chat">
       <Conversation
+        agentId={agentId}
         threadId={threadId}
         placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
         onSend={(text, files) => void sendMessage(text, files)}
@@ -79,12 +82,14 @@ export function ChatView() {
  * Without a thread, it shows only the message box.
  */
 export function Conversation({
+  agentId,
   threadId,
   placeholder,
   onSend,
   onStop,
   meta,
 }: {
+  agentId: string | null;
   threadId: string | null;
   placeholder: string;
   onSend: (text: string, files: File[]) => void;
@@ -189,7 +194,7 @@ export function Conversation({
               />
             )}
           </div>
-          <Composer running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
+          <Composer agentId={thread?.agentId ?? agentId} running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
           {meta && <div className="composer-meta">{meta}</div>}
         </div>
       </div>

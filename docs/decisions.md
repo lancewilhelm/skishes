@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. The composer can autocomplete agent mentions
+
+The picker uses the signed-in person's current roster so that they can refer to another
+agent by name. A selection inserts `@Name` as text and adds a removable chip to the draft.
+The conversation still belongs to its current agent, which decides whether to contact a
+mentioned agent through its existing tools.
+
 ## 2026-12-07. A long press opens message actions on touch screens
 
 On a phone, the hidden footer still took up space under every message and left large gaps
