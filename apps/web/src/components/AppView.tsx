@@ -1,7 +1,7 @@
 import { APP_RECORD_COLLECTION, isAppRecordId, type AppSource, type AppVersion } from "@staf/protocol";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
-import { useNow } from "../hooks.ts";
+import { PHONE_LAYOUT, useNow } from "../hooks.ts";
 import { formatThreadAge } from "../sidebar.ts";
 import {
   api,
@@ -21,8 +21,6 @@ import {
 import { Conversation } from "./ChatView.tsx";
 import { Icon } from "./Icon.tsx";
 
-const PHONE = "(max-width: 760px)";
-
 /**
  * An agent's personal app in a sandboxed frame. The frame reloads when the agent saves a
  * newer version, and its page reads and writes the app's records through `window.staf`.
@@ -38,7 +36,7 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
 
   const choose = (version: number | null) => {
     setViewing(version === app?.version ? null : version);
-    if (window.matchMedia(PHONE).matches) toggleAppPanel("history");
+    if (window.matchMedia(PHONE_LAYOUT).matches) toggleAppPanel("history");
   };
 
   const restore = async (version: number) => {

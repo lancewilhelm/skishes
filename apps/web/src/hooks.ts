@@ -1,4 +1,37 @@
-import { type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent,
+  type RefObject,
+  type SyntheticEvent,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+/** The phone layout's media query. styles.css uses the same width. */
+export const PHONE_LAYOUT = "(max-width: 760px)";
+
+function phoneQuery(): MediaQueryList | null {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(PHONE_LAYOUT)
+    : null;
+}
+
+export function subscribeToPhoneLayout(onChange: () => void): () => void {
+  const query = phoneQuery();
+  query?.addEventListener("change", onChange);
+  return () => query?.removeEventListener("change", onChange);
+}
+
+/** Whether the viewport is currently phone width. */
+export function isPhoneViewport(): boolean {
+  return phoneQuery()?.matches ?? false;
+}
+
+/** Whether the window is phone width, updated when it crosses the breakpoint. */
+export function usePhoneLayout(): boolean {
+  return useSyncExternalStore(subscribeToPhoneLayout, isPhoneViewport, () => false);
+}
 
 /** The current time, refreshed on an interval so that relative labels stay current. */
 export function useNow(intervalMs: number): number {

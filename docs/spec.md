@@ -184,9 +184,31 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   The bottom of the sidebar shows the signed-in person, and their menu opens
   **Settings** and **Sign out** (when sign-in is on). On desktop, **Collapse sidebar**
   leaves one avatar button per agent and a control to expand the sidebar. The current
-  agent stays highlighted, and the browser saves the layout choice. On a phone,
-  **Open menu** shows the full sidebar as a drawer. **Close sidebar**, tapping outside
-  the drawer, or selecting an agent closes it completely.
+  agent stays highlighted, and the browser saves the layout choice. Phones have no
+  sidebar. They use the roster, described in the next item.
+- **Phone layout.** On a screen 760px wide or narrower, Staf opens to the **roster**, a
+  list of every agent with its live avatar, the time of its latest activity, and either
+  the thread that it is working on or its latest message. Each row has the same status dot
+  as the sidebar, and an amber badge on the avatar shows that the agent waits for the
+  person. A glass bar at the top holds the account menu (Settings, a ready update, and
+  Sign out) and `+` for **New agent**. A glass bar at the bottom holds **All apps**, a
+  grid of every agent's apps with the newest first, and **Search**. Search finds agents,
+  thread titles, apps, and the text of messages in conversations that the device has
+  already loaded. The roster, All apps, and Search share the root address `/`, so the
+  browser's back gesture from an agent returns to them.
+  - **An agent's page** has a floating header. **Back to agents** shows how many other
+    agents have a status dot or a running thread. The agent's avatar and name, and the
+    **Agent menu** button, open the agent sheet. The sheet switches between **Feed**,
+    **Threads**, and **Apps**, and opens the agent's Memory, Tools, Connections,
+    Schedules, Artifacts, and Profile settings. A thread's header has **Back to threads**,
+    the title, and the ⋯ menu. An app's header has a way back, its name, and **Chat**,
+    **Source**, and **History**. An app opened from All apps or Search goes back there.
+  - **The message box** floats over the conversation, with `+` to attach a file and the
+    model picker beside **Send**. The conversation scrolls under the header and the
+    message box, and wide tables and code scroll inside their bubble.
+  - **Colors.** Dark mode uses a black canvas, which turns off the pixels of an OLED
+    screen, with dark grey bubbles. Light mode uses a white canvas with light grey
+    bubbles. The header, the bars, and the message box use translucent glass.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a conversation, the step summary and the status row show the
@@ -376,7 +398,8 @@ Each slice is used live before the next one starts.
        The fonts are bundled OFL webfonts with the weights that the app uses (see
        `apps/web/public/fonts/LICENSES.txt`). The host serves them at `/fonts/`, and the
        browser downloads only the fonts that a page uses.
-     - On phones, the agents sit in the same slide-out sidebar above the conversations.
+     - On phones, the agents sat in the same slide-out sidebar above the conversations.
+       The roster replaced it (see [Interface](#interface)).
 2. **Scheduled tasks, unified Inbox, and agent settings.**
    - 2a: host-synced user preferences and the dedicated agent settings panel. Done.
      - **User-scoped preferences:** Store theme, font, and sidebar mode in
@@ -739,9 +762,9 @@ Inbox and the two sidebar modes.
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
-  the tabs sit at the right edge of the screen with space for the safe area. Click or tap
-  the avatar or name to open the agent's **Profile**. On a device with a mouse, the
-  cursor changes to a pointer when you hover over either one.
+  the agent sheet holds these pages instead of tabs (see **Phone layout** under
+  [Interface](#interface)). On desktop, click the avatar or name to open the agent's
+  **Profile**. With a mouse, the cursor changes to a pointer when you hover over either one.
 - **Threads tab.** The Threads tab lists every thread for the agent, open and settled, with
   where each one started. It has a search box when there are threads to search.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message

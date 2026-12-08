@@ -1,8 +1,9 @@
 import type { ThreadSummary } from "@staf/protocol";
 import { useState } from "react";
-import { useLongPress, useNow } from "../hooks.ts";
+import { useLongPress, useNow, usePhoneLayout } from "../hooks.ts";
 import { threadDot, threadGroups, threadOriginLabel, threadTimeLabel } from "../sidebar.ts";
 import { openThread, sendMessage, startThread, useStore } from "../store.ts";
+import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
@@ -18,6 +19,7 @@ export function ThreadsView() {
   const shown = query.trim() ? threadGroups(threads, agentId, query) : all;
   const total = all.open.length + all.settled.length;
   const now = useNow(threads.some((thread) => thread.status === "running") ? 1000 : 30_000);
+  const isPhone = usePhoneLayout();
 
   return (
     <main className="chat threads-view">
@@ -61,8 +63,9 @@ export function ThreadsView() {
             placeholder={`Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
+            accessory={isPhone ? <ChatPill direction="up" /> : undefined}
           />
-          <ComposerMeta direction="up" threadId={null} modelPicker />
+          <ComposerMeta direction="up" threadId={null} modelPicker={!isPhone} />
         </div>
       </div>
     </main>

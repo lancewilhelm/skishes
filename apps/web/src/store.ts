@@ -51,6 +51,8 @@ import {
 import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest } from "./transcript.ts";
+import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
+import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
 import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import {
@@ -291,12 +293,12 @@ let state: State = {
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<State> | ((current: State) => Partial<State>)): void {
-  const prevThread = openConversation(state);
+  const prevThread = visibleConversation(state);
   const prevAuthed = Boolean(state.auth?.authenticated);
   const next = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...next };
   for (const listener of listeners) listener();
-  if (openConversation(state) !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
+  if (visibleConversation(state) !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
     syncPushPresence();
   }
 }
@@ -362,6 +364,10 @@ export function usePeople(): PersonSummary[] {
 /** The thread that the composer sends to: the open thread or the agent's feed. */
 export function openConversation(s: State): string | null {
   return conversationId(s.view, s.feeds);
+}
+
+function visibleConversation(s: State): string | null {
+  return visibleConversationId(openConversation(s), location.pathname, isPhoneViewport());
 }
 
 /** The current state, for code outside React components. */
@@ -435,15 +441,23 @@ function report(error: unknown): void {
 
 // Navigation
 
+interface NavigateOptions {
+  replace?: boolean;
+  keepPath?: boolean;
+  historyState?: unknown;
+}
+
 /**
  * Shows a view without loading anything. A change of agent is remembered in this browser,
- * and the next new thread starts from that agent's last choice.
+ * and the next new thread starts from that agent's last choice. `keepPath` leaves the
+ * address as it is.
  */
-function showView(view: View, options: { replace?: boolean } = {}): void {
+function showView(view: View, options: NavigateOptions = {}): void {
   const path = pathForView(view);
-  if (location.pathname !== path) {
-    if (options.replace) history.replaceState(null, "", path);
-    else history.pushState(null, "", path);
+  if (!options.keepPath && location.pathname !== path) {
+    const entryState = options.historyState ?? null;
+    if (options.replace) history.replaceState(entryState, "", path);
+    else history.pushState(entryState, "", path);
   }
   if (view.agentId !== state.view.agentId) rememberAgent(view.agentId);
   set({
@@ -455,6 +469,7 @@ function showView(view: View, options: { replace?: boolean } = {}): void {
     appSource: false,
     error: null,
   });
+  syncPushPresence();
 }
 
 function loadView(view: View): void {
@@ -466,21 +481,36 @@ function loadView(view: View): void {
   if (view.agentId) void loadApps(view.agentId);
 }
 
-function navigate(view: View, options: { replace?: boolean } = {}): void {
+function navigate(view: View, options: NavigateOptions = {}): void {
   showView(view, options);
   loadView(view);
 }
 
 /** Opens one of an agent's pages: its feed unless another page is named. */
-export function openAgent(agentId: string, page: View["page"] = { kind: "feed" }): void {
-  navigate({ agentId, page });
+export function openAgent(
+  agentId: string,
+  page: View["page"] = { kind: "feed" },
+  options: Pick<NavigateOptions, "historyState"> = {},
+): void {
+  navigate({ agentId, page }, options);
+}
+
+/** Moves to the root address, where a phone lists the agents, and resets any open sub-page to the feed. */
+export function openRoot(): void {
+  if (location.pathname !== "/") {
+    history.pushState(null, "", "/");
+  }
+  showView(feedView(state.view.agentId), { keepPath: true });
 }
 
 /** Opens a thread. The agent's feed opens as the feed, not as a thread. */
-export function openThread(id: string): void {
+export function openThread(id: string, options: Pick<NavigateOptions, "historyState"> = {}): void {
   const thread = state.threads.find((t) => t.id === id);
   const agentId = thread?.agentId ?? state.view.agentId;
-  navigate(thread?.source === "feed" ? feedView(agentId) : { agentId, page: { kind: "thread", threadId: id } });
+  navigate(
+    thread?.source === "feed" ? feedView(agentId) : { agentId, page: { kind: "thread", threadId: id } },
+    options,
+  );
 }
 
 /** Opens an empty page that starts a new thread with an agent, the current one by default. */
@@ -495,9 +525,11 @@ function leaveThread(id: string): void {
   }
 }
 
+// The browser has already moved to the path, so it stays. A phone shows the roster at the
+// root, which needs the root to keep its own address.
 window.addEventListener("popstate", () => {
   const view = viewFromPath(location.pathname, state.view.agentId);
-  showView(view);
+  showView(view, { keepPath: true });
   loadView(view);
 });
 
@@ -616,12 +648,19 @@ async function loadApps(agentId: string): Promise<void> {
     if (!newest()) return;
     set((current) => ({ apps: { ...current.apps, [agentId]: list } }));
     const { agentId: openAgentId, page } = state.view;
-    if (openAgentId === agentId && page.kind === "app" && !list.some((app) => app.slug === page.slug)) {
+    const onPhoneRoot = isPhoneViewport() && initialMobileSurface(location.pathname).kind !== "agent";
+    if (!onPhoneRoot && openAgentId === agentId && page.kind === "app" && !list.some((app) => app.slug === page.slug)) {
       navigate({ agentId, page: { kind: "apps" } }, { replace: true });
     }
   } catch (error) {
     report(error);
   }
+}
+
+/** Loads the apps of each agent whose list has not loaded yet, for All apps and Search on a phone. */
+export async function loadAllApps(): Promise<void> {
+  const missing = state.agents.filter((agent) => !(agent.id in state.apps));
+  await Promise.all(missing.map((agent) => loadApps(agent.id)));
 }
 
 /** Loads an agent's feed. The host creates the feed the first time that it is asked for. */
@@ -1316,21 +1355,39 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
   if (!newest()) return;
   set((current) => {
     const panel = current.agentPanel;
+    const liveIds = new Set(agents.map((agent) => agent.id));
+    const apps: Record<string, AppSummary[]> = {};
+    for (const [id, list] of Object.entries(current.apps)) {
+      if (liveIds.has(id)) apps[id] = list;
+    }
     return {
       agents,
       agentsLoaded: true,
-      agentPanel: panel?.mode === "edit" && !agents.some((agent) => agent.id === panel.agentId) ? null : panel,
+      apps,
+      agentPanel: panel?.mode === "edit" && !liveIds.has(panel.agentId) ? null : panel,
     };
   });
   const made = state.onboarding;
   if (made && !agents.some((agent) => agent.id === made.agentId)) setOnboarding(null);
   // A thread's agent is known once the thread loads, so only the other pages move.
   const { view } = state;
-  if (view.page.kind === "thread") return;
-  if (agents.some((agent) => agent.id === view.agentId)) {
-    if (options.openView) loadView(view);
-  } else if (agents[0]) {
-    navigate({ agentId: agents[0].id, page: view.page }, { replace: true });
+  let loadedAppsFor: string | null = null;
+  if (view.page.kind !== "thread") {
+    if (agents.some((agent) => agent.id === view.agentId)) {
+      if (options.openView) {
+        loadView(view);
+        loadedAppsFor = view.agentId;
+      }
+    } else if (agents[0]) {
+      // The root keeps its address, because a phone shows the roster there.
+      navigate({ agentId: agents[0].id, page: view.page }, { replace: true, keepPath: location.pathname === "/" });
+      loadedAppsFor = agents[0].id;
+    }
+  }
+  if (options.openView) {
+    for (const agent of agents) {
+      if (agent.id in state.apps && agent.id !== loadedAppsFor) void loadApps(agent.id);
+    }
   }
 }
 
@@ -1995,13 +2052,13 @@ function reportPresenceNow(threadId: string | null, keepalive = false): void {
 
 function syncPushPresence(): void {
   const activeThreadId =
-    state.auth?.authenticated && document.visibilityState === "visible" ? openConversation(state) : null;
+    state.auth?.authenticated && document.visibilityState === "visible" ? visibleConversation(state) : null;
   if (activeThreadId !== lastReportedThread) {
     reportPresenceNow(activeThreadId);
   }
   if (activeThreadId && !presenceTimer) {
     presenceTimer = setInterval(() => {
-      const open = openConversation(state);
+      const open = visibleConversation(state);
       if (state.auth?.authenticated && document.visibilityState === "visible" && open) {
         reportPresenceNow(open);
       } else if (presenceTimer) {
@@ -2014,6 +2071,10 @@ function syncPushPresence(): void {
     presenceTimer = null;
   }
 }
+
+subscribeToPhoneLayout(() => {
+  syncPushPresence();
+});
 
 document.addEventListener("visibilitychange", () => {
   syncPushPresence();

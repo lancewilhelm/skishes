@@ -23,6 +23,7 @@ import {
   Inbox,
   LayoutGrid,
   List,
+  LoaderCircle,
   Lock,
   LogOut,
   Mail,
@@ -107,6 +108,7 @@ const icons = {
   image: Image,
   upload: Upload,
   shuffle: Shuffle,
+  spinner: LoaderCircle,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

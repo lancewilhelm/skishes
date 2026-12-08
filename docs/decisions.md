@@ -3,6 +3,34 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Phones use a roster instead of the sidebar drawer
+
+On a phone, the sidebar drawer hid the agents behind a menu button, and the agent header's
+tabs crowded the top of the screen. Phones (760px wide or narrower) now open to a roster of
+agents, and each agent's page has a floating header and a sheet for its pages and settings.
+Desktop is unchanged.
+
+- **The address decides the surface.** An agent or thread address shows that page. The
+  root address `/` shows the roster, All apps, or Search. Links, push notifications, and a
+  new agent open the right page without phone-only state, and the back gesture returns to
+  the roster. For this, the root keeps its address on every screen size: Staf no longer
+  rewrites `/` to the first agent's address on launch or when the browser goes back to it.
+  On desktop, `/` still shows the current agent's feed. Moving back to `/` resets any open
+  sub-page to the feed and clears phone push-notification presence so that the host keeps
+  delivering alerts while the person is on the roster. Back buttons use browser history when
+  the previous entry was a root surface so browser Back does not loop.
+- **Search covers what is loaded.** Search on a phone matches agents, thread titles, and
+  apps from the lists that the web app already has. It matches message text only in
+  conversations that the device has opened, because the host has no search endpoint yet.
+- **Glass over a black canvas.** The header, the bars, and the message box float as
+  translucent glass, so the conversation stays visible under them. Dark mode on a phone
+  uses a black canvas, which turns off the pixels of an OLED screen and matches the status
+  bar.
+- **The model picker moves into the message box** on phones, beside **Send**, because the
+  floating header has no room for it.
+- **This replaces the full phone drawer** from the entry "The phone sidebar opens in full".
+  Phones no longer show the sidebar.
+
 ## 2026-12-08. Compact on context overflow in-loop and preserve tool history across provider switches
 
 Previously, automatic compaction only ran after feed turns, so a regular thread or a

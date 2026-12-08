@@ -1,0 +1,274 @@
+import { describe, expect, test } from "bun:test";
+import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@staf/protocol";
+import {
+  agentRunningThread,
+  allAppsList,
+  appTileHue,
+  initialMobileSurface,
+  matchParts,
+  MOBILE_SEARCH_LIMIT,
+  mobileSearchResults,
+  readMobileHistoryState,
+  rosterAttentionCount,
+  rosterRows,
+  runningLabel,
+  visibleConversationId,
+} from "../src/mobile.ts";
+import { type AgentRow, sidebarModel } from "../src/sidebar.ts";
+
+function makeThread(overrides: Partial<ThreadSummary> & { id: string }): ThreadSummary {
+  return {
+    title: overrides.id,
+    agentId: "rio",
+    harness: "chatgpt",
+    model: null,
+    effort: null,
+    fast: false,
+    source: "chat",
+    taskId: null,
+    app: null,
+    settledAt: null,
+    status: "idle",
+    runningSince: null,
+    createdAt: 0,
+    updatedAt: 0,
+    ...overrides,
+  };
+}
+
+function makeAgent(id: string, name = id): AgentSummary {
+  return { id, name } as AgentSummary;
+}
+
+function makeApp(agentId: string, slug: string, updatedAt: number, name = slug): AppSummary {
+  return { agentId, slug, name, version: 1, updatedAt };
+}
+
+function makeMessage(overrides: Partial<Message> & { id: string; threadId: string; text: string }): Message {
+  return { role: "assistant", activities: [], attachments: [], status: "complete", createdAt: 0, ...overrides };
+}
+
+function row(agent: AgentSummary, overrides: Partial<AgentRow> = {}): AgentRow {
+  return { agent, preview: "", latest: null, dot: null, ...overrides };
+}
+
+const RIO = makeAgent("rio", "Rio");
+const LEDGER = makeAgent("ledger", "Ledger");
+const MARGO = makeAgent("margo", "Margo");
+const ids = (items: Array<{ id: string }>) => items.map((item) => item.id);
+
+describe("initial mobile surface", () => {
+  test("the root opens the roster", () => {
+    expect(initialMobileSurface("/")).toEqual({ kind: "roster" });
+  });
+
+  test("a link to an agent page or a thread opens that page", () => {
+    for (const path of ["/a/rio", "/a/rio/threads", "/a/rio/new", "/a/rio/apps", "/a/rio/apps/budget", "/t/abc"]) {
+      expect(initialMobileSurface(path)).toEqual({ kind: "agent" });
+    }
+  });
+
+  test("an address that names no page opens the roster", () => {
+    expect(initialMobileSurface("/settings")).toEqual({ kind: "roster" });
+    expect(initialMobileSurface("/a/rio/unknown")).toEqual({ kind: "roster" });
+  });
+});
+
+describe("running threads", () => {
+  test("finds the agent's newest running thread, including its feed", () => {
+    const threads = [
+      makeThread({ id: "older run", status: "running", updatedAt: 10 }),
+      makeThread({ id: "feed", source: "feed", status: "running", updatedAt: 30 }),
+      makeThread({ id: "idle", updatedAt: 50 }),
+      makeThread({ id: "other agent", agentId: "ledger", status: "running", updatedAt: 90 }),
+    ];
+    expect(agentRunningThread(threads, "rio")?.id).toBe("feed");
+    expect(agentRunningThread(threads, "ledger")?.id).toBe("other agent");
+    expect(agentRunningThread(threads, "margo")).toBeNull();
+  });
+
+  test("a running thread shows its title, and a running feed says Working", () => {
+    expect(runningLabel(makeThread({ id: "t", title: "Hold tickets" }))).toBe("Hold tickets");
+    expect(runningLabel(makeThread({ id: "f", title: "Rio", source: "feed" }))).toBe("Working…");
+  });
+
+  test("roster rows keep the sidebar row and add the running thread", () => {
+    const threads = [makeThread({ id: "run", status: "running", updatedAt: 5 })];
+    const rows = rosterRows([row(RIO, { preview: "Hi" }), row(LEDGER)], threads);
+    expect(rows.map((item) => [item.agent.id, item.preview, item.running?.id ?? null])).toEqual([
+      ["rio", "Hi", "run"],
+      ["ledger", "", null],
+    ]);
+  });
+});
+
+describe("roster attention count", () => {
+  test("counts other agents with a dot or a running thread", () => {
+    const threads = [
+      makeThread({ id: "running", agentId: "ledger", status: "running" }),
+      makeThread({ id: "waiting", agentId: "margo", pendingRequests: 1 }),
+      makeThread({ id: "proposal", agentId: "rio", pendingProposals: 2 }),
+    ];
+    const agents = [RIO, LEDGER, MARGO, makeAgent("quiet")];
+    const rows = rosterRows(sidebarModel(threads, agents, "rio").agents, threads);
+    expect(rosterAttentionCount(rows)).toBe(3);
+    expect(rosterAttentionCount(rows, "rio")).toBe(2);
+    expect(rosterAttentionCount(rows, "ledger")).toBe(2);
+    expect(rosterAttentionCount(rows, "quiet")).toBe(3);
+  });
+
+  test("is zero when every agent is quiet", () => {
+    expect(rosterAttentionCount(rosterRows([row(RIO), row(LEDGER)], []))).toBe(0);
+  });
+});
+
+describe("all apps", () => {
+  test("lists every agent's apps newest first, with the agent", () => {
+    const apps = {
+      rio: [makeApp("rio", "events", 20), makeApp("rio", "picks", 5)],
+      ledger: [makeApp("ledger", "budget", 40)],
+    };
+    const list = allAppsList(apps, [RIO, LEDGER]);
+    expect(list.map(({ app, agent }) => `${agent.name}/${app.slug}`)).toEqual(["Ledger/budget", "Rio/events", "Rio/picks"]);
+  });
+
+  test("leaves out apps whose agent is gone", () => {
+    const apps = { rio: [makeApp("rio", "events", 1)], gone: [makeApp("gone", "old", 9)] };
+    expect(allAppsList(apps, [RIO]).map(({ app }) => app.slug)).toEqual(["events"]);
+  });
+
+  test("an app keeps the same tile color", () => {
+    expect(appTileHue("budget")).toBe(appTileHue("budget"));
+    expect(appTileHue("budget")).toBeGreaterThanOrEqual(0);
+    expect(appTileHue("budget")).toBeLessThan(360);
+  });
+});
+
+describe("mobile search", () => {
+  const threads = [
+    makeThread({ id: "feed", agentId: "rio", source: "feed", title: "Rio", updatedAt: 1 }),
+    makeThread({ id: "passports", agentId: "margo", title: "Renew Passports", updatedAt: 30 }),
+    makeThread({ id: "photos", agentId: "margo", title: "Passport photos", settledAt: 5, updatedAt: 5 }),
+    makeThread({ id: "dinner", agentId: "rio", title: "NYE dinner", updatedAt: 60 }),
+  ];
+  const rows = [
+    row(RIO, { preview: "weekly picks are in" }),
+    row(MARGO, { preview: "Booked passport appointments" }),
+    row(LEDGER, { preview: "Reconciled" }),
+  ];
+  const messages = {
+    feed: [
+      makeMessage({ id: "m1", threadId: "feed", text: "Bring your **passport** to the clinic", createdAt: 10 }),
+      makeMessage({ id: "m2", threadId: "feed", role: "user", text: "Thanks!", createdAt: 11 }),
+    ],
+    passports: [makeMessage({ id: "m3", threadId: "passports", role: "user", text: "Renew the PASSPORT now", createdAt: 20 })],
+    cards: [makeMessage({ id: "card", threadId: "feed", role: "card", text: "passport card", createdAt: 30 })],
+  };
+  const apps = {
+    margo: [makeApp("margo", "trip-countdown", 7, "Trip countdown")],
+    rio: [makeApp("rio", "passport-checklist", 3, "Checklist")],
+  };
+  const search = (query: string) => mobileSearchResults({ query, rows, threads, messages, apps });
+
+  test("an empty query finds nothing", () => {
+    expect(search("  ")).toEqual({ agents: [], threads: [], messages: [], apps: [] });
+  });
+
+  test("finds agents by name or preview, ignoring case", () => {
+    expect(search("rio").agents.map((item) => item.agent.id)).toEqual(["rio"]);
+    expect(search("PASSPORT").agents.map((item) => item.agent.id)).toEqual(["margo"]);
+  });
+
+  test("finds threads by title, newest first, without feeds", () => {
+    expect(ids(search("passport").threads)).toEqual(["passports", "photos"]);
+    expect(ids(search("rio").threads)).toEqual([]);
+  });
+
+  test("finds loaded messages by their plain text, newest first, with where they are", () => {
+    const found = search("passport").messages;
+    expect(found.map((match) => match.message.id)).toEqual(["m3", "m1"]);
+    expect(found[0]).toMatchObject({ thread: { id: "passports" }, agent: { id: "margo" } });
+    expect(found[1]).toMatchObject({ thread: { id: "feed" }, agent: { id: "rio" }, snippet: "Bring your passport to the clinic" });
+  });
+
+  test("cuts a long message to the words around the match", () => {
+    const long = `${"word ".repeat(40)}the passport is ready${" more".repeat(40)}`;
+    const results = mobileSearchResults({
+      query: "passport",
+      rows,
+      threads,
+      messages: { feed: [makeMessage({ id: "long", threadId: "feed", text: long })] },
+      apps: {},
+    });
+    const snippet = results.messages[0]!.snippet;
+    expect(snippet.startsWith("…")).toBe(true);
+    expect(snippet.endsWith("…")).toBe(true);
+    expect(snippet).toContain("the passport is ready");
+    expect(snippet.length).toBeLessThan(long.length);
+  });
+
+  test("finds loaded apps by name or slug", () => {
+    expect(search("passport").apps.map(({ app }) => app.slug)).toEqual(["passport-checklist"]);
+    expect(search("countdown").apps.map(({ app, agent }) => `${agent.id}/${app.slug}`)).toEqual(["margo/trip-countdown"]);
+  });
+
+  test("shows at most the limit in each section", () => {
+    const many = Array.from({ length: MOBILE_SEARCH_LIMIT + 3 }, (_, index) =>
+      makeThread({ id: `plan ${index}`, title: `Plan ${index}`, updatedAt: index }),
+    );
+    const results = mobileSearchResults({ query: "plan", rows, threads: many, messages: {}, apps: {} });
+    expect(results.threads).toHaveLength(MOBILE_SEARCH_LIMIT);
+    expect(results.threads[0]!.id).toBe(`plan ${MOBILE_SEARCH_LIMIT + 2}`);
+    expect(mobileSearchResults({ query: "plan", rows, threads: many, messages: {}, apps: {} }, 2).threads).toHaveLength(2);
+  });
+
+  test("treats the query as text, not a pattern", () => {
+    const results = mobileSearchResults({
+      query: "(a+",
+      rows: [row(makeAgent("odd", "Odd (a+b)"))],
+      threads: [],
+      messages: {},
+      apps: {},
+    });
+    expect(results.agents.map((item) => item.agent.id)).toEqual(["odd"]);
+  });
+});
+
+describe("match highlighting", () => {
+  test("splits text into matches and the text between, ignoring case", () => {
+    expect(matchParts("Passport photos and passports", "passport")).toEqual([
+      { text: "Passport", match: true },
+      { text: " photos and ", match: false },
+      { text: "passport", match: true },
+      { text: "s", match: false },
+    ]);
+  });
+
+  test("leaves text whole without a query or a match", () => {
+    expect(matchParts("Renew", "")).toEqual([{ text: "Renew", match: false }]);
+    expect(matchParts("Renew", "zz")).toEqual([{ text: "Renew", match: false }]);
+  });
+});
+
+describe("mobile push presence and history state", () => {
+  test("hides conversation presence on a phone at the root path, while desktop keeps it", () => {
+    expect(visibleConversationId("feed-1", "/", true)).toBeNull();
+    expect(visibleConversationId("feed-1", "/a/rio", true)).toBe("feed-1");
+    expect(visibleConversationId("t-1", "/t/t-1", true)).toBe("t-1");
+    expect(visibleConversationId("feed-1", "/", false)).toBe("feed-1");
+    expect(visibleConversationId(null, "/a/rio", true)).toBeNull();
+  });
+
+  test("reads only valid mobile navigation metadata from history.state", () => {
+    expect(readMobileHistoryState(null)).toEqual({});
+    expect(readMobileHistoryState("invalid")).toEqual({});
+    expect(readMobileHistoryState({ stafFromRoot: true, stafAppOrigin: "apps", extra: 1 })).toEqual({
+      stafFromRoot: true,
+      stafAppOrigin: "apps",
+    });
+    expect(readMobileHistoryState({ stafFromRoot: "yes", stafAppOrigin: "search" })).toEqual({
+      stafAppOrigin: "search",
+    });
+    expect(readMobileHistoryState({ stafAppOrigin: "other" })).toEqual({});
+  });
+});

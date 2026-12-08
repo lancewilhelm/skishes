@@ -11,6 +11,7 @@ import {
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@staf/protocol";
+import { PHONE_LAYOUT } from "./hooks.ts";
 
 export type ThemeSetting = ThemePreference;
 export type Theme = "light" | "dark";
@@ -22,8 +23,10 @@ const FONT_KEY = "staf.font";
 const LEGACY_FONT_KEY = "staf.heroFont";
 const SYNCED_KEY = "staf.prefsSynced";
 const dark = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-/** The browser bar color of each theme, the same as `--bg`. */
+const phone = typeof window !== "undefined" ? window.matchMedia(PHONE_LAYOUT) : null;
+/** The browser bar color of each theme, the same as `--bg`, which is deeper on a phone. */
 const BAR_COLORS: Record<Theme, string> = { light: "#f7f7f5", dark: "#101010" };
+const PHONE_BAR_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#000000" };
 
 let currentTheme: ThemePreference = "system";
 
@@ -110,7 +113,7 @@ export function applyTheme(setting: ThemePreference = readCachedPreferences().th
     bar.name = "theme-color";
     document.head.append(bar);
   }
-  bar.content = BAR_COLORS[theme];
+  bar.content = (phone?.matches ? PHONE_BAR_COLORS : BAR_COLORS)[theme];
 }
 
 export function applyFont(font: FontPreference = readCachedPreferences().font): void {
@@ -161,4 +164,5 @@ if (typeof window !== "undefined") {
   dark?.addEventListener("change", () => {
     if (currentTheme === "system") applyTheme("system");
   });
+  phone?.addEventListener("change", () => applyTheme(currentTheme));
 }

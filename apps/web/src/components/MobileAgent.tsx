@@ -1,0 +1,352 @@
+import type { AgentSummary, ThreadSummary } from "@staf/protocol";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { threadGroups } from "../sidebar.ts";
+import {
+  type AgentPanelSection,
+  effortName,
+  modelName,
+  openAgent,
+  openAgentPanel,
+  showAppSource,
+  toggleAppPanel,
+  useStore,
+} from "../store.ts";
+import type { Page, View } from "../view.ts";
+import { AgentAvatar } from "./AgentAvatar.tsx";
+import { Icon, type IconName, ThreadOrigin } from "./Icon.tsx";
+import { ThreadActions } from "./ThreadActions.tsx";
+
+/** The way back from an app that All apps or Search opened. */
+export interface AppReturn {
+  label: string;
+  go: () => void;
+}
+
+/**
+ * An agent's pages on a phone: a floating header over the page, and the agent sheet that
+ * the header opens. The sheet closes when the page changes.
+ */
+export function MobileAgentSurface({
+  notices,
+  page,
+  attention,
+  onRoster,
+  appReturn,
+}: {
+  notices: ReactNode;
+  page: ReactNode;
+  /** How many other agents have something new, shown on the back button. */
+  attention: number;
+  onRoster: () => void;
+  appReturn: AppReturn | null;
+}) {
+  const view = useStore((s) => s.view);
+  const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
+  const [sheetView, setSheetView] = useState<View | null>(null);
+  const sheetOpener = useRef<HTMLElement | null>(null);
+
+  const openSheet = () => {
+    sheetOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSheetView(view);
+  };
+
+  const closeSheet = (restoreFocus: boolean) => {
+    setSheetView(null);
+    const opener = sheetOpener.current;
+    sheetOpener.current = null;
+    if (restoreFocus && opener?.isConnected) {
+      requestAnimationFrame(() => opener.focus());
+    }
+  };
+
+  return (
+    <div className={`main mobile-agent page-${view.page.kind}`}>
+      <MobileAgentHeader
+        view={view}
+        agent={agent}
+        attention={attention}
+        onRoster={onRoster}
+        appReturn={appReturn}
+        onSheet={openSheet}
+      />
+      <div className="main-body">
+        {notices}
+        {page}
+      </div>
+      {agent && sheetView === view && (
+        <AgentSheet
+          agent={agent}
+          page={view.page.kind}
+          onDismiss={() => closeSheet(true)}
+          onNavigate={() => closeSheet(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function MobileAgentHeader({
+  view,
+  agent,
+  attention,
+  onRoster,
+  appReturn,
+  onSheet,
+}: {
+  view: View;
+  agent: AgentSummary | null;
+  attention: number;
+  onRoster: () => void;
+  appReturn: AppReturn | null;
+  onSheet: () => void;
+}) {
+  const { agentId, page } = view;
+  const name = agent?.name ?? "Staf";
+  const thread = useStore((s) => {
+    const id = page.kind === "thread" ? page.threadId : null;
+    return s.threads.find((t) => t.id === id) ?? null;
+  });
+  const appName = useStore((s) => {
+    const slug = page.kind === "app" ? page.slug : null;
+    return s.apps[agentId]?.find((app) => app.slug === slug)?.name ?? null;
+  });
+  const appPanel = useStore((s) => s.appPanel);
+  const sourceOpen = useStore((s) => s.appSource);
+  const attentionId = useId();
+
+  if (page.kind === "feed" || page.kind === "threads" || page.kind === "apps") {
+    const title = page.kind === "feed" ? name : `${name} · ${page.kind === "threads" ? "Threads" : "Apps"}`;
+    return (
+      <header className="mobile-head">
+        <button
+          type="button"
+          className="mobile-glass mobile-back"
+          aria-label="Back to agents"
+          aria-describedby={attention > 0 ? attentionId : undefined}
+          onClick={onRoster}
+        >
+          <Icon name="back" size={22} />
+          {attention > 0 && <span className="mobile-count">{attention}</span>}
+        </button>
+        {attention > 0 && (
+          <span id={attentionId} hidden>
+            {attention === 1 ? "1 other agent has activity" : `${attention} other agents have activity`}
+          </span>
+        )}
+        <button type="button" className="mobile-agent-name" aria-haspopup="dialog" onClick={onSheet}>
+          {agent && <AgentAvatar agent={agent} size={44} className="mobile-agent-avatar" />}
+          <span className="mobile-glass mobile-name-pill">
+            <span className="mobile-name-text">{title}</span>
+            <Icon name="down" size={14} />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="mobile-glass mobile-circle"
+          aria-label="Agent menu"
+          aria-haspopup="dialog"
+          onClick={onSheet}
+        >
+          <Icon name="more" size={20} />
+        </button>
+      </header>
+    );
+  }
+
+  if (page.kind === "thread" || page.kind === "new-thread") {
+    return (
+      <header className="mobile-head">
+        <button
+          type="button"
+          className="mobile-glass mobile-circle"
+          aria-label="Back to threads"
+          onClick={() => openAgent(agentId, { kind: "threads" })}
+        >
+          <Icon name="back" size={22} />
+        </button>
+        <div className="mobile-glass mobile-title">
+          {agent && <AgentAvatar agent={agent} size={26} />}
+          {thread && <ThreadOrigin source={thread.source} size={13} />}
+          <h1>{page.kind === "new-thread" ? "New thread" : (thread?.title ?? "Thread")}</h1>
+          {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
+        </div>
+        {thread ? <ThreadMenu thread={thread} /> : <span className="mobile-head-spacer" />}
+      </header>
+    );
+  }
+
+  return (
+    <header className="mobile-head">
+      <button
+        type="button"
+        className="mobile-glass mobile-circle"
+        aria-label={appReturn?.label ?? "Back to apps"}
+        onClick={appReturn?.go ?? (() => openAgent(agentId, { kind: "apps" }))}
+      >
+        <Icon name="back" size={22} />
+      </button>
+      <div className="mobile-glass mobile-title">
+        <h1>{appName ?? "App"}</h1>
+      </div>
+      <div className="mobile-glass mobile-actions">
+        <button
+          type="button"
+          onClick={() => toggleAppPanel("chat")}
+          aria-pressed={appPanel === "chat"}
+          aria-label="Chat"
+        >
+          <Icon name="chat" size={18} />
+        </button>
+        <button type="button" onClick={() => showAppSource(true)} aria-pressed={sourceOpen} aria-label="Source">
+          <Icon name="code" size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleAppPanel("history")}
+          aria-pressed={appPanel === "history"}
+          aria-label="History"
+        >
+          <Icon name="history" size={18} />
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function ThreadMenu({ thread }: { thread: ThreadSummary }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mobile-thread-menu">
+      <ThreadActions thread={thread} open={open} onOpenChange={setOpen} />
+    </div>
+  );
+}
+
+const SHEET_TILES: Array<{ section: AgentPanelSection; label: string; icon: IconName; hint: string }> = [
+  { section: "memory", label: "Memory", icon: "bookmark", hint: "What it remembers" },
+  { section: "tools", label: "Tools", icon: "tool", hint: "" },
+  { section: "connections", label: "Connections", icon: "chat", hint: "Discord and Slack" },
+  { section: "tasks", label: "Schedules", icon: "clock", hint: "Recurring runs" },
+  { section: "artifacts", label: "Artifacts", icon: "file", hint: "Files it made" },
+  { section: "profile", label: "Profile", icon: "user", hint: "Name, avatar, model" },
+];
+
+/** The agent's pages and settings, in a sheet from the bottom of the screen. */
+function AgentSheet({
+  agent,
+  page,
+  onDismiss,
+  onNavigate,
+}: {
+  agent: AgentSummary;
+  page: Page["kind"];
+  onDismiss: () => void;
+  onNavigate: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const openThreads = useStore((s) => threadGroups(s.threads, agent.id).open.length);
+  const appCount = useStore((s) => s.apps[agent.id]?.length ?? null);
+  const model = useStore((s) => modelName(s.models, agent.harness, agent.model)) ?? agent.model;
+  const toolsOn = Object.values(agent.tools).filter(Boolean).length;
+  const details = [agent.harnessLabel, model, agent.effort ? effortName(agent.effort) : null].filter(Boolean).join(" · ");
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+    return () => {
+      if (element?.open) element.close();
+    };
+  }, []);
+
+  const dismiss = () => {
+    dialog.current?.close();
+    onDismiss();
+  };
+
+  const go = (action: () => void) => () => {
+    dialog.current?.close();
+    onNavigate();
+    action();
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      className="agent-sheet"
+      aria-label={agent.name}
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
+    >
+      <div className="agent-sheet-body mobile-glass">
+        <div className="agent-sheet-grab" aria-hidden="true" />
+        <button type="button" className="agent-sheet-close" aria-label="Close" onClick={dismiss}>
+          <Icon name="close" size={16} />
+        </button>
+        <div className="agent-sheet-head">
+          <AgentAvatar agent={agent} size={60} />
+          <h2>{agent.name}</h2>
+          {details && <p>{details}</p>}
+        </div>
+        <nav className="agent-sheet-nav" aria-label={`${agent.name}'s pages`}>
+          <SheetRow icon="chat" label="Feed" active={page === "feed"} onClick={go(() => openAgent(agent.id))} />
+          <SheetRow
+            icon="list"
+            label="Threads"
+            value={`${openThreads} open`}
+            active={page === "threads"}
+            onClick={go(() => openAgent(agent.id, { kind: "threads" }))}
+          />
+          <SheetRow
+            icon="app"
+            label="Apps"
+            value={appCount === null ? undefined : String(appCount)}
+            active={page === "apps"}
+            onClick={go(() => openAgent(agent.id, { kind: "apps" }))}
+          />
+        </nav>
+        <div className="agent-sheet-tiles">
+          {SHEET_TILES.map((tile) => (
+            <button
+              key={tile.section}
+              type="button"
+              className="agent-sheet-tile"
+              onClick={go(() => openAgentPanel({ mode: "edit", agentId: agent.id, section: tile.section }))}
+            >
+              <Icon name={tile.icon} size={18} />
+              <span className="agent-sheet-tile-label">{tile.label}</span>
+              <span className="agent-sheet-tile-hint">{tile.section === "tools" ? `${toolsOn} on` : tile.hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function SheetRow({
+  icon,
+  label,
+  value,
+  active,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  value?: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="agent-sheet-row" aria-current={active ? "page" : undefined} onClick={onClick}>
+      <Icon name={icon} size={19} />
+      <span className="agent-sheet-row-label">{label}</span>
+      {value !== undefined && <span className="agent-sheet-row-value">{value}</span>}
+      <Icon name={active ? "check" : "chevron"} size={16} />
+    </button>
+  );
+}

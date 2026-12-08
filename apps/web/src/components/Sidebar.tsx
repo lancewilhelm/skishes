@@ -1,5 +1,5 @@
 import type { ThreadSummary } from "@staf/protocol";
-import { Fragment, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import { type AgentRow, agentInitial, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
@@ -16,18 +16,6 @@ import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
 const SIDEBAR_COLLAPSED_KEY = "staf.sidebarCollapsed";
-// Match the drawer breakpoint in styles.css.
-const PHONE_LAYOUT = "(max-width: 760px)";
-
-function subscribeToPhoneLayout(onChange: () => void): () => void {
-  const query = window.matchMedia(PHONE_LAYOUT);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-function readPhoneLayout(): boolean {
-  return window.matchMedia(PHONE_LAYOUT).matches;
-}
 
 function readSidebarCollapsed(): boolean {
   try {
@@ -37,10 +25,8 @@ function readSidebarCollapsed(): boolean {
   }
 }
 
-export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [desktopCollapsed, setDesktopCollapsed] = useState(readSidebarCollapsed);
-  const isPhone = useSyncExternalStore(subscribeToPhoneLayout, readPhoneLayout);
-  const collapsed = !isPhone && desktopCollapsed;
+export function Sidebar() {
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const threads = useStore((s) => s.threads);
   const agents = useStore((s) => s.agents);
   const view = useStore((s) => s.view);
@@ -53,9 +39,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const anyRunning = threads.some((thread) => thread.status === "running");
   const now = useNow(anyRunning ? 1000 : 30_000);
 
-  const toggleDesktopSidebar = () => {
-    const next = !desktopCollapsed;
-    setDesktopCollapsed(next);
+  const toggleSidebar = () => {
+    const next = !collapsed;
+    setCollapsed(next);
     try {
       localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
     } catch {
@@ -63,21 +49,18 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
     }
   };
 
-  const go = (action: () => void) => () => {
-    action();
-    onClose();
-  };
+  const go = (action: () => void) => () => action();
 
-  const toggleLabel = isPhone ? "Close sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar";
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
-    <aside id="agent-sidebar" className={`sidebar${open ? " open" : ""}${collapsed ? " collapsed" : ""}`}>
+    <aside id="agent-sidebar" className={`sidebar${collapsed ? " collapsed" : ""}`}>
       <div className="sidebar-top-actions">
         <button
           type="button"
           className="sidebar-action sidebar-toggle"
-          onClick={isPhone ? onClose : toggleDesktopSidebar}
-          aria-expanded={isPhone ? undefined : !collapsed}
+          onClick={toggleSidebar}
+          aria-expanded={!collapsed}
           aria-label={toggleLabel}
           title={toggleLabel}
         >
@@ -157,7 +140,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
               </span>
             </button>
           )}
-          <AccountMenu onClose={onClose} />
+          <AccountMenu />
         </div>
       )}
     </aside>
@@ -249,7 +232,7 @@ function ThreadRow({
 }
 
 /** The signed-in person, with a menu that opens Settings or signs out. */
-function AccountMenu({ onClose }: { onClose: () => void }) {
+function AccountMenu() {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -257,7 +240,6 @@ function AccountMenu({ onClose }: { onClose: () => void }) {
 
   const choose = (action: () => void) => {
     setOpen(false);
-    onClose();
     action();
   };
   const name = auth?.person?.name ?? "Staf";

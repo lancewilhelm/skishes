@@ -1,6 +1,6 @@
 import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
-import { useNow } from "../hooks.ts";
+import { useNow, usePhoneLayout } from "../hooks.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import {
   loadEarlier,
@@ -15,6 +15,7 @@ import {
 } from "../store.ts";
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { ChatPill } from "./ChatPill.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
@@ -45,6 +46,7 @@ export function ChatView() {
   const agents = useStore((s) => s.agents);
   const name = agents.find((agent) => agent.id === agentId)?.name ?? "Staf";
   const isFeed = page === "feed";
+  const isPhone = usePhoneLayout();
 
   if (page === "new-thread" || (isFeed && empty)) {
     return (
@@ -58,8 +60,9 @@ export function ChatView() {
             placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
+            accessory={isPhone ? <ChatPill direction="down" /> : undefined}
           />
-          <ComposerMeta direction="down" threadId={null} modelPicker />
+          <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone} />
         </div>
       </main>
     );
@@ -108,6 +111,7 @@ export function Conversation({
   const running = thread?.status === "running" || reply !== null;
   const showStatus = reply !== null && agent !== undefined;
   const switches = useSwitchPoints(messages);
+  const isPhone = usePhoneLayout();
   const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
 
@@ -226,8 +230,16 @@ export function Conversation({
             )}
           </div>
           {agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
-          <Composer agentId={thread?.agentId ?? agentId} running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
-          <ComposerMeta direction="up" threadId={threadId} modelPicker={modelPicker} />
+          <Composer
+            agentId={thread?.agentId ?? agentId}
+            running={running}
+            autoFocus
+            placeholder={placeholder}
+            onSend={onSend}
+            onStop={onStop}
+            accessory={isPhone && modelPicker ? <ChatPill direction="up" /> : undefined}
+          />
+          <ComposerMeta direction="up" threadId={threadId} modelPicker={modelPicker && !isPhone} />
         </div>
       </div>
     </>

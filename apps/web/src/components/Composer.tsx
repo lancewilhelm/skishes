@@ -3,6 +3,7 @@ import type { EditorView } from "prosemirror-view";
 import {
   type DragEvent,
   type FormEvent,
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -17,6 +18,7 @@ import {
   type MentionQuery,
   queryAt,
 } from "../composer-mentions.ts";
+import { usePhoneLayout } from "../hooks.ts";
 import { getState, setComposing, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { formatFileSize } from "./Attachments.tsx";
@@ -30,14 +32,36 @@ interface Props {
   placeholder?: string;
   onSend: (text: string, files: File[]) => void;
   onStop: () => void;
+  /** Shown beside the send button, such as the model picker on a phone. */
+  accessory?: ReactNode;
 }
+
+interface Draft {
+  state: EditorState;
+  files: File[];
+}
+
+/**
+ * Unsent text and queued files for each page in this tab. They survive a remount, such as
+ * when the window crosses the phone breakpoint, and a round trip to another page.
+ */
+const drafts = new Map<string, Draft>();
 
 type MentionPicker = { query: MentionQuery; activeId: string | null };
 
-export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop }: Props) {
-  const [text, setText] = useState("");
+export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory }: Props) {
+  const isPhone = usePhoneLayout();
+  const draftKey = useStore((s) => {
+    const { agentId: viewAgentId, page } = s.view;
+    if (page.kind === "thread") return `thread:${page.threadId}`;
+    if (page.kind === "app") return `app:${viewAgentId}/${page.slug}`;
+    return `${page.kind}:${viewAgentId}`;
+  });
+  const [text, setText] = useState(() => drafts.get(draftKey)?.state.doc.textContent ?? "");
   const [picker, setPicker] = useState<MentionPicker | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(() => drafts.get(draftKey)?.files ?? []);
+  const currentFiles = useRef(files);
+  currentFiles.current = files;
   const [dragging, setDragging] = useState(false);
   const editorRef = useRef<EditorView>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -49,6 +73,20 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   const openPicker = picker && (matches.length > 0 || !picker.query.text.includes(" ")) ? picker : null;
   const active = matches.find((agent) => agent.id === openPicker?.activeId) ?? matches[0];
   const optionId = (id: string) => `${listboxId}-${id}`;
+
+  const saveDraft = (state: EditorState | undefined, nextFiles: File[]) => {
+    if (state && (state.doc.textContent !== "" || nextFiles.length > 0)) drafts.set(draftKey, { state, files: nextFiles });
+    else drafts.delete(draftKey);
+  };
+
+  // The editor starts empty, so it takes this page's draft once it mounts and whenever the page changes.
+  useLayoutEffect(() => {
+    const saved = drafts.get(draftKey);
+    editorRef.current?.updateState(saved?.state ?? createComposerState());
+    setText(saved?.state.doc.textContent ?? "");
+    setFiles(saved?.files ?? []);
+    setPicker(null);
+  }, [draftKey]);
 
   useLayoutEffect(() => {
     activeOption.current?.scrollIntoView({ block: "nearest" });
@@ -70,11 +108,17 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   const addFiles = (incoming: FileList | File[]) => {
     const list = Array.from(incoming).filter((file) => file.size > 0);
     if (list.length === 0) return;
-    setFiles((current) => [...current, ...list]);
+    updateFiles([...currentFiles.current, ...list]);
   };
 
   const removeFile = (index: number) => {
-    setFiles((current) => current.filter((_, i) => i !== index));
+    updateFiles(currentFiles.current.filter((_, i) => i !== index));
+  };
+
+  const updateFiles = (next: File[]) => {
+    currentFiles.current = next;
+    setFiles(next);
+    saveDraft(editorRef.current?.state, next);
   };
 
   const submit = (event?: FormEvent) => {
@@ -83,6 +127,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
     const value = (editor?.state.doc.textContent ?? "").trim();
     if ((!value && files.length === 0) || running) return;
     onSend(value, files);
+    drafts.delete(draftKey);
     editor?.updateState(createComposerState());
     setText("");
     setPicker(null);
@@ -90,7 +135,10 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   };
 
   const onEdit = (state: EditorState, edited: boolean, composing: boolean) => {
-    if (edited) setText(state.doc.textContent);
+    if (edited) {
+      setText(state.doc.textContent);
+      saveDraft(state, currentFiles.current);
+    }
     const query = composing ? null : queryAt(state);
     setPicker((current) => {
       if (!query || (!current && !edited)) return null;
@@ -232,7 +280,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
           aria-label="Attach files"
           title="Attach files"
         >
-          <Icon name="paperclip" size={18} />
+          <Icon name={isPhone ? "plus" : "paperclip"} size={isPhone ? 20 : 18} />
         </button>
         <ComposerEditor
           editorRef={editorRef}
@@ -246,6 +294,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
           listboxId={active ? listboxId : undefined}
           activeOptionId={active ? optionId(active.id) : undefined}
         />
+        {accessory && <div className="composer-accessory">{accessory}</div>}
         {running ? (
           <button type="button" className="composer-button stop" onClick={onStop} aria-label="Stop the answer">
             <Icon name="stop" size={16} />

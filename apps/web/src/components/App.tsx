@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { usePhoneLayout } from "../hooks.ts";
 import {
   dismissError,
   loadAuthStatus,
@@ -19,13 +19,14 @@ import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon, ThreadOrigin } from "./Icon.tsx";
+import { MobileApp } from "./MobileRoster.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 
 export function App() {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const isPhone = usePhoneLayout();
   const auth = useAuth();
   const bootError = useStore((s) => s.bootError);
   const inviteToken = useStore((s) => s.inviteToken);
@@ -71,25 +72,33 @@ export function App() {
     );
   }
 
+  const pageView =
+    page.kind === "threads" ? (
+      <ThreadsView key={agentId} />
+    ) : page.kind === "apps" ? (
+      <AppsView key={agentId} />
+    ) : page.kind === "app" ? (
+      <AppView key={`${agentId}/${page.slug}`} agentId={agentId} slug={page.slug} />
+    ) : (
+      <ChatView />
+    );
+
   return (
-    <div className="app">
-      <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
-      {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
-      <div className="main">
-        <ViewHeader menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
-        <div className="main-body">
-          <Notices />
-          {page.kind === "threads" ? (
-            <ThreadsView key={agentId} />
-          ) : page.kind === "apps" ? (
-            <AppsView key={agentId} />
-          ) : page.kind === "app" ? (
-            <AppView key={`${agentId}/${page.slug}`} agentId={agentId} slug={page.slug} />
-          ) : (
-            <ChatView />
-          )}
-        </div>
-      </div>
+    <div className={isPhone ? "app phone" : "app"}>
+      {isPhone ? (
+        <MobileApp notices={<Notices />} page={pageView} />
+      ) : (
+        <>
+          <Sidebar />
+          <div className="main">
+            <ViewHeader />
+            <div className="main-body">
+              <Notices />
+              {pageView}
+            </div>
+          </div>
+        </>
+      )}
       {settings && <Settings view={settings} />}
       {agentPanel && <AgentPanel view={agentPanel} />}
       <ConfirmDialog />
@@ -109,7 +118,7 @@ const AGENT_TABS = [
  * agent. An open app shows its name, a way back to the Apps tab, and its Chat, Source, and
  * History buttons.
  */
-function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => void }) {
+function ViewHeader() {
   const view = useStore((s) => s.view);
   const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
   const name = agent?.name ?? "Staf";
@@ -137,24 +146,10 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
     </button>
   );
 
-  const menu = (
-    <button
-      type="button"
-      className="icon-button view-head-menu"
-      onClick={onMenu}
-      aria-controls="agent-sidebar"
-      aria-expanded={menuOpen}
-      aria-label="Open menu"
-    >
-      <Icon name="menu" />
-    </button>
-  );
-
   if (page.kind === "feed" || page.kind === "threads" || page.kind === "apps") {
     return (
       <header className="view-head">
         <div className="column view-head-agent">
-          {menu}
           <h1 className="view-head-title view-head-agent-title" aria-label={name}>
             {agent ? (
               <button
@@ -190,7 +185,6 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
 
   return (
     <header className="view-head view-head-detail">
-      {menu}
       {page.kind === "thread" ? (
         <>
           {back}
