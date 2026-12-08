@@ -1,25 +1,44 @@
 import type { AgentSummary } from "@staf/protocol";
+import { closeHistory, history } from "prosemirror-history";
+import { Schema } from "prosemirror-model";
+import { EditorState, TextSelection } from "prosemirror-state";
 
 export type MentionAgent = Pick<AgentSummary, "id" | "name" | "avatar">;
 
-type Range = { start: number; end: number };
-export type Mention = Range & { agent: MentionAgent };
-export type MentionQuery = Range & { text: string };
-export type MentionDraft = { text: string; mentions: Mention[] };
+export type MentionQuery = { start: number; end: number; text: string };
 
-const TRIGGER_BOUNDARY = /[\s([{]/u;
-const CONTINUES_NAME = /^[\p{L}\p{N}_]/u;
-const QUERY_CHARACTER = String.raw`[^\s@.,!?;:()[\]{}]`;
+const INLINE_ATOM = "\uFFFC";
+const QUERY_CHARACTER = String.raw`[^\s@.,!?;:()[\]{}\uFFFC]`;
 const QUERY_BEFORE_CARET = new RegExp(String.raw`(?:^|[\s([{])@(${QUERY_CHARACTER}+(?: ${QUERY_CHARACTER}+)*)?$`, "u");
 const QUERY_AFTER_CARET = new RegExp(`^${QUERY_CHARACTER}+`, "u");
 
-export function queryAt(draft: MentionDraft, caret: number): MentionQuery | null {
-  const match = QUERY_BEFORE_CARET.exec(draft.text.slice(0, caret));
+const schema = new Schema({
+  nodes: {
+    doc: { content: "inline*", whitespace: "pre" },
+    text: { group: "inline" },
+    mention: {
+      group: "inline",
+      inline: true,
+      atom: true,
+      attrs: { agent: {} },
+      leafText: (node) => `@${node.attrs.agent.name}`,
+      toDOM: (node) => ["span", `@${node.attrs.agent.name}`],
+    },
+  },
+});
+
+export function createComposerState() {
+  return EditorState.create({ schema, plugins: [history()] });
+}
+
+export function queryAt({ doc, selection }: EditorState): MentionQuery | null {
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  const caret = selection.from;
+  const match = QUERY_BEFORE_CARET.exec(doc.textBetween(0, caret, "", INLINE_ATOM));
   if (!match) return null;
   const text = match[1] ?? "";
   const start = caret - text.length - 1;
-  if (draft.mentions.some((mention) => mention.start <= start && start < mention.end)) return null;
-  const suffix = text ? QUERY_AFTER_CARET.exec(draft.text.slice(caret))?.[0] : undefined;
+  const suffix = text ? QUERY_AFTER_CARET.exec(doc.textBetween(caret, doc.content.size, "", INLINE_ATOM))?.[0] : undefined;
   return { start, end: caret + (suffix?.length ?? 0), text };
 }
 
@@ -51,57 +70,12 @@ export function matchMentionAgents(agents: readonly MentionAgent[], query: strin
     .map(({ agent }) => agent);
 }
 
-function replace(draft: MentionDraft, range: Range, replacement: string): MentionDraft {
-  const text = draft.text.slice(0, range.start) + replacement + draft.text.slice(range.end);
-  const delta = replacement.length - (range.end - range.start);
-  const mentions = draft.mentions.flatMap((mention) => {
-    if (mention.start < range.end && mention.end > range.start) return [];
-    const moved = mention.start < range.end || delta === 0
-      ? mention
-      : { ...mention, start: mention.start + delta, end: mention.end + delta };
-    const startsAtBoundary = moved.start === 0 || TRIGGER_BOUNDARY.test(text.slice(moved.start - 1, moved.start));
-    return startsAtBoundary && !CONTINUES_NAME.test(text.slice(moved.end)) ? [moved] : [];
-  });
-  return { text, mentions };
-}
-
-export function updateMentionDraft(draft: MentionDraft, text: string, caretAfterEdit: number): MentionDraft {
-  if (draft.text === text) return draft;
-  if (draft.mentions.length === 0) return { text, mentions: [] };
-  let previousSuffixStart = draft.text.length;
-  let nextSuffixStart = text.length;
-  while (
-    previousSuffixStart > 0 &&
-    nextSuffixStart > caretAfterEdit &&
-    draft.text[previousSuffixStart - 1] === text[nextSuffixStart - 1]
-  ) {
-    previousSuffixStart--;
-    nextSuffixStart--;
-  }
-  let start = 0;
-  while (start < previousSuffixStart && start < nextSuffixStart && draft.text[start] === text[start]) start++;
-  return replace(draft, { start, end: previousSuffixStart }, text.slice(start, nextSuffixStart));
-}
-
-export function insertMention(draft: MentionDraft, query: MentionQuery, agent: MentionAgent) {
-  const label = `@${agent.name}`;
-  const suffix = draft.text.slice(query.end);
-  const separator = /^[\s.,!?;:)\]}]/u.test(suffix) ? "" : " ";
-  const next = replace(draft, query, label + separator);
-  const end = query.start + label.length;
-  const mention = { start: query.start, end, agent };
-  const caret = end + (separator || suffix.startsWith(" ") ? 1 : 0);
-  return {
-    draft: { ...next, mentions: [...next.mentions, mention].sort((a, b) => a.start - b.start) },
-    caret,
-  };
-}
-
-export function removeMention(draft: MentionDraft, mention: Mention) {
-  const { start, end } = mention;
-  const trimSpace = draft.text[end] === " " && (start === 0 || draft.text[start - 1] === " ");
-  return {
-    draft: replace(draft, { start, end: end + (trimSpace ? 1 : 0) }, ""),
-    caret: start,
-  };
+export function insertMention(state: EditorState, query: MentionQuery, agent: MentionAgent) {
+  const following = state.doc.textBetween(query.end, query.end < state.doc.content.size ? query.end + 1 : query.end);
+  const addSpace = !/^[\s.,!?;:)\]}]/u.test(following);
+  const mention = schema.nodes.mention.create({ agent });
+  const content = addSpace ? [mention, schema.text(" ")] : mention;
+  const transaction = closeHistory(state.tr).replaceWith(query.start, query.end, content);
+  const caret = query.start + mention.nodeSize + (addSpace || following === " " ? 1 : 0);
+  return transaction.setSelection(TextSelection.create(transaction.doc, caret)).scrollIntoView();
 }

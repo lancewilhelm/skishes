@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Agent mentions appear in line with the draft text
+
+The composer puts the avatar and name where the person inserts the mention. The
+mention moves with the sentence as it wraps and can be deleted as one unit. Staf
+sends it as `@Name` in the open conversation.
+
 ## 2026-12-07. Keep prompt caches warm, continue truncated replies, and warn near the round limit
 
 Staf's agent loop now keeps prompt caches warm across turns, continues replies that hit the

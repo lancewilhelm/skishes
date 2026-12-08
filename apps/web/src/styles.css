@@ -2010,8 +2010,7 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
-.composer-mention-option > :first-child,
-.composer-mention > :first-child {
+.composer-mention-option > :first-child {
   flex-shrink: 0;
 }
 
@@ -2031,21 +2030,21 @@ textarea:focus-visible {
 }
 
 .composer-mention {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 3px 5px;
-  border: 1px solid color-mix(in srgb, var(--link) 20%, var(--line));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--link) 8%, var(--surface));
   color: var(--link);
-  font-size: 12.5px;
-  font-weight: 500;
 }
 
-.composer-mentions,
+.composer-mention-avatar {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 4px;
+  vertical-align: -3px;
+}
+
+.composer-mention.ProseMirror-selectednode {
+  background: var(--active);
+}
+
 .composer-files {
   display: flex;
   flex-wrap: wrap;
@@ -2093,22 +2092,35 @@ textarea:focus-visible {
   color: var(--text);
 }
 
-.composer textarea {
+.composer-editor-mount {
   flex: 1;
   min-width: 0;
-  resize: none;
-  border: 0;
+}
+
+.composer-editor {
+  position: relative;
   outline: none;
   background: none;
   color: var(--text);
   font: inherit;
   line-height: 1.5;
   max-height: 40vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: break-spaces;
   padding: 7px 0;
 }
 
-.composer textarea::placeholder {
+.composer-editor[data-empty="true"]::before {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  content: attr(data-placeholder);
   color: var(--faint);
+}
+
+.composer-editor .ProseMirror-separator {
+  display: inline;
 }
 
 .composer-button {
