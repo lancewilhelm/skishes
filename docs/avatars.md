@@ -35,6 +35,10 @@ was written by hand without one, get a random bot when Staf starts.
 | Tower | Tall rounded box | Like Block, taller. |
 | Sphere | Ball | The outline stays round, and the eyes wrap around the surface. |
 | Egg | Tall ball | Like Sphere, taller. |
+| Drop | Teardrop | The outline narrows as it turns. |
+| Triangle | Rounded triangle | The outline narrows as it turns. |
+| Clover | Four rounded lobes | The outline narrows as it turns. |
+| Spark | Four rounded points | The outline narrows as it turns. |
 
 ### Mouth
 
@@ -57,11 +61,13 @@ the state:
 
 ### Colors
 
-Six solid colors (Ink, Coral, Amber, Green, Blue, Violet) and six glows (Aurora, Sunset,
-Lagoon, Dusk, Ember, Mono). A glow lights the body from the top left and drifts three
-colors inside it. Ink follows the theme: dark in light mode, light in dark mode. The last
-swatch picks any color, which paints the body flat. Eyes and letters switch between white
-and dark ink so they stay readable on any color.
+Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and six glows
+(Aurora, Sunset, Lagoon, Dusk, Ember, and Mono). A glow lights the body from the top left
+and drifts three colors inside it. Ink is dark in light mode and light in dark mode. The
+last swatch picks a custom solid color.
+
+The bot's eyes and mouth always use the theme's page background, so changing the body
+color gives the face the same cutout look. Letters use a contrasting color for readability.
 
 ## What the bot shows
 

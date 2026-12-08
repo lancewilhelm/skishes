@@ -48,6 +48,12 @@ on iOS Safari, because heights that are only estimated change as messages come i
 and a library would add a dependency. Paging alone keeps a conversation fast to open,
 because a reader rarely scrolls back far enough for the loaded messages to slow it down.
 
+## 2026-12-07. Bot faces use the theme's background color
+
+The eyes and optional smile use the page background so they look like cutouts in the bot.
+Dark mode uses a deeper neutral background and slightly lighter panels. The bot picker
+adds Drop, Triangle, Clover, and Spark shapes and Mint and Rose colors.
+
 ## 2026-12-07. The composer can autocomplete agent mentions
 
 The picker uses the signed-in person's current roster so that they can refer to another

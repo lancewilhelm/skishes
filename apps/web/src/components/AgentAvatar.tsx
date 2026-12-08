@@ -143,7 +143,7 @@ function StillAvatar({
 }
 
 export function LettersAvatar({ text, color, size, className }: { text: string; color: AvatarColor; size: number; className?: string | undefined }) {
-  const ink = paintFor(color).eye;
+  const ink = paintFor(color).letterColor;
   return (
     <span
       className={`avatar-letters${className ? ` ${className}` : ""}`}

@@ -23,7 +23,7 @@ const LEGACY_FONT_KEY = "staf.heroFont";
 const SYNCED_KEY = "staf.prefsSynced";
 const dark = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 /** The browser bar color of each theme, the same as `--bg`. */
-const BAR_COLORS: Record<Theme, string> = { light: "#f7f7f5", dark: "#151515" };
+const BAR_COLORS: Record<Theme, string> = { light: "#f7f7f5", dark: "#101010" };
 
 let currentTheme: ThemePreference = "system";
 

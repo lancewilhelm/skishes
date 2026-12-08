@@ -198,7 +198,8 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   when the agent is made, and which moves with what the agent is doing: thinking, working,
   speaking, waiting on a request, done, and so on. A person can choose another shape and
   color (any color, through a picker), add a smile, or use letters or a picture in the agent's **Profile**.
-  The gallery at `/avatars` shows every state. [avatars.md](avatars.md) has the details.
+  A bot's eyes and smile use the current theme's page background. The gallery at `/avatars`
+  shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
   open in a dedicated modal window with a left navigation rail, matching global Settings.
@@ -338,7 +339,7 @@ Each slice is used live before the next one starts.
      - **Harness memory off,** as listed in [memory.md](memory.md).
      - **Light and dark themes.** Settings → Appearance picks System, Light, or Dark,
        saved in each browser. Colors are CSS variables that `data-theme` on `<html>`
-       selects, so richer themes can be added later as more values.
+       selects. The dark palette uses a near-black page with lighter panels and message bubbles.
    - 1e: agents in the sidebar. Done.
      - The left sidebar lists the agents above the conversations, with a `+` button to
        create an agent and a hover edit button on each agent, both of which open

@@ -113,7 +113,7 @@ const WIDGET_THEME_STYLE =
   "--staf-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Inter,system-ui,sans-serif;" +
   "color:var(--staf-text);font-family:var(--staf-font)}" +
   "@media (prefers-color-scheme:dark){:where(:root){" +
-  "--staf-bg:#151515;--staf-surface:#1f1f1f;--staf-text:#ececea;--staf-muted:#a3a39f;--staf-line:#2c2c2b;--staf-accent:#ececea;--staf-link:#8ab4ff}}</style>";
+  "--staf-bg:#101010;--staf-surface:#1a1a1a;--staf-text:#ececea;--staf-muted:#a3a39f;--staf-line:#2c2c2b;--staf-accent:#ececea;--staf-link:#8ab4ff}}</style>";
 /**
  * Reports the page height to the frame that embeds it, so the frame fits its content, and
  * reports when the pointer enters or leaves the page. Browsers that run the frame in its

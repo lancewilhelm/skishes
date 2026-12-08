@@ -4,11 +4,11 @@
  */
 
 /** Body shapes for bot avatars. */
-export const AVATAR_SHAPES = ["block", "coin", "capsule", "tower", "sphere", "egg"] as const;
+export const AVATAR_SHAPES = ["block", "coin", "capsule", "tower", "sphere", "egg", "drop", "triangle", "clover", "spark"] as const;
 export type AvatarShape = (typeof AVATAR_SHAPES)[number];
 
 /** Solid colors, then glows, which light the body and drift color inside it. */
-export const AVATAR_SOLIDS = ["ink", "coral", "amber", "green", "blue", "violet"] as const;
+export const AVATAR_SOLIDS = ["ink", "coral", "amber", "green", "mint", "blue", "violet", "rose"] as const;
 export const AVATAR_GLOWS = ["aurora", "sunset", "lagoon", "dusk", "ember", "mono"] as const;
 export type AvatarPaletteColor = (typeof AVATAR_SOLIDS)[number] | (typeof AVATAR_GLOWS)[number];
 
