@@ -63,6 +63,22 @@ export class FakeHarness implements HarnessAdapter {
       return { status: "completed" };
     }
 
+    const computerUrl = /fake computer (https?:\/\/\S+)\s*$/u.exec(request.input)?.[1];
+    if (computerUrl && request.stafTools) {
+      if (!request.stafTools.list().some((tool) => tool.name === "computer")) {
+        request.emit({ type: "text", text: "This agent’s computer is unavailable." });
+        return { status: "completed" };
+      }
+      const activity = { id: "computer-1", kind: "tool" as const, title: "Using the computer", startedAt: Date.now() };
+      request.emit({ type: "activity", activity: { ...activity, status: "running" } });
+      const opened = await request.stafTools.call("computer", { action: "open", url: computerUrl });
+      const result = opened.kind === "success" ? await request.stafTools.call("computer", { action: "inspect" }) : opened;
+      const succeeded = result.kind === "success";
+      request.emit({ type: "activity", activity: { ...activity, status: succeeded ? "done" : "failed", completedAt: Date.now() } });
+      request.emit({ type: "text", text: succeeded ? JSON.stringify(result.data) : result.message });
+      return { status: "completed" };
+    }
+
     if (this.options.commentary) {
       // Match the loop when text before a tool call moves into a step.
       request.emit({ type: "text", text: "Let me look." });

@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Agent computers start off in Labs and in each agent's Tools
+
+The host owner makes agent computers available in Labs and requests package
+installation separately. Each person grants access to individual agents. This keeps
+Linux desktop dependencies out of the normal Staf install. Chromium starts on
+demand in a sandbox with an agent's own browser profile. The first version lets you
+watch the browser and keeps the computer available for a later turn until it idles.
+
 ## 2026-12-07. Put chat context stats in Labs
 
 Each person can turn on **Chat context stats** in **Settings → Labs**. A compact

@@ -601,6 +601,8 @@ export interface AgentSummary {
   instructions: string;
   /** Memory block limits and reminder interval for this agent. */
   memory: AgentMemorySettings;
+  /** Whether the person gave this agent access to a computer. Defaults to false. */
+  computerEnabled?: boolean;
   /** Resolved map of which built-in Staf MCP tools are enabled for this agent. */
   tools: Record<StafToolId, boolean>;
   /** Whether commands that the agent runs can use the network. */

@@ -9,6 +9,8 @@ import {
 import { useEffect, useState } from "react";
 import { loadIntegrations, openSettings, saveAgentTools, useHarnesses, useIntegrations } from "../store.ts";
 
+import { ComputerPermission } from "./AgentComputer.tsx";
+
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const integrations = useIntegrations();
@@ -120,7 +122,10 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
           )}
         </div>
 
-        <div className="tool-list">{coreTools.map(renderToolCard)}</div>
+        <div className="tool-list">
+          {coreTools.map(renderToolCard)}
+          <ComputerPermission key={agent.id} agent={agent} />
+        </div>
       </section>
 
       <section className="tools-section">

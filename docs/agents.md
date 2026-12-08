@@ -191,6 +191,18 @@ somewhere else, such as a builder agent that edits a project:
 }
 ```
 
+## Agent computers
+
+When the host owner has set up Agent computers in Labs, open your agent's **Tools**
+settings and turn on **Computer**. Each agent starts with this switch off. The agent
+also needs network access and a model that supports tool calls.
+
+Ask the agent to use its computer to open a public website. When the browser starts,
+choose **Watch computer** in the conversation to follow along. You can close the view
+while the agent works. Turning Computer off stops its browser. The browser profile
+stays with the agent for future use. You can watch this version of the browser.
+Keyboard and mouse takeover are **Planned**.
+
 ## Examples
 
 An agent that only answers from the web, with no network access for its own commands:

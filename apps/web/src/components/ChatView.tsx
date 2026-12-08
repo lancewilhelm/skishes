@@ -15,6 +15,7 @@ import {
 } from "../store.ts";
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
@@ -224,6 +225,7 @@ export function Conversation({
               />
             )}
           </div>
+          {agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
           <Composer agentId={thread?.agentId ?? agentId} running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
           <ComposerMeta direction="up" threadId={threadId} modelPicker={modelPicker} />
         </div>

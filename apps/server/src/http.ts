@@ -1,3 +1,4 @@
+import { ComputerError, type ComputerService } from "./computers/service.ts";
 import {
   COMPACTION_FALLBACK_RANGE,
   COMPACTION_PERCENT_RANGE,
@@ -85,6 +86,7 @@ export interface HttpOptions {
   harnesses: Map<string, HarnessAdapter>;
   mcp?: McpServer;
   updater: Updater;
+  computers: ComputerService;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
   allowedHosts?: string[];
   /** The web app. Tests can leave it out. */
@@ -177,7 +179,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     try {
       return await run();
     } catch (error) {
-      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError) {
+      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError || error instanceof ComputerError) {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
@@ -224,12 +226,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return probe;
   };
 
-  /** Updates replace the host's binary, so only the host owner sees or changes them. */
+  /** Host-wide settings require the owner. */
   const ownerApi = (
     handler: (req: Bun.BunRequest, server: Server<undefined>, ctx: AuthContext) => Response | Promise<Response>,
   ) =>
     api((req, server, ctx) => {
-      if (ctx.person.role !== "owner") throw new AuthError(403, "Only the host owner can manage updates.");
+      if (ctx.person.role !== "owner") throw new AuthError(403, "Only the host owner can change these settings.");
       return handler(req, server, ctx);
     });
 
@@ -247,6 +249,28 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/updates": {
       GET: ownerApi(() => json(options.updater.status())),
       PATCH: ownerApi(async (req) => json(options.updater.saveSettings(readUpdateSettings(await readJson(req))))),
+    },
+    "/api/settings/labs/computers": {
+      GET: ownerApi(() => json(options.computers.lab())),
+      PATCH: ownerApi(async (req) => json(options.computers.setLab(readEnabled(await readJson(req))))),
+    },
+    "/api/settings/labs/computers/install": {
+      POST: ownerApi(() => json(options.computers.install())),
+    },
+    "/api/agents/:id/computer": {
+      GET: api((req, _server, ctx) => json(options.computers.status(ownAgent(req.params.id!, ctx)))),
+      PATCH: api(async (req, _server, ctx) => {
+        const enabled = readEnabled(await readJson(req));
+        const next = options.computers.setAgent(ownAgent(req.params.id!, ctx), enabled);
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
+        return json(next);
+      }),
+    },
+    "/api/agents/:id/computer/frame": {
+      GET: api((req, _server, ctx) => {
+        if (!req.headers.has("x-staf-client")) throw new ComputerError(403, "Open the viewer in Staf.");
+        return options.computers.frame(ownAgent(req.params.id!, ctx), req.signal);
+      }),
     },
     "/api/settings/compaction": {
       GET: ownerApi(() => json(options.store.getCompactionSettings())),
@@ -364,6 +388,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/people/:id": {
       DELETE: api(async (req, _server, ctx) => {
         await options.auth.deletePerson(ctx.person, req.params.id!);
+        options.computers.stopPerson(req.params.id!);
         return new Response(null, { status: 204 });
       }),
     },
@@ -474,6 +499,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = req.params.id!;
         const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
+        if (edit.network === false) options.computers.stopAgent(agent);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
       }),
@@ -485,6 +511,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.scheduler.deleteTasksForAgent(id, ctx.person.id);
         options.memory.deleteForAgent(id, ctx.person.id);
         options.apps.deleteForAgent(id, ctx.person.id);
+        options.computers.stopAgent({ id, personId: ctx.person.id });
         options.agents.remove(id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return new Response(null, { status: 204 });
@@ -1016,6 +1043,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
+      ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
     };
@@ -1450,6 +1478,11 @@ function readFast(value: unknown): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "boolean") return value;
   throw new ChatError(400, "Fast mode must be true or false.");
+}
+
+function readEnabled(body: Record<string, unknown>): boolean {
+  if (typeof body.enabled !== "boolean") throw new ChatError(400, "Choose on or off.");
+  return body.enabled;
 }
 
 function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesRequest {

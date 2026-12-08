@@ -49,6 +49,7 @@ import {
 import { Icon } from "./Icon.tsx";
 import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
+import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
@@ -179,7 +180,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "notifications" && <NotificationsPane />}
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "appearance" && <AppearancePane />}
-            {activeSection === "labs" && <LabsPane />}
+            {activeSection === "labs" && <LabsPane isOwner={isOwner} />}
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "conversations" && isOwner && <ConversationsPane />}
@@ -828,7 +829,7 @@ function SecretsPane() {
   );
 }
 
-function LabsPane() {
+function LabsPane({ isOwner }: { isOwner: boolean }) {
   const contextStats = useStore((s) => s.preferences.contextStats);
   return (
     <div className="appearance-pane">
@@ -844,6 +845,7 @@ function LabsPane() {
           Show a Context button below the message box. Open it to see token use, cache hits, and the size of the request.
         </span>
       </Switch>
+      {isOwner && <ComputersLabSettings />}
     </div>
   );
 }

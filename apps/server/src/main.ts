@@ -20,6 +20,7 @@ Usage:
                              Check for a new build, install it and restart, or go back to
                              the previous build (the host owner turns updates on in Settings)
   staf doctor                Check the service, remote access, providers, and script sandbox
+  staf computer install      Install the optional agent computer packages on a Linux host
   staf ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
                              --harness <id>   choose a provider shown by staf status
@@ -99,6 +100,13 @@ async function serve(): Promise<number> {
 async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv;
   switch (command) {
+    case "__computer-worker":
+      return (await import("./computers/worker.ts")).runComputerWorker(args);
+    case "computer":
+      if (args.length !== 1 || args[0] !== "install") throw new Error("Run staf computer install on the Linux host.");
+      await (await import("./computers/install.ts")).installComputerPackages(true);
+      process.stdout.write("Agent computer packages are installed.\n");
+      return 0;
     case "__command-relay":
       return (await import("./command-relay.ts")).runCommandRelay(args);
     case "serve":

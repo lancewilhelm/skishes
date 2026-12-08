@@ -1,3 +1,4 @@
+import type { ComputerService } from "./computers/service.ts";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
@@ -1204,6 +1205,22 @@ const STAF_TOOLS = [
   },
 ] as const satisfies readonly ToolDefinition[];
 
+const COMPUTER_TOOL: ToolDefinition = {
+  name: "computer",
+  description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation. The person can watch these actions live.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      action: { enum: ["open", "inspect", "click", "fill", "scroll"] },
+      url: { type: "string" },
+      element: { type: "integer" },
+      text: { type: "string" },
+      direction: { enum: ["up", "down"] },
+    },
+    required: ["action"],
+  },
+};
+
 interface StafToolsDeps {
   store: Store;
   agents: Agents;
@@ -1219,6 +1236,7 @@ interface StafToolsDeps {
   gmail: Gmail;
   calendar: Calendar;
   imageGen?: ChatGptImageGen;
+  computers?: ComputerService;
 }
 
 type ToolArguments = Record<string, unknown>;
@@ -1251,6 +1269,10 @@ export class StafTools {
     };
   }
 
+  finishTurn(run: RunContext): void {
+    this.deps.computers?.finishTurn(run);
+  }
+
   /** Whether ChatGPT subscription image generation is currently signed in and ready. */
   isImageGenerationAvailable(): boolean {
     return this.deps.imageGen?.isAvailable() ?? false;
@@ -1258,6 +1280,7 @@ export class StafTools {
 
   /** Optional richer initial activity metadata emitted before a tool starts running. */
   prepareActivity(run: RunContext, name: string, args: ToolArguments): Partial<Activity> | null {
+    if (name === "computer") return { kind: "tool", title: "Using the computer" };
     if (name === "image_generate") {
       const hasSource =
         (typeof args.image_url === "string" && args.image_url.trim().length > 0) ||
@@ -1286,18 +1309,29 @@ export class StafTools {
     };
   }
 
-  list(scope: Pick<RunContext, "agentId" | "personId">): readonly ToolDefinition[] {
+  list(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId">>): readonly ToolDefinition[] {
     const agent = this.deps.agents.get(scope.agentId, scope.personId);
     if (!agent) return [];
     const imageGenReady = this.isImageGenerationAvailable();
-    return STAF_TOOLS.filter(({ name }) => {
+    const tools: ToolDefinition[] = STAF_TOOLS.filter(({ name }) => {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       return true;
     });
+    if (scope.threadId && !isScriptRun({ threadId: scope.threadId }) && this.deps.computers?.canUse(agent)) {
+      tools.push(COMPUTER_TOOL);
+    }
+    return tools;
   }
 
   async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
+    if (requestedName === COMPUTER_TOOL.name && this.deps.computers && !isScriptRun(run)) {
+      try {
+        return success(await this.deps.computers.action(run, args));
+      } catch (error) {
+        return { kind: "error", message: error instanceof Error ? error.message : String(error) };
+      }
+    }
     const name = STAF_TOOLS.find((tool) => tool.name === requestedName)?.name;
     if (!name) return { kind: "unknown-tool", message: `Unknown tool: ${requestedName}` };
 
@@ -2654,6 +2688,7 @@ export class StafTools {
     }
 
     const updated = this.deps.agents.update(targetAgentId, edit, run.personId);
+    if (edit.network === false) this.deps.computers?.stopAgent(updated);
     if (edit.tools !== undefined) {
       this.deps.chat.resetSessionsForAgent(updated.id, run.personId);
     }
