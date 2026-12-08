@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Bot faces use the theme's background color
+
+The eyes and optional smile use the page background so they look like cutouts in the bot.
+Dark mode uses a deeper neutral background and slightly lighter panels. The bot picker
+adds Drop, Triangle, Clover, and Spark shapes and Mint and Rose colors.
+
 ## 2026-12-07. A long press opens message actions on touch screens
 
 On a phone, the hidden footer still took up space under every message and left large gaps

@@ -5,7 +5,7 @@
  * such as a nod play once on top. See docs/avatars.md, and the gallery at /avatars.
  */
 import type { AvatarColor, AvatarShape } from "@staf/protocol";
-import { type Paint, paintFor } from "./palette.ts";
+import { paintFor } from "./palette.ts";
 
 export type AvatarState =
   | "idle"
@@ -220,8 +220,12 @@ const CALM = new Set<AvatarState>(["idle", "listening", "asleep", "done", "error
  * outline when they turn, and their eyes wrap around the surface.
  */
 type Geometry =
-  | { type: "prism"; w: number; h: number; d: number; rx: number; eyeX: number; eyeY: number }
+  | ({ type: "prism"; w: number; h: number; d: number; eyeX: number; eyeY: number } &
+      ({ rx: number } | { outline: string }))
   | { type: "round"; rx: number; ry: number; eyeAngle: number; eyeY: number };
+
+/** Custom outlines fit inside a 100 by 100 square centered on the origin. */
+const OUTLINE_SIZE = 100;
 
 export const SHAPES: Record<AvatarShape, Geometry & { label: string }> = {
   block: { label: "Block", type: "prism", w: 120, h: 120, d: 56, rx: 36, eyeX: 22, eyeY: 5 },
@@ -230,6 +234,22 @@ export const SHAPES: Record<AvatarShape, Geometry & { label: string }> = {
   tower: { label: "Tower", type: "prism", w: 96, h: 140, d: 56, rx: 40, eyeX: 19, eyeY: -8 },
   sphere: { label: "Sphere", type: "round", rx: 64, ry: 64, eyeAngle: 21, eyeY: 4 },
   egg: { label: "Egg", type: "round", rx: 56, ry: 70, eyeAngle: 24, eyeY: -2 },
+  drop: {
+    label: "Drop", type: "prism", w: 128, h: 140, d: 48, eyeX: 21, eyeY: 8,
+    outline: "M0 -50 C7 -50 15 -37 26 -25 C40 -9 47 4 47 18 C47 37 27 50 0 50 C-27 50 -47 37 -47 18 C-47 4 -40 -9 -26 -25 C-15 -37 -7 -50 0 -50 Z",
+  },
+  triangle: {
+    label: "Triangle", type: "prism", w: 146, h: 130, d: 42, eyeX: 19, eyeY: 12,
+    outline: "M-10 -41 Q0 -50 10 -41 L46 29 Q50 38 46 44 Q43 48 35 48 H-35 Q-43 48 -46 44 Q-50 38 -46 29 Z",
+  },
+  clover: {
+    label: "Clover", type: "prism", w: 138, h: 134, d: 50, eyeX: 21, eyeY: 3,
+    outline: "M0 -30 C9 -49 31 -50 43 -39 C50 -28 50 -10 32 0 C50 10 50 28 43 39 C31 50 9 49 0 30 C-9 49 -31 50 -43 39 C-50 28 -50 10 -32 0 C-50 -10 -50 -28 -43 -39 C-31 -50 -9 -49 0 -30 Z",
+  },
+  spark: {
+    label: "Spark", type: "prism", w: 148, h: 140, d: 46, eyeX: 17, eyeY: 1,
+    outline: "M-6 -44 Q0 -50 6 -44 L19 -23 Q23 -19 28 -16 L44 -6 Q50 0 44 6 L28 16 Q23 19 19 23 L6 44 Q0 50 -6 44 L-19 23 Q-23 19 -28 16 L-44 6 Q-50 0 -44 -6 L-28 -16 Q-23 -19 -19 -23 Z",
+  },
 };
 
 /**
@@ -446,12 +466,11 @@ export class BotAvatar {
   private blinkTimer = 0;
   private id = "";
   private geometry!: Geometry;
-  private paint!: Paint;
   private root!: SVGGElement;
   private squash!: SVGGElement;
   private bodyGroup!: SVGGElement;
-  private body!: SVGRectElement | SVGEllipseElement;
-  private clipShape!: SVGRectElement | SVGEllipseElement;
+  private body!: SVGGraphicsElement;
+  private clipShape!: SVGGraphicsElement;
   private dots: SVGCircleElement[] = [];
   private blobWrap: SVGGElement | null = null;
   private blobs: SVGGElement | null = null;
@@ -516,7 +535,7 @@ export class BotAvatar {
   private build(): void {
     const { svg } = this;
     const geometry = (this.geometry = SHAPES[this.opts.shape]);
-    const paint = (this.paint = paintFor(this.opts.color));
+    const paint = paintFor(this.opts.color);
     const id = (this.id = `bot${uid++}`);
     svg.replaceChildren();
     svg.setAttribute("viewBox", viewBoxFor(this.opts.shape, this.opts.compact));
@@ -537,14 +556,15 @@ export class BotAvatar {
       fill = paint.fill;
     }
     // The body's outline clips the glow and the eyes, so neither can leave the body.
-    const tag = geometry.type === "prism" ? "rect" : "ellipse";
+    const outline: Record<string, string> = "outline" in geometry ? { d: geometry.outline } : {};
+    const tag = "outline" in geometry ? "path" : geometry.type === "prism" ? "rect" : "ellipse";
     const clip = el("clipPath", { id: `${id}clip` }, defs);
-    this.clipShape = el(tag, {}, clip);
+    this.clipShape = el(tag, outline, clip);
 
     this.root = el("g", {}, svg);
     this.squash = el("g", {}, this.root);
     this.bodyGroup = el("g", {}, this.squash);
-    this.body = el(tag, { fill }, this.bodyGroup);
+    this.body = el(tag, { ...outline, fill }, this.bodyGroup);
     this.dots = [el("circle", { fill }, this.bodyGroup), el("circle", { fill }, this.bodyGroup)];
     this.blobWrap = null;
     this.blobs = null;
@@ -556,15 +576,14 @@ export class BotAvatar {
       el("circle", { cx: 26, cy: -2, r: 30, fill: paint.glow[2], opacity: 0.7, style }, this.blobs);
       el("circle", { cx: 0, cy: 34, r: 28, fill: paint.glow[0], opacity: 0.8, style }, this.blobs);
     }
-    const eyeWrap = el("g", { "clip-path": `url(#${id}clip)` }, this.squash);
+    const faceWrap = el("g", { "clip-path": `url(#${id}clip)`, stroke: "var(--bg)", fill: "var(--bg)" }, this.squash);
     this.eyes = ([-1, 1] as const).map((side) => {
-      const group = el("g", {}, eyeWrap);
+      const group = el("g", {}, faceWrap);
       const lidClip = el("clipPath", { id: `${id}lid${side}` }, defs);
       const lid = el("rect", { x: -40, width: 80, height: 80 }, lidClip);
       const inner = el("g", {}, group);
       const path = el("path", {
         "clip-path": `url(#${id}lid${side})`,
-        stroke: paint.eye,
         fill: "none",
         "stroke-linecap": "round",
       }, inner);
@@ -573,10 +592,8 @@ export class BotAvatar {
     this.mouthGroup = null;
     this.mouthPath = null;
     if (this.opts.mouth) {
-      this.mouthGroup = el("g", {}, eyeWrap);
+      this.mouthGroup = el("g", {}, faceWrap);
       this.mouthPath = el("path", {
-        stroke: paint.eye,
-        fill: paint.eye,
         "stroke-width": SMILE.stroke,
         "stroke-linecap": "round",
         "stroke-linejoin": "round",
@@ -643,16 +660,22 @@ export class BotAvatar {
     let eyeAt: (side: -1 | 0 | 1, dy?: number) => { x: number; y: number; kx: number; ky: number; o: number };
 
     if (g.type === "prism") {
-      // A box seen straight on, turned: its outline widens by its depth as it turns.
+      // A prism's outline widens by its depth as it turns.
       const W = lerp(g.w * Math.abs(cth) + g.d * Math.abs(sth), 24, m);
       const H = lerp(g.h * Math.abs(cph) + g.d * Math.abs(sph), 24, m);
-      const rx = lerp(Math.min(g.rx, W / 2, H / 2), 12, m);
-      for (const node of shapes) {
-        node.setAttribute("x", String(-W / 2));
-        node.setAttribute("y", String(-H / 2 + wave(1)));
-        node.setAttribute("width", String(W));
-        node.setAttribute("height", String(H));
-        node.setAttribute("rx", String(rx));
+      const centerY = wave(1);
+      if ("outline" in g) {
+        const transform = `translate(0 ${centerY}) scale(${W / OUTLINE_SIZE} ${H / OUTLINE_SIZE})`;
+        for (const node of shapes) node.setAttribute("transform", transform);
+      } else {
+        const rx = lerp(Math.min(g.rx, W / 2, H / 2), 12, m);
+        for (const node of shapes) {
+          node.setAttribute("x", String(-W / 2));
+          node.setAttribute("y", String(-H / 2 + centerY));
+          node.setAttribute("width", String(W));
+          node.setAttribute("height", String(H));
+          node.setAttribute("rx", String(rx));
+        }
       }
       bottom = H / 2;
       eyeAt = (side, dy = 0) => ({
@@ -764,9 +787,13 @@ export function poseReach(shape: AvatarShape, pose: Pose, compact: boolean): num
   if (g.type === "prism") {
     const W = g.w * Math.abs(Math.cos(th)) + g.d * Math.abs(Math.sin(th));
     const H = g.h * Math.abs(Math.cos(ph)) + g.d * Math.abs(Math.sin(ph));
-    const r = Math.min(g.rx, W / 2, H / 2);
-    for (const [cx, cy, start] of [[W / 2 - r, -H / 2 + r, -90], [W / 2 - r, H / 2 - r, 0], [-W / 2 + r, H / 2 - r, 90], [-W / 2 + r, -H / 2 + r, 180]] as const) {
-      for (let a = 0; a <= 90; a += 5) outline.push([cx + r * Math.cos(rad(start + a)), cy + r * Math.sin(rad(start + a))]);
+    if ("outline" in g) {
+      outline.push([-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]);
+    } else {
+      const r = Math.min(g.rx, W / 2, H / 2);
+      for (const [cx, cy, start] of [[W / 2 - r, -H / 2 + r, -90], [W / 2 - r, H / 2 - r, 0], [-W / 2 + r, H / 2 - r, 90], [-W / 2 + r, -H / 2 + r, 180]] as const) {
+        for (let a = 0; a <= 90; a += 5) outline.push([cx + r * Math.cos(rad(start + a)), cy + r * Math.sin(rad(start + a))]);
+      }
     }
     bottom = H / 2;
   } else {

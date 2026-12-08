@@ -45,9 +45,9 @@
 /* index.html and theme.ts set data-theme from the saved setting or the system's. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #151515;
-  --surface: #1f1f1f;
-  --sidebar: #1b1b1b;
+  --bg: #101010;
+  --surface: #1a1a1a;
+  --sidebar: #151515;
   --text: #ececea;
   --muted: #a3a39f;
   --faint: #75756f;
@@ -55,8 +55,8 @@
   --hover: rgba(255, 255, 255, 0.05);
   --active: rgba(255, 255, 255, 0.09);
   --accent: #ececea;
-  --accent-text: #151515;
-  --user: #262626;
+  --accent-text: var(--bg);
+  --user: #212121;
   --link: #8ab4ff;
   --code: rgba(255, 255, 255, 0.07);
   --warn-bg: #2d2412;
@@ -3417,7 +3417,7 @@ button.link {
 }
 
 .mini.dark {
-  background: #151515;
+  background: #101010;
 }
 
 .mini-side {
@@ -3429,7 +3429,7 @@ button.link {
 }
 
 .mini.dark .mini-side {
-  background: #1b1b1b;
+  background: #151515;
 }
 
 .mini-main {
@@ -3471,7 +3471,7 @@ button.link {
 
 .mini.dark .mini-box {
   border: 1px solid #2c2c2b;
-  background: #1f1f1f;
+  background: #1a1a1a;
 }
 
 .theme-label {

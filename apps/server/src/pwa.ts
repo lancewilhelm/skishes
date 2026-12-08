@@ -23,12 +23,6 @@ const OFFLINE_HTML = `<!doctype html>
       background: #f7f7f5;
       color: #1b1b1a;
     }
-    @media (prefers-color-scheme: dark) {
-      body { background: #151515; color: #ececea; }
-      main { background: #1f1f1f; border-color: #2c2c2b; }
-      p { color: #a3a39f; }
-      button { background: #ececea; color: #151515; }
-    }
     main {
       max-width: 380px;
       width: 100%;
@@ -49,6 +43,12 @@ const OFFLINE_HTML = `<!doctype html>
       cursor: pointer;
       background: #1b1b1a;
       color: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #101010; color: #ececea; }
+      main { background: #1a1a1a; border-color: #2c2c2b; }
+      p { color: #a3a39f; }
+      button { background: #ececea; color: #101010; }
     }
   </style>
 </head>
