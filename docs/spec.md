@@ -155,6 +155,18 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
   (such as a clock) so that they stand apart from threads that a person started.
+- **Long conversations** load one page at a time, because a feed never ends and compaction
+  keeps every message. Opening a feed or thread (`GET /api/threads/:id` or
+  `GET /api/agents/:id/feed`) returns its newest 50 messages, oldest first, with
+  `hasEarlier`. A streaming answer is part of that page, with the text that it has so far.
+  `GET /api/threads/:id/messages?before=<messageId>&limit=<n>` returns the page before a
+  message, up to 200 messages, with the same `hasEarlier`. When the reader scrolls within
+  600 pixels of the top, or the messages do not fill the view, the web app loads the page
+  before its oldest message and keeps the reader's place. A quiet **Loading earlier
+  messages…** row shows while it loads. When the app fetches the newest page again, such as
+  after an event, it keeps the older pages that the reader loaded if the new page overlaps
+  them. A page that does not overlap them, such as a cleared feed, replaces them. The app
+  renders every loaded message, with no virtualization.
 - **First run:** Staf makes no agent by itself. A person with no agents sees a short
   walkthrough instead of the app: a check that a model provider is ready (the host owner
   can open Settings → Providers from it, and a member is asked to have the owner connect
