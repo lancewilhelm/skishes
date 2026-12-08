@@ -584,26 +584,32 @@ describe("Staf's agent loop tools", () => {
 
   test("keeps file tools inside the agent's folders, even through a link", async () => {
     const workspace = agentWorkspace();
-    const outside = mkdtempSync(join(tmpdir(), "staf-outside-"));
-    writeFileSync(join(outside, "secret.txt"), "hunter2");
-    symlinkSync(outside, join(workspace, "door"));
-    const { outputs } = await runTools(
-      [
-        ["read_file", { path: join(outside, "secret.txt") }],
-        ["read_file", { path: "door/secret.txt" }],
-        ["write_file", { path: "../../escape.txt", content: "x" }],
-        ["write_file", { path: "~/notes.txt", content: "kept" }],
-      ],
-      { cwd: workspace },
-    );
+    // File tools interpret /tmp as the turn's temporary folder under bubblewrap.
+    const outsideBase = TEST_SCRIPT_RUNNER.kind === "bubblewrap" ? "/var/tmp" : tmpdir();
+    const outside = mkdtempSync(join(outsideBase, "staf-outside-"));
+    try {
+      writeFileSync(join(outside, "secret.txt"), "hunter2");
+      symlinkSync(outside, join(workspace, "door"));
+      const { outputs } = await runTools(
+        [
+          ["read_file", { path: join(outside, "secret.txt") }],
+          ["read_file", { path: "door/secret.txt" }],
+          ["write_file", { path: "../../escape.txt", content: "x" }],
+          ["write_file", { path: "~/notes.txt", content: "kept" }],
+        ],
+        { cwd: workspace },
+      );
 
-    expect(outputs.slice(0, 3)).toEqual([
-      expect.stringContaining("is outside the folders that you can use"),
-      expect.stringContaining("is outside the folders that you can use"),
-      expect.stringContaining("is outside the folders that you can use"),
-    ]);
-    // ~ is the agent's own home folder, next to its workspace.
-    expect(readFileSync(join(workspace, "..", "home", "notes.txt"), "utf8")).toBe("kept");
+      expect(outputs.slice(0, 3)).toEqual([
+        expect.stringContaining("is outside the folders that you can use"),
+        expect.stringContaining("is outside the folders that you can use"),
+        expect.stringContaining("is outside the folders that you can use"),
+      ]);
+      // ~ is the agent's own home folder, next to its workspace.
+      expect(readFileSync(join(workspace, "..", "home", "notes.txt"), "utf8")).toBe("kept");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   test.if(CONFINED)("runs commands in the sandbox, which cannot read the host's other files", async () => {
