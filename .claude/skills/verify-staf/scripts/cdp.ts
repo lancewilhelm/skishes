@@ -371,7 +371,10 @@ async function main(): Promise<void> {
         const { object } = await cdp.send("DOM.resolveNode", { backendNodeId: node });
         await cdp.send("Runtime.callFunctionOn", {
           objectId: object.objectId,
-          functionDeclaration: "function () { if (this.select) this.select(); }",
+          functionDeclaration: `function () {
+            if (this.select) this.select();
+            else if (this.isContentEditable) this.ownerDocument.getSelection()?.selectAllChildren(this);
+          }`,
         });
         await cdp.send("Input.insertText", { text: value });
         break;

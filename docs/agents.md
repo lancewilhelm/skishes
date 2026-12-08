@@ -411,8 +411,8 @@ menu button in the top-left corner to reach the same sidebar.
   agent's steps are still in the conversation.
 - **Mention another agent.** Type `@` in the message box and enter a few letters of the
   agent's name. Use the arrow keys and Enter to select it, or click or tap its row. The
-  composer inserts `@Name` into your message and shows a chip. Use the chip's remove
-  button to take the mention out of your draft. Press Escape to close the picker.
+  agent's avatar and name appear in line with your text. To remove the mention, put the
+  cursor just after it and press Backspace. Press Escape to close the picker.
 - **Keep a long feed going.** When the feed reaches its context budget, Staf writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
