@@ -29,6 +29,7 @@ import {
   removeHouseholdPerson,
   saveAgentTools,
   saveGoogleCredentials,
+  saveMcpPersonAccess,
   saveSecret,
   sendTestPush,
   type SettingsView,
@@ -51,6 +52,7 @@ import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
+import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 
@@ -176,7 +178,7 @@ export function Settings({ view }: { view: SettingsView }) {
           </nav>
           <div className="settings-pane">
             {activeSection === "providers" && isOwner && <ProvidersPane />}
-            {activeSection === "integrations" && <IntegrationsPane />}
+            {activeSection === "integrations" && <IntegrationsPane isOwner={isOwner} />}
             {activeSection === "notifications" && <NotificationsPane />}
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "appearance" && <AppearancePane />}
@@ -372,7 +374,7 @@ const GOOGLE_ACCESS: Partial<Record<StafToolId, { label: string; allows: string 
   calendar_write: { label: "Propose changes", allows: "propose Google Calendar changes" },
 };
 
-function IntegrationsPane() {
+function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
   const integrations = useIntegrations();
   const agents = useStore((s) => s.agents);
   const google = integrations?.google ?? null;
@@ -660,6 +662,7 @@ function IntegrationsPane() {
           )
         )}
       </section>
+      <McpConnectionSettings isOwner={isOwner} />
     </div>
   );
 }
@@ -1004,6 +1007,7 @@ function PeoplePane() {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mcpFailure, setMcpFailure] = useState<{ personId: string; message: string } | null>(null);
   const [latestInvite, setLatestInvite] = useState<{
     name: string;
     username: string;
@@ -1074,6 +1078,14 @@ function PeoplePane() {
     await removeHouseholdPerson(personId);
     setBusy(false);
   };
+
+  async function changeMcpAccess(personId: string, enabled: boolean) {
+    setBusy(true);
+    setMcpFailure(null);
+    const message = await saveMcpPersonAccess(personId, enabled);
+    if (message) setMcpFailure({ personId, message });
+    setBusy(false);
+  }
 
   return (
     <div className="secrets-pane">
@@ -1158,7 +1170,7 @@ function PeoplePane() {
 
       <div className="secret-list">
         {people.map((person) => (
-          <div key={person.id} className="secret-row">
+          <div key={person.id} className="secret-row people-row">
             <div className="secret-row-main">
               <div className="secret-row-top">
                 <span className="secret-label">{person.name}</span>
@@ -1177,29 +1189,42 @@ function PeoplePane() {
                       : "No password yet"}
                 </span>
               </div>
+              {mcpFailure?.personId === person.id && (
+                <p className="field-note error" role="alert">{mcpFailure.message}</p>
+              )}
             </div>
-            {person.role !== "owner" && (
-              <div className="people-row-actions">
-                <button
-                  type="button"
-                  className="button proposal-btn"
-                  disabled={busy}
-                  onClick={() => void handleResetLink(person.id, person.name, person.username)}
-                >
-                  {person.hasPassword ? "Reset link" : "New invite"}
-                </button>
-                <button
-                  type="button"
-                  className="icon-button small"
-                  aria-label={`Remove ${person.name}`}
-                  title={`Remove ${person.name}`}
-                  disabled={busy}
-                  onClick={() => void handleRemove(person.id, person.name)}
-                >
-                  <Icon name="trash" size={14} />
-                </button>
-              </div>
-            )}
+            <div className="people-row-actions">
+              <Switch
+                label={`MCP access for ${person.name}`}
+                on={person.mcpEnabled ?? false}
+                disabled={busy}
+                onChange={(enabled) => void changeMcpAccess(person.id, enabled)}
+              >
+                <span>MCP access</span>
+              </Switch>
+              {person.role !== "owner" && (
+                <>
+                  <button
+                    type="button"
+                    className="button proposal-btn"
+                    disabled={busy}
+                    onClick={() => void handleResetLink(person.id, person.name, person.username)}
+                  >
+                    {person.hasPassword ? "Reset link" : "New invite"}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button small"
+                    aria-label={`Remove ${person.name}`}
+                    title={`Remove ${person.name}`}
+                    disabled={busy}
+                    onClick={() => void handleRemove(person.id, person.name)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         ))}
       </div>

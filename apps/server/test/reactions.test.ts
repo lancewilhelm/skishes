@@ -9,6 +9,7 @@ import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
+import { removeMcpSchema } from "./fixtures/mcp-migration.ts";
 import { callTool, type ToolReply } from "./fixtures/staf-tools.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 
@@ -142,6 +143,7 @@ describe("Stored reactions", () => {
     const { answer } = threadWithAnswer(before);
     before.db.run("ALTER TABLE messages DROP COLUMN reaction");
     before.db.run("ALTER TABLE messages DROP COLUMN reacted_at");
+    removeMcpSchema(before.db);
     before.db.run("PRAGMA user_version = 27");
     before.close();
 

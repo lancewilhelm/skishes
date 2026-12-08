@@ -26,6 +26,8 @@ import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
+import { createMcpTransport, type McpTransport } from "./mcp/client.ts";
+import { McpConnections } from "./mcp/connections.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
@@ -69,6 +71,8 @@ export interface AppOptions {
   discordApiBase?: string | null;
   /** Sends every Slack call to this Web API base instead of Slack, for a fake Slack in checks. */
   slackApiBase?: string | null;
+  /** The disposable verification host supplies a local MCP transport. */
+  mcpTransport?: McpTransport;
   /** How often a bot may edit a streaming answer. Tests shorten it. */
   messagingEditIntervalMs?: number;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
@@ -118,6 +122,7 @@ export function createApp(options: AppOptions): App {
   store.recoverInterrupted();
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
+  const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus);
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
   const chatGptImageGen = new ChatGptImageGen({
     auth: chatGptAuth,
@@ -274,6 +279,7 @@ export function createApp(options: AppOptions): App {
     calendar,
     imageGen: chatGptImageGen,
     computers,
+    mcpConnections,
   });
   const mcp = new McpServer(runTokens, stafTools);
   const updater = new Updater({
@@ -316,6 +322,7 @@ export function createApp(options: AppOptions): App {
     bus,
     harnesses,
     mcp,
+    mcpConnections,
     computers,
     updater,
     allowedHosts,

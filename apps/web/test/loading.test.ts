@@ -7,10 +7,13 @@ interface Outcome {
   messages: string[] | null;
   connection: string;
   error: string | null;
+  authenticated: boolean;
+  mcpSettings: unknown;
+  mcpGrants: unknown;
 }
 
 /** Runs the store in its own process against a scripted host. See fixtures/store-in-browser.ts. */
-async function run(scenario: "startup" | "stale"): Promise<Outcome> {
+async function run(scenario: "startup" | "stale" | "mcp-signout"): Promise<Outcome> {
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "store-in-browser.ts"), scenario], {
     cwd: join(import.meta.dir, ".."),
     stdout: "pipe",
@@ -49,5 +52,12 @@ describe("loading the web app's state", () => {
     for (const load of STARTUP_LOADS) expect([load, outcome.requests[load]]).toEqual([load, 2]);
     expect(outcome.threads).toEqual(["Newer title"]);
     expect(outcome.messages).toEqual(["newer text"]);
+  });
+
+  test("an account change discards MCP settings and grants from the old session", async () => {
+    const outcome = await run("mcp-signout");
+    expect(outcome).toMatchObject({ authenticated: false, mcpSettings: null, mcpGrants: {} });
+    expect(outcome.requests["GET /api/integrations/mcp"]).toBe(2);
+    expect(outcome.requests["GET /api/agents/default/mcp"]).toBe(2);
   });
 });

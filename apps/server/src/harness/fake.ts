@@ -63,6 +63,16 @@ export class FakeHarness implements HarnessAdapter {
       return { status: "completed" };
     }
 
+    const mcp = /(?:^|\n)fake mcp (\S+) (\{[^\n]*\})\s*$/u.exec(request.input);
+    if (mcp && request.stafTools) {
+      const [, name, raw] = mcp;
+      if (name === "mcp_connect" || name === "mcp_grant_tools" || name?.startsWith("mcp_remote_")) {
+        const result = await request.stafTools.call(name, JSON.parse(raw!));
+        request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
+        return { status: "completed" };
+      }
+    }
+
     const computerUrl = /fake computer (https?:\/\/\S+)\s*$/u.exec(request.input)?.[1];
     if (computerUrl && request.stafTools) {
       if (!request.stafTools.list().some((tool) => tool.name === "computer")) {

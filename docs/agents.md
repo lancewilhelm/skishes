@@ -262,6 +262,30 @@ when its agent has **Read**. Scripts cannot propose changes, because nobody is t
 approve them. Disconnecting Google in **Settings → Integrations** stops Calendar and Gmail
 for every agent.
 
+## MCP servers
+
+MCP servers provide tools that your agents can use to work with other services.
+The host owner turns on **Enable MCP for this host** in **Settings → Integrations**
+and turns on **MCP access** for your account in **Settings → People**.
+
+To connect, ask your agent in Staf chat. For example, say “Connect my issue tracker
+at this MCP URL so you can search tickets.” Confirm the address in the setup card.
+Enter a bearer token in its private field if the server requires one. Staf tests
+the connection and lists the tools that the server offers. You can also connect,
+refresh, or disconnect a server in **Settings → Integrations**.
+
+Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
+grant in chat. Staf asks you to approve each call. Setup and tool calls work in direct
+Staf chats. The first release supports public HTTPS servers that use Streamable HTTP,
+either without authentication or with a bearer token. Staf stores the token with
+your account in its local secret store. A full-access agent runs as the host's OS
+user, which can read that store.
+
+If the owner pauses MCP, your saved connections and grants are available when
+access returns. When a tool's definition changes, refresh the connection and review
+the tool before granting it again. To replace a token or server URL, disconnect
+and reconnect so that you can review the grants for the new connection.
+
 ## Discord and Slack
 
 An agent can have its own Discord bot, its own Slack app, or both, so that you can talk to

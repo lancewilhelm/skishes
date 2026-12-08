@@ -7,7 +7,18 @@ import {
   type StafToolId,
 } from "@staf/protocol";
 import { useEffect, useState } from "react";
-import { loadIntegrations, openSettings, saveAgentTools, useHarnesses, useIntegrations } from "../store.ts";
+import {
+  loadIntegrations,
+  loadMcpGrants,
+  loadMcpSettings,
+  openSettings,
+  saveAgentTools,
+  saveMcpGrants,
+  useHarnesses,
+  useIntegrations,
+  useMcpGrants,
+  useMcpSettings,
+} from "../store.ts";
 
 import { ComputerPermission } from "./AgentComputer.tsx";
 
@@ -154,6 +165,8 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         <div className="tool-list">{integrationTools.map(renderToolCard)}</div>
       </section>
 
+      <McpToolAccess agentId={agent.id} />
+
       <section className="tools-section">
         <div className="tools-head">
           <div>
@@ -192,5 +205,90 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         </p>
       </section>
     </div>
+  );
+}
+
+function McpToolAccess({ agentId }: { agentId: string }) {
+  const settings = useMcpSettings();
+  const grants = useMcpGrants(agentId);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadMcpSettings();
+    void loadMcpGrants(agentId);
+  }, [agentId]);
+
+  if (!settings) return null;
+
+  const canUseMcp = settings.hostEnabled && settings.personEnabled;
+  if (!canUseMcp && settings.connections.length === 0) return null;
+
+  async function changeGrant(connectionId: string, tools: string[]) {
+    setSaving(true);
+    setError(null);
+    setError(await saveMcpGrants(agentId, connectionId, tools));
+    setSaving(false);
+  }
+
+  return (
+    <section className="tools-section">
+      <div>
+        <h3 className="tools-section-title">MCP tools</h3>
+        {canUseMcp ? (
+          <p className="tasks-intro">
+            {settings.connections.length > 0 ? "Staf asks before calling these tools in chat." : (
+              <>
+                Connect a server in{" "}
+                <button type="button" className="link" onClick={() => openSettings({ section: "integrations" })}>
+                  Settings → Integrations
+                </button>
+                .
+              </>
+            )}
+          </p>
+        ) : (
+          <p className="tasks-intro">MCP access is paused. Your grants are saved.</p>
+        )}
+      </div>
+
+      {error && <p className="field-note error" role="alert">{error}</p>}
+
+      {settings.connections.length > 0 && (
+        <div className="tool-list">
+          {settings.connections.map((connection) => {
+            const selected = grants?.find((grant) => grant.connectionId === connection.id)?.tools ?? [];
+            return (
+              <article key={connection.id} className="tool-card">
+                <div className="tool-card-title">
+                  <h4 className="mcp-wrap">{connection.name}</h4>
+                </div>
+                {connection.tools.length === 0 && <p className="tool-card-desc">This server has no tools available.</p>}
+                {connection.tools.map((tool) => (
+                  <label key={tool.name} className="integration-check mcp-tool-check">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(tool.name)}
+                      disabled={!canUseMcp || !grants || saving}
+                      aria-label={`Allow ${tool.name} from ${connection.name}`}
+                      onChange={(event) => {
+                        const next = event.target.checked
+                          ? [...selected, tool.name]
+                          : selected.filter((name) => name !== tool.name);
+                        void changeGrant(connection.id, next);
+                      }}
+                    />
+                    <span className="mcp-wrap">
+                      <span className="integration-service-name">{tool.name}</span>
+                      {tool.description && <span className="tool-card-desc mcp-tool-description">{tool.description}</span>}
+                    </span>
+                  </label>
+                ))}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

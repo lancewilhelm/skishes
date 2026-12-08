@@ -108,8 +108,8 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     id: "integration_setup",
     name: "Integration setup",
     description:
-      "Check whether household integrations (such as Gmail and Google Calendar) are connected and generate sign-in links during guided setup. Does not grant access to mail or calendars.",
-    mcpTools: ["gmail_setup_status", "gmail_start_connect"],
+      "Help the person connect services such as Google Calendar and MCP servers. The person chooses which tools each agent can use.",
+    mcpTools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_grant_tools"],
     defaultEnabled: true,
   },
   {

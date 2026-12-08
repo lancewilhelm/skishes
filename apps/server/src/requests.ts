@@ -127,6 +127,7 @@ export class PendingRequestService {
       reason: string;
       url?: string | null;
       fields: SecretRequestField[];
+      toolName?: "mcp_connect";
     },
   ): Promise<SecretRequestOutcome> {
     run.signal?.throwIfAborted();
@@ -183,6 +184,7 @@ export class PendingRequestService {
           ? { placeholder: field.placeholder.trim() }
           : {}),
         secret: field.secret !== false,
+        ...(field.optional === true ? { optional: true } : {}),
         ...(saveAsRaw ? { saveAs: saveAsRaw } : {}),
       };
     });
@@ -195,7 +197,7 @@ export class PendingRequestService {
       threadId: run.threadId,
       messageId: run.messageId,
       agentId: run.agentId,
-      toolName: "request_secret",
+      toolName: input.toolName ?? "request_secret",
       title,
       payload: {
         reason,
@@ -256,6 +258,7 @@ export class PendingRequestService {
 
     for (const field of req.fields) {
       const value = values[field.name];
+      if (field.optional && (value === undefined || !value.trim())) continue;
       if (typeof value !== "string" || !value.trim()) {
         throw new ChatError(400, `Enter a value for "${field.label}".`);
       }
@@ -267,7 +270,8 @@ export class PendingRequestService {
 
     try {
       for (const field of req.fields) {
-        const value = values[field.name]!;
+        const value = values[field.name];
+        if (value === undefined || (field.optional && !value.trim())) continue;
         if (field.saveAs) {
           const summary = this.secrets.set(
             {

@@ -4808,6 +4808,25 @@ button.link {
   margin: 0;
 }
 
+.mcp-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-tool-check {
+  align-items: flex-start;
+}
+
+.mcp-tool-check input {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.mcp-tool-description {
+  display: block;
+  margin-top: 2px;
+}
+
 .danger-link {
   color: var(--error-text);
 }
@@ -5112,7 +5131,15 @@ button.link {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.people-row {
+  flex-wrap: wrap;
+}
+
+.people-row-actions .connection-switch {
+  gap: 6px;
 }
 
 .notice.account-ok {

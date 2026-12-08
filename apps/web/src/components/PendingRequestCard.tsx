@@ -75,7 +75,8 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
   );
   const [busy, setBusy] = useState(false);
 
-  const allFilled = request.fields.every((field) => (values[field.name] ?? "").trim().length > 0);
+  const allFilled = request.fields.every((field) => field.optional || Boolean(values[field.name]?.trim()));
+  const isMcpConnect = request.toolName === "mcp_connect";
   const savesPersistently = request.fields.some((field) => Boolean(field.saveAs));
 
   const submit = async (event: FormEvent) => {
@@ -140,6 +141,8 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
                 <>
                   Saves to Staf secret store as <code>{field.saveAs}</code>
                 </>
+              ) : isMcpConnect ? (
+                "Staf saves the token for this connection after testing the server."
               ) : (
                 "One-time use only — not saved permanently"
               )}
@@ -158,7 +161,7 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
       <div className="proposal-actions">
         <button type="submit" className="button primary proposal-btn" disabled={busy || !allFilled}>
           <Icon name="check" size={13} />
-          {savesPersistently ? "Save privately" : "Submit privately"}
+          {isMcpConnect ? (busy ? "Connecting…" : "Connect") : savesPersistently ? "Save privately" : "Submit privately"}
         </button>
         <button type="button" className="button proposal-btn" disabled={busy} onClick={() => void cancel()}>
           Cancel
@@ -181,7 +184,7 @@ function ResolvedRequestBanner({ request }: { request: PendingRequest }) {
     tone = "muted";
   } else if (request.status === "submitted") {
     const keys = request.kind === "secret" && request.savedKeys?.length ? ` (${request.savedKeys.join(", ")})` : "";
-    label = `Saved privately · ${request.title}${keys}`;
+    label = request.toolName === "mcp_connect" ? "Connection request submitted" : `Saved privately · ${request.title}${keys}`;
     tone = "ok";
   } else {
     label = `Cancelled · ${request.title}`;

@@ -6,6 +6,7 @@
 // - startup: the page opens on /t/t1, and the event stream says "ready".
 // - stale: the same, except the first response for the thread list and for the thread is
 //   slow and holds older data. While they wait, the stream reconnects and says "ready" again.
+// - mcp-signout: the owner session changes while previous MCP requests are still in flight.
 
 import { DEFAULT_PREFERENCES } from "@staf/protocol";
 
@@ -66,6 +67,8 @@ const message = (text: string) => ({
   createdAt: 1,
 });
 const json = (body: unknown) => Response.json(body);
+const releaseMcp = Promise.withResolvers<void>();
+let switchedAccount = false;
 
 const requests: Record<string, number> = {};
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -76,11 +79,13 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   switch (url.pathname) {
     case "/api/auth/status":
       return json({
-        streamScope: "scope-1",
+        streamScope: switchedAccount ? "scope-2" : "scope-1",
         authRequired: false,
         authenticated: true,
         ownerHasPassword: false,
-        person: { id: "default", username: "owner", name: "Owner", role: "owner", hasPassword: false, createdAt: 1, updatedAt: 1 },
+        person: switchedAccount
+          ? { id: "member", username: "member", name: "Member", role: "member", hasPassword: true, createdAt: 1, updatedAt: 1 }
+          : { id: "default", username: "owner", name: "Owner", role: "owner", hasPassword: false, createdAt: 1, updatedAt: 1 },
       });
     case "/api/events":
       return new Response(
@@ -106,18 +111,42 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       return json(DEFAULT_PREFERENCES);
     case "/api/integrations":
       return json({ google: { connected: false, services: [] } });
+    case "/api/integrations/mcp":
+      if (init?.method === "PATCH" || count > 1) await releaseMcp.promise;
+      return json({
+        hostEnabled: true,
+        personEnabled: true,
+        connections: [{ id: "private", name: "Owner service", endpoint: "https://service.test/mcp", authenticated: true, tools: [] }],
+      });
+    case "/api/agents/default/mcp":
+      if (count > 1) await releaseMcp.promise;
+      return json([{ connectionId: "private", tools: ["search"] }]);
     case "/api/people":
+      if (switchedAccount) return Response.json({ error: "Session changed." }, { status: 401 });
       return json([]);
   }
   return Response.json({ error: `No route for ${key}` }, { status: 404 });
 }) as typeof fetch;
 
-const { getState } = await import("../../src/store.ts");
+const { getState, loadMcpGrants, loadMcpSettings, loadPeople, saveMcpHostAccess } = await import("../../src/store.ts");
 
 if (scenario === "stale") {
   await sleep(SLOW_MS / 3);
   // The stream dropped and came back: the store reconciles with a fresh load.
   sendEvent({ type: "ready" });
+}
+if (scenario === "mcp-signout") {
+  await sleep(SLOW_MS / 3);
+  await Promise.all([loadMcpSettings(), loadMcpGrants("default")]);
+  if (!getState().mcpSettings?.connections.length || !getState().mcpGrants.default?.length) {
+    throw new Error("The owner must start with MCP settings and a grant loaded.");
+  }
+  const delayed = [loadMcpSettings(), loadMcpGrants("default"), saveMcpHostAccess(false)];
+  switchedAccount = true;
+  await loadPeople();
+  await sleep(SLOW_MS / 3);
+  releaseMcp.resolve();
+  await Promise.all(delayed);
 }
 await sleep(SLOW_MS * 2);
 
@@ -129,6 +158,9 @@ console.log(
     messages: state.messages.t1?.map((m) => m.text) ?? null,
     connection: state.connection,
     error: state.error,
+    authenticated: state.auth?.authenticated,
+    mcpSettings: state.mcpSettings,
+    mcpGrants: state.mcpGrants,
   }),
 );
 process.exit(0);
