@@ -2156,7 +2156,7 @@ textarea:focus-visible {
 .prose ul,
 .prose ol,
 .prose pre,
-.prose table,
+.prose :where(.markdown-table),
 .prose blockquote {
   margin: 0 0 14px;
 }
@@ -2226,11 +2226,33 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
+.markdown-table-scroll {
+  overflow-x: auto;
+}
+
+.markdown-table-scroll:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.markdown-table-hint {
+  display: none;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: end;
+}
+
+@media (max-width: 760px) and (any-pointer: coarse) {
+  .markdown-table-scroll[tabindex="0"] + .markdown-table-hint {
+    display: block;
+  }
+}
+
 .prose table {
   border-collapse: collapse;
-  display: block;
-  overflow-x: auto;
   font-size: 0.94em;
+  overflow-wrap: break-word;
 }
 
 .prose th,

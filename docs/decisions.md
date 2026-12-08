@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Keep Markdown tables readable on phones
+
+Wrapping words anywhere let a long description squeeze the labels in another column
+down to a few letters per line. The web app now sizes table columns around whole
+words. Each table that exceeds the available width scrolls within its message. On
+narrow touch screens, **Swipe to see more** appears below tables that overflow.
+
 ## 2026-12-07. Open agent settings from the header
 
 The agent's name and avatar open **Profile** on **Feed**, **Threads**, and **Apps**.

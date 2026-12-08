@@ -41,6 +41,19 @@ export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> =
       else if (!loadedImages.has(url)) el.replaceWith(imagePlaceholder(el, url, host));
     }
   }
+  for (const table of body.querySelectorAll("table")) {
+    const wrapper = body.ownerDocument.createElement("div");
+    wrapper.className = "markdown-table";
+    const scroller = body.ownerDocument.createElement("div");
+    scroller.className = "markdown-table-scroll";
+    const hint = body.ownerDocument.createElement("div");
+    hint.className = "markdown-table-hint";
+    hint.textContent = "Swipe to see more";
+    hint.setAttribute("aria-hidden", "true");
+    table.replaceWith(wrapper);
+    scroller.append(table);
+    wrapper.append(scroller, hint);
+  }
   return body.innerHTML;
 }
 
