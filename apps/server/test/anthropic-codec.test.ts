@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { anthropicCodec } from "../src/harness/chatgpt/anthropic-codec.ts";
+import {
+  anthropicCodec,
+  DEFAULT_ANTHROPIC_MAX_TOKENS,
+  encodeAnthropic,
+} from "../src/harness/chatgpt/anthropic-codec.ts";
 import type { LoopItem } from "../src/harness/chatgpt/model-codec.ts";
 
 const sse = (events: unknown[]) => events.map((event) => `event: message\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join("");
@@ -36,7 +40,7 @@ describe("Anthropic Messages codec", () => {
         { type: "function_call_output", call_id: "b", output: "Two" },
       ],
     })).toEqual({
-      model: "claude-test", system: "System", max_tokens: 4096, stream: true,
+      model: "claude-test", system: "System", max_tokens: DEFAULT_ANTHROPIC_MAX_TOKENS, cache_control: { type: "ephemeral" }, stream: true,
       tools: [{ name: "read", description: "Read it", input_schema: { type: "object", properties: {} } }],
       messages: [
         { role: "user", content: [{ type: "text", text: "Look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "YWJj" } }] },
@@ -44,6 +48,20 @@ describe("Anthropic Messages codec", () => {
         { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "One" }, { type: "tool_result", tool_use_id: "b", content: "Two" }] },
       ],
     });
+  });
+
+  test("honors maxOutputTokens and keeps messages and tools free of cache_control for Claude Subscription", () => {
+    const encoded = encodeAnthropic({
+      model: "claude-test",
+      instructions: "System",
+      allowTools: true,
+      maxOutputTokens: 32_000,
+      tools: [{ name: "read", description: "Read it", parameters: { type: "object", properties: {} } }],
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] }],
+    });
+    expect(encoded.max_tokens).toBe(32_000);
+    expect(encoded.cache_control).toEqual({ type: "ephemeral" });
+    expect(JSON.stringify({ messages: encoded.messages, tools: encoded.tools })).not.toContain("cache_control");
   });
 
   test("streams text and tool activity, persists blocks in order, and counts cached tokens", async () => {
@@ -75,10 +93,56 @@ describe("Anthropic Messages codec", () => {
     ], usage: { inputTokens: 20, cachedInputTokens: 6, cacheCreationTokens: 4, outputTokens: 9, totalTokens: 29 } });
   });
 
-  test("rejects interrupted, truncated, and error streams", async () => {
+  test("returns truncated text and drops truncated tool calls on max_tokens", async () => {
+    const textItems: LoopItem[] = [];
+    const textRound = await anthropicCodec.read(stream([
+      start,
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Partial reply" } },
+      { type: "content_block_stop", index: 0 },
+      ...end("max_tokens"),
+    ]), { text: () => {}, toolStarted: () => {}, item: (item) => textItems.push(item) });
+    expect(textRound).toMatchObject({ resolvedModel: "claude-test", calls: [], truncated: "text" });
+    expect(textItems).toEqual([{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Partial reply" }] }]);
+
+    const toolOnlyItems: LoopItem[] = [];
+    const toolOnlyRound = await anthropicCodec.read(stream([
+      start,
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Planning." } },
+      { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_cut", name: "write_file", input: {} } },
+      { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"path":"a.txt","content":"cut' } },
+      { type: "content_block_stop", index: 1 },
+      ...end("max_tokens"),
+    ]), { text: () => {}, toolStarted: () => {}, item: (item) => toolOnlyItems.push(item) });
+    expect(toolOnlyRound).toMatchObject({ resolvedModel: "claude-test", calls: [], truncated: "tool_call" });
+    expect(toolOnlyItems).toEqual([]);
+
+    const mixedItems: LoopItem[] = [];
+    const mixedRound = await anthropicCodec.read(stream([
+      start,
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "Plan", signature: "sig" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "text", text: "Writing file." } },
+      { type: "content_block_stop", index: 1 },
+      { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "toolu_cut", name: "write_file", input: {} } },
+      { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: "{" } },
+      { type: "content_block_stop", index: 2 },
+      ...end("max_tokens"),
+    ]), { text: () => {}, toolStarted: () => {}, item: (item) => mixedItems.push(item) });
+    expect(mixedRound).toMatchObject({ resolvedModel: "claude-test", calls: [], truncated: "tool_call" });
+    expect(mixedItems).toEqual([
+      { type: "anthropic_thinking", block: { type: "thinking", thinking: "Plan", signature: "sig" } },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Writing file." }] },
+    ]);
+  });
+
+  test("rejects interrupted, unexpected stop reasons, and error streams", async () => {
     const callbacks = { text: () => {}, toolStarted: () => {}, item: () => {} };
     await expect(anthropicCodec.read(stream([start]), callbacks)).rejects.toThrow("before completion");
-    await expect(anthropicCodec.read(stream([start, ...end("max_tokens")]), callbacks)).rejects.toThrow("max_tokens");
+    await expect(anthropicCodec.read(stream([start, ...end("refusal")]), callbacks)).rejects.toThrow("refusal");
     await expect(anthropicCodec.read(stream([start, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }]), callbacks)).rejects.toThrow("Overloaded");
     await expect(anthropicCodec.read(stream([start, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "x", name: "read", input: {} } }, { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{" } }, { type: "content_block_stop", index: 0 }, ...end("tool_use")]), callbacks)).rejects.toThrow();
   });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -631,5 +631,172 @@ describe("Staf's agent loop tools", () => {
     const sessionId = (events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
     const items = store.loopItems(sessionId) as Array<{ type: string; call_id?: string }>;
     expect(items.filter((item) => item.call_id === "call_1").map((item) => item.type)).toEqual(["function_call", "function_call_output"]);
+  });
+
+  test("continues on response.incomplete max_output_tokens for tool calls and text, drops orphaned reasoning, keeps words joined, and fails on other incomplete reasons", async () => {
+    const workspace = agentWorkspace();
+    const { adapter, store, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) => {
+        if (call === 1) {
+          return sse([
+            { type: "response.output_item.added", item: { type: "reasoning", id: "rs_cut" } },
+            { type: "response.output_item.done", item: { type: "reasoning", id: "rs_cut", encrypted_content: "enc", summary: [] } },
+            { type: "response.output_item.added", item: { type: "function_call", call_id: "cut_1", name: "write_file" } },
+            { type: "response.output_item.done", item: { type: "function_call", call_id: "cut_1", name: "write_file", arguments: '{"path":"cut.txt","content":"truncated' } },
+            { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 10, output_tokens: 20 } } },
+          ]);
+        }
+        if (call === 2) {
+          return sse([
+            { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+            { type: "response.output_text.delta", delta: "The docu" },
+            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "The docu" }] } },
+            { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 15, output_tokens: 25 } } },
+          ]);
+        }
+        return sse([
+          { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+          { type: "response.output_text.delta", delta: "ment is ready." },
+          { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "ment is ready." }] } },
+          { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 20, output_tokens: 8 } } },
+        ]);
+      },
+    });
+    const { request, events } = turn({ cwd: workspace });
+    const outcome = await adapter.runTurn(request);
+
+    expect(outcome.status).toBe("completed");
+    expect(calls).toHaveLength(3);
+    expect(existsSync(join(workspace, "cut.txt"))).toBe(false);
+    expect(JSON.stringify(calls[1]!.body.input)).not.toContain("cut_1");
+    expect(JSON.stringify(calls[1]!.body.input)).not.toContain("rs_cut");
+    expect(JSON.stringify(calls[1]!.body.input)).toContain("before finishing its tool call, so nothing was run");
+    expect(JSON.stringify(calls[2]!.body.input)).toContain("Continue directly from where you stopped");
+    const sessionId = (events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    expect(JSON.stringify(store.loopItems(sessionId))).not.toContain("cut_1");
+    expect(JSON.stringify(store.loopItems(sessionId))).not.toContain("rs_cut");
+    const text = events.reduce((acc, event) => (event.type === "text.set" ? event.text : event.type === "text" ? acc + event.text : acc), "");
+    expect(text).toBe("The document is ready.");
+
+    const { adapter: filtered } = setup({
+      "/backend-api/codex/responses": () => sse([
+        { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "content_filter" } } },
+      ]),
+    });
+    expect(await filtered.runTurn(turn().request)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("content_filter"),
+    });
+  });
+
+  test("refreshes the session start timestamp when recovering a lost session", async () => {
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) => sse(answer(call === 1 ? "First reply." : call === 2 ? "Recovered reply." : "Third reply.")),
+    });
+    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const client = new StafClient(app.url.href);
+    const startLine = (instructions: string) => instructions.match(/The conversation started on .+\./)?.[0];
+    try {
+      setSystemTime(new Date("2026-06-15T10:00:00Z"));
+      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+      await client.sendMessage(thread.id, "First message");
+      await app.chat.waitForThread(thread.id);
+      const firstSessionId = app.store.getThread(thread.id)!.sessionId!;
+      const firstStart = startLine(calls[0]!.body.instructions);
+      expect(firstStart).toBeDefined();
+
+      store.deleteLoopItems(firstSessionId);
+      setSystemTime(new Date("2026-06-15T14:30:00Z"));
+      await client.sendMessage(thread.id, "After session loss");
+      await app.chat.waitForThread(thread.id);
+      const recoveredSessionId = app.store.getThread(thread.id)!.sessionId!;
+      expect(recoveredSessionId).not.toBe(firstSessionId);
+      const recoveredStart = startLine(calls[1]!.body.instructions);
+      expect(recoveredStart).toBeDefined();
+      expect(recoveredStart).not.toBe(firstStart);
+      expect(app.store.sessionStartedAt("chatgpt", recoveredSessionId)).toBe(new Date("2026-06-15T14:30:00Z").getTime());
+
+      setSystemTime(new Date("2026-06-15T16:45:00Z"));
+      await client.sendMessage(thread.id, "Follow-up in recovered session");
+      await app.chat.waitForThread(thread.id);
+      expect(startLine(calls[2]!.body.instructions)).toBe(recoveredStart);
+    } finally {
+      setSystemTime();
+      await app.stop();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("warns near the round limit so the model can finish cleanly, and fails if it exceeds maxRounds", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "note.txt"), "hello");
+    const dir = mkdtempSync(join(tmpdir(), "staf-rounds-"));
+    const authFile = join(dir, "auth", "chatgpt.json");
+    mkdirSync(join(dir, "auth"));
+    writeFileSync(authFile, JSON.stringify({
+      access_token: accessToken(),
+      refresh_token: "refresh-1",
+      id_token: jwt({ email: "sam@example.com" }),
+    }));
+    const store = new Store(join(dir, "staf.db"));
+    try {
+      const openai = fakeOpenAi({
+        "/backend-api/codex/responses": (_body, call) =>
+          sse(call < 7 ? callTool("read_file", { path: "note.txt" }, `call_${call}`) : answer("Wrapped up cleanly.")),
+      });
+      const auth = new ChatGptAuth({ file: authFile, fetch: openai.fetch, pollIntervalSeconds: 0 });
+      const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 7 });
+
+      const { request, events } = turn({ cwd: workspace });
+      const outcome = await adapter.runTurn(request);
+      expect(outcome.status).toBe("completed");
+      expect(openai.calls).toHaveLength(7);
+      expect(JSON.stringify(openai.calls[1]!.body.input)).not.toContain("rounds remaining");
+      expect(JSON.stringify(openai.calls[2]!.body.input)).toContain("[Staf: 5 rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]");
+      expect(JSON.stringify(openai.calls[5]!.body.input)).not.toContain("1 round remaining");
+      expect(JSON.stringify(openai.calls[6]!.body.input)).toContain("[Staf: 1 round remaining in this turn. Do not call more tools; write your final reply now.]");
+      const text = events.reduce((acc, event) => (event.type === "text.set" ? event.text : event.type === "text" ? acc + event.text : acc), "");
+      expect(text).toBe("Wrapped up cleanly.");
+
+      const endless = fakeOpenAi({
+        "/backend-api/codex/responses": (_body, call) => sse(callTool("read_file", { path: "note.txt" }, `loop_${call}`)),
+      });
+      const endlessAuth = new ChatGptAuth({ file: authFile, fetch: endless.fetch, pollIntervalSeconds: 0 });
+      const capped = new ChatGptLoopAdapter({ auth: endlessAuth, history: store, fetch: endless.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 3 });
+      expect(await capped.runTurn(turn({ cwd: workspace }).request)).toMatchObject({
+        status: "failed",
+        error: "Staf stopped the turn after 3 rounds.",
+      });
+      expect(endless.calls).toHaveLength(3);
+
+      const contWarn = fakeOpenAi({
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) {
+            return sse([
+              { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+              { type: "response.output_text.delta", delta: "Half " },
+              { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Half " }] } },
+              { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" } } },
+            ]);
+          }
+          return sse([
+            { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+            { type: "response.output_text.delta", delta: "done." },
+            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "done." }] } },
+            { type: "response.completed", response: { model: "gpt-test" } },
+          ]);
+        },
+      });
+      const contWarnAuth = new ChatGptAuth({ file: authFile, fetch: contWarn.fetch, pollIntervalSeconds: 0 });
+      const contWarnAdapter = new ChatGptLoopAdapter({ auth: contWarnAuth, history: store, fetch: contWarn.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 2 });
+      expect((await contWarnAdapter.runTurn(turn({ cwd: workspace }).request)).status).toBe("completed");
+      expect(JSON.stringify(contWarn.calls[1]!.body.input)).toContain("Continue directly from where you stopped");
+      expect(JSON.stringify(contWarn.calls[1]!.body.input)).toContain("1 round remaining");
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

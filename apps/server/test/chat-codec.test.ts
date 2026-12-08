@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chatCodec } from "../src/harness/chatgpt/chat-codec.ts";
+import { chatCodec, createChatCodec } from "../src/harness/chatgpt/chat-codec.ts";
 import type { LoopItem, ModelRequest } from "../src/harness/chatgpt/model-codec.ts";
 
 const request: ModelRequest = {
@@ -91,10 +91,91 @@ describe("Chat Completions codec", () => {
     ]);
   });
 
+  test("adds Anthropic cache_control breakpoints only when enabled for anthropic/* models", () => {
+    const openrouterCodec = createChatCodec({ anthropicCache: true });
+    const withImage = openrouterCodec.encode({
+      ...request,
+      model: "anthropic/claude-sonnet-4.6",
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "First" }] },
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: "Answer" }] },
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Look" }, { type: "input_image", image_url: "data:image/png;base64,aA==" }] },
+      ],
+    });
+    expect(withImage.messages).toEqual([
+      { role: "system", content: [{ type: "text", text: "Be helpful.", cache_control: { type: "ephemeral" } }] },
+      { role: "user", content: [{ type: "text", text: "First" }] },
+      { role: "assistant", content: "Answer" },
+      { role: "user", content: [{ type: "text", text: "Look", cache_control: { type: "ephemeral" } }, { type: "image_url", image_url: { url: "data:image/png;base64,aA==" } }] },
+    ]);
+
+    const imageOnly = openrouterCodec.encode({
+      ...request,
+      model: "anthropic/claude-sonnet-4.6",
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_image", image_url: "data:image/png;base64,aA==" }] },
+      ],
+    });
+    expect((imageOnly.messages as unknown[]).at(-1)).toEqual({
+      role: "user",
+      content: [{ type: "image_url", image_url: { url: "data:image/png;base64,aA==" } }],
+    });
+
+    const withToolResult = openrouterCodec.encode({
+      ...request,
+      model: "anthropic/claude-sonnet-4.6",
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Check" }] },
+        { type: "function_call", call_id: "call_1", name: "lookup", arguments: '{"q":"one"}' },
+        { type: "function_call_output", call_id: "call_1", output: "result body" },
+      ],
+    });
+    expect((withToolResult.messages as unknown[]).at(-1)).toEqual({
+      role: "tool",
+      tool_call_id: "call_1",
+      content: [{ type: "text", text: "result body", cache_control: { type: "ephemeral" } }],
+    });
+
+    const nonAnthropic = openrouterCodec.encode({
+      ...request,
+      model: "openai/gpt-5",
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] }],
+    });
+    expect(JSON.stringify(nonAnthropic.messages)).not.toContain("cache_control");
+
+    const localAnthropicName = chatCodec.encode({
+      ...request,
+      model: "anthropic/claude-sonnet-4.6",
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] }],
+    });
+    expect(JSON.stringify(localAnthropicName.messages)).not.toContain("cache_control");
+  });
+
+  test("returns truncated status on finish_reason length and drops incomplete tool calls", async () => {
+    const textCollected = collector();
+    const textRound = await chatCodec.read(stream([
+      { model: "resolved/model", choices: [{ index: 0, delta: { content: "Cut off" }, finish_reason: "length" }] },
+    ]), textCollected.callbacks);
+    expect(textRound).toEqual({ resolvedModel: "resolved/model", usage: undefined, calls: [], truncated: "text" });
+    expect(textCollected.items).toEqual([
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Cut off" }] },
+    ]);
+
+    const toolCollected = collector();
+    const toolRound = await chatCodec.read(stream([
+      { model: "resolved/model", choices: [{ index: 0, delta: { content: "Writing...", tool_calls: [{ index: 0, function: { arguments: '{"cut' } }] }, finish_reason: "length" }] },
+    ]), toolCollected.callbacks);
+    expect(toolRound).toEqual({ resolvedModel: "resolved/model", usage: undefined, calls: [], truncated: "tool_call" });
+    expect(toolCollected.items).toEqual([
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Writing..." }] },
+    ]);
+  });
+
   test("surfaces stream errors and rejects incomplete streams and tool calls", async () => {
     await expect(chatCodec.read(stream([{ error: { message: "provider failed" } }]), collector().callbacks)).rejects.toThrow("provider failed");
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: { content: "partial" } }] }], { done: false }), collector().callbacks)).rejects.toThrow("ended the answer early");
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }, finish_reason: "tool_calls" }] }]), collector().callbacks)).rejects.toThrow("incomplete tool call");
-    await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "length" }] }]), collector().callbacks)).rejects.toThrow("length");
+    await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "content_filter" }] }]), collector().callbacks)).rejects.toThrow("content_filter");
+    await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "error" }] }]), collector().callbacks)).rejects.toThrow("error");
   });
 });

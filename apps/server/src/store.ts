@@ -1231,13 +1231,26 @@ export class Store {
   }
 
   /** Records a harness session that a thread started. */
-  addSession(input: HarnessSession): void {
+  addSession(input: HarnessSession & { createdAt?: number }): void {
     this.db
       .query(
         `INSERT OR IGNORE INTO harness_sessions (harness, session_id, thread_id, created_at)
          VALUES ($harness, $sessionId, $threadId, $createdAt)`,
       )
-      .run({ ...input, createdAt: Date.now() });
+      .run({
+        harness: input.harness,
+        sessionId: input.sessionId,
+        threadId: input.threadId,
+        createdAt: input.createdAt ?? Date.now(),
+      });
+  }
+
+  /** When a harness session started, or null when the session is not recorded. */
+  sessionStartedAt(harness: string, sessionId: string): number | null {
+    const row = this.db
+      .query("SELECT created_at FROM harness_sessions WHERE harness = $harness AND session_id = $sessionId")
+      .get({ harness, sessionId }) as { created_at: number } | null;
+    return row?.created_at ?? null;
   }
 
   /** The saved items of a session in Staf's own loop, oldest first. Empty when the session is unknown. */

@@ -15,12 +15,14 @@ export interface ModelRequest {
   input: unknown[];
   tools: { name: string; description?: string; parameters: unknown }[];
   allowTools: boolean;
+  maxOutputTokens?: number;
 }
 
 export interface ModelRound {
   resolvedModel: string | null;
   usage: TokenUsage | undefined;
   calls: FunctionCall[];
+  truncated?: "text" | "tool_call";
 }
 
 export interface ModelCallbacks {

@@ -19,7 +19,11 @@ const file = args[args.indexOf("--settings") + 1]!;
 assert.equal(statSync(file).mode & 0o777, 0o600);
 const settings = JSON.parse(readFileSync(file, "utf8"));
 assert.equal(settings.fastMode, false);
-const { messages, tools } = JSON.parse(settings.env.CLAUDE_CODE_EXTRA_BODY);
+const extraBody = JSON.parse(settings.env.CLAUDE_CODE_EXTRA_BODY);
+assert.equal("cache_control" in extraBody, false);
+assert.equal("max_tokens" in extraBody, false);
+assert.equal(JSON.stringify(extraBody).includes("cache_control"), false);
+const { messages, tools } = extraBody;
 assert(tools.some((tool: { name: string }) => tool.name === "read_file"));
 
 const event = (event: Record<string, unknown>) => console.log(JSON.stringify({ type: "stream_event", event }));

@@ -3,6 +3,35 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Keep prompt caches warm, continue truncated replies, and warn near the round limit
+
+Staf's agent loop now keeps prompt caches warm across turns, continues replies that hit the
+output limit, and warns the model before a turn reaches its limit of 60 rounds.
+
+- **Frozen start time per session.** `chatInstructions` previously formatted the current
+  time on every turn, which changed the system prompt each minute and invalidated prompt
+  caches across providers. Each harness session now records its start time in
+  `harness_sessions.created_at` on the first turn of that session and reuses that timestamp
+  on later turns until a new session starts (such as after clearing a feed, compacting, or
+  switching providers).
+- **Anthropic and OpenRouter prompt caching.** Requests to the Anthropic API now set
+  top-level `cache_control: { type: "ephemeral" }`. Requests through OpenRouter to
+  `anthropic/*` models mark the system message and the latest message with
+  `cache_control: { type: "ephemeral" }`. Claude Subscription keeps its existing message
+  and tool payloads unchanged.
+- **Higher Anthropic output cap and automatic continuation.** Requests to the Anthropic API
+  now default to `max_tokens: 16384`, and use the `max_tokens` value from `/v1/models`
+  (clamped to 64,000) when the model list provides it. When Anthropic (`max_tokens`), Chat
+  Completions (`length`), or the Responses API (`response.incomplete` with
+  `max_output_tokens`) stops at the output limit, the loop drops any incomplete tool calls
+  (and any orphaned reasoning items that preceded them) and prompts the model to continue or
+  retry with smaller writes, up to three times in a row. If the output limit is still hit
+  after three continuations, or during a one-shot `complete()` summary call, the request
+  fails so that Staf never reports an empty or half-written result as complete.
+- **Warnings before the round limit.** Before a turn reaches its 60-round limit, the loop
+  appends a reminder when 5 rounds remain and a final notice when 1 round remains, so that
+  the model can wrap up and send a clear reply instead of stopping mid-work.
+
 ## 2026-12-07. Conversations load one page at a time
 
 Opening a feed or thread used to return every message and attachment, and the web app

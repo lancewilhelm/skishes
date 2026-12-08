@@ -605,7 +605,9 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
    - The loop offers Hermes Agent's core tools by their names: `terminal`, `read_file`,
      `write_file`, `patch`, and `search_files`. Each call is a step in the answer, and the
      text that the model writes before a call becomes a note step. A turn makes at most 60
-     requests.
+     requests, with reminders when 5 rounds and 1 round remain so that the model can wrap up
+     cleanly. When a provider stops at its output limit, the loop drops any incomplete tool
+     calls and asks the model to continue, up to three times in a row.
    - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -650,5 +650,49 @@ describe("compaction", () => {
     await member.login({ username: "member", password: "member-password" });
     await expect(member.getCompactionSettings()).rejects.toMatchObject({ status: 403 });
     await expect(member.updateCompactionSettings({ enabled: false })).rejects.toMatchObject({ status: 403 });
+  });
+
+  test("freezes the conversation-start timestamp across turns of a session and refreshes it on a new session", async () => {
+    const { app, model, other, client } = start();
+    const startLine = (instructions: string) => instructions.match(/The conversation started on .+\./)?.[0];
+    try {
+      setSystemTime(new Date("2026-06-15T10:00:00Z"));
+      const feed = (await client.getFeed("default")).thread;
+      await client.sendMessage(feed.id, "Turn one");
+      await app.chat.idle();
+
+      setSystemTime(new Date("2026-06-15T12:30:00Z"));
+      await client.sendMessage(feed.id, "Turn two");
+      await app.chat.idle();
+
+      const first = startLine(model.requests[0]!.instructions);
+      const second = startLine(model.requests[1]!.instructions);
+      expect(first).toBeDefined();
+      expect(second).toBe(first);
+
+      await client.clearFeed("default");
+      setSystemTime(new Date("2026-06-15T14:45:00Z"));
+      await client.sendMessage(feed.id, "Fresh feed turn");
+      await app.chat.idle();
+      const afterClear = startLine(model.requests[2]!.instructions);
+      expect(afterClear).toBeDefined();
+      expect(afterClear).not.toBe(first);
+
+      setSystemTime(new Date("2026-06-15T16:00:00Z"));
+      const thread = await client.createThread();
+      await client.sendMessage(thread.id, "Before switch");
+      await app.chat.idle();
+      const beforeSwitch = startLine(model.requests.at(-1)!.instructions);
+
+      setSystemTime(new Date("2026-06-15T18:15:00Z"));
+      await client.updateThread(thread.id, { harness: "other" });
+      await client.sendMessage(thread.id, "After switch");
+      await app.chat.idle();
+      const afterSwitch = startLine(other.requests.at(-1)!.instructions);
+      expect(afterSwitch).toBeDefined();
+      expect(afterSwitch).not.toBe(beforeSwitch);
+    } finally {
+      setSystemTime();
+    }
   });
 });

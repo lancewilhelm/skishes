@@ -26,6 +26,7 @@ const MODELS_TIMEOUT_MS = 10_000;
 const FAST_TIER = "priority";
 /** A turn stops after this many requests, in case the model keeps calling tools. */
 const MAX_ROUNDS = 60;
+const MAX_CONTINUATIONS = 3;
 const MAX_PARALLEL_READS = 4;
 
 /** Where the loop keeps each session's items. Staf's database implements it. */
@@ -44,6 +45,8 @@ type LoopOptions = {
   /** The sandbox for the agent's commands. By default, the one that scheduled scripts use. */
   sandbox?: ScriptRunner;
   commandAccess?: (personId: string) => CommandAccess | undefined;
+  /** Maximum requests in a single turn. Defaults to 60. */
+  maxRounds?: number;
 } & (
   | { auth: ChatGptAuth; provider?: never; subscription?: never }
   | { provider: ApiModelProvider; auth?: never; subscription?: never }
@@ -82,9 +85,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
   private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
+  private readonly maxRounds: number;
 
   constructor(private readonly options: LoopOptions) {
     this.fetch = options.fetch ?? fetch;
+    this.maxRounds =
+      typeof options.maxRounds === "number" && Number.isFinite(options.maxRounds)
+        ? Math.max(1, Math.floor(options.maxRounds))
+        : MAX_ROUNDS;
     const provider = options.provider ?? options.subscription;
     this.id = provider?.id ?? "chatgpt";
     this.label = provider?.label ?? "ChatGPT";
@@ -137,6 +145,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return list;
   }
 
+  hasSession(sessionId: string): boolean {
+    return this.options.history.loopItems(sessionId).length > 0;
+  }
+
   async deleteSession(sessionId: string): Promise<void> {
     this.options.history.deleteLoopItems(sessionId);
   }
@@ -181,11 +193,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         signal: request.signal,
       };
       const answer = new AnswerText(request.emit);
+      const maxRounds = this.maxRounds;
+      let continuations = 0;
+      let continuingText = false;
       for (let round = 1; ; round++) {
         request.signal.throwIfAborted();
-        if (round > MAX_ROUNDS) throw new Error(`Staf stopped the turn after ${MAX_ROUNDS} rounds of tool calls.`);
+        if (round > maxRounds) throw new Error(`Staf stopped the turn after ${maxRounds} rounds.`);
         const stafTools = request.stafTools?.list() ?? [];
-        const modelRequest = {
+        const modelRequest: ModelRequest = {
           model: target.model,
           instructions: [
             request.instructions,
@@ -206,23 +221,27 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               strict: false,
             })),
           ],
+          allowTools,
+          ...(target.apiModel?.maxOutputTokens ? { maxOutputTokens: target.apiModel.maxOutputTokens } : {}),
         };
         const callbacks: ModelCallbacks = {
           text: (delta) => answer.append(delta),
           toolStarted: (name) => answer.toolStarted(name),
           item: (item) => turn.push(item),
         };
-        const response = await this.send(target, { ...modelRequest, allowTools }, {
+        const response = await this.send(target, modelRequest, {
           sessionId,
           effort: request.effort,
           fast: request.fast,
           signal: request.signal,
           callbacks,
-          stream: { emit: request.emit, answer, turn },
+          stream: { emit: request.emit, answer, turn, continuingText },
         });
+        continuingText = false;
         report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
         if (response.usage?.inputTokens !== undefined) contextTokens = response.usage.inputTokens + (response.usage.outputTokens ?? 0);
         if (response.calls.length > 0) {
+          continuations = 0;
           if (!allowTools) throw new Error(`${this.label} returned tool calls for a model that has tools disabled.`);
           const parallelReads = new Set([
             "read_file",
@@ -238,13 +257,30 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           saved = [];
           replaceHistory = true;
         }
-        if (response.calls.length === 0) {
-          // The last request shows how full the model's context is, which decides when Staf compacts.
-          if (report.usage && contextTokens !== undefined) {
-            report.usage = { ...report.usage, contextTokens, ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}) };
-          }
-          return { status: "completed", report };
+        if (response.calls.length > 0) {
+          const warning = roundLimitWarning(round, maxRounds);
+          if (warning) turn.push(userTextItem(warning));
+          continue;
         }
+        if (response.truncated) {
+          if (continuations >= MAX_CONTINUATIONS) {
+            throw new Error("The model repeatedly reached its output limit before finishing the response.");
+          }
+          continuations++;
+          continuingText = response.truncated === "text";
+          const prompt =
+            response.truncated === "tool_call"
+              ? "[Staf: your previous response reached the output length limit before finishing its tool call, so nothing was run. Retry using smaller writes or patches.]"
+              : "[Staf: your previous response reached the output length limit. Continue directly from where you stopped without repeating earlier text.]";
+          const warning = roundLimitWarning(round, maxRounds);
+          turn.push(userTextItem(warning ? `${prompt}\n${warning}` : prompt));
+          continue;
+        }
+        // The last request shows how full the model's context is, which decides when Staf compacts.
+        if (report.usage && contextTokens !== undefined) {
+          report.usage = { ...report.usage, contextTokens, ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}) };
+        }
+        return { status: "completed", report };
       }
     } catch (error) {
       if (request.signal.aborted) return { status: "interrupted", report };
@@ -264,20 +300,22 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const target = await this.target(input.model, input.signal);
     const answer = new AnswerText(() => {});
     const turn: Item[] = [];
-    await this.send(target, {
+    const round = await this.send(target, {
       model: target.model,
       instructions: input.instructions,
       input: [{ type: "message", role: "user", content: [{ type: "input_text", text: input.input }] }],
       tools: [],
       allowTools: false,
+      ...(target.apiModel?.maxOutputTokens ? { maxOutputTokens: target.apiModel.maxOutputTokens } : {}),
     }, {
       sessionId: crypto.randomUUID(),
       effort: null,
       fast: false,
       signal: input.signal,
       callbacks: { text: (delta) => answer.append(delta), toolStarted: () => {}, item: () => {} },
-      stream: { emit: () => {}, answer, turn },
+      stream: { emit: () => {}, answer, turn, continuingText: false },
     });
+    if (round.truncated) throw new Error("The model reached its output limit before finishing the response.");
     return answer.text.trim();
   }
 
@@ -306,7 +344,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     fast: boolean;
     signal: AbortSignal;
     callbacks: ModelCallbacks;
-    stream: { emit: (event: HarnessEvent) => void; answer: AnswerText; turn: Item[] };
+    stream: { emit: (event: HarnessEvent) => void; answer: AnswerText; turn: Item[]; continuingText: boolean };
   }): Promise<ModelRound> {
     const { signal, callbacks } = options;
     const subscription = this.options.subscription;
@@ -315,7 +353,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const { codec, configuration, modelInfo } = target;
     const compactThreshold = compactionThreshold(modelInfo);
     const fast = options.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
-    const { allowTools: _allowTools, ...responsesRequest } = modelRequest;
+    const { allowTools: _allowTools, maxOutputTokens: _maxOutputTokens, ...responsesRequest } = modelRequest;
     const body = codec ? codec.encode(modelRequest) : {
       ...responsesRequest,
       ...(modelRequest.tools.length ? {
@@ -334,8 +372,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       ? await api.respond(configuration, signal, body)
       : await this.call("POST", "/responses", { body, sessionId: options.sessionId, signal });
     if (!res.ok) throw new Error(api ? `${this.label} returned HTTP ${res.status}.` : await describeFailure(res));
-    const { emit, answer, turn } = options.stream;
-    return codec ? codec.read(res, callbacks) : streamResponse(res, emit, answer, turn, api?.label);
+    const { emit, answer, turn, continuingText } = options.stream;
+    return codec ? codec.read(res, callbacks) : streamResponse(res, emit, answer, turn, continuingText, api?.label);
   }
 
   private sandbox(): ScriptRunner {
@@ -441,9 +479,19 @@ async function runCalls(input: {
  * Reads the event stream of one response. It shows the answer and the steps as they arrive,
  * adds each output item to `turn`, and returns the tool calls that the model made.
  */
-async function streamResponse(res: Response, emit: (event: HarnessEvent) => void, answer: AnswerText, turn: Item[], label = "ChatGPT") {
+async function streamResponse(
+  res: Response,
+  emit: (event: HarnessEvent) => void,
+  answer: AnswerText,
+  turn: Item[],
+  continuingText = false,
+  label = "ChatGPT",
+): Promise<ModelRound> {
   const summaries = new Map<string, string>();
   const calls: FunctionCall[] = [];
+  const roundStart = turn.length;
+  let sawToolCall = false;
+  let suppressFirstSeparator = continuingText;
   for await (const event of readEvents(res)) {
     switch (event.type) {
       case "response.output_text.delta":
@@ -452,9 +500,15 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
       case "response.output_item.added": {
         const item = event.item as Item;
         if (item.type === "reasoning") emit({ type: "activity", activity: reasoningStep(item, "running", "") });
-        if (item.type === "message") answer.separate();
+        if (item.type === "message") {
+          if (suppressFirstSeparator) suppressFirstSeparator = false;
+          else answer.separate();
+        }
         // Text before a tool call was commentary, so it moves into a step.
-        if (item.type === "function_call") answer.toolStarted(String(item.name ?? ""));
+        if (item.type === "function_call") {
+          sawToolCall = true;
+          answer.toolStarted(String(item.name ?? ""));
+        }
         break;
       }
       case "response.reasoning_summary_text.delta": {
@@ -480,6 +534,37 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
         const response = event.response as { model?: string; usage?: ResponseUsage };
         return { resolvedModel: response.model ?? null, usage: response.usage ? toUsage(response.usage) : undefined, calls };
       }
+      case "response.incomplete": {
+        const response = event.response as {
+          model?: string;
+          usage?: ResponseUsage;
+          incomplete_details?: { reason?: string } | null;
+        };
+        const reason = response?.incomplete_details?.reason;
+        if (reason === "max_output_tokens") {
+          const truncatedToolCall = calls.length > 0 || sawToolCall;
+          for (let index = turn.length - 1; index >= roundStart; index--) {
+            if (turn[index]?.type === "function_call") turn.splice(index, 1);
+          }
+          let lastMessageIndex = -1;
+          for (let index = turn.length - 1; index >= roundStart; index--) {
+            if (turn[index]?.type === "message") {
+              lastMessageIndex = index;
+              break;
+            }
+          }
+          for (let index = turn.length - 1; index >= roundStart; index--) {
+            if (turn[index]?.type === "reasoning" && index > lastMessageIndex) turn.splice(index, 1);
+          }
+          return {
+            resolvedModel: response.model ?? null,
+            usage: response.usage ? toUsage(response.usage) : undefined,
+            calls: [],
+            truncated: truncatedToolCall ? "tool_call" : "text",
+          };
+        }
+        throw new Error(`${label} stopped the answer: ${reason ?? "incomplete"}`);
+      }
       case "response.failed":
       case "error": {
         const failure = (event.response as { error?: { message?: string } } | undefined)?.error ?? (event as { message?: string });
@@ -488,6 +573,22 @@ async function streamResponse(res: Response, emit: (event: HarnessEvent) => void
     }
   }
   throw new Error(`${label} ended the answer early.`);
+}
+
+function roundLimitWarning(round: number, maxRounds: number): string | null {
+  const remaining = maxRounds - round;
+  if (remaining === 1) {
+    return "[Staf: 1 round remaining in this turn. Do not call more tools; write your final reply now.]";
+  }
+  const earlyWarning = Math.min(5, maxRounds - 1);
+  if (remaining > 1 && remaining === earlyWarning) {
+    return `[Staf: ${remaining} rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]`;
+  }
+  return null;
+}
+
+function userTextItem(text: string): Item {
+  return { type: "message", role: "user", content: [{ type: "input_text", text }] };
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */

@@ -88,6 +88,8 @@ export interface HarnessAdapter {
   complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
   /** Starts a sign-in that Staf keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
   startLogin?(): Promise<LoginStart>;
+  /** Reports whether a saved session still exists in this adapter before a turn runs. */
+  hasSession?(sessionId: string): boolean;
   /** Deletes the provider's saved copy of a conversation. Throws if it exists and cannot be deleted. */
   deleteSession(sessionId: string): Promise<void>;
   /** Stops any process that the adapter started. */

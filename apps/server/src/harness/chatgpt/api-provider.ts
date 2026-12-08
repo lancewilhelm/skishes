@@ -1,5 +1,6 @@
 import type { HarnessInfo, ModelInfo, ModelProviderId } from "@staf/protocol";
 import type { ModelProviderSettings, StoredModelProvider } from "../../model-provider-settings.ts";
+import { MAX_ANTHROPIC_OUTPUT_TOKENS } from "./anthropic-codec.ts";
 import type { ModelCodec } from "./model-codec.ts";
 
 const PROVIDERS = {
@@ -15,6 +16,8 @@ export interface AvailableModel {
   images: boolean;
   /** The model's context window in tokens, when the provider's model list says. */
   contextWindow?: number;
+  /** The model's maximum output tokens, when the provider's model list says. */
+  maxOutputTokens?: number;
 }
 
 export class ApiModelProvider {
@@ -68,7 +71,8 @@ export class ApiModelProvider {
   async codec(): Promise<ModelCodec | null> {
     if (this.id === "openai") return null;
     if (this.id === "anthropic") return (await import("./anthropic-codec.ts")).anthropicCodec;
-    return (await import("./chat-codec.ts")).chatCodec;
+    const { chatCodec, createChatCodec } = await import("./chat-codec.ts");
+    return this.id === "openrouter" ? createChatCodec({ anthropicCache: true }) : chatCodec;
   }
 
   respond(config: StoredModelProvider, signal: AbortSignal, body: Record<string, unknown>): Promise<Response> {
@@ -89,7 +93,14 @@ export class ApiModelProvider {
       Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes("image");
     const images = this.id === "openrouter" ? Boolean(routerImages) : this.id !== "local";
     const contextWindow = contextWindowOf(value);
-    return { info: { id: value.id, name }, tools, images, ...(contextWindow ? { contextWindow } : {}) };
+    const maxOutputTokens = this.id === "anthropic" ? anthropicMaxOutputTokensOf(value) : undefined;
+    return {
+      info: { id: value.id, name },
+      tools,
+      images,
+      ...(contextWindow ? { contextWindow } : {}),
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    };
   }
 
   private call(path: string, config: StoredModelProvider, signal: AbortSignal, body?: Record<string, unknown>): Promise<Response> {
@@ -125,4 +136,11 @@ function contextWindowOf(entry: object): number | undefined {
     if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
   }
   return undefined;
+}
+
+function anthropicMaxOutputTokensOf(entry: object): number | undefined {
+  const value = (entry as Record<string, unknown>).max_tokens;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  const floored = Math.floor(value);
+  return floored > 0 ? Math.min(floored, MAX_ANTHROPIC_OUTPUT_TOKENS) : undefined;
 }

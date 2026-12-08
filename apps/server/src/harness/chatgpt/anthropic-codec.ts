@@ -1,6 +1,9 @@
 import type { TokenUsage } from "@staf/protocol";
 import type { FunctionCall, LoopItem, ModelCallbacks, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
 
+export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16_384;
+export const MAX_ANTHROPIC_OUTPUT_TOKENS = 64_000;
+
 type ObjectValue = Record<string, unknown>;
 type Thinking = { type: "thinking"; thinking: string; signature: string } | { type: "redacted_thinking"; data: string };
 type Block = { type: "text"; text: string } | { type: "tool"; id: string; name: string; json: string } | Thinking;
@@ -62,7 +65,8 @@ export function encodeAnthropic(input: ModelRequest) {
   }
   return {
     model: input.model,
-    max_tokens: 4096,
+    max_tokens: input.maxOutputTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS,
+    cache_control: { type: "ephemeral" },
     system: input.instructions,
     messages,
     stream: true,
@@ -140,9 +144,7 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
         if (block.type === "text") {
           items.push({ type: "message", role: "assistant", content: [{ type: "output_text", text: block.text }] });
         } else if (block.type === "tool") {
-          const args = block.json || "{}";
-          toolInput(args);
-          const call: FunctionCall = { type: "function_call", call_id: block.id, name: block.name, arguments: args };
+          const call: FunctionCall = { type: "function_call", call_id: block.id, name: block.name, arguments: block.json || "{}" };
           calls.push(call);
           items.push(call);
         } else {
@@ -167,8 +169,29 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
     if (stopped) break;
   }
   if (!stopped || blocks.size || !stopReason) throw new Error("Anthropic stream ended before completion.");
-  if (stopReason !== "end_turn" && stopReason !== "tool_use" && stopReason !== "stop_sequence") throw new Error(`Anthropic stopped without completing the response: ${stopReason}.`);
-  if ((stopReason === "tool_use") !== (calls.length > 0)) throw new Error("Anthropic returned an inconsistent tool response.");
+  if (stopReason === "max_tokens") {
+    const hadToolCalls = calls.length > 0;
+    const kept = hadToolCalls ? items.filter((item) => item.type !== "function_call") : items;
+    const hasText = kept.some(
+      (item) =>
+        item.type === "message" &&
+        Array.isArray(item.content) &&
+        item.content.some((part) => {
+          const content = object(part);
+          return content?.type === "output_text" && typeof content.text === "string" && content.text.length > 0;
+        }),
+    );
+    const emitted = hasText ? kept : kept.filter((item) => item.type !== "anthropic_thinking");
+    for (const item of emitted) callbacks.item(item);
+    return { resolvedModel, usage, calls: [], truncated: hadToolCalls ? "tool_call" : "text" };
+  }
+  if (stopReason !== "end_turn" && stopReason !== "tool_use" && stopReason !== "stop_sequence") {
+    throw new Error(`Anthropic stopped without completing the response: ${stopReason}.`);
+  }
+  for (const call of calls) toolInput(call.arguments);
+  if ((stopReason === "tool_use") !== (calls.length > 0)) {
+    throw new Error("Anthropic returned an inconsistent tool response.");
+  }
   for (const item of items) callbacks.item(item);
   return { resolvedModel, usage, calls };
 }

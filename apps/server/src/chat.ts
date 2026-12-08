@@ -915,6 +915,12 @@ export class ChatService {
       memorySnapshot = this.memory.renderPromptBlock(agent.id, thread.personId);
       this.store.updateThread(threadId, { memorySnapshot });
     }
+    const harness = this.harnesses.get(thread.harness);
+    const hasSession =
+      thread.sessionId !== null && (harness?.hasSession ? harness.hasSession(thread.sessionId) : true);
+    const sessionStartedAt = hasSession
+      ? (this.store.sessionStartedAt(thread.harness, thread.sessionId!) ?? thread.createdAt)
+      : userMessage.createdAt;
 
     // A thread without a session but with earlier messages has moved to another harness.
     const input = !thread.sessionId && withHistory ? withHistory : promptText;
@@ -954,11 +960,13 @@ export class ChatService {
       agentName: agent.name,
       threadId,
       sessionId: thread.sessionId,
+      sessionStartedAt,
+      turnStartedAt: userMessage.createdAt,
       harnessId: thread.harness,
       cwd: agent.workspace,
       access: agent.access,
       instructions: [
-        chatInstructions(agent, new Date(), memorySnapshot ?? "", {
+        chatInstructions(agent, new Date(sessionStartedAt), memorySnapshot ?? "", {
           imageGenerationAvailable: this.getStafTools?.().isImageGenerationAvailable() ?? false,
         }),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
@@ -1047,6 +1055,8 @@ export class ChatService {
     agentName: string;
     threadId: string;
     sessionId: string | null;
+    sessionStartedAt: number;
+    turnStartedAt: number;
     harnessId: string;
     cwd: string;
     access: AgentAccess;
@@ -1090,7 +1100,15 @@ export class ChatService {
       switch (event.type) {
         case "session":
           this.store.updateThread(threadId, { sessionId: event.sessionId });
-          this.store.addSession({ harness: input.harnessId, sessionId: event.sessionId, threadId });
+          this.store.addSession({
+            harness: input.harnessId,
+            sessionId: event.sessionId,
+            threadId,
+            createdAt:
+              input.sessionId !== null && event.sessionId !== input.sessionId
+                ? input.turnStartedAt
+                : input.sessionStartedAt,
+          });
           return;
         case "text":
           if (firstTokenAt === null && event.text.length > 0) firstTokenAt = Date.now();

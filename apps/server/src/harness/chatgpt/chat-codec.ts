@@ -1,5 +1,5 @@
 import { SseParser, type TokenUsage } from "@staf/protocol";
-import type { FunctionCall, LoopItem, ModelCodec, ModelRequest } from "./model-codec.ts";
+import type { FunctionCall, LoopItem, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
 
 type JsonObject = Record<string, unknown>;
 type ChatMessage = JsonObject & { role: string };
@@ -8,7 +8,28 @@ function object(value: unknown): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : undefined;
 }
 
-function encode(input: ModelRequest): Record<string, unknown> {
+function markCacheBreakpoint(message: ChatMessage): void {
+  if (typeof message.content === "string") {
+    if (message.content.length > 0) {
+      message.content = [{ type: "text", text: message.content, cache_control: { type: "ephemeral" } }];
+    }
+    return;
+  }
+  if (Array.isArray(message.content) && message.content.length > 0) {
+    for (let index = message.content.length - 1; index >= 0; index--) {
+      const part = object(message.content[index]);
+      if (part && part.type === "text" && typeof part.text === "string" && part.text.length > 0) {
+        if (part.cache_control !== undefined) return;
+        const parts = [...message.content];
+        parts[index] = { ...part, cache_control: { type: "ephemeral" } };
+        message.content = parts;
+        return;
+      }
+    }
+  }
+}
+
+function encode(input: ModelRequest, options?: { anthropicCache?: boolean }): Record<string, unknown> {
   const messages: ChatMessage[] = [{ role: "system", content: input.instructions }];
   for (const raw of input.input) {
     const item = object(raw);
@@ -41,6 +62,10 @@ function encode(input: ModelRequest): Record<string, unknown> {
     } else if (item.type === "function_call_output" && typeof item.call_id === "string" && typeof item.output === "string") {
       messages.push({ role: "tool", tool_call_id: item.call_id, content: item.output });
     }
+  }
+  if (options?.anthropicCache && input.model.startsWith("anthropic/")) {
+    if (messages[0]) markCacheBreakpoint(messages[0]);
+    if (messages.length > 1) markCacheBreakpoint(messages[messages.length - 1]!);
   }
   return {
     model: input.model,
@@ -94,7 +119,7 @@ function mergeReasoning(details: Map<number, JsonObject>, incoming: unknown[]): 
   }
 }
 
-async function read(response: Response, callbacks: Parameters<ModelCodec["read"]>[1]) {
+async function read(response: Response, callbacks: Parameters<ModelCodec["read"]>[1]): Promise<ModelRound> {
   if (!response.body) throw new Error("The model returned an empty stream.");
   const parser = new SseParser();
   const pending = new Map<number, PendingCall>();
@@ -157,22 +182,36 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
     if (done) break;
   }
   if (!done) throw new Error("The model ended the answer early.");
-  if (finishReason === "length" || finishReason === "content_filter" || finishReason === "error") {
+  if (finishReason === "content_filter" || finishReason === "error") {
     throw new Error(`The model stopped the answer: ${finishReason}.`);
+  }
+  const emitAssistantItem = () => {
+    if (text || reasoning.size) {
+      const item: LoopItem = {
+        type: "message", role: "assistant", content: text ? [{ type: "output_text", text }] : [],
+        ...(reasoning.size ? { reasoning_details: [...reasoning.entries()].sort(([a], [b]) => a - b).map(([, detail]) => detail) } : {}),
+      };
+      callbacks.item(item);
+    }
+  };
+  if (finishReason === "length") {
+    emitAssistantItem();
+    return { resolvedModel, usage, calls: [], truncated: pending.size > 0 ? "tool_call" : "text" };
   }
   const calls: FunctionCall[] = [...pending.entries()].sort(([a], [b]) => a - b).map(([, call]) => {
     if (!call.id || !call.name) throw new Error("The model returned an incomplete tool call.");
     return { type: "function_call", call_id: call.id, name: call.name, arguments: call.arguments };
   });
-  if (text || reasoning.size) {
-    const item: LoopItem = {
-      type: "message", role: "assistant", content: text ? [{ type: "output_text", text }] : [],
-      ...(reasoning.size ? { reasoning_details: [...reasoning.entries()].sort(([a], [b]) => a - b).map(([, detail]) => detail) } : {}),
-    };
-    callbacks.item(item);
-  }
+  emitAssistantItem();
   for (const call of calls) callbacks.item(call);
   return { resolvedModel, usage, calls };
 }
 
-export const chatCodec: ModelCodec = { encode, read };
+export function createChatCodec(options?: { anthropicCache?: boolean }): ModelCodec {
+  return {
+    encode: (input) => encode(input, options),
+    read,
+  };
+}
+
+export const chatCodec: ModelCodec = createChatCodec();
