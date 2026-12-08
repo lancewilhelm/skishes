@@ -50,6 +50,7 @@ import {
 } from "@staf/protocol";
 import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { listenShared } from "./events.ts";
+import { mergeNewest } from "./transcript.ts";
 import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import {
@@ -78,8 +79,15 @@ export interface State {
   /** Each agent's feed thread ID, once the feed has loaded. */
   feeds: Record<string, string>;
   threads: ThreadSummary[];
-  /** Messages for each thread that has been opened. */
+  /**
+   * The loaded messages of each thread that has been opened: its newest page, and the older
+   * pages that the reader scrolled back to.
+   */
   messages: Record<string, Message[]>;
+  /** Whether the host has older messages than the ones loaded for each thread. */
+  earlier: Record<string, boolean>;
+  /** The threads whose older page is loading. */
+  loadingEarlier: Record<string, boolean>;
   /** Pending memory proposals for each thread that has been opened. */
   proposals: Record<string, MemoryEntry[]>;
   /** Interactive approvals and secret requests for each thread that has been opened. */
@@ -247,6 +255,8 @@ let state: State = {
   feeds: {},
   threads: [],
   messages: {},
+  earlier: {},
+  loadingEarlier: {},
   proposals: {},
   pendingRequests: {},
   secrets: [],
@@ -519,11 +529,14 @@ async function loadThreads(): Promise<void> {
   });
 }
 
-/** Stores a loaded thread's messages, proposals, and requests. */
+/** Stores a loaded thread's newest messages, proposals, and requests. */
 function storeDetail(current: State, detail: ThreadDetail): Partial<State> {
   const id = detail.thread.id;
+  const loaded = current.messages[id];
+  const merged = mergeNewest(loaded && { messages: loaded, hasEarlier: current.earlier[id] ?? false }, detail);
   return {
-    messages: { ...current.messages, [id]: detail.messages },
+    messages: { ...current.messages, [id]: merged.messages },
+    earlier: { ...current.earlier, [id]: merged.hasEarlier },
     proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
     pendingRequests: { ...current.pendingRequests, [id]: detail.pendingRequests ?? [] },
   };
@@ -548,6 +561,36 @@ export async function loadThread(id: string): Promise<void> {
     }
   } catch (error) {
     report(error);
+  }
+}
+
+/**
+ * Loads the page of a thread's messages before the oldest one that is loaded, one page at a
+ * time. A page that arrives after the thread was reloaded from scratch, such as a cleared
+ * feed, is dropped.
+ */
+export async function loadEarlier(threadId: string): Promise<void> {
+  const cursor = state.messages[threadId]?.[0]?.id;
+  if (!cursor || !state.earlier[threadId] || state.loadingEarlier[threadId]) return;
+  set((current) => ({ loadingEarlier: { ...current.loadingEarlier, [threadId]: true } }));
+  try {
+    const page = await api.listMessages(threadId, { before: cursor });
+    set((current) => {
+      const list = current.messages[threadId];
+      if (list?.[0]?.id !== cursor) return {};
+      const loaded = new Set(list.map((message) => message.id));
+      return {
+        messages: { ...current.messages, [threadId]: [...page.messages.filter((m) => !loaded.has(m.id)), ...list] },
+        earlier: { ...current.earlier, [threadId]: page.hasEarlier },
+      };
+    });
+  } catch (error) {
+    if (state.messages[threadId]?.[0]?.id === cursor) report(error);
+  } finally {
+    set((current) => {
+      const { [threadId]: _done, ...loadingEarlier } = current.loadingEarlier;
+      return { loadingEarlier };
+    });
   }
 }
 
@@ -1473,7 +1516,7 @@ function apply(event: StreamEvent): void {
       startLoad(`feed:${thread.agentId}`);
       startLoad(`thread:${thread.id}`);
       set((current) => ({
-        ...storeDetail(current, { thread, messages: [] }),
+        ...storeDetail(current, { thread, messages: [], hasEarlier: false }),
         feeds: { ...current.feeds, [thread.agentId]: thread.id },
         threads: upsertThread(current.threads, thread),
       }));
@@ -1657,6 +1700,8 @@ function showSignIn(): void {
     feeds: {},
     threads: [],
     messages: {},
+    earlier: {},
+    loadingEarlier: {},
     proposals: {},
     pendingRequests: {},
     secrets: [],

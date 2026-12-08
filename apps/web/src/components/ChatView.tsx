@@ -1,8 +1,9 @@
 import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { useNow } from "../hooks.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import {
+  loadEarlier,
   modelName,
   openConversation,
   sendMessage,
@@ -21,6 +22,8 @@ import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 const EMPTY: Message[] = [];
+/** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
+const LOAD_EARLIER_WITHIN = 600;
 const REPLY_STATUS_LABELS = {
   thinking: "Thinking…",
   working: "Working…",
@@ -107,9 +110,12 @@ export function Conversation({
   const running = thread?.status === "running" || reply !== null;
   const showStatus = reply !== null && agent !== undefined;
   const switches = useSwitchPoints(messages);
+  const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
+  const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const shown = useRef<{ threadId: string | null; firstId: string | undefined; scrollHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     pinned.current = true;
@@ -121,9 +127,30 @@ export function Conversation({
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [threadId, messages, pendingRequests, showStatus]);
 
+  // When older messages arrive above the reader, move down by their height so the view stays put.
+  const firstId = messages[0]?.id;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const before = shown.current;
+    if (before && before.threadId === threadId && before.firstId !== firstId && !pinned.current) {
+      el.scrollTop += el.scrollHeight - before.scrollHeight;
+    }
+    shown.current = { threadId, firstId, scrollHeight: el.scrollHeight };
+  });
+
+  // Load older messages while the reader is near the top, or while the messages do not fill the view.
+  // A failed page does not change the messages, so it waits for the reader to scroll before it retries.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
+  }, [threadId, messages, earlier]);
+
   const onScroll = () => {
     const el = scroller.current;
-    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
   };
 
   // Approvals and proposals sit under the answer that raised them. A card holds neither.
@@ -160,12 +187,18 @@ export function Conversation({
     <>
       <div className="messages" ref={scroller} onScroll={onScroll}>
         <div className="column">
+          {/* The row keeps its height while more pages wait, so the loading text does not move the messages. */}
+          {earlier && (
+            <div className="loading-earlier" role="status">
+              {loadingEarlier && "Loading earlier messages…"}
+            </div>
+          )}
           {messages.map((message, index) => (
             <Fragment key={message.id}>
               {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
               <MessageView
                 message={message}
-                scheduledTrigger={thread?.source === "schedule" && index === 0}
+                scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
                 proposals={proposalsByMessage.get(message.id)}
                 requests={requestsByMessage.get(message.id)}
               />
