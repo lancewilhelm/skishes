@@ -609,21 +609,28 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      text that the model writes before a call becomes a note step. A turn makes at most 60
      requests, with reminders when 5 rounds and 1 round remain so that the model can wrap up
      cleanly. When a provider stops at its output limit, the loop drops any incomplete tool
-     calls and asks the model to continue, up to three times in a row.
+     calls and asks the model to continue, up to three times in a row. Transient HTTP
+     errors, network drops before output starts, and empty replies retry with bounded
+     backoff, and rejected image or reasoning items in history are stripped and healed in
+     SQLite once the retried request succeeds.
    - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home
      folder (`agents/<id>/home/`, which is `$HOME`), the folders that it was granted, and a
      temporary folder for the turn. The host user's files, Staf's data, and other agents
      are absent. A `cd` or an exported variable does not carry over to the next command.
-     Anything that a command leaves running is stopped when the command ends.
+     Anything that a command leaves running is stopped when the command ends. When a
+     command's output exceeds the inline head-and-tail window, Staf spills up to 10 MiB of
+     the full output into a file in the turn's temporary folder and prints its path so that
+     `read_file` and `search_files` can inspect the omitted lines during that turn.
    - With the agent's network off, sandboxed commands have no network. With it on,
      the sandbox routes HTTP requests and HTTPS tunnels through Staf's proxy.
    - Packages that the agent installs (`python3 -m venv ~/venv`, `pip install --user`,
      `npm install`) stay in its home folder or workspace between turns.
    - The file tools run in Staf's process, within the workspace, the home folder (`~/`),
-     and the granted folders. They resolve symbolic links first, so a link cannot lead
-     outside. `patch` replaces exact text that must be unique unless `replace_all` is set.
+     the turn's temporary folder, and the granted folders. They resolve symbolic links first,
+     so a link cannot lead outside. `patch` replaces exact text that must be unique unless
+     `replace_all` is set.
    - If the host has no sandbox (Linux without a working bubblewrap), `terminal` refuses
      each command and says why. The file tools still work.
 3. **Staf's tools in the loop.** Done. The loop offers attachments, scheduled tasks,

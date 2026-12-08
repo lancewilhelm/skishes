@@ -11,7 +11,7 @@ import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
 import type { ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
-import { imageReference, inputWithImages } from "./images.ts";
+import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
 import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
@@ -28,6 +28,65 @@ const FAST_TIER = "priority";
 const MAX_ROUNDS = 60;
 const MAX_CONTINUATIONS = 3;
 const MAX_PARALLEL_READS = 4;
+const MAX_REQUEST_RETRIES = 3;
+const MAX_EMPTY_RETRIES = 2;
+const DEFAULT_RETRY_BASE_MS = 500;
+const MAX_BACKOFF_MS = 10_000;
+const MAX_RETRY_AFTER_MS = 30_000;
+
+const NON_RETRYABLE_CODES = new Set([
+  "insufficient_quota",
+  "quota_exceeded",
+  "usage_limit_reached",
+  "subscription_sharing_usage_limit_exceeded",
+  "billing_hard_limit_reached",
+  "invalid_api_key",
+  "authentication_error",
+  "permission_error",
+  "invalid_request_error",
+  "context_length_exceeded",
+  "model_not_found",
+  "content_policy_violation",
+]);
+
+const RETRYABLE_ERROR_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ESOCKETTIMEDOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "ConnectionRefused",
+  "ConnectionClosed",
+  "FailedToOpenSocket",
+]);
+
+export class ProviderHttpError extends Error {
+  readonly status: number;
+  readonly body: string;
+  readonly code: string | null;
+  readonly retryAfterMs: number | null;
+
+  constructor(
+    message: string,
+    options: { status: number; body: string; code: string | null; retryAfterMs: number | null },
+  ) {
+    super(message);
+    this.name = "ProviderHttpError";
+    this.status = options.status;
+    this.body = options.body;
+    this.code = options.code;
+    this.retryAfterMs = options.retryAfterMs;
+  }
+}
 
 /** Where the loop keeps each session's items. Staf's database implements it. */
 export interface LoopHistory {
@@ -47,6 +106,7 @@ type LoopOptions = {
   commandAccess?: (personId: string) => CommandAccess | undefined;
   /** Maximum requests in a single turn. Defaults to 60. */
   maxRounds?: number;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 } & (
   | { auth: ChatGptAuth; provider?: never; subscription?: never }
   | { provider: ApiModelProvider; auth?: never; subscription?: never }
@@ -86,6 +146,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
   private readonly maxRounds: number;
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 
   constructor(private readonly options: LoopOptions) {
     this.fetch = options.fetch ?? fetch;
@@ -93,6 +154,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       typeof options.maxRounds === "number" && Number.isFinite(options.maxRounds)
         ? Math.max(1, Math.floor(options.maxRounds))
         : MAX_ROUNDS;
+    this.sleep = options.sleep ?? sleepAbortable;
     const provider = options.provider ?? options.subscription;
     this.id = provider?.id ?? "chatgpt";
     this.label = provider?.label ?? "ChatGPT";
@@ -165,7 +227,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const lost = request.sessionId !== null && !resumed;
     const text = lost ? (request.inputWithHistory ?? request.input) : request.input;
     // This turn's items: the question, then each response and each tool result.
-    const turn: Item[] = [{
+    let turn: Item[] = [{
       type: "message",
       role: "user",
       content: [{ type: "input_text", text }, ...(request.images?.ids.map(imageReference) ?? [])],
@@ -186,16 +248,23 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
       let contextTokens: number | undefined;
       const folders = shell.paths();
+      const fullAccess = access?.fullAccess === true && folders.network;
       const tools: ToolContext = {
         shell,
-        roots: [folders.workspace, folders.home, ...folders.writable],
+        roots: [folders.workspace, folders.home, folders.temp, ...folders.writable],
         home: folders.home,
+        tempDir: folders.temp,
+        tempMount: this.sandbox().kind === "bubblewrap" && !fullAccess ? "/tmp" : undefined,
         signal: request.signal,
       };
       const answer = new AnswerText(request.emit);
       const maxRounds = this.maxRounds;
       let continuations = 0;
       let continuingText = false;
+      let strippedImagesThisTurn = false;
+      let strippedReasoningThisTurn = false;
+      let reactedThisTurn = false;
+      let emptyReplies = 0;
       for (let round = 1; ; round++) {
         request.signal.throwIfAborted();
         if (round > maxRounds) throw new Error(`Staf stopped the turn after ${maxRounds} rounds.`);
@@ -204,7 +273,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            environment(folders, access?.fullAccess === true && folders.network),
+            environment(folders, fullAccess),
             ...(this.options.web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
@@ -224,22 +293,98 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           allowTools,
           ...(target.apiModel?.maxOutputTokens ? { maxOutputTokens: target.apiModel.maxOutputTokens } : {}),
         };
-        const callbacks: ModelCallbacks = {
-          text: (delta) => answer.append(delta),
-          toolStarted: (name) => answer.toolStarted(name),
-          item: (item) => turn.push(item),
-        };
-        const response = await this.send(target, modelRequest, {
-          sessionId,
-          effort: request.effort,
-          fast: request.fast,
-          signal: request.signal,
-          callbacks,
-          stream: { emit: request.emit, answer, turn, continuingText },
-        });
+        let response: ModelRound;
+        let pendingCleanedHistory: { saved: unknown[]; turn: Item[] } | null = null;
+        for (;;) {
+          const roundTurnStart = turn.length;
+          let roundTextEmitted = false;
+          const callbacks: ModelCallbacks = {
+            text: (delta) => {
+              if (delta.trim()) roundTextEmitted = true;
+              answer.append(delta);
+            },
+            toolStarted: (name) => {
+              if (!name) return;
+              answer.toolStarted(name);
+            },
+            item: (item) => turn.push(item),
+          };
+          try {
+            response = await this.send(target, modelRequest, {
+              sessionId,
+              effort: request.effort,
+              fast: request.fast,
+              signal: request.signal,
+              callbacks,
+              stream: { emit: request.emit, answer, turn, continuingText },
+            });
+          } catch (error) {
+            if (error instanceof ProviderHttpError) {
+              const action = classifyHttpFailure(error, Boolean(this.options.provider));
+              const candidateSaved: unknown[] = pendingCleanedHistory ? pendingCleanedHistory.saved : saved;
+              const candidateTurn: Item[] = pendingCleanedHistory ? pendingCleanedHistory.turn : turn;
+              if (action === "strip_images" && !strippedImagesThisTurn) {
+                const cleanedSaved = stripImageReferences(candidateSaved);
+                const cleanedTurn = stripImageReferences(candidateTurn);
+                if (cleanedSaved.removed + cleanedTurn.removed > 0) {
+                  strippedImagesThisTurn = true;
+                  pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
+                  modelRequest.input = await inputWithImages([...cleanedSaved.items, ...cleanedTurn.items], images);
+                  continue;
+                }
+              } else if (action === "strip_reasoning" && !strippedReasoningThisTurn) {
+                const cleanedSaved = stripReasoningItems(candidateSaved);
+                const cleanedTurn = stripReasoningItems(candidateTurn);
+                if (cleanedSaved.removed + cleanedTurn.removed > 0) {
+                  strippedReasoningThisTurn = true;
+                  pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
+                  modelRequest.input = await inputWithImages([...cleanedSaved.items, ...cleanedTurn.items], images);
+                  continue;
+                }
+              }
+            }
+            throw error;
+          }
+          let effectiveTurnStart = roundTurnStart;
+          if (pendingCleanedHistory) {
+            const addedDuringSend = turn.slice(roundTurnStart);
+            saved = pendingCleanedHistory.saved;
+            effectiveTurnStart = pendingCleanedHistory.turn.length;
+            turn = [...pendingCleanedHistory.turn, ...addedDuringSend];
+            replaceHistory = true;
+            pendingCleanedHistory = null;
+          }
+          report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
+          if (response.usage?.inputTokens !== undefined) contextTokens = response.usage.inputTokens + (response.usage.outputTokens ?? 0);
+          if (
+            response.calls.length === 0 &&
+            !response.truncated &&
+            !roundTextEmitted &&
+            !reactedThisTurn
+          ) {
+            const emptyCheckpoint = compactionIndex(turn);
+            const compactedInAttempt = emptyCheckpoint >= effectiveTurnStart;
+            if (compactedInAttempt) {
+              turn = [turn[emptyCheckpoint]!];
+              saved = [];
+              replaceHistory = true;
+            } else {
+              turn.length = effectiveTurnStart;
+            }
+            if (emptyReplies < MAX_EMPTY_RETRIES) {
+              const attempt = emptyReplies++;
+              await this.sleep(this.retryDelayMs(attempt, null), request.signal);
+              if (compactedInAttempt) {
+                modelRequest.input = await inputWithImages([...saved, ...turn], images);
+              }
+              continue;
+            }
+            throw new Error(`${this.label} returned an empty reply.`);
+          }
+          break;
+        }
         continuingText = false;
-        report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
-        if (response.usage?.inputTokens !== undefined) contextTokens = response.usage.inputTokens + (response.usage.outputTokens ?? 0);
+        emptyReplies = 0;
         if (response.calls.length > 0) {
           continuations = 0;
           if (!allowTools) throw new Error(`${this.label} returned tool calls for a model that has tools disabled.`);
@@ -249,7 +394,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
             ...stafTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
           ]);
-          await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
+          const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
+          if (callOutcome.reacted) reactedThisTurn = true;
         }
         const checkpoint = compactionIndex(turn);
         if (checkpoint >= 0) {
@@ -288,7 +434,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     } finally {
       shell?.close();
       // Save the turn even after a failure, so the next turn still has it.
-      this.options.history.appendLoopItems(sessionId, answerEveryCall(turn), { replace: replaceHistory });
+      const itemsToSave = replaceHistory ? [...saved, ...answerEveryCall(turn)] : answerEveryCall(turn);
+      this.options.history.appendLoopItems(sessionId, itemsToSave, { replace: replaceHistory });
     }
   }
 
@@ -368,12 +515,59 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       ...(!api ? { reasoning: { ...(options.effort ? { effort: options.effort } : {}), summary: "auto" } } : {}),
       ...(fast ? { service_tier: FAST_TIER } : {}),
     };
-    const res = api && configuration
-      ? await api.respond(configuration, signal, body)
-      : await this.call("POST", "/responses", { body, sessionId: options.sessionId, signal });
-    if (!res.ok) throw new Error(api ? `${this.label} returned HTTP ${res.status}.` : await describeFailure(res));
     const { emit, answer, turn, continuingText } = options.stream;
-    return codec ? codec.read(res, callbacks) : streamResponse(res, emit, answer, turn, continuingText, api?.label);
+    const isApiProvider = Boolean(api);
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      let attemptEmitted = false;
+      const attemptTurnStart = turn.length;
+      const attemptTextStart = answer.text.length;
+      const attemptCallbacks: ModelCallbacks = {
+        text: (delta) => {
+          if (delta) attemptEmitted = true;
+          callbacks.text(delta);
+        },
+        toolStarted: (name) => {
+          if (!name) return;
+          if (showsAsStep(name) && answer.text.trim()) attemptEmitted = true;
+          callbacks.toolStarted(name);
+        },
+        item: (item) => callbacks.item(item),
+      };
+      const attemptEmit = (event: HarnessEvent) => {
+        if (event.type === "text" || event.type === "text.set" || event.type === "activity") attemptEmitted = true;
+        emit(event);
+      };
+      try {
+        const res = api && configuration
+          ? await api.respond(configuration, signal, body)
+          : await this.call("POST", "/responses", { body, sessionId: options.sessionId, signal });
+        if (!res.ok) throw await readHttpFailure(res, this.label, isApiProvider);
+        return codec
+          ? await codec.read(res, attemptCallbacks)
+          : await streamResponse(res, attemptEmit, answer, turn, attemptCallbacks, continuingText, api?.label);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const emitted = attemptEmitted || answer.text.length !== attemptTextStart;
+        if (emitted || attempt >= MAX_REQUEST_RETRIES) throw error;
+        let retryAfterMs: number | null = null;
+        if (error instanceof ProviderHttpError) {
+          if (classifyHttpFailure(error, isApiProvider) !== "retry") throw error;
+          if (error.retryAfterMs !== null && error.retryAfterMs > MAX_RETRY_AFTER_MS) throw error;
+          retryAfterMs = error.retryAfterMs;
+        } else if (!isRetryableTransportError(error)) {
+          throw error;
+        }
+        turn.length = attemptTurnStart;
+        await this.sleep(this.retryDelayMs(attempt, retryAfterMs), signal);
+      }
+    }
+  }
+
+  private retryDelayMs(attempt: number, retryAfterMs: number | null): number {
+    if (retryAfterMs !== null) return retryAfterMs;
+    const raw = DEFAULT_RETRY_BASE_MS * 2 ** attempt * (0.9 + Math.random() * 0.2);
+    return Math.min(MAX_BACKOFF_MS, Math.round(raw));
   }
 
   private sandbox(): ScriptRunner {
@@ -443,8 +637,9 @@ async function runCalls(input: {
   tools: ToolContext;
   request: TurnRequest;
   web: ExaWeb | undefined;
-}): Promise<void> {
+}): Promise<{ reacted: boolean }> {
   const { calls, turn, parallelReads, tools, request, web } = input;
+  let reacted = false;
   for (let index = 0; index < calls.length; ) {
     request.signal.throwIfAborted();
     let end = index + 1;
@@ -465,14 +660,19 @@ async function runCalls(input: {
         }
       }
     }
-    const outputs = await Promise.all(calls.slice(index, end).map(async (call) => ({
-      type: "function_call_output",
-      call_id: call.call_id,
-      output: await runCall(call, tools, request, web),
-    })));
+    const outputs = await Promise.all(calls.slice(index, end).map(async (call) => {
+      const result = await runCall(call, tools, request, web);
+      if (call.name === "react" && !result.failed) reacted = true;
+      return {
+        type: "function_call_output",
+        call_id: call.call_id,
+        output: result.output,
+      };
+    }));
     turn.push(...outputs);
     index = end;
   }
+  return { reacted };
 }
 
 /**
@@ -484,6 +684,7 @@ async function streamResponse(
   emit: (event: HarnessEvent) => void,
   answer: AnswerText,
   turn: Item[],
+  callbacks: ModelCallbacks,
   continuingText = false,
   label = "ChatGPT",
 ): Promise<ModelRound> {
@@ -492,10 +693,11 @@ async function streamResponse(
   const roundStart = turn.length;
   let sawToolCall = false;
   let suppressFirstSeparator = continuingText;
+  if (!res.body) throw new Error(`${label} returned an empty stream.`);
   for await (const event of readEvents(res)) {
     switch (event.type) {
       case "response.output_text.delta":
-        answer.append(String(event.delta ?? ""));
+        callbacks.text(String(event.delta ?? ""));
         break;
       case "response.output_item.added": {
         const item = event.item as Item;
@@ -507,7 +709,7 @@ async function streamResponse(
         // Text before a tool call was commentary, so it moves into a step.
         if (item.type === "function_call") {
           sawToolCall = true;
-          answer.toolStarted(String(item.name ?? ""));
+          callbacks.toolStarted(String(item.name ?? ""));
         }
         break;
       }
@@ -592,7 +794,7 @@ function userTextItem(text: string): Item {
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<string> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<{ output: string; failed: boolean }> {
   const args = parseArguments(call.arguments);
   const shown = showsAsStep(call.name);
   const prepared = typeof args === "string" ? null : request.stafTools?.prepareActivity?.(call.name, args) ?? null;
@@ -622,7 +824,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
       },
     });
   }
-  return result.output;
+  return { output: result.output, failed: result.failed };
 }
 
 function agentTargetOf(call: FunctionCall): string | null {
@@ -754,13 +956,155 @@ function toModelInfo(model: CatalogModel, isDefault: boolean): ModelInfo {
   };
 }
 
-async function describeFailure(res: Response): Promise<string> {
-  const text = (await res.text()).slice(0, 500);
-  let detail = text;
+export function classifyHttpFailure(
+  error: ProviderHttpError,
+  isApiProvider: boolean,
+): "retry" | "strip_images" | "strip_reasoning" | "fail" {
+  if (
+    (error.status === 400 || error.status === 422) &&
+    /(?:input_image|image_url|media_type|image[^\n]{0,40}(?:invalid|corrupt|unsupported|too large|could not|decode|format|dimension|pixel|data|reject)|(?:invalid|unsupported|corrupt|bad)[^\n]{0,40}(?:image|base64|vision|multimodal)|does not support[^\n]{0,40}(?:image|vision|multimodal))/i.test(
+      error.body,
+    )
+  ) {
+    return "strip_images";
+  }
+  if (
+    error.status === 400 &&
+    !/reasoning[._](?:effort|summary)|(?:unsupported|unknown)\s+parameter[^\n]{0,30}reasoning|does not support[^\n]{0,30}reasoning/i.test(
+      error.body,
+    ) &&
+    /(?:redacted_thinking|(?:encrypted|signature)[^\n]{0,40}(?:reasoning|thinking|thought)|(?:reasoning|thinking|thought)[^\n]{0,40}(?:encrypted|signature)|(?:invalid|unknown|unsupported|unexpected|corrupt|rejected)[^\n]{0,40}(?:reasoning|thinking|thought)[^\n]{0,30}(?:item|block|detail|signature|content|encrypted)|(?:reasoning|thinking|thought)[^\n]{0,40}(?:item|block|detail|signature|content)[^\n]{0,40}(?:invalid|reject|not found|unknown|mismatch|unsupported|corrupt|must|without))/i.test(
+      error.body,
+    )
+  ) {
+    return "strip_reasoning";
+  }
+  if (error.code && NON_RETRYABLE_CODES.has(error.code)) return "fail";
+  if (
+    error.status === 408 ||
+    error.status === 409 ||
+    error.status === 500 ||
+    error.status === 502 ||
+    error.status === 503 ||
+    error.status === 504 ||
+    error.status === 529
+  ) {
+    return "retry";
+  }
+  if (error.status === 429) {
+    if (isApiProvider) return /insufficient_quota|quota|billing|credit/i.test(error.body) ? "fail" : "retry";
+    return error.code === "rate_limit_exceeded" || error.code === "rate_limit_error" ? "retry" : "fail";
+  }
+  return "fail";
+}
+
+export function stripReasoningItems<T>(items: readonly T[]): { items: T[]; removed: number } {
+  let removed = 0;
+  const next: T[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") {
+      next.push(item);
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (record.type === "reasoning" || record.type === "anthropic_thinking") {
+      removed++;
+      continue;
+    }
+    if (record.type === "message" && "reasoning_details" in record && record.reasoning_details !== undefined) {
+      const { reasoning_details: _removed, ...rest } = record;
+      removed++;
+      const hasContent =
+        Array.isArray(rest.content) &&
+        rest.content.some((part) => {
+          if (!part || typeof part !== "object") return false;
+          const block = part as Record<string, unknown>;
+          if (block.type === "output_text" || block.type === "input_text" || block.type === "text") {
+            return typeof block.text === "string" && block.text.length > 0;
+          }
+          return true;
+        });
+      if (hasContent || rest.role !== "assistant") next.push(rest as T);
+      continue;
+    }
+    next.push(item);
+  }
+  return { items: next, removed };
+}
+
+function isRetryableTransportError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError" || error instanceof TypeError) return true;
+  const code = errorCodeOf(error);
+  if (code && RETRYABLE_ERROR_CODES.has(code)) return true;
+  return /ended the answer early|ended before completion|returned an empty stream|fetch failed|network|socket|econnreset|econnrefused|etimedout|epipe|timed out|timeout|connection (?:reset|closed|refused|terminated)|premature close|unexpected eof|stream (?:closed|aborted|reset|terminated)/i.test(
+    error.message,
+  );
+}
+
+function errorCodeOf(error: Error): string | null {
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === "string" && direct) return direct;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && typeof cause === "object" && "code" in cause && typeof (cause as { code?: unknown }).code === "string") {
+    return (cause as { code: string }).code || null;
+  }
+  return null;
+}
+
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return null;
+  if (!/[a-zA-Z]/.test(trimmed)) return null;
+  const timestamp = Date.parse(trimmed);
+  if (!Number.isFinite(timestamp)) return null;
+  return Math.max(0, timestamp - Date.now());
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function readHttpFailure(res: Response, label: string, isApiProvider: boolean): Promise<ProviderHttpError> {
+  const raw = await res.text().catch(() => "");
+  let detail = raw.trim();
+  let code: string | null = null;
   try {
-    const body = JSON.parse(text) as { detail?: unknown; error?: { message?: string } };
-    detail = body.error?.message ?? (typeof body.detail === "string" ? body.detail : text);
+    const parsed = JSON.parse(raw) as {
+      code?: unknown;
+      detail?: unknown;
+      message?: unknown;
+      error?: { code?: unknown; type?: unknown; message?: unknown };
+    };
+    if (typeof parsed.error?.code === "string" && parsed.error.code) code = parsed.error.code;
+    else if (typeof parsed.error?.type === "string" && parsed.error.type) code = parsed.error.type;
+    else if (typeof parsed.code === "string" && parsed.code) code = parsed.code;
+
+    if (typeof parsed.error?.message === "string") detail = parsed.error.message.trim();
+    else if (typeof parsed.detail === "string") detail = parsed.detail.trim();
+    else if (typeof parsed.message === "string") detail = parsed.message.trim();
   } catch {}
-  if (res.status === 429) return `ChatGPT's usage limit is reached. ${detail}`.trim();
-  return `ChatGPT answered HTTP ${res.status}. ${detail}`.trim();
+  detail = detail.slice(0, 500).trim();
+  const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
+  const message = isApiProvider
+    ? (detail ? `${label} returned HTTP ${res.status}. ${detail}` : `${label} returned HTTP ${res.status}.`)
+    : res.status === 429 && code !== "rate_limit_exceeded" && code !== "rate_limit_error"
+      ? `ChatGPT's usage limit is reached. ${detail}`.trim()
+      : `ChatGPT answered HTTP ${res.status}. ${detail}`.trim();
+  return new ProviderHttpError(message, { status: res.status, body: raw, code, retryAfterMs });
 }

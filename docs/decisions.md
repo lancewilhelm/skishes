@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Retry transient provider failures, heal rejected history items, and spill long command output
+
+Long turns across different model providers previously failed on single transient network
+glitches, overloaded responses, or empty model replies, and a single rejected image or
+reasoning block in saved history could break every later turn in that session. Long
+`terminal` output also discarded the middle permanently, so an agent had to re-run a
+command in order to inspect lines that were cut.
+
+- **Transient retries with bounded backoff.** Model requests now retry up to three times
+  with jittered exponential backoff (respecting `Retry-After` up to 30 seconds when the
+  provider sends one) on transient HTTP statuses (`408`, `409`, rate-limit `429`, `500`,
+  `502`, `503`, `504`, and `529`), transient network failures, and streams that drop before
+  emitting any text or activity. Quota errors, ChatGPT usage limits, authentication errors,
+  and streams that already emitted output fail immediately instead of retrying or
+  duplicating output. Empty replies with no text and no tool calls retry up to two times
+  before failing, while turns that already succeeded with `react` still finish cleanly
+  without text.
+- **Self-healing history on rejected images and reasoning.** When a provider returns HTTP
+  `400` or `422` rejecting an image, or HTTP `400` rejecting reasoning or thinking blocks,
+  the loop stages stripped history from the saved and current turn items, retries the
+  request once, and replaces the stored history rows in SQLite only once the provider
+  accepts the cleaned request.
+- **Spilled `terminal` output in the turn temp folder.** When a command writes more than
+  the inline head and tail limit (`20,000` + `10,000` characters), `AgentShell` lazily
+  writes the full output (capped at 10 MiB, preserving valid UTF-8 boundaries) to an
+  exclusively created random file inside the turn's temporary folder and includes that path
+  in the truncation notice. File tools can read and search the turn's temporary folder
+  (mapping `/tmp` to it under Linux bubblewrap while keeping symlink and traversal checks
+  intact), and the files are removed when the turn ends.
+
 ## 2026-12-07. Agent mentions appear in line with the draft text
 
 The composer puts the avatar and name where the person inserts the mention. The

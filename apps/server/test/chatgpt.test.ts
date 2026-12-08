@@ -45,11 +45,15 @@ function fakeOpenAi(handlers: Record<string, (body: any, call: number, headers: 
   return { fetch: fake, calls };
 }
 
-function setup(handlers: Parameters<typeof fakeOpenAi>[0], tokens: Record<string, string> | null = {
-  access_token: accessToken(),
-  refresh_token: "refresh-1",
-  id_token: jwt({ email: "sam@example.com" }),
-}) {
+function setup(
+  handlers: Parameters<typeof fakeOpenAi>[0],
+  tokens: Record<string, string> | null = {
+    access_token: accessToken(),
+    refresh_token: "refresh-1",
+    id_token: jwt({ email: "sam@example.com" }),
+  },
+  options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void> } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "staf-chatgpt-"));
   const file = join(dir, "auth", "chatgpt.json");
   if (tokens) {
@@ -59,7 +63,13 @@ function setup(handlers: Parameters<typeof fakeOpenAi>[0], tokens: Record<string
   const openai = fakeOpenAi(handlers);
   const auth = new ChatGptAuth({ file, fetch: openai.fetch, pollIntervalSeconds: 0 });
   const store = new Store(join(dir, "staf.db"));
-  const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch, sandbox: TEST_SCRIPT_RUNNER });
+  const adapter = new ChatGptLoopAdapter({
+    auth,
+    history: store,
+    fetch: openai.fetch,
+    sandbox: TEST_SCRIPT_RUNNER,
+    ...(options.sleep ? { sleep: options.sleep } : {}),
+  });
   return { adapter, auth, store, file, dir, calls: openai.calls };
 }
 
@@ -797,6 +807,525 @@ describe("Staf's agent loop tools", () => {
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("retries transient HTTP, network, and pre-output stream failures, never retries after output or on non-retryable errors, and aborts during backoff", async () => {
+    const instantSleep = async () => {};
+    const transient = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) return new Response(JSON.stringify({ error: { message: "Temporary outage" } }), { status: 503 });
+          if (call === 2) throw Object.assign(new Error("connection reset"), { code: "ECONNRESET" });
+          if (call === 3) return sse([{ type: "response.created", response: { id: "resp_drop" } }]);
+          return sse(answer("Recovered cleanly."));
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      const first = turn();
+      expect(await transient.adapter.runTurn(first.request)).toMatchObject({ status: "completed" });
+      expect(transient.calls).toHaveLength(4);
+      const text = first.events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("");
+      expect(text).toBe("Recovered cleanly.");
+    } finally {
+      transient.store.close();
+      rmSync(transient.dir, { recursive: true, force: true });
+    }
+
+    const midStream = setup(
+      {
+        "/backend-api/codex/responses": () => sse([
+          { type: "response.output_text.delta", delta: "Partial " },
+        ]),
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      const outcome = await midStream.adapter.runTurn(turn().request);
+      expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT ended the answer early." });
+      expect(midStream.calls).toHaveLength(1);
+    } finally {
+      midStream.store.close();
+      rmSync(midStream.dir, { recursive: true, force: true });
+    }
+
+    const usageLimit = setup(
+      {
+        "/backend-api/codex/responses": () => Response.json({ detail: "Try again later." }, { status: 429 }),
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect(await usageLimit.adapter.runTurn(turn().request)).toMatchObject({
+        status: "failed",
+        error: "ChatGPT's usage limit is reached. Try again later.",
+      });
+      expect(usageLimit.calls).toHaveLength(1);
+    } finally {
+      usageLimit.store.close();
+      rmSync(usageLimit.dir, { recursive: true, force: true });
+    }
+
+    const forbidden = setup(
+      {
+        "/backend-api/codex/responses": () => Response.json({ error: { code: "permission_error", message: "Denied." } }, { status: 403 }),
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect(await forbidden.adapter.runTurn(turn().request)).toMatchObject({
+        status: "failed",
+        error: "ChatGPT answered HTTP 403. Denied.",
+      });
+      expect(forbidden.calls).toHaveLength(1);
+    } finally {
+      forbidden.store.close();
+      rmSync(forbidden.dir, { recursive: true, force: true });
+    }
+
+    const aborting = setup(
+      {
+        "/backend-api/codex/responses": () => new Response("Busy", { status: 503, headers: { "retry-after": "5" } }),
+      },
+    );
+    try {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 50);
+      const started = Date.now();
+      const outcome = await aborting.adapter.runTurn(turn({ signal: controller.signal }).request);
+      expect(outcome.status).toBe("interrupted");
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(aborting.calls).toHaveLength(1);
+    } finally {
+      aborting.store.close();
+      rmSync(aborting.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("retries empty replies up to two times, fails after three empty replies, and allows empty text after react", async () => {
+    const emptyResponse = () => sse([
+      { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "" }] } },
+      { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 5, output_tokens: 0 } } },
+    ]);
+
+    const recovers = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => (call <= 2 ? emptyResponse() : sse(answer("Finally spoke."))),
+      },
+      undefined,
+      { sleep: async () => {} },
+    );
+    try {
+      const first = turn();
+      expect(await recovers.adapter.runTurn(first.request)).toMatchObject({ status: "completed" });
+      expect(recovers.calls).toHaveLength(3);
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      const saved = recovers.store.loopItems(sessionId);
+      expect(saved.filter((item: any) => item.role === "assistant")).toHaveLength(1);
+    } finally {
+      recovers.store.close();
+      rmSync(recovers.dir, { recursive: true, force: true });
+    }
+
+    const staysEmpty = setup(
+      {
+        "/backend-api/codex/responses": () => emptyResponse(),
+      },
+      undefined,
+      { sleep: async () => {} },
+    );
+    try {
+      expect(await staysEmpty.adapter.runTurn(turn().request)).toMatchObject({
+        status: "failed",
+        error: "ChatGPT returned an empty reply.",
+      });
+      expect(staysEmpty.calls).toHaveLength(3);
+    } finally {
+      staysEmpty.store.close();
+      rmSync(staysEmpty.dir, { recursive: true, force: true });
+    }
+
+    const reactOnly = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) =>
+          call === 1
+            ? sse([
+                { type: "response.output_item.added", item: { type: "function_call", call_id: "react_1", name: "react" } },
+                { type: "response.output_item.done", item: { type: "function_call", call_id: "react_1", name: "react", arguments: '{"emoji":"👍"}' } },
+                { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 5, output_tokens: 2 } } },
+              ])
+            : sse([{ type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 8, output_tokens: 0 } } }]),
+      },
+      undefined,
+      { sleep: async () => {} },
+    );
+    try {
+      const reacted: unknown[] = [];
+      const req = turn({
+        stafTools: {
+          run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+          list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
+          call: async (_name, args) => {
+            reacted.push(args.emoji);
+            return { kind: "success", data: { reacted: true } };
+          },
+        },
+      });
+      expect(await reactOnly.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
+      expect(reacted).toEqual(["👍"]);
+      expect(reactOnly.calls).toHaveLength(2);
+    } finally {
+      reactOnly.store.close();
+      rmSync(reactOnly.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("strips rejected images from saved and current history on 400/422 and persists healed history in SQLite", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
+    let rejectImages = false;
+    const { adapter, store, dir, calls } = setup(
+      {
+        "/backend-api/codex/responses": (body) => {
+          const hasImage = JSON.stringify(body.input).includes('"type":"input_image"');
+          if (rejectImages && hasImage) {
+            return Response.json(
+              { error: { type: "invalid_request_error", message: "Unsupported image media_type in request." } },
+              { status: 422 },
+            );
+          }
+          return sse(answer(hasImage ? "Saw image." : "Answered without image."));
+        },
+      },
+      undefined,
+      { sleep: async () => {} },
+    );
+    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
+    const client = new StafClient(app.url.href);
+    try {
+      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+      const firstImage = await client.uploadAttachment(
+        thread.id,
+        new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
+        "first.png",
+      );
+      await client.sendMessage(thread.id, "First image.", [firstImage.id]);
+      await app.chat.waitForThread(thread.id);
+      expect(calls).toHaveLength(1);
+
+      rejectImages = true;
+      const secondImage = await client.uploadAttachment(
+        thread.id,
+        new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
+        "second.png",
+      );
+      await client.sendMessage(thread.id, "Second image.", [secondImage.id]);
+      await app.chat.waitForThread(thread.id);
+
+      expect(calls).toHaveLength(3);
+      expect(JSON.stringify(calls[2]!.body.input)).not.toContain('"type":"input_image"');
+      expect(JSON.stringify(calls[2]!.body.input)).toContain("attached image was removed");
+
+      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+      const persisted = JSON.stringify(store.loopItems(sessionId));
+      expect(persisted).not.toContain("staf_image");
+      expect(persisted).toContain("First image.");
+      expect(persisted).toContain("Saw image.");
+      expect(persisted).toContain("Second image.");
+
+      await client.sendMessage(thread.id, "Follow up.");
+      await app.chat.waitForThread(thread.id);
+      expect(calls).toHaveLength(4);
+    } finally {
+      await app.stop();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("strips rejected reasoning items from saved and current history on 400 and persists cleaned history in SQLite", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "note.txt"), "hello");
+    let rejectReasoning = false;
+    const { adapter, store, dir, calls } = setup(
+      {
+        "/backend-api/codex/responses": (body, call) => {
+          const hasReasoning = JSON.stringify(body.input).includes('"type":"reasoning"');
+          if (rejectReasoning && hasReasoning) {
+            return Response.json(
+              { error: { type: "invalid_request_error", message: "Invalid encrypted reasoning item." } },
+              { status: 400 },
+            );
+          }
+          if (call === 1) return sse(answer("First reply."));
+          if (call === 2) {
+            rejectReasoning = true;
+            return sse([
+              { type: "response.output_item.done", item: { type: "reasoning", id: "rs_turn2", encrypted_content: "secret2", summary: [] } },
+              ...callTool("read_file", { path: "note.txt" }, "call_r"),
+            ]);
+          }
+          return sse([
+            { type: "response.output_text.delta", delta: "Recovered without reasoning." },
+            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Recovered without reasoning." }] } },
+            { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 10, output_tokens: 5 } } },
+          ]);
+        },
+      },
+      undefined,
+      { sleep: async () => {} },
+    );
+    try {
+      const first = turn({ cwd: workspace, input: "Turn one." });
+      expect((await adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      expect(JSON.stringify(store.loopItems(sessionId))).toContain('"type":"reasoning"');
+
+      const second = turn({ cwd: workspace, sessionId, input: "Turn two." });
+      expect((await adapter.runTurn(second.request)).status).toBe("completed");
+      expect(calls).toHaveLength(4);
+      expect(JSON.stringify(calls[3]!.body.input)).not.toContain('"type":"reasoning"');
+      expect(JSON.stringify(calls[3]!.body.input)).toContain("Turn one.");
+      expect(JSON.stringify(calls[3]!.body.input)).toContain("First reply.");
+
+      const savedAfterTurn2 = store.loopItems(sessionId) as Array<{ type?: string }>;
+      expect(savedAfterTurn2.some((item) => item.type === "reasoning")).toBe(false);
+      expect(JSON.stringify(savedAfterTurn2)).toContain("Turn one.");
+      expect(JSON.stringify(savedAfterTurn2)).toContain("First reply.");
+      expect(JSON.stringify(savedAfterTurn2)).toContain("Recovered without reasoning.");
+
+      const third = turn({ cwd: workspace, sessionId, input: "Turn three." });
+      expect((await adapter.runTurn(third.request)).status).toBe("completed");
+      expect(calls).toHaveLength(5);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("preserves SQLite history on unrelated 400s and failed strip retries, and handles empty continuation, whitespace, failed react, and compaction on empty retry", async () => {
+    const instantSleep = async () => {};
+    const unrelated = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) return sse(answer("First reply."));
+          return Response.json(
+            { error: { type: "invalid_request_error", message: "Unsupported value for reasoning.effort." } },
+            { status: 400 },
+          );
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      const first = turn();
+      expect((await unrelated.adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      expect((await unrelated.adapter.runTurn(turn({ sessionId, input: "Next." }).request)).status).toBe("failed");
+      expect(unrelated.calls).toHaveLength(2);
+      expect(JSON.stringify(unrelated.store.loopItems(sessionId))).toContain('"type":"reasoning"');
+    } finally {
+      unrelated.store.close();
+      rmSync(unrelated.dir, { recursive: true, force: true });
+    }
+
+    const unsupportedReasoningParam = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) return sse(answer("First reply."));
+          if (call === 2) {
+            return Response.json(
+              { error: { type: "invalid_request_error", message: "Unsupported parameter: 'reasoning' is not supported for this model." } },
+              { status: 400 },
+            );
+          }
+          return Response.json(
+            { error: { type: "invalid_request_error", message: "Invalid tool signature for tools[0]." } },
+            { status: 400 },
+          );
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      const first = turn();
+      expect((await unsupportedReasoningParam.adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      expect((await unsupportedReasoningParam.adapter.runTurn(turn({ sessionId, input: "Next." }).request)).status).toBe("failed");
+      expect((await unsupportedReasoningParam.adapter.runTurn(turn({ sessionId, input: "Another." }).request)).status).toBe("failed");
+      expect(unsupportedReasoningParam.calls).toHaveLength(3);
+      expect(JSON.stringify(unsupportedReasoningParam.store.loopItems(sessionId))).toContain('"type":"reasoning"');
+    } finally {
+      unsupportedReasoningParam.store.close();
+      rmSync(unsupportedReasoningParam.dir, { recursive: true, force: true });
+    }
+
+    const failedRetry = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) return sse(answer("First reply."));
+          return Response.json(
+            { error: { type: "invalid_request_error", message: "Invalid encrypted reasoning item." } },
+            { status: 400 },
+          );
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      const first = turn();
+      expect((await failedRetry.adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      expect((await failedRetry.adapter.runTurn(turn({ sessionId, input: "Next." }).request)).status).toBe("failed");
+      expect(failedRetry.calls).toHaveLength(3);
+      expect(JSON.stringify(failedRetry.store.loopItems(sessionId))).toContain('"type":"reasoning"');
+    } finally {
+      failedRetry.store.close();
+      rmSync(failedRetry.dir, { recursive: true, force: true });
+    }
+
+    const emptyContinuation = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) {
+            return sse([
+              { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+              { type: "response.output_text.delta", delta: "First half " },
+              { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "First half " }] } },
+              { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" } } },
+            ]);
+          }
+          if (call === 2) {
+            return sse([
+              { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+              { type: "response.output_text.delta", delta: "   \n" },
+              { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "   \n" }] } },
+              { type: "response.completed", response: { model: "gpt-test" } },
+            ]);
+          }
+          return sse([
+            { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+            { type: "response.output_text.delta", delta: "second half." },
+            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "second half." }] } },
+            { type: "response.completed", response: { model: "gpt-test" } },
+          ]);
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect((await emptyContinuation.adapter.runTurn(turn().request)).status).toBe("completed");
+      expect(emptyContinuation.calls).toHaveLength(3);
+    } finally {
+      emptyContinuation.store.close();
+      rmSync(emptyContinuation.dir, { recursive: true, force: true });
+    }
+
+    const failedReact = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) {
+            return sse([
+              { type: "response.output_item.added", item: { type: "function_call", call_id: "r1", name: "react" } },
+              { type: "response.output_item.done", item: { type: "function_call", call_id: "r1", name: "react", arguments: '{"emoji":"👍"}' } },
+              { type: "response.completed", response: { model: "gpt-test" } },
+            ]);
+          }
+          return sse([{ type: "response.completed", response: { model: "gpt-test" } }]);
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      const outcome = await failedReact.adapter.runTurn(turn({
+        stafTools: {
+          run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+          list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
+          call: async () => ({ kind: "error", message: "Reactions are not supported here." }),
+        },
+      }).request);
+      expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT returned an empty reply." });
+      expect(failedReact.calls).toHaveLength(4);
+    } finally {
+      failedReact.store.close();
+      rmSync(failedReact.dir, { recursive: true, force: true });
+    }
+
+    const compactOnly = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) => {
+          if (call === 1) {
+            return sse([
+              { type: "response.output_item.done", item: { type: "compaction", id: "cmp_only", encrypted_content: "enc_window" } },
+              { type: "response.completed", response: { model: "gpt-test" } },
+            ]);
+          }
+          return sse(answer("After compaction."));
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect((await compactOnly.adapter.runTurn(turn({ input: "Old long prompt." }).request)).status).toBe("completed");
+      expect(compactOnly.calls).toHaveLength(2);
+      expect(compactOnly.calls[1]!.body.input).toEqual([
+        { type: "compaction", id: "cmp_only", encrypted_content: "enc_window" },
+      ]);
+    } finally {
+      compactOnly.store.close();
+      rmSync(compactOnly.dir, { recursive: true, force: true });
+    }
+
+    const strippedThenCompacted = setup(
+      {
+        "/backend-api/codex/responses": (body, call) => {
+          if (call === 1) {
+            return sse([
+              { type: "response.output_item.done", item: { type: "reasoning", id: "rs_1", encrypted_content: "enc", summary: [] } },
+              ...callTool("read_file", { path: "note.txt" }, "c_read"),
+            ]);
+          }
+          if (call === 2) {
+            return Response.json(
+              { error: { type: "invalid_request_error", message: "Invalid encrypted reasoning item." } },
+              { status: 400 },
+            );
+          }
+          if (call === 3) {
+            return sse([
+              { type: "response.output_item.done", item: { type: "compaction", id: "cmp_after_strip", encrypted_content: "enc_after_strip" } },
+              { type: "response.completed", response: { model: "gpt-test" } },
+            ]);
+          }
+          return sse(answer("Finished after strip and compaction."));
+        },
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    const stripCompactWorkspace = agentWorkspace();
+    writeFileSync(join(stripCompactWorkspace, "note.txt"), "hello");
+    try {
+      expect((await strippedThenCompacted.adapter.runTurn(turn({ cwd: stripCompactWorkspace }).request)).status).toBe("completed");
+      expect(strippedThenCompacted.calls).toHaveLength(4);
+      expect(strippedThenCompacted.calls[3]!.body.input).toEqual([
+        { type: "compaction", id: "cmp_after_strip", encrypted_content: "enc_after_strip" },
+      ]);
+    } finally {
+      strippedThenCompacted.store.close();
+      rmSync(strippedThenCompacted.dir, { recursive: true, force: true });
     }
   });
 });

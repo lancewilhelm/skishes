@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity } from "@staf/protocol";
-import type { AgentShell } from "../../agent-shell.ts";
+import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
 import { describeStafTool, firstLine, truncate } from "../activities.ts";
 
 // The tools of Staf's agent loop. The names and arguments follow Hermes Agent's core tools,
@@ -21,6 +21,8 @@ export interface ToolContext {
   /** The real paths that file tools may use: the workspace first, then the home folder and granted folders. */
   roots: string[];
   home: string;
+  tempDir?: string;
+  tempMount?: string;
   signal: AbortSignal;
 }
 
@@ -245,7 +247,7 @@ function patch(args: Record<string, unknown>, context: ToolContext): string {
 function searchFiles(args: Record<string, unknown>, context: ToolContext): string {
   const pattern = requireString(args, "pattern");
   const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".");
-  statOrThrow(base, args.path ?? ".");
+  const baseStat = statOrThrow(base, args.path ?? ".");
   const limit = Math.min(200, Math.max(1, optionalNumber(args, "limit") ?? 50));
   const anywhere = (glob: string) => new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
   const results: string[] = [];
@@ -266,9 +268,17 @@ function searchFiles(args: Record<string, unknown>, context: ToolContext): strin
     throw new ToolError(`The pattern is not a valid regular expression: ${error instanceof Error ? error.message : String(error)}`);
   }
   const only = typeof args.file_glob === "string" && args.file_glob ? anywhere(args.file_glob) : null;
-  search: for (const file of walk(base, context)) {
-    if (only && !only.match(relative(base, file))) continue;
-    if (statSync(file).size > MAX_SEARCH_FILE_BYTES) continue;
+  const files = baseStat.isFile() ? [base] : walk(base, context);
+  const maxFileBytes = baseStat.isFile() ? DEFAULT_MAX_SPILL_BYTES : MAX_SEARCH_FILE_BYTES;
+  search: for (const file of files) {
+    if (only && !only.match(baseStat.isFile() ? basename(file) : relative(base, file))) continue;
+    const size = statSync(file).size;
+    if (size > maxFileBytes) {
+      if (baseStat.isFile()) {
+        throw new ToolError(`${show(context, file)} is too large to search (${size.toLocaleString("en-US")} bytes). Use read_file with offset and limit instead.`);
+      }
+      continue;
+    }
     const bytes = readFileSync(file);
     if (bytes.includes(0)) continue;
     const lines = bytes.toString("utf8").split("\n");
@@ -304,7 +314,17 @@ function* walk(folder: string, context: ToolContext): Generator<string> {
  * Symbolic links are resolved first, so a link cannot lead outside them.
  */
 export function resolvePath(context: ToolContext, input: string): string {
-  const expanded = input === "~" ? context.home : input.startsWith("~/") ? join(context.home, input.slice(2)) : input;
+  let expanded = input === "~" ? context.home : input.startsWith("~/") ? join(context.home, input.slice(2)) : input;
+  const alreadyTempDir =
+    context.tempDir !== undefined && (expanded === context.tempDir || expanded.startsWith(context.tempDir + sep));
+  if (
+    !alreadyTempDir &&
+    context.tempMount &&
+    context.tempDir &&
+    (expanded === context.tempMount || expanded.startsWith(context.tempMount + "/"))
+  ) {
+    expanded = context.tempDir + expanded.slice(context.tempMount.length);
+  }
   let existing = resolve(context.roots[0]!, expanded);
   const missing: string[] = [];
   for (;;) {
@@ -333,7 +353,11 @@ export function resolvePath(context: ToolContext, input: string): string {
 /** A path as the model should see it: relative to the workspace when it is inside. */
 function show(context: ToolContext, path: string): string {
   const workspace = context.roots[0]!;
-  return path.startsWith(workspace + sep) ? relative(workspace, path) : path;
+  if (path.startsWith(workspace + sep)) return relative(workspace, path);
+  if (context.tempMount && context.tempDir && (path === context.tempDir || path.startsWith(context.tempDir + sep))) {
+    return context.tempMount + path.slice(context.tempDir.length);
+  }
+  return path;
 }
 
 function statOrThrow(path: string, input: unknown) {

@@ -2,11 +2,28 @@ import type { TurnRequest } from "../types.ts";
 
 const MAX_IMAGES = 8;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const REMOVED_IMAGE_NOTE = "[Staf: an attached image was removed because the model rejected it.]";
 
 type ImageReference = { type: "staf_image"; attachmentId: string };
 
 export function imageReference(attachmentId: string): ImageReference {
   return { type: "staf_image", attachmentId };
+}
+
+export function stripImageReferences<T>(items: readonly T[]): { items: T[]; removed: number } {
+  let removed = 0;
+  const next = items.map((item) => {
+    if (!isUserMessage(item)) return item;
+    let changed = false;
+    const content = item.content.map((part) => {
+      if (!isImageReference(part) && !isInputImage(part)) return part;
+      changed = true;
+      removed++;
+      return { type: "input_text", text: REMOVED_IMAGE_NOTE };
+    });
+    return changed ? ({ ...item, content } as T) : item;
+  });
+  return { items: next, removed };
 }
 
 /** Resolve host-owned uploads at the provider boundary. SQLite keeps only the IDs. */
@@ -51,4 +68,8 @@ function isUserMessage(value: unknown): value is { role: "user"; content: unknow
 function isImageReference(value: unknown): value is ImageReference {
   return value !== null && typeof value === "object" && "type" in value && value.type === "staf_image"
     && "attachmentId" in value && typeof value.attachmentId === "string";
+}
+
+function isInputImage(value: unknown): boolean {
+  return value !== null && typeof value === "object" && "type" in value && value.type === "input_image";
 }

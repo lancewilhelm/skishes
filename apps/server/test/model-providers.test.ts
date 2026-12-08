@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { StafClient, type ModelProviderId } from "@staf/protocol";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
-import { ChatGptLoopAdapter } from "../src/harness/chatgpt/adapter.ts";
+import { ChatGptLoopAdapter, stripReasoningItems } from "../src/harness/chatgpt/adapter.ts";
 import { ApiModelProvider } from "../src/harness/chatgpt/api-provider.ts";
 import { ClaudeSubscription } from "../src/harness/chatgpt/claude-subscription.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
@@ -472,6 +472,256 @@ test("OpenRouter Chat Completions continues on finish_reason length for both too
     expect(JSON.stringify(bodies[1]!.messages)).toContain("before finishing its tool call, so nothing was run");
     expect(JSON.stringify(bodies[2]!.messages)).toContain("Continue directly from where you stopped");
     expect(output.filter((event) => event.type === "text").map((event) => event.text).join("")).toBe("First half second half.");
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("API providers retry transient 529 and rate-limit 429, skip retries on quota 429 or mid-stream drops", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-api-retries-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
+    settings.configure("openai", { apiKey: "fixture-key", model: "gpt-test" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+
+    const waitedMs: number[] = [];
+    const instantSleep = async (ms: number) => { waitedMs.push(ms); };
+    let anthropicCalls = 0;
+    const anthropic = new ApiModelProvider("anthropic", settings, (async (input) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+      anthropicCalls++;
+      if (anthropicCalls === 1) {
+        return Response.json({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, { status: 529 });
+      }
+      if (anthropicCalls === 2) {
+        return Response.json(
+          { type: "error", error: { type: "rate_limit_error", message: "Slow down" } },
+          { status: 429, headers: { "retry-after": "1" } },
+        );
+      }
+      return wireAnswer("anthropic")();
+    }) as typeof fetch);
+    const anthropicLoop = new ChatGptLoopAdapter({ provider: anthropic, history: store, sleep: instantSleep });
+    const turnReq = (overrides: Partial<TurnRequest> = {}): TurnRequest => ({
+      sessionId: null, input: "Hi", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
+      access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
+      ...overrides,
+    });
+    expect(await anthropicLoop.runTurn(turnReq())).toMatchObject({ status: "completed" });
+    expect(anthropicCalls).toBe(3);
+    expect(waitedMs).toHaveLength(2);
+    expect(waitedMs[1]).toBe(1_000);
+
+    let quotaCalls = 0;
+    const openaiQuota = new ApiModelProvider("openai", settings, (async (input) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "gpt-test" }] });
+      quotaCalls++;
+      return Response.json(
+        { error: { code: "insufficient_quota", message: "You exceeded your current quota." } },
+        { status: 429 },
+      );
+    }) as typeof fetch);
+    const quotaLoop = new ChatGptLoopAdapter({ provider: openaiQuota, history: store, sleep: instantSleep });
+    expect(await quotaLoop.runTurn(turnReq())).toMatchObject({
+      status: "failed",
+      error: "OpenAI API returned HTTP 429. You exceeded your current quota.",
+    });
+    expect(quotaCalls).toBe(1);
+
+    let midStreamCalls = 0;
+    const anthropicDrop = new ApiModelProvider("anthropic", settings, (async (input) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+      midStreamCalls++;
+      return events([
+        { type: "message_start", message: { model: "claude-test" } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "Started" } },
+      ]);
+    }) as typeof fetch);
+    const dropLoop = new ChatGptLoopAdapter({ provider: anthropicDrop, history: store, sleep: instantSleep });
+    expect(await dropLoop.runTurn(turnReq())).toMatchObject({
+      status: "failed",
+      error: "Anthropic stream ended before completion.",
+    });
+    expect(midStreamCalls).toBe(1);
+
+    const retryHeaderWaits: number[] = [];
+    let longRetryCalls = 0;
+    const longRetryProvider = new ApiModelProvider("anthropic", settings, (async (input) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+      longRetryCalls++;
+      return Response.json(
+        { type: "error", error: { type: "rate_limit_error", message: "Try again in 2 minutes." } },
+        { status: 429, headers: { "retry-after": "120" } },
+      );
+    }) as typeof fetch);
+    const longRetryLoop = new ChatGptLoopAdapter({
+      provider: longRetryProvider,
+      history: store,
+      sleep: async (ms) => { retryHeaderWaits.push(ms); },
+    });
+    expect(await longRetryLoop.runTurn(turnReq())).toMatchObject({ status: "failed" });
+    expect(longRetryCalls).toBe(1);
+    expect(retryHeaderWaits).toEqual([]);
+
+    let negativeHeaderCalls = 0;
+    const negativeHeaderProvider = new ApiModelProvider("anthropic", settings, (async (input) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+      negativeHeaderCalls++;
+      if (negativeHeaderCalls === 1) {
+        return Response.json(
+          { type: "error", error: { type: "rate_limit_error", message: "Slow down" } },
+          { status: 429, headers: { "retry-after": "-1" } },
+        );
+      }
+      return wireAnswer("anthropic")();
+    }) as typeof fetch);
+    const negativeHeaderLoop = new ChatGptLoopAdapter({
+      provider: negativeHeaderProvider,
+      history: store,
+      sleep: async (ms) => { retryHeaderWaits.push(ms); },
+    });
+    expect(await negativeHeaderLoop.runTurn(turnReq())).toMatchObject({ status: "completed" });
+    expect(negativeHeaderCalls).toBe(2);
+    expect(retryHeaderWaits).toHaveLength(1);
+    expect(retryHeaderWaits[0]!).toBeGreaterThanOrEqual(400);
+
+    settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
+    let idOnlyCalls = 0;
+    const idOnlyDrop = new ApiModelProvider("openrouter", settings, (async (input) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "openai/gpt-5", supported_parameters: ["tools"] }] });
+      idOnlyCalls++;
+      if (idOnlyCalls === 1) {
+        return events([
+          { model: "openai/gpt-5", choices: [{ index: 0, delta: { content: "First part " }, finish_reason: "length" }] },
+          "[DONE]",
+        ]);
+      }
+      if (idOnlyCalls === 2) {
+        return events([
+          { model: "openai/gpt-5", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_partial" }] }, finish_reason: null }] },
+        ]);
+      }
+      return chatStream("second part.");
+    }) as typeof fetch);
+    const idOnlyLoop = new ChatGptLoopAdapter({ provider: idOnlyDrop, history: store, sleep: instantSleep });
+    const idOnlyEvents: HarnessEvent[] = [];
+    expect(await idOnlyLoop.runTurn(turnReq({ emit: (event) => idOnlyEvents.push(event) }))).toMatchObject({ status: "completed" });
+    expect(idOnlyCalls).toBe(3);
+    const idOnlyText = idOnlyEvents.reduce((acc, event) => (event.type === "text.set" ? event.text : event.type === "text" ? acc + event.text : acc), "");
+    expect(idOnlyText).toBe("First part second part.");
+
+    const cleanedReasoningOnly = stripReasoningItems([
+      { type: "message", role: "assistant", content: [], reasoning_details: [{ type: "reasoning.encrypted", data: "enc" }] },
+      { type: "function_call", call_id: "c1", name: "read_file", arguments: '{"path":"a.txt"}' },
+    ]);
+    expect(cleanedReasoningOnly).toEqual({
+      items: [{ type: "function_call", call_id: "c1", name: "read_file", arguments: '{"path":"a.txt"}' }],
+      removed: 1,
+    });
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_details on 400 and persists cleaned history", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-poison-reasoning-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
+    settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+
+    const instantSleep = async () => {};
+    let rejectThinking = false;
+    const anthropicBodies: Array<Record<string, unknown>> = [];
+    const anthropic = new ApiModelProvider("anthropic", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      anthropicBodies.push(body);
+      if (rejectThinking && JSON.stringify(body.messages).includes('"type":"thinking"')) {
+        return Response.json(
+          { type: "error", error: { type: "invalid_request_error", message: "Invalid signature in thinking block." } },
+          { status: 400 },
+        );
+      }
+      return events([
+        { type: "message_start", message: { model: "claude-test" } },
+        { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "Deep thought", signature: "sig-1" } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "text", text: "Answer." } },
+        { type: "content_block_stop", index: 1 },
+        { type: "message_delta", delta: { stop_reason: "end_turn" } },
+        { type: "message_stop" },
+      ]);
+    }) as typeof fetch);
+
+    const anthropicLoop = new ChatGptLoopAdapter({ provider: anthropic, history: store, sleep: instantSleep });
+    const firstEvents: HarnessEvent[] = [];
+    const req = (sessionId: string | null, input: string, emit: (e: HarnessEvent) => void = () => {}): TurnRequest => ({
+      sessionId, input, cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
+      access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit,
+    });
+    expect((await anthropicLoop.runTurn(req(null, "Turn 1", (e) => firstEvents.push(e)))).status).toBe("completed");
+    const anthropicSession = firstEvents.find((e) => e.type === "session")!.sessionId;
+    expect(JSON.stringify(store.loopItems(anthropicSession))).toContain("anthropic_thinking");
+
+    rejectThinking = true;
+    expect((await anthropicLoop.runTurn(req(anthropicSession, "Turn 2"))).status).toBe("completed");
+    expect(anthropicBodies).toHaveLength(3);
+    expect(JSON.stringify(anthropicBodies[2]!.messages)).not.toContain('"type":"thinking"');
+    const savedAnthropic = store.loopItems(anthropicSession) as Array<{ type?: string }>;
+    const turn2Idx = savedAnthropic.findIndex((item) => JSON.stringify(item).includes("Turn 2"));
+    expect(savedAnthropic.slice(0, turn2Idx).some((item) => item.type === "anthropic_thinking")).toBe(false);
+
+    let rejectOrReasoning = false;
+    const orBodies: Array<Record<string, unknown>> = [];
+    const openrouter = new ApiModelProvider("openrouter", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "openai/gpt-5", supported_parameters: ["tools"] }] });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      orBodies.push(body);
+      if (rejectOrReasoning && JSON.stringify(body.messages).includes("reasoning_details")) {
+        return Response.json(
+          { error: { message: "Invalid encrypted reasoning_details payload." } },
+          { status: 400 },
+        );
+      }
+      return events([
+        {
+          model: "openai/gpt-5",
+          choices: [{
+            index: 0,
+            delta: {
+              content: "Done.",
+              reasoning_details: [{ index: 0, type: "reasoning.encrypted", data: "blob-1" }],
+            },
+            finish_reason: null,
+          }],
+        },
+        { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+        "[DONE]",
+      ]);
+    }) as typeof fetch);
+
+    const orLoop = new ChatGptLoopAdapter({ provider: openrouter, history: store, sleep: instantSleep });
+    const orFirstEvents: HarnessEvent[] = [];
+    expect((await orLoop.runTurn(req(null, "OR Turn 1", (e) => orFirstEvents.push(e)))).status).toBe("completed");
+    const orSession = orFirstEvents.find((e) => e.type === "session")!.sessionId;
+    expect(JSON.stringify(store.loopItems(orSession))).toContain("reasoning_details");
+
+    rejectOrReasoning = true;
+    expect((await orLoop.runTurn(req(orSession, "OR Turn 2"))).status).toBe("completed");
+    expect(orBodies).toHaveLength(3);
+    expect(JSON.stringify(orBodies[2]!.messages)).not.toContain("reasoning_details");
+    const savedOr = store.loopItems(orSession) as Array<Record<string, unknown>>;
+    const orTurn2Idx = savedOr.findIndex((item) => JSON.stringify(item).includes("OR Turn 2"));
+    expect(savedOr.slice(0, orTurn2Idx).some((item) => "reasoning_details" in item)).toBe(false);
   } finally {
     store.close();
     rmSync(root, { recursive: true, force: true });

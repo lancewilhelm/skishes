@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
@@ -23,11 +23,12 @@ export interface CommandResult {
   /** Null when the command did not finish. */
   exitCode: number | null;
   timedOut: boolean;
+  spilledOutputPath?: string;
 }
 
-/** Output kept from one command: its start and its end. */
-const OUTPUT_HEAD = 20_000;
-const OUTPUT_TAIL = 10_000;
+export const DEFAULT_OUTPUT_HEAD = 20_000;
+export const DEFAULT_OUTPUT_TAIL = 10_000;
+export const DEFAULT_MAX_SPILL_BYTES = 10 * 1024 * 1024;
 
 /**
  * Runs an agent's commands for one turn of Staf's agent loop, each in the sandbox that
@@ -37,11 +38,13 @@ const OUTPUT_TAIL = 10_000;
  */
 export class AgentShell {
   private prepared: ShellPaths | null = null;
+  private commandCount = 0;
 
   constructor(
     private readonly runner: ScriptRunner,
     private readonly folders: { workspace: string; home: string; writable: string[]; network: boolean },
     private readonly access?: CommandAccess,
+    private readonly limits?: { headChars?: number; tailChars?: number; maxSpillBytes?: number },
   ) {}
 
   async run(command: string, options: { cwd?: string; timeoutMs: number; signal: AbortSignal }): Promise<CommandResult> {
@@ -53,6 +56,9 @@ export class AgentShell {
     }
     const paths = this.paths();
     const cwd = options.cwd ?? paths.workspace;
+    const fileName = `command-${++this.commandCount}-${crypto.randomUUID().slice(0, 8)}.txt`;
+    const spillHostPath = join(paths.temp, fileName);
+    const spillDisplayPath = runner.kind === "bubblewrap" && !fullAccess ? `/tmp/${fileName}` : spillHostPath;
     // Join stderr to stdout, so that the output reads in order.
     const script = `exec 2>&1\n${command}`;
     const mac = runner.kind === "mac-sandbox";
@@ -61,7 +67,7 @@ export class AgentShell {
       const argv = fullAccess ? ["/bin/sh", "-c", script] : runner.kind === "bubblewrap"
         ? bubblewrapShellCommand(runner.bwrap, paths, cwd, script, network?.relay)
         : macShellCommand(paths, script, network?.macPort);
-      return await this.runProcess(argv, paths, cwd, mac, network?.url, options);
+      return await this.runProcess(argv, paths, cwd, mac, network?.url, { spillHostPath, spillDisplayPath }, options);
     } finally {
       network?.close();
     }
@@ -69,6 +75,7 @@ export class AgentShell {
 
   private async runProcess(
     argv: string[], paths: ShellPaths, cwd: string, mac: boolean, proxy: string | undefined,
+    spill: { spillHostPath: string; spillDisplayPath: string },
     options: { timeoutMs: number; signal: AbortSignal },
   ): Promise<CommandResult> {
     options.signal.throwIfAborted();
@@ -90,7 +97,16 @@ export class AgentShell {
         ...(proxy ? { http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy } : {}),
       },
     });
-    const output = readCapped(proc.stdout);
+    const headChars = Math.max(0, Math.floor(this.limits?.headChars ?? DEFAULT_OUTPUT_HEAD));
+    const tailChars = Math.max(0, Math.floor(this.limits?.tailChars ?? DEFAULT_OUTPUT_TAIL));
+    const maxSpillBytes = Math.max(0, Math.floor(this.limits?.maxSpillBytes ?? DEFAULT_MAX_SPILL_BYTES));
+    const output = readCapped(proc.stdout, {
+      headChars,
+      tailChars,
+      maxSpillBytes,
+      spillHostPath: spill.spillHostPath,
+      spillDisplayPath: spill.spillDisplayPath,
+    });
     let timedOut = false;
     const stop = () => {
       killProcessGroup(proc.pid);
@@ -106,8 +122,13 @@ export class AgentShell {
       const exitCode = await proc.exited;
       // Nothing that the command started outlives it.
       killProcessGroup(proc.pid);
-      const text = await output.done;
-      return { output: text, exitCode: timedOut || options.signal.aborted ? null : exitCode, timedOut };
+      const { text, spilledOutputPath } = await output.done;
+      return {
+        output: text,
+        exitCode: timedOut || options.signal.aborted ? null : exitCode,
+        timedOut,
+        ...(spilledOutputPath ? { spilledOutputPath } : {}),
+      };
     } finally {
       clearTimeout(timer);
       options.signal.removeEventListener("abort", stop);
@@ -125,7 +146,7 @@ export class AgentShell {
     if (this.prepared) return this.prepared;
     mkdirSync(this.folders.home, { recursive: true, mode: 0o700 });
     // Keep the path short and outside every folder that the agent can write.
-    const temp = mkdtempSync(process.platform === "darwin" ? "/private/tmp/staf-turn-" : "/tmp/staf-turn-");
+    const temp = realpathSync(mkdtempSync(process.platform === "darwin" ? "/private/tmp/staf-turn-" : "/tmp/staf-turn-"));
     const existing = this.folders.writable.flatMap((folder) => {
       try {
         return [realpathSync(folder)];
@@ -184,33 +205,184 @@ async function prepareProxy(mac: boolean, lan: readonly string[]) {
   }
 }
 
-/** Reads a stream to its end, keeping its first and last few thousand characters. */
-function readCapped(stream: ReadableStream<Uint8Array>) {
+function readCapped(
+  stream: ReadableStream<Uint8Array>,
+  options: {
+    headChars: number;
+    tailChars: number;
+    maxSpillBytes: number;
+    spillHostPath: string;
+    spillDisplayPath: string;
+  },
+) {
+  const { headChars, tailChars, maxSpillBytes, spillHostPath, spillDisplayPath } = options;
   const reader = stream.getReader();
-  const done = (async () => {
+  const done = (async (): Promise<{ text: string; spilledOutputPath: string | undefined }> => {
     const decoder = new TextDecoder();
     let head = "";
     let tail = "";
+    let totalChars = 0;
     let dropped = false;
-    for (;;) {
-      const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true as const }));
-      if (done) break;
-      const text = decoder.decode(value, { stream: true });
-      if (head.length < OUTPUT_HEAD) {
-        const room = OUTPUT_HEAD - head.length;
+    let rawChunks: Uint8Array[] = [];
+    let pendingUtf8 = new Uint8Array(0);
+    let fd: number | null = null;
+    let writtenBytes = 0;
+    let spillCapped = false;
+    let spillFailed = false;
+
+    const closeSpill = () => {
+      if (fd === null) return;
+      try {
+        closeSync(fd);
+      } catch {}
+      fd = null;
+    };
+
+    const writeAll = (targetFd: number, bytes: Uint8Array) => {
+      let offset = 0;
+      while (offset < bytes.byteLength) {
+        const written = writeSync(targetFd, bytes, offset, bytes.byteLength - offset);
+        if (written <= 0) throw new Error("Short write while spilling command output.");
+        offset += written;
+      }
+    };
+
+    const writeSpillBytes = (chunk: Uint8Array) => {
+      if (spillCapped || spillFailed || fd === null) return;
+      const combined =
+        pendingUtf8.byteLength > 0 && chunk.byteLength > 0
+          ? concatBytes(pendingUtf8, chunk)
+          : pendingUtf8.byteLength > 0
+            ? pendingUtf8
+            : chunk;
+      pendingUtf8 = new Uint8Array(0);
+      if (combined.byteLength === 0) return;
+      const complete = trimUtf8Boundary(combined);
+      if (complete.byteLength < combined.byteLength) {
+        pendingUtf8 = combined.slice(complete.byteLength);
+      }
+      if (complete.byteLength === 0) return;
+      const remaining = maxSpillBytes - writtenBytes;
+      if (remaining <= 0) {
+        spillCapped = true;
+        pendingUtf8 = new Uint8Array(0);
+        return;
+      }
+      try {
+        if (complete.byteLength <= remaining) {
+          writeAll(fd, complete);
+          writtenBytes += complete.byteLength;
+        } else {
+          const slice = trimUtf8Boundary(complete.subarray(0, remaining));
+          if (slice.byteLength > 0) {
+            writeAll(fd, slice);
+            writtenBytes += slice.byteLength;
+          }
+          spillCapped = true;
+          pendingUtf8 = new Uint8Array(0);
+        }
+      } catch {
+        spillFailed = true;
+        pendingUtf8 = new Uint8Array(0);
+        closeSpill();
+      }
+    };
+
+    const openAndFlushSpill = () => {
+      try {
+        const flags =
+          constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_EXCL |
+          (typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0);
+        fd = openSync(spillHostPath, flags, 0o600);
+        for (const buffered of rawChunks) writeSpillBytes(buffered);
+      } catch {
+        spillFailed = true;
+        closeSpill();
+      } finally {
+        rawChunks = [];
+      }
+    };
+
+    const appendDecoded = (text: string) => {
+      if (!text) return;
+      totalChars += text.length;
+      if (!dropped && head.length + tail.length + text.length > headChars + tailChars) {
+        dropped = true;
+        openAndFlushSpill();
+      }
+      if (head.length < headChars) {
+        const room = headChars - head.length;
         head += text.slice(0, room);
-        tail = text.slice(room);
+        tail += text.slice(room);
       } else {
         tail += text;
       }
-      if (tail.length > OUTPUT_TAIL) {
-        tail = tail.slice(-OUTPUT_TAIL);
-        dropped = true;
+      if (tail.length > tailChars) {
+        tail = tailChars > 0 ? tail.slice(-tailChars) : "";
       }
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true as const }));
+        if (done) break;
+        if (dropped) {
+          writeSpillBytes(value);
+        } else {
+          rawChunks.push(value);
+        }
+        appendDecoded(decoder.decode(value, { stream: true }));
+      }
+      appendDecoded(decoder.decode());
+    } finally {
+      rawChunks = [];
+      pendingUtf8 = new Uint8Array(0);
+      closeSpill();
     }
-    return dropped ? `${head}\n… (output cut) …\n${tail}` : head + tail;
+
+    if (!dropped) return { text: head + tail, spilledOutputPath: undefined };
+    const omittedChars = Math.max(0, totalChars - head.length - tail.length);
+    const omittedLabel = omittedChars.toLocaleString("en-US");
+    if (spillFailed) {
+      return { text: `${head}\n… (${omittedLabel} chars omitted) …\n${tail}`, spilledOutputPath: undefined };
+    }
+    const marker = spillCapped
+      ? `\n… (${omittedLabel} chars omitted; first ${formatBytesLimit(maxSpillBytes)} saved to ${spillDisplayPath}) …\n`
+      : `\n… (${omittedLabel} chars omitted; full output saved to ${spillDisplayPath}) …\n`;
+    return { text: `${head}${marker}${tail}`, spilledOutputPath: spillDisplayPath };
   })();
   return { done, cancel: () => void reader.cancel().catch(() => {}) };
+}
+
+function formatBytesLimit(bytes: number): string {
+  const mb = 1024 * 1024;
+  if (bytes >= mb) return bytes % mb === 0 ? `${bytes / mb} MB` : `${(bytes / mb).toFixed(1)} MB`;
+  if (bytes >= 1024) return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} bytes`;
+}
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.byteLength + b.byteLength);
+  out.set(a, 0);
+  out.set(b, a.byteLength);
+  return out;
+}
+
+function trimUtf8Boundary(bytes: Uint8Array): Uint8Array {
+  const len = bytes.length;
+  if (len === 0) return bytes;
+  let start = len - 1;
+  while (start > 0 && len - start <= 3 && (bytes[start]! & 0xc0) === 0x80) start--;
+  const lead = bytes[start]!;
+  let expected = 1;
+  if ((lead & 0x80) === 0) expected = 1;
+  else if ((lead & 0xe0) === 0xc0) expected = 2;
+  else if ((lead & 0xf0) === 0xe0) expected = 3;
+  else if ((lead & 0xf8) === 0xf0) expected = 4;
+  else return bytes.subarray(0, start);
+  return len - start < expected ? bytes.subarray(0, start) : bytes;
 }
 
 function killProcessGroup(pid: number): void {
