@@ -3,9 +3,10 @@
 When an agent's feed fills its model context, Staf writes a summary and starts the feed's next
 turn in a fresh session, from the summary and the most recent messages. The feed shows an
 `Earlier messages summarized` divider that opens to the summary, and every message stays. The
-host owner sets the budget under Settings → Conversations. The model picker shows the last
-reply's context usage. On the fake harness, each character that a session sends or receives
-counts as one token, and the summary reads `**Fake summary** of N characters of conversation.`
+host owner sets the budget under Settings → Conversations. With chat context stats enabled,
+the **Context** control shows the last reply's context usage. On the fake harness, each
+character that a session sends or receives counts as one token, and the summary reads
+`**Fake summary** of N characters of conversation.`
 
 ## Sub-features
 
@@ -17,14 +18,14 @@ counts as one token, and the summary reads `**Fake summary** of N characters of 
 - `compaction-next-turn` starts the next turn in a new session whose input begins with
   `[Staf: this conversation continues in a new session.` and holds `<summary>` and the recent
   messages.
-- `compaction-context-usage` shows the last reply's context count in the feed's model picker
+- `compaction-context-usage` shows the last reply's context count in the feed
   and clears it when compaction starts a new session.
 
 ## How to get to it (user POV)
 
 - `Owner` → `Settings` → `Conversations` (host owner only).
 - Send messages in a feed until its context passes the budget.
-- Open the model picker below the feed's message box to see context usage.
+- Turn on **Chat context stats** in **Settings → Labs**, then open **Context** below the feed's message box.
 
 ## Driving it with staf-verify
 
@@ -41,12 +42,12 @@ Preconditions:
   then `$V browser click --role button --name Save`, then `$V browser wait --text "Saved."`.
   Press `Escape`. Second view: `sqlite3 "$STAF_VERIFY_RUN/home/staf.db" "select value from host_settings"`
   prints `{"enabled":true,"percent":60,"fallbackTokens":1000}`.
-- **Pass the budget.** Send `verify compact one` in the feed and wait for
-  `verify compact one**`. The first turn starts the session and stays under 1,000 (about 860), so no
-  divider shows. Open the model picker and check that it shows the first reply's context tokens
-  and says that the provider did not report a limit. Close it with Escape. Send
-  `verify compact two` and wait for `Earlier messages summarized`. In the model picker,
-  `Feed compacted` replaces the old count. Second view:
+- **Pass the budget.** Turn on **Chat context stats** in **Settings → Labs**. Send
+  `verify compact one` in the feed and wait for `verify compact one**`. The first turn
+  starts the session, so no divider shows. Open **Context** and check that it shows the
+  first reply's context count. Close it with Escape. Send `verify compact two` and wait
+  for `Earlier messages summarized`. Open **Context** and check that the old count is gone.
+  Second view:
   `sqlite3 "$STAF_VERIFY_RUN/home/staf.db" "select session_id is null, memory_snapshot is null from threads where source='feed'"`
   prints `1|1`. The agent row's name still ends with the answer, not the summary.
 - **Read the summary.** Run `$V browser click --role button --name "Earlier messages summarized"`

@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import type { Activity, HarnessInfo, LoginStart, ModelInfo, TokenUsage } from "@staf/protocol";
+import type { Activity, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, TokenUsage } from "@staf/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
 import { VERSION } from "../../config.ts";
@@ -227,11 +227,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const lost = request.sessionId !== null && !resumed;
     const text = lost ? (request.inputWithHistory ?? request.input) : request.input;
     // This turn's items: the question, then each response and each tool result.
-    let turn: Item[] = [{
+    let submittedInput: Item = {
       type: "message",
       role: "user",
       content: [{ type: "input_text", text }, ...(request.images?.ids.map(imageReference) ?? [])],
-    }];
+    };
+    let turn: Item[] = [submittedInput];
     let report: TurnUsageReport = lost ? { sessionAction: "recovered" } : {};
     let shell: AgentShell | undefined;
     try {
@@ -269,6 +270,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         request.signal.throwIfAborted();
         if (round > maxRounds) throw new Error(`Staf stopped the turn after ${maxRounds} rounds.`);
         const stafTools = request.stafTools?.list() ?? [];
+        let inputItems = [...saved, ...turn];
         const modelRequest: ModelRequest = {
           model: target.model,
           instructions: [
@@ -278,7 +280,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
-          input: await inputWithImages([...saved, ...turn], images),
+          input: await inputWithImages(inputItems, images),
           tools: [
             ...TOOLS,
             ...(this.options.web ? EXA_TOOLS : []),
@@ -329,7 +331,9 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                 if (cleanedSaved.removed + cleanedTurn.removed > 0) {
                   strippedImagesThisTurn = true;
                   pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
-                  modelRequest.input = await inputWithImages([...cleanedSaved.items, ...cleanedTurn.items], images);
+                  submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
+                  inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
+                  modelRequest.input = await inputWithImages(inputItems, images);
                   continue;
                 }
               } else if (action === "strip_reasoning" && !strippedReasoningThisTurn) {
@@ -338,7 +342,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                 if (cleanedSaved.removed + cleanedTurn.removed > 0) {
                   strippedReasoningThisTurn = true;
                   pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
-                  modelRequest.input = await inputWithImages([...cleanedSaved.items, ...cleanedTurn.items], images);
+                  inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
+                  modelRequest.input = await inputWithImages(inputItems, images);
                   continue;
                 }
               }
@@ -375,7 +380,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               const attempt = emptyReplies++;
               await this.sleep(this.retryDelayMs(attempt, null), request.signal);
               if (compactedInAttempt) {
-                modelRequest.input = await inputWithImages([...saved, ...turn], images);
+                inputItems = [...saved, ...turn];
+                modelRequest.input = await inputWithImages(inputItems, images);
               }
               continue;
             }
@@ -426,6 +432,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (report.usage && contextTokens !== undefined) {
           report.usage = { ...report.usage, contextTokens, ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}) };
         }
+        report.lastModelRequest = {
+          ...(response.usage ? { usage: response.usage } : {}),
+          ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}),
+          bodyBytes: requestBodyBytes(modelRequest, inputItems, submittedInput),
+        };
         return { status: "completed", report };
       }
     } catch (error) {
@@ -932,6 +943,23 @@ function toUsage(usage: ResponseUsage): TokenUsage {
     ...(usage.total_tokens !== undefined ? { totalTokens: usage.total_tokens } : {}),
     ...(usage.input_tokens_details?.cached_tokens !== undefined ? { cachedInputTokens: usage.input_tokens_details.cached_tokens } : {}),
     ...(usage.output_tokens_details?.reasoning_tokens !== undefined ? { reasoningTokens: usage.output_tokens_details.reasoning_tokens } : {}),
+  };
+}
+
+function requestBodyBytes(
+  request: ModelRequest,
+  items: readonly unknown[],
+  submittedInput: Item,
+): LastModelRequestStats["bodyBytes"] {
+  const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value, (key, part) =>
+    key === "image_url" && typeof part === "string" && part.startsWith("data:image/") ? undefined : part,
+  ));
+  const conversation = items.filter((item) => item !== submittedInput);
+  return {
+    instructions: size(request.instructions),
+    turnInput: conversation.length === items.length ? 0 : size(submittedInput),
+    conversation: conversation.length ? size(conversation) : 0,
+    tools: request.allowTools && request.tools.length ? size(request.tools) : 0,
   };
 }
 

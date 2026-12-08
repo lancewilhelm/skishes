@@ -1472,6 +1472,12 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     }
     patch.sidebarThreads = body.sidebarThreads;
   }
+  if (body.contextStats !== undefined) {
+    if (typeof body.contextStats !== "boolean") {
+      throw new ChatError(400, "contextStats must be true or false.");
+    }
+    patch.contextStats = body.contextStats;
+  }
   return patch;
 }
 

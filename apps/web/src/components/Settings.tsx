@@ -126,6 +126,14 @@ export function Settings({ view }: { view: SettingsView }) {
               <Icon name="appearance" size={16} />
               Appearance
             </button>
+            <button
+              type="button"
+              className={activeSection === "labs" ? "active" : ""}
+              onClick={() => openSettings({ section: "labs" })}
+            >
+              <Icon name="flask" size={16} />
+              Labs
+            </button>
             {isOwner && (
               <button
                 type="button"
@@ -171,6 +179,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "notifications" && <NotificationsPane />}
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "appearance" && <AppearancePane />}
+            {activeSection === "labs" && <LabsPane />}
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "conversations" && isOwner && <ConversationsPane />}
@@ -815,6 +824,26 @@ function SecretsPane() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function LabsPane() {
+  const contextStats = useStore((s) => s.preferences.contextStats);
+  return (
+    <div className="appearance-pane">
+      <h3>Labs</h3>
+      <Switch
+        label="Chat context stats"
+        on={contextStats}
+        disabled={false}
+        onChange={(on) => void updatePreferences({ contextStats: on })}
+      >
+        <strong>Chat context stats</strong>
+        <span className="field-note">
+          Show a Context button below the message box. Open it to see token use, cache hits, and the size of the request.
+        </span>
+      </Switch>
     </div>
   );
 }

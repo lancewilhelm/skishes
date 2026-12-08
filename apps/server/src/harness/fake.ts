@@ -96,7 +96,8 @@ export class FakeHarness implements HarnessAdapter {
       request.emit({ type: "text", text: word });
     }
     // Like a real session, the context holds every earlier turn, one token per character here.
-    const contextTokens = (this.context.get(sessionId) ?? 0) + request.input.length + answer.length;
+    const priorContext = this.context.get(sessionId) ?? 0;
+    const contextTokens = priorContext + request.input.length + answer.length;
     this.context.set(sessionId, contextTokens);
     return {
       status: "completed",
@@ -104,6 +105,23 @@ export class FakeHarness implements HarnessAdapter {
         resolvedModel: request.model ?? "fake-small",
         stopReason: "end_turn",
         usage: { inputTokens: request.input.length, outputTokens: words.length, totalTokens: request.input.length + words.length, contextTokens },
+        lastModelRequest: {
+          usage: {
+            inputTokens: priorContext + request.input.length,
+            cachedInputTokens: priorContext,
+            cacheCreationTokens: request.input.length,
+            outputTokens: answer.length,
+            reasoningTokens: 0,
+            totalTokens: contextTokens,
+          },
+          contextWindow: 2_048,
+          bodyBytes: {
+            instructions: Buffer.byteLength(JSON.stringify(request.instructions)),
+            turnInput: Buffer.byteLength(JSON.stringify(request.input)),
+            conversation: priorContext,
+            tools: Buffer.byteLength(JSON.stringify(request.stafTools?.list() ?? [])),
+          },
+        },
         providerMeta: { fake: true },
       },
     };

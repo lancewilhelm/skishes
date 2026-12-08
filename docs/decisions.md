@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Put chat context stats in Labs
+
+Each person can turn on **Chat context stats** in **Settings → Labs**. A compact
+**Context** button opposite the model picker opens the request breakdown. The
+setting starts off so that everyday chat stays simple.
+
+The last model request's counts are stored alongside the turn totals, since a
+single reply can involve several model requests. The provider reports token counts
+for the full request. Staf can show the sizes of the individual request parts in
+bytes. The display uses the same counts regardless of when a person enables it.
+
 ## 2026-12-07. Keep Markdown tables readable on phones
 
 Wrapping words anywhere let a long description squeeze the labels in another column

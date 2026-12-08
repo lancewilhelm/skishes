@@ -1,4 +1,4 @@
-import type { Activity, HarnessInfo, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
+import type { Activity, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
 import type { AgentAccess } from "../agents.ts";
 import type { StafTools } from "../staf-tools.ts";
 
@@ -11,6 +11,7 @@ export interface TurnUsageReport {
   turns?: number;
   costUsd?: number;
   usage?: TokenUsage;
+  lastModelRequest?: LastModelRequestStats;
   /** Raw provider payload stored only in Staf's SQLite database for future analytics. */
   providerMeta?: Record<string, unknown>;
 }
