@@ -6029,8 +6029,7 @@ button.link {
   /* Glass: a frosted fill, a bright top edge, and a hairline rim. */
   .mobile-glass,
   .mobile-thread-menu .thread-action,
-  .app.phone .composer,
-  .app.phone .reply-status:not(:empty) {
+  .app.phone .composer {
     background: linear-gradient(180deg, var(--m-sheen), transparent 58%), var(--m-glass);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
     backdrop-filter: blur(24px) saturate(180%);
@@ -6786,14 +6785,6 @@ button.link {
 
   .app.phone .dock .column > * {
     pointer-events: auto;
-  }
-
-  .app.phone .reply-status:not(:empty) {
-    width: fit-content;
-    max-width: 100%;
-    margin: 0 0 8px 2px;
-    padding: 4px 12px 4px 4px;
-    border-radius: 999px;
   }
 
   .app.phone .composer {
