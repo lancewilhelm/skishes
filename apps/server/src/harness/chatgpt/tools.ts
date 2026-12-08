@@ -316,14 +316,14 @@ function* walk(folder: string, context: ToolContext): Generator<string> {
 export function resolvePath(context: ToolContext, input: string): string {
   let expanded = input === "~" ? context.home : input.startsWith("~/") ? join(context.home, input.slice(2)) : input;
   const alreadyTempDir =
-    context.tempDir !== undefined && (expanded === context.tempDir || expanded.startsWith(context.tempDir + sep));
+    context.tempDir !== undefined && (input === context.tempDir || input.startsWith(context.tempDir + sep));
   if (
     !alreadyTempDir &&
     context.tempMount &&
     context.tempDir &&
-    (expanded === context.tempMount || expanded.startsWith(context.tempMount + "/"))
+    (input === context.tempMount || input.startsWith(context.tempMount + "/"))
   ) {
-    expanded = context.tempDir + expanded.slice(context.tempMount.length);
+    expanded = context.tempDir + input.slice(context.tempMount.length);
   }
   let existing = resolve(context.roots[0]!, expanded);
   const missing: string[] = [];
