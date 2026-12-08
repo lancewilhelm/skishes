@@ -33,7 +33,9 @@ describe("AgentShell output spilling and tempMount access", () => {
       expect(result.exitCode).toBe(0);
       expect(result.output).toBe("short output\n");
       expect(result.spilledOutputPath).toBeUndefined();
-      expect(readdirSync(shell.paths().temp)).toEqual([]);
+      // Bubblewrap can leave mount point directories inside the turn temp folder.
+      const files = readdirSync(shell.paths().temp, { withFileTypes: true }).filter((entry) => !entry.isDirectory());
+      expect(files).toEqual([]);
     } finally {
       shell.close();
       rmSync(root, { recursive: true, force: true });
