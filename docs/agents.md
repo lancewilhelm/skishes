@@ -449,10 +449,13 @@ menu button in the top-left corner to reach the same sidebar.
   conversation stays in the same place in the list.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
 
-The pill under the message box shows the model or provider, and the reasoning level and
-fast mode when they are set, such as "Opus 5.5 · High · Fast". Its menu picks the
-provider, model, reasoning level, and fast mode for this conversation, and shows only the
-levels and the fast mode that the chosen model offers.
+In a thread, the pill under the message box shows the model or provider, and the
+reasoning level and fast mode when they are set, such as "Opus 5.5 · High · Fast". Its
+menu picks the provider, model, reasoning level, and fast mode for this thread, and shows
+only the levels and the fast mode that the chosen model offers.
+
+The feed has no pill. It answers with **Model** in the agent's **Profile**, and saving
+the profile moves the feed to that model. New threads also start with it.
 
 To see context usage in your feeds and threads, turn on **Chat context stats** in
 **Settings → Labs**. Open **Context** on the right below the message box after a reply.

@@ -120,6 +120,22 @@ describe("the feed", () => {
     await expect(client.getThread(otherFeed.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  test("the feed follows its agent's model settings, after the current answer when one runs", async () => {
+    const { client, app, model } = start();
+    const { thread: feed } = await client.getFeed("default");
+    await client.updateAgent("default", { model: "fake-large", effort: "high", fast: true });
+    expect((await client.getFeed("default")).thread).toMatchObject({ model: "fake-large", effort: "high", fast: true });
+
+    let release!: () => void;
+    model.onTurn = () => new Promise((resolve) => (release = resolve));
+    await client.sendMessage(feed.id, "Take your time");
+    await client.updateAgent("default", { model: null, effort: null, fast: false });
+    expect((await client.getFeed("default")).thread).toMatchObject({ model: "fake-large", status: "running" });
+    release();
+    await app.chat.idle();
+    expect((await client.getFeed("default")).thread).toMatchObject({ model: null, effort: null, fast: false });
+  });
+
   test("clearing empties the feed, deletes its attachments and sessions, and keeps its model", async () => {
     const ctx = start();
     const { client, app, model, url } = ctx;

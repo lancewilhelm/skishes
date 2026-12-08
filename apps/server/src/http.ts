@@ -499,6 +499,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = req.params.id!;
         const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
+        if ([edit.harness, edit.model, edit.effort, edit.fast].some((value) => value !== undefined)) {
+          chat.matchFeedToAgent(agent.id, ctx.person.id);
+        }
         if (edit.network === false) options.computers.stopAgent(agent);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));

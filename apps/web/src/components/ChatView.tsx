@@ -54,9 +54,9 @@ export function ChatView() {
             placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
-            accessory={isPhone ? <ChatPill direction="down" /> : undefined}
+            accessory={isPhone && !isFeed ? <ChatPill direction="down" /> : undefined}
           />
-          <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone} />
+          <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone && !isFeed} />
         </div>
       </main>
     );
@@ -70,7 +70,7 @@ export function ChatView() {
         placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
         onSend={(text, files) => void sendMessage(text, files)}
         onStop={() => void stopAnswer()}
-        modelPicker
+        modelPicker={!isFeed}
       />
     </main>
   );

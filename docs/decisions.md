@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. The feed takes its model from the agent's settings
+
+On a phone, the model picker beside **Send** left the feed's message box too little room,
+so the placeholder wrapped under the picker. The feed is the agent's ongoing conversation,
+so its model belongs with the agent rather than with each message.
+
+- **The feed has no model picker.** Its message box on phones and desktop shows no model
+  pill. Threads keep theirs, because a thread is where the person picks a model for one
+  piece of work.
+- **The agent's Model setting sets the feed.** Saving the agent's provider, model,
+  reasoning level, or fast mode moves the feed to them. A feed that is answering moves
+  after that answer. A new provider starts a new session, which receives the earlier
+  conversation, as a switch from the picker did.
+- **The thread API still accepts a model for the feed**, so the CLI and tests can set
+  one directly. The next save of the agent's settings replaces it.
+- This narrows the phone entry below: the model picker sits beside **Send** only in
+  threads.
+
 ## 2026-12-08. Phones use a roster instead of the sidebar drawer
 
 On a phone, the sidebar drawer hid the agents behind a menu button, and the agent header's

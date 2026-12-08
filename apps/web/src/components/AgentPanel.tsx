@@ -366,7 +366,7 @@ function AgentProfileForm({
         </label>
 
         <div className="field">
-          <span>Default model</span>
+          <span>Model</span>
           <div className="agent-model-picker" ref={pickerRoot}>
             <button
               type="button"
@@ -414,6 +414,11 @@ function AgentProfileForm({
             )}
           </div>
           {!pickerOpen && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
+          {!pickerOpen && (
+            <p className="field-note model-note">
+              The feed answers with this model. New threads start with it, and each thread can change its own.
+            </p>
+          )}
         </div>
 
         <label className="field">

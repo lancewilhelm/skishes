@@ -108,6 +108,8 @@ interface RunningTurn {
   done: Promise<void>;
   /** Start a new session after this turn, because the harness or its settings changed. */
   resetSession?: boolean;
+  /** Move the feed to its agent's model choices after this turn, because they changed during it. */
+  matchAgent?: boolean;
   /** A summary was posted during this turn, so the next turn starts a new session from it. */
   compacted?: boolean;
   /** The turn left the feed's context over the compaction budget. */
@@ -498,6 +500,34 @@ export class ChatService {
     for (const thread of this.store.listThreadsForAgent(agentId, personId)) {
       this.resetNextSession(thread.id);
     }
+  }
+
+  /**
+   * Moves the agent's feed to the agent's provider, model, reasoning level, and fast mode. A feed
+   * that is answering moves after its turn. A new provider starts a new session, which receives
+   * the earlier conversation with the next message.
+   */
+  matchFeedToAgent(agentId: string, personId: string): void {
+    const feed = this.store.findFeed(personId, agentId);
+    if (!feed) return;
+    const run = this.running.get(feed.id);
+    if (run) run.matchAgent = true;
+    else this.applyAgentChoices(feed.id);
+  }
+
+  private applyAgentChoices(feedId: string): void {
+    const feed = this.store.getThread(feedId);
+    const agent = feed && this.loadAgent(feed.agentId, feed.personId);
+    if (!feed || !agent) return;
+    const harness = this.harnessOverride ?? agent.harness;
+    const updated = this.store.updateThread(feed.id, {
+      harness,
+      model: agent.model,
+      effort: agent.effort,
+      fast: agent.fast,
+      ...(harness !== feed.harness ? { sessionId: null } : {}),
+    })!;
+    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, feed.personId);
   }
 
   resetSessionsForHarness(harness: string): void {
@@ -1060,6 +1090,7 @@ export class ChatService {
         const run = this.running.get(threadId);
         this.running.delete(threadId);
         if (run?.resetSession) this.resetSession(threadId);
+        if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Staf could not compact thread ${threadId}:`, error));
       })

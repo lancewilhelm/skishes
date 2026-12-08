@@ -203,8 +203,8 @@ script ends. Sandboxed scripts reach the tools through a private socket.
     Schedules, Artifacts, and Profile settings. A thread's header has **Back to threads**,
     the title, and the ⋯ menu. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
-  - **The message box** floats over the conversation, with `+` to attach a file and the
-    model picker beside **Send**. The conversation scrolls under the header and the
+  - **The message box** floats over the conversation, with `+` to attach a file. In a
+    thread, the model picker sits beside **Send**. The feed has no model picker. The conversation scrolls under the header and the
     message box, and wide tables and code scroll inside their bubble.
   - **Colors.** Dark mode uses a black canvas, which turns off the pixels of an OLED
     screen, with dark grey bubbles. Light mode uses a white canvas with light grey
@@ -221,7 +221,7 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   analysis. Clients receive the normalized stats on each message. Per-provider usage
   views come in a later slice.
 - **Chat context stats.** Turn on **Settings → Labs → Chat context stats** to see a
-  **Context** button below the composer, opposite the model picker. The button shows
+  **Context** button below the composer, opposite the model picker in a thread. The button shows
   the last completed reply's context use, with a percentage when the model's limit is
   known. Open it to see the last model request's input, cache reads and writes, cache
   hit rate, output, reasoning, and total tokens, when reported. The cache hit rate is
@@ -742,6 +742,10 @@ Inbox and the two sidebar modes.
   agent's updates as cards, so it reads like an interactive feed. The feed is never
   settled. When it grows long, Staf compacts it (see **Compaction** below) and keeps its
   visible history.
+- **Feed model.** The feed answers with the agent's model settings: the provider, model,
+  reasoning level, and fast mode under **Model** in the agent's **Profile**. Its message
+  box has no model picker. Saving the profile moves the feed to those settings, or after
+  the current answer when one is running. Threads keep their own model picker.
 - **Clear feed.** In the agent's **Profile**, **Clear feed** asks for confirmation before
   removing the feed's messages, cards, attachments, and pending proposals. The next message
   starts a fresh model session with the feed's current model settings. A person can clear
@@ -813,8 +817,8 @@ Inbox and the two sidebar modes.
   - When the provider cannot write a summary, the card is empty, the divider
     reads **Started fresh from the recent messages**, and the new session starts from the
     recent messages alone.
-  - The feed's model picker shows the context tokens that the last reply used and the
-    model's context limit when the provider reports it. After compaction, the picker waits
+  - The feed's **Context** button shows the context tokens that the last reply used and the
+    model's context limit when the provider reports it. After compaction, the button waits
     for a new reply before showing a count.
   - The host owner sets the budget under **Settings → Conversations**: on or off, the share
     of the window, and the token count. Rolling summaries currently apply to feeds.
