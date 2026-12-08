@@ -336,17 +336,52 @@ describe("Staf's agent loop on ChatGPT", () => {
     expect(calls[0]!.path).toBe("/backend-api/codex/models?client_version=99.0.0");
   });
 
-  test("reports how full the context is after the turn's last request, with the model's window", async () => {
-    const { adapter } = setup({
+  test("reports the last model request separately from usage summed across tool calls", async () => {
+    const { adapter, calls } = setup({
       "/backend-api/codex/models": () => Response.json({ models: [{ slug: "gpt-test", visibility: "list", context_window: 1_000 }] }),
       "/backend-api/codex/responses": (_body, call) => sse(call === 1 ? callTool("list_files", { path: "." }) : answer("Done.")),
     });
-    const outcome = await adapter.runTurn(turn().request);
-    // The turn's usage adds both requests, but the context is what the last one held.
+    const outcome = await adapter.runTurn(turn({ input: "Café" }).request);
+    const body = calls.at(-1)!.body;
+    if (!Array.isArray(body.input)) throw new Error("Expected model input items.");
+    const [turnInput, ...conversation] = body.input;
+    expect(conversation).toContainEqual(expect.objectContaining({ type: "function_call_output" }));
+    const jsonBytes = (part: unknown) => Buffer.byteLength(JSON.stringify(part));
     expect(outcome).toMatchObject({
       status: "completed",
-      report: { usage: { inputTokens: 20, outputTokens: 10, contextTokens: 15, contextWindow: 1_000 } },
+      report: {
+        usage: { inputTokens: 20, outputTokens: 10, contextTokens: 15, contextWindow: 1_000 },
+        lastModelRequest: {
+          usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 2, reasoningTokens: 3 },
+          contextWindow: 1_000,
+          bodyBytes: {
+            instructions: jsonBytes(body.instructions),
+            turnInput: jsonBytes(turnInput),
+            conversation: jsonBytes(conversation),
+            tools: jsonBytes(body.tools),
+          },
+        },
+      },
     });
+  });
+
+  test("keeps final request counts absent when only an earlier tool round reported them", async () => {
+    const { adapter } = setup({
+      "/backend-api/codex/responses": (_body, call) => sse(call === 1 ? callTool("list_files", { path: "." }) : [
+        ...answer("Done.").slice(0, -1),
+        { type: "response.completed", response: { model: "gpt-test" } },
+      ]),
+    });
+    const outcome = await adapter.runTurn(turn().request);
+    expect(outcome).toMatchObject({
+      status: "completed",
+      report: {
+        usage: { inputTokens: 10, outputTokens: 5 },
+        lastModelRequest: { bodyBytes: { conversation: expect.any(Number) } },
+      },
+    });
+    if (outcome.status !== "completed") throw new Error("Expected a completed turn.");
+    expect(outcome.report?.lastModelRequest).not.toHaveProperty("usage");
   });
 
   test("completes one request without tools or a session, for a summary", async () => {

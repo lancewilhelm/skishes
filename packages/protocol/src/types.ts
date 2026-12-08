@@ -243,6 +243,19 @@ export interface TokenUsage {
   contextTokens?: number;
 }
 
+export interface LastModelRequestStats {
+  /** Provider counts for this request alone, when reported. */
+  usage?: Omit<TokenUsage, "contextTokens" | "contextWindow">;
+  contextWindow?: number;
+  /** UTF-8 JSON sizes of the request parts before provider formatting and inline images. */
+  bodyBytes: {
+    instructions: number;
+    turnInput: number;
+    conversation: number;
+    tools: number;
+  };
+}
+
 /** How a turn obtained its harness session. */
 export type SessionAction = "new" | "resumed" | "handoff" | "recovered";
 
@@ -261,6 +274,7 @@ export interface MessageStats {
   turns?: number;
   costUsd?: number;
   usage?: TokenUsage;
+  lastModelRequest?: LastModelRequestStats;
 }
 
 export interface Message {
@@ -744,6 +758,8 @@ export interface UserPreferences {
   font: FontPreference;
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */
   sidebarThreads: boolean;
+  /** Whether to display chat context stats. Off by default. */
+  contextStats: boolean;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

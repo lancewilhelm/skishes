@@ -158,6 +158,7 @@ export type SettingsView =
   | { section: "notifications" }
   | { section: "secrets" }
   | { section: "appearance" }
+  | { section: "labs" }
   | { section: "people" }
   | { section: "updates" }
   | { section: "conversations" }

@@ -1212,6 +1212,7 @@ export class ChatService {
       ...(report?.turns !== undefined ? { turns: report.turns } : {}),
       ...(report?.costUsd !== undefined ? { costUsd: report.costUsd } : {}),
       ...(report?.usage ? { usage: report.usage } : {}),
+      ...(report?.lastModelRequest ? { lastModelRequest: report.lastModelRequest } : {}),
       ...(report?.providerMeta ? { providerMeta: report.providerMeta } : {}),
     };
     // A new session's first turn holds the summary and the recent messages, so only a resumed session can compact.

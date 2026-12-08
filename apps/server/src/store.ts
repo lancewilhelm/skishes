@@ -2562,6 +2562,7 @@ export class Store {
       theme: patch.theme ?? current.theme,
       font: patch.font ?? current.font,
       sidebarThreads: patch.sidebarThreads ?? current.sidebarThreads,
+      contextStats: patch.contextStats ?? current.contextStats,
     };
     this.db
       .query(
@@ -3278,6 +3279,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     theme: isThemePreference(data.theme) ? data.theme : DEFAULT_PREFERENCES.theme,
     font: readFontPreference(data.font, data.heroFont),
     sidebarThreads: typeof data.sidebarThreads === "boolean" ? data.sidebarThreads : DEFAULT_PREFERENCES.sidebarThreads,
+    contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,
   };
 }
 

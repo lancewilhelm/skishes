@@ -61,7 +61,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page of toggles for riskier or newer options, each with a plain warning. Only the host owner can turn on a Labs option that affects other people. **Planned.** |
+| **Labs** | A settings page for experimental options that start off. **Chat context stats** is a per-person option. Only the host owner can turn on a Labs option that affects other people. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -196,8 +196,19 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   `resumed`, `handoff`, or `recovered`), model-call turns, reasoning effort, fast mode,
   the resolved model, the stop reason, and token usage and cost when the provider reports
   them. The raw usage payload from each provider is kept only in the database for later
-  analysis. Clients receive the normalized stats on each message, but the web app does not
-  show them yet. Per-provider usage views come in a later slice.
+  analysis. Clients receive the normalized stats on each message. Per-provider usage
+  views come in a later slice.
+- **Chat context stats.** Turn on **Settings → Labs → Chat context stats** to see a
+  **Context** button below the composer, opposite the model picker. The button shows
+  the last completed reply's context use, with a percentage when the model's limit is
+  known. Open it to see the last model request's input, cache reads and writes, cache
+  hit rate, output, reasoning, and total tokens, when reported. The cache hit rate is
+  the share of input tokens read from cache. The request body shows the UTF-8 JSON
+  sizes of the instructions, turn input, other conversation items, and tool definitions
+  before provider formatting and inline image data. Turn input can include context
+  that Staf added for a handoff. Older replies can show their available turn totals.
+  Staf saves these counts on the host even when the control is off. The setting syncs
+  across the person's devices and is off by default.
 - **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
@@ -574,7 +585,7 @@ After daily use starts, real use decides the order of the following work:
   and push into its workspace and work on it in the background. Each person gives Staf
   their own Git credentials. Staf shows no coding interface. The agent reports a summary
   and a pull request in the thread.
-- **Labs**, with the first option: let other people in the household use the owner's
+- **Shared provider sign-in in Labs**, which would let other people in the household use the owner's
   Antigravity sign-in. Google's terms forbid sharing one entitlement across people, so the
   warning says plainly that the owner's account could be suspended.
 - **Per-person provider accounts.** The household mixes accounts: a shared family plan
@@ -1096,10 +1107,8 @@ The remaining ideas have no assigned slice or release date.
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).
-- **Usage and context stats** (per-provider token, cost, and timing views built from the
-  stats already recorded in `staf.db`, plus opt-in context window stats — hidden by default
-  so everyday chat stays simple, with admin and per-user toggles for people who want them).
-  The feed's model picker already shows the last reply's context usage.
+- **Usage views** for per-provider tokens, cost, and timing across conversations,
+  using the stats recorded in `staf.db`.
 - **Google Drive integration** (opt-in read and approval-gated write tools per agent,
   reusing the Google OAuth client from Gmail and Calendar).
 - **Copy conversation** (a one-click Markdown export from the thread header or menu for

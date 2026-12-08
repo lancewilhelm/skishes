@@ -139,6 +139,11 @@ describe("chat over HTTP", () => {
       resolvedModel: "fake-small",
       stopReason: "end_turn",
       usage: { inputTokens: 2, totalTokens: 5 },
+      lastModelRequest: {
+        usage: { inputTokens: 2, cachedInputTokens: 0, cacheCreationTokens: 2, reasoningTokens: 0 },
+        contextWindow: 2_048,
+        bodyBytes: { turnInput: 4, conversation: 0 },
+      },
     });
     expect(answer.stats!.firstActivityMs).toBeGreaterThanOrEqual(0);
     expect(answer.stats!.durationMs).toBeGreaterThanOrEqual(answer.stats!.firstTokenMs!);
@@ -151,7 +156,13 @@ describe("chat over HTTP", () => {
     await client.sendMessage(thread.id, "Again");
     await app.chat.idle();
     const second = (await client.getThread(thread.id)).messages[3]!;
-    expect(second.stats?.sessionAction).toBe("resumed");
+    expect(second.stats).toMatchObject({
+      sessionAction: "resumed",
+      lastModelRequest: {
+        usage: { inputTokens: 23, cachedInputTokens: 18, cacheCreationTokens: 5, reasoningTokens: 0 },
+        contextWindow: 2_048,
+      },
+    });
   });
 
   test("records a harness failure on the message", async () => {
@@ -528,24 +539,26 @@ describe("changing the harness of a conversation", () => {
 describe("preferences over HTTP", () => {
   test("returns defaults, persists partial updates, and streams preferences.changed", async () => {
     const { client, paths } = start();
-    expect(await client.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
+    expect(await client.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false });
 
     const events = await collect(
       client,
       (event) => event.type === "preferences.changed",
-      () => client.updatePreferences({ theme: "dark", font: "fraunces", sidebarThreads: false }),
+      () => client.updatePreferences({ theme: "dark", font: "fraunces", contextStats: true }),
     );
     expect(events).toContainEqual({
       type: "preferences.changed",
-      preferences: { theme: "dark", font: "fraunces", sidebarThreads: false },
+      preferences: { theme: "dark", font: "fraunces", sidebarThreads: false, contextStats: true },
     });
 
     const updated = await client.updatePreferences({ theme: "light" });
-    expect(updated).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false });
+    expect(updated).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: true });
 
     // Preferences stay persisted in staf.db across restarts.
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences()).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false });
+    expect(reopened.getPreferences()).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: true });
+    reopened.createPerson({ id: "member", name: "Member", username: "member", role: "member" });
+    expect(reopened.getPreferences("member").contextStats).toBe(false);
     reopened.close();
   });
 
@@ -553,7 +566,7 @@ describe("preferences over HTTP", () => {
     "accepts and stores the %s font",
     async (font) => {
       const { client, paths } = start();
-      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font, sidebarThreads: false });
+      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font, sidebarThreads: false, contextStats: false });
       expect((await client.getPreferences()).font).toBe(font);
       const reopened = new Store(paths.db);
       expect(reopened.getPreferences().font).toBe(font);
@@ -566,11 +579,12 @@ describe("preferences over HTTP", () => {
     await expect(client.updatePreferences({ theme: "sepia" as never })).rejects.toMatchObject({ status: 400 });
     await expect(client.updatePreferences({ font: "comic-sans" as never })).rejects.toMatchObject({ status: 400 });
     await expect(client.updatePreferences({ sidebarThreads: "on" as never })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updatePreferences({ contextStats: "on" as never })).rejects.toMatchObject({ status: 400 });
     expect((await client.updatePreferences({ sidebarThreads: true })).sidebarThreads).toBe(true);
-    await client.updatePreferences({ sidebarThreads: false });
+    await client.updatePreferences({ sidebarThreads: false, contextStats: false });
     expect((await client.getPreferences()).font).toBe("sans");
     // An older web app may still send the retired sidebar mode. The host ignores it.
-    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
+    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false });
 
     const res = await fetch(`${url}/api/preferences`, {
       method: "PATCH",
@@ -588,8 +602,8 @@ describe("preferences over HTTP", () => {
       .run({ data: JSON.stringify({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" }) });
     seeded.close();
 
-    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarThreads: false });
-    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false });
+    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarThreads: false, contextStats: false });
+    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: false });
     const reopened = new Store(paths.db);
     expect(reopened.getPreferences().font).toBe("fraunces");
     reopened.close();
@@ -917,8 +931,8 @@ describe("Store migration", () => {
     expect(assistant).toMatchObject({ harness: "codex", model: null, attachments: [] });
     expect(store.getThread("t1")!.runningSince).toBeNull();
     expect(assistant!.stats).toBeUndefined();
-    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: false });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: false, contextStats: false });
     store.close();
   });
 
@@ -928,19 +942,19 @@ describe("Store migration", () => {
     store.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
       .run({ data: "{not json" });
-    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
       .run({ data: JSON.stringify({ theme: "dark", font: "unknown", heroFont: "unknown", sidebarMode: 42 }) });
-    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans", sidebarThreads: false });
+    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans", sidebarThreads: false, contextStats: false });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
       .run({ data: JSON.stringify({ theme: "dark", font: "sans", sidebarThreads: "yes" }) });
     expect(store.getPreferences().sidebarThreads).toBe(false);
     expect(store.updatePreferences({ sidebarThreads: true }).sidebarThreads).toBe(true);
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: true });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: true, contextStats: false });
     store.close();
   });
 });

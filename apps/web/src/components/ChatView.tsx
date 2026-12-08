@@ -1,5 +1,5 @@
 import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { useNow } from "../hooks.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import {
@@ -15,7 +15,7 @@ import {
 } from "../store.ts";
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { ChatPill } from "./ChatPill.tsx";
+import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
@@ -58,9 +58,7 @@ export function ChatView() {
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
           />
-          <div className="composer-meta">
-            <ChatPill direction="down" />
-          </div>
+          <ComposerMeta direction="down" threadId={null} modelPicker />
         </div>
       </main>
     );
@@ -74,7 +72,7 @@ export function ChatView() {
         placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
         onSend={(text, files) => void sendMessage(text, files)}
         onStop={() => void stopAnswer()}
-        meta={<ChatPill direction="up" />}
+        modelPicker
       />
     </main>
   );
@@ -90,15 +88,14 @@ export function Conversation({
   placeholder,
   onSend,
   onStop,
-  meta,
+  modelPicker = false,
 }: {
   agentId: string | null;
   threadId: string | null;
   placeholder: string;
   onSend: (text: string, files: File[]) => void;
   onStop: () => void;
-  /** Shown under the message box, such as the model picker. */
-  meta?: ReactNode;
+  modelPicker?: boolean;
 }) {
   const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
   const agent = useStore((s) => s.agents.find((item) => item.id === thread?.agentId));
@@ -228,7 +225,7 @@ export function Conversation({
             )}
           </div>
           <Composer agentId={thread?.agentId ?? agentId} running={running} autoFocus placeholder={placeholder} onSend={onSend} onStop={onStop} />
-          {meta && <div className="composer-meta">{meta}</div>}
+          <ComposerMeta direction="up" threadId={threadId} modelPicker={modelPicker} />
         </div>
       </div>
     </>

@@ -15,6 +15,7 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
   font: "sans",
   sidebarThreads: false,
+  contextStats: false,
 };
 
 const THEME_SET = new Set<string>(THEME_PREFERENCES);

@@ -421,9 +421,8 @@ menu button in the top-left corner to reach the same sidebar.
 - **Keep a long feed going.** When the feed reaches its context budget, Staf writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
-  message stays in the feed. To see the last reply's context usage and the model's
-  reported limit, open the model picker below the feed's message box. The host owner
-  can change when Staf compacts the feed in **Settings → Conversations**.
+  message stays in the feed. The host owner can change when Staf compacts the feed in
+  **Settings → Conversations**.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread, open and settled, with where each one started. In **Settings →
   Appearance**, you can also show up to eight open threads under the agent's row.
@@ -442,6 +441,12 @@ The pill under the message box shows the model or provider, and the reasoning le
 fast mode when they are set, such as "Opus 5.5 · High · Fast". Its menu picks the
 provider, model, reasoning level, and fast mode for this conversation, and shows only the
 levels and the fast mode that the chosen model offers.
+
+To see context usage in your feeds and threads, turn on **Chat context stats** in
+**Settings → Labs**. Open **Context** on the right below the message box after a reply.
+The panel shows the latest model request's token counts and cache hit rate when the
+provider reports the data. It also shows the size of each part of the request body
+before Staf formats it for the provider. Body sizes exclude image file contents.
 
 A new thread starts with the provider, model, and level that were last picked for the agent
 in this browser, or with the agent's defaults before anything is picked. Fast mode does

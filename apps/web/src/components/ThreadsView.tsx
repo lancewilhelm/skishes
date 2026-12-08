@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useLongPress, useNow } from "../hooks.ts";
 import { threadDot, threadGroups, threadOriginLabel, threadTimeLabel } from "../sidebar.ts";
 import { openThread, sendMessage, startThread, useStore } from "../store.ts";
-import { ChatPill } from "./ChatPill.tsx";
+import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
@@ -62,9 +62,7 @@ export function ThreadsView() {
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
           />
-          <div className="composer-meta">
-            <ChatPill direction="up" />
-          </div>
+          <ComposerMeta direction="up" threadId={null} modelPicker />
         </div>
       </div>
     </main>
