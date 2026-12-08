@@ -29,8 +29,8 @@ agent's last answer and the person's open threads with the agent. The header's `
 - Open Staf. A fresh browser lands on `/`, which shows the default agent's feed.
 - Choose an agent's row in the sidebar's `navigation: Agents`, which opens `/a/<agent id>`.
 - `tab: Feed` in the agent's header, or `Back to <agent>` in a thread's header.
-- A scheduled task's run, which posts the report card. `Edit <agent>` → `Scheduled tasks` →
-  `New task` makes one, and the task card's `Run now` runs it at once.
+- A scheduled task's run, which posts the report card. Choose `Edit <agent>` in the
+  header, then `Scheduled tasks` and `New task`. The task card's `Run now` runs it at once.
 - `staf threads` lists each feed that was opened, titled `Feed`.
 
 ## Driving it with staf-verify
@@ -44,10 +44,11 @@ Preconditions:
 
 - **See the empty feed.** `$V browser eval 'location.pathname'` prints `/`. Run
   `$V browser snapshot --path "$STAF_VERIFY_RUN/evidence/feeds/empty.aria.txt"`. The `banner`
-  has `heading: Staf` and `tablist: Staf` with `tab: Feed` and `tab: Threads`. The page shows
-  `heading: Staf` again above `textbox: Message`. The sidebar has `button: Search` (disabled),
+  has `heading: Staf` with `button: Edit Staf` and `tablist: Staf` with `tab: Feed`,
+  `tab: Threads`, and `tab: Apps`. The page shows `heading: Staf` again above
+  `textbox: Message`. The sidebar has `button: Search` (disabled),
   `button: New agent`, and `navigation: Agents` with the agent row
-  `button: Staf No messages yet`, `button: Edit Staf`, and
+  `button: Staf No messages yet` and
   `group: Staf's open threads` with only `button: All threads · 0`. The account button
   `button: Owner` is at the bottom. `$V cli threads` lists one line, titled `Feed`.
 - **Send in the feed.** Run `$V browser fill --role textbox --name Message --value "verify feed one"`,

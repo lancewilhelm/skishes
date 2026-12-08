@@ -113,7 +113,6 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                 active={isCurrent && view.page.kind === "feed"}
                 now={now}
                 onOpen={go(() => openAgent(row.agent.id))}
-                onEdit={go(() => openAgentPanel({ mode: "edit", agentId: row.agent.id, section: "profile" }))}
               />
               {!collapsed && isCurrent && showThreads && (
                 <div className="agent-threads" role="group" aria-label={`${row.agent.name}'s open threads`}>
@@ -172,7 +171,6 @@ function AgentChatRow({
   active,
   now,
   onOpen,
-  onEdit,
 }: {
   row: AgentRow;
   collapsed: boolean;
@@ -180,7 +178,6 @@ function AgentChatRow({
   active: boolean;
   now: number;
   onOpen: () => void;
-  onEdit: () => void;
 }) {
   const { agent, latest } = row;
   const label = collapsed ? agent.name : undefined;
@@ -210,17 +207,6 @@ function AgentChatRow({
           </span>
         )}
       </button>
-      {!collapsed && (
-        <button
-          type="button"
-          className="agent-edit"
-          aria-label={`Edit ${agent.name}`}
-          title={`Edit ${agent.name}`}
-          onClick={onEdit}
-        >
-          <Icon name="edit" size={14} />
-        </button>
-      )}
     </div>
   );
 }

@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-07. Open agent settings from the header
+
+The agent's name and avatar open **Profile** on **Feed**, **Threads**, and **Apps**.
+This keeps the sidebar focused on switching agents and makes **Profile** accessible
+with the sidebar collapsed. The pointer is the only hover cue.
+
 ## 2026-12-07. The phone sidebar opens in full
 
 The phone drawer opens with agent names and the full set of controls. The button at

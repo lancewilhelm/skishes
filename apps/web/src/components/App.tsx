@@ -3,6 +3,7 @@ import {
   dismissError,
   loadAuthStatus,
   openAgent,
+  openAgentPanel,
   openConversation,
   openSettings,
   showAppSource,
@@ -154,8 +155,20 @@ function ViewHeader({ menuOpen, onMenu }: { menuOpen: boolean; onMenu: () => voi
       <header className="view-head">
         <div className="column view-head-agent">
           {menu}
-          {agent && <AgentAvatar agent={agent} size={30} follow className="agent-avatar view-head-avatar" />}
-          <h1 className="view-head-title">{name}</h1>
+          <h1 className="view-head-title view-head-agent-title" aria-label={name}>
+            {agent ? (
+              <button
+                type="button"
+                className="view-head-edit"
+                aria-haspopup="dialog"
+                aria-label={`Edit ${name}`}
+                onClick={() => openAgentPanel({ mode: "edit", agentId: agent.id, section: "profile" })}
+              >
+                <AgentAvatar agent={agent} size={30} className="agent-avatar view-head-avatar" />
+                <span className="view-head-name">{name}</span>
+              </button>
+            ) : name}
+          </h1>
           <div className="view-tabs" role="tablist" aria-label={name}>
             {AGENT_TABS.map((tab) => (
               <button
