@@ -86,6 +86,31 @@ export function bubblewrapShellCommand(
   ];
 }
 
+/** A computer has its own filesystem, process, and network namespaces. Chromium sets up
+ * a nested user namespace for its renderer sandbox. No Staf data is mounted except the
+ * agent's computer profile and the sockets used to drive and watch the browser.
+ */
+export function bubblewrapComputerCommand(
+  bwrap: string, profile: string, control: string, runtime: string, command: string[],
+): string[] {
+  return [
+    bwrap,
+    ...ISOLATION.filter((argument) => argument !== "--disable-userns"),
+    "--uid", "1000", "--gid", "1000",
+    ...systemMounts(),
+    ...["/etc/ld.so.cache", "/etc/fonts", "/etc/ssl/certs", "/etc/pki", "/etc/ca-certificates", "/etc/localtime"]
+      .flatMap((path) => ["--ro-bind-try", path, path]),
+    "--tmpfs", "/tmp",
+    "--tmpfs", "/dev/shm",
+    "--bind", profile, "/home/staf",
+    "--bind", control, "/run/staf-computer",
+    "--ro-bind", runtime, "/run/staf",
+    "--chdir", "/home/staf",
+    "--remount-ro", "/",
+    "--", ...command,
+  ];
+}
+
 export type BubblewrapProbe = { ok: true; bwrap: string } | { ok: false; reason: string };
 
 /**

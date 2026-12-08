@@ -1,3 +1,4 @@
+import { ComputerService } from "./computers/service.ts";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { HTMLBundle } from "bun";
@@ -180,6 +181,7 @@ export function createApp(options: AppOptions): App {
   const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
   moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
   agents.assignMissingAvatars();
+  const computers = new ComputerService(store, agents);
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
   const push = new PushService({
@@ -271,6 +273,7 @@ export function createApp(options: AppOptions): App {
     gmail,
     calendar,
     imageGen: chatGptImageGen,
+    computers,
   });
   const mcp = new McpServer(runTokens, stafTools);
   const updater = new Updater({
@@ -313,6 +316,7 @@ export function createApp(options: AppOptions): App {
     bus,
     harnesses,
     mcp,
+    computers,
     updater,
     allowedHosts,
     web: options.web,
@@ -349,6 +353,7 @@ export function createApp(options: AppOptions): App {
       // Stop the scheduler first, so that no tick starts a summary after the turns stop.
       await scheduler.stop();
       await chat.stopAll();
+      await computers.stop();
       await scheduler.idle();
       runTokens.revokeAll();
       await server.stop(true);

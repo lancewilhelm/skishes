@@ -61,7 +61,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page for experimental options that start off. **Chat context stats** is a per-person option. Only the host owner can turn on a Labs option that affects other people. |
+| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -1089,6 +1089,35 @@ agent can react to the person's message, including in place of a text reply.
   an error. Agents that have nothing to add in an inter-agent turn can use `STAF_NO_REPLY`.
 - **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
   was set, which decides what the next note mentions. It stays inside the server.
+
+### Agent computers in Labs
+
+The host owner enables **Settings → Labs → Agent computers**. This makes setup available.
+**Download and install packages** is a separate action. It uses the Linux distribution's
+package manager on Debian and Arch Linux. When the package manager needs administrator
+approval, the owner runs `staf computer install` in a terminal on the host.
+
+Each agent starts with **Computer** off in its **Tools** settings. A person's grant,
+a ready runtime, and agent networking are all required before Staf offers the `computer`
+tool to a model. The tool can open and inspect a public website, click a page control,
+fill a text field, and scroll. It is available to turns that use a model with tools.
+Background scripts cannot call it.
+
+Staf starts Chromium on a virtual Linux display inside bubblewrap. The computer has
+its own process and network namespaces. All web traffic goes through Staf's public
+web proxy. The browser profile stays in the agent's `computer/` folder, which is
+outside its workspace. It contains browser state. The Staf database, host home, and
+other agents' files are outside the desktop's mount set.
+
+One computer runs at a time. One turn controls it at a time, and another agent can use
+its own computer once that turn ends. Staf stops the active browser after ten minutes
+of inactivity or when the person revokes access. It keeps the browser profile and
+installed packages across stops.
+
+**Watch computer** in the agent's conversation shows frames from its current browser.
+Staf checks ownership and the active session for every frame. It serves frames on
+demand and keeps them out of the transcript and browser cache. Keyboard and mouse
+takeover and native desktop app controls are **Planned**.
 
 ### Product backlog
 

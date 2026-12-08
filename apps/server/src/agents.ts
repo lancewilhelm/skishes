@@ -41,6 +41,8 @@ export interface AgentSettings {
   memory: AgentMemorySettings;
   /** Per-agent overrides for built-in Staf MCP tools (omitted entries use Staf's default). */
   tools: Partial<Record<StafToolId, boolean>>;
+  /** Whether a person granted this agent a computer. */
+  computer: boolean;
   /** How the agent looks. Staf picks a random bot when it is missing. */
   avatar?: AgentAvatar;
 }
@@ -65,6 +67,7 @@ export interface Agent {
   memory: AgentMemorySettings;
   /** Resolved map of which built-in Staf MCP tools are enabled for this agent. */
   tools: Record<StafToolId, boolean>;
+  computer: boolean;
   access: AgentAccess;
   /** The agent's folder, which holds its settings and instructions. The agent cannot write here. */
   dir: string;
@@ -98,6 +101,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   writableFolders: [],
   memory: { ...DEFAULT_MEMORY_SETTINGS },
   tools: {},
+  computer: false,
 };
 
 const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -113,6 +117,7 @@ export interface AgentEdit {
   fast?: boolean;
   instructions?: string;
   network?: boolean;
+  computer?: boolean;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<StafToolId, boolean>>;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
@@ -233,6 +238,7 @@ export class Agents {
       fast: settings.fast,
       memory: settings.memory,
       tools: resolveEnabledTools(settings.tools),
+      computer: settings.computer,
       access: {
         network: settings.network,
         writableFolders,
@@ -488,6 +494,7 @@ function applyEditToRaw(
   if (edit.model !== undefined) raw.model = edit.model;
   if (edit.effort !== undefined) raw.effort = edit.effort;
   if (edit.fast !== undefined) raw.fast = edit.fast;
+  if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
   if (edit.memory !== undefined) {
     raw.memory = normalizeMemoryEdit(current.memory, edit.memory);
@@ -568,6 +575,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     effort: field("effort", isNullableString, "a reasoning level such as \"high\", or null"),
     fast: field("fast", isBoolean, "true or false"),
     network: field("network", isBoolean, "true or false"),
+    computer: field("computer", isBoolean, "true or false"),
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),

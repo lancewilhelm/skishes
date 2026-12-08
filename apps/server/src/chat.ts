@@ -1179,6 +1179,7 @@ export class ChatService {
     } catch (error) {
       outcome = { status: "failed", error: error instanceof Error ? error.message : String(error) };
     } finally {
+      this.getStafTools?.().finishTurn(run);
       this.requests?.cancelForThread(threadId, "The turn ended before this request was answered.");
     }
 

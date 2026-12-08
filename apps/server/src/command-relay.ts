@@ -1,9 +1,7 @@
 import { connect, createServer } from "node:net";
 
-/** Runs inside the Linux sandbox. Its one upstream is the host's filtered proxy socket. */
-export async function runCommandRelay(args: string[]): Promise<number> {
-  const [socket, port, script] = args;
-  if (!socket || !port || script === undefined) return 2;
+/** Opens a loopback port inside the Linux sandbox with one upstream, the host proxy socket. */
+export async function startCommandRelay(socket: string, port: number) {
   const relay = createServer((client) => {
     const proxy = connect(socket);
     client.on("error", () => proxy.destroy());
@@ -14,8 +12,15 @@ export async function runCommandRelay(args: string[]): Promise<number> {
   });
   await new Promise<void>((resolve, reject) => {
     relay.once("error", reject);
-    relay.listen(Number(port), "127.0.0.1", resolve);
+    relay.listen(port, "127.0.0.1", resolve);
   });
+  return relay;
+}
+
+export async function runCommandRelay(args: string[]): Promise<number> {
+  const [socket, port, script] = args;
+  if (!socket || !port || script === undefined) return 2;
+  const relay = await startCommandRelay(socket, Number(port));
   try {
     const command = Bun.spawn(["/bin/sh", "-c", script], { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
     return await command.exited;

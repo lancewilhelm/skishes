@@ -1,3 +1,4 @@
+import type { AgentComputer, ComputerLab } from "./computers.ts";
 // A small API client that works in browsers, Bun, and (later) React Native.
 
 import type {
@@ -160,6 +161,36 @@ export class StafClient {
   }
 
   /** The host owner's compaction settings. */
+  computerLab(): Promise<ComputerLab> {
+    return this.request("GET", "/api/settings/labs/computers");
+  }
+
+  setComputerLab(enabled: boolean): Promise<ComputerLab> {
+    return this.request("PATCH", "/api/settings/labs/computers", { enabled });
+  }
+
+  installComputer(): Promise<ComputerLab> {
+    return this.request("POST", "/api/settings/labs/computers/install");
+  }
+
+  agentComputer(agentId: string): Promise<AgentComputer> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/computer`);
+  }
+
+  setAgentComputer(agentId: string, enabled: boolean): Promise<AgentComputer> {
+    return this.request("PATCH", `/api/agents/${encodeURIComponent(agentId)}/computer`, { enabled });
+  }
+
+  async agentComputerFrame(agentId: string, signal: AbortSignal): Promise<Blob> {
+    const headers: Record<string, string> = { "x-staf-client": "1" };
+    if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
+    const response = await this.fetchImpl(this.baseUrl + `/api/agents/${encodeURIComponent(agentId)}/computer/frame`, {
+      headers, cache: "no-store", signal,
+    });
+    if (!response.ok) throw new StafApiError(response.status, "The agent’s computer is unavailable.");
+    return response.blob();
+  }
+
   getCompactionSettings(): Promise<CompactionSettings> {
     return this.request("GET", "/api/settings/compaction");
   }

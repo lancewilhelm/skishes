@@ -2578,6 +2578,18 @@ export class Store {
     return next;
   }
 
+  computersEnabled(): boolean {
+    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'agent_computers'").get() as { value: string } | null;
+    return row?.value === "true";
+  }
+
+  saveComputersEnabled(enabled: boolean): void {
+    this.db.query(
+      `INSERT INTO host_settings (key, value, updated_at) VALUES ('agent_computers', $value, $now)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    ).run({ value: JSON.stringify(enabled), now: Date.now() });
+  }
+
   /** The owner's compaction settings, or the defaults when the owner never saved any. */
   getCompactionSettings(): CompactionSettings {
     const row = this.db.query("SELECT value FROM host_settings WHERE key = 'compaction'").get() as { value: string } | null;
