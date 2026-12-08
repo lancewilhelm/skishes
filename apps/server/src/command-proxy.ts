@@ -76,6 +76,10 @@ async function dialAddress(url: URL, port: number, lan: readonly string[]): Prom
   return address.address;
 }
 
+export function resolvePublicAddress(url: URL): Promise<string> {
+  return dialAddress(url, Number(url.port || 443), []);
+}
+
 function forwardedHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
   const stripped = new Set([
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection",

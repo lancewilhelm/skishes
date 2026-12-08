@@ -10,6 +10,7 @@
     "build:all": "bun ../../scripts/build.ts --all"
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@staf/protocol": "workspace:*"
   }
 }
