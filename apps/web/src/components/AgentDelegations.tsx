@@ -6,6 +6,7 @@ import { formatElapsedVerbose } from "../sidebar.ts";
 import { openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
+import { MarkdownBody } from "./MarkdownBody.tsx";
 
 interface Participant {
   id: string;
@@ -396,7 +397,7 @@ function MessageBody({ entry, sender, target }: { entry: DelegationChatEntry; se
       );
     case "reply":
       return replyHtml ? (
-        <div className="delegation-bubble prose" dangerouslySetInnerHTML={{ __html: replyHtml }} />
+        <MarkdownBody className="delegation-bubble" html={replyHtml} />
       ) : (
         <div className="delegation-bubble muted">No reply text.</div>
       );

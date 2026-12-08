@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { renderMarkdown } from "../markdown.ts";
 import { openThread, settleThread, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { MarkdownBody } from "./MarkdownBody.tsx";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
@@ -71,7 +72,7 @@ export function FeedCard({
 function CardText({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
   if (!text.trim()) return null;
-  return <div className="prose feed-card-body" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <MarkdownBody className="feed-card-body" html={html} />;
 }
 
 /** The time of day for a card from today, and the date as well for an older one. */

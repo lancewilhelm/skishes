@@ -7,6 +7,7 @@ import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
+import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -182,8 +183,8 @@ function AssistantMessage({
         elapsedMs={elapsedMs}
       />
       {message.text && (
-        <div
-          className="prose"
+        <MarkdownBody
+          html={html}
           onClick={(event) => {
             const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);
             if (!url) return;
@@ -191,7 +192,6 @@ function AssistantMessage({
             event.preventDefault();
             setLoadedImages((prev) => new Set(prev).add(url));
           }}
-          dangerouslySetInnerHTML={{ __html: html }}
         />
       )}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
@@ -243,7 +243,7 @@ function SummaryDivider({ message }: { message: Message }) {
           <Icon name="down" size={13} />
         </button>
       </div>
-      {open && <div className="prose summary-body" dangerouslySetInnerHTML={{ __html: html }} />}
+      {open && <MarkdownBody className="summary-body" html={html} />}
     </div>
   );
 }

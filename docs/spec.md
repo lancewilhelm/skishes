@@ -146,6 +146,9 @@ script ends. Sandboxed scripts reach the tools through a private socket.
   the message box shows the current conversation's status beside the agent's avatar.
   The row also shows when the agent needs you to answer a request. It clears when the
   conversation has no active reply or request.
+  The web app keeps words readable in Markdown tables. A wide table scrolls inside
+  the answer. On a narrow touch screen, a hint below the table explains how to see
+  the rest of it.
 - **Agent mentions.** Type `@` in the web composer to open a list of your other agents
   above the message box. The list matches names as you type, even when you skip letters.
   Choose an agent with the arrow keys and Enter, or click or tap its row. The composer

@@ -34,6 +34,10 @@ When you send attachments, Staf puts the files together in a new
 copy fails, you can retry with the same uploads. On a separately mounted
 workspace, the files appear directly in the workspace with an `upload-` prefix.
 
+**Tables in replies.** When a table is wider than the reply, scroll sideways within
+the table to see the remaining columns. On a phone, look for **Swipe to see more**
+below the table.
+
 **Widgets.** Ask an agent for something interactive, such as a chart, a filterable
 table, or a calculator. The agent writes one self-contained HTML file and attaches it
 with `attach_file`, and the web app shows the page inside the reply. The page runs in a

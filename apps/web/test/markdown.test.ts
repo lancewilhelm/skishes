@@ -84,3 +84,17 @@ describe("renderMarkdown images", () => {
     expect(parse(html).querySelector("button")?.textContent).toBe("Load image from example.com");
   });
 });
+
+test("Markdown tables keep their headers and cells inside a scroll container", () => {
+  const html = renderMarkdown([
+    "| Stage | Details |",
+    "| --- | --- |",
+    "| Now | Ready to start |",
+  ].join("\n"));
+  const scrollContainer = parse(html).querySelector(".markdown-table-scroll");
+  const table = scrollContainer?.querySelector("table");
+
+  expect(table?.querySelector("th")?.textContent).toBe("Stage");
+  expect(table?.querySelectorAll("td")[0]?.textContent).toBe("Now");
+  expect(table?.querySelectorAll("td")[1]?.textContent).toBe("Ready to start");
+});
