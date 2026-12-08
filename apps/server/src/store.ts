@@ -1279,9 +1279,26 @@ export class Store {
   listSessions(threadId: string): HarnessSession[] {
     return (
       this.db
-        .query("SELECT harness, session_id, thread_id FROM harness_sessions WHERE thread_id = $threadId ORDER BY created_at")
+        .query("SELECT harness, session_id, thread_id FROM harness_sessions WHERE thread_id = $threadId ORDER BY created_at, rowid")
         .all({ threadId }) as Array<{ harness: string; session_id: string; thread_id: string }>
     ).map((row) => ({ harness: row.harness, sessionId: row.session_id, threadId: row.thread_id }));
+  }
+
+  /** Whether a summary compaction card was posted after `sessionId`'s last recorded answer. */
+  hasSummaryAfterSession(threadId: string, sessionId: string): boolean {
+    const row = this.db
+      .query(
+        `SELECT 1 AS hit FROM messages
+         WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary'
+           AND rowid > COALESCE(
+             (SELECT MAX(rowid) FROM messages
+              WHERE thread_id = $threadId AND role = 'assistant' AND json_extract(meta, '$.sessionId') = $sessionId),
+             0
+           )
+         LIMIT 1`,
+      )
+      .get({ threadId, sessionId }) as { hit: number } | null;
+    return row !== null;
   }
 
   listThreadsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): StoredThread[] {
@@ -1529,20 +1546,26 @@ export class Store {
   }
 
   /**
-   * The finished messages with text that came after a thread's latest summary card, oldest
-   * first: what the next summary has to cover. Leaves out other summary cards.
+   * The finished messages with text or tool steps that came after a thread's latest summary
+   * card, oldest first: what the next summary has to cover. Leaves out other summary cards.
    */
-  messagesSinceSummary(threadId: string): Array<Pick<Message, "role" | "text" | "createdAt">> {
+  messagesSinceSummary(threadId: string): Array<Pick<Message, "role" | "text" | "createdAt" | "activities">> {
     const rows = this.db
       .query(
-        `SELECT role, text, created_at FROM messages
-         WHERE thread_id = $threadId AND text != '' AND status != 'streaming' AND ${NOT_SUMMARY}
+        `SELECT role, text, activities, created_at FROM messages
+         WHERE thread_id = $threadId AND (text != '' OR (activities IS NOT NULL AND activities != '[]'))
+           AND status != 'streaming' AND ${NOT_SUMMARY}
            AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
                         WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary')
          ORDER BY created_at, rowid`,
       )
-      .all({ threadId }) as Array<{ role: MessageRole; text: string; created_at: number }>;
-    return rows.map((row) => ({ role: row.role, text: row.text, createdAt: row.created_at }));
+      .all({ threadId }) as Array<{ role: MessageRole; text: string; activities: string | null; created_at: number }>;
+    return rows.map((row) => ({
+      role: row.role,
+      text: row.text,
+      createdAt: row.created_at,
+      activities: row.activities ? (JSON.parse(row.activities) as Activity[]) : [],
+    }));
   }
 
   /** A thread's cards that came after its last completed answer, oldest first. */

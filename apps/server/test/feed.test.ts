@@ -765,4 +765,31 @@ describe("compaction", () => {
       setSystemTime();
     }
   });
+
+  test("feed compaction includes condensed tool steps from activities in the summary input", async () => {
+    const { app, model, client } = start();
+    const feed = (await client.getFeed("default")).thread;
+
+    const origRun = model.runTurn.bind(model);
+    model.runTurn = async (request) => {
+      request.emit({
+        type: "activity",
+        activity: { id: "s1", kind: "command", title: "Ran git status", detail: "clean tree", status: "done", startedAt: Date.now() },
+      });
+      request.emit({
+        type: "activity",
+        activity: { id: "r1", kind: "reasoning", title: "Thought it through", detail: "private", status: "done", startedAt: Date.now() },
+      });
+      return origRun(request);
+    };
+
+    await client.sendMessage(feed.id, "Check repo status");
+    await app.chat.idle();
+    await client.compactThread(feed.id);
+    await app.chat.idle();
+
+    expect(model.completions).toHaveLength(1);
+    expect(model.completions[0]!.input).toContain("<tool-step>Ran git status: clean tree</tool-step>");
+    expect(model.completions[0]!.input).not.toContain("Thought it through");
+  });
 });

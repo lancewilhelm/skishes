@@ -3,6 +3,31 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Compact on context overflow in-loop and preserve tool history across provider switches
+
+Previously, automatic compaction only ran after feed turns, so a regular thread or a
+tool-heavy turn that hit a provider's context limit failed outright. Switching between
+providers on the same thread also discarded structured `loop_items` and fell back to a
+plain-text handoff that lost tool calls and tool outputs.
+
+- **In-loop overflow recovery across threads and providers.** `ChatGptLoopAdapter` now
+  classifies HTTP `413` and `400`/`422` context-length overflow responses separately from
+  parameter errors and compacts the session in-loop (up to two attempts per turn).
+  `splitHistoryForCompaction` keeps tool-call and tool-result pairs (and their reasoning
+  items) intact in the retained tail, `summaryInputFromLoopItems` includes condensed tool
+  calls and truncated tool outputs (capped for the model's context window), and Staf
+  verifies that the compacted history shrinks estimated tokens before staging and
+  persisting it to SQLite once the retried request succeeds.
+- **Tool steps in feed summaries.** `messagesSinceSummary` and `summaryInput` now include
+  condensed non-reasoning tool steps alongside assistant text when summarizing a feed.
+- **Structured `loop_items` handoff across provider switches.** When switching between
+  native-loop providers (ChatGPT, Anthropic, OpenAI API, OpenRouter, Claude Subscription,
+  and Local), `ChatService` exports the previous session's `loop_items` and passes
+  sanitized history via `TurnRequest.seedHistory` (stripping provider-only reasoning items,
+  normalizing non-portable tool call IDs and malformed JSON arguments, and falling back to
+  plain-text handoff when an opaque provider compaction blob or a newer summary card is
+  present).
+
 ## 2026-12-07. Trim always-on chat instructions and add cache-safe context fullness cues
 
 Every turn's system prompt previously repeated full tool documentation for HTML widgets,

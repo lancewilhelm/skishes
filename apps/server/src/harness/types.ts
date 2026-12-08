@@ -68,6 +68,11 @@ export interface TurnRequest {
    */
   inputWithHistory?: string;
   /**
+   * Optional portable LoopItem[] history carried over from another native-loop provider when
+   * switching providers mid-thread, so tool calls and results survive the switch.
+   */
+  seedHistory?: readonly unknown[];
+  /**
    * Optional context-usage hint so the loop can warn the model before compaction or window
    * exhaustion without mutating the system prompt.
    */
@@ -99,8 +104,12 @@ export interface HarnessAdapter {
   complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
   /** Starts a sign-in that Staf keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
   startLogin?(): Promise<LoginStart>;
+  /** Whether this adapter accepts normalized LoopItem[] history via TurnRequest.seedHistory. */
+  readonly acceptsSeedHistory?: boolean;
   /** Reports whether a saved session still exists in this adapter before a turn runs. */
   hasSession?(sessionId: string): boolean;
+  /** Exports this adapter's normalized LoopItem[] history for a session, if it stores one. */
+  exportHistory?(sessionId: string): unknown[];
   /** Deletes the provider's saved copy of a conversation. Throws if it exists and cannot be deleted. */
   deleteSession(sessionId: string): Promise<void>;
   /** Stops any process that the adapter started. */

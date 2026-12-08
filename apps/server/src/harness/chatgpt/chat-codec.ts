@@ -45,11 +45,25 @@ function encode(input: ModelRequest, options?: { anthropicCache?: boolean }): Re
         }
         return [];
       });
-      messages.push({
-        role: item.role,
-        content: item.role === "assistant" ? parts.map((part) => typeof part.text === "string" ? part.text : "").join("") : parts,
-        ...(Array.isArray(item.reasoning_details) ? { reasoning_details: item.reasoning_details } : {}),
-      });
+      if (item.role === "assistant") {
+        const text = parts.map((part) => (typeof part.text === "string" ? part.text : "")).join("");
+        const previous = messages.at(-1);
+        if (previous && previous.role === "assistant") {
+          if (text) previous.content = typeof previous.content === "string" && previous.content ? `${previous.content}\n\n${text}` : text;
+          if (Array.isArray(item.reasoning_details)) {
+            const prevDetails = Array.isArray(previous.reasoning_details) ? previous.reasoning_details : [];
+            previous.reasoning_details = [...prevDetails, ...item.reasoning_details];
+          }
+        } else {
+          messages.push({
+            role: "assistant",
+            content: text,
+            ...(Array.isArray(item.reasoning_details) ? { reasoning_details: item.reasoning_details } : {}),
+          });
+        }
+      } else {
+        messages.push({ role: "user", content: parts });
+      }
     } else if (item.type === "function_call" && typeof item.call_id === "string" && typeof item.name === "string" && typeof item.arguments === "string") {
       let assistant = messages.at(-1);
       if (!assistant || assistant.role !== "assistant") {
@@ -145,7 +159,16 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
       if (!event) throw new Error("The model returned invalid stream data.");
       if (event.error) {
         const error = object(event.error);
-        throw new Error(`The model stopped the answer: ${typeof error?.message === "string" ? error.message : typeof event.error === "string" ? event.error : "no reason given"}`);
+        const code = typeof error?.code === "string" && error.code ? error.code : null;
+        const message =
+          typeof error?.message === "string" && error.message
+            ? error.message
+            : typeof event.error === "string" && event.error
+              ? event.error
+              : code ?? "no reason given";
+        const err = new Error(`The model stopped the answer: ${message}`);
+        if (code) (err as { code?: string }).code = code;
+        throw err;
       }
       if (typeof event.model === "string" && event.model) resolvedModel = event.model;
       usage = usageFrom(event.usage) ?? usage;

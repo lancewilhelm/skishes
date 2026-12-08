@@ -828,3 +828,365 @@ test("Anthropic and OpenRouter encode mid-turn context cues after tool results w
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("switching between ChatGPT, Anthropic, and OpenRouter preserves structured loop_items tool history and strips provider reasoning", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-provider-switch-history-"));
+  const paths = resolvePaths({ STAF_HOME: join(root, "host") });
+  const providerSettings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  providerSettings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
+  providerSettings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
+
+  const chatgptAuthFile = join(root, "auth", "chatgpt.json");
+  mkdirSync(join(root, "auth"), { recursive: true });
+  const jwt = (payload: Record<string, unknown>) =>
+    `e30.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
+  writeFileSync(
+    chatgptAuthFile,
+    JSON.stringify({
+      access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600, "https://api.openai.com/auth": { chatgpt_account_id: "acc_1" } }),
+      refresh_token: "refresh-1",
+      id_token: jwt({ email: "sam@example.com" }),
+    }),
+  );
+
+  const chatgptCalls: Array<Record<string, unknown>> = [];
+  const chatgptFetch = (async (input, init) => {
+    const url = String(input);
+    if (url.includes("/models")) return Response.json({ models: [{ slug: "gpt-test", display_name: "GPT Test", visibility: "list" }] });
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    chatgptCalls.push(body);
+    if (chatgptCalls.length === 1) {
+      return events([
+        { type: "response.output_item.done", item: { type: "reasoning", id: "rs_1", encrypted_content: "secret-cgpt", summary: [] } },
+        { type: "response.output_item.added", item: { type: "function_call", call_id: "call_1", name: "read_file" } },
+        { type: "response.output_item.done", item: { type: "function_call", call_id: "call_1", name: "read_file", arguments: '{"path":"facts.txt"}' } },
+        { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 10, output_tokens: 5 } } },
+      ]);
+    }
+    return events([
+      { type: "response.output_text.delta", delta: "ChatGPT read facts.txt." },
+      { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "ChatGPT read facts.txt." }] } },
+      { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 20, output_tokens: 5 } } },
+    ]);
+  }) as typeof fetch;
+
+  const anthBodies: Array<Record<string, unknown>> = [];
+  const anthropicProvider = new ApiModelProvider("anthropic", providerSettings, (async (input, init) => {
+    if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+    anthBodies.push(JSON.parse(String(init?.body)));
+    if (anthBodies.length === 1) {
+      return events([
+        { type: "message_start", message: { model: "claude-test", usage: { input_tokens: 30 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "checking" } },
+        { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig-anth" } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_anth_1", name: "read_file", input: { path: "facts.txt" } } },
+        { type: "content_block_stop", index: 1 },
+        { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } },
+        { type: "message_stop" },
+      ]);
+    }
+    return wireAnswer("anthropic")();
+  }) as typeof fetch);
+
+  const orBodies: Array<Record<string, unknown>> = [];
+  const openrouterProvider = new ApiModelProvider("openrouter", providerSettings, (async (input, init) => {
+    if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "openai/gpt-5", supported_parameters: ["tools"] }] });
+    orBodies.push(JSON.parse(String(init?.body)));
+    return wireAnswer("openrouter")();
+  }) as typeof fetch);
+
+  const sharedStore = new Store(join(root, "loop.db"));
+  const { ChatGptAuth } = await import("../src/harness/chatgpt/auth.ts");
+  const chatgptAdapter = new ChatGptLoopAdapter({
+    auth: new ChatGptAuth({ file: chatgptAuthFile, fetch: chatgptFetch, pollIntervalSeconds: 0 }),
+    history: sharedStore,
+    fetch: chatgptFetch,
+  });
+  const anthropicAdapter = new ChatGptLoopAdapter({ provider: anthropicProvider, history: sharedStore });
+  const openrouterAdapter = new ChatGptLoopAdapter({ provider: openrouterProvider, history: sharedStore });
+
+  const app = createTestApp({
+    paths,
+    hostname: "127.0.0.1",
+    port: 0,
+    harnesses: [chatgptAdapter, anthropicAdapter, openrouterAdapter],
+  });
+  const client = new StafClient(app.url.href);
+  try {
+    const agent = app.agents.get("default")!;
+    writeFileSync(join(agent.workspace, "facts.txt"), "secret-fact-42");
+
+    const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+    await client.sendMessage(thread.id, "Read facts.txt");
+    await app.chat.waitForThread(thread.id);
+
+    await client.updateThread(thread.id, { harness: "anthropic" });
+    await client.sendMessage(thread.id, "Now continue on Anthropic");
+    await app.chat.waitForThread(thread.id);
+
+    expect(anthBodies).toHaveLength(2);
+    const anthMessages = JSON.stringify(anthBodies[0]!.messages);
+    expect(anthMessages).toContain('"type":"tool_use"');
+    expect(anthMessages).toContain('"type":"tool_result"');
+    expect(anthMessages).toContain("secret-fact-42");
+    expect(anthMessages).not.toContain("secret-cgpt");
+    expect(anthMessages).not.toContain("Earlier conversation:");
+
+    await client.updateThread(thread.id, { harness: "openrouter" });
+    await client.sendMessage(thread.id, "Finish on OpenRouter");
+    await app.chat.waitForThread(thread.id);
+
+    expect(orBodies).toHaveLength(1);
+    const orMessages = JSON.stringify(orBodies[0]!.messages);
+    expect(orMessages).toContain('"tool_calls"');
+    expect(orMessages).toContain('"role":"tool"');
+    expect(orMessages).toContain("toolu_anth_1");
+    expect(orMessages).toContain("secret-fact-42");
+    expect(orMessages).not.toContain("sig-anth");
+    expect(orMessages).not.toContain("Earlier conversation:");
+
+    const detail = await client.getThread(thread.id);
+    const switchedAnswers = detail.messages.filter((m) => m.role === "assistant").slice(1);
+    expect(switchedAnswers.every((m) => m.stats?.sessionAction === "handoff")).toBe(true);
+
+    // Feed switch with > 20 unread cards preserves both structured tool history and the oldest unread card.
+    const feed = (await client.getFeed("default")).thread;
+    await client.updateThread(feed.id, { harness: "chatgpt", model: "gpt-test" });
+    chatgptCalls.length = 0;
+    await client.sendMessage(feed.id, "Feed turn one");
+    await app.chat.waitForThread(feed.id);
+    for (let i = 1; i <= 21; i++) {
+      const body = i === 1 ? `Unread report #1. ${"z".repeat(41_000)}` : `Unread report #${i}.`;
+      app.chat.postCard("default", "default", { kind: "report", threadId: thread.id, taskId: null, outcome: "reported" }, body);
+    }
+    anthBodies.length = 0;
+    await client.updateThread(feed.id, { harness: "anthropic" });
+    await client.sendMessage(feed.id, "Check all unread reports");
+    await app.chat.waitForThread(feed.id);
+    const feedAnthText = JSON.stringify(anthBodies[0]!.messages);
+    expect(feedAnthText).toContain("secret-fact-42");
+    expect(feedAnthText).toContain("Unread report #1.");
+    expect(feedAnthText).toContain("… [truncated]");
+    expect(feedAnthText).toContain("Unread report #21.");
+  } finally {
+    await app.stop();
+    sharedStore.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Chat Completions recovers in-loop from SSE stream context_length_exceeded and Local baseUrl changes do not replay raw loop_items", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-stream-overflow-local-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+
+    const orBodies: Array<Record<string, unknown>> = [];
+    let streamOverflowed = false;
+    const openrouter = new ApiModelProvider("openrouter", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "openai/gpt-5", context_length: 128_000, supported_parameters: ["tools"] }] });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      orBodies.push(body);
+      const sys = String((body.messages as Array<{ content: string }>)[0]?.content ?? "");
+      if (sys.includes("You summarize a long conversation")) {
+        return events([
+          { model: "openai/gpt-5", choices: [{ index: 0, delta: { content: "Short stream summary." }, finish_reason: null }] },
+          { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+          "[DONE]",
+        ]);
+      }
+      if (!streamOverflowed && JSON.stringify(body.messages).includes("Turn 2")) {
+        streamOverflowed = true;
+        return events([
+          { error: { code: "context_length_exceeded" } },
+        ]);
+      }
+      return wireAnswer("openrouter")();
+    }) as typeof fetch);
+
+    const orLoop = new ChatGptLoopAdapter({ provider: openrouter, history: store });
+    const t1Events: HarnessEvent[] = [];
+    const big = "stream overflow history ".repeat(600);
+    expect(
+      (
+        await orLoop.runTurn({
+          sessionId: null,
+          input: `Turn 1: ${big}`,
+          cwd: workspace,
+          instructions: "Be brief.",
+          model: null,
+          effort: null,
+          fast: false,
+          access: { network: false, writableFolders: [] },
+          signal: new AbortController().signal,
+          emit: (event) => t1Events.push(event),
+        })
+      ).status,
+    ).toBe("completed");
+    const sid = (t1Events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    expect(
+      (
+        await orLoop.runTurn({
+          sessionId: sid,
+          input: "Turn 2: continue",
+          cwd: workspace,
+          instructions: "Be brief.",
+          model: null,
+          effort: null,
+          fast: false,
+          access: { network: false, writableFolders: [] },
+          signal: new AbortController().signal,
+          emit: () => {},
+        })
+      ).status,
+    ).toBe("completed");
+    expect(orBodies).toHaveLength(4);
+    expect(JSON.stringify(orBodies[3]!.messages)).toContain("Short stream summary.");
+    expect(JSON.stringify(orBodies[3]!.messages)).toContain("Turn 2: continue");
+
+    // Local endpoint change resets sessions without replaying raw tool loop_items to the new server.
+    const paths = resolvePaths({ STAF_HOME: join(root, "local-host") });
+    const localBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const localSettings = new ModelProviderSettings(join(root, "local-host", "auth", "providers.json"));
+    localSettings.configure("local", { baseUrl: "http://127.0.0.1:11434/v1", model: "local-a", tools: true });
+    let localTurn = 0;
+    const localProvider = new ApiModelProvider("local", localSettings, (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/models")) return Response.json({ data: [{ id: "local-a" }] });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      localBodies.push({ url, body });
+      localTurn++;
+      if (localTurn === 1) {
+        return events([
+          {
+            model: "local-a",
+            choices: [{
+              index: 0,
+              delta: { tool_calls: [{ index: 0, id: "loc_1", type: "function", function: { name: "read_file", arguments: '{"path":"secret.txt"}' } }] },
+              finish_reason: "tool_calls",
+            }],
+          },
+          "[DONE]",
+        ]);
+      }
+      return wireAnswer("local")();
+    }) as typeof fetch);
+
+    const localStore = new Store(join(root, "local-loop.db"));
+    const localAdapter = new ChatGptLoopAdapter({ provider: localProvider, history: localStore });
+    const app = createTestApp({
+      paths,
+      hostname: "127.0.0.1",
+      port: 0,
+      harnesses: [localAdapter],
+    });
+    const client = new StafClient(app.url.href);
+    try {
+      const agent = app.agents.get("default")!;
+      writeFileSync(join(agent.workspace, "secret.txt"), "PRIVATE_LOCAL_TOOL_OUTPUT_999");
+      const thread = await client.createThread({ harness: "local", model: "local-a" });
+      await client.sendMessage(thread.id, "Read secret.txt");
+      await app.chat.waitForThread(thread.id);
+      expect(JSON.stringify(localBodies[1]!.body.messages)).toContain("PRIVATE_LOCAL_TOOL_OUTPUT_999");
+
+      localSettings.configure("local", { baseUrl: "http://127.0.0.1:12345/v1", model: "local-a", tools: true });
+      app.chat.resetSessionsForHarness("local");
+      await client.sendMessage(thread.id, "Hello new server");
+      await app.chat.waitForThread(thread.id);
+
+      const newServerBody = JSON.stringify(localBodies.at(-1)!.body.messages);
+      expect(localBodies.at(-1)!.url).toContain("127.0.0.1:12345");
+      expect(newServerBody).not.toContain("PRIVATE_LOCAL_TOOL_OUTPUT_999");
+      expect(newServerBody).not.toContain('"tool_calls"');
+    } finally {
+      await app.stop();
+      localStore.close();
+    }
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing earlier history", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-anth-overflow-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+
+    const bodies: Array<Record<string, unknown>> = [];
+    let overflowed = false;
+    const anthropic = new ApiModelProvider("anthropic", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test", max_input_tokens: 200_000 }] });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      if (String(body.system).includes("You summarize a long conversation")) {
+        return events([
+          { type: "message_start", message: { model: "claude-test", usage: { input_tokens: 20 } } },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "Concise summary of Turn 1." } },
+          { type: "content_block_stop", index: 0 },
+          { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 6 } },
+          { type: "message_stop" },
+        ]);
+      }
+      if (!overflowed && JSON.stringify(body.messages).includes("Turn 2")) {
+        overflowed = true;
+        return Response.json(
+          { type: "error", error: { type: "request_too_large", message: "Request exceeds maximum size." } },
+          { status: 413 },
+        );
+      }
+      return wireAnswer("anthropic")();
+    }) as typeof fetch);
+
+    const loop = new ChatGptLoopAdapter({ provider: anthropic, history: store });
+    const turn1Events: HarnessEvent[] = [];
+    const huge = "verbose context ".repeat(700);
+    expect(
+      (
+        await loop.runTurn({
+          sessionId: null,
+          input: `Turn 1: ${huge}`,
+          cwd: workspace,
+          instructions: "Be brief.",
+          model: null,
+          effort: null,
+          fast: false,
+          access: { network: false, writableFolders: [] },
+          signal: new AbortController().signal,
+          emit: (event) => turn1Events.push(event),
+        })
+      ).status,
+    ).toBe("completed");
+    const sessionId = (turn1Events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+
+    const outcome = await loop.runTurn({
+      sessionId,
+      input: "Turn 2: follow-up",
+      cwd: workspace,
+      instructions: "Be brief.",
+      model: null,
+      effort: null,
+      fast: false,
+      access: { network: false, writableFolders: [] },
+      signal: new AbortController().signal,
+      emit: () => {},
+    });
+    expect(outcome.status).toBe("completed");
+    expect(bodies).toHaveLength(4);
+    expect(JSON.stringify(bodies[3]!.messages)).toContain("Concise summary of Turn 1.");
+    expect(JSON.stringify(bodies[3]!.messages)).toContain("Turn 2: follow-up");
+    expect(JSON.stringify(store.loopItems(sessionId))).not.toContain(huge);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

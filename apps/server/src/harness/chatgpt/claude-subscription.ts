@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessInfo, ModelInfo } from "@staf/protocol";
 import { lines } from "../rpc.ts";
+import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
 import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound } from "./model-codec.ts";
 
@@ -146,14 +147,26 @@ async function* claudeEvents(stdout: ReadableStream<Uint8Array>): AsyncGenerator
     if (!row || typeof row !== "object" || !("type" in row)) continue;
     if (row.type === "stream_event" && "event" in row) yield row.event;
     if (row.type === "assistant" && "error" in row) {
+      const detail =
+        "message" in row && row.message && typeof row.message === "object"
+          ? JSON.stringify(row.message)
+          : "";
       switch (row.error) {
         case "authentication_failed": throw new Error(`Claude Code could not sign in. ${LOGIN_HINT}`);
         case "rate_limit": throw new Error("Claude reached its usage limit. Check your Claude account for the reset time.");
         case "billing_error": throw new Error("Claude Code reported a billing error. Check your Claude plan and usage.");
-        default: throw new Error("Claude Code rejected the request. Check your Claude plan and update Claude Code.");
+        default:
+          if (detail && isOverflowErrorMessage(detail)) {
+            throw new Error("Claude Code rejected the request because the prompt is too long.");
+          }
+          throw new Error("Claude Code rejected the request. Check your Claude plan and update Claude Code.");
       }
     }
     if (row.type === "result" && "is_error" in row && row.is_error === true) {
+      const resultText = "result" in row && typeof row.result === "string" ? row.result : "";
+      if (resultText && isOverflowErrorMessage(resultText)) {
+        throw new Error(`Claude Code stopped because the prompt is too long: ${resultText.slice(0, 300)}`);
+      }
       throw new Error("Claude Code stopped before completing the request. Check your Claude plan and update Claude Code.");
     }
   }

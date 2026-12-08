@@ -178,4 +178,33 @@ describe("Chat Completions codec", () => {
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "content_filter" }] }]), collector().callbacks)).rejects.toThrow("content_filter");
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "error" }] }]), collector().callbacks)).rejects.toThrow("error");
   });
+
+  test("merges interleaved assistant text and tool calls into one assistant message before tool results", () => {
+    const encoded = chatCodec.encode({
+      model: "gpt-5",
+      instructions: "Be concise.",
+      allowTools: true,
+      tools: [],
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Check two files" }] },
+        { type: "function_call", call_id: "c_a", name: "read_file", arguments: '{"path":"a.txt"}' },
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: "Now checking b.txt too." }] },
+        { type: "function_call", call_id: "c_b", name: "read_file", arguments: '{"path":"b.txt"}' },
+        { type: "function_call_output", call_id: "c_a", output: "real output A" },
+        { type: "function_call_output", call_id: "c_b", output: "real output B" },
+      ],
+    });
+    const messages = encoded.messages as Array<Record<string, unknown>>;
+    expect(messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "tool"]);
+    expect(messages[2]).toMatchObject({
+      role: "assistant",
+      content: "Now checking b.txt too.",
+      tool_calls: [
+        { id: "c_a", type: "function", function: { name: "read_file", arguments: '{"path":"a.txt"}' } },
+        { id: "c_b", type: "function", function: { name: "read_file", arguments: '{"path":"b.txt"}' } },
+      ],
+    });
+    expect(messages[3]).toEqual({ role: "tool", tool_call_id: "c_a", content: "real output A" });
+    expect(messages[4]).toEqual({ role: "tool", tool_call_id: "c_b", content: "real output B" });
+  });
 });

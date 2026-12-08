@@ -630,7 +630,14 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      budget (or 75% of its context window, whichever is lower) or a thread reaches 75% of
      its context window, the loop appends a one-line `[Staf: context ...]` cue to the latest
      user or post-tool item (never to the system prompt) so that the agent can save durable
-     facts to `memory` before compaction.
+     facts to `memory` before compaction. If a turn hits a context-length overflow (`413`,
+     `context_length_exceeded`, or a pre-output stream overflow error), the loop compacts
+     older turns and tool steps in-loop while keeping the active request, opaque checkpoints,
+     and recent tool-call pairs intact, verifies that the summary shrinks estimated tokens,
+     and persists the compacted history in SQLite once the retry succeeds. Switching between
+     native-loop providers carries over the session's structured `loop_items` with
+     provider-specific reasoning items stripped, falling back to plain-text handoff when an
+     opaque provider compaction checkpoint or a newer summary card is present.
    - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home

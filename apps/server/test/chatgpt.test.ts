@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
-import { ChatGptLoopAdapter, contextFullnessCue } from "../src/harness/chatgpt/adapter.ts";
+import {
+  ChatGptLoopAdapter,
+  classifyHttpFailure,
+  contextFullnessCue,
+  prepareProviderSwitchHistory,
+  ProviderHttpError,
+} from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
@@ -29,7 +35,7 @@ function sse(events: unknown[]): Response {
 }
 
 /** OpenAI's sign-in and ChatGPT's Codex endpoint, answering from a script. */
-function fakeOpenAi(handlers: Record<string, (body: any, call: number, headers: Headers) => Response>) {
+function fakeOpenAi(handlers: Record<string, (body: any, call: number, headers: Headers) => Response | Promise<Response>>) {
   const calls: Array<{ path: string; body: any; headers: Headers }> = [];
   const fake = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -40,7 +46,7 @@ function fakeOpenAi(handlers: Record<string, (body: any, call: number, headers: 
     const key = Object.keys(handlers).find((prefix) => path.startsWith(prefix));
     if (!key) throw new Error(`Unexpected request to ${path}`);
     calls.push({ path, body, headers });
-    return handlers[key]!(body, calls.filter((call) => call.path.startsWith(key)).length, headers);
+    return await handlers[key]!(body, calls.filter((call) => call.path.startsWith(key)).length, headers);
   }) as typeof fetch;
   return { fetch: fake, calls };
 }
@@ -1534,5 +1540,206 @@ describe("Staf's agent loop tools", () => {
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("classifyHttpFailure detects context overflow without misclassifying max_tokens parameter errors or image errors", () => {
+    const err = (status: number, body: string, code: string | null = null) =>
+      new ProviderHttpError("err", { status, body, code, retryAfterMs: null });
+    expect(classifyHttpFailure(err(413, '{"error":{"message":"Request too large"}}'), true)).toBe("compact_overflow");
+    expect(classifyHttpFailure(err(400, '{"error":{"code":"context_length_exceeded","message":"Too long"}}', "context_length_exceeded"), true)).toBe("compact_overflow");
+    expect(classifyHttpFailure(err(400, '{"error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}', "invalid_request_error"), true)).toBe("compact_overflow");
+    expect(classifyHttpFailure(err(400, '{"error":{"message":"max_tokens: 100000 > 64000 maximum"}}', "invalid_request_error"), true)).toBe("fail");
+    expect(classifyHttpFailure(err(400, '{"error":{"code":"string_above_max_length","message":"Invalid messages[0].name: string too long"}}', "string_above_max_length"), true)).toBe("fail");
+    expect(classifyHttpFailure(err(400, '{"error":{"code":"string_above_max_length","message":"Input is too long for messages[0].name"}}', "string_above_max_length"), true)).toBe("fail");
+    expect(classifyHttpFailure(err(400, '{"error":{"message":"image too large to decode"}}', "invalid_request_error"), true)).toBe("strip_images");
+  });
+
+  test("recovers in-loop from context-length overflow by summarizing head, keeping intact tail, verifying shrinkage, and healing SQLite", async () => {
+    const workspace = agentWorkspace();
+    const bigText = "historical detail ".repeat(800);
+    writeFileSync(join(workspace, "recent.txt"), "fresh fact");
+
+    let overflowed = false;
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": (body) => {
+        const serialized = JSON.stringify(body.input);
+        if (body.instructions?.includes("You summarize a long conversation")) {
+          return sse(answer("Summary: earlier work covered historical detail and checked files."));
+        }
+        if (!overflowed && serialized.includes("Turn two")) {
+          overflowed = true;
+          return Response.json(
+            { error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model." } },
+            { status: 400 },
+          );
+        }
+        if (serialized.includes("Turn one") && !serialized.includes("fresh fact")) {
+          return sse(callTool("read_file", { path: "recent.txt" }, "call_hist_1"));
+        }
+        if (serialized.includes("Turn one")) {
+          return sse(answer(`Turn one done: ${bigText}`));
+        }
+        return sse(answer("Recovered after in-loop compaction."));
+      },
+    });
+    try {
+      const first = turn({ cwd: workspace, input: `Turn one: ${bigText}` });
+      expect((await adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+
+      const second = turn({ cwd: workspace, sessionId, input: "Turn two: short follow-up" });
+      expect((await adapter.runTurn(second.request)).status).toBe("completed");
+
+      const summaryReq = calls.find((call) => call.body.instructions?.includes("You summarize a long conversation"));
+      expect(summaryReq).toBeDefined();
+      const summaryPromptText = String(summaryReq!.body.input[0].content[0].text);
+      expect(summaryPromptText).toContain('<tool-call name="read_file">');
+      expect(summaryPromptText).toContain("<tool-result>");
+      expect(summaryPromptText).toContain("fresh fact");
+
+      const retriedReq = calls.at(-1)!;
+      expect(JSON.stringify(retriedReq.body.input)).toContain("compacted after reaching the model's context limit");
+      expect(JSON.stringify(retriedReq.body.input)).toContain("Turn two: short follow-up");
+
+      const persisted = JSON.stringify(store.loopItems(sessionId));
+      expect(persisted).toContain("Summary: earlier work covered historical detail");
+      expect(persisted).toContain("Recovered after in-loop compaction.");
+      expect(persisted).not.toContain(bigText);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    const bloated = setup({
+      "/backend-api/codex/responses": (body) => {
+        if (body.instructions?.includes("You summarize a long conversation")) {
+          return sse(answer("bloated summary ".repeat(500)));
+        }
+        if (JSON.stringify(body.input).includes("Second short")) {
+          return Response.json(
+            { error: { code: "context_length_exceeded", message: "Context length exceeded." } },
+            { status: 400 },
+          );
+        }
+        return sse(answer("First short reply."));
+      },
+    });
+    try {
+      const first = turn({ cwd: workspace, input: "First short question." });
+      expect((await bloated.adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+
+      const outcome = await bloated.adapter.runTurn(turn({ cwd: workspace, sessionId, input: "Second short question." }).request);
+      expect(outcome.status).toBe("failed");
+      const savedAfter = JSON.stringify(bloated.store.loopItems(sessionId));
+      expect(savedAfter).toContain("First short question.");
+      expect(savedAfter).toContain("First short reply.");
+      expect(savedAfter).not.toContain("bloated summary");
+    } finally {
+      bloated.store.close();
+      rmSync(bloated.dir, { recursive: true, force: true });
+    }
+
+    let doubleOverflowCount = 0;
+    const doubleOverflow = setup({
+      "/backend-api/codex/responses": (body) => {
+        if (body.instructions?.includes("You summarize a long conversation")) {
+          return sse(answer(doubleOverflowCount === 1 ? "Longer first summary ".repeat(40) : "Short final summary."));
+        }
+        const serialized = JSON.stringify(body.input);
+        if (serialized.includes("EXACT_ACTIVE_REQUEST") && doubleOverflowCount < 2) {
+          doubleOverflowCount++;
+          return Response.json(
+            { error: { code: "context_length_exceeded", message: "Your input exceeds the context window." } },
+            { status: 400 },
+          );
+        }
+        return sse(answer(`Turn reply ${bigText}`));
+      },
+    });
+    try {
+      const t1 = turn({ cwd: workspace, input: `History one ${bigText}` });
+      expect((await doubleOverflow.adapter.runTurn(t1.request)).status).toBe("completed");
+      const sid = (t1.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      const t2 = turn({ cwd: workspace, sessionId: sid, input: "EXACT_ACTIVE_REQUEST keep this verbatim" });
+      expect((await doubleOverflow.adapter.runTurn(t2.request)).status).toBe("completed");
+      const finalReqInput = JSON.stringify(doubleOverflow.calls.at(-1)!.body.input);
+      expect(finalReqInput).toContain("EXACT_ACTIVE_REQUEST keep this verbatim");
+      expect(finalReqInput).toContain("Short final summary.");
+    } finally {
+      doubleOverflow.store.close();
+      rmSync(doubleOverflow.dir, { recursive: true, force: true });
+    }
+
+    const singleItemOverflow = setup({
+      "/backend-api/codex/responses": () =>
+        Response.json(
+          { error: { code: "context_length_exceeded", message: "Input exceeds context window." } },
+          { status: 400 },
+        ),
+    });
+    try {
+      const outcome = await singleItemOverflow.adapter.runTurn(turn({ cwd: workspace, input: "Huge prompt" }).request);
+      expect(outcome.status).toBe("failed");
+      expect(singleItemOverflow.calls).toHaveLength(1);
+    } finally {
+      singleItemOverflow.store.close();
+      rmSync(singleItemOverflow.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("prepareProviderSwitchHistory strips provider reasoning, normalizes call IDs per tool group, answers reused unanswered calls, and rejects opaque compaction", () => {
+    const items = [
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] },
+      { type: "reasoning", id: "rs_1", encrypted_content: "enc", summary: [] },
+      { type: "anthropic_thinking", block: { type: "thinking", thinking: "hmm", signature: "sig" } },
+      { type: "function_call", call_id: "functions.read_file:0", name: "read_file", arguments: "not-json" },
+      { type: "function_call_output", call_id: "functions.read_file:0", output: "ok" },
+      { type: "function_call_output", call_id: "stray_id", output: "orphan" },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done" }], reasoning_details: [{ data: "x" }] },
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Second" }] },
+      { type: "function_call", call_id: "dup_1", name: "read_file", arguments: '{"path":"a.txt"}' },
+      { type: "function_call_output", call_id: "dup_1", output: "first" },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Middle" }] },
+      { type: "function_call", call_id: "dup_1", name: "read_file", arguments: '{"path":"b.txt"}' },
+      { type: "message", role: "user", content: [{ type: "input_text", text: "After interrupted call" }] },
+    ];
+    const portable = prepareProviderSwitchHistory(items);
+    expect(portable).not.toBeNull();
+    expect(portable!.some((item: any) => item.type === "reasoning" || item.type === "anthropic_thinking")).toBe(false);
+    expect(portable!.some((item: any) => "reasoning_details" in item)).toBe(false);
+    const calls = portable!.filter((item: any) => item.type === "function_call") as Array<{ call_id: string; arguments: string }>;
+    const outputs = portable!.filter((item: any) => item.type === "function_call_output") as Array<{ call_id: string; output: string }>;
+    expect(calls).toHaveLength(3);
+    expect(outputs).toHaveLength(3);
+    expect(new Set(calls.map((c) => c.call_id)).size).toBe(3);
+    expect(calls[0]!.call_id).toMatch(/^[a-zA-Z0-9_-]+$/);
+    expect(outputs[0]!.call_id).toBe(calls[0]!.call_id);
+    expect(calls[0]!.arguments).toBe("{}");
+    const thirdCallIdx = portable!.findIndex((item: any) => item.type === "function_call" && item.call_id === calls[2]!.call_id);
+    expect((portable![thirdCallIdx + 1] as any)).toMatchObject({
+      type: "function_call_output",
+      call_id: calls[2]!.call_id,
+    });
+
+    const withCompaction = [{ type: "compaction", id: "cmp_1", encrypted_content: "enc" }, items[0]!];
+    expect(prepareProviderSwitchHistory(withCompaction)).toBeNull();
+
+    // Interleaved assistant text between two tool calls in the same assistant turn keeps both real outputs.
+    const interleaved = [
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Check two files" }] },
+      { type: "function_call", call_id: "c_a", name: "read_file", arguments: '{"path":"a.txt"}' },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Now checking b.txt too." }] },
+      { type: "function_call", call_id: "c_b", name: "read_file", arguments: '{"path":"b.txt"}' },
+      { type: "function_call_output", call_id: "c_a", output: "real output A" },
+      { type: "function_call_output", call_id: "c_b", output: "real output B" },
+    ];
+    const portableInterleaved = prepareProviderSwitchHistory(interleaved);
+    expect(portableInterleaved).not.toBeNull();
+    const interleavedOutputs = portableInterleaved!.filter((item: any) => item.type === "function_call_output") as Array<{ type: string; call_id: string; output: string }>;
+    expect(interleavedOutputs).toEqual([
+      { type: "function_call_output", call_id: "c_a", output: "real output A" },
+      { type: "function_call_output", call_id: "c_b", output: "real output B" },
+    ]);
   });
 });

@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import {
+  estimateItemsTokens,
+  isOverflowErrorMessage,
+  splitHistoryForCompaction,
+  summaryInput,
+  summaryInputFromLoopItems,
+} from "../src/compaction.ts";
+
+describe("compaction helpers", () => {
+  test("splitHistoryForCompaction keeps tool-call pairs and reasoning attached to their steps", () => {
+    const pad = "x".repeat(4_000);
+    const items = [
+      { type: "message", role: "user", content: [{ type: "input_text", text: `Turn 1 ${pad}` }] },
+      { type: "reasoning", id: "r1", encrypted_content: "enc1", summary: [] },
+      { type: "function_call", call_id: "c1", name: "read_file", arguments: '{"path":"a.txt"}' },
+      { type: "function_call", call_id: "c2", name: "read_file", arguments: '{"path":"b.txt"}' },
+      { type: "function_call_output", call_id: "c1", output: `out1 ${pad}` },
+      { type: "function_call_output", call_id: "c2", output: `out2 ${pad}` },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: `Answer 1 ${pad}` }] },
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Turn 2 short" }] },
+      { type: "reasoning", id: "r2", encrypted_content: "enc2", summary: [] },
+      { type: "function_call", call_id: "c3", name: "read_file", arguments: '{"path":"c.txt"}' },
+      { type: "function_call_output", call_id: "c3", output: "short output" },
+    ];
+
+    const split = splitHistoryForCompaction(items, { keepTailTokens: 200 });
+    expect(split).not.toBeNull();
+    expect(split!.head.length).toBeGreaterThan(0);
+    expect(split!.tail.length).toBeGreaterThan(0);
+    expect(split!.tail[0]).toMatchObject({ type: "message", role: "user" });
+
+    const tailCallIds = new Set(
+      split!.tail.filter((item) => item.type === "function_call").map((item) => (item as { call_id: string }).call_id),
+    );
+    const tailOutputIds = new Set(
+      split!.tail
+        .filter((item) => item.type === "function_call_output")
+        .map((item) => (item as { call_id: string }).call_id),
+    );
+    expect(tailOutputIds).toEqual(tailCallIds);
+
+    const full = splitHistoryForCompaction(items, { keepTailTokens: 0 });
+    expect(full).toEqual({ prefix: [], head: items, tail: [] });
+
+    const activeUser = items[7]!;
+    const pinnedMultiTurn = splitHistoryForCompaction(items, { keepTailTokens: 0, preserveItem: activeUser });
+    expect(pinnedMultiTurn).not.toBeNull();
+    expect(pinnedMultiTurn!.head).not.toContain(activeUser);
+    expect(pinnedMultiTurn!.tail[0]).toBe(activeUser);
+
+    const singleTurnLoop = [items[0]!, items[2]!, items[4]!, items[9]!, items[10]!];
+    const pinnedSingleTurn = splitHistoryForCompaction(singleTurnLoop, { keepTailTokens: 0, preserveItem: singleTurnLoop[0]! });
+    expect(pinnedSingleTurn).toEqual({
+      prefix: [singleTurnLoop[0]!],
+      head: singleTurnLoop.slice(1),
+      tail: [],
+    });
+
+    const withCheckpoint = [
+      { type: "compaction", id: "cmp_1", encrypted_content: "x".repeat(8_000) },
+      items[0]!,
+      items[6]!,
+      items[7]!,
+    ];
+    const splitAfterCheckpoint = splitHistoryForCompaction(withCheckpoint, { keepTailTokens: 0, preserveItem: items[7]! });
+    expect(splitAfterCheckpoint).not.toBeNull();
+    expect(splitAfterCheckpoint!.prefix).toEqual([withCheckpoint[0]!]);
+    expect(splitAfterCheckpoint!.head).toEqual([items[0]!, items[6]!]);
+    expect(splitAfterCheckpoint!.tail).toEqual([items[7]!]);
+    expect(splitHistoryForCompaction([withCheckpoint[0]!, items[7]!], { preserveItem: items[7]! })).toBeNull();
+
+    expect(splitHistoryForCompaction([items[0]!], { preserveItem: items[0]! })).toBeNull();
+  });
+
+  test("summaryInputFromLoopItems condenses tool calls, truncates outputs, replaces images, and respects contextWindow", () => {
+    const items = [
+      {
+        type: "message",
+        role: "user",
+        content: [
+          { type: "input_text", text: "Check the huge log." },
+          { type: "staf_image", attachmentId: "att-1" },
+        ],
+      },
+      { type: "reasoning", id: "r1", encrypted_content: "opaque-secret-blob", summary: [] },
+      { type: "function_call", call_id: "c1", name: "terminal", arguments: `{"command":"${"a".repeat(800)}"}` },
+      { type: "function_call_output", call_id: "c1", output: "line\n".repeat(1_000) },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "Found the root cause." }] },
+    ];
+
+    const prompt = summaryInputFromLoopItems(items, { contextWindow: 16_000 });
+    expect(prompt).not.toBeNull();
+    expect(prompt!).toContain("Check the huge log.");
+    expect(prompt!).toContain("[attached image]");
+    expect(prompt!).toContain('<tool-call name="terminal">');
+    expect(prompt!).toContain("<tool-result>");
+    expect(prompt!).toContain("… [truncated]");
+    expect(prompt!).toContain("Found the root cause.");
+    expect(prompt!).not.toContain("opaque-secret-blob");
+    expect(prompt!.length).toBeLessThan(35_000);
+
+    expect(summaryInputFromLoopItems([{ type: "compaction", encrypted_content: "secret" }])).toBeNull();
+    expect(
+      summaryInputFromLoopItems([
+        { type: "compaction", encrypted_content: "secret" },
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Visible" }] },
+      ]),
+    ).toBeNull();
+  });
+
+  test("summaryInput includes condensed non-reasoning tool steps alongside message text", () => {
+    const text = summaryInput("Earlier note.", [
+      { role: "user", text: "Run tests.", createdAt: 1_700_000_000_000 },
+      {
+        role: "assistant",
+        text: "All green.",
+        createdAt: 1_700_000_001_000,
+        activities: [
+          { id: "a1", kind: "reasoning", title: "Thought it through", detail: "internal", status: "done", startedAt: 1 },
+          { id: "a2", kind: "command", title: "Ran bun test", detail: "42 passed ".repeat(60), status: "done", startedAt: 2 },
+        ],
+      },
+    ]);
+    expect(text).toContain("<earlier-summary>");
+    expect(text).toContain("<tool-step>Ran bun test:");
+    expect(text).toContain("… [truncated]");
+    expect(text).not.toContain("Thought it through");
+    expect(text).toContain("All green.");
+  });
+
+  test("estimateItemsTokens accounts for text, tools, and images", () => {
+    const small = estimateItemsTokens([
+      { type: "message", role: "user", content: [{ type: "input_text", text: "Hello" }] },
+    ]);
+    const withImage = estimateItemsTokens([
+      {
+        type: "message",
+        role: "user",
+        content: [
+          { type: "input_text", text: "Hello" },
+          { type: "staf_image", attachmentId: "att-1" },
+        ],
+      },
+    ]);
+    expect(small).toBeGreaterThan(0);
+    expect(withImage - small).toBe(1_000);
+  });
+
+  test("isOverflowErrorMessage matches context window errors and ignores max_tokens or field-length errors", () => {
+    expect(isOverflowErrorMessage("Request exceeds the context window.")).toBe(true);
+    expect(isOverflowErrorMessage("prompt is too long: 210000 tokens > 200000 maximum")).toBe(true);
+    expect(isOverflowErrorMessage("Input is too long for messages[0].name")).toBe(false);
+    expect(isOverflowErrorMessage("max_tokens: 100000 > 64000 maximum")).toBe(false);
+  });
+});

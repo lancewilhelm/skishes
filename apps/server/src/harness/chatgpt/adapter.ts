@@ -2,6 +2,14 @@ import { dirname, join } from "node:path";
 import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type TokenUsage } from "@staf/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
+import {
+  estimateItemsTokens,
+  isOverflowErrorMessage,
+  splitHistoryForCompaction,
+  SUMMARY_INSTRUCTIONS,
+  SUMMARY_TIMEOUT_MS,
+  summaryInputFromLoopItems,
+} from "../../compaction.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
 import { AnswerText, describeError, showsAsStep } from "../activities.ts";
@@ -30,6 +38,7 @@ const MAX_CONTINUATIONS = 3;
 const MAX_PARALLEL_READS = 4;
 const MAX_REQUEST_RETRIES = 3;
 const MAX_EMPTY_RETRIES = 2;
+const MAX_OVERFLOW_COMPACTIONS = 2;
 const DEFAULT_RETRY_BASE_MS = 500;
 const MAX_BACKOFF_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 30_000;
@@ -140,6 +149,7 @@ interface CatalogModel {
 export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly id: string;
   readonly label: string;
+  readonly acceptsSeedHistory = true;
   readonly startLogin?: () => Promise<LoginStart>;
 
   private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
@@ -211,6 +221,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return this.options.history.loopItems(sessionId).length > 0;
   }
 
+  exportHistory(sessionId: string): unknown[] {
+    return this.options.history.loopItems(sessionId);
+  }
+
   async deleteSession(sessionId: string): Promise<void> {
     this.options.history.deleteLoopItems(sessionId);
   }
@@ -220,11 +234,15 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     let saved = request.sessionId ? this.options.history.loopItems(request.sessionId) : [];
     let replaceHistory = false;
-    // A session with no saved items is gone, so start over with the conversation as text.
     const resumed = saved.length > 0;
+    const seeded = !resumed && Array.isArray(request.seedHistory) && request.seedHistory.length > 0;
+    if (seeded) {
+      saved = [...request.seedHistory!];
+      replaceHistory = true;
+    }
     const sessionId = resumed ? request.sessionId! : crypto.randomUUID();
     if (!resumed) request.emit({ type: "session", sessionId });
-    const lost = request.sessionId !== null && !resumed;
+    const lost = request.sessionId !== null && !resumed && !seeded;
     const text = lost ? (request.inputWithHistory ?? request.input) : request.input;
     // This turn's items: the question, then each response and each tool result.
     let submittedInput: Item = {
@@ -285,6 +303,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       let continuingText = false;
       let strippedImagesThisTurn = false;
       let strippedReasoningThisTurn = false;
+      let overflowCompactions = 0;
       let reactedThisTurn = false;
       let emptyReplies = 0;
       for (let round = 1; ; round++) {
@@ -317,10 +336,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           ...(target.apiModel?.maxOutputTokens ? { maxOutputTokens: target.apiModel.maxOutputTokens } : {}),
         };
         let response: ModelRound;
-        let pendingCleanedHistory: { saved: unknown[]; turn: Item[] } | null = null;
+        let pendingCleanedHistory: { saved: unknown[]; turn: Item[]; compacted?: boolean } | null = null;
         let roundItemsStart = turn.length;
         for (;;) {
           const roundTurnStart = turn.length;
+          const attemptAnswerStart = answer.text.length;
           let roundTextEmitted = false;
           const callbacks: ModelCallbacks = {
             text: (delta) => {
@@ -343,10 +363,18 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               stream: { emit: request.emit, answer, turn, continuingText },
             });
           } catch (error) {
-            if (error instanceof ProviderHttpError) {
-              const action = classifyHttpFailure(error, Boolean(this.options.provider));
-              const candidateSaved: unknown[] = pendingCleanedHistory ? pendingCleanedHistory.saved : saved;
-              const candidateTurn: Item[] = pendingCleanedHistory ? pendingCleanedHistory.turn : turn;
+            const candidateSaved: unknown[] = pendingCleanedHistory ? pendingCleanedHistory.saved : saved;
+            const candidateTurn: Item[] = pendingCleanedHistory ? pendingCleanedHistory.turn : turn;
+            const emittedThisAttempt = roundTextEmitted || answer.text.length !== attemptAnswerStart;
+            const action =
+              error instanceof ProviderHttpError
+                ? classifyHttpFailure(error, Boolean(this.options.provider))
+                : !emittedThisAttempt &&
+                    error instanceof Error &&
+                    (errorCodeOf(error) === "context_length_exceeded" || isOverflowErrorMessage(error.message))
+                  ? "compact_overflow"
+                  : "fail";
+            if (!emittedThisAttempt) {
               if (action === "strip_images" && !strippedImagesThisTurn) {
                 const cleanedSaved = stripImageReferences(candidateSaved);
                 const cleanedTurn = stripImageReferences(candidateTurn);
@@ -368,6 +396,50 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                   modelRequest.input = await inputWithImages(inputItems, images);
                   continue;
                 }
+              } else if (action === "compact_overflow" && overflowCompactions < MAX_OVERFLOW_COMPACTIONS) {
+                const candidateAll: unknown[] = [...candidateSaved, ...candidateTurn];
+                const beforeTokens = estimateItemsTokens(candidateAll);
+                const split = splitHistoryForCompaction(candidateAll, {
+                  keepTailTokens: overflowCompactions === 0 ? undefined : 0,
+                  preserveItem: submittedInput,
+                });
+                if (split) {
+                  const summaryPrompt = summaryInputFromLoopItems(split.head, { contextWindow: target.contextWindow });
+                  if (summaryPrompt) {
+                    const summarySignal = AbortSignal.any([request.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
+                    let summaryText = "";
+                    try {
+                      summaryText = await this.complete({
+                        model: target.model,
+                        instructions: SUMMARY_INSTRUCTIONS,
+                        input: summaryPrompt,
+                        signal: summarySignal,
+                      });
+                    } catch (summaryError) {
+                      if (request.signal.aborted) throw summaryError;
+                    }
+                    if (summaryText) {
+                      const summarySuffix = split.tail.length === 0
+                        ? "\n\nContinue answering the person's latest request based on this summary."
+                        : "";
+                      const summaryItem = userTextItem(
+                        `[Staf: earlier turns in this conversation were compacted after reaching the model's context limit.]\n\n${summaryText}${summarySuffix}`,
+                      );
+                      const compactedTurn: Item[] = [
+                        ...(split.prefix as Item[]),
+                        summaryItem,
+                        ...(split.tail as Item[]),
+                      ];
+                      if (estimateItemsTokens(compactedTurn) < beforeTokens) {
+                        overflowCompactions++;
+                        pendingCleanedHistory = { saved: [], turn: compactedTurn, compacted: true };
+                        inputItems = compactedTurn;
+                        modelRequest.input = await inputWithImages(inputItems, images);
+                        continue;
+                      }
+                    }
+                  }
+                }
               }
             }
             throw error;
@@ -379,6 +451,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             effectiveTurnStart = pendingCleanedHistory.turn.length;
             turn = [...pendingCleanedHistory.turn, ...addedDuringSend];
             replaceHistory = true;
+            if (pendingCleanedHistory.compacted) {
+              contextTokens = undefined;
+              contextCueShown = false;
+            }
             pendingCleanedHistory = null;
           }
           report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
@@ -944,9 +1020,39 @@ async function executeTool(
  * refuses a history with an unanswered call.
  */
 function answerEveryCall(turn: Item[]): Item[] {
-  const answered = new Set(turn.filter((item) => item.type === "function_call_output").map((item) => item.call_id));
-  const unanswered = turn.filter((item) => item.type === "function_call" && !answered.has(item.call_id));
-  return [...turn, ...unanswered.map((call) => ({ type: "function_call_output", call_id: call.call_id, output: "The turn stopped before this ran." }))];
+  const result: Item[] = [];
+  const pending: unknown[] = [];
+  let sawOutput = false;
+  const flushPending = () => {
+    for (const callId of pending) {
+      result.push({ type: "function_call_output", call_id: callId, output: "The turn stopped before this ran." });
+    }
+    pending.length = 0;
+    sawOutput = false;
+  };
+  for (const item of turn) {
+    if (item.type === "function_call") {
+      if (sawOutput) flushPending();
+      pending.push(item.call_id);
+      result.push(item);
+      continue;
+    }
+    if (item.type === "function_call_output") {
+      sawOutput = true;
+      const idx = pending.indexOf(item.call_id);
+      if (idx >= 0) pending.splice(idx, 1);
+      result.push(item);
+      continue;
+    }
+    const isAssistantPart =
+      item.type === "reasoning" ||
+      item.type === "anthropic_thinking" ||
+      (item.type === "message" && item.role === "assistant");
+    if (!isAssistantPart || sawOutput) flushPending();
+    result.push(item);
+  }
+  flushPending();
+  return result;
 }
 
 /** The folders and limits of the agent's sandbox, as instructions for the model. */
@@ -1060,7 +1166,7 @@ function toModelInfo(model: CatalogModel, isDefault: boolean): ModelInfo {
 export function classifyHttpFailure(
   error: ProviderHttpError,
   isApiProvider: boolean,
-): "retry" | "strip_images" | "strip_reasoning" | "fail" {
+): "retry" | "strip_images" | "strip_reasoning" | "compact_overflow" | "fail" {
   if (
     (error.status === 400 || error.status === 422) &&
     /(?:input_image|image_url|media_type|image[^\n]{0,40}(?:invalid|corrupt|unsupported|too large|could not|decode|format|dimension|pixel|data|reject)|(?:invalid|unsupported|corrupt|bad)[^\n]{0,40}(?:image|base64|vision|multimodal)|does not support[^\n]{0,40}(?:image|vision|multimodal))/i.test(
@@ -1079,6 +1185,14 @@ export function classifyHttpFailure(
     )
   ) {
     return "strip_reasoning";
+  }
+  if (
+    error.status === 413 ||
+    ((error.status === 400 || error.status === 422) &&
+      error.code !== "string_above_max_length" &&
+      (error.code === "context_length_exceeded" || isOverflowErrorMessage(error.body)))
+  ) {
+    return "compact_overflow";
   }
   if (error.code && NON_RETRYABLE_CODES.has(error.code)) return "fail";
   if (
@@ -1131,6 +1245,92 @@ export function stripReasoningItems<T>(items: readonly T[]): { items: T[]; remov
     next.push(item);
   }
   return { items: next, removed };
+}
+
+const VALID_PORTABLE_CALL_ID = /^[a-zA-Z0-9_-]+$/;
+
+function normalizeToolArguments(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "{}";
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) return raw;
+  } catch {}
+  return "{}";
+}
+
+/**
+ * Sanitizes normalized LoopItem[] history for handoff to another provider: strips provider-only
+ * reasoning items, assigns unique portable call IDs per tool-call group, normalizes malformed
+ * JSON arguments, inserts synthetic outputs for any unanswered call within its group, drops
+ * stray outputs, and returns null when an opaque provider compaction blob cannot be replayed
+ * across providers.
+ */
+export function prepareProviderSwitchHistory(items: readonly unknown[]): unknown[] | null {
+  if (items.length === 0) return null;
+  if (items.some((item) => item !== null && typeof item === "object" && isCompaction(item as Item))) {
+    return null;
+  }
+  const stripped = stripReasoningItems(items).items;
+  const allocatedIds = new Set<string>();
+  let nextSynthetic = 1;
+  const allocateCallId = (rawId: string): string => {
+    if (VALID_PORTABLE_CALL_ID.test(rawId) && !allocatedIds.has(rawId)) {
+      allocatedIds.add(rawId);
+      return rawId;
+    }
+    let candidate = `call_switch_${nextSynthetic++}`;
+    while (allocatedIds.has(candidate)) candidate = `call_switch_${nextSynthetic++}`;
+    allocatedIds.add(candidate);
+    return candidate;
+  };
+
+  const result: unknown[] = [];
+  const activeGroup: Array<{ rawId: string; portableId: string }> = [];
+  let sawOutput = false;
+  const flushGroup = () => {
+    for (const pending of activeGroup) {
+      result.push({
+        type: "function_call_output",
+        call_id: pending.portableId,
+        output: "The turn stopped before this ran.",
+      });
+    }
+    activeGroup.length = 0;
+    sawOutput = false;
+  };
+
+  for (const raw of stripped) {
+    if (!raw || typeof raw !== "object") continue;
+    const record = raw as Record<string, unknown>;
+    if (record.type === "function_call" && typeof record.call_id === "string" && typeof record.name === "string") {
+      if (sawOutput) flushGroup();
+      const portableId = allocateCallId(record.call_id);
+      activeGroup.push({ rawId: record.call_id, portableId });
+      result.push({
+        ...record,
+        call_id: portableId,
+        arguments: normalizeToolArguments(record.arguments),
+      });
+      continue;
+    }
+    if (record.type === "function_call_output" && typeof record.call_id === "string") {
+      sawOutput = true;
+      const matchIndex = activeGroup.findIndex((entry) => entry.rawId === record.call_id);
+      if (matchIndex < 0) continue;
+      const [matched] = activeGroup.splice(matchIndex, 1);
+      result.push({
+        ...record,
+        call_id: matched!.portableId,
+        output: typeof record.output === "string" ? record.output : "",
+      });
+      continue;
+    }
+    const isAssistantText = record.type === "message" && record.role === "assistant";
+    if (!isAssistantText || sawOutput) flushGroup();
+    result.push(raw);
+  }
+  flushGroup();
+  return result.length > 0 ? result : null;
 }
 
 function isRetryableTransportError(error: unknown): boolean {

@@ -27,6 +27,7 @@ import {
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput } from "./compaction.ts";
+import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
 import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
@@ -888,11 +889,13 @@ export class ChatService {
       promptText = `${header}\n\n${promptText}`;
     }
     let history: Iterable<{ id: string; role: Message["role"]; text: string }> = this.store.recentMessageTexts(threadId);
+    let overflowFeedCards: Message[] = [];
     if (thread.source === "feed") {
       // The context shows the newest cards in full, so the earlier conversation leaves them out.
       const cards = this.store.listCardsSinceLastAnswer(threadId);
       const newest = cards.slice(-FEED_CARD_LIMIT);
-      promptText = `${feedContext(this.store, agent, thread, newest, cards.length - newest.length)}\n\n${promptText}`;
+      overflowFeedCards = cards.slice(0, Math.max(0, cards.length - FEED_CARD_LIMIT));
+      promptText = `${feedContext(this.store, agent, thread, newest, overflowFeedCards.length)}\n\n${promptText}`;
       const shown = new Set(newest.map((card) => card.id));
       const all = history;
       history = (function* () {
@@ -917,14 +920,59 @@ export class ChatService {
     const harness = this.harnesses.get(thread.harness);
     const hasSession =
       thread.sessionId !== null && (harness?.hasSession ? harness.hasSession(thread.sessionId) : true);
+    let seedHistory: unknown[] | undefined;
+    if (thread.sessionId === null && harness?.acceptsSeedHistory) {
+      const prevSession = this.store.listSessions(threadId).at(-1);
+      if (
+        prevSession &&
+        prevSession.harness !== thread.harness &&
+        !this.store.hasSummaryAfterSession(threadId, prevSession.sessionId)
+      ) {
+        const prevHarness = this.harnesses.get(prevSession.harness);
+        const rawItems = prevHarness?.exportHistory?.(prevSession.sessionId);
+        if (rawItems?.length) {
+          const portable = prepareProviderSwitchHistory(rawItems);
+          if (portable?.length) {
+            seedHistory = portable;
+            const olderCardLines = overflowFeedCards
+              .filter((card) => card.text.trim())
+              .map((card) => `Update: ${card.text.trim()}`);
+            if (olderCardLines.length > 0) {
+              const kept: string[] = [];
+              let chars = 0;
+              for (let index = olderCardLines.length - 1; index >= 0; index--) {
+                let line = olderCardLines[index]!;
+                if (kept.length === 0 && line.length > HANDOFF_LENGTH) {
+                  const suffix = "… [truncated]";
+                  line = `${line.slice(0, HANDOFF_LENGTH - suffix.length)}${suffix}`;
+                } else if (chars + line.length > HANDOFF_LENGTH) {
+                  break;
+                }
+                kept.unshift(line);
+                chars += line.length;
+              }
+              if (kept.length > 0) {
+                seedHistory = [
+                  ...portable,
+                  {
+                    type: "message",
+                    role: "user",
+                    content: [{ type: "input_text", text: `Earlier feed updates before this switch:\n${kept.join("\n")}` }],
+                  },
+                ];
+              }
+            }
+          }
+        }
+      }
+    }
     const sessionStartedAt = hasSession
       ? (this.store.sessionStartedAt(thread.harness, thread.sessionId!) ?? thread.createdAt)
       : userMessage.createdAt;
     const compaction = thread.source === "feed" ? this.store.getCompactionSettings() : undefined;
     const previousContextTokens = hasSession ? this.store.lastContextTokens(threadId, thread.sessionId!) : undefined;
 
-    // A thread without a session but with earlier messages has moved to another harness.
-    const input = !thread.sessionId && withHistory ? withHistory : promptText;
+    const input = !thread.sessionId && !seedHistory && withHistory ? withHistory : promptText;
     const assistantMessage = this.store.addMessage({
       threadId,
       role: "assistant",
@@ -1002,6 +1050,7 @@ export class ChatService {
             : versionNote(text || pendingAttachments[0]!.name),
       input,
       ...(withHistory ? { inputWithHistory: withHistory } : {}),
+      ...(seedHistory ? { seedHistory } : {}),
       imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
       message: assistantMessage,
       signal: controller.signal,
@@ -1082,6 +1131,7 @@ export class ChatService {
     appNote: string;
     input: string;
     inputWithHistory?: string;
+    seedHistory?: readonly unknown[];
     imageIds: string[];
     message: Message;
     signal: AbortSignal;
@@ -1186,6 +1236,7 @@ export class ChatService {
             },
             input: input.input,
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
+            ...(input.seedHistory ? { seedHistory: input.seedHistory } : {}),
             ...(contextCue ? { contextCue } : {}),
             signal: input.signal,
             emit,
@@ -1213,7 +1264,7 @@ export class ChatService {
     const report = outcome.report;
     const sessionAction =
       report?.sessionAction ??
-      (input.sessionId ? "resumed" : input.inputWithHistory ? "handoff" : "new");
+      (input.sessionId ? "resumed" : input.inputWithHistory || input.seedHistory ? "handoff" : "new");
     const meta: StoredMessageMeta = {
       durationMs: Math.max(0, now - message.createdAt),
       ...(firstTokenAt !== null ? { firstTokenMs: Math.max(0, firstTokenAt - message.createdAt) } : {}),
