@@ -290,9 +290,19 @@ export interface Message {
   completedAt?: number;
 }
 
+/** One page of a conversation's messages, oldest first. */
+export interface MessagePage {
+  messages: Message[];
+  /** Whether the conversation has messages before this page. */
+  hasEarlier: boolean;
+}
+
 export interface ThreadDetail {
   thread: ThreadSummary;
+  /** The newest page of messages, oldest first. `listMessages` fetches the pages before it. */
   messages: Message[];
+  /** Whether the conversation has messages before `messages`. */
+  hasEarlier: boolean;
   /** Pending memory proposals created in this thread, waiting for a person's review. */
   proposals?: MemoryEntry[];
   /** Interactive approvals and secret requests attached to this thread. */

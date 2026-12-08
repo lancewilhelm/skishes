@@ -46,6 +46,7 @@ import type {
   ScheduledTask,
   SecretSummary,
   Message,
+  MessagePage,
   SendMessageResponse,
   SetSecretRequest,
   StartGoogleConnectRequest,
@@ -423,8 +424,18 @@ export class StafClient {
     return this.request("POST", `/api/threads/${encodeURIComponent(id)}/compact`);
   }
 
+  /** A thread with its newest page of messages. `listMessages` fetches the pages before it. */
   getThread(id: string): Promise<ThreadDetail> {
     return this.request("GET", `/api/threads/${encodeURIComponent(id)}`);
+  }
+
+  /** One page of a thread's messages: the newest ones, or the ones before the message `before`. */
+  listMessages(threadId: string, options: { before?: string; limit?: number } = {}): Promise<MessagePage> {
+    const query = new URLSearchParams();
+    if (options.before !== undefined) query.set("before", options.before);
+    if (options.limit !== undefined) query.set("limit", String(options.limit));
+    const search = query.toString();
+    return this.request("GET", `/api/threads/${encodeURIComponent(threadId)}/messages${search ? `?${search}` : ""}`);
   }
 
   updateThread(id: string, input: UpdateThreadRequest): Promise<ThreadSummary> {

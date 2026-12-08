@@ -1473,7 +1473,7 @@ function apply(event: StreamEvent): void {
       startLoad(`feed:${thread.agentId}`);
       startLoad(`thread:${thread.id}`);
       set((current) => ({
-        ...storeDetail(current, { thread, messages: [] }),
+        ...storeDetail(current, { thread, messages: [], hasEarlier: false }),
         feeds: { ...current.feeds, [thread.agentId]: thread.id },
         threads: upsertThread(current.threads, thread),
       }));
