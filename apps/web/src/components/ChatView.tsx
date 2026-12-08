@@ -1,6 +1,7 @@
 import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
-import { useNow, usePhoneLayout } from "../hooks.ts";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
+import { usePhoneLayout } from "../hooks.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import {
   loadEarlier,
@@ -26,13 +27,6 @@ import { PendingRequestCard } from "./PendingRequestCard.tsx";
 const EMPTY: Message[] = [];
 /** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
 const LOAD_EARLIER_WITHIN = 600;
-const REPLY_STATUS_LABELS = {
-  thinking: "Thinking…",
-  working: "Working…",
-  speaking: "Typing…",
-  blocked: "Waiting for you",
-};
-type ReplyStatus = keyof typeof REPLY_STATUS_LABELS;
 
 /**
  * The open conversation: the agent's feed or one of its threads. The new thread page, and a
@@ -108,12 +102,37 @@ export function Conversation({
   const pendingRequests = useThreadPendingRequests(threadId);
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
   const reply = latestAnswer?.status === "streaming" ? latestAnswer : null;
-  const running = thread?.status === "running" || reply !== null;
-  const showStatus = reply !== null && agent !== undefined;
+  const streaming = reply !== null;
+  const running = thread?.status === "running" || streaming;
+  const composing = useStore((s) => s.composingTo === agent?.id);
+  const [now, setNow] = useState(() => Date.now());
+  const currentNow = Math.max(now, Date.now());
+  const composerStatus = agent
+    ? describeComposerStatus({
+        latestAnswer,
+        pendingRequests,
+        pendingCount: thread?.pendingRequests ?? 0,
+        now: currentNow,
+        composing,
+      })
+    : null;
+  const until = composerStatus?.until ?? null;
+  const showStatus = composerStatus !== null && agent !== undefined;
   const switches = useSwitchPoints(messages);
   const isPhone = usePhoneLayout();
   const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
+
+  useEffect(() => {
+    if (streaming) {
+      const id = window.setInterval(() => setNow(Date.now()), 1000);
+      return () => window.clearInterval(id);
+    }
+    if (until !== null) {
+      const id = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 16);
+      return () => window.clearTimeout(id);
+    }
+  }, [streaming, until]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -222,11 +241,7 @@ export function Conversation({
         <div className="column">
           <div className="reply-status" role="status">
             {showStatus && (
-              <ReplyStatusContent
-                agent={agent}
-                status={replyStatus(reply, (thread?.pendingRequests ?? 0) > 0)}
-                startedAt={reply.createdAt}
-              />
+              <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />
             )}
           </div>
           {agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
@@ -246,28 +261,21 @@ export function Conversation({
   );
 }
 
-function replyStatus(reply: Message, waiting: boolean): ReplyStatus {
-  if (waiting) return "blocked";
-  const step = reply.activities.findLast((activity) => activity.status === "running");
-  if (step) return step.kind === "reasoning" ? "thinking" : "working";
-  return reply.text ? "speaking" : "thinking";
-}
-
 function ReplyStatusContent({
   agent,
   status,
-  startedAt,
+  now,
 }: {
   agent: AgentSummary;
-  status: ReplyStatus;
-  startedAt: number;
+  status: ComposerStatus;
+  now: number;
 }) {
-  const elapsed = useNow(1000) - startedAt;
+  const elapsed = status.startedAt !== null ? Math.max(0, now - status.startedAt) : 0;
   return (
     <>
-      <AgentAvatar agent={agent} size={32} state={status} className="reply-status-avatar" />
-      <span>{REPLY_STATUS_LABELS[status]}</span>
-      {elapsed >= 1000 && (
+      <AgentAvatar agent={agent} size={32} state={status.state} className="reply-status-avatar" />
+      <span className="reply-status-label" title={status.label}>{status.label}</span>
+      {status.startedAt !== null && elapsed >= 1000 && (
         <span className="reply-status-time" aria-hidden="true">· {formatElapsedVerbose(elapsed)}</span>
       )}
     </>

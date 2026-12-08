@@ -93,7 +93,7 @@ function encode(input: ModelRequest, options?: { anthropicCache?: boolean }): Re
   };
 }
 
-type PendingCall = { id: string; name: string; arguments: string };
+type PendingCall = { id: string; name: string; arguments: string; announcedWithId: boolean };
 
 function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -191,14 +191,20 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
           let current = pending.get(call.index);
           const started = !current;
           if (!current) {
-            current = { id: "", name: "", arguments: "" };
+            current = { id: "", name: "", arguments: "", announcedWithId: false };
             pending.set(call.index, current);
           }
           const fn = object(call.function);
           if (typeof call.id === "string") current.id += call.id;
           if (typeof fn?.name === "string") current.name += fn.name;
           if (typeof fn?.arguments === "string") current.arguments += fn.arguments;
-          if (started) callbacks.toolStarted(current.name);
+          if (started) {
+            callbacks.toolStarted(current.name, current.id || undefined);
+            if (current.name && current.id) current.announcedWithId = true;
+          } else if (!current.announcedWithId && current.name && current.id) {
+            current.announcedWithId = true;
+            callbacks.toolStarted(current.name, current.id);
+          }
         }
       }
     }

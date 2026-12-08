@@ -1621,7 +1621,15 @@ textarea:focus-visible {
   flex: none;
 }
 
+.reply-status-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .reply-status-time {
+  flex: none;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

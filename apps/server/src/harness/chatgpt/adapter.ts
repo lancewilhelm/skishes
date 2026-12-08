@@ -12,7 +12,7 @@ import {
 } from "../../compaction.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
-import { AnswerText, describeError, showsAsStep } from "../activities.ts";
+import { AnswerText, describeError, reasoningTitle, showsAsStep } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
@@ -336,20 +336,32 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           ...(target.apiModel?.maxOutputTokens ? { maxOutputTokens: target.apiModel.maxOutputTokens } : {}),
         };
         let response: ModelRound;
+        let startedCalls: Activity[] = [];
         let pendingCleanedHistory: { saved: unknown[]; turn: Item[]; compacted?: boolean } | null = null;
         let roundItemsStart = turn.length;
         for (;;) {
           const roundTurnStart = turn.length;
           const attemptAnswerStart = answer.text.length;
           let roundTextEmitted = false;
+          startedCalls = [];
           const callbacks: ModelCallbacks = {
             text: (delta) => {
               if (delta.trim()) roundTextEmitted = true;
               answer.append(delta);
             },
-            toolStarted: (name) => {
+            toolStarted: (name, callId) => {
               if (!name) return;
               answer.toolStarted(name);
+              if (callId && showsAsStep(name)) {
+                const activity: Activity = {
+                  id: callId,
+                  ...describeCall(name, {}, "running"),
+                  status: "running",
+                  startedAt: Date.now(),
+                };
+                startedCalls.push(activity);
+                request.emit({ type: "activity", activity });
+              }
             },
             item: (item) => turn.push(item),
           };
@@ -365,7 +377,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           } catch (error) {
             const candidateSaved: unknown[] = pendingCleanedHistory ? pendingCleanedHistory.saved : saved;
             const candidateTurn: Item[] = pendingCleanedHistory ? pendingCleanedHistory.turn : turn;
-            const emittedThisAttempt = roundTextEmitted || answer.text.length !== attemptAnswerStart;
+            const emittedThisAttempt =
+              roundTextEmitted || startedCalls.length > 0 || answer.text.length !== attemptAnswerStart;
             const action =
               error instanceof ProviderHttpError
                 ? classifyHttpFailure(error, Boolean(this.options.provider))
@@ -521,6 +534,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           if (notes.length > 0) turn.push(userTextItem(notes.join("\n")));
           continue;
         }
+        if (response.truncated === "tool_call" && response.calls.length === 0) {
+          const completedAt = Date.now();
+          for (const activity of startedCalls) {
+            request.emit({ type: "activity", activity: { ...activity, status: "failed", completedAt } });
+          }
+        }
         if (response.truncated) {
           if (continuations >= MAX_CONTINUATIONS) {
             throw new Error("The model repeatedly reached its output limit before finishing the response.");
@@ -649,10 +668,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           if (delta) attemptEmitted = true;
           callbacks.text(delta);
         },
-        toolStarted: (name) => {
+        toolStarted: (name, callId) => {
           if (!name) return;
-          if (showsAsStep(name) && answer.text.trim()) attemptEmitted = true;
-          callbacks.toolStarted(name);
+          if (showsAsStep(name) && (callId || answer.text.trim())) attemptEmitted = true;
+          callbacks.toolStarted(name, callId);
         },
         item: (item) => callbacks.item(item),
       };
@@ -811,6 +830,7 @@ async function streamResponse(
   label = "ChatGPT",
 ): Promise<ModelRound> {
   const summaries = new Map<string, string>();
+  const reasoningTitles = new Map<string, string>();
   const calls: FunctionCall[] = [];
   const roundStart = turn.length;
   let sawToolCall = false;
@@ -831,13 +851,19 @@ async function streamResponse(
         // Text before a tool call was commentary, so it moves into a step.
         if (item.type === "function_call") {
           sawToolCall = true;
-          callbacks.toolStarted(String(item.name ?? ""));
+          callbacks.toolStarted(String(item.name ?? ""), typeof item.call_id === "string" ? item.call_id : undefined);
         }
         break;
       }
       case "response.reasoning_summary_text.delta": {
         const id = String(event.item_id);
-        summaries.set(id, (summaries.get(id) ?? "") + String(event.delta ?? ""));
+        const nextSummary = (summaries.get(id) ?? "") + String(event.delta ?? "");
+        summaries.set(id, nextSummary);
+        const heading = reasoningTitle(nextSummary);
+        if (heading && heading !== reasoningTitles.get(id)) {
+          reasoningTitles.set(id, heading);
+          emit({ type: "activity", activity: reasoningStep({ id }, "running", nextSummary, heading) });
+        }
         break;
       }
       case "response.output_item.done": {
@@ -956,11 +982,12 @@ export function contextFullnessCue(input: {
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
 async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<{ output: string; failed: boolean }> {
   const args = parseArguments(call.arguments);
+  const parsedArgs = typeof args === "string" ? {} : args;
   const shown = showsAsStep(call.name);
   const prepared = typeof args === "string" ? null : request.stafTools?.prepareActivity?.(call.name, args) ?? null;
   const step: Activity = {
     id: call.call_id,
-    ...describeCall(call.name, typeof args === "string" ? {} : args),
+    ...describeCall(call.name, parsedArgs, "running"),
     ...(prepared ?? {}),
     status: "running",
     startedAt: Date.now(),
@@ -976,6 +1003,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
       type: "activity",
       activity: {
         ...step,
+        ...describeCall(call.name, parsedArgs, "done"),
         ...(result.activity ?? {}),
         ...(delegation ? { delegation } : {}),
         status: result.failed ? "failed" : "done",
@@ -1094,12 +1122,12 @@ export async function* readEvents(res: Response): AsyncGenerator<Record<string, 
   }
 }
 
-function reasoningStep(item: Item, status: "running" | "done", summary: string): Activity {
+function reasoningStep(item: Item, status: "running" | "done", summary: string, title?: string): Activity {
   const now = Date.now();
   return {
     id: String(item.id),
     kind: "reasoning",
-    title: status === "running" ? "Thinking" : "Thought it through",
+    title: status === "running" ? (title || "Thinking") : "Thought it through",
     ...(summary.trim() ? { detail: summary.trim() } : {}),
     status,
     startedAt: now,

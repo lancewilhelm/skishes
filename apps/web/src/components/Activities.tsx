@@ -1,5 +1,6 @@
 import { summarizeSteps, type Activity } from "@staf/protocol";
 import { useState } from "react";
+import { withEllipsis } from "../avatar/mood.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { activityIcon, Icon } from "./Icon.tsx";
 
@@ -21,7 +22,7 @@ export function Activities({
   if (activities.length === 0) return null;
 
   const running = activities.findLast((activity) => activity.status === "running");
-  const label = streaming && running ? `${running.title}…` : summarizeSteps(activities);
+  const label = streaming && running ? withEllipsis(running.title) : summarizeSteps(activities);
   const lead = running ?? activities[activities.length - 1]!;
   const durationMs = streaming
     ? elapsedMs

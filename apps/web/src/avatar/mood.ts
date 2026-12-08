@@ -1,4 +1,4 @@
-import type { Activity, Message, StreamEvent, ThreadSummary } from "@staf/protocol";
+import type { Activity, Message, PendingRequest, StreamEvent, ThreadSummary } from "@staf/protocol";
 import type { AvatarState } from "./engine.ts";
 
 /** What a thread's latest reply is doing, from the live events. */
@@ -13,10 +13,98 @@ export interface ThreadSignal {
 /** How long a long-running step lasts before the bot looks like it is waiting. */
 export const WAITING_AFTER_MS = 30_000;
 /** How long a finished or failed reply keeps its look when an avatar first appears. */
-const DONE_FOR_MS = 4_000;
+export const DONE_FOR_MS = 4_000;
+export const COMPOSER_ERROR_FOR_MS = 4_000;
 const ERROR_FOR_MS = 10_000;
 /** An agent with no activity for this long looks asleep. */
 export const ASLEEP_AFTER_MS = 24 * 60 * 60 * 1000;
+
+export interface ComposerStatus {
+  state: "thinking" | "working" | "waiting" | "speaking" | "blocked" | "done" | "error";
+  label: string;
+  startedAt: number | null;
+  until: number | null;
+}
+
+/** Appends a single ellipsis unless the text already ends with one. */
+export function withEllipsis(text: string): string {
+  return text.endsWith("…") ? text : `${text}…`;
+}
+
+/** Derives the avatar state and present-tense label for the composer status row. */
+export function describeComposerStatus(input: {
+  latestAnswer: Message | undefined;
+  pendingRequests: readonly PendingRequest[];
+  pendingCount: number;
+  now: number;
+  composing?: boolean;
+}): ComposerStatus | null {
+  const { latestAnswer, pendingRequests, pendingCount, now, composing } = input;
+  if (!latestAnswer) return null;
+
+  if (latestAnswer.status === "streaming") {
+    const pending = pendingRequests.findLast((request) => request.status === "pending");
+    if (pendingCount > 0 || pending) {
+      const title = pending?.title?.trim();
+      return {
+        state: "blocked",
+        label: title ? `Waiting for you · ${title}` : "Waiting for you",
+        startedAt: latestAnswer.createdAt,
+        until: null,
+      };
+    }
+    const step = latestAnswer.activities.findLast((activity) => activity.status === "running");
+    if (step && step.kind === "reasoning") {
+      return {
+        state: "thinking",
+        label: withEllipsis(step.title || "Thinking"),
+        startedAt: latestAnswer.createdAt,
+        until: null,
+      };
+    }
+    if (step) {
+      const waiting = now - step.startedAt > WAITING_AFTER_MS;
+      return {
+        state: waiting ? "waiting" : "working",
+        label: withEllipsis(step.title || "Working"),
+        startedAt: latestAnswer.createdAt,
+        until: null,
+      };
+    }
+    if (latestAnswer.text.trim().length > 0) {
+      return {
+        state: "speaking",
+        label: "Typing…",
+        startedAt: latestAnswer.createdAt,
+        until: null,
+      };
+    }
+    return {
+      state: "thinking",
+      label: "Thinking…",
+      startedAt: latestAnswer.createdAt,
+      until: null,
+    };
+  }
+
+  if (latestAnswer.status === "complete" || latestAnswer.status === "failed") {
+    if (composing) return null;
+    const completedAt = latestAnswer.completedAt;
+    if (!completedAt) return null;
+    const holdMs = latestAnswer.status === "complete" ? DONE_FOR_MS : COMPOSER_ERROR_FOR_MS;
+    if (now - completedAt < holdMs) {
+      return {
+        state: latestAnswer.status === "complete" ? "done" : "error",
+        label: latestAnswer.status === "complete" ? "Done" : "Couldn't finish",
+        startedAt: null,
+        until: completedAt + holdMs,
+      };
+    }
+    return null;
+  }
+
+  return null;
+}
 
 /**
  * The phase that an event moves its thread to, or undefined when the event does not change

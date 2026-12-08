@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, ThreadSummary } from "@staf/protocol";
-import { agentMood, ASLEEP_AFTER_MS, phaseFromEvent, recordPhase, WAITING_AFTER_MS } from "../src/avatar/mood.ts";
+import type { Message, PendingRequest, ThreadSummary } from "@staf/protocol";
+import {
+  agentMood,
+  ASLEEP_AFTER_MS,
+  COMPOSER_ERROR_FOR_MS,
+  describeComposerStatus,
+  DONE_FOR_MS,
+  phaseFromEvent,
+  recordPhase,
+  WAITING_AFTER_MS,
+  withEllipsis,
+} from "../src/avatar/mood.ts";
 
 const NOW = 1_000_000_000;
 
@@ -76,5 +86,178 @@ describe("agentMood", () => {
 
   test("ignores other agents' threads", () => {
     expect(agentMood("mail", [thread({ status: "running" })], {}, NOW)).toBe("idle");
+  });
+});
+
+function pendingRequest(patch: Partial<PendingRequest> = {}): PendingRequest {
+  return {
+    id: "req_1",
+    kind: "approval",
+    threadId: "t1",
+    agentId: "paper",
+    messageId: "m1",
+    title: "Send email to Alex",
+    reason: "Confirm sending.",
+    status: "pending",
+    createdAt: NOW - 500,
+    ...patch,
+  } as PendingRequest;
+}
+
+describe("describeComposerStatus", () => {
+  test("appends a single ellipsis without doubling", () => {
+    expect(withEllipsis("Reading plan.md")).toBe("Reading plan.md…");
+    expect(withEllipsis("Reading a very long name…")).toBe("Reading a very long name…");
+  });
+
+  test("returns null when there is no assistant message or the reply was interrupted", () => {
+    expect(describeComposerStatus({ latestAnswer: undefined, pendingRequests: [], pendingCount: 0, now: NOW })).toBeNull();
+    expect(describeComposerStatus({
+      latestAnswer: message({ status: "interrupted", completedAt: NOW - 100 }),
+      pendingRequests: [],
+      pendingCount: 0,
+      now: NOW,
+    })).toBeNull();
+  });
+
+  test("tracks thinking, live reasoning headings, working, waiting, blocked, and speaking while streaming", () => {
+    const base = { pendingRequests: [], pendingCount: 0, now: NOW };
+
+    expect(describeComposerStatus({ ...base, latestAnswer: message({ status: "streaming", createdAt: NOW - 500 }) })).toEqual({
+      state: "thinking",
+      label: "Thinking…",
+      startedAt: NOW - 500,
+      until: null,
+    });
+
+    expect(describeComposerStatus({
+      ...base,
+      latestAnswer: message({
+        status: "streaming",
+        createdAt: NOW - 1500,
+        activities: [{ id: "rs_1", kind: "reasoning", title: "Checking the pantry", status: "running", startedAt: NOW - 1000 }],
+      }),
+    })).toEqual({
+      state: "thinking",
+      label: "Checking the pantry…",
+      startedAt: NOW - 1500,
+      until: null,
+    });
+
+    expect(describeComposerStatus({
+      ...base,
+      latestAnswer: message({
+        status: "streaming",
+        createdAt: NOW - 2000,
+        activities: [{ id: "c1", kind: "file", title: "Reading plan.md", status: "running", startedAt: NOW - 1000 }],
+      }),
+    })).toEqual({
+      state: "working",
+      label: "Reading plan.md…",
+      startedAt: NOW - 2000,
+      until: null,
+    });
+
+    expect(describeComposerStatus({
+      ...base,
+      latestAnswer: message({
+        status: "streaming",
+        createdAt: NOW - WAITING_AFTER_MS - 5000,
+        activities: [{ id: "c2", kind: "command", title: "Running bun test", status: "running", startedAt: NOW - WAITING_AFTER_MS - 1 }],
+      }),
+    })).toEqual({
+      state: "waiting",
+      label: "Running bun test…",
+      startedAt: NOW - WAITING_AFTER_MS - 5000,
+      until: null,
+    });
+
+    expect(describeComposerStatus({
+      latestAnswer: message({
+        status: "streaming",
+        createdAt: NOW - 3000,
+        activities: [{ id: "c3", kind: "tool", title: "Requesting approval to email Alex", status: "running", startedAt: NOW - 1000 }],
+      }),
+      pendingRequests: [
+        pendingRequest({ id: "old", title: "Old request", status: "approved" }),
+        pendingRequest({ id: "r1", title: "First approval" }),
+        pendingRequest({ id: "r2", title: "Send email to Alex" }),
+      ],
+      pendingCount: 2,
+      now: NOW,
+    })).toEqual({
+      state: "blocked",
+      label: "Waiting for you · Send email to Alex",
+      startedAt: NOW - 3000,
+      until: null,
+    });
+
+    expect(describeComposerStatus({
+      latestAnswer: message({ status: "streaming", createdAt: NOW - 3000 }),
+      pendingRequests: [],
+      pendingCount: 1,
+      now: NOW,
+    })).toEqual({
+      state: "blocked",
+      label: "Waiting for you",
+      startedAt: NOW - 3000,
+      until: null,
+    });
+
+    expect(describeComposerStatus({
+      ...base,
+      latestAnswer: message({ status: "streaming", createdAt: NOW - 2000, text: "Here is the answer" }),
+    })).toEqual({
+      state: "speaking",
+      label: "Typing…",
+      startedAt: NOW - 2000,
+      until: null,
+    });
+  });
+
+  test("holds done and error briefly after completion, expires them, and clears when composing", () => {
+    const doneAt = NOW - 1000;
+    const completed = message({ status: "complete", completedAt: doneAt });
+    expect(describeComposerStatus({ latestAnswer: completed, pendingRequests: [], pendingCount: 0, now: NOW })).toEqual({
+      state: "done",
+      label: "Done",
+      startedAt: null,
+      until: doneAt + DONE_FOR_MS,
+    });
+    expect(describeComposerStatus({
+      latestAnswer: completed,
+      pendingRequests: [],
+      pendingCount: 0,
+      now: doneAt + DONE_FOR_MS,
+    })).toBeNull();
+    expect(describeComposerStatus({
+      latestAnswer: completed,
+      pendingRequests: [],
+      pendingCount: 0,
+      now: NOW,
+      composing: true,
+    })).toBeNull();
+
+    const failedAt = NOW - 1000;
+    const failed = message({ status: "failed", completedAt: failedAt });
+    expect(describeComposerStatus({ latestAnswer: failed, pendingRequests: [], pendingCount: 0, now: NOW })).toEqual({
+      state: "error",
+      label: "Couldn't finish",
+      startedAt: null,
+      until: failedAt + COMPOSER_ERROR_FOR_MS,
+    });
+    expect(describeComposerStatus({
+      latestAnswer: failed,
+      pendingRequests: [],
+      pendingCount: 0,
+      now: failedAt + COMPOSER_ERROR_FOR_MS,
+    })).toBeNull();
+    expect(describeComposerStatus({
+      latestAnswer: failed,
+      pendingRequests: [],
+      pendingCount: 0,
+      now: NOW,
+      composing: true,
+    })).toBeNull();
   });
 });

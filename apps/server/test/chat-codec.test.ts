@@ -29,7 +29,7 @@ function collector() {
   const actions: string[] = [];
   return { items, actions, callbacks: {
     text: (delta: string) => actions.push(`text:${delta}`),
-    toolStarted: () => actions.push("tool"),
+    toolStarted: (name: string, callId?: string) => actions.push(`tool:${name}:${callId ?? ""}`),
     item: (item: LoopItem) => items.push(item),
   } };
 }
@@ -72,7 +72,7 @@ describe("Chat Completions codec", () => {
       ], reasoning_details: [{ index: 0, data: "cd" }] }, finish_reason: "tool_calls" }] },
       { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 70 }, completion_tokens_details: { reasoning_tokens: 5 } } },
     ], { crlf: true }), collected.callbacks);
-    expect(collected.actions).toEqual(["text:Café ", "tool", "text:check", "tool"]);
+    expect(collected.actions).toEqual(["text:Café ", "tool:lookup:call_b", "text:check", "tool:lookup:call_a"]);
     expect(round).toEqual({ resolvedModel: "resolved/model", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120, cachedInputTokens: 70, reasoningTokens: 5 }, calls: [
       { type: "function_call", call_id: "call_a", name: "lookup", arguments: '{"q":"a"}' },
       { type: "function_call", call_id: "call_b", name: "lookup", arguments: '{"q":"b"}' },
@@ -177,6 +177,17 @@ describe("Chat Completions codec", () => {
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }, finish_reason: "tool_calls" }] }]), collector().callbacks)).rejects.toThrow("incomplete tool call");
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "content_filter" }] }]), collector().callbacks)).rejects.toThrow("content_filter");
     await expect(chatCodec.read(stream([{ choices: [{ index: 0, delta: {}, finish_reason: "error" }] }]), collector().callbacks)).rejects.toThrow("error");
+  });
+
+  test("announces toolStarted once name and id are both available across split chunks without duplicates", async () => {
+    const collected = collector();
+    const round = await chatCodec.read(stream([
+      { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_split", type: "function" }] }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { name: "lookup", arguments: '{"q":' } }] }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"a"}' } }] }, finish_reason: "tool_calls" }] },
+    ]), collected.callbacks);
+    expect(collected.actions).toEqual(["tool::call_split", "tool:lookup:call_split"]);
+    expect(round.calls).toEqual([{ type: "function_call", call_id: "call_split", name: "lookup", arguments: '{"q":"a"}' }]);
   });
 
   test("merges interleaved assistant text and tool calls into one assistant message before tool results", () => {

@@ -13,6 +13,8 @@ import {
   ProviderHttpError,
 } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
+import { describeCall } from "../src/harness/chatgpt/tools.ts";
+import { describeStafTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
@@ -592,7 +594,8 @@ describe("Staf's agent loop tools", () => {
     expect(reacted).toEqual(["👍"]);
     expect(outputs).toEqual(['{"reacted":true}']);
     const steps = events.flatMap((event) => (event.type === "activity" ? [event.activity] : []));
-    expect(steps.map((step) => step.kind)).toEqual(["reasoning", "reasoning"]);
+    expect(steps.length).toBeGreaterThan(0);
+    expect(steps.every((step) => step.kind === "reasoning")).toBe(true);
     const answerText = events.reduce((text, event) => (event.type === "text.set" ? event.text : event.type === "text" ? text + event.text : text), "");
     expect(answerText).toStartWith("Let me check.");
     expect(answerText).toEndWith("Done.");
@@ -855,6 +858,116 @@ describe("Staf's agent loop tools", () => {
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("emits present-tense tool activity as soon as streaming starts, updates with args, and switches to past tense on done", async () => {
+    const workspace = agentWorkspace();
+    const releaseFinish = Promise.withResolvers<void>();
+    const sawEarlyRunning = Promise.withResolvers<void>();
+    const encoder = new TextEncoder();
+    const chunk = (event: unknown) => encoder.encode(`event: x\ndata: ${JSON.stringify(event)}\n\n`);
+
+    const { adapter } = setup({
+      "/backend-api/codex/responses": (_body, call) => {
+        if (call > 1) return sse(answer("Done."));
+        return new Response(new ReadableStream({
+          async start(controller) {
+            controller.enqueue(chunk({ type: "response.output_item.added", item: { type: "function_call", call_id: "call_stream", name: "write_file" } }));
+            await releaseFinish.promise;
+            controller.enqueue(chunk({
+              type: "response.output_item.done",
+              item: { type: "function_call", call_id: "call_stream", name: "write_file", arguments: JSON.stringify({ path: "notes/list.txt", content: "eggs\n" }) },
+            }));
+            controller.enqueue(chunk({ type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 10, output_tokens: 5 } } }));
+            controller.close();
+          },
+        }), { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+
+    const seen: Array<{ id: string; title: string; status: string }> = [];
+    const { request } = turn({
+      cwd: workspace,
+      emit: (event) => {
+        if (event.type !== "activity") return;
+        seen.push({ id: event.activity.id, title: event.activity.title, status: event.activity.status });
+        if (event.activity.id === "call_stream" && event.activity.status === "running") sawEarlyRunning.resolve();
+      },
+    });
+    const running = adapter.runTurn(request);
+    try {
+      await sawEarlyRunning.promise;
+      expect(seen).toEqual([{ id: "call_stream", title: "Writing a file", status: "running" }]);
+    } finally {
+      releaseFinish.resolve();
+    }
+    expect((await running).status).toBe("completed");
+    expect(seen.filter((step) => step.id === "call_stream")).toEqual([
+      { id: "call_stream", title: "Writing a file", status: "running" },
+      { id: "call_stream", title: "Writing list.txt", status: "running" },
+      { id: "call_stream", title: "Wrote list.txt", status: "done" },
+    ]);
+  });
+
+  test("emits live reasoning headings while reasoning streams and restores Thought it through when done", async () => {
+    const { adapter } = setup({
+      "/backend-api/codex/responses": () => sse([
+        { type: "response.output_item.added", item: { type: "reasoning", id: "rs_live" } },
+        { type: "response.reasoning_summary_text.delta", item_id: "rs_live", delta: "**Checking the" },
+        { type: "response.reasoning_summary_text.delta", item_id: "rs_live", delta: " pantry**\nLooking inside.\n\n**Planning" },
+        { type: "response.reasoning_summary_text.delta", item_id: "rs_live", delta: " dinner.**" },
+        { type: "response.output_item.done", item: { type: "reasoning", id: "rs_live", encrypted_content: "secret", summary: [] } },
+        { type: "response.output_text.delta", delta: "Soup." },
+        { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Soup." }] } },
+        { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 10, output_tokens: 5 } } },
+      ]),
+    });
+
+    const { request, events } = turn();
+    expect((await adapter.runTurn(request)).status).toBe("completed");
+    const reasoningSteps = events
+      .flatMap((event) => (event.type === "activity" && event.activity.id === "rs_live" ? [event.activity] : []))
+      .map(({ title, status, detail }) => ({ title, status, detail }));
+    expect(reasoningSteps).toEqual([
+      { title: "Thinking", status: "running", detail: undefined },
+      { title: "Checking the pantry", status: "running", detail: "**Checking the pantry**\nLooking inside.\n\n**Planning" },
+      { title: "Planning dinner", status: "running", detail: "**Checking the pantry**\nLooking inside.\n\n**Planning dinner.**" },
+      { title: "Thought it through", status: "done", detail: "**Checking the pantry**\nLooking inside.\n\n**Planning dinner.**" },
+    ]);
+    expect(reasoningTitle("Checking the")).toBeNull();
+    expect(reasoningTitle("Checking the pantry.")).toBe("Checking the pantry");
+    expect(reasoningTitle("Checking the pantry\nNext line")).toBe("Checking the pantry");
+  });
+
+  test("describes web_search, web_fetch, and app record tools with running and done titles", () => {
+    expect(describeCall("web_search", { query: "lisbon weather" }, "running")).toEqual({
+      kind: "search",
+      title: "Searching the web for lisbon weather",
+    });
+    expect(describeCall("web_search", { query: "lisbon weather" }, "done")).toEqual({
+      kind: "search",
+      title: "Searched the web: lisbon weather",
+    });
+    expect(describeCall("web_search", {}, "running")).toEqual({ kind: "search", title: "Searching the web" });
+    expect(describeCall("web_search", {}, "done")).toEqual({ kind: "search", title: "Searched the web" });
+
+    expect(describeCall("web_fetch", { urls: ["not a url", "https://www.example.com/news"] }, "running")).toEqual({
+      kind: "search",
+      title: "Reading example.com",
+    });
+    expect(describeCall("web_fetch", { urls: ["https://www.example.com/news"] }, "done")).toEqual({
+      kind: "search",
+      title: "Read example.com",
+    });
+    expect(describeCall("web_fetch", {}, "running")).toEqual({ kind: "search", title: "Reading a web page" });
+    expect(describeCall("web_fetch", {}, "done")).toEqual({ kind: "search", title: "Read a web page" });
+
+    expect(describeStafTool("app_records_list", {}, "running")).toEqual({ kind: "tool", title: "Reading app data" });
+    expect(describeStafTool("app_records_list", {}, "done")).toEqual({ kind: "tool", title: "Read app data" });
+    expect(describeStafTool("app_records_put", {}, "running")).toEqual({ kind: "tool", title: "Updating app data" });
+    expect(describeStafTool("app_records_put", {}, "done")).toEqual({ kind: "tool", title: "Updated app data" });
+    expect(describeStafTool("app_records_delete", {}, "running")).toEqual({ kind: "tool", title: "Removing app data" });
+    expect(describeStafTool("app_records_delete", {}, "done")).toEqual({ kind: "tool", title: "Removed app data" });
   });
 
   test("retries transient HTTP, network, and pre-output stream failures, never retries after output or on non-retryable errors, and aborts during backoff", async () => {

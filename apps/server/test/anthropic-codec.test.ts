@@ -80,8 +80,12 @@ describe("Anthropic Messages codec", () => {
       { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"path":"two"}' } },
       { type: "content_block_stop", index: 2 },
       ...end("tool_use"),
-    ]), { text: (delta) => changes.push(delta), toolStarted: () => changes.push("tool"), item: (item) => items.push(item) });
-    expect(changes).toEqual(["Hello é", "tool", "tool"]);
+    ]), {
+      text: (delta) => changes.push(delta),
+      toolStarted: (name, callId) => changes.push(`tool:${name}:${callId ?? ""}`),
+      item: (item) => items.push(item),
+    });
+    expect(changes).toEqual(["Hello é", "tool:read:toolu_1", "tool:read:toolu_2"]);
     expect(items).toEqual([
       { type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello é" }] },
       { type: "function_call", call_id: "toolu_1", name: "read", arguments: '{"path":"one"}' },

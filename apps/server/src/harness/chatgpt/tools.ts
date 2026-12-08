@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity } from "@staf/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
-import { describeStafTool, firstLine, truncate } from "../activities.ts";
+import { describeStafTool, firstLine, hostOf, truncate } from "../activities.ts";
 
 // The tools of Staf's agent loop. The names and arguments follow Hermes Agent's core tools,
 // so that models see what they already know. Commands run in the agent's sandbox. File
@@ -110,27 +110,72 @@ export const TOOLS = [
 
 class ToolError extends Error {}
 
-/** The kind and title of a step, before the tool runs. */
-export function describeCall(name: string, args: Record<string, unknown>): Pick<Activity, "kind" | "title"> {
-  const text = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : "");
-  const file = basename(text("path")) || "a file";
+/** The kind and title of a step while it runs or after it finishes. */
+export function describeCall(
+  name: string,
+  args: Record<string, unknown>,
+  phase: "running" | "done" = "done",
+): Pick<Activity, "kind" | "title"> {
+  const running = phase === "running";
+  const text = (key: string) => (typeof args[key] === "string" ? (args[key] as string).trim() : "");
+  const file = basename(text("path"));
   switch (name) {
-    case "web_search":
-      return { kind: "search", title: "Searched the web" };
-    case "web_fetch":
-      return { kind: "search", title: "Read a web page" };
-    case "terminal":
-      return { kind: "command", title: `Ran ${firstLine(text("command"))}` };
+    case "web_search": {
+      const query = text("query");
+      return {
+        kind: "search",
+        title: running
+          ? (query ? `Searching the web for ${firstLine(query)}` : "Searching the web")
+          : (query ? `Searched the web: ${firstLine(query)}` : "Searched the web"),
+      };
+    }
+    case "web_fetch": {
+      const firstUrl = Array.isArray(args.urls)
+        ? args.urls.find((url): url is string => typeof url === "string" && URL.parse(url.trim()) !== null)?.trim()
+        : undefined;
+      const host = firstUrl ? hostOf(firstUrl) : "";
+      return {
+        kind: "search",
+        title: running
+          ? (host ? `Reading ${host}` : "Reading a web page")
+          : (host ? `Read ${host}` : "Read a web page"),
+      };
+    }
+    case "terminal": {
+      const cmd = text("command");
+      return {
+        kind: "command",
+        title: running
+          ? (cmd ? `Running ${firstLine(cmd)}` : "Running a command")
+          : (cmd ? `Ran ${firstLine(cmd)}` : "Ran a command"),
+      };
+    }
     case "read_file":
-      return { kind: "file", title: `Read ${file}` };
+      return {
+        kind: "file",
+        title: running ? (file ? `Reading ${file}` : "Reading a file") : `Read ${file || "a file"}`,
+      };
     case "write_file":
-      return { kind: "file", title: `Wrote ${file}` };
+      return {
+        kind: "file",
+        title: running ? (file ? `Writing ${file}` : "Writing a file") : `Wrote ${file || "a file"}`,
+      };
     case "patch":
-      return { kind: "file", title: `Edited ${file}` };
-    case "search_files":
-      return { kind: "search", title: `Searched files: ${firstLine(text("pattern"))}` };
+      return {
+        kind: "file",
+        title: running ? (file ? `Editing ${file}` : "Editing a file") : `Edited ${file || "a file"}`,
+      };
+    case "search_files": {
+      const pat = text("pattern");
+      return {
+        kind: "search",
+        title: running
+          ? (pat ? `Searching files for ${firstLine(pat)}` : "Searching files")
+          : (pat ? `Searched files: ${firstLine(pat)}` : "Searched files"),
+      };
+    }
     default:
-      return describeStafTool(name, args) ?? { kind: "tool", title: `Used ${name}` };
+      return describeStafTool(name, args, phase) ?? { kind: "tool", title: running ? `Using ${name}` : `Used ${name}` };
   }
 }
 

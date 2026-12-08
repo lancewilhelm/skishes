@@ -31,6 +31,21 @@ Desktop is unchanged.
 - **This replaces the full phone drawer** from the entry "The phone sidebar opens in full".
   Phones no longer show the sidebar.
 
+## 2026-12-08. Show descriptive present-tense status messages above the message box
+
+The status row above the message box previously showed only generic labels such as
+**Thinking…** and **Working…**, and tool calls did not appear until the model finished
+streaming their arguments. That left the avatar stuck in the thinking state while a model
+assembled a long tool call, and it hid what the agent was actually doing.
+
+Staf now emits a running activity with a present-tense title as soon as a tool call starts
+streaming, refines that title once the arguments are parsed, and switches to past tense
+when the step finishes. Streaming reasoning summaries also update the running reasoning
+title as each heading completes. The status row above the message box reads those live
+activities, transitions long-running steps into the waiting state after 30 seconds, names
+the latest pending approval or secret request, and briefly holds **Done** or **Couldn't
+finish** for 4 seconds after a reply ends unless the person starts typing.
+
 ## 2026-12-08. Compact on context overflow in-loop and preserve tool history across provider switches
 
 Previously, automatic compaction only ran after feed turns, so a regular thread or a

@@ -27,8 +27,8 @@ export interface ModelRound {
 
 export interface ModelCallbacks {
   text(delta: string): void;
-  /** A tool call started. Its name may be empty when the stream has not sent it yet. */
-  toolStarted(name: string): void;
+  /** A tool call started. Its name or callId may be empty when the stream has not sent them yet. */
+  toolStarted(name: string, callId?: string): void;
   item(item: LoopItem): void;
 }
 

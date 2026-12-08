@@ -89,10 +89,11 @@ export class FakeHarness implements HarnessAdapter {
       });
     }
     const startedAt = Date.now();
+    const query = request.input.slice(0, 60);
     const activity = {
       id: "search-1",
       kind: "search" as const,
-      title: `Searched: ${request.input.slice(0, 60)}`,
+      title: `Searching: ${query}`,
       status: "running" as const,
       startedAt,
     };
@@ -100,7 +101,7 @@ export class FakeHarness implements HarnessAdapter {
     if (await this.wait(delay, request.signal)) return { status: "interrupted" };
     request.emit({
       type: "activity",
-      activity: { ...activity, status: "done", completedAt: Date.now() },
+      activity: { ...activity, title: `Searched: ${query}`, status: "done", completedAt: Date.now() },
     });
 
     if (this.options.fail) return { status: "failed", error: this.options.fail };

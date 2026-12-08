@@ -113,7 +113,7 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
         } else if (content.type === "tool_use" && typeof content.id === "string" && typeof content.name === "string") {
           const initial = object(content.input);
           blocks.set(event.index, { type: "tool", id: content.id, name: content.name, json: initial && Object.keys(initial).length ? JSON.stringify(initial) : "" });
-          callbacks.toolStarted(content.name);
+          callbacks.toolStarted(content.name, content.id);
         } else {
           const block = thinking(content);
           if (!block) throw new Error(`Unsupported Anthropic content block: ${String(content.type)}.`);

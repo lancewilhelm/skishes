@@ -2,7 +2,10 @@
 
 Each agent has an avatar that shows in the sidebar, in the bar above its feed and threads,
 and in its settings. During a reply, the avatar also appears in the status row above the
-message box. That avatar follows the open conversation. An avatar is one of three kinds:
+message box beside a present-tense label for what the agent is currently doing. That row
+follows the open conversation, showing live reasoning headings, running tool steps, pending
+request titles, and a brief **Done** or **Couldn't finish** state when a reply ends. An
+avatar is one of three kinds:
 
 - **Bot** (the default): a small animated body with two eyes, and a smile if the person
   turns one on. It moves with what the agent
@@ -87,6 +90,10 @@ server sends nothing extra. When several things are true, the first one in this 
 | Asleep | No thread has changed for a day. | Eyes shut, dimmed, slow deep breaths. |
 | Idle | Anything else. | Breathes, blinks, and glances a little. |
 
+The status row above the message box uses the same busy and finished states for the open
+conversation. Running steps move to Waiting after 30 seconds, and **Done** or **Couldn't
+finish** stays visible for 4 seconds unless the person starts typing.
+
 Moving from a calm state into a busy one plays one quick nod first. Idle is the most common
 state, so it stays very small: no spins and no hops. The large bot previews in **Profile**
 and the avatar gallery turn a little toward the pointer. Bots respect the system's
@@ -112,7 +119,8 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 - The body's outline clips the eyes and the glow, so neither can leave the body. Each
   shape's view box is sized from the farthest that any state or action carries it, so no
   pose is cut off. A test checks both.
-- `apps/web/src/avatar/mood.ts` turns threads and live events into a state.
+- `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
+  derives the state and label for the composer status row.
 
 ## The gallery
 
