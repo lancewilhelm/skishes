@@ -101,10 +101,8 @@ export function Conversation({
   const proposals = useThreadProposals(threadId);
   const pendingRequests = useThreadPendingRequests(threadId);
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
-  const reply = latestAnswer?.status === "streaming" ? latestAnswer : null;
-  const streaming = reply !== null;
+  const streaming = latestAnswer?.status === "streaming";
   const running = thread?.status === "running" || streaming;
-  const composing = useStore((s) => s.composingTo === agent?.id);
   const [now, setNow] = useState(() => Date.now());
   const currentNow = Math.max(now, Date.now());
   const composerStatus = agent
@@ -113,10 +111,8 @@ export function Conversation({
         pendingRequests,
         pendingCount: thread?.pendingRequests ?? 0,
         now: currentNow,
-        composing,
       })
     : null;
-  const until = composerStatus?.until ?? null;
   const showStatus = composerStatus !== null && agent !== undefined;
   const switches = useSwitchPoints(messages);
   const isPhone = usePhoneLayout();
@@ -124,15 +120,10 @@ export function Conversation({
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
 
   useEffect(() => {
-    if (streaming) {
-      const id = window.setInterval(() => setNow(Date.now()), 1000);
-      return () => window.clearInterval(id);
-    }
-    if (until !== null) {
-      const id = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 16);
-      return () => window.clearTimeout(id);
-    }
-  }, [streaming, until]);
+    if (!streaming) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [streaming]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -270,12 +261,12 @@ function ReplyStatusContent({
   status: ComposerStatus;
   now: number;
 }) {
-  const elapsed = status.startedAt !== null ? Math.max(0, now - status.startedAt) : 0;
+  const elapsed = Math.max(0, now - status.startedAt);
   return (
     <>
       <AgentAvatar agent={agent} size={32} state={status.state} className="reply-status-avatar" />
       <span className="reply-status-label" title={status.label}>{status.label}</span>
-      {status.startedAt !== null && elapsed >= 1000 && (
+      {elapsed >= 1000 && (
         <span className="reply-status-time" aria-hidden="true">· {formatElapsedVerbose(elapsed)}</span>
       )}
     </>

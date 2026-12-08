@@ -14,16 +14,14 @@ export interface ThreadSignal {
 export const WAITING_AFTER_MS = 30_000;
 /** How long a finished or failed reply keeps its look when an avatar first appears. */
 export const DONE_FOR_MS = 4_000;
-export const COMPOSER_ERROR_FOR_MS = 4_000;
 const ERROR_FOR_MS = 10_000;
 /** An agent with no activity for this long looks asleep. */
 export const ASLEEP_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export interface ComposerStatus {
-  state: "thinking" | "working" | "waiting" | "speaking" | "blocked" | "done" | "error";
+  state: "thinking" | "working" | "waiting" | "speaking" | "blocked";
   label: string;
-  startedAt: number | null;
-  until: number | null;
+  startedAt: number;
 }
 
 /** Appends a single ellipsis unless the text already ends with one. */
@@ -37,73 +35,36 @@ export function describeComposerStatus(input: {
   pendingRequests: readonly PendingRequest[];
   pendingCount: number;
   now: number;
-  composing?: boolean;
 }): ComposerStatus | null {
-  const { latestAnswer, pendingRequests, pendingCount, now, composing } = input;
-  if (!latestAnswer) return null;
+  const { latestAnswer, pendingRequests, pendingCount, now } = input;
+  if (latestAnswer?.status !== "streaming") return null;
 
-  if (latestAnswer.status === "streaming") {
-    const pending = pendingRequests.findLast((request) => request.status === "pending");
-    if (pendingCount > 0 || pending) {
-      const title = pending?.title?.trim();
-      return {
-        state: "blocked",
-        label: title ? `Waiting for you · ${title}` : "Waiting for you",
-        startedAt: latestAnswer.createdAt,
-        until: null,
-      };
-    }
-    const step = latestAnswer.activities.findLast((activity) => activity.status === "running");
-    if (step && step.kind === "reasoning") {
-      return {
-        state: "thinking",
-        label: withEllipsis(step.title || "Thinking"),
-        startedAt: latestAnswer.createdAt,
-        until: null,
-      };
-    }
-    if (step) {
-      const waiting = now - step.startedAt > WAITING_AFTER_MS;
-      return {
-        state: waiting ? "waiting" : "working",
-        label: withEllipsis(step.title || "Working"),
-        startedAt: latestAnswer.createdAt,
-        until: null,
-      };
-    }
-    if (latestAnswer.text.trim().length > 0) {
-      return {
-        state: "speaking",
-        label: "Typing…",
-        startedAt: latestAnswer.createdAt,
-        until: null,
-      };
-    }
+  const startedAt = latestAnswer.createdAt;
+  const pending = pendingRequests.findLast((request) => request.status === "pending");
+  if (pendingCount > 0 || pending) {
+    const title = pending?.title?.trim();
     return {
-      state: "thinking",
-      label: "Thinking…",
-      startedAt: latestAnswer.createdAt,
-      until: null,
+      state: "blocked",
+      label: title ? `Waiting for you · ${title}` : "Waiting for you",
+      startedAt,
     };
   }
-
-  if (latestAnswer.status === "complete" || latestAnswer.status === "failed") {
-    if (composing) return null;
-    const completedAt = latestAnswer.completedAt;
-    if (!completedAt) return null;
-    const holdMs = latestAnswer.status === "complete" ? DONE_FOR_MS : COMPOSER_ERROR_FOR_MS;
-    if (now - completedAt < holdMs) {
-      return {
-        state: latestAnswer.status === "complete" ? "done" : "error",
-        label: latestAnswer.status === "complete" ? "Done" : "Couldn't finish",
-        startedAt: null,
-        until: completedAt + holdMs,
-      };
-    }
-    return null;
+  const step = latestAnswer.activities.findLast((activity) => activity.status === "running");
+  if (step?.kind === "reasoning") {
+    return { state: "thinking", label: withEllipsis(step.title || "Thinking"), startedAt };
   }
-
-  return null;
+  if (step) {
+    const waiting = now - step.startedAt > WAITING_AFTER_MS;
+    return {
+      state: waiting ? "waiting" : "working",
+      label: withEllipsis(step.title || "Working"),
+      startedAt,
+    };
+  }
+  if (latestAnswer.text.trim().length > 0) {
+    return { state: "speaking", label: "Typing…", startedAt };
+  }
+  return { state: "thinking", label: "Thinking…", startedAt };
 }
 
 /**

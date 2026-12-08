@@ -4,8 +4,7 @@ Each agent has an avatar that shows in the sidebar, in the bar above its feed an
 and in its settings. During a reply, the avatar also appears in the status row above the
 message box beside a present-tense label for what the agent is currently doing. That row
 follows the open conversation, showing live reasoning headings, running tool steps, pending
-request titles, and a brief **Done** or **Couldn't finish** state when a reply ends. An
-avatar is one of three kinds:
+request titles, and when the agent is typing. An avatar is one of three kinds:
 
 - **Bot** (the default): a small animated body with two eyes, and a smile if the person
   turns one on. It moves with what the agent
@@ -90,9 +89,9 @@ server sends nothing extra. When several things are true, the first one in this 
 | Asleep | No thread has changed for a day. | Eyes shut, dimmed, slow deep breaths. |
 | Idle | Anything else. | Breathes, blinks, and glances a little. |
 
-The status row above the message box uses the same busy and finished states for the open
-conversation. Running steps move to Waiting after 30 seconds, and **Done** or **Couldn't
-finish** stays visible for 4 seconds unless the person starts typing.
+The status row above the message box uses the busy states for the open conversation.
+Running steps move to **Waiting** after 30 seconds. The row clears as soon as the reply
+ends, and any failure appears in the conversation.
 
 Moving from a calm state into a busy one plays one quick nod first. Idle is the most common
 state, so it stays very small: no spins and no hops. The large bot previews in **Profile**

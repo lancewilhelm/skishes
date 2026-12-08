@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Clear the status row when a reply ends
+
+The status row above the message box now clears as soon as the reply ends. Holding
+**Done** or **Couldn't finish** briefly caused the transcript to move again after the
+reply had already settled. Failed replies show their error in the conversation.
+
 ## 2026-12-08. The feed takes its model from the agent's settings
 
 On a phone, the model picker beside **Send** left the feed's message box too little room,

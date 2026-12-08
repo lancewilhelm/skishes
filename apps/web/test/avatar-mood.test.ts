@@ -3,9 +3,7 @@ import type { Message, PendingRequest, ThreadSummary } from "@staf/protocol";
 import {
   agentMood,
   ASLEEP_AFTER_MS,
-  COMPOSER_ERROR_FOR_MS,
   describeComposerStatus,
-  DONE_FOR_MS,
   phaseFromEvent,
   recordPhase,
   WAITING_AFTER_MS,
@@ -110,14 +108,8 @@ describe("describeComposerStatus", () => {
     expect(withEllipsis("Reading a very long name…")).toBe("Reading a very long name…");
   });
 
-  test("returns null when there is no assistant message or the reply was interrupted", () => {
+  test("returns null when there is no assistant message", () => {
     expect(describeComposerStatus({ latestAnswer: undefined, pendingRequests: [], pendingCount: 0, now: NOW })).toBeNull();
-    expect(describeComposerStatus({
-      latestAnswer: message({ status: "interrupted", completedAt: NOW - 100 }),
-      pendingRequests: [],
-      pendingCount: 0,
-      now: NOW,
-    })).toBeNull();
   });
 
   test("tracks thinking, live reasoning headings, working, waiting, blocked, and speaking while streaming", () => {
@@ -127,7 +119,6 @@ describe("describeComposerStatus", () => {
       state: "thinking",
       label: "Thinking…",
       startedAt: NOW - 500,
-      until: null,
     });
 
     expect(describeComposerStatus({
@@ -141,7 +132,6 @@ describe("describeComposerStatus", () => {
       state: "thinking",
       label: "Checking the pantry…",
       startedAt: NOW - 1500,
-      until: null,
     });
 
     expect(describeComposerStatus({
@@ -155,7 +145,6 @@ describe("describeComposerStatus", () => {
       state: "working",
       label: "Reading plan.md…",
       startedAt: NOW - 2000,
-      until: null,
     });
 
     expect(describeComposerStatus({
@@ -169,7 +158,6 @@ describe("describeComposerStatus", () => {
       state: "waiting",
       label: "Running bun test…",
       startedAt: NOW - WAITING_AFTER_MS - 5000,
-      until: null,
     });
 
     expect(describeComposerStatus({
@@ -189,7 +177,6 @@ describe("describeComposerStatus", () => {
       state: "blocked",
       label: "Waiting for you · Send email to Alex",
       startedAt: NOW - 3000,
-      until: null,
     });
 
     expect(describeComposerStatus({
@@ -201,7 +188,6 @@ describe("describeComposerStatus", () => {
       state: "blocked",
       label: "Waiting for you",
       startedAt: NOW - 3000,
-      until: null,
     });
 
     expect(describeComposerStatus({
@@ -211,53 +197,18 @@ describe("describeComposerStatus", () => {
       state: "speaking",
       label: "Typing…",
       startedAt: NOW - 2000,
-      until: null,
     });
   });
 
-  test("holds done and error briefly after completion, expires them, and clears when composing", () => {
-    const doneAt = NOW - 1000;
-    const completed = message({ status: "complete", completedAt: doneAt });
-    expect(describeComposerStatus({ latestAnswer: completed, pendingRequests: [], pendingCount: 0, now: NOW })).toEqual({
-      state: "done",
-      label: "Done",
-      startedAt: null,
-      until: doneAt + DONE_FOR_MS,
-    });
-    expect(describeComposerStatus({
-      latestAnswer: completed,
-      pendingRequests: [],
-      pendingCount: 0,
-      now: doneAt + DONE_FOR_MS,
-    })).toBeNull();
-    expect(describeComposerStatus({
-      latestAnswer: completed,
-      pendingRequests: [],
-      pendingCount: 0,
-      now: NOW,
-      composing: true,
-    })).toBeNull();
-
-    const failedAt = NOW - 1000;
-    const failed = message({ status: "failed", completedAt: failedAt });
-    expect(describeComposerStatus({ latestAnswer: failed, pendingRequests: [], pendingCount: 0, now: NOW })).toEqual({
-      state: "error",
-      label: "Couldn't finish",
-      startedAt: null,
-      until: failedAt + COMPOSER_ERROR_FOR_MS,
-    });
-    expect(describeComposerStatus({
-      latestAnswer: failed,
-      pendingRequests: [],
-      pendingCount: 0,
-      now: failedAt + COMPOSER_ERROR_FOR_MS,
-    })).toBeNull();
-    expect(describeComposerStatus({
-      latestAnswer: failed,
-      pendingRequests: [],
-      pendingCount: 0,
-      now: NOW,
-      composing: true,
-    })).toBeNull();
-  });
+  test.each(["complete", "failed", "interrupted"] as const)(
+    "clears immediately when a reply is %s",
+    (status) => {
+      expect(describeComposerStatus({
+        latestAnswer: message({ status, createdAt: NOW - 1000, completedAt: NOW }),
+        pendingRequests: [],
+        pendingCount: 0,
+        now: NOW,
+      })).toBeNull();
+    },
+  );
 });
