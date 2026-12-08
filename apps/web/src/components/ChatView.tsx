@@ -140,10 +140,11 @@ export function Conversation({
   });
 
   // Load older messages while the reader is near the top, or while the messages do not fill the view.
+  // A failed page does not change the messages, so it waits for the reader to scroll before it retries.
   useEffect(() => {
     const el = scroller.current;
-    if (el && threadId && earlier && !loadingEarlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
-  }, [threadId, messages, earlier, loadingEarlier]);
+    if (el && threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
+  }, [threadId, messages, earlier]);
 
   const onScroll = () => {
     const el = scroller.current;
