@@ -344,10 +344,11 @@ thread.
 
 ## Creating and editing agents
 
-Click **New agent** (`+`) at the top of the sidebar to create an agent. Click the edit
-button on an agent row to open its agent panel. There you can change an agent's name,
-default provider, model, reasoning level, fast mode, and instructions. Staf names the
-folder after the agent, for example `morning-paper` for "Morning Paper".
+Click **New agent** (`+`) at the top of the sidebar to create an agent. To edit an agent,
+select it in the sidebar, then click or tap its name or avatar in the header. The
+**Profile** section lets you change the agent's name, default provider, model, reasoning
+level, fast mode, and instructions. Staf names the folder after the agent, for example
+`morning-paper` for "Morning Paper".
 
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
 Staf to use the switch. Changes apply when you save the profile and start the next answer.
@@ -377,7 +378,7 @@ again.
 
 ## Scheduled tasks
 
-Open an agent's panel from the sidebar and switch to the **Scheduled tasks** tab to create,
+Select the agent's name or avatar in the header and switch to **Scheduled tasks** to create,
 edit, pause, delete, or run scheduled tasks for that agent. A task can run daily (or on
 chosen weekdays) at a local time of day, on a fixed minute or hour interval, or once at a
 chosen date and time.
@@ -405,8 +406,8 @@ menu button in the top-left corner to reach the same sidebar.
   dot means that one of the agent's conversations waits for you, such as an approval. A
   blue dot means that one has memory proposals to review.
 - **Collapse the sidebar** with the button at the top left. Select an avatar to switch
-  agents. Choose **Expand sidebar** to see previews and reach agent settings and the
-  account menu. Staf remembers the layout in this browser.
+  agents. Choose **Expand sidebar** to see previews and reach the account menu.
+  Staf remembers the layout in this browser.
 - **Read the feed.** The feed is a chat with the agent. It also shows a card for each
   scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
   The notice links to that thread.

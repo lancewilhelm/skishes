@@ -27,7 +27,7 @@ in either place settles both.
 
 ## How to get to it (user POV)
 
-- The agent's window: `Edit Staf` in the sidebar, then the `Connections` section. The `Discord` card
+- Choose `Edit Staf` in the agent's header, then `Connections`. The `Discord` card
   has `Discord bot token` and `Connect Discord`. The `Slack` card has `Slack bot token`,
   `Slack app-level token`, and `Connect Slack`. A connected card has the switches
   `Discord bot is on` and `Send scheduled task results to Discord` (and the Slack versions), plus

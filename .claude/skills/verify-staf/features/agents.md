@@ -20,7 +20,7 @@ feed.
 - The `New agent` button next to `Search` at the top of the sidebar.
 - The agent's row in `navigation: Agents`. Its name joins the agent's name, the time of its
   feed's latest message, and that message, such as `Staf now You: verify ping one`.
-- The `Edit <name>` button next to each agent's row.
+- The agent's name and avatar in the header form the `Edit <name>` button.
 - The `Delete` button at the bottom of an agent's Profile section. Every agent has one.
 
 ## Driving it with staf-verify
@@ -37,14 +37,16 @@ Preconditions:
   `$V browser fill --role textbox --name Instructions --value "Answer in one line."`, then
   `$V browser click --role button --name "Create agent"`. The dialog becomes
   `dialog: Verify Bot settings`, and `$V browser eval 'location.pathname'` prints
-  `/a/verify-bot`. The sidebar has a `Verify Bot` row, `button: Edit Verify Bot`, and
+  `/a/verify-bot`. The sidebar has a `Verify Bot` row and
   `group: Verify Bot's open threads` with `button: All threads · 0`.
 - **See the sections.** Take a snapshot. `navigation: Agent sections` lists `Profile`,
   `Scheduled tasks`, `Memory`, `Tools`, `Connections`, and `Artifacts`.
 - **Close.** Run `$V browser click --role button --name "Close agent settings"`. The agent's
-  empty feed stays open: the header has `heading: Verify Bot` and `tablist: Verify Bot` with
-  `tab: Feed` and `tab: Threads`, and the page shows `heading: Verify Bot` again above the
-  `Message` box.
+  empty feed stays open. The header has `heading: Verify Bot` with `button: Edit Verify Bot`
+  and `tablist: Verify Bot` with `tab: Feed`, `tab: Threads`, and `tab: Apps`. The page
+  shows `heading: Verify Bot` again above the `Message` box.
+- **Reopen Profile.** Run `$V browser click --role button --name "Edit Verify Bot"`.
+  The `dialog: Verify Bot settings` opens on `Profile`. Close the dialog.
 - **Empty Threads tab.** Run `$V browser click --role tab --name Threads`, then
   `$V browser wait --text "No threads with Verify Bot yet. A message below starts one."`. The
   address is `/a/verify-bot/threads`, and the header has `button: New thread`.
@@ -54,7 +56,8 @@ Preconditions:
 - **Proof.** Save a snapshot to `evidence/agents/created.aria.txt`. Then read the second view:
   `cat "$STAF_VERIFY_RUN/home/people/default/agents/verify-bot/AGENTS.md"` prints
   `Answer in one line.`, and `agent.json` in that folder has `"name": "Verify Bot"`.
-- **Delete.** Run `$V browser click --role button --name "Edit Verify Bot"`, then
+- **Delete.** Select the `Verify Bot` row in the sidebar, then run
+  `$V browser click --role button --name "Edit Verify Bot"` and
   `$V browser click --role button --name Delete`. Staf's confirm dialog opens. Its name is
   `Delete Verify Bot?`, because the agent has no threads (its feed does not count), and its text
   says `Its workspace moves to Staf's trash folder.` Run

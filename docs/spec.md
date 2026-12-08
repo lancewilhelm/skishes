@@ -347,8 +347,7 @@ Each slice is used live before the next one starts.
        selects. The dark palette uses a near-black page with lighter panels and message bubbles.
    - 1e: agents in the sidebar. Done.
      - The left sidebar lists the agents above the conversations, with a `+` button to
-       create an agent and a hover edit button on each agent, both of which open
-       Settings → Agents. Picking an agent starts a new chat with it and marks it as the
+       create an agent. Picking an agent starts a new chat with it and marks it as the
        current agent.
      - Conversations in the sidebar filter to the current agent by default, so that
        clicking an agent shows its conversations at once. When there is more than one
@@ -378,8 +377,8 @@ Each slice is used live before the next one starts.
        bars only in the installed app (`display-mode: standalone`), because recent iOS
        versions blur a band below the status bar in Home Screen web apps.
      - **Agent settings panel:** Move agent creation, editing, and deletion out of global
-       Settings into a dedicated slide-over panel opened from the sidebar, structured with
-       a section nav (**Profile** now, ready for **Scheduled tasks** and **Memory**). Keep
+       Settings into a dedicated slide-over panel with a section nav (**Profile** now,
+       ready for **Scheduled tasks** and **Memory**). Keep
        global Settings focused on **Providers**, **Appearance**, and (later) **People**.
    - 2b: unified Inbox, settle/unsettle state, sidebar modes, and message attachments. Done.
      - **Unified Inbox and sidebar modes:** Add `source` (`"chat"` or `"schedule"`) and
@@ -718,7 +717,9 @@ Inbox and the two sidebar modes.
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
-  the tabs sit at the right edge of the screen with space for the safe area.
+  the tabs sit at the right edge of the screen with space for the safe area. Click or tap
+  the avatar or name to open the agent's **Profile**. On a device with a mouse, the
+  cursor changes to a pointer when you hover over either one.
 - **Threads tab.** The Threads tab lists every thread for the agent, open and settled, with
   where each one started. It has a search box when there are threads to search.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message

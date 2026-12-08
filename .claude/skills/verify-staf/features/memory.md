@@ -19,7 +19,7 @@ section or with `staf memory`. Both surfaces show the same entries.
 
 ## How to get to it (user POV)
 
-- `Edit <agent name>` next to the agent's row in the sidebar, then `Memory` under Agent sections.
+- `Edit <agent name>` in the agent's header, then `Memory` under Agent sections.
 - `staf memory`, `staf memory add`, `staf memory edit`, and `staf memory rm` in a terminal.
 - `staf memory approve`, `staf memory reject`, and `staf memory limits` in a terminal.
 - The `Pending proposals` list and the `Limits and reminders` section in the Memory section.

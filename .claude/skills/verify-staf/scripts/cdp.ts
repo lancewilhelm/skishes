@@ -223,8 +223,6 @@ async function center(cdp: Cdp, backendNodeId: number): Promise<{ x: number; y: 
 
 async function click(cdp: Cdp, backendNodeId: number): Promise<void> {
   await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId });
-  // Hover first, the way a person does. Some buttons, such as Edit beside an agent, have no
-  // size until the pointer is over their row, so hover the row and aim again once they show.
   const first = await center(cdp, backendNodeId);
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: first.x, y: first.y });
   await Bun.sleep(200);

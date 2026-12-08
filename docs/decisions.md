@@ -10,6 +10,12 @@ down to a few letters per line. The web app now sizes table columns around whole
 words. Each table that exceeds the available width scrolls within its message. On
 narrow touch screens, **Swipe to see more** appears below tables that overflow.
 
+## 2026-12-07. Open agent settings from the header
+
+The agent's name and avatar open **Profile** on **Feed**, **Threads**, and **Apps**.
+This keeps the sidebar focused on switching agents and makes **Profile** accessible
+with the sidebar collapsed. The pointer is the only hover cue.
+
 ## 2026-12-07. The phone sidebar opens in full
 
 The phone drawer opens with agent names and the full set of controls. The button at
