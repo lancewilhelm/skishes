@@ -1,23 +1,31 @@
-import type { Message } from "@staf/protocol";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import type { AgentSummary, Message } from "@staf/protocol";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LocalVoiceCall, type CallStatus } from "../voice-call.ts";
-import { Icon } from "./Icon.tsx";
+import type { AvatarState } from "../avatar/engine.ts";
+import { AgentAvatar } from "./AgentAvatar.tsx";
+import { useNow } from "../hooks.ts";
+import { useVoiceTranscript, VoiceTranscriptDialog } from "./VoiceTranscript.tsx";
+import { Icon, type IconName } from "./Icon.tsx";
 
 type Display = { kind: "idle" } | { kind: "call"; status: CallStatus } | { kind: "error"; message: string };
 
 export const HeaderCallSlot = createContext<{ element: HTMLDivElement | null } | null>(null);
 
-export function VoiceCall({ threadId, messages, running, isPhone, onActiveCall }: {
+export function VoiceCall({ threadId, agent, messages, running, onReviewRequest, isPhone, onActiveCall }: {
   threadId: string;
   messages: readonly Message[];
   running: boolean;
+  onReviewRequest: (() => void) | undefined;
+  agent: AgentSummary;
   isPhone: boolean;
   onActiveCall: (callId: string | null) => void;
 }) {
   const slot = useContext(HeaderCallSlot);
   const active = useRef<LocalVoiceCall | null>(null);
   const [display, setDisplay] = useState<Display>({ kind: "idle" });
+
+  const startButton = useRef<HTMLButtonElement>(null);
 
   function close() {
     if (!active.current) return;
@@ -29,6 +37,7 @@ export function VoiceCall({ threadId, messages, running, isPhone, onActiveCall }
   function end() {
     close();
     setDisplay({ kind: "idle" });
+    requestAnimationFrame(() => startButton.current?.focus());
   }
 
   useEffect(() => {
@@ -71,43 +80,91 @@ export function VoiceCall({ threadId, messages, running, isPhone, onActiveCall }
     }
   }
 
-  const headerButtonClass = isPhone ? "icon-button mobile-icon-button" : "icon-button";
-  const startButton = (
-    <button type="button" className={slot ? headerButtonClass : "chat-pill"}
-      aria-label="Start call" title={slot ? "Start call" : undefined}
-      disabled={running || display.kind === "call"} onClick={start}>
-      <Icon name="call" size={slot ? 20 : 15} />{!slot && " Start call"}
+  if (display.kind === "call" && active.current) {
+    return <ActiveCall call={active.current} status={display.status} agent={agent} threadId={threadId}
+      messages={messages} onReviewRequest={onReviewRequest} onEnd={end} />;
+  }
+
+  const label = `Call ${agent.name}`;
+  const handset = (
+    <button type="button" ref={startButton} className={isPhone ? "icon-button mobile-icon-button" : "icon-button"}
+      aria-label={label} title={label} disabled={running} onClick={start}>
+      <Icon name="call" size={20} />
     </button>
   );
+  return <>
+    {slot ? slot.element && createPortal(handset, slot.element) : handset}
+    {display.kind === "error" && <p className="voice-call-error" role="alert">{display.message}</p>}
+  </>;
+}
+
+function CallDuration({ startedAt }: { startedAt: number }) {
+  const now = useNow(1000);
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  return <span className="call-duration">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>;
+}
+
+function ActiveCall({ call, status, agent, threadId, messages, onReviewRequest, onEnd }: {
+  call: LocalVoiceCall;
+  status: CallStatus;
+  agent: AgentSummary;
+  threadId: string;
+  messages: readonly Message[];
+  onReviewRequest: (() => void) | undefined;
+  onEnd: () => void;
+}) {
+  const [compact, setCompact] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const transcript = useVoiceTranscript(threadId, call.id, messages.filter((m) => m.voiceCallId === call.id), showTranscript);
+  const resize = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { resize.current?.focus({ preventScroll: true }); }, [compact]);
+
+  const states = {
+    Connecting: ["Connecting…", "Opening the microphone.", "idle", "clock"],
+    Listening: muted ? ["Microphone muted", "Unmute to speak.", "idle", "muted"]
+      : ["Listening to you", "Speak when you’re ready.", "listening", "audio"],
+    Transcribing: ["Transcribing…", "Turning your words into text.", "working", "note"],
+    "Waiting for reply": [`${agent.name} is thinking`, "Waiting for a reply.", "thinking", "more"],
+    Speaking: [`${agent.name} is speaking`, muted ? "Your microphone is muted." : "Speak to interrupt.", "speaking", "audio"],
+  } satisfies Record<CallStatus, [string, string, AvatarState, IconName]>;
+  const [label, hint, mood, icon] = states[status];
+  const statusLine = <div className="call-status" role="status"><Icon name={icon} size={18} />{label}</div>;
+  const avatar = <div className="call-orbit"><AgentAvatar agent={agent} size={compact ? 34 : 84} state={mood} /></div>;
+  const clock = <span className="call-session"><Icon name="call" size={15} />Voice call · <CallDuration startedAt={call.startedAt} /></span>;
+  const resizeLabel = compact ? "Expand call" : "Minimize";
+  const resizeButton = <button className="call-resize" ref={resize} type="button" onClick={() => setCompact(!compact)}
+    aria-label={resizeLabel} title={resizeLabel}><Icon name={compact ? "external" : "down"} size={18} />{!compact && resizeLabel}</button>;
+  function control(name: string, glyph: IconName, click: () => void, extra = "", disabled = false) {
+    return <button className={`call-control ${extra}`} type="button" onClick={click} aria-label={name} title={name} disabled={disabled}>
+      <span><Icon name={glyph} size={21} /></span>{(!compact || extra === "hang-up") && name}
+    </button>;
+  }
+  const controls = <div className="call-controls">
+    {control(muted ? "Unmute" : "Mute", muted ? "muted" : "mic", () => {
+      call.setMuted(!muted);
+      setMuted(!muted);
+    }, muted ? "is-muted" : "", status === "Connecting")}
+    {compact ? resizeButton : control("Transcript", "note", () => setShowTranscript(true))}
+    {control("End call", "end-call", onEnd, "hang-up")}
+  </div>;
   return (
-    <>
-      {slot?.element && createPortal(startButton, slot.element)}
-      {!isPhone && display.kind === "call" ? (
-        <section className="feed-card active-voice-call" aria-label="Voice call">
-          <span className="active-voice-call-icon"><Icon name="call" size={24} /></span>
-          <div className="active-voice-call-details">
-            <div className="active-voice-call-title">
-              {display.status === "Connecting" ? "Starting voice call" : "Call in progress"}
-            </div>
-            <div className="active-voice-call-status" role="status">{display.status}</div>
-          </div>
-          <button type="button" className="button danger end-call" onClick={end}>
-            <Icon name="end-call" size={16} /> End call
-          </button>
-        </section>
-      ) : (!slot || display.kind !== "idle") && (
-        <div className={`voice-call${slot && display.kind === "call" ? " mobile-call-active" : ""}`}>
-          {display.kind === "call" ? (
-            <>
-              <button type="button" className="chat-pill end-call" onClick={end}>
-                <Icon name="end-call" size={15} /> End call
-              </button>
-              <span className="field-note" role="status">{display.status}</span>
-            </>
-          ) : !slot && startButton}
-          {display.kind === "error" && <span className="field-note" role="alert">{display.message}</span>}
+    <section className={compact ? "call-dock" : "call-screen"} aria-label={`Voice call with ${agent.name}`}>
+      {compact ? <>
+        {avatar}<div className="call-dock-status">{clock}{statusLine}</div>
+      </> : <>
+        <div className="call-top">{clock}{resizeButton}</div>
+        <div className="call-center">
+          {avatar}<h1>{agent.name}</h1>{statusLine}<p>{hint}</p>
+          {onReviewRequest && <button className="button" type="button" onClick={() => {
+            setCompact(true);
+            onReviewRequest();
+          }}>Review request in chat</button>}
         </div>
-      )}
-    </>
+      </>}
+      {controls}
+      {showTranscript && <VoiceTranscriptDialog transcript={transcript} agentName={agent.name}
+        onClose={() => setShowTranscript(false)} />}
+    </section>
   );
 }

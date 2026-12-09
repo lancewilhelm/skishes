@@ -16,7 +16,7 @@ export async function openMicrophone({
   onSpeech: () => void;
   onUtterance: (audio: ArrayBuffer) => void;
   onEnded: () => void;
-}): Promise<void> {
+}): Promise<{ setMuted(muted: boolean): void }> {
   await context.audioWorklet.addModule("/voice-capture.js");
   signal.throwIfAborted();
   const stream = await requestMicrophone(signal);
@@ -45,8 +45,9 @@ export async function openMicrophone({
   let utterance: Float32Array[] | null = null;
   let loud = 0;
   let quiet = 0;
+  let muted = false;
   capture.port.onmessage = ({ data }: MessageEvent<unknown>) => {
-    if (!(data instanceof Float32Array) || signal.aborted) return;
+    if (!(data instanceof Float32Array) || muted || signal.aborted) return;
     const rms = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
     if (utterance) {
       utterance.push(data);
@@ -68,6 +69,15 @@ export async function openMicrophone({
         onSpeech();
       }
     }
+  };
+  return {
+    setMuted(next) {
+      muted = next;
+      for (const track of tracks) track.enabled = !muted;
+      leading = [];
+      utterance = null;
+      loud = quiet = 0;
+    },
   };
 }
 
