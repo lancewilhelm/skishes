@@ -1220,16 +1220,17 @@ with an NVIDIA GPU, the owner can choose CUDA for Pocket TTS playback. Parakeet
 transcription runs on the CPU. Staf changes the device after the new setup passes.
 
 In **Settings → Labs**, turn on **Local voice calls** to get a **Start call** button
-in an agent's feed and in its existing threads. On the mobile feed, the handset
-appears in the header. Tap the agent's name or avatar for its menu. On desktop
-and in mobile threads, start a call above the message box. The browser asks for
-microphone access. After you pause, Parakeet transcribes what you said and Staf
-sends it to the agent in the open conversation.
+in an agent's feed and in its existing threads. The handset appears in the header
+on desktop and in the mobile feed. Tap the agent's name or avatar for its menu
+on the mobile feed. In mobile threads, start a call above the message box. The
+browser asks for microphone access. After you pause, Parakeet transcribes what
+you said and Staf sends it to the agent in the open conversation.
 Pocket TTS reads the agent's reply aloud as text arrives. In Labs, choose and
 preview Alba, Fantine, or Paul. Alba is the default. Speak to stop playback. If
 the agent is still working, Staf queues your follow-up until the turn ends.
-Approvals remain available during the call. **End call** or leaving the
-conversation releases the microphone.
+On desktop, a live call card above the message box shows the current status and
+an **End call** button. Approvals remain available during the call. **End call**
+or leaving the conversation releases the microphone.
 
 After a call with spoken messages, Staf shows one **Voice call** card in the feed
 or thread where it started. **Open transcript** shows both sides of the call.

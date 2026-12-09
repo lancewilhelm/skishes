@@ -15,7 +15,7 @@ import type { Page, View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { MobileFeedCallSlot } from "./VoiceCall.tsx";
+import { HeaderCallSlot } from "./VoiceCall.tsx";
 
 /** The way back from an app that All pages or Search opened. */
 export interface AppReturn {
@@ -75,9 +75,9 @@ export function MobileAgentSurface({
       />
       <div className="main-body">
         {notices}
-        <MobileFeedCallSlot.Provider value={callInHeader ? { element: callSlot } : null}>
+        <HeaderCallSlot.Provider value={callInHeader ? { element: callSlot } : null}>
           {page}
-        </MobileFeedCallSlot.Provider>
+        </HeaderCallSlot.Provider>
       </div>
       {agent && sheetView === view && (
         <AgentSheet

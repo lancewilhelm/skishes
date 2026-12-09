@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { usePhoneLayout } from "../hooks.ts";
 import {
   dismissError,
@@ -24,6 +25,7 @@ import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
+import { HeaderCallSlot } from "./VoiceCall.tsx";
 
 export function App() {
   const isPhone = usePhoneLayout();
@@ -34,6 +36,7 @@ export function App() {
   const agentId = useStore((s) => s.view.agentId);
   const settings = useStore((s) => s.settings);
   const agentPanel = useStore((s) => s.agentPanel);
+  const [callSlot, setCallSlot] = useState<HTMLDivElement | null>(null);
   // The walkthrough shows while the person has no agents, and through its last step.
   const onboarding = useStore((s) => s.onboarding !== null || (s.agentsLoaded && s.agents.length === 0));
 
@@ -91,10 +94,12 @@ export function App() {
         <>
           <Sidebar />
           <div className="main">
-            <ViewHeader />
+            <ViewHeader callSlot={setCallSlot} />
             <div className="main-body">
               <Notices />
-              {pageView}
+              <HeaderCallSlot.Provider value={{ element: callSlot }}>
+                {pageView}
+              </HeaderCallSlot.Provider>
             </div>
           </div>
         </>
@@ -118,7 +123,7 @@ const AGENT_TABS = [
  * agent. An open app shows its name, a way back to the Pages tab, and its Chat, Source, and
  * History buttons.
  */
-function ViewHeader() {
+function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) => void }) {
   const view = useStore((s) => s.view);
   const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
   const name = agent?.name ?? "Staf";
@@ -132,6 +137,7 @@ function ViewHeader() {
   });
   const appPanel = useStore((s) => s.appPanel);
   const sourceOpen = useStore((s) => s.appSource);
+  const localVoice = useStore((s) => s.preferences.localVoice);
   const { page } = view;
   const back = (
     <button
@@ -178,6 +184,7 @@ function ViewHeader() {
               </button>
             ))}
           </div>
+          {localVoice && <div className="view-head-call" ref={page.kind === "feed" ? callSlot : undefined} />}
         </div>
       </header>
     );
@@ -191,6 +198,7 @@ function ViewHeader() {
           {thread && <ThreadOrigin source={thread.source} size={14} />}
           <h1 className="view-head-title">{thread?.title ?? "Thread"}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
+          {localVoice && <div className="view-head-call" ref={callSlot} />}
         </>
       ) : page.kind === "new-thread" ? (
         <>

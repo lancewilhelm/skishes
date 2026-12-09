@@ -584,6 +584,16 @@ textarea:focus-visible {
   gap: inherit;
 }
 
+.view-head-call {
+  flex: 0 0 36px;
+  min-height: 36px;
+}
+
+.view-head-call .icon-button:disabled {
+  background: transparent;
+  color: var(--faint);
+}
+
 .view-head-title {
   flex: 1;
   min-width: 56px;
@@ -7341,6 +7351,53 @@ button.link {
 
 .voice-call button {
   flex-shrink: 0;
+}
+
+.active-voice-call {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  min-height: 84px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border-color: color-mix(in srgb, var(--ok-text) 35%, var(--line));
+}
+
+.active-voice-call-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.active-voice-call-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.active-voice-call-title {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.active-voice-call-status {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.active-voice-call .end-call {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  background: var(--error-bg);
 }
 
 .mobile-call-active {

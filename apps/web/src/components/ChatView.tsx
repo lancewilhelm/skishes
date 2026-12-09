@@ -122,9 +122,9 @@ export function Conversation({
         now: currentNow,
       })
     : null;
-  const showStatus = composerStatus !== null && agent !== undefined;
-  const switches = useSwitchPoints(messages);
   const isPhone = usePhoneLayout();
+  const showStatus = composerStatus !== null && agent !== undefined && (isPhone || activeCallId === null);
+  const switches = useSwitchPoints(messages);
   const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
 
@@ -277,7 +277,14 @@ export function Conversation({
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
           {threadId && allowVoice && localVoice && (
-            <VoiceCall key={threadId} threadId={threadId} messages={messages} running={running} onActiveCall={setActiveCallId} />
+            <VoiceCall
+              key={threadId}
+              threadId={threadId}
+              messages={messages}
+              running={running}
+              isPhone={isPhone}
+              onActiveCall={setActiveCallId}
+            />
           )}
           <Composer
             agentId={thread?.agentId ?? agentId}

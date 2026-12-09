@@ -6,15 +6,16 @@ import { Icon } from "./Icon.tsx";
 
 type Display = { kind: "idle" } | { kind: "call"; status: CallStatus } | { kind: "error"; message: string };
 
-export const MobileFeedCallSlot = createContext<{ element: HTMLDivElement | null } | null>(null);
+export const HeaderCallSlot = createContext<{ element: HTMLDivElement | null } | null>(null);
 
-export function VoiceCall({ threadId, messages, running, onActiveCall }: {
+export function VoiceCall({ threadId, messages, running, isPhone, onActiveCall }: {
   threadId: string;
   messages: readonly Message[];
   running: boolean;
+  isPhone: boolean;
   onActiveCall: (callId: string | null) => void;
 }) {
-  const slot = useContext(MobileFeedCallSlot);
+  const slot = useContext(HeaderCallSlot);
   const active = useRef<LocalVoiceCall | null>(null);
   const [display, setDisplay] = useState<Display>({ kind: "idle" });
 
@@ -70,16 +71,31 @@ export function VoiceCall({ threadId, messages, running, onActiveCall }: {
     }
   }
 
+  const headerButtonClass = isPhone ? "icon-button mobile-icon-button" : "icon-button";
   const startButton = (
-    <button type="button" className={slot ? "icon-button mobile-icon-button" : "chat-pill"}
-      aria-label="Start call" disabled={running || display.kind === "call"} onClick={start}>
+    <button type="button" className={slot ? headerButtonClass : "chat-pill"}
+      aria-label="Start call" title={slot ? "Start call" : undefined}
+      disabled={running || display.kind === "call"} onClick={start}>
       <Icon name="call" size={slot ? 20 : 15} />{!slot && " Start call"}
     </button>
   );
   return (
     <>
       {slot?.element && createPortal(startButton, slot.element)}
-      {(!slot || display.kind !== "idle") && (
+      {!isPhone && display.kind === "call" ? (
+        <section className="feed-card active-voice-call" aria-label="Voice call">
+          <span className="active-voice-call-icon"><Icon name="call" size={24} /></span>
+          <div className="active-voice-call-details">
+            <div className="active-voice-call-title">
+              {display.status === "Connecting" ? "Starting voice call" : "Call in progress"}
+            </div>
+            <div className="active-voice-call-status" role="status">{display.status}</div>
+          </div>
+          <button type="button" className="button danger end-call" onClick={end}>
+            <Icon name="end-call" size={16} /> End call
+          </button>
+        </section>
+      ) : (!slot || display.kind !== "idle") && (
         <div className={`voice-call${slot && display.kind === "call" ? " mobile-call-active" : ""}`}>
           {display.kind === "call" ? (
             <>

@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Show the live call in the desktop conversation
+
+The desktop feed and thread headers show a handset when local voice is on. During
+the call, a card above the message box displays the current status and provides
+an **End call** button. The card stays visible while you scroll the conversation.
+
 ## 2026-12-09. Group spoken turns in a voice call card
 
 The mobile feed header uses the handset when local voice is on. The agent's name
