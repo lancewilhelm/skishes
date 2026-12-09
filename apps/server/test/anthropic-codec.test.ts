@@ -50,6 +50,26 @@ describe("Anthropic Messages codec", () => {
     });
   });
 
+  test("leaves out blank text that another provider stored, such as an answer that was only a reaction", () => {
+    const { messages } = encodeAnthropic({
+      model: "claude-test", instructions: "System", allowTools: true, tools: [],
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Thanks!" }] },
+        { type: "function_call", call_id: "a", name: "react", arguments: '{"emoji":"👍"}' },
+        { type: "function_call_output", call_id: "a", output: "Reacted." },
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: "" }] },
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Next question" }] },
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: " \n" }, { type: "output_text", text: "Answer" }] },
+      ],
+    });
+    expect(messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "Thanks!" }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "a", name: "react", input: { emoji: "👍" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "Reacted." }, { type: "text", text: "Next question" }] },
+      { role: "assistant", content: [{ type: "text", text: "Answer" }] },
+    ]);
+  });
+
   test("honors maxOutputTokens and keeps messages and tools free of cache_control for Claude Subscription", () => {
     const encoded = encodeAnthropic({
       model: "claude-test",

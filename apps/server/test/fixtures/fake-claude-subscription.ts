@@ -25,6 +25,13 @@ assert.equal("max_tokens" in extraBody, false);
 assert.equal(JSON.stringify(extraBody).includes("cache_control"), false);
 const { messages, tools } = extraBody;
 assert(tools.some((tool: { name: string }) => tool.name === "read_file"));
+if (args.includes("api-error")) {
+  // Claude Code reports an API rejection as a synthetic assistant message with an error code.
+  const text = "API Error: 400 messages: text content blocks must be non-empty";
+  console.log(JSON.stringify({ type: "assistant", error: "invalid_request", message: { model: "<synthetic>", content: [{ type: "text", text }] } }));
+  console.log(JSON.stringify({ type: "result", is_error: true, result: text }));
+  process.exit(0);
+}
 
 const event = (event: Record<string, unknown>) => console.log(JSON.stringify({ type: "stream_event", event }));
 const block = (content_block: Record<string, unknown>, index = 0) => {

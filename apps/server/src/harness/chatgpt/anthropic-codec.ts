@@ -46,7 +46,9 @@ export function encodeAnthropic(input: ModelRequest, settings: ModelSettings = {
         const part = object(value);
         if (!part) continue;
         if ((part.type === "input_text" || part.type === "output_text") && typeof part.text === "string") {
-          blocks.push({ type: "text", text: part.text });
+          // Anthropic rejects a text block that has no visible text. Other providers can store one,
+          // such as a ChatGPT answer that was only a reaction.
+          if (part.text.trim()) blocks.push({ type: "text", text: part.text });
         } else if (part.type === "input_image" && typeof part.image_url === "string") {
           const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(part.image_url);
           if (!match) throw new Error("Anthropic requires a supported base64 image data URL.");

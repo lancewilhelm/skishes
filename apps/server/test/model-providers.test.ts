@@ -174,6 +174,27 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
   }
 });
 
+test("Claude Subscription shows the reason that Claude Code gives for a rejected request", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-subscription-error-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const cwd = join(root, "workspace");
+    mkdirSync(cwd);
+    const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription([...claudeFixture, "api-error"]) });
+    const outcome = await loop.runTurn({
+      sessionId: null, input: "Hi", cwd, instructions: "Answer briefly.", model: null, effort: null, fast: false,
+      access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
+    });
+    expect(outcome).toMatchObject({
+      status: "failed",
+      error: "Claude Code rejected the request: API Error: 400 messages: text content blocks must be non-empty",
+    });
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Claude Subscription requires a Claude account sign-in", async () => {
   const subscription = new ClaudeSubscription([...claudeFixture, "api-key"]);
   expect(await subscription.status()).toMatchObject({ ready: false, signedIn: false });

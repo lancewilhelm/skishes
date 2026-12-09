@@ -31,6 +31,8 @@ const CLAUDE_MODELS: ModelInfo[] = [
 ].map((model) => ({ ...model, efforts: CLAUDE_EFFORTS, defaultEffort: "medium" }));
 
 const MIN_VERSION = "2.1.337";
+/** How much of Claude Code's own error text Staf shows. */
+const MAX_DETAIL = 500;
 const LOGIN_HINT = "Run claude auth login on the host as the user running Staf.";
 const CLEAN_ENV = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "CLAUDE_CONFIG_DIR"];
 
@@ -157,10 +159,7 @@ async function* claudeEvents(stdout: ReadableStream<Uint8Array>): AsyncGenerator
     if (!row || typeof row !== "object" || !("type" in row)) continue;
     if (row.type === "stream_event" && "event" in row) yield row.event;
     if (row.type === "assistant" && "error" in row) {
-      const detail =
-        "message" in row && row.message && typeof row.message === "object"
-          ? JSON.stringify(row.message)
-          : "";
+      const detail = claudeErrorText("message" in row ? row.message : undefined);
       switch (row.error) {
         case "authentication_failed": throw new Error(`Claude Code could not sign in. ${LOGIN_HINT}`);
         case "rate_limit": throw new Error("Claude reached its usage limit. Check your Claude account for the reset time.");
@@ -169,15 +168,29 @@ async function* claudeEvents(stdout: ReadableStream<Uint8Array>): AsyncGenerator
           if (detail && isOverflowErrorMessage(detail)) {
             throw new Error("Claude Code rejected the request because the prompt is too long.");
           }
-          throw new Error("Claude Code rejected the request. Check your Claude plan and update Claude Code.");
+          throw new Error(detail
+            ? `Claude Code rejected the request: ${detail}`
+            : "Claude Code rejected the request. Check your Claude plan and update Claude Code.");
       }
     }
     if (row.type === "result" && "is_error" in row && row.is_error === true) {
-      const resultText = "result" in row && typeof row.result === "string" ? row.result : "";
+      const resultText = "result" in row && typeof row.result === "string" ? row.result.trim() : "";
       if (resultText && isOverflowErrorMessage(resultText)) {
-        throw new Error(`Claude Code stopped because the prompt is too long: ${resultText.slice(0, 300)}`);
+        throw new Error(`Claude Code stopped because the prompt is too long: ${resultText.slice(0, MAX_DETAIL)}`);
       }
-      throw new Error("Claude Code stopped before completing the request. Check your Claude plan and update Claude Code.");
+      throw new Error(resultText
+        ? `Claude Code stopped before completing the request: ${resultText.slice(0, MAX_DETAIL)}`
+        : "Claude Code stopped before completing the request. Check your Claude plan and update Claude Code.");
     }
   }
+}
+
+/** The text that Claude Code put in its error message, such as "API Error: 400 ...". */
+function claudeErrorText(message: unknown): string {
+  if (!message || typeof message !== "object" || !("content" in message) || !Array.isArray(message.content)) return "";
+  const text = message.content
+    .map((block: unknown) => block && typeof block === "object" && "text" in block && typeof block.text === "string" ? block.text : "")
+    .join(" ")
+    .trim();
+  return text.slice(0, MAX_DETAIL);
 }
