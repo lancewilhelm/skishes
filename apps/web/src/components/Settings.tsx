@@ -839,7 +839,7 @@ function SecretsPane() {
 function LabsPane({ isOwner }: { isOwner: boolean }) {
   const contextStats = useStore((s) => s.preferences.contextStats);
   return (
-    <div className="appearance-pane">
+    <div className="appearance-pane labs-pane">
       <h3>Labs</h3>
       <LocalVoiceLab isOwner={isOwner} />
       <Switch
@@ -903,7 +903,7 @@ function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
   }
 
   return (
-    <div>
+    <div className="lab-settings">
       <Switch
         label="Local voice calls"
         on={localVoice}
@@ -931,7 +931,7 @@ function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
         </p>
       )}
       {isOwner && (setup?.cudaAvailable || setup?.activeDevice === "cuda") && (
-        <div>
+        <div className="lab-settings">
           <label className="field">
             <span>Playback device</span>
             <select value={device} disabled={busy || state === "installing" || state === "unavailable"}

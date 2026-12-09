@@ -3763,6 +3763,23 @@ button.link {
   margin-top: 22px;
 }
 
+.labs-pane,
+.lab-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.labs-pane {
+  gap: 18px;
+}
+
+.labs-pane > h3,
+.lab-settings > .field-note,
+.lab-settings > .provider-actions {
+  margin: 0;
+}
+
 .top-padding-setting {
   display: grid;
   gap: 6px;
@@ -6268,20 +6285,6 @@ button.link {
   .delegation-log {
     padding: 16px 14px 20px;
   }
-}
-
-.computers-lab-settings {
-  margin-top: 18px;
-}
-
-.computers-lab-settings h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.computer-setup {
-  margin-top: 1rem;
 }
 
 .computer-actions,

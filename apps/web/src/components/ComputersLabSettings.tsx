@@ -31,21 +31,21 @@ export function ComputersLabSettings() {
 
   const setup = lab?.setup;
   return (
-    <div className="computers-lab-settings">
+    <div className="lab-settings">
       {error && <p role="alert" className="field-note">{error}</p>}
-      {!lab && !error && <p role="status">Checking this host…</p>}
+      {!lab && !error && <p role="status" className="field-note">Checking this host…</p>}
       {lab && (
-        <article className="tool-card">
+        <>
           <Switch on={lab.enabled} disabled={busy} label="Agent computers" onChange={(enabled) => void change(() => api.setComputerLab(enabled))}>
-            <h3>Agent computers</h3>
-            <p className="tool-card-desc">Give selected agents a Linux browser that you can watch live. Each agent needs its own permission in Tools.</p>
+            <strong>Agent computers</strong>
+            <span className="field-note">Give selected agents a Linux browser that you can watch live. Each agent needs its own permission in Tools.</span>
           </Switch>
           {setup?.state === "unsupported" && <p className="field-note">{setup.reason}</p>}
           {lab.enabled && setup?.state === "ready" && (
             <p role="status" className="field-note">Packages are installed. Enable Computer in an agent’s Tools settings.</p>
           )}
           {lab.enabled && setup && "packages" in setup && (
-            <div className="computer-setup">
+            <div className="lab-settings">
               <p className="field-note">Staf installs these packages on the host. {setup.packages.join(", ")}.</p>
               {setup.state === "failed" && <p className="field-note" role="alert">{setup.reason}</p>}
               <div className="computer-actions">
@@ -59,7 +59,7 @@ export function ComputersLabSettings() {
               )}
             </div>
           )}
-        </article>
+        </>
       )}
     </div>
   );
