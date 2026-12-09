@@ -57,19 +57,30 @@ export function summaryParts(
   messages: Array<Pick<Message, "role" | "text" | "createdAt"> & { activities?: readonly Activity[] }>,
   limit = SUMMARY_INPUT_LENGTH,
 ): string[][] {
-  const parts: string[][] = [];
-  let part: string[] = [];
-  let length = 0;
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!;
+  const turns: string[] = [];
+  for (const message of messages) {
     const tag = message.role === "user" ? "person" : message.role === "card" ? "staf-update" : "assistant";
     const steps = formatActivities(message.activities);
     const body = [...steps, ...(message.text.trim() ? [message.text.trim()] : [])].join("\n");
     if (!body) continue;
     const open = `<${tag} at="${new Date(message.createdAt).toISOString()}">\n`;
     const close = `\n</${tag}>`;
-    let turn = `${open}${body}${close}`;
-    if (turn.length > limit) turn = `${open}${truncateBlock(body, limit - open.length - close.length - 20)}${close}`;
+    const turn = `${open}${body}${close}`;
+    turns.push(turn.length > limit ? `${open}${truncateBlock(body, limit - open.length - close.length - 20)}${close}` : turn);
+  }
+  return groupParts(turns, limit);
+}
+
+/**
+ * Groups turns, oldest first, into parts of at most `limit` characters each. Every turn must
+ * already fit in a part. Past `MAX_SUMMARY_PARTS` parts, the oldest turns are left out.
+ */
+function groupParts(turns: readonly string[], limit: number): string[][] {
+  const parts: string[][] = [];
+  let part: string[] = [];
+  let length = 0;
+  for (let index = turns.length - 1; index >= 0; index--) {
+    const turn = turns[index]!;
     if (length + turn.length > limit && part.length > 0) {
       parts.unshift(part);
       if (parts.length >= MAX_SUMMARY_PARTS) return parts;
@@ -256,15 +267,17 @@ export function splitHistoryForCompaction<T>(
 
 /**
  * Formats LoopItem[] history for summarization, keeping condensed tool calls and truncated
- * tool outputs while capping total prompt size to fit within the model's context window.
+ * tool outputs, in parts that each fit one summary request. A part takes up to about half
+ * of the model's context window (four characters a token), so that an overflowing
+ * conversation needs only a few requests. Returns null when there is nothing to summarize.
  */
-export function summaryInputFromLoopItems(
+export function summaryPartsFromLoopItems(
   items: readonly unknown[],
   options?: { contextWindow?: number },
-): string | null {
-  const maxInputChars =
+): string[][] | null {
+  const limit =
     options?.contextWindow && Number.isFinite(options.contextWindow) && options.contextWindow > 0
-      ? Math.max(MIN_SUMMARY_INPUT_LENGTH, Math.min(SUMMARY_INPUT_LENGTH, Math.floor(options.contextWindow * 2)))
+      ? Math.max(MIN_SUMMARY_INPUT_LENGTH, Math.floor(options.contextWindow * 2))
       : SUMMARY_INPUT_LENGTH;
 
   const entries: string[] = [];
@@ -285,22 +298,7 @@ export function summaryInputFromLoopItems(
     }
   }
   if (entries.length === 0) return null;
-
-  const kept: string[] = [];
-  let length = 0;
-  for (let index = entries.length - 1; index >= 0; index--) {
-    let entry = entries[index]!;
-    if (kept.length === 0 && entry.length > maxInputChars) {
-      entry = truncateBlock(entry, maxInputChars);
-    } else if (length + entry.length > maxInputChars) {
-      break;
-    }
-    kept.unshift(entry);
-    length += entry.length;
-  }
-  if (kept.length === 0) return null;
-
-  return `<conversation>\n${kept.join("\n")}\n</conversation>\n\nWrite the summary.`;
+  return groupParts(entries.map((entry) => (entry.length > limit ? truncateBlock(entry, limit - 20) : entry)), limit);
 }
 
 /** True when a provider error message indicates context-window or prompt-length overflow. */

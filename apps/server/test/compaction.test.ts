@@ -6,7 +6,7 @@ import {
   summaryInput,
   summaryParts,
   MAX_SUMMARY_PARTS,
-  summaryInputFromLoopItems,
+  summaryPartsFromLoopItems,
 } from "../src/compaction.ts";
 
 describe("compaction helpers", () => {
@@ -75,7 +75,7 @@ describe("compaction helpers", () => {
     expect(splitHistoryForCompaction([items[0]!], { preserveItem: items[0]! })).toBeNull();
   });
 
-  test("summaryInputFromLoopItems condenses tool calls, truncates outputs, replaces images, and respects contextWindow", () => {
+  test("summaryPartsFromLoopItems condenses tool calls, truncates outputs, replaces images, and sizes parts to contextWindow", () => {
     const items = [
       {
         type: "message",
@@ -91,8 +91,10 @@ describe("compaction helpers", () => {
       { type: "message", role: "assistant", content: [{ type: "output_text", text: "Found the root cause." }] },
     ];
 
-    const prompt = summaryInputFromLoopItems(items, { contextWindow: 16_000 });
-    expect(prompt).not.toBeNull();
+    const parts = summaryPartsFromLoopItems(items, { contextWindow: 16_000 });
+    expect(parts).not.toBeNull();
+    for (const part of parts!) expect(part.join("\n").length).toBeLessThan(35_000);
+    const prompt = parts!.flat().join("\n");
     expect(prompt!).toContain("Check the huge log.");
     expect(prompt!).toContain("[attached image]");
     expect(prompt!).toContain('<tool-call name="terminal">');
@@ -100,11 +102,10 @@ describe("compaction helpers", () => {
     expect(prompt!).toContain("… [truncated]");
     expect(prompt!).toContain("Found the root cause.");
     expect(prompt!).not.toContain("opaque-secret-blob");
-    expect(prompt!.length).toBeLessThan(35_000);
 
-    expect(summaryInputFromLoopItems([{ type: "compaction", encrypted_content: "secret" }])).toBeNull();
+    expect(summaryPartsFromLoopItems([{ type: "compaction", encrypted_content: "secret" }])).toBeNull();
     expect(
-      summaryInputFromLoopItems([
+      summaryPartsFromLoopItems([
         { type: "compaction", encrypted_content: "secret" },
         { type: "message", role: "user", content: [{ type: "input_text", text: "Visible" }] },
       ]),

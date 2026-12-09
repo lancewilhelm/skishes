@@ -8,7 +8,8 @@ import {
   splitHistoryForCompaction,
   SUMMARY_INSTRUCTIONS,
   SUMMARY_TIMEOUT_MS,
-  summaryInputFromLoopItems,
+  summaryInput,
+  summaryPartsFromLoopItems,
 } from "../../compaction.ts";
 import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
@@ -417,19 +418,22 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                   preserveItem: submittedInput,
                 });
                 if (split) {
-                  const summaryPrompt = summaryInputFromLoopItems(split.head, { contextWindow: target.contextWindow });
-                  if (summaryPrompt) {
-                    const summarySignal = AbortSignal.any([request.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
+                  const summaryParts = summaryPartsFromLoopItems(split.head, { contextWindow: target.contextWindow });
+                  if (summaryParts) {
+                    // Each part is merged into the summary so far, oldest first. A failed part leaves no summary.
                     let summaryText = "";
                     try {
-                      summaryText = await this.complete({
-                        model: target.model,
-                        instructions: SUMMARY_INSTRUCTIONS,
-                        input: summaryPrompt,
-                        signal: summarySignal,
-                      });
+                      for (const part of summaryParts) {
+                        summaryText = await this.complete({
+                          model: target.model,
+                          instructions: SUMMARY_INSTRUCTIONS,
+                          input: summaryInput(summaryText, part),
+                          signal: AbortSignal.any([request.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
+                        });
+                      }
                     } catch (summaryError) {
                       if (request.signal.aborted) throw summaryError;
+                      summaryText = "";
                     }
                     if (summaryText) {
                       const summarySuffix = split.tail.length === 0

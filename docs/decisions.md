@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Overflow summaries read the whole conversation
+
+When a conversation overflows the model's context window, Staf summarizes the older turns
+mid-reply. That summary read only the newest 200,000 characters, so on a 500,000-token
+model, which holds about 2,000,000 characters, the start of the conversation never reached
+it. Now it reads the older turns in parts of up to half the context window, oldest first,
+and merges each part into the summary so far, as feed summaries do. A 500,000-token model
+needs about two requests. Past eight parts, the oldest turns are left out, which bounds how
+long the person waits.
+
+Why: a script that builds a 1,850,000-character history found that the opening facts did
+not reach the summarizer before this change and did after it.
+
 ## 2026-12-08. Use local speech for voice calls
 
 Local voice calls start off in Labs. Staf uses Parakeet for transcription and

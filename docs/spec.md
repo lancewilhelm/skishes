@@ -696,7 +696,11 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      `context_length_exceeded`, or a pre-output stream overflow error), the loop compacts
      older turns and tool steps in-loop while keeping the active request, opaque checkpoints,
      and recent tool-call pairs intact, verifies that the summary shrinks estimated tokens,
-     and persists the compacted history in SQLite once the retry succeeds. Switching between
+     and persists the compacted history in SQLite once the retry succeeds. The summary reads
+     the older turns in parts of up to half the model's context window (200,000 characters
+     when the window is unknown), oldest first, and merges each part into the summary so far,
+     so that facts from the start of the conversation survive. Past eight parts, the oldest
+     turns are left out, and a failed part leaves the turn uncompacted. Switching between
      native-loop providers carries over the session's structured `loop_items` with
      provider-specific reasoning items stripped, falling back to plain-text handoff when an
      opaque provider compaction checkpoint or a newer summary card is present.
