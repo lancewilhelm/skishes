@@ -58,6 +58,12 @@ full-text search (FTS5) over the messages that Staf already stores. Hermes has t
 tool (`session_search`). The Staf tool `read_thread` then reads one of those threads a page
 at a time. Both tools see only the person's own threads with that agent.
 
+A message matches when it has any of the query's words, and BM25 ranks messages that have
+more of them first. Common words such as "what" and "my" are left out unless the query has
+nothing else, and the index uses Porter stemming, so "weddings" finds "wedding". A quoted
+phrase must appear as written. Before December 2026, every word had to appear in the same
+message, so a natural question such as "what degree did I graduate with" found nothing.
+
 ## How memory is written
 
 1. **The agent saves it.** The Staf tool `memory` adds, changes, or removes an entry in

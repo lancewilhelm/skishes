@@ -42,7 +42,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -466,6 +466,19 @@ export class Store {
     if (version < 27) this.migrateToV27();
     if (version < 28) this.migrateToV28();
     if (version < 29) this.migrateToV29();
+    if (version < 30) this.migrateToV30();
+  }
+
+  /** Rebuilds the message search index with Porter stemming, so that "weddings" finds "wedding". */
+  private migrateToV30(): void {
+    this.db.transaction(() => {
+      this.db.run("DROP TRIGGER IF EXISTS messages_fts_insert");
+      this.db.run("DROP TRIGGER IF EXISTS messages_fts_delete");
+      this.db.run("DROP TRIGGER IF EXISTS messages_fts_update");
+      this.db.run("DROP TABLE IF EXISTS messages_fts");
+      this.createMessageSearch("porter unicode61 remove_diacritics 2");
+      this.db.run("PRAGMA user_version = 30");
+    })();
   }
 
   private migrateToV29(): void {
@@ -851,29 +864,34 @@ export class Store {
 
   private migrateToV8(): void {
     this.db.transaction(() => {
-      this.db.run(`
-        CREATE VIRTUAL TABLE messages_fts USING fts5(
-          text,
-          content='messages',
-          content_rowid='rowid',
-          tokenize='unicode61 remove_diacritics 2'
-        )`);
-      this.db.run(`
-        CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
-          INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);
-        END`);
-      this.db.run(`
-        CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN
-          INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
-        END`);
-      this.db.run(`
-        CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
-          INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
-          INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);
-        END`);
-      this.db.run("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')");
+      this.createMessageSearch("unicode61 remove_diacritics 2");
       this.db.run("PRAGMA user_version = 8");
     })();
+  }
+
+  /** Creates the full-text index of messages and the triggers that keep it current. */
+  private createMessageSearch(tokenize: string): void {
+    this.db.run(`
+      CREATE VIRTUAL TABLE messages_fts USING fts5(
+        text,
+        content='messages',
+        content_rowid='rowid',
+        tokenize='${tokenize}'
+      )`);
+    this.db.run(`
+      CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
+        INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);
+      END`);
+    this.db.run(`
+      CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN
+        INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+      END`);
+    this.db.run(`
+      CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
+        INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+        INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);
+      END`);
+    this.db.run("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')");
   }
 
   private migrateToV7(): void {
@@ -3684,13 +3702,24 @@ export function publicScheduledTask(task: StoredScheduledTask): ScheduledTask {
   return summary;
 }
 
+/** Common words that would match almost every message, so a query leaves them out. */
+const SEARCH_STOPWORDS = new Set(
+  ("a about after all also am an and any are as at be been before but by can could did do does " +
+    "ever for from had has have how i i'm if in into is it it's its just me my of on or our so " +
+    "than that the their them then there these they this to us was we were what when where which " +
+    "who whom why will with would you your").split(" "),
+);
+
 /**
- * Turns a plain search string into a safe FTS5 MATCH expression by quoting each phrase
- * or token so that punctuation such as hyphens, colons, or apostrophes never triggers
- * an FTS5 syntax error.
+ * Turns a plain search string into a safe FTS5 MATCH expression. Each word or quoted phrase is
+ * quoted, so that punctuation such as hyphens, colons, or apostrophes never causes an FTS5
+ * syntax error. Terms are joined with OR, so a message matches when it has any of them, and
+ * BM25 ranks messages with more of the terms first. Common words are left out unless the
+ * query has nothing else.
  */
 export function buildFtsQuery(raw: string): string {
   const parts: string[] = [];
+  const common: string[] = [];
   const pattern = /"([^"]+)"|(\S+)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(raw)) !== null) {
@@ -3698,9 +3727,12 @@ export function buildFtsQuery(raw: string): string {
     if (!token) continue;
     // Skip pure punctuation tokens that unicode61 tokenizes to nothing.
     if (!/[\p{L}\p{N}]/u.test(token)) continue;
-    parts.push(`"${token.replaceAll('"', '""')}"`);
+    const quoted = `"${token.replaceAll('"', '""')}"`;
+    const isPhrase = match[1] !== undefined;
+    if (!isPhrase && SEARCH_STOPWORDS.has(token.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ""))) common.push(quoted);
+    else parts.push(quoted);
   }
-  return parts.join(" ");
+  return (parts.length ? parts : common).join(" OR ");
 }
 
 /** The public view of an attachment, without its path on disk. */

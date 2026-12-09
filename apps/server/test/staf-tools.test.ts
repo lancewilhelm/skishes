@@ -476,8 +476,26 @@ describe("Native conversation_search and FTS5", () => {
   });
 
   test("buildFtsQuery quotes tokens safely and skips pure punctuation", () => {
-    expect(buildFtsQuery('morning-intel "exact phrase" ???')).toBe('"morning-intel" "exact phrase"');
+    expect(buildFtsQuery('morning-intel "exact phrase" ???')).toBe('"morning-intel" OR "exact phrase"');
     expect(buildFtsQuery("   ---   ")).toBe("");
+  });
+
+  test("buildFtsQuery leaves out common words unless nothing else is left", () => {
+    expect(buildFtsQuery("What did I say about my sister's wedding?")).toBe('"say" OR "sister\'s" OR "wedding?"');
+    expect(buildFtsQuery('"what is it"')).toBe('"what is it"');
+    expect(buildFtsQuery("what is it")).toBe('"what" OR "is" OR "it"');
+  });
+
+  test("search matches any of the words, ranks fuller matches first, and stems", () => {
+    const dir = mkdtempSync(join(tmpdir(), "staf-fts-stem-"));
+    const store = new Store(join(dir, "staf.db"));
+    const thread = store.createThread({ title: "Plans", agentId: "default", harness: "codex", model: null, effort: null, fast: false });
+    const both = store.addMessage({ threadId: thread.id, role: "user", text: "My sister Jenna's wedding is in June", status: "complete" });
+    const one = store.addMessage({ threadId: thread.id, role: "user", text: "We went to two weddings last year", status: "complete" });
+    store.addMessage({ threadId: thread.id, role: "user", text: "Nothing relevant here", status: "complete" });
+    const hits = store.searchMessages("default", "when is Jenna's wedding");
+    expect(hits.map((hit) => hit.messageId)).toEqual([both.id, one.id]);
+    store.close();
   });
 });
 

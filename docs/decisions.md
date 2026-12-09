@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Conversation search matches any word, with stemming
+
+`conversation_search` and `fleet_search_conversations` used to need every word of the query in
+one message, and they matched words only exactly. A natural query such as "graduated degree
+university" found nothing, so agents had to guess single keywords. Now a message matches when
+it has any of the query's words, BM25 ranks messages that have more of them first, common
+words such as "what" and "my" are left out, and the index uses Porter stemming. Schema version
+30 rebuilds the index.
+
+Why: on a 60-question LongMemEval-S benchmark with gpt-6.1-terra, the agent answered 73.3% of
+the questions before this change and 83.3% after it, with the same model and the same
+questions.
+
 ## 2026-12-08. Show saved pages with thumbnails
 
 Staf calls saved apps Pages. The grid and reply cards show the saved HTML and inline
