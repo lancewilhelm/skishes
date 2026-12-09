@@ -61,7 +61,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
+| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats** and **Local voice calls**. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -1205,13 +1205,24 @@ Staf checks ownership and the active session for every frame. It serves frames o
 demand and keeps them out of the transcript and browser cache. Keyboard and mouse
 takeover and native desktop app controls are **Planned**.
 
+### Local voice calls
+
+In **Settings → Labs**, turn on **Local voice calls** to get a **Start call** button
+in a thread. The browser asks for microphone access. After you pause, Parakeet
+transcribes the utterance and Staf sends it as a normal message in that thread.
+Pocket TTS reads the agent's reply aloud as text arrives. In Labs, choose and
+preview Alba, Fantine, or Paul. Alba is the default. Speak to stop playback. If
+the agent is still working, Staf queues your follow-up until the turn ends.
+Approvals remain available in the conversation. **End call** or leaving the thread
+releases the microphone.
+
+The speech process runs on the Staf host and listens on loopback. Staf stores the
+same text that it stores for a typed conversation. The browser and speech process
+hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
+
 ### Product backlog
 
-**Voice-to-voice conversations are planned.** Tap a dot in a thread and speak.
-The agent replies aloud when you pause. You can interrupt it by speaking and
-continue the conversation without tapping Send between turns.
-
-The remaining ideas have no assigned slice or release date.
+These ideas have no assigned slice or release date.
 
 - **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware
   browser with breadcrumbs, text/Markdown/YAML preview and editing, and file upload).

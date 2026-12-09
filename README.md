@@ -53,6 +53,9 @@ In another terminal:
 ./dist/staf chat
 ```
 
+For hands-free conversations that stay in a Staf thread, set up
+[local voice calls](docs/deployment.md#local-voice-calls).
+
 ## Development
 
 ```sh

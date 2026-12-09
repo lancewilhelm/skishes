@@ -224,6 +224,49 @@ export class StafClient {
     return this.request("GET", "/api/preferences");
   }
 
+  async checkLocalVoice(signal: AbortSignal): Promise<void> {
+    await this.voiceRequest("/api/voice", signal);
+  }
+
+  async transcribeVoice(audio: ArrayBuffer, signal: AbortSignal): Promise<string> {
+    const response = await this.voiceRequest("/api/voice/transcribe", signal, { data: audio, type: "application/octet-stream" });
+    const result: unknown = await response.json();
+    if (!result || typeof result !== "object" || !("text" in result) || typeof result.text !== "string") {
+      throw new StafApiError(502, "Staf did not return a transcript.");
+    }
+    return result.text;
+  }
+
+  async synthesizeVoice(text: string, signal: AbortSignal): Promise<ArrayBuffer> {
+    const response = await this.voiceRequest("/api/voice/speak", signal, { data: text, type: "text/plain" });
+    return response.arrayBuffer();
+  }
+
+  private async voiceRequest(
+    path: string,
+    signal: AbortSignal,
+    body?: { data: ArrayBuffer | string; type: string },
+  ): Promise<Response> {
+    const headers: Record<string, string> = { "x-staf-client": "1" };
+    if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
+    if (body) headers["content-type"] = body.type;
+    const response = await this.fetchImpl(this.baseUrl + path, {
+      method: body ? "POST" : "GET",
+      headers,
+      body: body?.data,
+      cache: "no-store",
+      signal,
+    });
+    if (!response.ok) {
+      const error: unknown = await response.json().catch(() => null);
+      const detail = error && typeof error === "object" && "error" in error && typeof error.error === "string"
+        ? error.error
+        : "Local voice is unavailable.";
+      throw new StafApiError(response.status, detail);
+    }
+    return response;
+  }
+
   updatePreferences(input: UpdatePreferencesRequest): Promise<UserPreferences> {
     return this.request("PATCH", "/api/preferences", input);
   }

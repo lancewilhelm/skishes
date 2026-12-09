@@ -1,6 +1,8 @@
 import {
   GOOGLE_SERVICES,
+  LOCAL_SPEECH_VOICES,
   STAF_TOOL_CATALOG,
+  isLocalSpeechVoice,
   type FontPreference,
   type GoogleServiceId,
   type HarnessInfo,
@@ -834,9 +836,22 @@ function SecretsPane() {
 
 function LabsPane({ isOwner }: { isOwner: boolean }) {
   const contextStats = useStore((s) => s.preferences.contextStats);
+  const localVoice = useStore((s) => s.preferences.localVoice);
   return (
     <div className="appearance-pane">
       <h3>Labs</h3>
+      <Switch
+        label="Local voice calls"
+        on={localVoice}
+        disabled={false}
+        onChange={(on) => void updatePreferences({ localVoice: on })}
+      >
+        <strong>Local voice calls</strong>
+        <span className="field-note">
+          Start a hands-free call in a thread. This uses the local speech process on your Staf host.
+        </span>
+      </Switch>
+      {localVoice && <LocalSpeechSettings />}
       <Switch
         label="Chat context stats"
         on={contextStats}
@@ -849,6 +864,94 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
         </span>
       </Switch>
       {isOwner && <ComputersLabSettings />}
+    </div>
+  );
+}
+
+function LocalSpeechSettings() {
+  const voice = useStore((s) => s.preferences.localSpeechVoice);
+  const [saving, setSaving] = useState(false);
+
+  async function selectVoice(value: string) {
+    if (!isLocalSpeechVoice(value)) return;
+    setSaving(true);
+    try {
+      await updatePreferences({ localSpeechVoice: value });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div>
+      <label className="field">
+        <span>Voice for local calls</span>
+        <select value={voice} disabled={saving} onChange={(event) => void selectVoice(event.target.value)}>
+          {Object.entries(LOCAL_SPEECH_VOICES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <VoiceSample key={voice} disabled={saving} />
+    </div>
+  );
+}
+
+function VoiceSample({ disabled }: { disabled: boolean }) {
+  const active = useRef<AbortController | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function play() {
+    const session = new AbortController();
+    active.current = session;
+    setPlaying(true);
+    setError("");
+    const player = new Audio();
+    let url: string | undefined;
+    session.signal.addEventListener("abort", () => {
+      player.pause();
+      player.removeAttribute("src");
+      if (url) URL.revokeObjectURL(url);
+    }, { once: true });
+    function stop() {
+      if (active.current !== session) return;
+      session.abort();
+      active.current = null;
+      setPlaying(false);
+    }
+
+    try {
+      const clip = await api.synthesizeVoice("Hello. This is how I'll sound in your Staf calls.", session.signal);
+      if (session.signal.aborted) return;
+      url = URL.createObjectURL(new Blob([clip], { type: "audio/wav" }));
+      player.src = url;
+      player.addEventListener("ended", stop, { once: true });
+      player.addEventListener("error", () => {
+        if (!session.signal.aborted) setError("The browser could not play the voice sample.");
+        stop();
+      }, { once: true });
+      await player.play();
+    } catch (cause) {
+      if (!session.signal.aborted) setError(cause instanceof Error ? cause.message : "The voice sample failed.");
+      stop();
+    }
+  }
+
+  return (
+    <div className="provider-actions">
+      <button type="button" className="button" disabled={disabled} onClick={() => {
+        if (playing) {
+          active.current?.abort();
+          active.current = null;
+          setPlaying(false);
+        } else {
+          void play();
+        }
+      }}>
+        {playing ? "Stop sample" : "Play sample"}
+      </button>
+      {error && <span className="field-note" role="alert">{error}</span>}
     </div>
   );
 }

@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Use local speech for voice calls
+
+Local voice calls start off in Labs. Staf uses Parakeet for transcription and
+Pocket TTS for playback through a process that the host owner runs on the same
+machine. Each utterance goes through the existing chat turn, so the person keeps
+their current model and the agent keeps its normal permissions and approvals.
+Pocket TTS was preferred in a same-text listening comparison. Each person can
+choose and preview Alba, Fantine, or Paul in Labs. Alba is the default.
+
 ## 2026-12-08. Feed summaries read the whole stretch and keep lasting facts
 
 A feed's summary used to read only the newest 200,000 characters of the messages since the

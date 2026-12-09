@@ -7330,3 +7330,15 @@ button.link {
     animation: none;
   }
 }
+.voice-call {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.voice-call button {
+  flex-shrink: 0;
+}

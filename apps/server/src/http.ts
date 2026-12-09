@@ -7,6 +7,7 @@ import {
   MAX_THREAD_TITLE_LENGTH,
   type GoogleServiceId,
   isFontPreference,
+  isLocalSpeechVoice,
   isMemoryBlock,
   isStafToolId,
   isReaction,
@@ -65,6 +66,7 @@ import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
+import { localVoice, voiceCapture } from "./voice.ts";
 
 export interface HttpOptions {
   providerSettings: ModelProviderSettings;
@@ -243,6 +245,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/health": {
       GET: publicApi(() => json({ version: VERSION } satisfies HealthInfo)),
     },
+    "/api/voice": {
+      GET: api((req, _server, ctx) => localVoice(req, "health", options.store.getPreferences(ctx.person.id))),
+    },
+    "/api/voice/transcribe": {
+      POST: api((req, _server, ctx) => localVoice(req, "transcribe", options.store.getPreferences(ctx.person.id))),
+    },
+    "/api/voice/speak": {
+      POST: api((req, _server, ctx) => localVoice(req, "speak", options.store.getPreferences(ctx.person.id))),
+    },
+    "/voice-capture.js": { GET: publicApi(voiceCapture) },
     "/api/harnesses": {
       GET: api(async (_req, _server, ctx) => {
         const list = await Promise.all([...options.harnesses.values()].map(probeHarness));
@@ -1579,6 +1591,14 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
       throw new ChatError(400, "contextStats must be true or false.");
     }
     patch.contextStats = body.contextStats;
+  }
+  if (body.localVoice !== undefined) {
+    if (typeof body.localVoice !== "boolean") throw new ChatError(400, "localVoice must be true or false.");
+    patch.localVoice = body.localVoice;
+  }
+  if (body.localSpeechVoice !== undefined) {
+    if (!isLocalSpeechVoice(body.localSpeechVoice)) throw new ChatError(400, "Unknown local speech voice.");
+    patch.localSpeechVoice = body.localSpeechVoice;
   }
   return patch;
 }

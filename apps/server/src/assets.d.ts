@@ -17,3 +17,8 @@ declare module "*.webmanifest" {
   const path: string;
   export default path;
 }
+
+declare module "*.worklet.js" {
+  const source: string;
+  export default source;
+}

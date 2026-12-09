@@ -11,11 +11,19 @@ export const FONT_PREFERENCES: readonly FontPreference[] = [
   "fraunces",
   "serif",
 ];
+export const LOCAL_SPEECH_VOICES = {
+  alba: "Alba",
+  fantine: "Fantine",
+  paul: "Paul",
+} as const;
+export type LocalSpeechVoice = keyof typeof LOCAL_SPEECH_VOICES;
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
   font: "sans",
   sidebarThreads: false,
   contextStats: false,
+  localVoice: false,
+  localSpeechVoice: "alba",
 };
 
 const THEME_SET = new Set<string>(THEME_PREFERENCES);
@@ -27,6 +35,10 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 
 export function isFontPreference(value: unknown): value is FontPreference {
   return typeof value === "string" && FONT_SET.has(value);
+}
+
+export function isLocalSpeechVoice(value: unknown): value is LocalSpeechVoice {
+  return typeof value === "string" && Object.hasOwn(LOCAL_SPEECH_VOICES, value);
 }
 
 /**

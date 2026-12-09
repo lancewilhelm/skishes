@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import {
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_PREFERENCES,
+  isLocalSpeechVoice,
   isThemePreference,
   readFontPreference,
   type Activity,
@@ -2647,6 +2648,8 @@ export class Store {
       font: patch.font ?? current.font,
       sidebarThreads: patch.sidebarThreads ?? current.sidebarThreads,
       contextStats: patch.contextStats ?? current.contextStats,
+      localVoice: patch.localVoice ?? current.localVoice,
+      localSpeechVoice: patch.localSpeechVoice ?? current.localSpeechVoice,
     };
     this.db
       .query(
@@ -3376,6 +3379,8 @@ function normalizePreferences(value: unknown): UserPreferences {
     font: readFontPreference(data.font, data.heroFont),
     sidebarThreads: typeof data.sidebarThreads === "boolean" ? data.sidebarThreads : DEFAULT_PREFERENCES.sidebarThreads,
     contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,
+    localVoice: typeof data.localVoice === "boolean" ? data.localVoice : DEFAULT_PREFERENCES.localVoice,
+    localSpeechVoice: isLocalSpeechVoice(data.localSpeechVoice) ? data.localSpeechVoice : DEFAULT_PREFERENCES.localSpeechVoice,
   };
 }
 

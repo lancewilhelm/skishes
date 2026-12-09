@@ -190,6 +190,36 @@ The first run that uses the tool starts the browser.
 - Sign in to ChatGPT from the Unraid terminal with `docker exec -it staf staf login chatgpt`.
 - Verify that bubblewrap can sandbox commands inside the container before supporting Unraid.
 
+## Local voice calls
+
+The host needs [uv](https://docs.astral.sh/uv/) and the Staf source checkout to run
+the optional speech process. Run these commands on the machine that runs Staf.
+
+```sh
+uv run scripts/local-voice.py --download
+uv run scripts/local-voice.py
+```
+
+The first command downloads NVIDIA's [Parakeet TDT
+v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) through the
+[sherpa-onnx export](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8)
+and [Pocket TTS](https://kyutai-labs.github.io/pocket-tts/). It saves the Parakeet
+models and voice presets under `~/.cache/staf-voice` or
+`$XDG_CACHE_HOME/staf-voice`. Pocket TTS stores its weights in the Hugging Face
+cache during setup and reads them offline when serving calls.
+Keep the second command running while you use calls. It listens at
+`127.0.0.1:8763`. Start Staf with `STAF_VOICE_PORT=8763`. If Staf runs as a
+service, rerun `staf service install` with that environment variable and your
+existing service settings. To use another port, pass the same number to
+`--port` and `STAF_VOICE_PORT`.
+
+Open Staf on localhost or over HTTPS and turn on **Settings → Labs → Local voice
+calls**. Choose **Alba**, **Fantine**, or **Paul** and select **Play sample**. Open a thread,
+select **Start call**, and allow microphone access.
+Speak and pause to send an utterance. After the agent starts speaking, say
+something again to stop playback and send a follow-up. **End call** releases
+the microphone.
+
 ## Command network access
 
 Staf's own loop gives sandboxed commands public HTTP and HTTPS access through a proxy

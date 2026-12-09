@@ -23,6 +23,7 @@ import { Composer } from "./Composer.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
+import { VoiceCall } from "./VoiceCall.tsx";
 
 const EMPTY: Message[] = [];
 /** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
@@ -71,6 +72,7 @@ export function ChatView() {
         onSend={(text, files) => void sendMessage(text, files)}
         onStop={() => void stopAnswer()}
         modelPicker={!isFeed}
+        allowVoice={page === "thread"}
       />
     </main>
   );
@@ -87,6 +89,7 @@ export function Conversation({
   onSend,
   onStop,
   modelPicker = false,
+  allowVoice = false,
 }: {
   agentId: string | null;
   threadId: string | null;
@@ -94,6 +97,7 @@ export function Conversation({
   onSend: (text: string, files: File[]) => void;
   onStop: () => void;
   modelPicker?: boolean;
+  allowVoice?: boolean;
 }) {
   const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
   const agent = useStore((s) => s.agents.find((item) => item.id === thread?.agentId));
@@ -103,6 +107,7 @@ export function Conversation({
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
   const streaming = latestAnswer?.status === "streaming";
   const running = thread?.status === "running" || streaming;
+  const localVoice = useStore((s) => s.preferences.localVoice);
   const [now, setNow] = useState(() => Date.now());
   const currentNow = Math.max(now, Date.now());
   const composerStatus = agent
@@ -236,6 +241,9 @@ export function Conversation({
             )}
           </div>
           {agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
+          {threadId && allowVoice && localVoice && (
+            <VoiceCall key={threadId} threadId={threadId} messages={messages} running={running} />
+          )}
           <Composer
             agentId={thread?.agentId ?? agentId}
             running={running}

@@ -2,6 +2,7 @@
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
 import type { AgentAvatar } from "./avatar.ts";
+import type { LocalSpeechVoice } from "./preferences.ts";
 import type { GoogleServiceId, StafToolId } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
@@ -765,6 +766,10 @@ export interface UserPreferences {
   sidebarThreads: boolean;
   /** Whether to display chat context stats. Off by default. */
   contextStats: boolean;
+  /** Whether this person can start a local voice call. Off by default. */
+  localVoice: boolean;
+  /** The voice that reads replies in a local call. */
+  localSpeechVoice: LocalSpeechVoice;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

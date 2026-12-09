@@ -52,6 +52,7 @@ Environment:
                       for testing against a fake Google server
   STAF_DISABLE_UPDATES
                       Set to 1 to turn the updater off, even when checks are on in Settings
+  STAF_VOICE_PORT     Optional port of the local speech process on 127.0.0.1
   STAF_UPDATE_BASE    Read releases from this address instead of GitHub, for testing
                       against a fake release server
   STAF_DISCORD_API_BASE, STAF_SLACK_API_BASE
