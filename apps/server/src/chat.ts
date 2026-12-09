@@ -288,6 +288,13 @@ export class ChatService {
     return page;
   }
 
+  getVoiceTranscript(threadId: string, callId: string, personId: string): Message[] {
+    this.visibleThread(threadId, personId);
+    const messages = this.store.listVoiceCallMessages(threadId, callId);
+    if (!messages.length) throw new ChatError(404, "That call does not exist in this conversation.");
+    return messages.map((message) => this.withLiveMessage(message));
+  }
+
   /** A thread that the person may read: theirs, and not an unpublished report. */
   private visibleThread(id: string, personId: string): StoredThread {
     const thread = this.store.getThread(id);
@@ -299,11 +306,13 @@ export class ChatService {
   private pageMessages(id: string, options: { beforeId?: string; limit: number }): MessagePage | null {
     const page = this.store.pageMessages(id, { ...options, includeStreaming: true });
     if (!page) return null;
-    const messages = page.messages.map((message) => {
-      const live = this.live.get(message.id);
-      return live && !live.reportDraft ? { ...message, text: live.text, activities: [...live.activities] } : message;
-    });
+    const messages = page.messages.map((message) => this.withLiveMessage(message));
     return { messages, hasEarlier: page.hasEarlier };
+  }
+
+  private withLiveMessage(message: Message): Message {
+    const live = this.live.get(message.id);
+    return live && !live.reportDraft ? { ...message, text: live.text, activities: [...live.activities] } : message;
   }
 
   /**
@@ -836,6 +845,7 @@ export class ChatService {
     options: {
       trigger?: RunTrigger;
       personId?: string;
+      voiceCallId?: string;
       delegation?: {
         callerAgentId: string;
         callerAgentName: string;
@@ -944,7 +954,7 @@ export class ChatService {
       : undefined;
     const handoff = isFirst ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
-    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments);
+    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments, options.voiceCallId);
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
     let memorySnapshot = thread.memorySnapshot;
@@ -1015,6 +1025,7 @@ export class ChatService {
       status: "streaming",
       harness: thread.harness,
       model: thread.model,
+      voiceCallId: options.voiceCallId,
     });
     const updated = this.store.updateThread(threadId, {
       status: "running",

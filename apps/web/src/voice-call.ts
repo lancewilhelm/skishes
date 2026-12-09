@@ -17,6 +17,7 @@ type SpokenReply = {
 };
 
 export class LocalVoiceCall {
+  readonly id = crypto.randomUUID();
   private readonly lifetime = new AbortController();
   private readonly context = new AudioContext();
   private reply: SpokenReply | null = null;
@@ -95,7 +96,7 @@ export class LocalVoiceCall {
       this.stopPlayback();
       this.onStatus("Waiting for reply");
       try {
-        const { assistantMessage } = await api.sendMessage(this.threadId, text);
+        const { assistantMessage } = await api.sendVoiceMessage(this.threadId, { text, voiceCallId: this.id });
         if (this.lifetime.signal.aborted) return;
         this.reply = {
           message: assistantMessage,

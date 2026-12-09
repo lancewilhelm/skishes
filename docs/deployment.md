@@ -204,9 +204,12 @@ host. Make sure that the Staf service can find `uv` on its `PATH`.
    check `speech/setup.log` in the Staf data folder and select **Retry speech setup**.
 3. Open Staf on localhost or over HTTPS. Turn on **Local voice calls** in Labs.
    Choose **Alba**, **Fantine**, or **Paul** and select **Play sample**.
-4. Open the agent's feed or an existing thread. Select **Start call** and allow
-   microphone access. Speak and pause to send a message. Speak during playback to
-   interrupt it. Select **End call** to release the microphone.
+4. Open the agent's feed or an existing thread. Use the handset in the mobile
+   feed header or select **Start call** above the message box. Allow microphone
+   access. Speak and pause to send a message. Speak during playback to interrupt it.
+5. Select **End call** to release the microphone. In the **Voice call** card,
+   select **Open transcript** to read the call. From there, **Continue in chat**
+   takes you to the message box.
 
 Staf saves the installed models and environment under `speech/` in its data
 folder. It starts the worker when a call or sample needs it and reuses the files

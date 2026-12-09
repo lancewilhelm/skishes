@@ -570,6 +570,14 @@ export class StafClient {
     });
   }
 
+  sendVoiceMessage(threadId: string, input: { text: string; voiceCallId: string }): Promise<SendMessageResponse> {
+    return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/messages`, input);
+  }
+
+  getVoiceTranscript(threadId: string, callId: string): Promise<Message[]> {
+    return this.request("GET", `/api/threads/${encodeURIComponent(threadId)}/voice-calls/${encodeURIComponent(callId)}`);
+  }
+
   /** Sets the person's reaction on one of the agent's answers, or removes it with null. */
   setReaction(threadId: string, messageId: string, emoji: string | null): Promise<Message> {
     return this.request(

@@ -105,6 +105,7 @@ const PING_MS = 15_000;
 /** A shared browser must not keep one person's files for the next person who uses it. */
 const PRIVATE_FILE_CACHE = "private, no-store";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const VOICE_CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** HTML runs as a widget in an opaque origin: inline code and data only, no network, no forms. */
 const WIDGET_CSP =
   "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
@@ -1025,8 +1026,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         if (typeof body.text !== "string") throw new ChatError(400, "Send a text message.");
         const attachmentIds = readAttachmentIds(body.attachmentIds);
-        return json(chat.send(req.params.id!, body.text, attachmentIds, { personId: ctx.person.id }), 201);
+        const voiceCallId = body.voiceCallId;
+        if (voiceCallId !== undefined) {
+          if (typeof voiceCallId !== "string" || !VOICE_CALL_ID.test(voiceCallId)) throw new ChatError(400, "Invalid voice call ID.");
+          if (!options.store.getPreferences(ctx.person.id).localVoice) throw new ChatError(403, "Enable Local voice calls in Settings → Labs.");
+        }
+        return json(chat.send(req.params.id!, body.text, attachmentIds, { personId: ctx.person.id, voiceCallId }), 201);
       }),
+    },
+    "/api/threads/:id/voice-calls/:callId": {
+      GET: api((req, _server, ctx) => json(chat.getVoiceTranscript(req.params.id!, req.params.callId!, ctx.person.id))),
     },
     "/api/threads/:id/attachments": {
       POST: api(async (req, _server, ctx) => {

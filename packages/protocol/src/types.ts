@@ -296,6 +296,8 @@ export interface Message {
   stats?: MessageStats;
   /** Set only when the role is "card". */
   card?: MessageCard;
+  /** Groups the spoken turns and replies of a local voice call. */
+  voiceCallId?: string;
   /**
    * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
    * user message. Cards and streaming messages have none.
@@ -738,6 +740,7 @@ export interface LoginStart {
 
 export interface SendMessageRequest {
   text: string;
+  voiceCallId?: string;
   /** Pending attachment IDs uploaded to this thread to attach to the user message. */
   attachmentIds?: string[];
 }

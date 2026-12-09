@@ -44,6 +44,40 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
 }
 
 describe("chat over HTTP", () => {
+  test("saves both sides of a voice call and reads its transcript from the same thread", async () => {
+    const { client, app } = start();
+    const thread = await client.createThread();
+    const other = await client.createThread();
+    const voiceCallId = crypto.randomUUID();
+    const spoken = ["Tell me about bicycles", "What about tandems?"] as const;
+
+    await expect(client.sendVoiceMessage(thread.id, { text: spoken[0], voiceCallId }))
+      .rejects.toMatchObject({ status: 403 });
+    await client.updatePreferences({ localVoice: true });
+    await expect(client.sendVoiceMessage(thread.id, { text: spoken[0], voiceCallId: "invalid" }))
+      .rejects.toMatchObject({ status: 400 });
+    await client.sendVoiceMessage(thread.id, { text: spoken[0], voiceCallId });
+    await app.chat.idle();
+    await client.sendMessage(thread.id, "A typed message");
+    await app.chat.idle();
+    await client.sendVoiceMessage(thread.id, { text: spoken[1], voiceCallId });
+    await app.chat.idle();
+
+    const { messages } = await client.getThread(thread.id);
+    expect(messages.map((message) => message.voiceCallId)).toEqual([
+      voiceCallId, voiceCallId, undefined, undefined, voiceCallId, voiceCallId,
+    ]);
+    await client.updatePreferences({ localVoice: false });
+    const transcript = await client.getVoiceTranscript(thread.id, voiceCallId);
+    expect(transcript.map(({ role, text }) => [role, text])).toEqual([
+      ["user", spoken[0]],
+      ["assistant", `You said: **${spoken[0]}**`],
+      ["user", spoken[1]],
+      ["assistant", `You said: **${spoken[1]}**`],
+    ]);
+    await expect(client.getVoiceTranscript(other.id, voiceCallId)).rejects.toMatchObject({ status: 404 });
+  });
+
   test("renames a thread without changing the conversation or last activity", async () => {
     const { client, app } = start();
     const thread = await client.createThread();

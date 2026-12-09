@@ -43,7 +43,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 30;
+export const SCHEMA_VERSION = 31;
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -262,6 +262,7 @@ interface MessageRow {
   meta: string | null;
   /** The JSON `MessageCard` of a card message. */
   card: string | null;
+  voice_call_id: string | null;
   reaction: string | null;
   /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
   reacted_at: number | null;
@@ -468,6 +469,17 @@ export class Store {
     if (version < 28) this.migrateToV28();
     if (version < 29) this.migrateToV29();
     if (version < 30) this.migrateToV30();
+    if (version < 31) this.migrateToV31();
+  }
+
+  private migrateToV31(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'voice_call_id'").get();
+      if (!column) this.db.run("ALTER TABLE messages ADD COLUMN voice_call_id TEXT");
+      this.db.run(`CREATE INDEX IF NOT EXISTS messages_voice_call ON messages (thread_id, voice_call_id, created_at)
+                   WHERE voice_call_id IS NOT NULL`);
+      this.db.run("PRAGMA user_version = 31");
+    })();
   }
 
   /** Rebuilds the message search index with Porter stemming, so that "weddings" finds "wedding". */
@@ -1394,6 +1406,7 @@ export class Store {
     harness?: string;
     model?: string | null;
     card?: MessageCard;
+    voiceCallId?: string;
   }): Message {
     const message: Message = {
       id: crypto.randomUUID(),
@@ -1405,13 +1418,14 @@ export class Store {
       status: input.status,
       ...(input.harness ? { harness: input.harness, model: input.model ?? null } : {}),
       ...(input.card ? { card: input.card } : {}),
+      ...(input.voiceCallId ? { voiceCallId: input.voiceCallId } : {}),
       createdAt: Date.now(),
     };
     if (message.status !== "streaming") message.completedAt = message.createdAt;
     this.db
       .query(
-        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, created_at, completed_at)
-         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $createdAt, $completedAt)`,
+        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, created_at, completed_at)
+         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $createdAt, $completedAt)`,
       )
       .run({
         id: message.id,
@@ -1422,6 +1436,7 @@ export class Store {
         harness: message.harness ?? null,
         model: message.model ?? null,
         card: message.card ? JSON.stringify(message.card) : null,
+        voiceCallId: message.voiceCallId ?? null,
         createdAt: message.createdAt,
         completedAt: message.completedAt ?? null,
       });
@@ -1531,6 +1546,13 @@ export class Store {
       byMessage.set(attachment.messageId, list);
     }
     return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
+  }
+
+  listVoiceCallMessages(threadId: string, voiceCallId: string): Message[] {
+    const rows = this.db.query(
+      `SELECT * FROM messages WHERE thread_id = $threadId AND voice_call_id = $voiceCallId ORDER BY created_at, rowid`,
+    ).all({ threadId, voiceCallId }) as MessageRow[];
+    return rows.map((row) => toMessage(row, this.listAttachmentsForMessage(row.id).map(publicAttachment)));
   }
 
   /** Counts a thread's messages, and how many of them the person wrote. */
@@ -1945,8 +1967,8 @@ export class Store {
     return row ? toAttachment(row) : null;
   }
 
-  addUserMessage(threadId: string, text: string, attachments: StoredAttachment[]): Message {
-    const create = () => this.addMessage({ threadId, role: "user", text, status: "complete" });
+  addUserMessage(threadId: string, text: string, attachments: StoredAttachment[], voiceCallId?: string): Message {
+    const create = () => this.addMessage({ threadId, role: "user", text, status: "complete", voiceCallId });
     if (!attachments.length) return create();
     return this.db.transaction(() => {
       const message = create();
@@ -3568,6 +3590,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (row.completed_at !== null) message.completedAt = row.completed_at;
   const card = parseMessageCard(row.card);
   if (card) message.card = card;
+  if (row.voice_call_id) message.voiceCallId = row.voice_call_id;
   if (row.reaction !== null) message.reaction = row.reaction;
   return message;
 }

@@ -15,6 +15,7 @@ import type { Page, View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
+import { MobileFeedCallSlot } from "./VoiceCall.tsx";
 
 /** The way back from an app that All pages or Search opened. */
 export interface AppReturn {
@@ -42,6 +43,8 @@ export function MobileAgentSurface({
 }) {
   const view = useStore((s) => s.view);
   const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
+  const callInHeader = useStore((s) => s.preferences.localVoice && s.view.page.kind === "feed");
+  const [callSlot, setCallSlot] = useState<HTMLDivElement | null>(null);
   const [sheetView, setSheetView] = useState<View | null>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
 
@@ -68,10 +71,13 @@ export function MobileAgentSurface({
         onRoster={onRoster}
         appReturn={appReturn}
         onSheet={openSheet}
+        callSlot={callInHeader ? setCallSlot : undefined}
       />
       <div className="main-body">
         {notices}
-        {page}
+        <MobileFeedCallSlot.Provider value={callInHeader ? { element: callSlot } : null}>
+          {page}
+        </MobileFeedCallSlot.Provider>
       </div>
       {agent && sheetView === view && (
         <AgentSheet
@@ -92,6 +98,7 @@ function MobileAgentHeader({
   onRoster,
   appReturn,
   onSheet,
+  callSlot,
 }: {
   view: View;
   agent: AgentSummary | null;
@@ -99,6 +106,7 @@ function MobileAgentHeader({
   onRoster: () => void;
   appReturn: AppReturn | null;
   onSheet: () => void;
+  callSlot?: (element: HTMLDivElement | null) => void;
 }) {
   const { agentId, page } = view;
   const name = agent?.name ?? "Staf";
@@ -140,15 +148,17 @@ function MobileAgentHeader({
             <Icon name="down" size={14} />
           </span>
         </button>
-        <button
-          type="button"
-          className="icon-button mobile-icon-button"
-          aria-label="Agent menu"
-          aria-haspopup="dialog"
-          onClick={onSheet}
-        >
-          <Icon name="more" size={20} />
-        </button>
+        {callSlot ? <div className="mobile-head-spacer" ref={callSlot} /> : (
+          <button
+            type="button"
+            className="icon-button mobile-icon-button"
+            aria-label="Agent menu"
+            aria-haspopup="dialog"
+            onClick={onSheet}
+          >
+            <Icon name="more" size={20} />
+          </button>
+        )}
       </header>
     );
   }

@@ -1,27 +1,39 @@
 import type { Message } from "@staf/protocol";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LocalVoiceCall, type CallStatus } from "../voice-call.ts";
 import { Icon } from "./Icon.tsx";
 
 type Display = { kind: "idle" } | { kind: "call"; status: CallStatus } | { kind: "error"; message: string };
 
-export function VoiceCall({ threadId, messages, running }: {
+export const MobileFeedCallSlot = createContext<{ element: HTMLDivElement | null } | null>(null);
+
+export function VoiceCall({ threadId, messages, running, onActiveCall }: {
   threadId: string;
   messages: readonly Message[];
   running: boolean;
+  onActiveCall: (callId: string | null) => void;
 }) {
+  const slot = useContext(MobileFeedCallSlot);
   const active = useRef<LocalVoiceCall | null>(null);
   const [display, setDisplay] = useState<Display>({ kind: "idle" });
 
   function close() {
-    active.current?.close();
+    if (!active.current) return;
+    active.current.close();
     active.current = null;
+    onActiveCall(null);
+  }
+
+  function end() {
+    close();
+    setDisplay({ kind: "idle" });
   }
 
   useEffect(() => {
-    window.addEventListener("pagehide", close);
+    window.addEventListener("pagehide", end);
     return () => {
-      window.removeEventListener("pagehide", close);
+      window.removeEventListener("pagehide", end);
       close();
     };
   }, []);
@@ -48,6 +60,7 @@ export function VoiceCall({ threadId, messages, running }: {
       const onStatus = (status: CallStatus) => setDisplay({ kind: "call", status });
       const call = new LocalVoiceCall(threadId, onStatus, onError);
       active.current = call;
+      onActiveCall(call.id);
       setDisplay({ kind: "call", status: "Connecting" });
       void call.start().catch((error) => {
         if (active.current === call) onError(error);
@@ -57,19 +70,28 @@ export function VoiceCall({ threadId, messages, running }: {
     }
   }
 
+  const startButton = (
+    <button type="button" className={slot ? "icon-button mobile-icon-button" : "chat-pill"}
+      aria-label="Start call" disabled={running || display.kind === "call"} onClick={start}>
+      <Icon name="call" size={slot ? 20 : 15} />{!slot && " Start call"}
+    </button>
+  );
   return (
-    <div className="voice-call">
-      {display.kind === "call" ? (
-        <button type="button" className="chat-pill" onClick={() => { close(); setDisplay({ kind: "idle" }); }}>
-          <Icon name="end-call" size={15} /> End call
-        </button>
-      ) : (
-        <button type="button" className="chat-pill" disabled={running} onClick={start}>
-          <Icon name="call" size={15} /> Start call
-        </button>
+    <>
+      {slot?.element && createPortal(startButton, slot.element)}
+      {(!slot || display.kind !== "idle") && (
+        <div className={`voice-call${slot && display.kind === "call" ? " mobile-call-active" : ""}`}>
+          {display.kind === "call" ? (
+            <>
+              <button type="button" className="chat-pill end-call" onClick={end}>
+                <Icon name="end-call" size={15} /> End call
+              </button>
+              <span className="field-note" role="status">{display.status}</span>
+            </>
+          ) : !slot && startButton}
+          {display.kind === "error" && <span className="field-note" role="alert">{display.message}</span>}
+        </div>
       )}
-      {display.kind === "call" && <span className="field-note" role="status">{display.status}</span>}
-      {display.kind === "error" && <span className="field-note" role="alert">{display.message}</span>}
-    </div>
+    </>
   );
 }

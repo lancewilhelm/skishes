@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Group spoken turns in a voice call card
+
+The mobile feed header uses the handset when local voice is on. The agent's name
+and avatar still open its menu. A finished call gets one card with its transcript
+in the conversation where it started. Staf keeps the spoken turns in that
+conversation's history so the agent can use them when the person continues in chat.
+
 ## 2026-12-09. Start voice calls from the feed
 
 Voice calls can start in the agent's feed, including an empty feed. Staf saves

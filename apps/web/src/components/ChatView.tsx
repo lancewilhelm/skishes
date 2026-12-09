@@ -24,6 +24,7 @@ import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { VoiceCall } from "./VoiceCall.tsx";
+import { VoiceTranscriptCard } from "./VoiceTranscript.tsx";
 
 const EMPTY: Message[] = [];
 /** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
@@ -110,6 +111,7 @@ export function Conversation({
   const streaming = latestAnswer?.status === "streaming";
   const running = thread?.status === "running" || streaming;
   const localVoice = useStore((s) => s.preferences.localVoice);
+  const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const currentNow = Math.max(now, Date.now());
   const composerStatus = agent
@@ -133,6 +135,7 @@ export function Conversation({
   }, [streaming]);
 
   const scroller = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const shown = useRef<{ threadId: string | null; firstId: string | undefined; scrollHeight: number } | null>(null);
 
@@ -144,7 +147,7 @@ export function Conversation({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [threadId, messages, pendingRequests, showStatus]);
+  }, [threadId, messages, pendingRequests, showStatus, activeCallId]);
 
   // When older messages arrive above the reader, move down by their height so the view stays put.
   const firstId = messages[0]?.id;
@@ -202,6 +205,14 @@ export function Conversation({
     }
   }
 
+  const calls = new Map<string, Message[]>();
+  for (const message of messages) {
+    if (!message.voiceCallId) continue;
+    const call = calls.get(message.voiceCallId) ?? [];
+    call.push(message);
+    calls.set(message.voiceCallId, call);
+  }
+
   return (
     <>
       <div className="messages" ref={scroller} onScroll={onScroll} hidden={emptyFeed}>
@@ -212,17 +223,38 @@ export function Conversation({
               {loadingEarlier && "Loading earlier messages…"}
             </div>
           )}
-          {messages.map((message, index) => (
-            <Fragment key={message.id}>
-              {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
-              <MessageView
-                message={message}
-                scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
-                proposals={proposalsByMessage.get(message.id)}
-                requests={requestsByMessage.get(message.id)}
-              />
-            </Fragment>
-          ))}
+          {messages.flatMap((message, index) => {
+            const callId = message.voiceCallId;
+            const call = callId ? calls.get(callId) : undefined;
+            if (callId && call) {
+              const requests = requestsByMessage.get(message.id) ?? [];
+              const proposals = proposalsByMessage.get(message.id) ?? [];
+              return [
+                message === call.at(-1) && callId !== activeCallId && (
+                  <VoiceTranscriptCard key={`call:${callId}`} threadId={message.threadId} callId={callId} messages={call}
+                    agentName={agent?.name ?? "Staf"}
+                    onContinue={() => dock.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()} />
+                ),
+                requests.length + proposals.length > 0 && (
+                  <div className="thread-proposals" key={message.id}>
+                    {requests.map((request) => <PendingRequestCard key={request.id} request={request} />)}
+                    {proposals.map((proposal) => <MemoryProposalCard key={proposal.id} proposal={proposal} />)}
+                  </div>
+                ),
+              ];
+            }
+            return [
+              <Fragment key={message.id}>
+                {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
+                <MessageView
+                  message={message}
+                  scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
+                  proposals={proposalsByMessage.get(message.id)}
+                  requests={requestsByMessage.get(message.id)}
+                />
+              </Fragment>,
+            ];
+          })}
           {(trailingRequests.length > 0 || trailingProposals.length > 0) && (
             <div className="thread-proposals">
               {trailingRequests.map((request) => (
@@ -235,7 +267,7 @@ export function Conversation({
           )}
         </div>
       </div>
-      <div className={emptyFeed ? "column hero" : "dock"}>
+      <div className={emptyFeed ? "column hero" : "dock"} ref={dock}>
         <div className={emptyFeed ? undefined : "column"}>
           {emptyFeed && <h1>{emptyFeedName}</h1>}
           <div className="reply-status" role="status">
@@ -245,7 +277,7 @@ export function Conversation({
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
           {threadId && allowVoice && localVoice && (
-            <VoiceCall key={threadId} threadId={threadId} messages={messages} running={running} />
+            <VoiceCall key={threadId} threadId={threadId} messages={messages} running={running} onActiveCall={setActiveCallId} />
           )}
           <Composer
             agentId={thread?.agentId ?? agentId}
