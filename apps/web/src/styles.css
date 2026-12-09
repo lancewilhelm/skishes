@@ -1183,8 +1183,13 @@ textarea:focus-visible {
 
 .context-root {
   --context-accent: var(--link);
+  --context-cache-cold: #bc4324;
   flex: none;
   margin-inline-start: auto;
+}
+
+:root[data-theme="dark"] .context-root {
+  --context-cache-cold: #ff8b69;
 }
 
 .context-pill {
@@ -1213,10 +1218,39 @@ textarea:focus-visible {
   color: var(--text);
 }
 
-.context-panel h2 {
-  margin: 0 0 3px;
+.context-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin-bottom: 3px;
+}
+
+.context-heading h2 {
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
+}
+
+.context-cache-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.context-cache-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--context-cache-cold);
+}
+
+.context-cache-status[data-warm="true"]::before {
+  background: var(--context-accent);
 }
 
 .menu.context-panel h3 {

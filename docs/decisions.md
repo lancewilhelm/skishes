@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Estimate prompt cache warmth in Context
+
+The **Context** menu estimates whether another message can reuse the prompt cache.
+It uses recorded reads and writes for the last reply on the current model settings.
+A blue dot means that the reply started within the past five minutes. An orange-red
+dot means that recent evidence is missing. Using the reply's start time makes the
+estimate conservative when an answer takes a long time. The provider confirms
+reuse when it reports the next request's cache reads.
+
 ## 2026-12-08. Keep full tool definitions and put the conversation time last
 
 The chat loop sends full descriptions and schemas for the tools an agent can use.
