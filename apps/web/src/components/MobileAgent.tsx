@@ -120,7 +120,7 @@ function MobileAgentHeader({
       <header className="mobile-head">
         <button
           type="button"
-          className="mobile-glass mobile-back"
+          className="icon-button mobile-back"
           aria-label="Back to agents"
           aria-describedby={attention > 0 ? attentionId : undefined}
           onClick={onRoster}
@@ -135,14 +135,14 @@ function MobileAgentHeader({
         )}
         <button type="button" className="mobile-agent-name" aria-haspopup="dialog" onClick={onSheet}>
           {agent && <AgentAvatar agent={agent} size={44} className="mobile-agent-avatar" />}
-          <span className="mobile-glass mobile-name-pill">
+          <span className="mobile-name-label">
             <span className="mobile-name-text">{title}</span>
             <Icon name="down" size={14} />
           </span>
         </button>
         <button
           type="button"
-          className="mobile-glass mobile-circle"
+          className="icon-button mobile-icon-button"
           aria-label="Agent menu"
           aria-haspopup="dialog"
           onClick={onSheet}
@@ -158,13 +158,13 @@ function MobileAgentHeader({
       <header className="mobile-head">
         <button
           type="button"
-          className="mobile-glass mobile-circle"
+          className="icon-button mobile-icon-button"
           aria-label="Back to threads"
           onClick={() => openAgent(agentId, { kind: "threads" })}
         >
           <Icon name="back" size={22} />
         </button>
-        <div className="mobile-glass mobile-title">
+        <div className="mobile-title">
           {agent && <AgentAvatar agent={agent} size={26} />}
           {thread && <ThreadOrigin source={thread.source} size={13} />}
           <h1>{page.kind === "new-thread" ? "New thread" : (thread?.title ?? "Thread")}</h1>
@@ -179,29 +179,37 @@ function MobileAgentHeader({
     <header className="mobile-head">
       <button
         type="button"
-        className="mobile-glass mobile-circle"
+        className="icon-button mobile-icon-button"
         aria-label={appReturn?.label ?? "Back to apps"}
         onClick={appReturn?.go ?? (() => openAgent(agentId, { kind: "apps" }))}
       >
         <Icon name="back" size={22} />
       </button>
-      <div className="mobile-glass mobile-title">
+      <div className="mobile-title">
         <h1>{appName ?? "App"}</h1>
       </div>
-      <div className="mobile-glass mobile-actions">
+      <div className="mobile-actions">
         <button
           type="button"
+          className="icon-button"
           onClick={() => toggleAppPanel("chat")}
           aria-pressed={appPanel === "chat"}
           aria-label="Chat"
         >
           <Icon name="chat" size={18} />
         </button>
-        <button type="button" onClick={() => showAppSource(true)} aria-pressed={sourceOpen} aria-label="Source">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={() => showAppSource(true)}
+          aria-pressed={sourceOpen}
+          aria-label="Source"
+        >
           <Icon name="code" size={18} />
         </button>
         <button
           type="button"
+          className="icon-button"
           onClick={() => toggleAppPanel("history")}
           aria-pressed={appPanel === "history"}
           aria-label="History"
@@ -282,7 +290,7 @@ function AgentSheet({
         if (event.target === event.currentTarget) dismiss();
       }}
     >
-      <div className="agent-sheet-body mobile-glass">
+      <div className="agent-sheet-body">
         <div className="agent-sheet-grab" aria-hidden="true" />
         <button type="button" className="agent-sheet-close" aria-label="Close" onClick={dismiss}>
           <Icon name="close" size={16} />

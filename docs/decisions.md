@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Use flat controls on phones
+
+The phone message box uses the same solid fill and thin border as the desktop message
+box. The search field and agent sheet use solid fills, and navigation uses flat icon
+buttons. The phone controls keep their tap areas. The shared styling makes it easier
+to recognize the same controls on both layouts.
+
 ## 2026-12-08. Agents save lasting facts without being asked
 
 Staf's built-in instructions now tell an agent with the memory tool to save lasting facts

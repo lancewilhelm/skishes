@@ -209,8 +209,8 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
-  person. A glass bar at the top holds the account menu (Settings, a ready update, and
-  Sign out) and `+` for **New agent**. A glass bar at the bottom holds **All apps**, a
+  person. The top bar holds the account menu (Settings, a ready update, and
+  Sign out) and `+` for **New agent**. The bottom bar holds **All apps**, a
   grid of every agent's apps with the newest first, and **Search**. Search finds agents,
   thread titles, apps, and the text of messages in conversations that the device has
   already loaded. The roster, All apps, and Search share the root address `/`, so the
@@ -223,11 +223,13 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
     the title, and the ⋯ menu. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. In a
-    thread, the model picker sits beside **Send**. The feed has no model picker. The conversation scrolls under the header and the
-    message box, and wide tables and code scroll inside their bubble.
+    thread, the model picker sits beside **Send**. The feed has no model picker.
+    Messages fade under the header and the message box. Wide tables and code scroll
+    inside their bubble.
   - **Colors.** Dark mode uses a black canvas, which turns off the pixels of an OLED
     screen, with dark grey bubbles. Light mode uses a white canvas with light grey
-    bubbles. The header, the bars, and the message box use translucent glass.
+    bubbles. The message box, search field, and agent sheet use solid fills and thin
+    borders. Navigation uses the same flat icon buttons as the desktop layout.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a conversation, the step summary and the status row show the

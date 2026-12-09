@@ -132,7 +132,7 @@ function MobileHome({
         <AccountMenu />
         <button
           type="button"
-          className="mobile-glass mobile-circle"
+          className="icon-button mobile-icon-button"
           aria-label="New agent"
           onClick={() => openAgentPanel({ mode: "create" })}
         >
@@ -142,14 +142,14 @@ function MobileHome({
       <div className="mobile-bottom">
         <button
           type="button"
-          className="mobile-glass mobile-circle mobile-bar-button"
+          className="icon-button mobile-icon-button mobile-bar-button"
           aria-label="All apps"
           aria-pressed={surface.kind === "apps"}
           onClick={() => onChange(surface.kind === "apps" ? ROSTER : APPS)}
         >
           <Icon name="app" size={21} />
         </button>
-        <div className="mobile-glass mobile-search">
+        <div className="mobile-search">
           <label className="mobile-search-field">
             <Icon name="search" size={19} />
             <input
@@ -170,7 +170,7 @@ function MobileHome({
             />
           </label>
           {searching && (
-            <button type="button" className="mobile-search-close" aria-label="Close search" onClick={closeSearch}>
+            <button type="button" className="icon-button mobile-icon-button" aria-label="Close search" onClick={closeSearch}>
               <Icon name="close" size={16} />
             </button>
           )}

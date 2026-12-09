@@ -6155,12 +6155,6 @@ button.link {
     --faint: #6c6c70;
     --user: #e5e5ea;
     --m-bubble: #f2f2f7;
-    --m-glass: rgba(255, 255, 255, 0.8);
-    --m-glass-strong: rgba(250, 250, 252, 0.92);
-    --m-sheen: rgba(255, 255, 255, 0.5);
-    --m-spec: rgba(255, 255, 255, 0.95);
-    --m-rim: rgba(0, 0, 0, 0.09);
-    --m-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
     --m-fill: rgba(0, 0, 0, 0.045);
     --m-fill-strong: rgba(0, 0, 0, 0.08);
     --m-blue: #0066d6;
@@ -6174,12 +6168,6 @@ button.link {
     --faint: #8e8e93;
     --user: #262629;
     --m-bubble: #161618;
-    --m-glass: rgba(38, 38, 42, 0.72);
-    --m-glass-strong: rgba(30, 30, 33, 0.86);
-    --m-sheen: rgba(255, 255, 255, 0.075);
-    --m-spec: rgba(255, 255, 255, 0.17);
-    --m-rim: rgba(255, 255, 255, 0.14);
-    --m-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
     --m-fill: rgba(255, 255, 255, 0.075);
     --m-fill-strong: rgba(255, 255, 255, 0.12);
     --m-blue: #0a84ff;
@@ -6200,28 +6188,17 @@ button.link {
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Glass: a frosted fill, a bright top edge, and a hairline rim. */
-  .mobile-glass,
-  .mobile-thread-menu .thread-action,
-  .app.phone .composer {
-    background: linear-gradient(180deg, var(--m-sheen), transparent 58%), var(--m-glass);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
-    box-shadow: inset 0 1px 0 var(--m-spec), inset 0 0 0 0.5px var(--m-rim), var(--m-shadow);
-    color: var(--text);
-  }
-
-  .mobile-circle {
-    display: grid;
-    place-items: center;
+  .mobile-icon-button {
     flex: none;
     width: 44px;
     height: 44px;
-    border-radius: 50%;
   }
 
-  .mobile-circle[aria-pressed="true"] {
-    color: var(--m-blue);
+  .mobile-icon-button:is(:active, [aria-pressed="true"]),
+  .mobile-back:active,
+  .mobile-actions button:is(:active, [aria-pressed="true"]) {
+    background: var(--active);
+    color: var(--text);
   }
 
   .mobile-empty {
@@ -6279,13 +6256,13 @@ button.link {
   .mobile-fade.top {
     top: 0;
     height: calc(var(--safe-top) + 72px);
-    background: linear-gradient(var(--bg) 40%, color-mix(in srgb, var(--bg) 55%, transparent) 72%, transparent);
+    background: linear-gradient(var(--bg) calc(100% - 20px), transparent);
   }
 
   .mobile-fade.bottom {
     bottom: 0;
     height: calc(max(var(--safe-bottom), 12px) + 100px);
-    background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 82%, transparent) 50%, var(--bg));
+    background: linear-gradient(transparent, var(--bg) 44px);
   }
 
   .mobile-top {
@@ -6325,12 +6302,15 @@ button.link {
     display: flex;
     align-items: center;
     height: 48px;
-    padding: 0 2px 0 16px;
-    border-radius: 26px;
+    padding: 0 1px 0 15px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
   }
 
   .mobile-search:focus-within {
-    box-shadow: inset 0 1px 0 var(--m-spec), 0 0 0 2px var(--m-blue), var(--m-shadow);
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
   }
 
   .mobile-search-field {
@@ -6366,16 +6346,6 @@ button.link {
     display: none;
   }
 
-  .mobile-search-close {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    color: var(--muted);
-  }
-
   .mobile-account {
     position: relative;
   }
@@ -6393,7 +6363,6 @@ button.link {
     width: 40px;
     height: 40px;
     font-size: 17px;
-    box-shadow: inset 0 0 0 0.5px var(--m-rim);
   }
 
   .mobile-update-dot {
@@ -6745,7 +6714,7 @@ button.link {
     position: absolute;
     inset: 0 0 -26px;
     z-index: -1;
-    background: linear-gradient(var(--bg) 30%, color-mix(in srgb, var(--bg) 55%, transparent) 68%, transparent);
+    background: linear-gradient(var(--bg) calc(100% - 26px), transparent);
   }
 
   .mobile-agent.page-app .mobile-head::before {
@@ -6758,9 +6727,9 @@ button.link {
     align-items: center;
     gap: 4px;
     height: 44px;
+    width: auto;
     min-width: 44px;
     padding: 0 10px 0 9px;
-    border-radius: 24px;
   }
 
   .mobile-count {
@@ -6790,20 +6759,19 @@ button.link {
     z-index: 1;
   }
 
-  .mobile-name-pill {
+  .mobile-name-label {
     display: flex;
     align-items: center;
     gap: 5px;
     max-width: 100%;
-    height: 32px;
-    margin-top: -8px;
+    height: 27px;
+    margin-top: -3px;
     padding: 0 11px 0 14px;
-    border-radius: 18px;
     font-size: 15px;
     font-weight: 600;
   }
 
-  .mobile-name-pill svg {
+  .mobile-name-label svg {
     flex: none;
     color: var(--muted);
   }
@@ -6823,7 +6791,6 @@ button.link {
     max-width: 100%;
     height: 44px;
     padding: 0 16px;
-    border-radius: 22px;
   }
 
   .mobile-title:has(> .avatar-picture, > .avatar-letters, > .bot-avatar) {
@@ -6858,12 +6825,15 @@ button.link {
     pointer-events: auto;
   }
 
-  .mobile-thread-menu .thread-action,
-  .mobile-thread-menu .thread-action:hover,
-  .mobile-thread-menu .thread-action[aria-expanded="true"] {
+  .mobile-thread-menu .thread-action {
     width: 44px;
     height: 44px;
-    border-radius: 50%;
+    border-radius: 10px;
+    color: var(--muted);
+  }
+
+  .mobile-thread-menu .thread-action:is(:hover, :active, [aria-expanded="true"]) {
+    background: var(--hover);
     color: var(--text);
   }
 
@@ -6877,21 +6847,11 @@ button.link {
     align-items: center;
     height: 44px;
     padding: 0 1px;
-    border-radius: 22px;
   }
 
   .mobile-actions button {
-    display: grid;
-    place-items: center;
     width: 42px;
     height: 42px;
-    border-radius: 21px;
-    color: var(--text);
-  }
-
-  .mobile-actions button[aria-pressed="true"] {
-    background: var(--m-fill-strong);
-    color: var(--m-blue);
   }
 
   .app.phone .mobile-agent .notices {
@@ -6946,8 +6906,7 @@ button.link {
     background: var(--m-fill);
   }
 
-  /* The message box floats over the end of the conversation. Its clear top edge lets the
-     messages fade out beneath it. */
+  /* Fade the messages behind the message box. */
   .app.phone .main-body > .chat > .dock {
     position: relative;
     z-index: 11;
@@ -6962,15 +6921,9 @@ button.link {
   }
 
   .app.phone .composer {
-    position: relative;
     gap: 6px;
-    padding: 5px;
-    border: 0;
-    border-radius: 26px;
-  }
-
-  .app.phone .composer.dragging {
-    box-shadow: inset 0 0 0 1.5px var(--link), var(--m-shadow);
+    padding: 4px;
+    box-shadow: none;
   }
 
   .app.phone .composer-input-row {
@@ -6980,8 +6933,6 @@ button.link {
   .app.phone .composer-attach {
     width: 38px;
     height: 38px;
-    background: var(--m-fill);
-    color: var(--text);
   }
 
   .app.phone .composer textarea {
@@ -6990,11 +6941,6 @@ button.link {
     padding: 7px 2px;
     font-size: 16px;
     line-height: 1.4;
-  }
-
-  .app.phone .composer-button {
-    width: 38px;
-    height: 38px;
   }
 
   .app.phone .composer-button.stop {
@@ -7076,13 +7022,14 @@ button.link {
     background: rgba(0, 0, 0, 0.4);
   }
 
-  .agent-sheet-body.mobile-glass {
+  .agent-sheet-body {
     position: relative;
     flex: 1;
     overflow-y: auto;
-    padding: 10px 14px 18px;
-    border-radius: 36px;
-    background: linear-gradient(180deg, var(--m-sheen), transparent 40%), var(--m-glass-strong);
+    padding: 9px 13px 17px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
 
   .agent-sheet-close {
