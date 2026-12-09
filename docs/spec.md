@@ -686,7 +686,8 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      cleanly. When a provider stops at its output limit, the loop drops any incomplete tool
      calls and asks the model to continue, up to three times in a row. Transient HTTP
      errors, network drops before output starts, and empty replies retry with bounded
-     backoff, and rejected image or reasoning items in history are stripped and healed in
+     backoff. So does a ChatGPT 429 for a burst of requests ("Rate limit exceeded" with no
+     code), while a 429 for the plan's usage limit fails the turn at once. Rejected image or reasoning items in history are stripped and healed in
      SQLite once the retried request succeeds. When a feed reaches 80% of its compaction
      budget (or 75% of its context window, whichever is lower) or a thread reaches 75% of
      its context window, the loop appends a one-line `[Staf: context ...]` cue to the latest

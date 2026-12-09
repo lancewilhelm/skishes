@@ -1241,7 +1241,7 @@ export function classifyHttpFailure(
   }
   if (error.status === 429) {
     if (isApiProvider) return /insufficient_quota|quota|billing|credit/i.test(error.body) ? "fail" : "retry";
-    return error.code === "rate_limit_exceeded" || error.code === "rate_limit_error" ? "retry" : "fail";
+    return isChatGptRateLimit(error.code, error.body) ? "retry" : "fail";
   }
   return "fail";
 }
@@ -1414,6 +1414,18 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Whether a ChatGPT 429 limits how fast requests arrive, which passes in seconds, rather than
+ * the plan's usage window. ChatGPT answers a burst of requests with no code and the detail
+ * "Rate limit exceeded". A usage-window limit has a code such as `usage_limit_reached`, or a
+ * detail that says when to try again.
+ */
+function isChatGptRateLimit(code: string | null, text: string): boolean {
+  if (code === "rate_limit_exceeded" || code === "rate_limit_error") return true;
+  if (code) return false;
+  return /rate limit/i.test(text) && !/usage limit/i.test(text);
+}
+
 async function readHttpFailure(res: Response, label: string, isApiProvider: boolean): Promise<ProviderHttpError> {
   const raw = await res.text().catch(() => "");
   let detail = raw.trim();
@@ -1437,8 +1449,10 @@ async function readHttpFailure(res: Response, label: string, isApiProvider: bool
   const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
   const message = isApiProvider
     ? (detail ? `${label} returned HTTP ${res.status}. ${detail}` : `${label} returned HTTP ${res.status}.`)
-    : res.status === 429 && code !== "rate_limit_exceeded" && code !== "rate_limit_error"
-      ? `ChatGPT's usage limit is reached. ${detail}`.trim()
-      : `ChatGPT answered HTTP ${res.status}. ${detail}`.trim();
+    : res.status === 429 && isChatGptRateLimit(code, detail)
+      ? "ChatGPT received too many requests at once. Try again in a minute."
+      : res.status === 429
+        ? `ChatGPT's usage limit is reached. ${detail}`.trim()
+        : `ChatGPT answered HTTP ${res.status}. ${detail}`.trim();
   return new ProviderHttpError(message, { status: res.status, body: raw, code, retryAfterMs });
 }

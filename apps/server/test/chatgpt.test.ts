@@ -971,6 +971,60 @@ describe("Staf's agent loop tools", () => {
     expect(describeStafTool("app_records_delete", {}, "done")).toEqual({ kind: "tool", title: "Removed app data" });
   });
 
+  test("retries a burst rate limit from ChatGPT, and fails at once on the plan's usage limit", async () => {
+    const instantSleep = async () => {};
+    const burst = setup(
+      {
+        "/backend-api/codex/responses": (_body, call) =>
+          call <= 2 ? Response.json({ detail: "Rate limit exceeded" }, { status: 429 }) : sse(answer("Back again.")),
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect(await burst.adapter.runTurn(turn().request)).toMatchObject({ status: "completed" });
+      expect(burst.calls).toHaveLength(3);
+    } finally {
+      burst.store.close();
+      rmSync(burst.dir, { recursive: true, force: true });
+    }
+
+    const steady = setup(
+      { "/backend-api/codex/responses": () => Response.json({ detail: "Rate limit exceeded" }, { status: 429 }) },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect(await steady.adapter.runTurn(turn().request)).toMatchObject({
+        status: "failed",
+        error: "ChatGPT received too many requests at once. Try again in a minute.",
+      });
+      expect(steady.calls).toHaveLength(4);
+    } finally {
+      steady.store.close();
+      rmSync(steady.dir, { recursive: true, force: true });
+    }
+
+    const usage = setup(
+      {
+        "/backend-api/codex/responses": () =>
+          Response.json({ error: { code: "usage_limit_reached", message: "Rate limit exceeded for your plan." } }, { status: 429 }),
+      },
+      undefined,
+      { sleep: instantSleep },
+    );
+    try {
+      expect(await usage.adapter.runTurn(turn().request)).toMatchObject({
+        status: "failed",
+        error: "ChatGPT's usage limit is reached. Rate limit exceeded for your plan.",
+      });
+      expect(usage.calls).toHaveLength(1);
+    } finally {
+      usage.store.close();
+      rmSync(usage.dir, { recursive: true, force: true });
+    }
+  });
+
   test("retries transient HTTP, network, and pre-output stream failures, never retries after output or on non-retryable errors, and aborts during backoff", async () => {
     const instantSleep = async () => {};
     const transient = setup(
