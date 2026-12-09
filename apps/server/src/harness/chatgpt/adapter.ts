@@ -18,7 +18,7 @@ import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageR
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
 import type { ChatGptAuth, Credentials } from "./auth.ts";
-import type { ClaudeSubscription } from "./claude-subscription.ts";
+import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
 import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
@@ -626,7 +626,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       if (subscription || !requested || signal.aborted) throw error;
       return [];
     });
-    const model = requested ?? models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
+    const model = (subscription && requested ? claudeModelId(requested) : requested) ??
+      models.find((entry) => entry.isDefault)?.id ?? models[0]?.id;
     if (!model) throw new Error(`${this.label} offered no models.`);
     const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
     const apiModel = apiModels?.find(({ info }) => info.id === model);

@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import {
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_PREFERENCES,
@@ -43,7 +44,12 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 32;
+
+/** The model to save, with an old Claude Code alias replaced by the numbered model. */
+function savedModel(harness: string | null, model: string | null): string | null {
+  return harness === "claude-subscription" && model ? claudeModelId(model) : model;
+}
 export const DEFAULT_PERSON_ID = "default";
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
@@ -470,6 +476,25 @@ export class Store {
     if (version < 29) this.migrateToV29();
     if (version < 30) this.migrateToV30();
     if (version < 31) this.migrateToV31();
+    if (version < 32) this.migrateToV32();
+  }
+
+  /**
+   * Moves Claude Subscription choices from Claude Code's aliases to the models that they pointed to,
+   * now that Staf lists each model by its number.
+   */
+  private migrateToV32(): void {
+    this.db.transaction(() => {
+      for (const table of ["threads", "scheduled_tasks"]) {
+        this.db.run(`UPDATE ${table} SET model = CASE model
+                       WHEN 'opus' THEN 'claude-opus-5-5'
+                       WHEN 'sonnet' THEN 'claude-sonnet-5-5'
+                       WHEN 'haiku' THEN 'claude-haiku-5-5'
+                     END
+                     WHERE harness = 'claude-subscription' AND model IN ('opus', 'sonnet', 'haiku')`);
+      }
+      this.db.run("PRAGMA user_version = 32");
+    })();
   }
 
   private migrateToV31(): void {
@@ -1110,7 +1135,7 @@ export class Store {
       titleEdited: false,
       agentId: input.agentId,
       harness: input.harness,
-      model: input.model,
+      model: savedModel(input.harness, input.model),
       effort: input.effort,
       fast: input.fast,
       source: input.source ?? "chat",
@@ -1256,7 +1281,7 @@ export class Store {
       title: patch.title ?? current.title,
       titleEdited: patch.titleEdited ?? current.titleEdited,
       harness: patch.harness ?? current.harness,
-      model: patch.model === undefined ? current.model : patch.model,
+      model: savedModel(patch.harness ?? current.harness, patch.model === undefined ? current.model : patch.model),
       effort: patch.effort === undefined ? current.effort : patch.effort,
       fast: patch.fast ?? current.fast,
       settledAt: patch.settledAt === undefined ? current.settledAt : patch.settledAt,
@@ -2044,7 +2069,7 @@ export class Store {
       schedule: input.schedule,
       enabled: input.enabled,
       harness: input.harness,
-      model: input.model,
+      model: savedModel(input.harness, input.model),
       effort: input.effort,
       fast: input.fast,
       reporting: input.reporting ?? "always",
@@ -2174,7 +2199,7 @@ export class Store {
       schedule: patch.schedule ?? current.schedule,
       enabled: patch.enabled ?? current.enabled,
       harness: patch.harness === undefined ? current.harness : patch.harness,
-      model: patch.model === undefined ? current.model : patch.model,
+      model: savedModel(patch.harness === undefined ? current.harness : patch.harness, patch.model === undefined ? current.model : patch.model),
       effort: patch.effort === undefined ? current.effort : patch.effort,
       fast: patch.fast ?? current.fast,
       reporting: patch.reporting ?? current.reporting,

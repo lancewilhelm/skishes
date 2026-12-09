@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,8 +147,8 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
     const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription(claudeFixture) });
     expect(await loop.status()).toMatchObject({ id: "claude-subscription", ready: true, signedIn: true });
     const output: HarnessEvent[] = [];
-    const turn = (effort: string | null, fast = false): TurnRequest => ({
-      sessionId: null, input: "What is in sample.txt?", cwd, instructions: "Answer briefly.", model: null,
+    const turn = (effort: string | null, fast = false, model: string | null = null): TurnRequest => ({
+      sessionId: null, input: "What is in sample.txt?", cwd, instructions: "Answer briefly.", model,
       effort, fast, access: { network: false, writableFolders: [] },
       signal: new AbortController().signal, emit: (event) => output.push(event),
     });
@@ -159,11 +160,23 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
 
     // Claude Code takes the level as --effort. It has no fast mode in print mode, and a level
     // that the model does not offer falls back to the model's default.
-    expect((await loop.listModels()).find((model) => model.isDefault)).toEqual({
-      id: "sonnet", name: "Sonnet", isDefault: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium",
+    const models = await loop.listModels();
+    expect(models.find((model) => model.isDefault)).toEqual({
+      id: "claude-sonnet-5-5", name: "Sonnet 5.5", isDefault: true,
+      efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium",
     });
     expect(await loop.runTurn(turn("xhigh", true))).toMatchObject({ report: { resolvedModel: "claude-fixture-xhigh" } });
     expect(await loop.runTurn(turn("ultra"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });
+
+    // Every model is named by its number. Opus 4.6 has no extra high level, and Haiku 4.5 has no levels.
+    expect(models.map((model) => model.name)).toEqual([
+      "Fable 5.2", "Opus 5.5", "Opus 5", "Opus 4.8", "Opus 4.7", "Opus 4.6",
+      "Sonnet 5.5", "Sonnet 5", "Sonnet 4.6", "Haiku 5.5", "Haiku 4.5",
+    ]);
+    expect(await loop.runTurn(turn("xhigh", false, "claude-opus-4-6"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });
+    expect(await loop.runTurn(turn("high", false, "claude-haiku-4-5"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });
+    // An alias that an older Staf saved still runs, as the model that it pointed to, with its levels.
+    expect(await loop.runTurn(turn("max", false, "opus"))).toMatchObject({ report: { resolvedModel: "claude-fixture-max" } });
   } finally {
     if (priorKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = priorKey;
@@ -1290,6 +1303,32 @@ test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing ea
     expect(JSON.stringify(store.loopItems(sessionId))).not.toContain(huge);
   } finally {
     store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("saved Claude Code aliases move to the numbered models", () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-claude-aliases-"));
+  try {
+    const path = join(root, "staf.db");
+    const store = new Store(path);
+    const thread = (harness: string, model: string) =>
+      store.createThread({ title: "Old", agentId: "main", harness, model, effort: null, fast: false }).id;
+    const claude = thread("claude-subscription", "sonnet");
+    const other = thread("openrouter", "opus");
+    store.close();
+    const db = new Database(path);
+    db.run("PRAGMA user_version = 31");
+    db.close();
+    const reopened = new Store(path);
+    expect(reopened.getThread(claude)?.model).toBe("claude-sonnet-5-5");
+    expect(reopened.getThread(other)?.model).toBe("opus");
+    // A thread or task that is saved with an alias now gets the numbered model.
+    const fresh = reopened.createThread({ title: "New", agentId: "main", harness: "claude-subscription", model: "opus", effort: null, fast: false });
+    expect(fresh.model).toBe("claude-opus-5-5");
+    expect(reopened.updateThread(fresh.id, { model: "haiku" })?.model).toBe("claude-haiku-5-5");
+    reopened.close();
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

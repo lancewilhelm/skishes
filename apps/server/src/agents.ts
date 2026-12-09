@@ -19,6 +19,7 @@ import {
 } from "@staf/protocol";
 import type { Paths } from "./config.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
+import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 
 const PERSON_ID_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
@@ -233,7 +234,8 @@ export class Agents {
       name: settings.name,
       avatar: settings.avatar ?? seededAvatar(`${personId}/${id}`),
       harness: settings.harness,
-      model: settings.model,
+      // Older agents saved a Claude Code alias, such as "sonnet".
+      model: settings.harness === "claude-subscription" && settings.model ? claudeModelId(settings.model) : settings.model,
       effort: settings.effort,
       fast: settings.fast,
       memory: settings.memory,

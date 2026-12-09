@@ -406,8 +406,9 @@ Each slice is used live before the next one starts.
      - **Reasoning levels and fast mode.** Each model lists the levels it offers, and
        whether it has a fast mode. Staf sends a level or fast mode only when the chosen
        model offers it. ChatGPT takes `reasoning.effort` and the `priority` service tier.
-       Claude Subscription passes the level to Claude Code as `--effort`, which Claude
-       Code sends as `output_config.effort`; it has no fast mode, because Claude Code
+       Claude Subscription lists a fixed set of full Claude model IDs, named by
+       number, and passes the level to Claude Code as `--effort`, which Claude Code
+       sends as `output_config.effort`; it has no fast mode, because Claude Code
        turns fast mode off in print mode. The Anthropic API reads each model's levels
        and adaptive thinking support from `capabilities` in `/v1/models`, and sends
        `output_config.effort` and `thinking: { type: "adaptive" }`. Its fast mode sends

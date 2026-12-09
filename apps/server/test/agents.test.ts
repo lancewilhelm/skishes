@@ -52,6 +52,14 @@ describe("Agents", () => {
     });
   });
 
+  test("reads a Claude Code alias that an older agent saved as the numbered model", () => {
+    const { agents, write } = setup();
+    write("claude", { name: "Claude", harness: "claude-subscription", model: "haiku" });
+    write("router", { name: "Router", harness: "openrouter", model: "haiku" });
+    expect(agents.get("claude")!.model).toBe("claude-haiku-5-5");
+    expect(agents.get("router")!.model).toBe("haiku");
+  });
+
   test("accepts existing folders outside Staf's data and expands ~", () => {
     const { agents, write } = setup();
     const notes = mkdtempSync(join(tmpdir(), "staf-notes-"));

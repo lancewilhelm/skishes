@@ -3,6 +3,20 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. List each Claude Subscription model by its number
+
+Claude Subscription offered only Claude Code's `opus`, `sonnet`, and `haiku` aliases, so
+the picker showed no version and older models could not be picked. Staf now passes full
+model IDs and lists Fable 5.2, Opus 5.5 through 4.6, Sonnet 5.5 through 4.6, and Haiku
+5.5 and 4.5, with Sonnet 5.5 as the default. Claude Code has no command that lists the
+models of a plan, and Staf does not take Claude Code's sign-in to call `/v1/models`, so
+the list is kept by hand. A probe with the host owner's Claude plan found that every
+listed Opus, Sonnet, and Haiku model answers, and that the Fable models ask for usage
+credits. Mythos 5.2 was refused, so it is not listed. A capture of Claude Code's requests
+gave each model's default level and showed that Claude Code lowers or leaves out a level
+that a model does not offer. Saved threads, tasks, and agents that name an alias move to
+the model that the alias pointed to.
+
 ## 2026-12-09. Add a host log under Settings → Logs, and show provider errors in full
 
 A Claude Subscription answer failed with "Claude Code rejected the request", and nothing

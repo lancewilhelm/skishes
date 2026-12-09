@@ -39,6 +39,8 @@ const block = (content_block: Record<string, unknown>, index = 0) => {
   event({ type: "content_block_stop", index });
 };
 
+// Staf passes a full model ID, never one of Claude Code's aliases.
+assert.match(args[args.indexOf("--model") + 1]!, /^claude-[a-z]+-\d/);
 // Report the requested level in the model name, so that tests can see what Staf passed.
 const effort = args.includes("--effort") ? args[args.indexOf("--effort") + 1] : undefined;
 if (effort !== undefined) assert(["low", "medium", "high", "xhigh", "max"].includes(effort));

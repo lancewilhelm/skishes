@@ -14,21 +14,46 @@ export const CLAUDE_QUIET_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 };
 
-/**
- * The levels that Claude Code's `--effort` accepts. It sends the level as `output_config.effort`
- * for every alias, and it asks for `medium` when no level is given.
- */
-const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const ALL_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const NO_XHIGH = ["low", "medium", "high", "max"];
 
 /**
- * The model aliases that Claude Code accepts. Each maps to the newest model of its family.
- * None has a fast mode, because Claude Code turns fast mode off in print mode.
+ * The models that a Claude plan can use through Claude Code, newest first in each family. Claude Code
+ * has no command that lists them, so Staf keeps this list by hand. Each entry gives the levels that
+ * Claude Code passes on as `output_config.effort`, and the level that it sends when none is picked.
+ * Haiku 4.5 has no levels: Claude Code gives it a thinking budget instead. No model has a fast mode,
+ * because Claude Code turns fast mode off in print mode. The Fable models need usage credits on the
+ * Claude account, and Claude Code explains that when a plan has none.
  */
 const CLAUDE_MODELS: ModelInfo[] = [
-  { id: "opus", name: "Opus" },
-  { id: "sonnet", name: "Sonnet" },
-  { id: "haiku", name: "Haiku" },
-].map((model) => ({ ...model, efforts: CLAUDE_EFFORTS, defaultEffort: "medium" }));
+  { id: "claude-fable-5-2", name: "Fable 5.2", efforts: ALL_EFFORTS },
+  { id: "claude-opus-5-5", name: "Opus 5.5", efforts: ALL_EFFORTS, defaultEffort: "medium" },
+  { id: "claude-opus-5", name: "Opus 5", efforts: ALL_EFFORTS, defaultEffort: "high" },
+  { id: "claude-opus-4-8", name: "Opus 4.8", efforts: ALL_EFFORTS, defaultEffort: "high" },
+  { id: "claude-opus-4-7", name: "Opus 4.7", efforts: ALL_EFFORTS, defaultEffort: "xhigh" },
+  { id: "claude-opus-4-6", name: "Opus 4.6", efforts: NO_XHIGH, defaultEffort: "high" },
+  { id: "claude-sonnet-5-5", name: "Sonnet 5.5", efforts: ALL_EFFORTS, defaultEffort: "medium" },
+  { id: "claude-sonnet-5", name: "Sonnet 5", efforts: ALL_EFFORTS, defaultEffort: "high" },
+  { id: "claude-sonnet-4-6", name: "Sonnet 4.6", efforts: NO_XHIGH, defaultEffort: "high" },
+  { id: "claude-haiku-5-5", name: "Haiku 5.5", efforts: ALL_EFFORTS, defaultEffort: "medium" },
+  { id: "claude-haiku-4-5", name: "Haiku 4.5" },
+];
+const DEFAULT_MODEL = "claude-sonnet-5-5";
+
+/**
+ * Claude Code's aliases, which Staf offered before it listed each model. Saved choices of an alias
+ * move to the model that the alias pointed to at the time.
+ */
+const CLAUDE_ALIASES: Record<string, string> = {
+  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+};
+
+/** The listed model for a saved Claude Subscription model, which may be an old alias. */
+export function claudeModelId(model: string): string {
+  return CLAUDE_ALIASES[model] ?? model;
+}
 
 const MIN_VERSION = "2.1.337";
 /** How much of Claude Code's own error text Staf shows. */
@@ -40,7 +65,7 @@ const CLEAN_ENV = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG",
 export class ClaudeSubscription {
   readonly id = "claude-subscription";
   readonly label = "Claude Subscription";
-  readonly listModels = CLAUDE_MODELS.map((model) => ({ ...model, isDefault: model.id === "sonnet" }));
+  readonly listModels = CLAUDE_MODELS.map((model) => model.id === DEFAULT_MODEL ? { ...model, isDefault: true } : model);
   private probe?: { expires: number; status: Promise<HarnessInfo> };
 
   constructor(private readonly command?: string[]) {}

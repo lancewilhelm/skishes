@@ -102,7 +102,7 @@ defaults shown.
 | `name` | `"Staf"` | The name shown for the agent. |
 | `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
 | `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
-| `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"sonnet"`. Use `null` for the provider's default. |
+| `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"claude-sonnet-5-5"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
@@ -213,13 +213,13 @@ An agent that only answers from the web, with no network access for its own comm
 }
 ```
 
-An agent that uses Haiku through a Claude subscription:
+An agent that uses Haiku 5.5 through a Claude subscription:
 
 ```json
 {
   "name": "Quick Check",
   "harness": "claude-subscription",
-  "model": "haiku"
+  "model": "claude-haiku-5-5"
 }
 ```
 
@@ -511,20 +511,25 @@ In the terminal, `staf ask` and `staf chat` take `--harness`, `--model`, `--effo
 `--fast` or `--no-fast`:
 
 ```sh
-staf ask --harness claude-subscription --model haiku "Summarize today's weather in Lisbon."
-staf ask --harness claude-subscription --model sonnet "List the files in my workspace."
+staf ask --harness claude-subscription --model claude-haiku-5-5 "Summarize today's weather in Lisbon."
+staf ask --harness claude-subscription --model claude-sonnet-5-5 "List the files in my workspace."
 staf ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
 ```
 
 The model picker lists the models from each provider and their available settings.
-Claude Subscription uses the Sonnet, Opus, and Haiku aliases, with Sonnet as the default.
+Claude Subscription lists each model by its number, with Sonnet 5.5 as the default:
+Fable 5.2, Opus 5.5, 5, 4.8, 4.7, and 4.6, Sonnet 5.5, 5, and 4.6, and Haiku 5.5 and 4.5.
+Claude Code has no command that lists the models of a plan, so Staf keeps this list by
+hand. The Fable models need usage credits on the Claude account. Staf reads an older
+choice of Claude Code's `opus`, `sonnet`, or `haiku` alias as Opus 5.5, Sonnet 5.5, or
+Haiku 5.5.
 
 ### Reasoning levels
 
 | Provider | Levels | Default |
 |---|---|---|
 | ChatGPT | The levels that each model lists | The model's default |
-| Claude Subscription | Low, medium, high, xhigh, and max on every alias | Medium, which is what Claude Code asks for |
+| Claude Subscription | Low, medium, high, xhigh, and max. Opus 4.6 and Sonnet 4.6 have no xhigh, and Haiku 4.5 has no levels | What Claude Code asks for: medium on the 5.5 models, xhigh on Opus 4.7, and high on the others |
 | Anthropic API | The levels in each model's `capabilities` from `/v1/models` | The model's default |
 | OpenAI API, OpenRouter, local | None yet | The model's default |
 
