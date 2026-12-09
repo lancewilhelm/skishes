@@ -379,10 +379,16 @@ Each slice is used live before the next one starts.
        fast mode for this conversation. A new conversation starts with the agent's
        defaults.
      - **Reasoning levels and fast mode.** Each model lists the levels it offers, and
-       whether it has a fast mode. Codex takes `effort` and the `priority` service tier
-       on `turn/start`; Claude takes `--effort` and `fastMode` in `--settings`;
-       Antigravity lists each level as a separate model, which Staf merges into one model
-       with levels. Fast mode is off by default, because it costs more (see
+       whether it has a fast mode. Staf sends a level or fast mode only when the chosen
+       model offers it. ChatGPT takes `reasoning.effort` and the `priority` service tier.
+       Claude Subscription passes the level to Claude Code as `--effort`, which Claude
+       Code sends as `output_config.effort`; it has no fast mode, because Claude Code
+       turns fast mode off in print mode. The Anthropic API reads each model's levels
+       and adaptive thinking support from `capabilities` in `/v1/models`, and sends
+       `output_config.effort` and `thinking: { type: "adaptive" }`. Its fast mode sends
+       `speed: "fast"` on the models that Staf knows take it, because the model list
+       does not report fast mode. The OpenAI API, OpenRouter, and local models offer no
+       levels yet. Fast mode is off by default, because it costs more (see
        [agents.md](agents.md)).
      - **Changing the model or provider during a conversation.**
        - Another model, level, or fast setting on the same provider applies from the next

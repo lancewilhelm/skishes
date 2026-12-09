@@ -146,16 +146,24 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
     const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription(claudeFixture) });
     expect(await loop.status()).toMatchObject({ id: "claude-subscription", ready: true, signedIn: true });
     const output: HarnessEvent[] = [];
-    const turn: TurnRequest = {
+    const turn = (effort: string | null, fast = false): TurnRequest => ({
       sessionId: null, input: "What is in sample.txt?", cwd, instructions: "Answer briefly.", model: null,
-      effort: null, fast: false, access: { network: false, writableFolders: [] },
+      effort, fast, access: { network: false, writableFolders: [] },
       signal: new AbortController().signal, emit: (event) => output.push(event),
-    };
-    expect(await loop.runTurn(turn)).toMatchObject({ status: "completed", report: { resolvedModel: "claude-fixture" } });
+    });
+    expect(await loop.runTurn(turn(null))).toMatchObject({ status: "completed", report: { resolvedModel: "claude-fixture" } });
     expect(output).toContainEqual({ type: "text", text: "fixture result" });
     expect(output).toContainEqual(expect.objectContaining({
       type: "activity", activity: expect.objectContaining({ title: "Read sample.txt", status: "done" }),
     }));
+
+    // Claude Code takes the level as --effort. It has no fast mode in print mode, and a level
+    // that the model does not offer falls back to the model's default.
+    expect((await loop.listModels()).find((model) => model.isDefault)).toEqual({
+      id: "sonnet", name: "Sonnet", isDefault: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium",
+    });
+    expect(await loop.runTurn(turn("xhigh", true))).toMatchObject({ report: { resolvedModel: "claude-fixture-xhigh" } });
+    expect(await loop.runTurn(turn("ultra"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });
   } finally {
     if (priorKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = priorKey;
@@ -248,7 +256,81 @@ test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 6
     await loop.complete({ model: "claude-medium", instructions: "Summarize.", input: "Text.", signal: new AbortController().signal });
 
     expect(posted.map((body) => body.max_tokens)).toEqual([16_384, 32_000, 64_000, 32_000]);
-    for (const body of posted) expect(body.cache_control).toEqual({ type: "ephemeral" });
+    for (const body of posted) {
+      expect(body.cache_control).toEqual({ type: "ephemeral" });
+      expect(body).not.toContainAnyKeys(["thinking", "output_config", "speed"]);
+    }
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Anthropic offers the effort levels and fast mode that each model supports", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-anthropic-effort-"));
+  const store = new Store(join(root, "staf.db"));
+  try {
+    const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+    settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-opus-5-5" });
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+    const level = (supported: boolean) => ({ supported });
+    const posted: Array<Record<string, unknown>> = [];
+    const provider = new ApiModelProvider("anthropic", settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) {
+        return Response.json({
+          data: [
+            {
+              id: "claude-opus-5-5", display_name: "Claude Opus 5.5",
+              capabilities: {
+                effort: { supported: true, low: level(true), medium: level(true), high: level(true), xhigh: level(true), max: level(true) },
+                thinking: { supported: true, types: { adaptive: level(true), enabled: level(false) } },
+              },
+            },
+            {
+              id: "claude-opus-4-6", display_name: "Claude Opus 4.6",
+              capabilities: {
+                effort: { supported: true, low: level(true), medium: level(true), high: level(true), xhigh: null, max: level(true) },
+                thinking: { supported: true, types: { adaptive: level(true), enabled: level(true) } },
+              },
+            },
+            {
+              id: "claude-haiku-4-5", display_name: "Claude Haiku 4.5",
+              capabilities: {
+                effort: { supported: false, low: level(false), medium: level(false), high: level(false), xhigh: null, max: level(false) },
+                thinking: { supported: true, types: { adaptive: level(false), enabled: level(true) } },
+              },
+            },
+          ],
+        });
+      }
+      posted.push(JSON.parse(String(init?.body)));
+      return wireAnswer("anthropic")();
+    }) as typeof fetch);
+    const loop = new ChatGptLoopAdapter({ provider, history: store });
+
+    expect(await loop.listModels()).toEqual([
+      {
+        id: "claude-opus-5-5", name: "Claude Opus 5.5", isDefault: true,
+        efforts: ["low", "medium", "high", "xhigh", "max"], fast: true, fastNote: "Up to 2.5x faster output, at twice the price",
+      },
+      { id: "claude-opus-4-6", name: "Claude Opus 4.6", efforts: ["low", "medium", "high", "max"] },
+      { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
+    ]);
+
+    const turn = (model: string, effort: string | null, fast: boolean): TurnRequest => ({
+      sessionId: null, input: "Hi", cwd: workspace, instructions: "Be brief.", model, effort, fast,
+      access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
+    });
+    await loop.runTurn(turn("claude-opus-5-5", "xhigh", true));
+    await loop.runTurn(turn("claude-opus-4-6", "xhigh", true));
+    await loop.runTurn(turn("claude-haiku-4-5", "high", false));
+
+    expect(posted[0]).toMatchObject({ thinking: { type: "adaptive" }, output_config: { effort: "xhigh" }, speed: "fast" });
+    // Opus 4.6 offers no xhigh and no fast mode, so Staf leaves both out and keeps adaptive thinking.
+    expect(posted[1]).toMatchObject({ thinking: { type: "adaptive" } });
+    expect(posted[1]).not.toContainAnyKeys(["output_config", "speed"]);
+    expect(posted[2]).not.toContainAnyKeys(["thinking", "output_config", "speed"]);
   } finally {
     store.close();
     rmSync(root, { recursive: true, force: true });

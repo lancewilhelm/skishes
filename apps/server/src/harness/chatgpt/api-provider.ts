@@ -18,7 +18,18 @@ export interface AvailableModel {
   contextWindow?: number;
   /** The model's maximum output tokens, when the provider's model list says. */
   maxOutputTokens?: number;
+  /** Whether the model accepts adaptive thinking, when the provider's model list says. */
+  adaptiveThinking?: boolean;
 }
+
+/** Anthropic's effort levels, lowest first. */
+const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/**
+ * Anthropic models that take `speed: "fast"` on a plain Messages request. The model list does
+ * not report fast mode, so Staf names them here.
+ */
+const ANTHROPIC_FAST_MODELS = new Set(["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"]);
 
 export class ApiModelProvider {
   private catalog: { key: string; models: AvailableModel[]; expires: number } | undefined;
@@ -94,12 +105,21 @@ export class ApiModelProvider {
     const images = this.id === "openrouter" ? Boolean(routerImages) : this.id !== "local";
     const contextWindow = contextWindowOf(value);
     const maxOutputTokens = this.id === "anthropic" ? anthropicMaxOutputTokensOf(value) : undefined;
+    const efforts = this.id === "anthropic" ? anthropicEffortsOf(value) : [];
+    const fast = this.id === "anthropic" && ANTHROPIC_FAST_MODELS.has(value.id);
+    const adaptiveThinking = this.id === "anthropic" && supported(capability(value, "thinking", "types", "adaptive"));
     return {
-      info: { id: value.id, name },
+      info: {
+        id: value.id,
+        name,
+        ...(efforts.length > 1 ? { efforts } : {}),
+        ...(fast ? { fast, fastNote: "Up to 2.5x faster output, at twice the price" } : {}),
+      },
       tools,
       images,
       ...(contextWindow ? { contextWindow } : {}),
       ...(maxOutputTokens ? { maxOutputTokens } : {}),
+      ...(adaptiveThinking ? { adaptiveThinking } : {}),
     };
   }
 
@@ -136,6 +156,26 @@ function contextWindowOf(entry: object): number | undefined {
     if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
   }
   return undefined;
+}
+
+/** Follows `path` through the `capabilities` object of an Anthropic model list entry. */
+function capability(entry: object, ...path: string[]): unknown {
+  let value: unknown = (entry as Record<string, unknown>).capabilities;
+  for (const key of path) {
+    if (!value || typeof value !== "object") return undefined;
+    value = (value as Record<string, unknown>)[key];
+  }
+  return value;
+}
+
+function supported(value: unknown): boolean {
+  return Boolean(value && typeof value === "object" && (value as Record<string, unknown>).supported === true);
+}
+
+/** The effort levels that an Anthropic model list entry supports, lowest first. */
+function anthropicEffortsOf(entry: object): string[] {
+  if (!supported(capability(entry, "effort"))) return [];
+  return ANTHROPIC_EFFORTS.filter((level) => supported(capability(entry, "effort", level)));
 }
 
 function anthropicMaxOutputTokensOf(entry: object): number | undefined {

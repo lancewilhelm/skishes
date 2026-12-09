@@ -18,6 +18,16 @@ export interface ModelRequest {
   maxOutputTokens?: number;
 }
 
+/** Reasoning and speed settings for one request. The adapter keeps only what the model offers. */
+export interface ModelSettings {
+  /** A reasoning level from the model's `efforts`. Absent asks for the model's default. */
+  effort?: string;
+  /** Whether to ask for the model's fast mode. */
+  fast?: boolean;
+  /** Whether to turn on adaptive thinking, for models that accept it. */
+  adaptiveThinking?: boolean;
+}
+
 export interface ModelRound {
   resolvedModel: string | null;
   usage: TokenUsage | undefined;
@@ -33,6 +43,6 @@ export interface ModelCallbacks {
 }
 
 export interface ModelCodec {
-  encode(input: ModelRequest): Record<string, unknown>;
+  encode(input: ModelRequest, settings?: ModelSettings): Record<string, unknown>;
   read(response: Response, callbacks: ModelCallbacks): Promise<ModelRound>;
 }

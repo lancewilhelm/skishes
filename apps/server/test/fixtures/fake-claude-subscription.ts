@@ -32,7 +32,10 @@ const block = (content_block: Record<string, unknown>, index = 0) => {
   event({ type: "content_block_stop", index });
 };
 
-event({ type: "message_start", message: { model: "claude-fixture" } });
+// Report the requested level in the model name, so that tests can see what Staf passed.
+const effort = args.includes("--effort") ? args[args.indexOf("--effort") + 1] : undefined;
+if (effort !== undefined) assert(["low", "medium", "high", "xhigh", "max"].includes(effort));
+event({ type: "message_start", message: { model: effort ? `claude-fixture-${effort}` : "claude-fixture" } });
 const last = messages.at(-1).content[0];
 if (last.type === "tool_result") {
   assert.equal(last.tool_use_id, "toolu_read");

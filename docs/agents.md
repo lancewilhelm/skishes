@@ -519,11 +519,28 @@ staf ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
 The model picker lists the models from each provider and their available settings.
 Claude Subscription uses the Sonnet, Opus, and Haiku aliases, with Sonnet as the default.
 
+### Reasoning levels
+
+| Provider | Levels | Default |
+|---|---|---|
+| ChatGPT | The levels that each model lists | The model's default |
+| Claude Subscription | Low, medium, high, xhigh, and max on every alias | Medium, which is what Claude Code asks for |
+| Anthropic API | The levels in each model's `capabilities` from `/v1/models` | The model's default |
+| OpenAI API, OpenRouter, local | None yet | The model's default |
+
+The Anthropic API also turns on adaptive thinking for each model that accepts it, so that
+the level controls how much the model thinks. Claude Sonnet 4.6 and Opus 4.6, 4.7, and 4.8 think only
+when Staf asks for it.
+
 ### Fast mode costs more
 
 | Provider | Fast mode | Cost |
 |---|---|---|
 | ChatGPT | Codex's "Fast" service tier, 1.5–2× faster | Uses more of the ChatGPT plan's limits on most models |
+| Anthropic API | `speed: "fast"` on Claude Opus 5.5, Fable 5.2, and Mythos 5.2, up to 2.5× faster output | Twice the price per token |
+
+Claude Subscription has no fast mode, because Claude Code turns it off when another
+program runs it.
 
 Fast mode is off unless an agent or a conversation turns it on. Staf shows what it costs
 next to the switch.

@@ -21,7 +21,7 @@ import type { ChatGptAuth, Credentials } from "./auth.ts";
 import type { ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
-import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
+import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -645,13 +645,19 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   }): Promise<ModelRound> {
     const { signal, callbacks } = options;
     const subscription = this.options.subscription;
-    if (subscription) return subscription.respond(modelRequest, signal, callbacks);
+    if (subscription) {
+      const info = subscription.listModels.find((model) => model.id === target.model);
+      return subscription.respond(modelRequest, offeredSettings(info, options), signal, callbacks);
+    }
     const api = this.options.provider;
-    const { codec, configuration, modelInfo } = target;
+    const { codec, configuration, modelInfo, apiModel } = target;
     const compactThreshold = compactionThreshold(modelInfo);
     const fast = options.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
     const { allowTools: _allowTools, maxOutputTokens: _maxOutputTokens, ...responsesRequest } = modelRequest;
-    const body = codec ? codec.encode(modelRequest) : {
+    const body = codec ? codec.encode(modelRequest, {
+      ...offeredSettings(apiModel?.info, options),
+      ...(apiModel?.adaptiveThinking ? { adaptiveThinking: true } : {}),
+    }) : {
       ...responsesRequest,
       ...(modelRequest.tools.length ? {
         tool_choice: "auto",
@@ -1129,6 +1135,14 @@ export async function* readEvents(res: Response): AsyncGenerator<Record<string, 
       if (data && data !== "[DONE]") yield JSON.parse(data);
     }
   }
+}
+
+/** The requested level and fast mode, kept only when the model offers them. */
+function offeredSettings(info: ModelInfo | undefined, requested: { effort: string | null; fast: boolean }): ModelSettings {
+  return {
+    ...(requested.effort && info?.efforts?.includes(requested.effort) ? { effort: requested.effort } : {}),
+    ...(requested.fast && info?.fast ? { fast: true } : {}),
+  };
 }
 
 function reasoningStep(item: Item, status: "running" | "done", summary: string, title?: string): Activity {

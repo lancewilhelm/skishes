@@ -5,7 +5,7 @@ import type { HarnessInfo, ModelInfo } from "@staf/protocol";
 import { lines } from "../rpc.ts";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
-import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound } from "./model-codec.ts";
+import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 
 /** Environment variables that keep Claude Code from sending product telemetry or error reports. */
 export const CLAUDE_QUIET_ENV: Record<string, string> = {
@@ -14,12 +14,21 @@ export const CLAUDE_QUIET_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 };
 
-/** The model aliases that Claude Code accepts. Each maps to the newest model of its family. */
+/**
+ * The levels that Claude Code's `--effort` accepts. It sends the level as `output_config.effort`
+ * for every alias, and it asks for `medium` when no level is given.
+ */
+const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/**
+ * The model aliases that Claude Code accepts. Each maps to the newest model of its family.
+ * None has a fast mode, because Claude Code turns fast mode off in print mode.
+ */
 const CLAUDE_MODELS: ModelInfo[] = [
   { id: "opus", name: "Opus" },
   { id: "sonnet", name: "Sonnet" },
   { id: "haiku", name: "Haiku" },
-];
+].map((model) => ({ ...model, efforts: CLAUDE_EFFORTS, defaultEffort: "medium" }));
 
 const MIN_VERSION = "2.1.337";
 const LOGIN_HINT = "Run claude auth login on the host as the user running Staf.";
@@ -69,7 +78,7 @@ export class ClaudeSubscription {
     }
   }
 
-  async respond(input: ModelRequest, signal: AbortSignal, callbacks: ModelCallbacks): Promise<ModelRound> {
+  async respond(input: ModelRequest, options: ModelSettings, signal: AbortSignal, callbacks: ModelCallbacks): Promise<ModelRound> {
     signal.throwIfAborted();
     const root = mkdtempSync(join(tmpdir(), "staf-claude-subscription-"));
     const settings = join(root, "settings.json");
@@ -86,6 +95,7 @@ export class ClaudeSubscription {
       const deadline = AbortSignal.timeout(180_000);
       const proc = Bun.spawn([
         ...(this.command ?? ["claude"]), "-p", "--model", input.model,
+        ...(options.effort ? ["--effort", options.effort] : []),
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--system-prompt-file", system, "--settings", settings, "--setting-sources", "",
         "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "", "--disable-slash-commands",

@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Restore reasoning levels for Claude, and add them to the Anthropic API
+
+Claude Subscription lost its reasoning levels when conversations moved to Staf's own loop.
+Staf now offers low, medium, high, xhigh, and max on each Claude alias and passes the level
+as `--effort`. A capture of Claude Code's requests showed that it sends the level as
+`output_config.effort` for Haiku, Sonnet, Opus, and Fable, and that it sends `medium` when
+no level is given. Claude Code reports that fast mode is not available in print mode, so
+Claude Subscription offers no fast mode, and Staf does not work around that.
+
+The Anthropic API now reads each model's levels and adaptive thinking support from the
+`capabilities` in `/v1/models`. It sends `output_config.effort` and adaptive thinking, and
+it sends `speed: "fast"` on Claude Opus 5.5, Fable 5.2, and Mythos 5.2. The model list does
+not report fast mode, so Staf names those models. Adaptive thinking turns on thinking for
+Claude Sonnet 4.6 and Opus 4.6, 4.7, and 4.8, which did not think before, because a reasoning level has
+little effect without it.
+
 ## 2026-12-09. Open voice calls on a dedicated call screen
 
 The handset in each feed and thread header opens the same call screen on desktop

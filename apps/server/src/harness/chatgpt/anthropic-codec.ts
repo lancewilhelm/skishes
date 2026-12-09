@@ -1,5 +1,5 @@
 import type { TokenUsage } from "@staf/protocol";
-import type { FunctionCall, LoopItem, ModelCallbacks, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
+import type { FunctionCall, LoopItem, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 
 export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16_384;
 export const MAX_ANTHROPIC_OUTPUT_TOKENS = 64_000;
@@ -29,7 +29,7 @@ function thinking(value: unknown): Thinking | undefined {
   }
 }
 
-export function encodeAnthropic(input: ModelRequest) {
+export function encodeAnthropic(input: ModelRequest, settings: ModelSettings = {}) {
   const messages: { role: "user" | "assistant"; content: ObjectValue[] }[] = [];
   const append = (role: "user" | "assistant", blocks: ObjectValue[]) => {
     if (!blocks.length) return;
@@ -70,6 +70,9 @@ export function encodeAnthropic(input: ModelRequest) {
     system: input.instructions,
     messages,
     stream: true,
+    ...(settings.adaptiveThinking ? { thinking: { type: "adaptive" } } : {}),
+    ...(settings.effort ? { output_config: { effort: settings.effort } } : {}),
+    ...(settings.fast ? { speed: "fast" } : {}),
     ...(input.allowTools && input.tools.length ? { tools: input.tools.map((tool) => ({ name: tool.name, ...(tool.description ? { description: tool.description } : {}), input_schema: tool.parameters })) } : {}),
   };
 }
