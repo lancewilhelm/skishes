@@ -252,6 +252,10 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   that Staf added for a handoff. Older replies can show their available turn totals.
   Staf saves these counts on the host even when the control is off. The setting syncs
   across the person's devices and is off by default.
+- **Prompt order.** Staf adds the conversation's start time after the agent's own
+  instructions and memory so a provider can reuse the preceding text across conversations.
+  The start time stays fixed within a provider session. The chat loop sends the enabled
+  tools with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
 - **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,

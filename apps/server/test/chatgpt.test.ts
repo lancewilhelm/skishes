@@ -358,6 +358,7 @@ describe("Staf's agent loop on ChatGPT", () => {
     expect(outcome).toMatchObject({
       status: "completed",
       report: {
+        turns: 2,
         usage: { inputTokens: 20, outputTokens: 10, contextTokens: 15, contextWindow: 1_000 },
         lastModelRequest: {
           usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 2, reasoningTokens: 3 },

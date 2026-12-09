@@ -18,6 +18,7 @@ permission. Read the [specification](docs/spec.md) for the design and roadmap.
 - [Decisions](docs/decisions.md): what was decided, and why
 - [Open questions](docs/open-questions.md): concerns and questions that are not settled yet
 - [Memory](docs/memory.md): how agent memory works
+- [Agent benchmark](docs/benchmark.md) for measuring tool use on synthetic household tasks
 
 ## Requirements
 

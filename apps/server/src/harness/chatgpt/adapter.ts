@@ -470,7 +470,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             }
             pendingCleanedHistory = null;
           }
-          report = { ...report, resolvedModel: response.resolvedModel, ...addUsage(report.usage, response.usage) };
+          report = {
+            ...report,
+            resolvedModel: response.resolvedModel,
+            turns: (report.turns ?? 0) + 1,
+            ...addUsage(report.usage, response.usage),
+          };
           if (response.usage?.inputTokens !== undefined) contextTokens = response.usage.inputTokens + (response.usage.outputTokens ?? 0);
           if (
             response.calls.length === 0 &&
