@@ -43,7 +43,7 @@ export function MobileAgentSurface({
 }) {
   const view = useStore((s) => s.view);
   const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
-  const callInHeader = useStore((s) => s.preferences.localVoice && s.view.page.kind === "feed");
+  const callInHeader = useStore((s) => s.preferences.localVoice && (s.view.page.kind === "feed" || s.view.page.kind === "thread"));
   const [callSlot, setCallSlot] = useState<HTMLDivElement | null>(null);
   const [sheetView, setSheetView] = useState<View | null>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
@@ -180,7 +180,12 @@ function MobileAgentHeader({
           <h1>{page.kind === "new-thread" ? "New thread" : (thread?.title ?? "Thread")}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
         </div>
-        {thread ? <ThreadMenu thread={thread} /> : <span className="mobile-head-spacer" />}
+        {thread ? (
+          <div className="thread-header-actions">
+            {callSlot && <div ref={callSlot} />}
+            <ThreadMenu thread={thread} />
+          </div>
+        ) : <span className="mobile-head-spacer" />}
       </header>
     );
   }

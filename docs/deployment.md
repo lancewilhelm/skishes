@@ -204,12 +204,13 @@ host. Make sure that the Staf service can find `uv` on its `PATH`.
    check `speech/setup.log` in the Staf data folder and select **Retry speech setup**.
 3. Open Staf on localhost or over HTTPS. Turn on **Local voice calls** in Labs.
    Choose **Alba**, **Fantine**, or **Paul** and select **Play sample**.
-4. Open the agent's feed or an existing thread. Use the handset in the header
-   on desktop or in the mobile feed. In a mobile thread, select **Start call**
-   above the message box. Allow microphone access. Speak and pause to send a
-   message. Speak during playback to interrupt it.
-5. Select **End call** to release the microphone. On desktop, it appears in the
-   live call card above the message box. In the finished **Voice call** card,
+4. Open the agent's feed or an existing thread and select the handset in the
+   header. Allow microphone access. When the call screen says **Listening to
+   you**, speak and pause to send a message. Speak during playback to interrupt.
+5. Use **Mute** to silence your microphone or **Transcript** to read along.
+   **Minimize** lets you review the conversation and respond to approvals.
+   Select **Expand call** to return to the call screen.
+6. Select **End call** to release the microphone. In the finished **Voice call** card,
    select **Open transcript** to read the call. From there, **Continue in chat**
    takes you to the message box.
 

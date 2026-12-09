@@ -123,7 +123,7 @@ export function Conversation({
       })
     : null;
   const isPhone = usePhoneLayout();
-  const showStatus = composerStatus !== null && agent !== undefined && (isPhone || activeCallId === null);
+  const showStatus = composerStatus !== null && agent !== undefined && activeCallId === null;
   const switches = useSwitchPoints(messages);
   const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
@@ -267,6 +267,17 @@ export function Conversation({
           )}
         </div>
       </div>
+      {threadId && agent && allowVoice && localVoice && (
+        <VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
+          running={running} onReviewRequest={pendingRequests.some((r) => r.status === "pending") ? () => {
+            requestAnimationFrame(() => {
+              const request = scroller.current?.querySelector(".request-approval, .request-secret");
+              request?.scrollIntoView({ block: "center" });
+              request?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+            });
+          } : undefined}
+          isPhone={isPhone} onActiveCall={setActiveCallId} />
+      )}
       <div className={emptyFeed ? "column hero" : "dock"} ref={dock}>
         <div className={emptyFeed ? undefined : "column"}>
           {emptyFeed && <h1>{emptyFeedName}</h1>}
@@ -276,16 +287,6 @@ export function Conversation({
             )}
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
-          {threadId && allowVoice && localVoice && (
-            <VoiceCall
-              key={threadId}
-              threadId={threadId}
-              messages={messages}
-              running={running}
-              isPhone={isPhone}
-              onActiveCall={setActiveCallId}
-            />
-          )}
           <Composer
             agentId={thread?.agentId ?? agentId}
             running={running}

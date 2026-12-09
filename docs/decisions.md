@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Open voice calls on a dedicated call screen
+
+The handset in each feed and thread header opens the same call screen on desktop
+and mobile. It keeps the speaker, microphone state, transcript, and hang-up
+control together. A person can minimize the call to review a request or read
+the conversation while the microphone stays connected.
+
 ## 2026-12-09. Search past conversations before giving personalized advice
 
 When an agent has conversation search enabled, Staf tells it to look for earlier

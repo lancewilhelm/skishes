@@ -17,12 +17,14 @@ type SpokenReply = {
 };
 
 export class LocalVoiceCall {
+  readonly startedAt = Date.now();
   readonly id = crypto.randomUUID();
   private readonly lifetime = new AbortController();
   private readonly context = new AudioContext();
   private reply: SpokenReply | null = null;
   private queuedText = "";
   private sending = false;
+  private microphone: Awaited<ReturnType<typeof openMicrophone>> | null = null;
   private recording = false;
   private transcribing = false;
 
@@ -36,7 +38,7 @@ export class LocalVoiceCall {
     const { signal } = this.lifetime;
     await this.context.resume();
     await api.checkLocalVoice(signal);
-    await openMicrophone({
+    this.microphone = await openMicrophone({
       context: this.context,
       signal,
       onSpeech: () => {
@@ -48,6 +50,14 @@ export class LocalVoiceCall {
       onEnded: () => this.fail(new Error("The microphone disconnected. Start the call again.")),
     });
     if (!signal.aborted) this.onStatus("Listening");
+  }
+
+  setMuted(muted: boolean): void {
+    this.microphone?.setMuted(muted);
+    if (muted && this.recording) {
+      this.recording = false;
+      void this.advance().catch((error) => this.fail(error));
+    }
   }
 
   close(): void {
