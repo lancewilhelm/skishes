@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Start voice calls from the feed
+
+Voice calls can start in the agent's feed, including an empty feed. Staf saves
+both sides of the call in the feed and keeps the microphone open when the first
+message appears. This lets people begin talking from the agent's home page.
+
 ## 2026-12-09. Install local speech from Labs
 
 The host owner starts local speech setup in Labs. Staf installs the Python

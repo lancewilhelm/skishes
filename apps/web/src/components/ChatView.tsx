@@ -29,10 +29,7 @@ const EMPTY: Message[] = [];
 /** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
 const LOAD_EARLIER_WITHIN = 600;
 
-/**
- * The open conversation: the agent's feed or one of its threads. The new thread page, and a
- * feed with no messages yet, show only the agent's name and the message box.
- */
+/** The agent's feed, an open thread, or the composer for a new thread. */
 export function ChatView() {
   const page = useStore((s) => s.view.page.kind);
   const agentId = useStore((s) => s.view.agentId);
@@ -41,9 +38,10 @@ export function ChatView() {
   const agents = useStore((s) => s.agents);
   const name = agents.find((agent) => agent.id === agentId)?.name ?? "Staf";
   const isFeed = page === "feed";
+  const emptyFeed = isFeed && empty;
   const isPhone = usePhoneLayout();
 
-  if (page === "new-thread" || (isFeed && empty)) {
+  if (page === "new-thread") {
     return (
       <main className="chat empty">
         <div className="column hero">
@@ -52,19 +50,19 @@ export function ChatView() {
             agentId={agentId}
             running={false}
             autoFocus
-            placeholder={isFeed ? `Message ${name}` : `Start a new thread with ${name}`}
+            placeholder={`Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
-            accessory={isPhone && !isFeed ? <ChatPill direction="down" /> : undefined}
+            accessory={isPhone ? <ChatPill direction="down" /> : undefined}
           />
-          <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone && !isFeed} />
+          <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone} />
         </div>
       </main>
     );
   }
 
   return (
-    <main className="chat">
+    <main className={emptyFeed ? "chat empty" : "chat"}>
       <Conversation
         agentId={agentId}
         threadId={threadId}
@@ -72,7 +70,8 @@ export function ChatView() {
         onSend={(text, files) => void sendMessage(text, files)}
         onStop={() => void stopAnswer()}
         modelPicker={!isFeed}
-        allowVoice={page === "thread"}
+        allowVoice={isFeed || page === "thread"}
+        emptyFeedName={emptyFeed ? name : undefined}
       />
     </main>
   );
@@ -90,6 +89,7 @@ export function Conversation({
   onStop,
   modelPicker = false,
   allowVoice = false,
+  emptyFeedName,
 }: {
   agentId: string | null;
   threadId: string | null;
@@ -98,7 +98,9 @@ export function Conversation({
   onStop: () => void;
   modelPicker?: boolean;
   allowVoice?: boolean;
+  emptyFeedName?: string;
 }) {
+  const emptyFeed = emptyFeedName !== undefined;
   const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
   const agent = useStore((s) => s.agents.find((item) => item.id === thread?.agentId));
   const messages = useStore((s) => (threadId ? (s.messages[threadId] ?? EMPTY) : EMPTY));
@@ -202,7 +204,7 @@ export function Conversation({
 
   return (
     <>
-      <div className="messages" ref={scroller} onScroll={onScroll}>
+      <div className="messages" ref={scroller} onScroll={onScroll} hidden={emptyFeed}>
         <div className="column">
           {/* The row keeps its height while more pages wait, so the loading text does not move the messages. */}
           {earlier && (
@@ -233,14 +235,15 @@ export function Conversation({
           )}
         </div>
       </div>
-      <div className="dock">
-        <div className="column">
+      <div className={emptyFeed ? "column hero" : "dock"}>
+        <div className={emptyFeed ? undefined : "column"}>
+          {emptyFeed && <h1>{emptyFeedName}</h1>}
           <div className="reply-status" role="status">
             {showStatus && (
               <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />
             )}
           </div>
-          {agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
+          {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
           {threadId && allowVoice && localVoice && (
             <VoiceCall key={threadId} threadId={threadId} messages={messages} running={running} />
           )}
@@ -253,7 +256,7 @@ export function Conversation({
             onStop={onStop}
             accessory={isPhone && modelPicker ? <ChatPill direction="up" /> : undefined}
           />
-          <ComposerMeta direction="up" threadId={threadId} modelPicker={modelPicker && !isPhone} />
+          <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
         </div>
       </div>
     </>
