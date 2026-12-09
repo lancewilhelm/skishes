@@ -67,6 +67,8 @@ export interface AppOptions {
   chatgptApiBase?: string | null;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
   googleApiBase?: string | null;
+  /** Sends web search and page reads to a fake Exa in checks. */
+  exaTestEndpoint?: string;
   /** Sends every Discord call to this REST base instead of Discord, for a fake Discord in checks. */
   discordApiBase?: string | null;
   /** Sends every Slack call to this Web API base instead of Slack, for a fake Slack in checks. */
@@ -133,7 +135,7 @@ export function createApp(options: AppOptions): App {
   const loopOptions = {
     history: store,
     commandAccess: (personId: string) => readCommandAccess(paths.people, personId),
-    web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID) }),
+    web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID), testEndpoint: options.exaTestEndpoint }),
     ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
   };
 

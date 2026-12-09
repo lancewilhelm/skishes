@@ -6,6 +6,18 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## Should Staf look up missing details before it asks?
+
+On GPT Terra at medium effort, the extra instruction helped the agent complete seven
+of eight trials that needed an email lookup. It also led the agent to search Gmail in
+three of four trials where a previous chat supplied the answer.
+
+A follow-up can test whether starting with the most likely source and broadening
+the search when needed keeps the benefit. It should include a case where the detail
+is unavailable and the agent needs to ask. See the
+[findings](research/agent-benchmark-findings.md#look-before-asking) and
+[rerun instructions](benchmark.md#try-looking-up-details-before-asking).
+
 ## Can an agent swap an app's folder while Staf reads or writes it?
 
 **Why it matters.** Staf's own process reads `apps/<slug>/index.html` to save versions and

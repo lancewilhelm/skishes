@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Keep full tool definitions and put the conversation time last
+
+The chat loop sends full descriptions and schemas for the tools an agent can use.
+The conversation's start time comes after the agent's own instructions and memory,
+which gives the provider a longer shared prefix across conversations. The start
+time still stays fixed during each provider session.
+
+The [benchmark](research/agent-benchmark-findings.md) found that ChatGPT's cache
+reused the full definitions and that loading tools on demand added model requests.
+The old and new prompt order were tested on different models, so those runs cannot
+measure the change from ordering alone. `bun run bench` runs the synthetic tasks and
+keeps the lookup instruction available as a comparison arm.
+
 ## 2026-12-08. Use flat controls on phones
 
 The phone message box uses the same solid fill and thin border as the desktop message

@@ -100,10 +100,20 @@ describe("Agents", () => {
     expect(agents.get("../etc")).toBeNull();
   });
 
-  test("puts the agent's own instructions after Staf's", () => {
-    const text = chatInstructions({ instructions: "Speak like a pirate." });
-    expect(text).toContain("running inside Staf");
-    expect(text.endsWith("Speak like a pirate.")).toBe(true);
+  test("keeps the instructions and memory ahead of the changing start time", () => {
+    const agent = { instructions: "Speak like a pirate." };
+    const memory = "The person likes sailing.";
+    const time1 = new Date("2026-12-07T12:00:00Z");
+    const time2 = new Date("2026-12-08T12:00:00Z");
+    const text1 = chatInstructions(agent, time1, memory);
+    const text2 = chatInstructions(agent, time2, memory);
+    const prefix = text1.slice(0, text1.lastIndexOf("\n\n") + 2);
+    expect(prefix).toContain("running inside Staf");
+    expect(prefix).toEndWith(`Speak like a pirate.\n\n${memory}\n\n`);
+    expect(text2).toStartWith(prefix);
+    expect(text1.slice(prefix.length)).toStartWith("The conversation started on ");
+    expect(text2.slice(prefix.length)).toStartWith("The conversation started on ");
+    expect(text1).not.toBe(text2);
     expect(chatInstructions({ instructions: "  " })).not.toContain("own instructions");
   });
 

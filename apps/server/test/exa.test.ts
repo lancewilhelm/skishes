@@ -117,3 +117,17 @@ test("stopping a turn aborts the request to Exa", async () => {
   controller.abort();
   await expect(result).rejects.toMatchObject({ name: "AbortError" });
 });
+
+test("the fake Exa endpoint receives the request without the owner's Exa key", async () => {
+  const endpoint = "http://127.0.0.1:9/exa/mcp";
+  const exa = new ExaWeb({
+    apiKey: () => "example-exa-key",
+    testEndpoint: endpoint,
+    fetch: fakeFetch(async (request) => {
+      expect(request.url).toBe(endpoint);
+      expect(request.headers.has("x-api-key")).toBe(false);
+      return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Fake result" }] } });
+    }),
+  });
+  expect(await exa.call("web_search", { query: "anything" }, new AbortController().signal)).toContain("Fake result");
+});

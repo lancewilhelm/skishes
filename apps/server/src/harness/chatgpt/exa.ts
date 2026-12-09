@@ -60,17 +60,17 @@ export function isExaTool(name: string): name is ExaToolName {
 
 class ExaError extends Error {}
 
-/** Calls only Exa's hosted MCP endpoint. Page URLs are arguments, never fetch destinations. */
+/** Calls a fixed MCP endpoint. Page URLs are arguments, never fetch destinations. */
 export class ExaWeb {
-  constructor(private readonly options: { apiKey?: () => string | null; fetch?: typeof fetch } = {}) {}
+  constructor(private readonly options: { apiKey?: () => string | null; fetch?: typeof fetch; testEndpoint?: string } = {}) {}
 
   async call(name: ExaToolName, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
     signal.throwIfAborted();
     const params = exaParams(name, args);
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     try {
-      const apiKey = this.options.apiKey?.()?.trim();
-      const response = await (this.options.fetch ?? fetch)(EXA_ENDPOINT, {
+      const apiKey = this.options.testEndpoint ? null : this.options.apiKey?.()?.trim();
+      const response = await (this.options.fetch ?? fetch)(this.options.testEndpoint ?? EXA_ENDPOINT, {
         method: "POST",
         redirect: "error",
         headers: {

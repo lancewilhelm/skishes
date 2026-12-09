@@ -68,6 +68,7 @@ async function serve(): Promise<number> {
     port: resolvePort(),
     harnessOverride: process.env.STAF_HARNESS ?? null,
     googleApiBase: process.env.STAF_GOOGLE_API_BASE ?? null,
+    exaTestEndpoint: process.env.STAF_EXA_TEST_ENDPOINT || undefined,
     discordApiBase: process.env.STAF_DISCORD_API_BASE ?? null,
     slackApiBase: process.env.STAF_SLACK_API_BASE ?? null,
     web,
