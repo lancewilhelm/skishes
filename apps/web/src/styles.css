@@ -2993,8 +2993,8 @@ button.link {
   transform: rotate(180deg);
 }
 
-.agent-model-menu {
-  width: 100% !important;
+.menu.agent-model-menu {
+  width: 100%;
   z-index: 45;
 }
 
@@ -3465,10 +3465,10 @@ button.link {
   color: var(--surface);
 }
 
-/* Confirm dialog */
+/* Native dialogs */
 
-.confirm-dialog {
-  width: min(420px, calc(100% - 32px));
+.confirm-dialog,
+.avatar-editor-dialog {
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -3477,7 +3477,12 @@ button.link {
   box-shadow: var(--shadow);
 }
 
-.confirm-dialog::backdrop {
+.confirm-dialog {
+  width: min(420px, calc(100% - 32px));
+}
+
+.confirm-dialog::backdrop,
+.avatar-editor-dialog::backdrop {
   background: rgba(0, 0, 0, 0.35);
 }
 
@@ -5352,13 +5357,88 @@ button.link {
   border-radius: 20px;
 }
 
+.agent-profile-header {
+  --profile-avatar-size: clamp(96px, 26vw, 152px);
+  --profile-header-gap: clamp(14px, 3vw, 24px);
+  display: grid;
+  grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr);
+  gap: var(--profile-header-gap);
+  align-items: start;
+}
+
+.agent-profile-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.profile-avatar-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--profile-avatar-size);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+.profile-avatar-button > :is(.bot-avatar, .avatar-letters, .avatar-picture) {
+  max-width: calc(100% - 12px);
+  max-height: calc(100% - 12px);
+}
+
+.profile-avatar-pencil {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .profile-avatar-pencil {
+    opacity: 0;
+  }
+
+  .profile-avatar-button:is(:hover, :focus-visible) .profile-avatar-pencil {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .agent-profile-fields .model-trigger-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .menu.agent-model-menu {
+    inset-inline: auto 0;
+    width: calc(100% + var(--profile-avatar-size) + var(--profile-header-gap));
+  }
+}
+
+.avatar-editor-dialog {
+  width: min(600px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+}
+
 .avatar-editor {
   display: flex;
   gap: 16px;
   align-items: flex-start;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  padding: 18px 20px 20px;
 }
 
 .avatar-editor-preview {

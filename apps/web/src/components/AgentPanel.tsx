@@ -348,77 +348,84 @@ function AgentProfileForm({
       }}
     >
       <div className="drawer-scroll">
-        <div className="field">
-          <span>Avatar</span>
-          <AvatarEditor agent={agent} name={name || agent?.name || ""} value={avatar} others={others} onChange={setAvatar} />
-        </div>
-
-        <label className="field">
-          <span>Name</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="For example, Paper"
-            maxLength={60}
-            autoFocus={!agent}
-            required
+        <div className="agent-profile-header">
+          <AvatarEditor
+            agent={agent}
+            name={name || agent?.name || ""}
+            value={avatar}
+            others={others}
+            onChange={setAvatar}
+            onOpen={() => setPickerOpen(false)}
           />
-        </label>
+          <div className="agent-profile-fields">
+            <label className="field">
+              <span>Name</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="For example, Paper"
+                maxLength={60}
+                autoFocus={!agent}
+                required
+              />
+            </label>
 
-        <div className="field">
-          <span>Model</span>
-          <div className="agent-model-picker" ref={pickerRoot}>
-            <button
-              type="button"
-              className={`model-trigger${pickerOpen ? " open" : ""}`}
-              aria-haspopup="menu"
-              aria-expanded={pickerOpen}
-              onClick={() => setPickerOpen((open) => !open)}
-            >
-              <span className="model-trigger-label">{summaryParts.join(" · ")}</span>
-              <span className="model-trigger-chevron" aria-hidden="true">
-                <Icon name="down" size={15} />
-              </span>
-            </button>
-            {pickerOpen && (
-              <div
-                className="menu wide down agent-model-menu"
-                role="menu"
-                style={room ? { maxHeight: Math.min(460, room) } : undefined}
-              >
-                <ModelPickerPanel
-                  value={{ harness, model, effort, fast }}
-                  harnesses={harnesses}
-                  models={models}
-                  onChange={applyChoice}
-                  footer={
-                    <div className="menu-footer-row">
-                      <button
-                        type="button"
-                        className="menu-footer-link"
-                        onClick={() => {
-                          setPickerOpen(false);
-                          openSettings({ section: "providers" });
-                        }}
-                      >
-                        <Icon name="settings" size={14} />
-                        Provider settings
-                      </button>
-                      <button type="button" className="menu-footer-done" onClick={() => setPickerOpen(false)}>
-                        Done
-                      </button>
-                    </div>
-                  }
-                />
+            <div className="field">
+              <span>Model</span>
+              <div className="agent-model-picker" ref={pickerRoot}>
+                <button
+                  type="button"
+                  className={`model-trigger${pickerOpen ? " open" : ""}`}
+                  aria-haspopup="menu"
+                  aria-expanded={pickerOpen}
+                  onClick={() => setPickerOpen((open) => !open)}
+                >
+                  <span className="model-trigger-label">{summaryParts.join(" · ")}</span>
+                  <span className="model-trigger-chevron" aria-hidden="true">
+                    <Icon name="down" size={15} />
+                  </span>
+                </button>
+                {pickerOpen && (
+                  <div
+                    className="menu wide down agent-model-menu"
+                    role="menu"
+                    style={room ? { maxHeight: Math.min(460, room) } : undefined}
+                  >
+                    <ModelPickerPanel
+                      value={{ harness, model, effort, fast }}
+                      harnesses={harnesses}
+                      models={models}
+                      onChange={applyChoice}
+                      footer={
+                        <div className="menu-footer-row">
+                          <button
+                            type="button"
+                            className="menu-footer-link"
+                            onClick={() => {
+                              setPickerOpen(false);
+                              openSettings({ section: "providers" });
+                            }}
+                          >
+                            <Icon name="settings" size={14} />
+                            Provider settings
+                          </button>
+                          <button type="button" className="menu-footer-done" onClick={() => setPickerOpen(false)}>
+                            Done
+                          </button>
+                        </div>
+                      }
+                    />
+                  </div>
+                )}
               </div>
-            )}
+              {!pickerOpen && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
+              {!pickerOpen && (
+                <p className="field-note model-note">
+                  The feed answers with this model. New threads start with it, and each thread can change its own.
+                </p>
+              )}
+            </div>
           </div>
-          {!pickerOpen && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
-          {!pickerOpen && (
-            <p className="field-note model-note">
-              The feed answers with this model. New threads start with it, and each thread can change its own.
-            </p>
-          )}
         </div>
 
         <label className="field">
