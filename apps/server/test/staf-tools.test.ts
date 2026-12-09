@@ -227,6 +227,7 @@ describe("Native Staf tools", () => {
     expect(req.instructions).not.toContain("memory tool");
     expect(req.instructions).toContain("attach_file");
     expect(req.instructions).toContain("conversation_search");
+    expect(req.instructions).toContain("advise anything that depends on the person's tastes");
 
     try {
       expect(toolNames(req)).toEqual([

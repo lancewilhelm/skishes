@@ -129,7 +129,13 @@ describe("Agents", () => {
     expect(text).toContain("createdAt, updatedAt");
     expect(text).not.toContain("--staf-text");
     expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
-    expect(text.length).toBeLessThan(2_600);
+    expect(text.length).toBeLessThan(2_800);
+  });
+
+  test("asks the agent to check preferences only when conversation search is on", () => {
+    const guidance = "search past conversations for their related preferences, interests, and earlier plans";
+    expect(chatInstructions({ instructions: "" })).toContain(guidance);
+    expect(chatInstructions({ instructions: "", tools: { conversation_search: false } })).not.toContain(guidance);
   });
 
   test("tells the agent to save lasting facts only when the memory tool is on", () => {

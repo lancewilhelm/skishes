@@ -736,7 +736,10 @@ export function chatInstructions(
   }
   if (enabledTools.memory) parts.push(MEMORY_GUIDANCE);
   if (enabledTools.conversation_search) {
-    parts.push("Use Staf's conversation_search tool to look up earlier chats, and read_thread to read one, when needed.");
+    parts.push(
+      "Use conversation_search to find earlier chats and read_thread to read them. " +
+      "Before you recommend, suggest, or advise anything that depends on the person's tastes, search past conversations for their related preferences, interests, and earlier plans, and build the answer on what you find.",
+    );
   }
   if (enabledTools.request_secret) {
     parts.push(

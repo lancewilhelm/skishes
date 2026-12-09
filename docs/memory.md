@@ -58,6 +58,9 @@ full-text search (FTS5) over the messages that Staf already stores. Hermes has t
 tool (`session_search`). The Staf tool `read_thread` then reads one of those threads a page
 at a time. Both tools see only the person's own threads with that agent.
 
+When **Conversation search** is on, Staf tells the agent to check earlier preferences,
+interests, and plans before it makes a recommendation that depends on the person's tastes.
+
 A message matches when it has any of the query's words, and BM25 ranks messages that have
 more of them first. Common words such as "what" and "my" are left out unless the query has
 nothing else, and the index uses Porter stemming, so "weddings" finds "wedding". A quoted

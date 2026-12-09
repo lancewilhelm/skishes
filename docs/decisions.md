@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Search past conversations before giving personalized advice
+
+When an agent has conversation search enabled, Staf tells it to look for earlier
+preferences, interests, and plans before it gives advice that depends on the person's
+tastes. The agent runs the search with its existing tool.
+
+With GPT-6.1 Terra, the instruction raised the preference score from an average of
+20 to 25 correct answers out of 30 across two runs. It scored 52 out of 60 on a mixed
+set, up from 49. Putting search results into the prompt automatically scored about as
+well on the preference questions. The instruction uses the existing tool and keeps
+search results out of turns that do not call it.
+
 ## 2026-12-09. Show the live call in the desktop conversation
 
 The desktop feed and thread headers show a handset when local voice is on. During
