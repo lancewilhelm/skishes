@@ -387,6 +387,9 @@ select it in the sidebar, then click or tap its name or avatar in the header. Th
 level, fast mode, and instructions. Staf names the folder after the agent, for example
 `morning-paper` for "Morning Paper".
 
+Click or tap the avatar beside **Name** to open the avatar editor. See
+[Choosing a look](avatars.md#choosing-a-look) for the available options.
+
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
 Staf to use the switch. Changes apply when you save the profile and start the next answer.
 New agents have networking on by default. Web search works with command networking off.

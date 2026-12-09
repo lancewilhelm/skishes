@@ -18,10 +18,11 @@ Letters and pictures stay still. Only bots animate.
 
 ## Choosing a look
 
-Open an agent's settings and use **Avatar** at the top of **Profile**. The **Bot** tab picks
-a shape, a mouth, and a color, and **Shuffle** picks another shape and color at random. The **Letters** tab
-takes up to two characters and a color. The **Picture** tab uploads an image straight
-away, so it works only after the agent is made.
+Open an agent's settings and select the avatar beside **Name** in **Profile**. In the
+editor, use **Bot** to pick a shape, a mouth, and a color. **Shuffle** picks another shape
+and color at random. Use **Letters** to enter up to two characters and pick a color. Close
+the editor and save the profile to keep a bot or letters. **Picture** uploads an image
+right away, so it works only after you create the agent.
 
 A new agent gets a random bot with no mouth, which prefers a shape and a color that the person's other
 agents don't use yet. Agents made before avatars existed, and agents whose `agent.json`

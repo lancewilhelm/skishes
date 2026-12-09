@@ -8,11 +8,12 @@ import {
   type AvatarColor,
   type AvatarShape,
 } from "@staf/protocol";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { SHAPES } from "../avatar/engine.ts";
 import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avatar/palette.ts";
-import { api, uploadAgentAvatar } from "../store.ts";
-import { BotFigure, LettersAvatar } from "./AgentAvatar.tsx";
+import { uploadAgentAvatar } from "../store.ts";
+import { AgentAvatar as AvatarPreview, BotFigure } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 
 type Tab = "bot" | "letters" | "image";
@@ -34,6 +35,7 @@ export function AvatarEditor({
   value,
   others,
   onChange,
+  onOpen,
 }: {
   /** The saved agent, or null while it is being made. */
   agent: AgentSummary | null;
@@ -42,7 +44,11 @@ export function AvatarEditor({
   /** The other agents' avatars, so Shuffle can pick a look that differs from theirs. */
   others: AgentAvatar[];
   onChange: (avatar: AgentAvatar) => void;
+  onOpen: () => void;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<Tab>(value.kind);
   // Remember the last bot and letters, so switching tabs back and forth keeps them.
   const [lastBot, setLastBot] = useState(() => (value.kind === "bot" ? value : randomAvatar(others)) as Extract<AgentAvatar, { kind: "bot" }>);
@@ -87,15 +93,15 @@ export function AvatarEditor({
     }
   };
 
-  return (
+  const preview = { id: agent?.id ?? "", name, avatar: value };
+  const controls = editing && (
     <div className="avatar-editor">
       <div className="avatar-editor-preview">
-        {value.kind === "bot" && <BotFigure shape={value.shape} color={value.color} mouth={value.mouth === true} size={88} follow />}
-        {value.kind === "letters" && <LettersAvatar text={value.text} color={value.color} size={72} />}
-        {value.kind === "image" && agent && (
-          <img className="avatar-picture" src={api.agentAvatarPath(agent.id, value.version)} alt="" width={72} height={72} />
+        {tab === "image" && value.kind !== "image" ? (
+          <span className="avatar-picture-empty"><Icon name="image" size={22} /></span>
+        ) : (
+          <AvatarPreview agent={preview} size={value.kind === "bot" ? 88 : 72} state="idle" follow />
         )}
-        {tab === "image" && value.kind !== "image" && <span className="avatar-picture-empty"><Icon name="image" size={22} /></span>}
       </div>
 
       <div className="avatar-editor-controls">
@@ -192,6 +198,51 @@ export function AvatarEditor({
         )}
       </div>
     </div>
+  );
+
+  return (
+    <>
+      <button
+        type="button"
+        className="profile-avatar-button"
+        aria-label="Edit avatar"
+        aria-haspopup="dialog"
+        onClick={() => {
+          onOpen();
+          dialog.current?.showModal();
+          setEditing(true);
+        }}
+      >
+        <AvatarPreview agent={preview} size={120} state="idle" follow />
+        <span className="profile-avatar-pencil"><Icon name="edit" size={15} /></span>
+      </button>
+      {createPortal(
+        <dialog
+          ref={dialog}
+          className="avatar-editor-dialog"
+          aria-labelledby={titleId}
+          onClose={() => setEditing(false)}
+          // Let the native dialog close on Escape without closing agent settings too.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.stopPropagation();
+          }}
+        >
+          <header className="modal-head">
+            <h2 id={titleId}>Edit avatar</h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Close avatar editor"
+              onClick={() => dialog.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
+          {controls}
+        </dialog>,
+        document.body,
+      )}
+    </>
   );
 }
 

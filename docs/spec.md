@@ -253,13 +253,16 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
 - **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
-  speaking, waiting on a request, done, and so on. A person can choose another shape and
-  color (any color, through a picker), add a smile, or use letters or a picture in the agent's **Profile**.
+  speaking, waiting on a request, done, and so on. Select the avatar in the agent's
+  **Profile** to choose a shape or color, add a smile, or use letters or a picture.
   A bot's eyes and smile use the current theme's page background. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
   tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
   open in a dedicated modal window with a left navigation rail, matching global Settings.
+  In **Profile**, the avatar sits beside **Name** and **Model**, with **Instructions** below.
+  A pencil appears when you hover over the avatar or focus it with the keyboard. The
+  pencil stays visible on touchscreens. Selecting the avatar opens the editor in a dialog.
 - **Synced preferences** (slice 2): Appearance preferences (theme, font, and whether the
   sidebar lists open threads) are stored on the host per person and synced across all
   devices and sessions.

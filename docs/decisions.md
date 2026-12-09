@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Open the avatar editor from the profile avatar
+
+**Profile** puts the avatar beside **Name** and **Model**, so **Instructions** sits directly
+below them. Open the avatar editor by selecting the avatar. The pencil shows on hover and
+keyboard focus, and stays visible on touchscreens so that people can find the editor.
+
 ## 2026-12-08. Let people connect MCP servers and grant tools to agents
 
 The host owner enables MCP for the host and decides which people can use it. Enabled
