@@ -19,6 +19,7 @@ different folder, for example on a server's data disk.
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
 | `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Staf's own loop, where packages that it installs stay | The agent |
 | `logs/staf.log` | Output of the host when it runs as a service (`staf service install`) | Staf |
+| `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Staf keeps about the last 2 MB. | Staf |
 | `speech/` | Installed local speech models, Python environment, and setup log | Staf |
 | `updates/` | A downloaded update while Staf installs it | Staf |
 | `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |

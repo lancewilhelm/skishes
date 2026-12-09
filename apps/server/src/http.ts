@@ -67,6 +67,7 @@ import { SecretError, type SecretStore } from "./secrets.ts";
 import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
+import type { HostLog } from "./host-log.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 
 export interface HttpOptions {
@@ -92,6 +93,7 @@ export interface HttpOptions {
   mcp?: McpServer;
   mcpConnections: McpConnections;
   updater: Updater;
+  log: HostLog;
   computers: ComputerService;
   speech: SpeechWorker;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
@@ -306,6 +308,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const next = { ...options.store.getCompactionSettings(), ...readCompactionSettings(await readJson(req)) };
         options.store.saveCompactionSettings(next);
         return json(next);
+      }),
+    },
+    "/api/logs": {
+      GET: ownerApi((req) => {
+        const params = new URL(req.url).searchParams;
+        const limit = Number(params.get("limit"));
+        return json(options.log.list({
+          filter: params.get("filter") === "problems" ? "problems" : "all",
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+        }));
       }),
     },
     "/api/updates/check": {

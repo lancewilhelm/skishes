@@ -33,6 +33,7 @@ import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { StafTools } from "./staf-tools.ts";
+import type { HostLog } from "./host-log.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta, type StoredThread } from "./store.ts";
 
 export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
@@ -143,6 +144,7 @@ export class ChatService {
     private readonly requests: PendingRequestService | null = null,
     private readonly getStafTools: (() => StafTools) | null = null,
     private readonly apps: Apps | null = null,
+    private readonly log: HostLog | null = null,
   ) {}
 
   listThreads(personId = DEFAULT_PERSON_ID): ThreadSummary[] {
@@ -1339,6 +1341,21 @@ export class ChatService {
     const stripMarker = input.reportDraft && !stillDraft && text.trim() === NO_SCHEDULED_REPORT;
     const stripAgentQuiet = input.trigger === "agent" && outcome.status === "completed" && isQuietAgentReply(text);
     const failedDraft = stillDraft && outcome.status !== "completed";
+    if (outcome.status === "failed") {
+      // The log holds the error and where it happened, never the conversation itself.
+      this.log?.record("error", "turn", outcome.error, {
+        agent: `${input.agentName} (${input.agentId})`,
+        person: personId,
+        thread: threadId,
+        message: message.id,
+        trigger: input.trigger,
+        harness: input.harnessId,
+        model: report?.resolvedModel ?? input.model ?? undefined,
+        effort: input.effort ?? undefined,
+        session: sessionAction,
+        duration: `${meta.durationMs} ms`,
+      });
+    }
     const finished = this.store.updateMessage(message.id, {
       text: stripMarker || stripAgentQuiet || failedDraft ? "" : text,
       activities: failedDraft ? [] : activities,

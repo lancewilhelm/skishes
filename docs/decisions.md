@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Add a host log under Settings → Logs, and show provider errors in full
+
+A Claude Subscription answer failed with "Claude Code rejected the request", and nothing
+on the host said why: Staf replaced Claude Code's error text with a generic message and
+logged nothing about failed answers. The cause was a thread that moved from ChatGPT to
+Claude. Its history held ChatGPT answers with empty text, such as answers that were only a
+reaction, and the Anthropic API rejects an empty text block. Staf now leaves blank text out
+when it encodes history for Anthropic.
+
+So that the owner can find the reason the next time, Staf keeps a host log in
+`logs/host.jsonl` and shows it to the owner under **Settings → Logs**. It records each failed
+answer with its labels but not the conversation, plus the host's console output. It stays on
+the host and holds about 2 MB. Claude Subscription now passes Claude Code's own error text
+through to the message and the log.
+
 ## 2026-12-09. Restore reasoning levels for Claude, and add them to the Anthropic API
 
 Claude Subscription lost its reasoning levels when conversations moved to Staf's own loop.

@@ -5506,6 +5506,101 @@ button.link {
   }
 }
 
+/* Settings → Logs */
+.logs-filter {
+  padding: 0;
+}
+
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.log-entry {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.log-entry-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.log-level {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: var(--hover);
+  color: var(--text);
+}
+
+.log-level.error {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.log-level.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.log-source {
+  font-family: var(--code-font);
+}
+
+.log-time {
+  margin-left: auto;
+}
+
+.log-copy {
+  width: 26px;
+  height: 26px;
+}
+
+.log-message {
+  margin: 8px 0 0;
+  font-family: var(--code-font);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.log-context > div {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+
+.log-context dt {
+  color: var(--muted);
+}
+
+.log-context dd {
+  margin: 0;
+  font-family: var(--code-font);
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

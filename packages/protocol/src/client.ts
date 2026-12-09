@@ -73,6 +73,7 @@ import type {
 import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
+import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { GoogleServiceId } from "./tools.ts";
 
 export class StafApiError extends Error {
@@ -192,6 +193,15 @@ export class StafClient {
     });
     if (!response.ok) throw new StafApiError(response.status, "The agent’s computer is unavailable.");
     return response.blob();
+  }
+
+  /** The host log, newest first. Only the host owner can read it. */
+  getHostLog(query: HostLogQuery = {}): Promise<HostLogEntry[]> {
+    const params = new URLSearchParams();
+    if (query.filter) params.set("filter", query.filter);
+    if (query.limit) params.set("limit", String(query.limit));
+    const search = params.toString();
+    return this.request("GET", `/api/logs${search ? `?${search}` : ""}`);
   }
 
   getCompactionSettings(): Promise<CompactionSettings> {

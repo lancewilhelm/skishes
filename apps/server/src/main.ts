@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import web from "../../web/index.html";
 import { createApp } from "./app.ts";
+import { captureConsole } from "./host-log.ts";
 import { ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { BUILD, versionText } from "./build.ts";
 import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config.ts";
@@ -75,6 +76,8 @@ async function serve(): Promise<number> {
     web,
     development: process.env.NODE_ENV !== "production",
   });
+  captureConsole(app.log);
+  app.log.record("info", "host", `${versionText()} started at ${app.url}`);
   process.stdout.write(`Staf is running at ${app.url}\n`);
   if (app.publicUrl) {
     process.stdout.write(`Public URL: ${app.publicUrl}\n`);
@@ -91,6 +94,7 @@ async function serve(): Promise<number> {
     if (stopping) process.exit(1);
     stopping = true;
     process.stdout.write("Stopping Staf…\n");
+    app.log.record("info", "host", "Staf is stopping.");
     await app.stop();
     process.exit(0);
   };

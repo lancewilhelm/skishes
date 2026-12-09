@@ -56,6 +56,7 @@ import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
+import { LogsPane } from "./LogsPane.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
@@ -76,7 +77,12 @@ export function Settings({ view }: { view: SettingsView }) {
   }, []);
 
   const activeSection =
-    !isOwner && (view.section === "providers" || view.section === "people" || view.section === "updates" || view.section === "conversations")
+    !isOwner &&
+    (view.section === "providers" ||
+      view.section === "people" ||
+      view.section === "updates" ||
+      view.section === "conversations" ||
+      view.section === "logs")
       ? "integrations"
       : view.section;
 
@@ -171,6 +177,16 @@ export function Settings({ view }: { view: SettingsView }) {
                 Updates
               </button>
             )}
+            {isOwner && (
+              <button
+                type="button"
+                className={activeSection === "logs" ? "active" : ""}
+                onClick={() => openSettings({ section: "logs" })}
+              >
+                <Icon name="logs" size={16} />
+                Logs
+              </button>
+            )}
             <button
               type="button"
               className={activeSection === "account" ? "active" : ""}
@@ -189,6 +205,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "labs" && <LabsPane isOwner={isOwner} />}
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
+            {activeSection === "logs" && isOwner && <LogsPane />}
             {activeSection === "conversations" && isOwner && <ConversationsPane />}
             {activeSection === "account" && <AccountPane />}
           </div>

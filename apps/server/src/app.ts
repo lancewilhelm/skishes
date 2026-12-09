@@ -47,6 +47,7 @@ import { SERVICE_ENV } from "./service.ts";
 import { StafTools } from "./staf-tools.ts";
 import { DEFAULT_PERSON_ID, Store } from "./store.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
+import { HostLog } from "./host-log.ts";
 
 export interface AppOptions {
   paths: Paths;
@@ -111,6 +112,8 @@ export interface App {
   agents: Agents;
   runTokens: RunTokenStore;
   updater: Updater;
+  /** The host log, which the owner reads under Settings → Logs. */
+  log: HostLog;
   stop(): Promise<void>;
 }
 
@@ -121,6 +124,7 @@ export function createApp(options: AppOptions): App {
   mkdirSync(paths.attachments, { recursive: true, mode: 0o700 });
   migrateLegacyAgentsLayout(paths);
 
+  const log = new HostLog(paths.home);
   const store = new Store(paths.db);
   store.recoverInterrupted();
   const bus = new EventBus();
@@ -228,6 +232,7 @@ export function createApp(options: AppOptions): App {
     requests,
     () => stafTools,
     apps,
+    log,
   );
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
@@ -330,6 +335,7 @@ export function createApp(options: AppOptions): App {
     computers,
     speech,
     updater,
+    log,
     allowedHosts,
     web: options.web,
     development: options.development,
@@ -357,6 +363,7 @@ export function createApp(options: AppOptions): App {
     agents,
     runTokens,
     updater,
+    log,
     async stop() {
       updater.stop();
       push.stop();

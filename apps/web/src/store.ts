@@ -177,6 +177,7 @@ export type SettingsView =
   | { section: "people" }
   | { section: "updates" }
   | { section: "conversations" }
+  | { section: "logs" }
   | { section: "account" };
 
 const REOPEN_SETTINGS_KEY = "staf.reopenSettings";

@@ -105,6 +105,7 @@ staf/
 ├─ updates/                 a downloaded update while it installs
 ├─ backups/before-<version>/ the database as it was before each update
 ├─ auth/                    ChatGPT sign-in and API provider settings
+├─ logs/                    the host log (host.jsonl) and the service's output (staf.log)
 └─ people/<person-id>/agents/<agent-id>/
    ├─ agent.json            settings; outside the sandbox, edited via Staf or `update_my_profile`
    ├─ AGENTS.md             instructions; outside the sandbox, edited via Staf or `update_my_profile`
@@ -360,6 +361,26 @@ from `releases/latest/download/`.
 
 The updater is `apps/server/src/updater.ts`, and the release format is
 `apps/server/src/release.ts`. [deployment.md](deployment.md#updating-staf) has the steps.
+
+## Host log
+
+The host owner reads the host log under **Settings → Logs**, newest first, with a choice
+between **Problems** (warnings and errors) and **Everything**. Each entry can be copied as
+text. Other household members cannot read it.
+
+- **What it records.** Each failed answer, with the error and labels for the agent, person,
+  thread, message, trigger, harness, model, effort, session action, and duration. It never
+  records what anyone wrote. It also records the host's start and stop, and everything that
+  the host prints with `console.log`, `console.warn`, or `console.error` while it serves.
+- **Errors from providers.** A provider's own reason reaches the person and the log. For
+  example, Claude Subscription shows Claude Code's API error text, such as
+  `API Error: 400 ...`, instead of a generic message.
+- **Storage.** `logs/host.jsonl` in `STAF_HOME`, one JSON entry per line. At 1 MB, Staf
+  renames it to `host.1.jsonl` and starts a new file, so the log keeps at most about 2 MB.
+  The log never leaves the host.
+
+The log is `apps/server/src/host-log.ts`, and the pane is
+`apps/web/src/components/LogsPane.tsx`.
 
 ## Delivery slices
 
