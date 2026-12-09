@@ -3728,9 +3728,10 @@ button.link {
 }
 
 .provider {
+  --provider-radius: 14px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--provider-radius);
   font-size: 14px;
 }
 
@@ -5300,7 +5301,8 @@ button.link {
   align-items: center;
   gap: 10px;
   padding: 14px 16px;
-  border-radius: inherit;
+  /* The custom property inherits through the browser's internal summary slot. */
+  border-radius: var(--provider-radius);
   list-style: none;
   cursor: pointer;
 }
