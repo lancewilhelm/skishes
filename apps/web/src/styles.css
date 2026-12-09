@@ -714,7 +714,188 @@ textarea:focus-visible {
   position: relative;
 }
 
-/* Personal apps */
+/* Saved pages */
+
+.page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-tile,
+.page-reply {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.page-thumbnail {
+  position: relative;
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  background: var(--bg);
+  pointer-events: none;
+}
+
+.page-thumbnail iframe {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border: 0;
+  transform: scale(var(--preview-scale, 0));
+  transform-origin: top left;
+}
+
+.page-tile > .page-thumbnail {
+  border-radius: 13px 13px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.page-tile-open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 3px;
+  padding: 10px 12px 12px;
+  border-radius: 0 0 13px 13px;
+  text-align: left;
+}
+
+.page-tile-open::before,
+.page-reply-link::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  content: "";
+}
+
+.page-tile-open:focus-visible,
+.page-reply-link:focus-visible {
+  outline: none;
+}
+
+.page-tile-open:focus-visible::before,
+.page-reply-link:focus-visible::before {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.page-tile-open:hover,
+.page-reply-link:hover {
+  background: var(--hover);
+}
+
+.page-tile-managed {
+  padding-right: 44px;
+}
+
+.page-tile-name,
+.page-reply-text strong {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-tile-details,
+.page-reply-text > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.page-tile > .thread-actions {
+  inset: auto 5px 6px auto;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.page-tile .thread-action {
+  width: 32px;
+  height: 32px;
+}
+
+.page-reply {
+  display: flex;
+  align-items: stretch;
+  width: min(100%, 340px);
+  margin-block: 6px;
+}
+
+.page-reply > .page-thumbnail {
+  flex: 0 0 114px;
+  border-radius: 13px 0 0 13px;
+  border-right: 1px solid var(--line);
+}
+
+.page-reply-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 0 13px 13px 0;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.page-reply-link svg {
+  flex-shrink: 0;
+}
+
+.page-reply-text {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .page-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .page-tile {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page-tile-open {
+    flex: 1;
+  }
+
+  .page-tile-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .page-tile-details {
+    margin-top: auto;
+  }
+
+  .page-tile .thread-action {
+    width: 40px;
+    height: 40px;
+  }
+
+  .page-tile > .thread-actions {
+    right: 1px;
+    bottom: 4px;
+  }
+}
 
 .app-view {
   flex: 1;
@@ -1065,23 +1246,6 @@ textarea:focus-visible {
 
 .threads-row .thread-link {
   padding: 9px 12px;
-}
-
-.threads-row.app-list-row .thread-actions {
-  position: static;
-  transform: none;
-  margin-right: 6px;
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.threads-row.app-list-row .thread-time {
-  display: inline;
-}
-
-.app-list-row .thread-action {
-  width: 32px;
-  height: 32px;
 }
 
 .thread-meta {
@@ -6248,7 +6412,7 @@ button.link {
     animation: mobile-spin 1.2s linear infinite;
   }
 
-  /* The roster, All apps, and Search */
+  /* The roster, All pages, and Search */
 
   .mobile-home {
     position: relative;
@@ -6563,43 +6727,15 @@ button.link {
     list-style: none;
   }
 
-  .app-tile {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 20px;
-    background: var(--surface);
-    text-align: left;
-  }
-
-  .app-tile:active {
-    opacity: 0.8;
-  }
-
-  .app-art {
+  .page-search-icon {
     display: grid;
     place-items: center;
     flex: none;
-    height: 88px;
-    background:
-      radial-gradient(circle at 80% 15%, hsl(calc(var(--tile-hue) + 40) 85% 72% / 0.55), transparent 55%),
-      linear-gradient(140deg, hsl(var(--tile-hue) 58% 44%), hsl(calc(var(--tile-hue) + 30) 55% 22%));
-    color: #ffffff;
-  }
-
-  .app-art.small {
     width: 24px;
     height: 24px;
     border-radius: 7px;
-  }
-
-  .app-art-letter {
-    font-size: 34px;
-    font-weight: 750;
-    letter-spacing: -0.04em;
-    opacity: 0.92;
+    background: hsl(var(--tile-hue) 45% 37%);
+    color: #ffffff;
   }
 
   .app-tile-meta {
@@ -6607,7 +6743,6 @@ button.link {
     flex-direction: column;
     gap: 3px;
     min-width: 0;
-    padding: 9px 11px 11px;
   }
 
   .app-tile-name {

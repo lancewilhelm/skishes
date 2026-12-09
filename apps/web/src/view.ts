@@ -39,9 +39,9 @@ export function pathForView(view: View): string {
     case "new-thread":
       return `${agent}/new`;
     case "apps":
-      return `${agent}/apps`;
+      return `${agent}/pages`;
     case "app":
-      return `${agent}/apps/${encodeURIComponent(view.page.slug)}`;
+      return `${agent}/pages/${encodeURIComponent(view.page.slug)}`;
     case "thread":
       return `/t/${encodeURIComponent(view.page.threadId)}`;
   }
@@ -54,12 +54,19 @@ export function pathForView(view: View): string {
 export function viewFromPath(path: string, fallbackAgentId: string): View {
   const thread = /^\/t\/([^/]+)$/.exec(path);
   if (thread) return { agentId: fallbackAgentId, page: { kind: "thread", threadId: decodeURIComponent(thread[1]!) } };
-  const agent = /^\/a\/([^/]+)(?:\/(threads|new|apps)|\/apps\/([^/]+))?$/.exec(path);
+  const agent = /^\/a\/([^/]+)(?:\/(threads|new|pages|apps)|\/(?:pages|apps)\/([^/]+))?$/.exec(path);
   if (!agent) return feedView(fallbackAgentId);
   const agentId = decodeURIComponent(agent[1]!);
   if (agent[3]) return { agentId, page: { kind: "app", slug: decodeURIComponent(agent[3]) } };
   if (agent[2] === "threads") return { agentId, page: { kind: "threads" } };
   if (agent[2] === "new") return { agentId, page: { kind: "new-thread" } };
-  if (agent[2] === "apps") return { agentId, page: { kind: "apps" } };
+  if (agent[2] === "pages" || agent[2] === "apps") return { agentId, page: { kind: "apps" } };
   return feedView(agentId);
+}
+
+/** Matches only links to saved pages on this Staf host, including links saved before the rename. */
+export function pageFromLink(href: string): { agentId: string; slug: string } | null {
+  const match = /^\/a\/([a-z0-9][a-z0-9-]{0,62})\/(?:pages|apps)\/([a-z0-9][a-z0-9-]{0,39})$/.exec(href);
+  if (!match) return null;
+  return { agentId: match[1]!, slug: match[2]! };
 }

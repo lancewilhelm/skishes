@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import { pageFromLink } from "./view.ts";
 
 marked.setOptions({ gfm: true, breaks: false });
 
@@ -25,6 +26,43 @@ const NO_IMAGES: ReadonlySet<string> = new Set();
  * passive resources (styles, `srcset`, media, and `background`) are removed.
  */
 export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> = NO_IMAGES): string {
+  return markdownBody(text, loadedImages).innerHTML;
+}
+
+type ReplyBlock =
+  | { kind: "markdown"; html: string }
+  | { kind: "page"; agentId: string; slug: string; fallback: string };
+
+/** A paragraph that contains only a Staf page link can be displayed as a card. */
+export function renderReply(text: string, loadedImages: ReadonlySet<string>, complete: boolean): ReplyBlock[] {
+  const body = markdownBody(text, loadedImages);
+  if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
+
+  const blocks: ReplyBlock[] = [];
+  const prose = body.ownerDocument.createElement("div");
+  const flush = () => {
+    if (prose.innerHTML.trim()) blocks.push({ kind: "markdown", html: prose.innerHTML });
+    prose.replaceChildren();
+  };
+  for (const node of [...body.childNodes]) {
+    const link = node instanceof Element && node.tagName === "P" && node.childElementCount === 1
+      ? node.firstElementChild
+      : null;
+    const page = link?.tagName === "A" && node.textContent?.trim() === link.textContent?.trim()
+      ? pageFromLink(link.getAttribute("href") ?? "")
+      : null;
+    if (page && node instanceof Element) {
+      flush();
+      blocks.push({ kind: "page", ...page, fallback: node.outerHTML });
+    } else {
+      prose.append(node);
+    }
+  }
+  flush();
+  return blocks;
+}
+
+function markdownBody(text: string, loadedImages: ReadonlySet<string>): HTMLElement {
   const html = DOMPurify.sanitize(marked.parse(text, { async: false }), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style"],
@@ -54,7 +92,7 @@ export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> =
     scroller.append(table);
     wrapper.append(scroller, hint);
   }
-  return body.innerHTML;
+  return body;
 }
 
 function imagePlaceholder(img: Element, url: string, host: string): HTMLElement {

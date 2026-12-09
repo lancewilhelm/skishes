@@ -220,7 +220,7 @@ async function answerRecordsCall(call: RecordsCall | string, agentId: string, sl
         return { ok: true, result: null };
     }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Staf could not reach the app's data." };
+    return { ok: false, error: error instanceof Error ? error.message : "Staf could not reach the page's data." };
   }
 }
 

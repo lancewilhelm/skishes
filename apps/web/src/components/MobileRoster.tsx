@@ -29,6 +29,7 @@ import {
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
+import { PageThumbnail } from "./PageThumbnail.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
 const APPS: HomeSurface = { kind: "apps" };
@@ -36,7 +37,7 @@ const APPS: HomeSurface = { kind: "apps" };
 type OpenApp = (agentId: string, slug: string) => void;
 
 /**
- * Staf on a phone. The roster, All apps, and Search share the root address, and each of an
+ * Staf on a phone. The roster, All pages, and Search share the root address, and each of an
  * agent's pages has its own, so the browser's back gesture moves between them.
  */
 export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNode }) {
@@ -66,7 +67,7 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
     const origin = historyState.stafAppOrigin;
     const appReturn: AppReturn | null = origin
       ? {
-          label: origin === "search" ? "Back to search" : "Back to all apps",
+          label: origin === "search" ? "Back to search" : "Back to all pages",
           go: () =>
             returnToHome(
               origin === "search" ? (home.kind === "search" ? home : { kind: "search", query: "" }) : APPS,
@@ -143,7 +144,7 @@ function MobileHome({
         <button
           type="button"
           className="icon-button mobile-icon-button mobile-bar-button"
-          aria-label="All apps"
+          aria-label="All pages"
           aria-pressed={surface.kind === "apps"}
           onClick={() => onChange(surface.kind === "apps" ? ROSTER : APPS)}
         >
@@ -239,15 +240,14 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
   return (
     <section className="mobile-apps" aria-labelledby="mobile-apps-title">
       <header className="mobile-page-title">
-        <h1 id="mobile-apps-title">Apps</h1>
-        <p>Pages and tools your agents built</p>
+        <h1 id="mobile-apps-title">Pages</h1>
       </header>
       {entries.length > 0 ? (
         <ul className="app-grid">
           {entries.map(({ app, agent }) => (
-            <li key={`${app.agentId}/${app.slug}`}>
-              <button type="button" className="app-tile" onClick={() => onOpenApp(app.agentId, app.slug)}>
-                <AppArt slug={app.slug} name={app.name} />
+            <li className="page-tile" key={`${app.agentId}/${app.slug}`}>
+              <PageThumbnail page={app} />
+              <button type="button" className="page-tile-open" onClick={() => onOpenApp(app.agentId, app.slug)}>
                 <span className="app-tile-meta">
                   <span className="app-tile-name">{app.name}</span>
                   <span className="app-tile-owner">
@@ -264,8 +264,7 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
       ) : (
         loaded && (
           <p className="mobile-empty">
-            No apps yet. Ask an agent to build one, such as a budget calculator or a task board, and it
-            appears here.
+            No pages yet. Ask an agent to build one, such as a budget calculator or a task board.
           </p>
         )
       )}
@@ -273,11 +272,11 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
   );
 }
 
-function AppArt({ slug, name, small = false }: { slug: string; name: string; small?: boolean }) {
+function PageSearchIcon({ slug }: { slug: string }) {
   const style = { "--tile-hue": appTileHue(slug) } as CSSProperties;
   return (
-    <span className={`app-art${small ? " small" : ""}`} style={style} aria-hidden="true">
-      {small ? <Icon name="app" size={13} /> : <span className="app-art-letter">{agentInitial(name)}</span>}
+    <span className="page-search-icon" style={style} aria-hidden="true">
+      <Icon name="app" size={13} />
     </span>
   );
 }
@@ -347,11 +346,11 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
           );
         })}
       </ResultSection>
-      <ResultSection title="Apps">
+      <ResultSection title="Pages">
         {results.apps.map(({ app, agent }) => (
           <ResultRow
             key={`${app.agentId}/${app.slug}`}
-            lead={<AppArt slug={app.slug} name={app.name} small />}
+            lead={<PageSearchIcon slug={app.slug} />}
             title={<Highlight text={app.name} query={needle} />}
             meta={`${agent.name} · ${formatThreadAge(app.updatedAt, now)}`}
             onClick={() => onOpenApp(app.agentId, app.slug)}

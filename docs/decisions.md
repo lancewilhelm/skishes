@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Show saved pages with thumbnails
+
+Staf calls saved apps Pages. The grid and reply cards show the saved HTML and inline
+styles in the browser. A thumbnail never runs the page's scripts or reads its records,
+so a preview cannot run actions that belong inside an open page. A standalone Markdown
+link is enough for an agent to share a card. The message keeps its link for other
+clients, and existing workspace folders and API paths work as before.
+
 ## 2026-12-08. Estimate prompt cache warmth in Context
 
 The **Context** menu estimates whether another message can reuse the prompt cache.

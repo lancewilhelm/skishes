@@ -14,7 +14,7 @@ import {
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
 import { AppView } from "./AppView.tsx";
-import { AppsView } from "./AppsView.tsx";
+import { PagesView } from "./PagesView.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -76,7 +76,7 @@ export function App() {
     page.kind === "threads" ? (
       <ThreadsView key={agentId} />
     ) : page.kind === "apps" ? (
-      <AppsView key={agentId} />
+      <PagesView key={agentId} />
     ) : page.kind === "app" ? (
       <AppView key={`${agentId}/${page.slug}`} agentId={agentId} slug={page.slug} />
     ) : (
@@ -109,13 +109,13 @@ export function App() {
 const AGENT_TABS = [
   { kind: "feed", label: "Feed" },
   { kind: "threads", label: "Threads" },
-  { kind: "apps", label: "Apps" },
+  { kind: "apps", label: "Pages" },
 ] as const;
 
 /**
- * The bar above the open page. The feed, the Threads tab, and the Apps tab show the agent
- * with its Feed, Threads, and Apps tabs. A thread shows its title and a way back to the
- * agent. An open app shows its name, a way back to the Apps tab, and its Chat, Source, and
+ * The bar above the open page. The feed, the Threads tab, and the Pages tab show the agent
+ * with its Feed, Threads, and Pages tabs. A thread shows its title and a way back to the
+ * agent. An open app shows its name, a way back to the Pages tab, and its Chat, Source, and
  * History buttons.
  */
 function ViewHeader() {
@@ -203,13 +203,13 @@ function ViewHeader() {
             type="button"
             className="view-head-back"
             onClick={() => openAgent(view.agentId, { kind: "apps" })}
-            aria-label="Back to apps"
-            title="Back to apps"
+            aria-label="Back to pages"
+            title="Back to pages"
           >
             <Icon name="back" size={16} />
-            <span className="view-head-back-label">Apps</span>
+            <span className="view-head-back-label">Pages</span>
           </button>
-          <h1 className="view-head-title">{appName ?? "App"}</h1>
+          <h1 className="view-head-title">{appName ?? "Page"}</h1>
           <div className="app-head-actions">
             <button
               type="button"

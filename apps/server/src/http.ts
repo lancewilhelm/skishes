@@ -161,7 +161,7 @@ function appBridgeScript(req: Request): string {
     "else if(m.type===\"staf:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}};" +
     "parent.postMessage({type:\"staf:bridge\",token},\"*\",[channel.port2]);}" +
     "const call=(op,collection,id,data)=>new Promise((resolve,reject)=>{" +
-    "if(!port)return reject(new Error(\"Open this app in Staf to use its data.\"));" +
+    "if(!port)return reject(new Error(\"Open this page in Staf to use its data.\"));" +
     "const requestId=++next;port.postMessage({type:\"staf:records\",requestId,op,collection,id,data});pending.set(requestId,{resolve,reject});});" +
     "window.staf={records:{list:(collection)=>call(\"list\",collection)," +
     "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
@@ -613,7 +613,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const { slug, version } = appVersionParams(req.params);
         const html = options.apps.versionPage(ownAgent(req.params.id!, ctx), slug, version);
-        return widgetResponse(found(html), `${slug}-${version}.html`, appBridgeScript(req));
+        return new URL(req.url).searchParams.has("preview")
+          ? pagePreviewResponse(found(html))
+          : widgetResponse(found(html), `${slug}-${version}.html`, appBridgeScript(req));
       }),
     },
     "/api/agents/:id/apps/:slug/versions/:version/restore": {
@@ -1196,15 +1198,34 @@ function widgetResponse(html: string, name: string, bridge = ""): Response {
   });
 }
 
+/** Only the saved HTML and inline styles are needed to draw a passive thumbnail. */
+function pagePreviewResponse(html: string): Response {
+  return new HTMLRewriter()
+    .on("script, link, meta[http-equiv]", {
+      element(element) {
+        element.remove();
+      },
+    })
+    .transform(new Response(html + WIDGET_THEME_STYLE + "<style>html{scrollbar-width:none!important}</style>", {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": PRIVATE_FILE_CACHE,
+        "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'",
+        "x-content-type-options": "nosniff",
+        "x-dns-prefetch-control": "off",
+      },
+    }));
+}
+
 /** A value that an app route found, or a 404. */
 function found<T>(value: T | null): T {
-  if (value === null) throw new ChatError(404, "There is no such app or version.");
+  if (value === null) throw new ChatError(404, "There is no such page or version.");
   return value;
 }
 
 function appVersionParams(params: Record<string, string>): { slug: string; version: number } {
   const raw = params.version!;
-  if (!/^[1-9]\d{0,8}$/.test(raw)) throw new ChatError(404, "There is no such app or version.");
+  if (!/^[1-9]\d{0,8}$/.test(raw)) throw new ChatError(404, "There is no such page or version.");
   return { slug: params.slug!, version: Number(raw) };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { conversationId, pathForView, type View, viewFromPath } from "../src/view.ts";
+import { conversationId, pageFromLink, pathForView, type View, viewFromPath } from "../src/view.ts";
 
 describe("views", () => {
   test("each agent page has a path that reads back as the same view", () => {
@@ -19,9 +19,23 @@ describe("views", () => {
     expect(viewFromPath(path, "staf")).toEqual({ agentId: "staf", page: { kind: "thread", threadId: "t/1" } });
   });
 
-  test("the Apps tab and each app have their own paths under the agent", () => {
-    expect(pathForView({ agentId: "staf", page: { kind: "apps" } })).toBe("/a/staf/apps");
-    expect(pathForView({ agentId: "staf", page: { kind: "app", slug: "budget" } })).toBe("/a/staf/apps/budget");
+  test("Pages has its own paths and existing Apps links still work", () => {
+    const pages = { agentId: "staf", page: { kind: "apps" } } as const;
+    const budget = { agentId: "staf", page: { kind: "app", slug: "budget" } } as const;
+    expect(pathForView(pages)).toBe("/a/staf/pages");
+    expect(pathForView(budget)).toBe("/a/staf/pages/budget");
+    expect(viewFromPath("/a/staf/apps", "")).toEqual(pages);
+    expect(viewFromPath("/a/staf/apps/budget", "")).toEqual(budget);
+  });
+
+  test("reply previews recognize only local saved page links", () => {
+    for (const path of ["/a/staf/pages/budget", "/a/staf/apps/budget"]) {
+      expect(pageFromLink(path)).toEqual({ agentId: "staf", slug: "budget" });
+    }
+    for (const path of [
+      "/a/staf/pages", "/a/staf/pages/%zz", "/a/staf/pages/budget?tab=source",
+      "https://another-host.example/a/staf/pages/budget", "//another-host.example/a/staf/pages/budget",
+    ]) expect(pageFromLink(path)).toBeNull();
   });
 
   test("a view with no agent yet is the root path", () => {

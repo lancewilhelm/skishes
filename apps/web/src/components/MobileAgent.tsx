@@ -16,7 +16,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
-/** The way back from an app that All apps or Search opened. */
+/** The way back from an app that All pages or Search opened. */
 export interface AppReturn {
   label: string;
   go: () => void;
@@ -115,7 +115,7 @@ function MobileAgentHeader({
   const attentionId = useId();
 
   if (page.kind === "feed" || page.kind === "threads" || page.kind === "apps") {
-    const title = page.kind === "feed" ? name : `${name} · ${page.kind === "threads" ? "Threads" : "Apps"}`;
+    const title = page.kind === "feed" ? name : `${name} · ${page.kind === "threads" ? "Threads" : "Pages"}`;
     return (
       <header className="mobile-head">
         <button
@@ -180,13 +180,13 @@ function MobileAgentHeader({
       <button
         type="button"
         className="icon-button mobile-icon-button"
-        aria-label={appReturn?.label ?? "Back to apps"}
+        aria-label={appReturn?.label ?? "Back to pages"}
         onClick={appReturn?.go ?? (() => openAgent(agentId, { kind: "apps" }))}
       >
         <Icon name="back" size={22} />
       </button>
       <div className="mobile-title">
-        <h1>{appName ?? "App"}</h1>
+        <h1>{appName ?? "Page"}</h1>
       </div>
       <div className="mobile-actions">
         <button
@@ -311,7 +311,7 @@ function AgentSheet({
           />
           <SheetRow
             icon="app"
-            label="Apps"
+            label="Pages"
             value={appCount === null ? undefined : String(appCount)}
             active={page === "apps"}
             onClick={go(() => openAgent(agent.id, { kind: "apps" }))}

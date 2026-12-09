@@ -632,8 +632,8 @@ point the host runs as a service on the owner's MacBook or Linux box.
 
 After daily use starts, real use decides the order of the following work:
 
-- **Personal apps.** Widgets, saved apps, and app data are built. See
-  [Widgets and personal apps](#widgets-and-personal-apps) for follow-up work.
+- **Pages.** Widgets, saved pages, and page data are built. See
+  [Widgets and saved pages](#widgets-and-saved-pages) for follow-up work.
 - **Agent profile and fleet management.** Self-editing, opt-in management of other
   agents, and fleet audits are built. See
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
@@ -868,15 +868,14 @@ Build it in two stages:
 2. **Start a thread from here** on any message, which seeds the new thread with that
    message and the recent messages before it.
 
-### Widgets and personal apps
+### Widgets and saved pages
 
 A person asks an agent for a chart, a filterable table, or a task board, and uses it in
-Staf. Staf builds this in two stages. A widget is a page inside one reply. A personal app
-is a page that an agent keeps and that has saved data.
+Staf. Staf builds this in two stages. A widget lives inside one reply. A saved page belongs to an agent and can keep its own data.
 
-| | Widget | Personal app |
+| | Widget | Saved page |
 |---|---|---|
-| Where it lives | Inside one reply | On its agent, in the **Apps** tab |
+| Where it lives | Inside one reply | On its agent, in the **Pages** tab |
 | Its data | Written into the HTML when the agent makes it | Records that Staf stores, which the page and the agent both read and change |
 | How it changes | The agent sends a new widget | The person uses the page, or asks the agent to change it |
 | Example | "Chart my spending this month" | A task board |
@@ -922,34 +921,38 @@ The first check is a filterable table that an agent makes in a thread. Filter th
 reload the thread, and check that the table still works. Then check that the page cannot
 call Staf's API and that only the person who owns the thread can load it.
 
-#### Personal apps
+#### Pages
 
-A personal app is a small web app that Staf hosts for one agent. The person opens it from
-the agent's **Apps** tab, next to **Feed** and **Threads**, changes it by talking to the
-agent or by editing its source, and can go back to any earlier version.
+A page is a small web app that Staf hosts for one agent. Open it from the agent's **Pages**
+tab, next to **Feed** and **Threads**. On a phone, **All pages** also shows pages across
+agents. Both grids use the latest saved HTML for each thumbnail. The browser draws the
+HTML and inline styles without running scripts or loading the page's records. A page that
+builds its UI with JavaScript can include a heading and layout in its HTML for the preview.
 
-**Apps tab.** The agent's header always shows **Feed**, **Threads**, and **Apps**, so the
-tabs stay in place whether or not the agent has apps. **Apps** lists the agent's apps with
-when each one last changed. Opening one works like opening a thread: the header shows a
-way back to **Apps**, the app's name, and the app's **Chat**, **Source**, and **History**
-buttons. Each app does not get a tab of its own, because the header has room for only a
-few tabs, and a phone has room for fewer.
+Open a thumbnail to use the page. The header has a back button to **Pages**, the page's
+name, and its **Chat**, **Source**, and **History** buttons. New links use
+`/a/<agent>/pages/<slug>`. Existing `/a/<agent>/apps/<slug>` links still open the same page.
 
-Each app in the list has a menu with **Rename** and **Delete**. Rename sets the display
-name and keeps the app's address, source, versions, and records. Delete asks for
-confirmation, removes the app from Staf, and deletes its versions and records. Staf keeps
-the workspace files and app chat. The deleted app's slug stays reserved so that an old
-link never opens a different app. To use the source again, create an app with a new slug.
+**Reply cards.** An agent can put `[Page name](/a/<agent>/pages/<slug>)` in a Markdown
+paragraph by itself in a feed or thread reply. Staf turns the link into a card with the
+page's current name and thumbnail. If the page is unavailable, the reply shows the link.
+The CLI and messaging apps still receive the original reply text.
 
-**Where an app lives.** Each app is a folder in the agent's workspace,
-`apps/<slug>/index.html`. The slug uses lowercase letters, digits, and hyphens. Staf uses
-the page's `<title>` as the display name until the person renames it. The agent makes and
-changes an app with its file tools. Everything goes in `index.html`, because the sandbox cannot load
-a second file from the app's folder.
+Each page in its agent's grid has **Rename** and **Delete** in its menu. Rename sets the
+display name and keeps the page's address, source, versions, and records. Delete asks for
+confirmation, removes the page from Staf, and deletes its versions and records. Staf keeps
+the workspace files and chat. The slug stays reserved so that an old link never opens a
+different page. To use the source again, create a page with a new slug.
+
+**Workspace source.** Save the page in the agent's workspace at `apps/<slug>/index.html`.
+The slug uses lowercase letters, digits, and hyphens. Staf uses the HTML `<title>` as the
+display name until the person renames the page. The agent makes and changes the page with
+its file tools. Put all the code in `index.html`, because the sandbox blocks requests for
+other files.
 
 **Versions.** Staf saves a version of `index.html` in `staf.db` whenever it changes:
 
-- After every agent turn, Staf compares each app's file with its latest version and saves
+- After every agent turn, Staf compares each page's file with its latest version and saves
   the ones that differ. The version names the agent and the request.
 - When the person saves the source in Staf, Staf saves a version under their name. The save
   names the version that the edit started from, and Staf refuses it when the agent changed
@@ -963,8 +966,8 @@ write to, and git's hooks and configuration in that folder would let a misled ag
 commands outside its sandbox. Versions in `staf.db` also go into the backup that Staf
 makes before each update.
 
-**Data.** Staf stores each app's data as collections of JSON records, such as `cards`, in
-`staf.db` under the person, the agent, and the app's slug. A record is a JSON object with an
+**Data.** Staf stores each page's data as collections of JSON records, such as `cards`, in
+`staf.db` under the person, the agent, and the page's slug. A record is a JSON object with an
 `id`, its data, and the times that it was made and last changed:
 
 ```ts
@@ -973,10 +976,10 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
 
 - A collection name uses lowercase letters, digits, `_`, and `-`, up to 40 characters. A
   record ID is up to 100 characters, and Staf makes one when a write leaves it out. A
-  record's data is at most 64 KB of JSON. An app holds at most 10,000 records and 20 MB of
+  record's data is at most 64 KB of JSON. A page holds at most 10,000 records and 20 MB of
   record data. The agent's list tool returns at most 200 records at a time.
 - A write replaces the whole record. The last write wins.
-- The page uses the bridge that Staf adds to every app page as `window.staf`:
+- The page uses the bridge that Staf adds to every saved page as `window.staf`:
 
   ```js
   const cards = await staf.records.list("cards");          // AppRecord[], oldest first
@@ -986,7 +989,7 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
   staf.records.onChange((collection) => render());          // after any write, from anywhere
   ```
 
-  Each call goes to the web app, which calls Staf's API for the app that it shows. The page
+  Each call goes to the web app, which calls Staf's API for the page that it shows. The page
   never names its agent or slug, so it reaches only its own records. While the person views
   an old version from **History**, the bridge only reads.
 - The bridge works only for the page that Staf loaded. Each time the web app loads the
@@ -1001,33 +1004,33 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
   the dentist card to Done" change the same record, and an open page hears about both.
 - The page runs in the same sandbox as a widget: no network access, no Staf session, and
   no credentials. When a dashboard needs Gmail data, a scheduled task writes that data
-  into the app's records, so approvals stay in the agent loop.
-- Records are not part of an app's versions. Restoring an old page keeps today's data.
+  into the page's records, so approvals stay in the agent loop.
+- Records are not part of a page's versions. Restoring an old page keeps today's data.
   Deleting an agent or a person deletes their records.
 
-Apps are for the web app. The CLI and messaging apps reach app data through the agent.
+Pages open in the web app. The CLI and messaging apps reach page data through the agent.
 
-Build apps in three pull requests, each checked in the running app before the next:
+Staf shipped pages in three pull requests, each checked in the running app before the next:
 
-1. **Apps and versions. Built.** The **Apps** tab, hosting, versions after each
+1. **Pages and versions.** The **Pages** tab, hosting, versions after each
    turn, **History** with preview and restore, and a page that reloads when the agent
    changes it. Check: ask the agent for a budget calculator, ask for a change, open the
    first version, and restore it.
-2. **Edit in place. Built.** A chat panel beside the app that talks to the agent in the
-   app's own thread, a source editor that saves a version, and **Keep as app** on a
-   widget. Check: change the app from the panel and from the editor, and see each change
+2. **Edit in place.** A chat panel beside the page that talks to the agent in the
+   app's own thread, a source editor that saves a version, and **Keep as a page** on a
+   widget. Check: change the page from the panel and from the editor, and see each change
    in **History**.
-3. **App data. Built.** Records, the bridge, the agent's record tools, and live updates.
+3. **Page data.** Records, the bridge, the agent's record tools, and live updates.
    Check: a task board where the person moves a card, asks the agent about the task, and
    sees the board and the agent agree.
 
 Later work, after real use:
 
-- Pinning an app to the agent's header, next to **Feed**, **Threads**, and **Apps**.
-- Agent runs that a change in an app starts, using scheduled task triggers.
-- A home page for each person that shows apps from several agents.
-- Apps that several people in the household share, such as a grocery list. Today every
-  app, like everything else in Staf, belongs to one person.
+- Pinning a page to the agent's header, next to **Feed**, **Threads**, and **Pages**.
+- Agent runs that a change in a page starts, using scheduled task triggers.
+- A home page for each person that shows pages from several agents.
+- Pages that several people in the household share, such as a grocery list. Today every
+  page, like everything else in Staf, belongs to one person.
 
 ### Agent profile and fleet management
 

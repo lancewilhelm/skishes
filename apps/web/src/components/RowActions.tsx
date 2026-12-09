@@ -72,7 +72,7 @@ export function RenameDialog({
   onRename,
   onClose,
 }: {
-  kind: "app" | "thread";
+  kind: "page" | "thread";
   name: string;
   maxLength: number;
   onRename: (name: string) => Promise<void>;
@@ -117,7 +117,7 @@ export function RenameDialog({
       }}>
         <h2 id={id}>Rename {kind}</h2>
         <label className="field">
-          <span>{kind === "app" ? "App name" : "Thread title"}</span>
+          <span>{kind === "page" ? "Page name" : "Thread title"}</span>
           <input
             ref={field}
             value={value}

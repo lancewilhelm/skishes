@@ -77,10 +77,10 @@ export function isQuietAgentReply(text: string): boolean {
 
 function appThreadInstructions(slug: string, name: string, records: boolean): string {
   return (
-    `This conversation is about the person's app "${name}" at apps/${slug}/index.html in your workspace. ` +
-    "The person sees the app beside this chat, and it reloads after your turn. Edit that file in place (Staf saves a version after each turn)." +
+    `This conversation is about the person's page "${name}" at apps/${slug}/index.html in your workspace. ` +
+    "The person sees the page beside this chat, and it reloads after your turn. Edit that file in place (Staf saves a version after each turn)." +
     (records
-      ? ` To read or change the app's data, such as its cards or rows, use the app_records tools with app "${slug}" rather than editing the file. The open page updates at once.`
+      ? ` To read or change the page's data, such as its cards or rows, use the app_records tools with app "${slug}" rather than editing the file. The open page updates at once.`
       : "")
   );
 }
@@ -163,9 +163,9 @@ export class ChatService {
   ): ThreadSummary {
     const settings = this.newThreadSettings(agentId, choice, personId);
     if (choice.app !== undefined) {
-      if (!APP_SLUG.test(choice.app)) throw new ChatError(400, "An app's slug uses lowercase letters, digits, and hyphens.");
+      if (!APP_SLUG.test(choice.app)) throw new ChatError(400, "A page's slug uses lowercase letters, digits, and hyphens.");
       if (this.apps?.page(this.loadAgent(settings.agentId, personId)!, choice.app) == null) {
-        throw new ChatError(404, `There is no app named "${choice.app}".`);
+        throw new ChatError(404, `There is no page named "${choice.app}".`);
       }
     }
     const thread = this.store.createThread({

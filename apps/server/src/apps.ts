@@ -23,7 +23,7 @@ const MAX_RECORD_BYTES = 64 * 1024;
 const MAX_RECORDS = 10_000;
 /** The most record data that one app holds, as the sum of its records' JSON, so that one list stays small. */
 const MAX_APP_DATA_BYTES = 20 * 1024 * 1024;
-const AGENT_CHANGED = "The agent changed this app while you were editing. Copy your changes, then reopen the source.";
+const AGENT_CHANGED = "The agent changed this page while you were editing. Copy your changes, then reopen the source.";
 
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
@@ -148,11 +148,11 @@ export class Apps {
   rename(agent: AppAgent, slug: string, value: unknown): AppSummary {
     const name = typeof value === "string" ? value.trim() : "";
     if (!name || name.length > MAX_APP_NAME_LENGTH || !name.isWellFormed()) {
-      throw new AppError(400, `An app name must be between 1 and ${MAX_APP_NAME_LENGTH} characters.`);
+      throw new AppError(400, `A page name must be between 1 and ${MAX_APP_NAME_LENGTH} characters.`);
     }
     const key = appKey(agent, slug);
     const app = this.open(agent, slug);
-    if (!app) throw new AppError(404, "There is no such app.");
+    if (!app) throw new AppError(404, "There is no such page.");
     const { file, setting } = app;
     const latest = this.store.latestAppVersions(agent.personId, agent.id).get(slug) ?? this.save(agent, file, "agent", "");
     if (setting?.kind !== "renamed" || setting.name !== name) {
@@ -165,7 +165,7 @@ export class Apps {
   delete(agent: AppAgent, slug: string): void {
     const key = appKey(agent, slug);
     if (this.store.appSetting(key)?.kind === "deleted") return;
-    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such app.");
+    if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such page.");
     this.store.deleteApp(key);
     this.changed(agent);
   }
@@ -220,7 +220,7 @@ export class Apps {
    */
   saveSource(agent: AppAgent, slug: string, html: string, baseVersion: number): AppSummary {
     checkPage(html);
-    if (!this.open(agent, slug)) throw new AppError(404, "There is no such app or version.");
+    if (!this.open(agent, slug)) throw new AppError(404, "There is no such page or version.");
     const base = this.snapshot(agent, "").latest.get(slug);
     if (base?.version !== baseVersion) throw new AppError(409, AGENT_CHANGED);
     return this.write(agent, slug, html, "Edited the source", base.sha256, "refuse");
@@ -386,7 +386,7 @@ export class Apps {
 
   /** Records belong to an available app. */
   private appKey(agent: AppAgent, slug: string): AppKey {
-    if (!this.open(agent, slug)) throw new AppError(404, "There is no such app.");
+    if (!this.open(agent, slug)) throw new AppError(404, "There is no such page.");
     return appKey(agent, slug);
   }
 
@@ -401,7 +401,7 @@ export class Apps {
 
 function checkPage(html: string): void {
   if (!html.trim()) throw new AppError(400, "The page is empty.");
-  if (Buffer.byteLength(html) > MAX_APP_BYTES) throw new AppError(400, "An app's page must be 5 MB or smaller.");
+  if (Buffer.byteLength(html) > MAX_APP_BYTES) throw new AppError(400, "A page must be 5 MB or smaller.");
 }
 
 function checkCollection(value: unknown): string {

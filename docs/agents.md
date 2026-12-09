@@ -53,33 +53,31 @@ message too, with the `react` tool, and its emoji appears by itself over the upp
 corner of your message. When a reaction says everything, such as for thanks, the agent may
 send no text at all.
 
-**Personal apps.** Ask an agent to make an app that you keep, such as a
-budget calculator. The agent writes it to `apps/<slug>/index.html` in its workspace, and
-the app appears in the agent's **Apps** tab, next to **Feed** and **Threads**. It starts
-with the page's title as its name. Choose an app to open it. Use the back button to
-return to the list.
+**Pages.** Ask an agent to build a page you can keep, such as a budget calculator. It
+appears as a thumbnail in the agent's **Pages** tab, next to **Feed** and **Threads**.
+On your phone, open **All pages** to see pages across agents. Select a thumbnail to use
+the page, or ask your agent to share the page in chat and select its preview card.
 
-Open the menu beside an app in **Apps** to **Rename** or **Delete** it. Rename changes the
+Open the menu beside a page in **Pages** to **Rename** or **Delete** it. Rename changes the
 name in Staf and keeps the link, records, and version history. Confirm Delete to remove the
-app and its saved records and versions. Staf keeps the chat and the source file in the
-agent's workspace. To use the source again, ask the agent to create an app in a new folder.
-Ask the agent for changes, and the open app reloads when the agent's turn ends. Staf saves
-a version after every change. **History** lists them, and you can open an old version and
-restore it. A restore is saved as a new version, so you can undo it too.
+page and its saved records and versions. Staf keeps the chat and source file in the agent's
+workspace. To use the source again, ask the agent to create a page in a new folder.
 
-Three buttons in the header work on an open app:
+Ask the agent for changes. The open page reloads when its turn ends. Staf saves a version
+after each change. **History** lists those versions. You can open an old version and
+restore it. A restore saves a new version, so you can undo it too.
 
-- **Chat** opens a panel beside the app that talks to the agent in the app's own thread.
-  The agent knows which file to change, and the app reloads after each answer. The
-  thread also shows under **Threads**.
-- **Source** opens the page's HTML for editing. **Save** saves a version under your name.
-  If the agent changed the app while you were editing, Staf refuses the save and keeps
-  your text, so you can copy it and reopen the source.
+Three buttons in the header work on an open page:
+
+- **Chat** opens the page's conversation with the agent. The thread also shows under **Threads**.
+- **Source** opens the HTML for editing. **Save** creates a version under your name.
+  If the agent changed the page while you were editing, Staf keeps your text so that you
+  can copy it and reopen the source.
 - **History** lists the versions.
 
-**App data.** An app keeps its data, such as a Kanban board's cards, in records that Staf
+**Page data.** A page keeps its data, such as a Kanban board's cards, in records that Staf
 stores rather than in the page. The page loads and saves them as you use it, and the agent
-reads and changes the same records with its **App data** tools. You can drag a card and
+reads and changes the same records with its **Page data** tools. You can drag a card and
 then ask the agent "what's in Doing?", or ask it to move a card, and the open board updates
 right away. A scheduled task can fill an app's records too. Restoring an old version of
 the page keeps today's data. While you view an old version from **History**, the app can

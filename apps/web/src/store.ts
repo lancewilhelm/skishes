@@ -137,7 +137,7 @@ export interface State {
   artifacts: Record<string, AgentArtifactsResponse>;
   /** Discord and Slack bots loaded per agent ID. */
   botConnections: Record<string, ConnectionSummary[]>;
-  /** Personal apps loaded per agent ID, sorted by name. */
+  /** Saved pages loaded per agent ID, sorted by name. */
   apps: Record<string, AppSummary[]>;
   /** The panel beside the open app, if one shows: its chat or its History. */
   appPanel: AppPanel | null;
@@ -668,9 +668,19 @@ export function onAppRecordsChanged(listener: (notice: AppRecordsNotice) => void
   return () => recordListeners.delete(listener);
 }
 
-/** Loads an agent's apps. An open app that is gone leaves for the agent's Apps tab. */
+const loadingAppLists = new Map<string, symbol>();
+
+/** Loads pages for a reply link once, if the agent belongs to this person. */
+export function loadPagesForLink(agentId: string): void {
+  if (!state.agents.some((agent) => agent.id === agentId) || agentId in state.apps || loadingAppLists.has(agentId)) return;
+  void loadApps(agentId);
+}
+
+/** Loads an agent's apps. An open app that is gone leaves for the agent's Pages tab. */
 async function loadApps(agentId: string): Promise<void> {
   const newest = startLoad(`apps:${agentId}`);
+  const token = Symbol(agentId);
+  loadingAppLists.set(agentId, token);
   try {
     const list = await api.listApps(agentId);
     if (!newest()) return;
@@ -681,11 +691,13 @@ async function loadApps(agentId: string): Promise<void> {
       navigate({ agentId, page: { kind: "apps" } }, { replace: true });
     }
   } catch (error) {
-    report(error);
+    if (newest()) report(error);
+  } finally {
+    if (loadingAppLists.get(agentId) === token) loadingAppLists.delete(agentId);
   }
 }
 
-/** Loads the apps of each agent whose list has not loaded yet, for All apps and Search on a phone. */
+/** Loads the apps of each agent whose list has not loaded yet, for All pages and Search on a phone. */
 export async function loadAllApps(): Promise<void> {
   const missing = state.agents.filter((agent) => !(agent.id in state.apps));
   await Promise.all(missing.map((agent) => loadApps(agent.id)));
@@ -1737,7 +1749,7 @@ function apply(event: StreamEvent): void {
       void loadAgents().catch(() => {});
       return;
     case "apps.changed":
-      if (event.agentId in state.apps) void loadApps(event.agentId);
+      if (event.agentId in state.apps || loadingAppLists.has(event.agentId)) void loadApps(event.agentId);
       return;
     case "app.records.changed":
       for (const listener of recordListeners) listener(event);
@@ -1850,6 +1862,7 @@ function showSignIn(): void {
   stopEventStream();
   // Responses for the signed-out session must not fill the cleared state.
   newestLoad.clear();
+  loadingAppLists.clear();
   preferencesMigrated = false;
   setOnboarding(null);
   set({

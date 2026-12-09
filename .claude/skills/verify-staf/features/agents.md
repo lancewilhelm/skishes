@@ -43,7 +43,7 @@ Preconditions:
   `Scheduled tasks`, `Memory`, `Tools`, `Connections`, and `Artifacts`.
 - **Close.** Run `$V browser click --role button --name "Close agent settings"`. The agent's
   empty feed stays open. The header has `heading: Verify Bot` with `button: Edit Verify Bot`
-  and `tablist: Verify Bot` with `tab: Feed`, `tab: Threads`, and `tab: Apps`. The page
+  and `tablist: Verify Bot` with `tab: Feed`, `tab: Threads`, and `tab: Pages`. The page
   shows `heading: Verify Bot` again above the `Message` box.
 - **Reopen Profile.** Run `$V browser click --role button --name "Edit Verify Bot"`.
   The `dialog: Verify Bot settings` opens on `Profile`. Close the dialog.

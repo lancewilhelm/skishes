@@ -3,8 +3,8 @@ import { type AgentRow, isListedThread, previewText } from "./sidebar.ts";
 import { viewFromPath } from "./view.ts";
 
 /**
- * What a phone shows. The roster, All apps, and Search share the root path. Every agent
- * page (its feed, Threads, a thread, Apps, or an app) has a path of its own.
+ * What a phone shows. The roster, All pages, and Search share the root path. Every agent
+ * page (its feed, Threads, a thread, Pages, or a saved page) has a path of its own.
  */
 export type MobileSurface =
   | { kind: "roster" }
@@ -23,7 +23,7 @@ export function initialMobileSurface(path: string): MobileSurface {
 
 /**
  * The conversation that is actually visible for push presence. On a phone at the root path
- * (Roster, All apps, or Search), no conversation is visible, so the host must keep sending
+ * (Roster, All pages, or Search), no conversation is visible, so the host must keep sending
  * notifications. Desktop at `/` still shows the current agent's feed.
  */
 export function visibleConversationId(

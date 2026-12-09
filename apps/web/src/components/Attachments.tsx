@@ -144,8 +144,8 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
           type="button"
           className="attachment-icon-link"
           onClick={() => void keepAsApp(attachment.id)}
-          aria-label={`Keep ${attachment.name} as app`}
-          title="Keep as app"
+          aria-label={`Keep ${attachment.name} as a page`}
+          title="Keep as a page"
         >
           <Icon name="bookmark" size={14} />
         </button>

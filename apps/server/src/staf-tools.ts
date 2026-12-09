@@ -252,7 +252,7 @@ const PROFILE_FIELD_PROPERTIES = {
   },
 } as const;
 
-const APP_PROPERTY = { type: "string", description: "The app's slug, the folder name in apps/<slug>/index.html." } as const;
+const APP_PROPERTY = { type: "string", description: "The page's slug, the folder name in apps/<slug>/index.html." } as const;
 const COLLECTION_PROPERTY = {
   type: "string",
   description: 'The collection, such as "cards": lowercase letters, digits, _, and -, up to 40 characters.',
@@ -597,7 +597,7 @@ const STAF_TOOLS = [
   {
     name: "app_records_list",
     description:
-      "Read the data of one of your personal apps. Without a collection, lists the app's collections and how many records each holds. With one, returns up to 200 of its records, oldest first, with the total and the next offset when there are more.",
+      "Read the data of one of your pages. Without a collection, lists the page's collections and how many records each holds. With one, returns up to 200 of its records, oldest first, with the total and the next offset when there are more.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -613,7 +613,7 @@ const STAF_TOOLS = [
   {
     name: "app_records_put",
     description:
-      "Write one record of an app's data. The data replaces the whole record. Leave out the id to add a new record. The app's open page updates at once.",
+      "Write one record of a page's data. The data replaces the whole record. Leave out the id to add a new record. The open page updates at once.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -629,7 +629,7 @@ const STAF_TOOLS = [
   },
   {
     name: "app_records_delete",
-    description: "Delete one record of an app's data.",
+    description: "Delete one record of a page's data.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -3634,7 +3634,7 @@ function describeProfileEdit(current: Agent, edit: AgentEdit): ApprovalDetailRow
 }
 
 function appArg(args: Record<string, unknown>): string {
-  return requireString(args.app, "Name the app by its slug, the folder name in apps/<slug>/index.html.");
+  return requireString(args.app, "Name the page by its slug, the folder name in apps/<slug>/index.html.");
 }
 
 function calendarIdArg(args: Record<string, unknown>): string {

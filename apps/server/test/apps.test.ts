@@ -164,6 +164,29 @@ describe("personal apps", () => {
     expect(await client.listApps("default")).toMatchObject([{ slug: "notes", version: 1 }]);
   });
 
+  test("a thumbnail uses a saved revision and disables active content", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "budget", BUDGET_1 +
+      '<meta http-equiv="refresh" content="0;url=https://example.com">' +
+      '<link rel="preconnect" href="https://example.com"><script>document.title = "Active"</script>');
+    await client.listApps("default");
+    writeApp(workspace, "budget", BUDGET_2);
+    await client.listApps("default");
+
+    const response = await fetch(client.appUrl("default", "budget", 1) + "?preview=1&bridge=valid_token_value_here");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toStartWith("sandbox; default-src 'none';");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const html = await response.text();
+    expect(html).toContain("<p>v1</p>");
+    expect(html).not.toContain("<p>v2</p>");
+    expect(html).not.toContain("example.com");
+    expect(html).not.toContain("<script");
+
+    await client.deleteApp("default", "budget");
+    expect((await fetch(client.appUrl("default", "budget", 1) + "?preview=1")).status).toBe(404);
+  });
+
   test("a turn after an app's folder is removed tells clients that the apps changed", async () => {
     const { app, client, workspace } = start();
     writeApp(workspace, "budget", BUDGET_1);
@@ -341,7 +364,7 @@ describe("editing apps", () => {
     await client.sendMessage(thread.id, "Make it blue");
     await app.chat.idle();
     const appInstructions = harness.requests.at(-1)!.instructions;
-    expect(appInstructions).toContain('the person\'s app "Monthly budget" at apps/budget/index.html');
+    expect(appInstructions).toContain('the person\'s page "Monthly budget" at apps/budget/index.html');
     expect(appInstructions).toContain('await staf.records.list("cards")');
 
     const plain = await client.createThread({ agentId: "default" });
@@ -352,6 +375,7 @@ describe("editing apps", () => {
     expect(plainInstructions).not.toContain("apps/budget/index.html");
     expect(plainInstructions).toContain("lowercase letters, digits, and hyphens");
     expect(plainInstructions).toContain("prefers-color-scheme");
+    expect(plainInstructions).toContain("[Page name](/a/default/pages/<slug>)");
     expect(plainInstructions).toContain('await staf.records.list("cards")');
     expect(plainInstructions).toContain("createdAt, updatedAt");
   });
@@ -404,7 +428,7 @@ describe("editing apps", () => {
 
     await expect(
       client.saveAppSource("default", "budget", { html: "<title>Mine</title>", baseVersion: version }),
-    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("The agent changed this app") });
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("The agent changed this page") });
     expect(readFileSync(file, "utf8")).toBe(BUDGET_2);
     expect((await client.listAppVersions("default", "budget")).map((v) => v.version)).toEqual([2, 1]);
 
@@ -423,7 +447,7 @@ describe("editing apps", () => {
 
     await expect(
       client.saveAppSource("default", "budget", { html: "<title>Mine</title>", baseVersion: 1 }),
-    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("The agent changed this app") });
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("The agent changed this page") });
     expect(wrote()).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(BUDGET_2);
     expect(await client.listAppVersions("default", "budget")).toMatchObject([{ version: 2, author: "agent" }, { version: 1 }]);
@@ -592,7 +616,7 @@ describe("managing apps", () => {
     const thread = await client.createThread({ agentId: "default", app: "budget" });
     await client.sendMessage(thread.id, "Check the budget");
     await app.chat.idle();
-    expect(harness.requests.at(-1)?.instructions).toContain('app "Family budget" at apps/budget/index.html');
+    expect(harness.requests.at(-1)?.instructions).toContain('page "Family budget" at apps/budget/index.html');
     const saved = await client.saveAppSource("default", "budget", { html: BUDGET_2, baseVersion: 1 });
     expect(saved).toMatchObject({ slug: "budget", name: "Family budget", version: 2 });
     expect(await client.restoreAppVersion("default", "budget", 1)).toMatchObject({
@@ -829,7 +853,7 @@ describe("app data", () => {
 
     expect(await callTool(request, "app_records_put", { app: "nope", collection: "cards", data: {} })).toMatchObject({
       isError: true,
-      text: "There is no such app.",
+      text: "There is no such page.",
     });
     expect((await callTool(request, "app_records_put", { app: "board", collection: "cards", data: [1] })).isError).toBe(true);
 
@@ -913,11 +937,11 @@ describe("app data", () => {
       const html = await (await fetch(url + query)).text();
       expect(html).not.toContain("abcdefghijklmnop");
       const page = runBridge(html);
-      await expect(page.staf.records.list("cards")).rejects.toThrow("Open this app in Staf to use its data.");
+      await expect(page.staf.records.list("cards")).rejects.toThrow("Open this page in Staf to use its data.");
       expect(page.posted).toEqual([]);
     }
     const alone = runBridge(await (await fetch(`${url}?bridge=Abc_def-0123456789xyzXYZ01234567`)).text(), { inFrame: false });
-    await expect(alone.staf.records.put("cards", { title: "x" })).rejects.toThrow("Open this app in Staf to use its data.");
+    await expect(alone.staf.records.put("cards", { title: "x" })).rejects.toThrow("Open this page in Staf to use its data.");
   });
 
   test("the bridge goes after a doctype that follows whitespace and comments, and first in a page without one", async () => {

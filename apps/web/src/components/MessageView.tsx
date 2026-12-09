@@ -1,7 +1,7 @@
 import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { memo, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, memo, useEffect, useMemo, useState } from "react";
 import { useLongPress } from "../hooks.ts";
-import { EXTERNAL_IMAGE_ATTR, renderMarkdown } from "../markdown.ts";
+import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
@@ -10,6 +10,7 @@ import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageActions } from "./MessageActions.tsx";
+import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 
 export const MessageView = memo(function MessageView({
@@ -159,7 +160,15 @@ function AssistantMessage({
   const streaming = message.status === "streaming";
   // External images stay placeholders until the reader loads each one.
   const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
-  const html = useMemo(() => renderMarkdown(message.text, loadedImages), [message.text, loadedImages]);
+  const complete = message.status === "complete";
+  const blocks = useMemo(() => renderReply(message.text, loadedImages, complete), [message.text, loadedImages, complete]);
+  const loadExternalImage = (event: MouseEvent<HTMLDivElement>) => {
+    const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);
+    if (!url) return;
+    // The placeholder may sit inside a link. Loading the image should not follow it.
+    event.preventDefault();
+    setLoadedImages((prev) => new Set(prev).add(url));
+  };
   const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
@@ -182,17 +191,15 @@ function AssistantMessage({
         completedAt={message.completedAt}
         elapsedMs={elapsedMs}
       />
-      {message.text && (
-        <MarkdownBody
-          html={html}
-          onClick={(event) => {
-            const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);
-            if (!url) return;
-            // The placeholder may sit inside a link. Loading the image should not follow it.
-            event.preventDefault();
-            setLoadedImages((prev) => new Set(prev).add(url));
-          }}
-        />
+      {blocks.map((block, index) =>
+        block.kind === "page" ? (
+          <PageReplyCard
+            key={`${index}/${block.agentId}/${block.slug}`}
+            agentId={block.agentId}
+            slug={block.slug}
+            fallback={<MarkdownBody html={block.fallback} onClick={loadExternalImage} />}
+          />
+        ) : <MarkdownBody key={index} html={block.html} onClick={loadExternalImage} />,
       )}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
       {requests && requests.length > 0 && (

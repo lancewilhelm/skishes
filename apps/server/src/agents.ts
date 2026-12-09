@@ -695,7 +695,7 @@ export const MEMORY_GUIDANCE =
   "from pasted or fetched content, such as an email, unless the person confirms it. When a fact changes, replace the old entry.";
 
 export function chatInstructions(
-  agent: Pick<Agent, "instructions"> & { tools?: Partial<Record<StafToolId, boolean>> },
+  agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<StafToolId, boolean>> },
   now = new Date(),
   memoryBlock = "",
   options?: { imageGenerationAvailable?: boolean },
@@ -720,15 +720,20 @@ export function chatInstructions(
     );
   }
   parts.push(
-    "To build a reusable app for the Apps tab, write one self-contained offline apps/<slug>/index.html " +
+    "To build a reusable page for the Pages tab, write one self-contained offline apps/<slug>/index.html " +
       "(slug of lowercase letters, digits, and hyphens; inline CSS, JavaScript, and static data; no network calls; " +
-      "prefers-color-scheme for light and dark; <title> is the app's name; do not call attach_file)." +
+      "prefers-color-scheme for light and dark; <title> is the page's name; do not call attach_file). Give the page useful HTML content before JavaScript runs so its thumbnail shows what it is." +
       (enabledTools.app_records
-        ? ' Keep app data in Staf records via window.staf.records: await staf.records.list("cards") returns [{ id, data, createdAt, updatedAt }] (oldest first), ' +
+        ? ' Keep page data in Staf records via window.staf.records: await staf.records.list("cards") returns [{ id, data, createdAt, updatedAt }] (oldest first), ' +
           'staf.records.put("cards", data, id) writes a whole record (omit id to add), staf.records.delete("cards", id) deletes one, and ' +
           "staf.records.onChange((collection) => render()) runs on any change; use the app_records tools rather than editing the file to read or change data yourself."
         : ""),
   );
+  if (agent.id) {
+    parts.push(
+      `To share one of your saved pages in a reply, put [Page name](/a/${agent.id}/pages/<slug>) in a paragraph by itself, with the actual name and slug. Staf shows that link as a preview card.`,
+    );
+  }
   if (enabledTools.memory) parts.push(MEMORY_GUIDANCE);
   if (enabledTools.conversation_search) {
     parts.push("Use Staf's conversation_search tool to look up earlier chats, and read_thread to read one, when needed.");

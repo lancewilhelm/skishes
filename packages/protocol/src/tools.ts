@@ -91,8 +91,8 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
   },
   {
     id: "app_records",
-    name: "App data",
-    description: "Read and change the records that this agent's personal apps keep, such as the cards on a task board.",
+    name: "Page data",
+    description: "Read and change the records that this agent's pages keep, such as the cards on a task board.",
     mcpTools: ["app_records_list", "app_records_put", "app_records_delete"],
     defaultEnabled: true,
   },
