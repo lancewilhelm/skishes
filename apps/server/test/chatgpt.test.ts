@@ -1722,6 +1722,42 @@ describe("Staf's agent loop tools", () => {
     expect(classifyHttpFailure(err(400, '{"error":{"message":"image too large to decode"}}', "invalid_request_error"), true)).toBe("strip_images");
   });
 
+  test("an overflow summary reads the whole conversation, so that facts from its start survive", async () => {
+    const workspace = agentWorkspace();
+    const filler = (i: number) => `Note ${i}: ${"background detail ".repeat(4_000)}`;
+    let overflowed = false;
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": (body) => {
+        const serialized = JSON.stringify(body.input);
+        if (body.instructions?.includes("You summarize a long conversation")) {
+          const kept = serialized.includes("peanut allergy") || serialized.includes("Ava (peanut)");
+          return sse(answer(kept ? "Ava (peanut) is allergic to peanuts. The person shared long notes." : "The person shared long notes."));
+        }
+        if (!overflowed && serialized.includes("Final question")) {
+          overflowed = true;
+          return Response.json({ error: { code: "context_length_exceeded", message: "Your input exceeds the context window." } }, { status: 400 });
+        }
+        return sse(answer("Noted."));
+      },
+    });
+    try {
+      const first = turn({ cwd: workspace, input: "My daughter Ava has a peanut allergy." });
+      expect((await adapter.runTurn(first.request)).status).toBe("completed");
+      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+      for (let i = 0; i < 5; i++) {
+        expect((await adapter.runTurn(turn({ cwd: workspace, sessionId, input: filler(i) }).request)).status).toBe("completed");
+      }
+      expect((await adapter.runTurn(turn({ cwd: workspace, sessionId, input: "Final question: what snacks suit my kids?" }).request)).status).toBe("completed");
+
+      const summaries = calls.filter((call) => call.body.instructions?.includes("You summarize a long conversation"));
+      expect(summaries.some((call) => JSON.stringify(call.body.input).includes("peanut allergy"))).toBe(true);
+      expect(JSON.stringify(calls.at(-1)!.body.input)).toContain("Ava (peanut) is allergic to peanuts.");
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("recovers in-loop from context-length overflow by summarizing head, keeping intact tail, verifying shrinkage, and healing SQLite", async () => {
     const workspace = agentWorkspace();
     const bigText = "historical detail ".repeat(800);
