@@ -19,6 +19,7 @@ different folder, for example on a server's data disk.
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
 | `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Staf's own loop, where packages that it installs stay | The agent |
 | `logs/staf.log` | Output of the host when it runs as a service (`staf service install`) | Staf |
+| `speech/` | Installed local speech models, Python environment, and setup log | Staf |
 | `updates/` | A downloaded update while Staf installs it | Staf |
 | `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |
 | `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
@@ -52,9 +53,10 @@ data folder before installing the upgrade.
 
 Stop Staf, then copy the whole `STAF_HOME` folder. That captures conversations, agents,
 workspaces, and integration credentials. To restore on the same machine, copy it back
-before starting Staf. When moving to a new machine, leave out legacy `harness/` data, `bin/`, and
-`cli-session.json`. Sign in to the providers again on the destination. Keep the source
-host stopped so that both copies do not run the same scheduled tasks.
+before starting Staf. When moving to a new machine, leave out legacy `harness/` data,
+`bin/`, `speech/`, and `cli-session.json`. Sign in to the providers again on the
+destination. Keep the source host stopped so that both copies do not run the same
+scheduled tasks.
 
 ## Running on your Mac today
 
@@ -192,8 +194,31 @@ The first run that uses the tool starts the browser.
 
 ## Local voice calls
 
-The host needs [uv](https://docs.astral.sh/uv/) and the Staf source checkout to run
-the optional speech process. Run these commands on the machine that runs Staf.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Staf
+host. Make sure that the Staf service can find `uv` on its `PATH`.
+
+1. Sign in to Staf as the host owner. In **Settings → Labs**, select
+   **Install speech on this host**.
+2. Wait for **Local speech is ready**. Staf downloads Python packages and
+   the Parakeet and Pocket TTS models. It then tests both models. If setup fails,
+   check `speech/setup.log` in the Staf data folder and select **Retry speech setup**.
+3. Open Staf on localhost or over HTTPS. Turn on **Local voice calls** in Labs.
+   Choose **Alba**, **Fantine**, or **Paul** and select **Play sample**.
+4. Open a thread, select **Start call**, and allow microphone access. Speak and
+   pause to send a message. Speak during playback to interrupt it. Select **End
+   call** to release the microphone.
+
+Staf saves the installed models and environment under `speech/` in its data
+folder. It starts the worker when a call or sample needs it and reuses the files
+after a restart.
+
+On a Linux x86-64 host with an NVIDIA GPU, the host owner can select **NVIDIA GPU
+(CUDA)** under **Playback device** in Labs. This downloads the CUDA packages for
+Pocket TTS. Transcription uses the CPU. Select **CPU** to switch playback back.
+
+### Use a manually managed worker
+
+From a Staf source checkout on the host, run the worker with `uv`.
 
 ```sh
 uv run scripts/local-voice.py --download
@@ -212,13 +237,6 @@ Keep the second command running while you use calls. It listens at
 service, rerun `staf service install` with that environment variable and your
 existing service settings. To use another port, pass the same number to
 `--port` and `STAF_VOICE_PORT`.
-
-Open Staf on localhost or over HTTPS and turn on **Settings → Labs → Local voice
-calls**. Choose **Alba**, **Fantine**, or **Paul** and select **Play sample**. Open a thread,
-select **Start call**, and allow microphone access.
-Speak and pause to send an utterance. After the agent starts speaking, say
-something again to stop playback and send a follow-up. **End call** releases
-the microphone.
 
 ## Command network access
 

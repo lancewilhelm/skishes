@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.11,<3.14"
-# dependencies = ["sherpa-onnx==2.0.3", "numpy==2.5.5", "pocket-tts==4.0.1"]
+# requires-python = ">=3.12,<3.14"
+# dependencies = ["sherpa-onnx==2.0.3", "numpy==2.5.5", "pocket-tts==4.0.1", "torch==2.15.0"]
 #
 # [tool.uv.sources]
 # torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
@@ -13,13 +13,15 @@
 """Optional localhost speech process for Staf Labs."""
 
 import argparse
+from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
 from pathlib import Path
 import shutil
-from threading import Lock
+import sys
+from threading import Lock, Thread
 from urllib.request import urlopen
 import wave
 
@@ -82,7 +84,7 @@ def load_pocket(offline):
 
 
 class Speech:
-    def __init__(self, cache):
+    def __init__(self, cache, device):
         encoder, decoder, joiner, tokens = (str(cache / PARAKEET / name) for name in PARAKEET_FILES)
         pocket = cache / "pocket-tts"
         required = [Path(path) for path in (encoder, decoder, joiner, tokens)]
@@ -98,6 +100,12 @@ class Speech:
             num_threads=4,
         )
         self.synthesizer = load_pocket(offline=True)
+        if device == "cuda":
+            import torch
+
+            if not torch.cuda.is_available():
+                raise SystemExit("PyTorch could not find a usable NVIDIA GPU.")
+            self.synthesizer.to("cuda")
         self.voices = {
             voice: self.synthesizer.get_state_for_audio_prompt(pocket / f"{voice}.safetensors")
             for voice in POCKET_VOICES
@@ -126,10 +134,21 @@ class Speech:
         return output.getvalue()
 
 
-def serve(port, speech):
+def check_models(speech):
+    with wave.open(io.BytesIO(speech.speak(b"The sky is blue.", "alba"))) as wav:
+        rate = wav.getframerate()
+        samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+    resampled = np.interp(np.arange(0, len(samples), rate / SAMPLE_RATE), np.arange(len(samples)), samples)
+    transcript = json.loads(speech.transcribe(resampled.astype("<i2").tobytes()))["text"].lower()
+    if "sky" not in transcript or "blue" not in transcript:
+        raise SystemExit("Parakeet could not transcribe the Pocket TTS check phrase.")
+
+
+def serve(port, speech, token, ready_file):
     class Request(BaseHTTPRequestHandler):
         def allowed(self):
-            if self.headers.get("X-Staf-Voice-Worker") == "1" and "Origin" not in self.headers:
+            supplied = self.headers.get("X-Staf-Voice-Worker", "").encode("latin-1")
+            if compare_digest(supplied, token) and "Origin" not in self.headers:
                 return True
             self.send_error(403)
             return False
@@ -178,8 +197,16 @@ def serve(port, speech):
             pass
 
     with ThreadingHTTPServer(("127.0.0.1", port), Request) as server:
-        print(f"Local speech is ready at 127.0.0.1:{server.server_port}", flush=True)
+        if ready_file:
+            ready_file.write_text(str(server.server_port), encoding="ascii")
+        else:
+            print(f"Local speech is ready at 127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
+
+
+def stop_when_parent_exits():
+    sys.stdin.buffer.read(1)
+    os._exit(0)
 
 
 def main():
@@ -187,12 +214,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=default_cache)
     parser.add_argument("--port", type=int, default=8763)
-    parser.add_argument("--download", action="store_true")
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--download", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--ready-file", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.download:
         download_models(args.models)
+    elif args.check:
+        check_models(Speech(args.models, args.device))
+        print(f"Local speech passed the check with {args.device.upper()} playback.", flush=True)
     else:
-        serve(args.port, Speech(args.models))
+        token = os.environ["STAF_SPEECH_TOKEN"].encode() if args.ready_file else b"1"
+        if args.ready_file:
+            Thread(target=stop_when_parent_exits, daemon=True).start()
+        serve(args.port, Speech(args.models, args.device), token, args.ready_file)
 
 
 if __name__ == "__main__":

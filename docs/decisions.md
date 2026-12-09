@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Install local speech from Labs
+
+The host owner starts local speech setup in Labs. Staf installs the Python
+environment and models under its data folder and verifies them together. People
+can use their own voice settings once the host is ready. Staf starts the worker
+on demand so that setup works from a phone and the host can reuse the install
+after a restart. CPU playback is the default. Owners of supported Linux hosts can
+install a separate CUDA environment for Pocket TTS and reuse the same models.
+Staf keeps the active device until the new setup passes. `STAF_VOICE_PORT` still
+connects to a worker managed outside Staf.
+
 ## 2026-12-09. Overflow summaries read the whole conversation
 
 When a conversation overflows the model's context window, Staf summarizes the older turns

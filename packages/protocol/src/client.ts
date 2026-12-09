@@ -47,6 +47,8 @@ import type {
   SaveGoogleCredentialsRequest,
   ScheduledTask,
   SecretSummary,
+  SpeechDevice,
+  SpeechSetup,
   Message,
   MessagePage,
   SendMessageResponse,
@@ -222,6 +224,14 @@ export class StafClient {
 
   getPreferences(): Promise<UserPreferences> {
     return this.request("GET", "/api/preferences");
+  }
+
+  speechSetup(): Promise<SpeechSetup> {
+    return this.request("GET", "/api/settings/labs/speech");
+  }
+
+  installSpeech(device: SpeechDevice = "cpu"): Promise<SpeechSetup> {
+    return this.request("POST", "/api/settings/labs/speech/install", { device });
   }
 
   async checkLocalVoice(signal: AbortSignal): Promise<void> {

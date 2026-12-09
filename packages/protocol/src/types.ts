@@ -774,6 +774,19 @@ export interface UserPreferences {
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;
 
+export type SpeechDevice = "cpu" | "cuda";
+
+export type SpeechSetupState =
+  | { state: "missing" | "ready" }
+  | { state: "installing"; target: SpeechDevice; step: "download" | "verify" }
+  | { state: "failed"; target: SpeechDevice; reason: string }
+  | { state: "unavailable"; reason: string };
+
+export type SpeechSetup = SpeechSetupState & {
+  activeDevice: SpeechDevice | "external" | null;
+  cudaAvailable: boolean;
+};
+
 export type TaskSchedule =
   | {
       type: "daily";

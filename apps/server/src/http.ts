@@ -64,6 +64,7 @@ import { pwaRoutes } from "./pwa.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
+import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
@@ -92,6 +93,7 @@ export interface HttpOptions {
   mcpConnections: McpConnections;
   updater: Updater;
   computers: ComputerService;
+  speech: SpeechWorker;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
   allowedHosts?: string[];
   /** The web app. Tests can leave it out. */
@@ -241,18 +243,27 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       return handler(req, server, ctx);
     });
 
+  const voiceApi = (operation: Parameters<typeof localVoice>[1]) => api((req, server, ctx) => {
+    server.timeout(req, 90);
+    return localVoice(req, operation, options.store.getPreferences(ctx.person.id), options.speech);
+  });
+
   const routes: Record<string, unknown> = {
     "/api/health": {
       GET: publicApi(() => json({ version: VERSION } satisfies HealthInfo)),
     },
-    "/api/voice": {
-      GET: api((req, _server, ctx) => localVoice(req, "health", options.store.getPreferences(ctx.person.id))),
+    "/api/voice": { GET: voiceApi("health") },
+    "/api/voice/transcribe": { POST: voiceApi("transcribe") },
+    "/api/voice/speak": { POST: voiceApi("speak") },
+    "/api/settings/labs/speech": {
+      GET: api(async () => json(await options.speech.status())),
     },
-    "/api/voice/transcribe": {
-      POST: api((req, _server, ctx) => localVoice(req, "transcribe", options.store.getPreferences(ctx.person.id))),
-    },
-    "/api/voice/speak": {
-      POST: api((req, _server, ctx) => localVoice(req, "speak", options.store.getPreferences(ctx.person.id))),
+    "/api/settings/labs/speech/install": {
+      POST: ownerApi(async (req) => {
+        const { device } = await readJson(req);
+        if (device !== "cpu" && device !== "cuda") throw new ChatError(400, "Choose CPU or CUDA for local speech.");
+        return json(await options.speech.install(device));
+      }),
     },
     "/voice-capture.js": { GET: publicApi(voiceCapture) },
     "/api/harnesses": {

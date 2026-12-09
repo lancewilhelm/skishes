@@ -1211,6 +1211,14 @@ takeover and native desktop app controls are **Planned**.
 
 ### Local voice calls
 
+The host owner can select **Install speech on this host** in **Settings → Labs**.
+Staf uses `uv` to install a locked Python environment and download the models under
+its data folder. Setup continues if the owner closes Settings. Staf reports that
+speech is ready after a local test of transcription and playback. The owner can
+retry a failed setup. One installation serves the household. On Linux x86-64 hosts
+with an NVIDIA GPU, the owner can choose CUDA for Pocket TTS playback. Parakeet
+transcription runs on the CPU. Staf changes the device after the new setup passes.
+
 In **Settings → Labs**, turn on **Local voice calls** to get a **Start call** button
 in a thread. The browser asks for microphone access. After you pause, Parakeet
 transcribes the utterance and Staf sends it as a normal message in that thread.
@@ -1220,9 +1228,10 @@ the agent is still working, Staf queues your follow-up until the turn ends.
 Approvals remain available in the conversation. **End call** or leaving the thread
 releases the microphone.
 
-The speech process runs on the Staf host and listens on loopback. Staf stores the
-same text that it stores for a typed conversation. The browser and speech process
-hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
+Staf starts the managed speech process when someone previews a voice or starts a
+call. The process uses the installed models offline and listens on loopback. Staf
+stores the same text that it stores for a typed conversation. The browser and speech
+process hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
 
 ### Product backlog
 

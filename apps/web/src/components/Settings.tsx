@@ -8,6 +8,8 @@ import {
   type HarnessInfo,
   type LoginStart,
   type SecretSummary,
+  type SpeechDevice,
+  type SpeechSetup,
   type StafToolId,
   type ThemePreference,
 } from "@staf/protocol";
@@ -836,22 +838,10 @@ function SecretsPane() {
 
 function LabsPane({ isOwner }: { isOwner: boolean }) {
   const contextStats = useStore((s) => s.preferences.contextStats);
-  const localVoice = useStore((s) => s.preferences.localVoice);
   return (
     <div className="appearance-pane">
       <h3>Labs</h3>
-      <Switch
-        label="Local voice calls"
-        on={localVoice}
-        disabled={false}
-        onChange={(on) => void updatePreferences({ localVoice: on })}
-      >
-        <strong>Local voice calls</strong>
-        <span className="field-note">
-          Start a hands-free call in a thread. This uses the local speech process on your Staf host.
-        </span>
-      </Switch>
-      {localVoice && <LocalSpeechSettings />}
+      <LocalVoiceLab isOwner={isOwner} />
       <Switch
         label="Chat context stats"
         on={contextStats}
@@ -864,6 +854,108 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
         </span>
       </Switch>
       {isOwner && <ComputersLabSettings />}
+    </div>
+  );
+}
+
+function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
+  const localVoice = useStore((s) => s.preferences.localVoice);
+  const [setup, setSetup] = useState<SpeechSetup | null>(null);
+  const [choice, setChoice] = useState<SpeechDevice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const state = setup?.state;
+  const requested = setup?.state === "installing" || setup?.state === "failed" ? setup.target : null;
+  const device = setup?.cudaAvailable ? choice ?? requested ?? (setup.activeDevice === "cuda" ? "cuda" : "cpu") : "cpu";
+  const retry = state === "failed" && requested === device;
+  const ready = !!setup?.activeDevice && state !== "unavailable" && (state !== "failed" || setup.activeDevice !== requested);
+  const canInstall = isOwner && setup && state !== "installing" && state !== "unavailable"
+    && setup.activeDevice !== "external" && (setup.activeDevice !== device || retry);
+
+  useEffect(() => {
+    if (state && state !== "installing") return;
+    let disposed = false;
+    const check = async () => {
+      try {
+        const status = await api.speechSetup();
+        if (disposed) return;
+        setError("");
+        setSetup(status);
+      } catch (cause) {
+        if (!disposed) setError(cause instanceof Error ? cause.message : "Could not check speech setup.");
+      }
+    };
+    void check();
+    const poll = setInterval(() => void check(), 1500);
+    return () => { disposed = true; clearInterval(poll); };
+  }, [state]);
+
+  async function install() {
+    setError("");
+    setBusy(true);
+    try {
+      setSetup(await api.installSpeech(device));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start speech setup.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <Switch
+        label="Local voice calls"
+        on={localVoice}
+        disabled={false}
+        onChange={(on) => void updatePreferences({ localVoice: on })}
+      >
+        <strong>Local voice calls</strong>
+        <span className="field-note">Start a hands-free call in a thread.</span>
+      </Switch>
+      {error && <p className="field-note" role="alert">{error}</p>}
+      {!setup && !error && <p className="field-note" role="status">Checking speech setup…</p>}
+      {setup?.state === "installing" && (
+        <p className="field-note" role="status">
+          {setup.step === "download" ? "Downloading speech models and Python packages…" : "Checking transcription and playback…"}
+        </p>
+      )}
+      {(setup?.state === "failed" || setup?.state === "unavailable") && (
+        <p className="field-note" role={isOwner ? "alert" : "status"}>
+          {isOwner ? setup.reason : "Ask the host owner to check local speech setup."}
+        </p>
+      )}
+      {setup?.state === "missing" && (
+        <p className="field-note">
+          {isOwner ? "Staf downloads the speech models and Python packages to this host." : "Ask the host owner to install local speech."}
+        </p>
+      )}
+      {isOwner && (setup?.cudaAvailable || setup?.activeDevice === "cuda") && (
+        <div>
+          <label className="field">
+            <span>Playback device</span>
+            <select value={device} disabled={busy || state === "installing" || state === "unavailable"}
+              onChange={(event) => setChoice(event.target.value === "cuda" ? "cuda" : "cpu")}>
+              <option value="cpu">CPU</option>
+              <option value="cuda" disabled={!setup.cudaAvailable}>NVIDIA GPU (CUDA)</option>
+            </select>
+          </label>
+          <p className="field-note">CUDA downloads extra packages to run Pocket TTS on the GPU. Transcription uses the CPU.</p>
+        </div>
+      )}
+      {canInstall && (
+        <div className="provider-actions">
+          <button type="button" className="button" disabled={busy} onClick={() => void install()}>
+            {retry ? "Retry speech setup" : setup.activeDevice ? (device === "cuda" ? "Use NVIDIA GPU" : "Use CPU") : "Install speech on this host"}
+          </button>
+        </div>
+      )}
+      {ready && (
+        <p className="field-note" role="status">
+          {setup.activeDevice === "cuda" ? "Local speech is ready. Playback uses NVIDIA CUDA." : "Local speech is ready."}
+        </p>
+      )}
+      {ready && localVoice && <LocalSpeechSettings />}
     </div>
   );
 }

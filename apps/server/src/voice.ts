@@ -1,6 +1,7 @@
 import captureSource from "../../web/src/voice-capture.worklet.js" with { type: "text" };
 import type { UserPreferences } from "@staf/protocol";
 import { ChatError } from "./chat.ts";
+import type { SpeechWorker } from "./speech-setup.ts";
 
 type Operation = "health" | "transcribe" | "speak";
 const NO_STORE = { "cache-control": "no-store" };
@@ -16,12 +17,9 @@ export async function localVoice(
   req: Request,
   operation: Operation,
   preferences: Pick<UserPreferences, "localVoice" | "localSpeechVoice">,
+  worker: SpeechWorker,
 ): Promise<Response> {
   if (!preferences.localVoice) throw new ChatError(403, "Enable Local voice calls in Settings → Labs.");
-  const port = Number(process.env.STAF_VOICE_PORT);
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new ChatError(503, "Local speech is not set up on the Staf host.");
-  }
 
   let body: ArrayBuffer | undefined;
   if (operation !== "health") {
@@ -33,12 +31,13 @@ export async function localVoice(
     }
   }
 
+  const endpoint = await worker.endpoint();
   let response: Response;
   try {
-    response = await fetch(`http://127.0.0.1:${port}/${operation}`, {
+    response = await fetch(`${endpoint.url}/${operation}`, {
       method: operation === "health" ? "GET" : "POST",
       headers: {
-        "x-staf-voice-worker": "1",
+        "x-staf-voice-worker": endpoint.token,
         ...(operation === "speak" ? { "x-staf-speech-voice": preferences.localSpeechVoice } : {}),
       },
       body,

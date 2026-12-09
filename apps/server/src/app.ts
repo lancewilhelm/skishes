@@ -41,6 +41,7 @@ import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
 import type { ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
+import { SpeechWorker } from "./speech-setup.ts";
 import { BUILD, RELEASE_KEY } from "./build.ts";
 import { SERVICE_ENV } from "./service.ts";
 import { StafTools } from "./staf-tools.ts";
@@ -189,6 +190,7 @@ export function createApp(options: AppOptions): App {
   moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
   agents.assignMissingAvatars();
   const computers = new ComputerService(store, agents);
+  const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus);
   const push = new PushService({
@@ -326,6 +328,7 @@ export function createApp(options: AppOptions): App {
     mcp,
     mcpConnections,
     computers,
+    speech,
     updater,
     allowedHosts,
     web: options.web,
@@ -366,6 +369,7 @@ export function createApp(options: AppOptions): App {
       await scheduler.idle();
       runTokens.revokeAll();
       await server.stop(true);
+      await speech.stop();
       await Promise.all(list.map((harness) => harness.close()));
       store.close();
     },
