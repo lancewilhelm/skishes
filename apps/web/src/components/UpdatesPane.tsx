@@ -62,6 +62,14 @@ export function UpdatesPane() {
         <h3>Updates</h3>
         <p className="update-version">
           Version <code>{formatBuildVersion(build)}</code>
+          {status.buildUrl && (
+            <>
+              {" · "}
+              <a href={status.buildUrl} target="_blank" rel="noopener noreferrer" className="link">
+                {build.channel === "dev" ? "View commit" : "Release notes"}
+              </a>
+            </>
+          )}
         </p>
         {lastUpdated && (
           <p

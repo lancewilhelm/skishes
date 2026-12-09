@@ -208,6 +208,15 @@ describe("checking for updates", () => {
     expect(() => updater.check()).toThrow(UpdateError);
   });
 
+  test("the status links the running build to its release, or to its commit on dev", () => {
+    const dev = host();
+    expect(dev.updater.status().buildUrl).toBe(`${dev.server.url.replace(/\/releases$/, "")}/commit/${A}`);
+    const stable = host({ build: { ...current, channel: "stable", version: "0.1.0", commit: C } });
+    expect(stable.updater.status().buildUrl).toBe(`${stable.server.url}/tag/v0.1.0`);
+    const source = host({ build: { ...current, channel: "source", commit: null } });
+    expect(source.updater.status().buildUrl).toBeNull();
+  });
+
   test("a host that runs from source never checks", () => {
     const { updater } = host({ build: { ...current, channel: "source", commit: null } });
     expect(updater.status().disabled).toContain("source");

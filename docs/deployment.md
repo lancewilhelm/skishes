@@ -287,6 +287,9 @@ A host offers the channel's current build whenever that build is not the one tha
 If that build is older, such as after switching from Dev to Stable, Staf asks before it
 installs it. A host that runs from source (`bun run dev`) never checks or updates.
 
+Under the version, **Settings → Updates** links to the running build on GitHub: its
+release notes for a stable build, or its commit for a dev build.
+
 ### Turning on checks
 
 Staf fetches nothing until the host owner asks. Open **Settings → Updates**, which only the

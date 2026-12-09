@@ -350,6 +350,10 @@ from `releases/latest/download/`.
   `updates/`, checks size and SHA-256, backs up `staf.db` to `backups/before-<version>/`,
   checks the new binary's `version --json`, keeps the old binary as `staf.previous`,
   renames the new one into place, and exits so that the service manager starts it.
+- **Running build.** **Settings → Updates** shows the running version with a link to its
+  GitHub release for a stable build, or to its commit for a dev build, because each new dev
+  build replaces the dev release. The link opens in the owner's browser, so the host makes
+  no request for it.
 - **CLI.** `staf update status|check|apply` go through the host. `staf update rollback`
   runs on the installed binary, swaps `staf.previous` back, and restarts the service. It
   refuses when the database is newer than the previous build reads, and names the backup.

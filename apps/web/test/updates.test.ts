@@ -35,6 +35,7 @@ function makeAvailable(overrides: Partial<AvailableUpdate> = {}): AvailableUpdat
 function makeStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
   return {
     build: makeBuild(),
+    buildUrl: null,
     settings: { channel: "dev", autoCheck: false },
     disabled: null,
     cannotInstall: null,

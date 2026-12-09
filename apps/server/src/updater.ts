@@ -126,6 +126,7 @@ export class Updater {
   status(): UpdateStatus {
     return {
       build: this.options.build,
+      buildUrl: this.buildUrl(),
       settings: this.settings(),
       disabled: this.disabledReason(),
       cannotInstall: this.cannotInstall(),
@@ -135,6 +136,14 @@ export class Updater {
       progress: this.progress,
       lastApplied: this.options.store.getLastAppliedUpdate(),
     };
+  }
+
+  /** The running build's release page, or its commit for a dev build. */
+  private buildUrl(): string | null {
+    const { channel, version, commit } = this.options.build;
+    if (channel === "stable") return `${this.baseUrl}/tag/v${version}`;
+    if (channel === "dev" && commit) return `${this.baseUrl.replace(/\/releases$/, "")}/commit/${commit}`;
+    return null;
   }
 
   saveSettings(patch: UpdateSettingsPatch): UpdateStatus {

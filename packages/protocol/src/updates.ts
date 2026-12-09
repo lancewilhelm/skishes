@@ -48,6 +48,12 @@ export interface UpdateProgress {
 
 export interface UpdateStatus {
   build: BuildInfo;
+  /**
+   * Where the running build is published on GitHub: its release page for a stable build, or
+   * its commit for a dev build, because each new dev build replaces the dev release. Null
+   * when running from source.
+   */
+  buildUrl: string | null;
   settings: UpdateSettings;
   /** Why this host never checks for updates (running from source, turned off, no release key), or null. */
   disabled: string | null;
