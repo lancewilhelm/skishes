@@ -1357,13 +1357,13 @@ textarea:focus-visible {
 
 .context-root {
   --context-accent: var(--link);
-  --context-cache-cold: #bc4324;
+  --context-cache-warm: #bc4324;
   flex: none;
   margin-inline-start: auto;
 }
 
 :root[data-theme="dark"] .context-root {
-  --context-cache-cold: #ff8b69;
+  --context-cache-warm: #ff8b69;
 }
 
 .context-pill {
@@ -1420,11 +1420,11 @@ textarea:focus-visible {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--context-cache-cold);
+  background: var(--context-accent);
 }
 
 .context-cache-status[data-warm="true"]::before {
-  background: var(--context-accent);
+  background: var(--context-cache-warm);
 }
 
 .menu.context-panel h3 {
