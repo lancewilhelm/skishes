@@ -9,6 +9,7 @@ import {
   useAgentConnections,
 } from "../store.ts";
 import { confirmAction } from "../confirm.ts";
+import { Icon } from "./Icon.tsx";
 
 const PLATFORMS: Array<{ id: MessagingPlatform; name: string; app: string }> = [
   { id: "discord", name: "Discord", app: "bot" },
@@ -24,26 +25,15 @@ export function ConnectionsPane({ agent }: { agent: AgentSummary }) {
   }, [agent.id]);
 
   return (
-    <div className="drawer-scroll tools-pane">
-      <section className="tools-section">
-        <div className="tools-head">
-          <div>
-            <h3 className="tools-section-title">Connections</h3>
-            <p className="tasks-intro">
-              Talk to {agent.name} in a direct message with its own Discord bot or Slack app. Nothing is connected until
-              you set one up, and each bot answers only the account that you link.
-            </p>
-          </div>
-        </div>
-        {PLATFORMS.map((platform) => (
-          <PlatformCard
-            key={platform.id}
-            agent={agent}
-            platform={platform}
-            connection={connections.find((c) => c.platform === platform.id) ?? null}
-          />
-        ))}
-      </section>
+    <div className="drawer-scroll">
+      {PLATFORMS.map((platform) => (
+        <PlatformCard
+          key={platform.id}
+          agent={agent}
+          platform={platform}
+          connection={connections.find((c) => c.platform === platform.id) ?? null}
+        />
+      ))}
     </div>
   );
 }
@@ -68,134 +58,132 @@ function PlatformCard({
   };
 
   return (
-    <article className="provider integration-card connection-card">
-      <header>
-        <div>
-          <h3>{platform.name}</h3>
-          <p className="provider-sub">
-            {connection?.botName ? `${connection.botName} · ` : ""}
-            Direct messages with {agent.name}&apos;s own {platform.name} {platform.app}
-          </p>
-        </div>
+    <details className="provider connection-card">
+      <summary>
+        <span className="connection-card-name">{platform.name}</span>
         <span className={`status ${status.tone}`}>{status.label}</span>
-      </header>
+        <Icon name="chevron" size={16} />
+      </summary>
 
-      {connection?.error && <p className="field-note error">{connection.error}</p>}
+      <div className="integration-card connection-card-body">
+        {connection?.botName && <p className="provider-sub">{connection.botName}</p>}
+        {connection?.error && <p className="field-note error">{connection.error}</p>}
 
-      {connection ? (
-        <>
-          {connection.linkedUserId === null ? (
-            <div className="connection-link">
-              <p>
-                Send this code to the {platform.app} in a direct message. Until then, it answers nobody.
+        {connection ? (
+          <>
+            {connection.linkedUserId === null ? (
+              <div className="connection-link">
+                <p>
+                  Send this code to the {platform.app} in a direct message. Until then, it answers nobody.
+                </p>
+                <code className="connection-code" aria-label={`${platform.name} link code`}>
+                  {connection.linkCode}
+                </code>
+              </div>
+            ) : (
+              <p className="field-note">
+                Linked to {platform.name} user <code>{connection.linkedUserId}</code>. The {platform.app} ignores
+                everyone else.
               </p>
-              <code className="connection-code" aria-label={`${platform.name} link code`}>
-                {connection.linkCode}
-              </code>
-            </div>
-          ) : (
-            <p className="field-note">
-              Linked to {platform.name} user <code>{connection.linkedUserId}</code>. The {platform.app} ignores
-              everyone else.
-            </p>
-          )}
+            )}
 
-          <Switch
-            label={`${platform.name} ${platform.app} is on`}
-            on={connection.enabled}
-            disabled={busy}
-            onChange={(enabled) => void run(() => updateConnection(connection, { enabled }))}
-          >
-            <strong>On</strong>
-            <span className="field-note">Turn it off to stop the {platform.app} and keep its settings.</span>
-          </Switch>
-          <Switch
-            label={`Send scheduled task results to ${platform.name}`}
-            on={connection.deliverScheduled}
-            disabled={busy}
-            onChange={(deliverScheduled) => void run(() => updateConnection(connection, { deliverScheduled }))}
-          >
-            <strong>Send scheduled task results here</strong>
-            <span className="field-note">
-              Each finished scheduled task also arrives as a direct message. Off by default.
-            </span>
-          </Switch>
+            <Switch
+              label={`${platform.name} ${platform.app} is on`}
+              on={connection.enabled}
+              disabled={busy}
+              onChange={(enabled) => void run(() => updateConnection(connection, { enabled }))}
+            >
+              <strong>On</strong>
+              <span className="field-note">Turn it off to stop the {platform.app} and keep its settings.</span>
+            </Switch>
+            <Switch
+              label={`Send scheduled task results to ${platform.name}`}
+              on={connection.deliverScheduled}
+              disabled={busy}
+              onChange={(deliverScheduled) => void run(() => updateConnection(connection, { deliverScheduled }))}
+            >
+              <strong>Send scheduled task results here</strong>
+              <span className="field-note">
+                Each finished scheduled task also arrives as a direct message. Off by default.
+              </span>
+            </Switch>
 
-          {replacing ? (
-            <TokenForm
-              platform={platform.id}
-              submitLabel="Save tokens"
-              busy={busy}
-              onCancel={() => setReplacing(false)}
-              onSubmit={async (tokens) => {
-                if (await run(() => updateConnection(connection, tokens))) setReplacing(false);
-              }}
-            />
-          ) : (
-            <div className="integration-actions connection-actions">
-              <button type="button" className="button" disabled={busy} onClick={() => setReplacing(true)}>
-                Replace tokens
-              </button>
-              {connection.linkedUserId !== null && (
+            {replacing ? (
+              <TokenForm
+                platform={platform.id}
+                submitLabel="Save tokens"
+                busy={busy}
+                onCancel={() => setReplacing(false)}
+                onSubmit={async (tokens) => {
+                  if (await run(() => updateConnection(connection, tokens))) setReplacing(false);
+                }}
+              />
+            ) : (
+              <div className="integration-actions connection-actions">
+                <button type="button" className="button" disabled={busy} onClick={() => setReplacing(true)}>
+                  Replace tokens
+                </button>
+                {connection.linkedUserId !== null && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const ok = await confirmAction({
+                        title: `Unlink your ${platform.name} account?`,
+                        body: `The ${platform.app} answers nobody until you send it the new code.`,
+                        confirmLabel: "Unlink",
+                        danger: true,
+                      });
+                      if (ok) void run(() => relinkConnection(connection));
+                    }}
+                  >
+                    Link another account
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button"
                   disabled={busy}
                   onClick={async () => {
                     const ok = await confirmAction({
-                      title: `Unlink your ${platform.name} account?`,
-                      body: `The ${platform.app} answers nobody until you send it the new code.`,
-                      confirmLabel: "Unlink",
+                      title: `Disconnect ${agent.name}'s ${platform.name} ${platform.app}?`,
+                      body: "Staf forgets its tokens.",
+                      confirmLabel: "Disconnect",
                       danger: true,
                     });
-                    if (ok) void run(() => relinkConnection(connection));
+                    if (ok) void run(() => removeConnection(connection));
                   }}
                 >
-                  Link another account
+                  Disconnect
                 </button>
-              )}
-              <button
-                type="button"
-                className="button"
-                disabled={busy}
-                onClick={async () => {
-                  const ok = await confirmAction({
-                    title: `Disconnect ${agent.name}'s ${platform.name} ${platform.app}?`,
-                    body: "Staf forgets its tokens.",
-                    confirmLabel: "Disconnect",
-                    danger: true,
-                  });
-                  if (ok) void run(() => removeConnection(connection));
-                }}
-              >
-                Disconnect
-              </button>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <details className="integration-guide" open>
-            <summary>How to create the {platform.name} {platform.app}</summary>
-            {platform.id === "discord" ? <DiscordSteps agent={agent.name} /> : <SlackSteps agent={agent.name} />}
-          </details>
-          <TokenForm
-            platform={platform.id}
-            submitLabel={`Connect ${platform.name}`}
-            busy={busy}
-            onSubmit={(tokens) =>
-              run(() =>
-                createConnection(agent.id, {
-                  platform: platform.id,
-                  botToken: tokens.botToken ?? "",
-                  ...(tokens.appToken ? { appToken: tokens.appToken } : {}),
-                }),
-              )
-            }
-          />
-        </>
-      )}
-    </article>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <details className="integration-guide">
+              <summary>How to create the {platform.name} {platform.app}</summary>
+              {platform.id === "discord" ? <DiscordSteps agent={agent.name} /> : <SlackSteps agent={agent.name} />}
+            </details>
+            <TokenForm
+              platform={platform.id}
+              submitLabel={`Connect ${platform.name}`}
+              busy={busy}
+              onSubmit={(tokens) =>
+                run(() =>
+                  createConnection(agent.id, {
+                    platform: platform.id,
+                    botToken: tokens.botToken ?? "",
+                    ...(tokens.appToken ? { appToken: tokens.appToken } : {}),
+                  }),
+                )
+              }
+            />
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 

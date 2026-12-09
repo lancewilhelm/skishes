@@ -27,9 +27,10 @@ in either place settles both.
 
 ## How to get to it (user POV)
 
-- Choose `Edit Staf` in the agent's header, then `Connections`. The `Discord` card
-  has `Discord bot token` and `Connect Discord`. The `Slack` card has `Slack bot token`,
-  `Slack app-level token`, and `Connect Slack`. A connected card has the switches
+- Choose `Edit Staf` in the agent's header, then `Connections`. Both cards start closed
+  and show the app name and connection status. Expand `Discord` to find `Discord bot token`
+  and `Connect Discord`. Expand `Slack` to find `Slack bot token`, `Slack app-level token`,
+  and `Connect Slack`. Open the setup instructions separately. An expanded connected card has the switches
   `Discord bot is on` and `Send scheduled task results to Discord` (and the Slack versions), plus
   `Replace tokens`, `Link another account`, and `Disconnect`.
 - The bot's direct message in Discord or Slack. Here that is the run's fake Discord and fake Slack,
@@ -53,9 +54,12 @@ Preconditions:
   is open at `/`.
 
 - **Connect both bots.** Run `$V browser click --role button --name "Edit Staf"`, then
-  `$V browser click --role button --name Connections`. Fill `--role textbox --name "Discord bot token"`
+  `$V browser click --role button --name Connections`. Each card shows `Not connected`
+  and hides its form. Click `--role DisclosureTriangle --name "Discord Not connected"`.
+  The Discord form appears and the instructions stay collapsed. Fill `--role textbox --name "Discord bot token"`
   with `verify-discord-token`, click `--role button --name "Connect Discord"`, and run
-  `$V browser wait --text "Waiting for your code"`. Fill `--role textbox --name "Slack bot token"`
+  `$V browser wait --text "Waiting for your code"`. Click
+  `--role DisclosureTriangle --name "Slack Not connected"`. Fill `--role textbox --name "Slack bot token"`
   with `xoxb-verify-bot` and `--role textbox --name "Slack app-level token"` with
   `xapp-verify-app`, then click `--role button --name "Connect Slack"`. Save a screenshot. Both cards
   read `Waiting for your code`. Read the two codes from `$V browser text`, or from the elements named

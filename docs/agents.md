@@ -290,8 +290,10 @@ and reconnect so that you can review the grants for the new connection.
 
 An agent can have its own Discord bot, its own Slack app, or both, so that you can talk to
 it in a direct message. Nothing is connected by default. Each bot is an app that you create
-by hand, and it belongs to one person and one agent. Open the agent's window from the
-sidebar and choose **Connections**. Each card shows these steps too.
+by hand, and it belongs to one person and one agent. Open the agent's settings and
+choose **Connections** to see each app and its status. Expand a card to set up or manage
+the connection. Open **How to create the Discord bot** or **How to create the Slack app**
+to see the setup steps in Staf.
 
 Staf opens its own connections to Discord and Slack, so the host needs no public address,
 port forwarding, or webhook.
@@ -308,7 +310,7 @@ port forwarding, or webhook.
    `applications.commands`. The bot needs no server permissions. Open the install link and
    add the bot to a server that you are in. A private server of your own works. Discord
    lets you message a bot only when you share a server with it.
-4. In Staf, paste the token under **Discord** and click **Connect Discord**.
+4. In Staf, expand **Discord**, paste the token, and click **Connect Discord**.
 5. In Discord, open the bot from the server's member list, click **Message**, and send it the
    one-time code that the card shows, such as `link-ab3cd4ef5g`.
 
@@ -329,7 +331,7 @@ port forwarding, or webhook.
    commands and messages from the messages tab**.
 7. Click **Install App**, install it to the workspace, and copy the **Bot User OAuth Token**.
    It starts with `xoxb-`.
-8. In Staf, paste both tokens under **Slack** and click **Connect Slack**.
+8. In Staf, expand **Slack**, paste both tokens, and click **Connect Slack**.
 9. In Slack, open the app under **Apps** and send it the one-time code that the card shows.
 
 ### Who can talk to the bot

@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Show messaging connection status before setup details
+
+The agent's Connections tab opens with collapsed cards for Discord and Slack, so people
+can check each app's status at a glance. They can expand a card to set up or manage the
+connection and open the setup instructions when they need them. All agent settings tabs
+use the same heading style as global Settings.
+
 ## 2026-12-08. Open the avatar editor from the profile avatar
 
 **Profile** puts the avatar beside **Name** and **Model**, so **Instructions** sits directly

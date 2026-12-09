@@ -125,6 +125,10 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
           )}
 
           <div className="settings-pane agent-modal-pane">
+            {view.mode === "edit" && (
+              <h3 className="settings-heading">{SECTIONS.find((section) => section.id === view.section)?.label}</h3>
+            )}
+
             {(view.mode === "create" || view.section === "profile") && (
               <AgentProfileForm
                 key={agent?.id ?? "new"}

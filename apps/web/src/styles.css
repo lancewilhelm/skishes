@@ -2806,6 +2806,15 @@ button.link {
   overflow-y: auto;
 }
 
+.settings-heading,
+.integrations-intro h3,
+.secrets-head h3,
+.secrets-intro h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 /* Dedicated agent settings panel */
 
 .drawer-scrim {
@@ -4400,6 +4409,11 @@ button.link {
   overflow: hidden;
 }
 
+.agent-modal-pane > .settings-heading {
+  margin: 0;
+  padding: 18px 20px 0;
+}
+
 .artifacts-pane {
   display: flex;
   flex-direction: column;
@@ -4640,12 +4654,6 @@ button.link {
   padding: 18px 20px;
 }
 
-.integrations-intro h3 {
-  margin: 0 0 4px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .integrations-intro .field-note {
   margin: 0;
   line-height: 1.5;
@@ -4858,13 +4866,6 @@ button.link {
   white-space: nowrap;
 }
 
-.secrets-head h3,
-.secrets-intro h3 {
-  margin: 0 0 4px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .secrets-head .field-note,
 .secrets-intro .field-note {
   margin: 0;
@@ -4949,6 +4950,10 @@ button.link {
   .modal.agent-modal.compact {
     width: 100%;
     height: 100%;
+  }
+
+  .agent-modal-pane > .settings-heading {
+    padding: 14px 16px 0;
   }
 
   .settings-nav {
@@ -5285,8 +5290,53 @@ button.link {
 }
 
 /* Agent connections: an agent's own Discord bot and Slack app. */
-.connection-card + .connection-card {
-  margin-top: 14px;
+.connection-card {
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.connection-card > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+
+.connection-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (hover: hover) {
+  .connection-card > summary:hover {
+    background: var(--hover);
+  }
+}
+
+.connection-card > summary:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+
+.connection-card-name {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.connection-card > summary > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.connection-card[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.connection-card-body {
+  padding: 0 16px 14px;
 }
 
 .connection-link {

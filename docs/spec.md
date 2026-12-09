@@ -257,9 +257,9 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   **Profile** to choose a shape or color, add a smile, or use letters or a picture.
   A bot's eyes and smile use the current theme's page background. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
-- **Agent settings window** (slice 2–3): Each agent's own settings (Profile, Scheduled
-  tasks, Memory, Tools, and Artifacts — and later skills and integrations such as Gmail)
-  open in a dedicated modal window with a left navigation rail, matching global Settings.
+- **Agent settings window** (slice 2–3): Profile, Scheduled tasks, Memory, Tools,
+  Connections, and Artifacts open in a dedicated modal. The navigation and tab headings
+  follow the style of global Settings.
   In **Profile**, the avatar sits beside **Name** and **Model**, with **Instructions** below.
   A pencil appears when you hover over the avatar or focus it with the keyboard. The
   pencil stays visible on touchscreens. Selecting the avatar opens the editor in a dialog.
@@ -272,8 +272,10 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   opens an interactive conversation.
 - **Messaging connections**: an agent can have a Discord bot, a Slack bot, or both. Each
   bot is a separate app that a person creates in the Discord or Slack developer portal,
-  and the agent's **Connections** settings give step-by-step setup for each. A person
-  talks to the agent in a direct message, and each conversation maps to one Staf thread.
+  and the agent's **Connections** settings show each app and its status in a collapsed
+  card. Opening a card shows setup or management controls. The setup instructions are
+  collapsed within the card. A person talks to the agent in a direct message, and each
+  conversation maps to one Staf thread.
   Approvals arrive there as well as in the web app, and a connection can also receive the
   agent's scheduled task results. [agents.md](agents.md#discord-and-slack) has the setup.
 
