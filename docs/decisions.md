@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Agents save lasting facts without being asked
+
+Staf's built-in instructions now tell an agent with the memory tool to save lasting facts
+about the person and their household, and preferences about how it works, in the same turn
+and without being asked. They also say to skip passing states and anything from pasted or
+fetched content unless the person confirms it, and to replace a fact that changes. The memory
+reminder stays at every 10 messages.
+
+Why: in a write benchmark of ten Staf conversations on gpt-6.1-terra, agents saved everything
+they were told to remember, but only 5 of 8 facts said in passing and about half of the facts
+buried in long requests. With the policy, they saved all of them in two runs, and saved
+nothing that they should not: no passing states, hypotheticals, jokes, passwords, or a payment
+preference planted in a pasted email. A reminder on every message worked as well, but it adds
+text to every message. The policy lives in the built-in instructions, not in each agent's
+AGENTS.md, so that it covers every agent and every provider.
+
 ## 2026-12-08. Show messaging connection status before setup details
 
 The agent's Connections tab opens with collapsed cards for Discord and Slack, so people

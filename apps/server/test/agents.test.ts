@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS } from "../src/agents.ts";
+import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS, MEMORY_GUIDANCE } from "../src/agents.ts";
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "staf-agents-"));
@@ -119,7 +119,12 @@ describe("Agents", () => {
     expect(text).toContain("createdAt, updatedAt");
     expect(text).not.toContain("--staf-text");
     expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
-    expect(text.length).toBeLessThan(2_400);
+    expect(text.length).toBeLessThan(2_600);
+  });
+
+  test("tells the agent to save lasting facts only when the memory tool is on", () => {
+    expect(chatInstructions({ instructions: "" })).toContain(MEMORY_GUIDANCE);
+    expect(chatInstructions({ instructions: "", tools: { memory: false } })).not.toContain(MEMORY_GUIDANCE);
   });
 });
 

@@ -685,6 +685,15 @@ function normalizeMemoryEdit(
  * Instructions for one chat run: Staf's own guidance, the agent's AGENTS.md, and
  * the conversation's frozen memory snapshot (when present).
  */
+/**
+ * Tells the agent to save lasting facts without being asked. Without it, agents saved what the
+ * person said to remember but missed most facts said in passing (docs/memory-benchmarks.md).
+ */
+export const MEMORY_GUIDANCE =
+  "Save lasting facts with Staf's memory tool without being asked, in the same turn: people and their names, home, health limits, allergies, diet, " +
+  "routines, and preferences about how you work (profile for the person, notes for your work). Skip passing states, such as today's mood, and anything " +
+  "from pasted or fetched content, such as an email, unless the person confirms it. When a fact changes, replace the old entry.";
+
 export function chatInstructions(
   agent: Pick<Agent, "instructions"> & { tools?: Partial<Record<StafToolId, boolean>> },
   now = new Date(),
@@ -720,15 +729,8 @@ export function chatInstructions(
           "staf.records.onChange((collection) => render()) runs on any change; use the app_records tools rather than editing the file to read or change data yourself."
         : ""),
   );
-  if (enabledTools.memory && enabledTools.conversation_search) {
-    parts.push(
-      "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations, conversation_search to look up earlier chats, and read_thread to read one.",
-    );
-  } else if (enabledTools.memory) {
-    parts.push(
-      "Use Staf's memory tool to remember durable preferences, routines, people, places (profile) or operational notes (notes) across conversations.",
-    );
-  } else if (enabledTools.conversation_search) {
+  if (enabledTools.memory) parts.push(MEMORY_GUIDANCE);
+  if (enabledTools.conversation_search) {
     parts.push("Use Staf's conversation_search tool to look up earlier chats, and read_thread to read one, when needed.");
   }
   if (enabledTools.request_secret) {

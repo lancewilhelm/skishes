@@ -61,8 +61,10 @@ at a time. Both tools see only the person's own threads with that agent.
 ## How memory is written
 
 1. **The agent saves it.** The Staf tool `memory` adds, changes, or removes an entry in
-   one block, like the Hermes tool. The agent saves what the person asks it to remember,
-   and what it judges worth keeping.
+   one block, like the Hermes tool. The agent saves what the person asks it to remember.
+   Staf's instructions also tell it to save lasting facts without being asked: people and
+   their names, home, health limits, allergies, diet, routines, and preferences about how
+   it works. It skips passing states and anything from pasted or fetched content.
 2. **A reminder.** Every 10 messages from the person, Staf adds a short reminder for the
    agent to consider saving something (Hermes's `nudge_interval`, adjustable in settings).
 3. **Runs that read outside content can only propose.** A job that reads email, for
