@@ -174,7 +174,7 @@ interface StateDef {
 }
 
 const STATES: Record<AvatarState, StateDef> = {
-  idle: { face: "neutral", clips: ["breathe", "breathe", "glanceL", "breathe", "settle", "breathe", "glanceR"], shuffle: true, gaze: 0.45 },
+  idle: { face: "neutral", clips: ["breathe", "breathe", "glanceL", "breathe", "settle", "breathe", "glanceR"], shuffle: true, gaze: 0.75 },
   listening: { face: "open", pose: { sc: 0.05 }, clips: ["listenNod", "listenTilt"], gaze: 1, mic: true },
   ack: { face: "open", clips: ["ack"], next: "thinking", hold: 0 },
   thinking: { face: "neutral", morph: 1, clips: ["think"] },
@@ -275,6 +275,9 @@ const viewBoxes = new Map<string, number>();
  */
 const FULL_MOTION = { move: 1, tilt: 1 };
 const COMPACT_MOTION = { move: 0.3, tilt: 0.5 };
+
+/** The farthest a bot turns toward the pointer, in degrees, before its state's `gaze` scales it. */
+const GAZE_TURN = { yaw: 60, pitch: 36 };
 
 /** The farthest any part of a shape reaches from its center, at rest. */
 export function maxExtent(shape: AvatarShape): number {
@@ -474,7 +477,6 @@ export class BotAvatar {
   private dots: SVGCircleElement[] = [];
   private blobWrap: SVGGElement | null = null;
   private blobs: SVGGElement | null = null;
-  private shade!: SVGGraphicsElement;
   private eyes: EyeNodes[] = [];
   private mouth: Mouth = { ...MOUTHS.neutral };
   private mouthGroup: SVGGElement | null = null;
@@ -577,15 +579,6 @@ export class BotAvatar {
       el("circle", { cx: 26, cy: -2, r: 30, fill: paint.glow[2], opacity: 0.7, style }, this.blobs);
       el("circle", { cx: 0, cy: 34, r: 28, fill: paint.glow[0], opacity: 0.8, style }, this.blobs);
     }
-    // A soft shadow inside the lower right edge of the body, which follows its outline,
-    // so the body reads as a solid shape lit from the upper left.
-    const shadow = el("filter", { id: `${id}shadow`, x: "-10%", y: "-10%", width: "120%", height: "120%" }, defs);
-    el("feOffset", { in: "SourceAlpha", dx: -5, dy: -8 }, shadow);
-    el("feGaussianBlur", { stdDeviation: 9, result: "lifted" }, shadow);
-    el("feComposite", { in: "SourceAlpha", in2: "lifted", operator: "out", result: "edge" }, shadow);
-    el("feFlood", { "flood-color": "#000000", "flood-opacity": 0.24 }, shadow);
-    el("feComposite", { in2: "edge", operator: "in" }, shadow);
-    this.shade = el(tag, { ...outline, filter: `url(#${id}shadow)`, fill: "#000000", "pointer-events": "none" }, this.squash);
     const faceWrap = el("g", { "clip-path": `url(#${id}clip)`, stroke: "var(--bg)", fill: "var(--bg)" }, this.squash);
     this.eyes = ([-1, 1] as const).map((side) => {
       const group = el("g", {}, faceWrap);
@@ -620,8 +613,8 @@ export class BotAvatar {
       const box = this.svg.getBoundingClientRect();
       const gx = clamp((pointer.x - (box.left + box.width / 2)) / 260, -1, 1) * def.gaze;
       const gy = clamp((pointer.y - (box.top + box.height / 2)) / 260, -1, 1) * def.gaze;
-      target.yaw += gx * 30;
-      target.pitch -= gy * 18;
+      target.yaw += gx * GAZE_TURN.yaw;
+      target.pitch -= gy * GAZE_TURN.pitch;
     }
     const k = still ? 1 : 1 - Math.exp(-dt * 14);
     for (const p of P) {
@@ -664,7 +657,7 @@ export class BotAvatar {
     const cph = Math.cos(ph);
     const sph = Math.sin(ph);
     const wave = (i: number) => Math.sin((now / 1000) * 5.5 - i * 1.15) * 7 * m;
-    const shapes = [this.body, this.clipShape, this.shade];
+    const shapes = [this.body, this.clipShape];
     let bottom: number;
     // Where a face feature sits: side -1 or 1 for an eye, 0 for the mouth, moved down by `dy`.
     let eyeAt: (side: -1 | 0 | 1, dy?: number) => { x: number; y: number; kx: number; ky: number; o: number };
@@ -712,7 +705,6 @@ export class BotAvatar {
         return { x: er * Math.sin(a), y: ery * Math.sin(lat), kx: Math.cos(a), ky: Math.cos(lat), o: clamp(Math.cos(a) * 4) };
       };
     }
-    this.shade.setAttribute("opacity", String(1 - m));
     if (this.blobWrap && this.blobs) {
       this.blobWrap.setAttribute("opacity", String(1 - m));
       this.blobs.setAttribute("transform", `translate(${sth * 20} ${-sph * 12}) rotate(${this.drift * 57.3})`);
@@ -766,8 +758,8 @@ export function everyPose(): Pose[] {
       for (const gy of gaze ? [-1, 1] : [0]) {
         const pose: Pose = {};
         for (const p of P) pose[p] = (base[p] ?? 0) + (key[p] ?? 0);
-        pose.yaw = (pose.yaw ?? 0) + gx * 30 * gaze;
-        pose.pitch = (pose.pitch ?? 0) - gy * 18 * gaze;
+        pose.yaw = (pose.yaw ?? 0) + gx * GAZE_TURN.yaw * gaze;
+        pose.pitch = (pose.pitch ?? 0) - gy * GAZE_TURN.pitch * gaze;
         poses.push(pose);
       }
     }

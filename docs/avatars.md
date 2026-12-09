@@ -95,8 +95,9 @@ ends, and any failure appears in the conversation.
 
 Moving from a calm state into a busy one plays one quick nod first. Idle is the most common
 state, so it stays very small: no spins and no hops. The large bot previews in **Profile**
-and the avatar gallery turn a little toward the pointer. Bots respect the system's
-reduced-motion setting by moving about a third as far.
+and the avatar gallery turn toward the pointer, up to 45 degrees when idle and 60 degrees
+while listening. Bots respect the system's reduced-motion setting by moving about a third
+as far.
 
 Speaking follows a made-up rhythm of words and pauses for now. When voice conversations
 arrive (see the spec's product backlog), it can follow the audio level instead.
