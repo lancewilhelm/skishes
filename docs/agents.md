@@ -488,7 +488,10 @@ The feed has no pill. It answers with **Model** in the agent's **Profile**, and 
 the profile moves the feed to that model. New threads also start with it.
 
 To see context usage in your feeds and threads, turn on **Chat context stats** in
-**Settings → Labs**. Open **Context** on the right below the message box after a reply.
+**Settings → Labs**. Open **Context** on the right below the message box.
+The prompt cache dot is blue when the last reply used the current model settings,
+reported a cache read or write, and started less than five minutes ago. The dot
+is orange-red when there is no recent evidence of a warm cache.
 The panel shows the latest model request's token counts and cache hit rate when the
 provider reports the data. It also shows the size of each part of the request body
 before Staf formats it for the provider. Body sizes exclude image file contents.

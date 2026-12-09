@@ -250,6 +250,10 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   sizes of the instructions, turn input, other conversation items, and tool definitions
   before provider formatting and inline image data. Turn input can include context
   that Staf added for a handoff. Older replies can show their available turn totals.
+  The panel estimates prompt cache warmth from reported reads or writes for the
+  current model settings. A blue dot means that the latest reply reported cache
+  activity and started less than five minutes ago. An orange-red dot means there is
+  no recent evidence of a warm cache. The estimate updates while the panel is open.
   Staf saves these counts on the host even when the control is off. The setting syncs
   across the person's devices and is off by default.
 - **Prompt order.** Staf adds the conversation's start time after the agent's own

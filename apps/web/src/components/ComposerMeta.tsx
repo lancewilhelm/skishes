@@ -1,5 +1,6 @@
 import type { LastModelRequestStats, MessageStats } from "@staf/protocol";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useNow } from "../hooks.ts";
 import { useStore } from "../store.ts";
 import { ChatPill } from "./ChatPill.tsx";
 
@@ -23,6 +24,7 @@ export function ComposerMeta({ direction, threadId, modelPicker }: {
 const number = new Intl.NumberFormat();
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
+const CACHE_ACTIVITY_WINDOW_MS = 5 * 60_000;
 
 function ContextPill({ direction, threadId }: { direction: Direction; threadId: string | null }) {
   const [open, setOpen] = useState(false);
@@ -67,6 +69,12 @@ function ContextPill({ direction, threadId }: { direction: Direction; threadId: 
   const matchesModel = latest && latest.harness === thread?.harness && (latest.model ?? null) === thread?.model;
   const stats = matchesModel && !compacted ? latest.stats : undefined;
   const request = stats?.lastModelRequest;
+  const cacheUsage = request?.usage ?? stats?.usage;
+  const hasCacheActivity = (cacheUsage?.cachedInputTokens ?? 0) > 0 || (cacheUsage?.cacheCreationTokens ?? 0) > 0;
+  const matchesCacheSettings = stats && thread
+    && (stats.effort === undefined || stats.effort === thread.effort)
+    && (stats.fast === undefined || stats.fast === thread.fast);
+  const cacheActivityAt = latest && matchesCacheSettings && hasCacheActivity ? latest.createdAt : undefined;
   const tokens = contextTokens(stats);
   const limit = request ? request.contextWindow : stats?.usage?.contextWindow;
   const share = tokens !== undefined && limit && limit > 0 ? tokens / limit : undefined;
@@ -121,13 +129,26 @@ function ContextPill({ direction, threadId }: { direction: Direction; threadId: 
           tabIndex={-1}
           style={room === null ? undefined : { maxHeight: `min(540px, ${room}px)` }}
         >
-          <h2 id={`${panelId}-title`}>Context stats</h2>
+          <div className="context-heading">
+            <h2 id={`${panelId}-title`}>Context stats</h2>
+            <CacheStatus activityAt={cacheActivityAt} />
+          </div>
           {stats && (request || stats.usage)
             ? <ContextDetails stats={stats} tokens={tokens} limit={limit} share={share} />
             : <p className="context-note">{unavailable}</p>}
         </section>
       )}
     </div>
+  );
+}
+
+function CacheStatus({ activityAt }: { activityAt: number | undefined }) {
+  const now = useNow(1000);
+  const warm = activityAt !== undefined && now >= activityAt && now - activityAt < CACHE_ACTIVITY_WINDOW_MS;
+  return (
+    <span className="context-cache-status" data-warm={warm} role="status">
+      {warm ? "Cache likely warm" : "Cache likely cold"}
+    </span>
   );
 }
 
