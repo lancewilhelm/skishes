@@ -566,6 +566,32 @@ describe("compaction", () => {
     expect(next.input).toContain("Book the dentist");
   });
 
+  test("a long stretch is summarized in parts, oldest first, and a failed part keeps the summary so far", async () => {
+    const { app, client, model } = start();
+    const { thread: feed } = await client.getFeed("default");
+    // Three 70,000-character notes do not fit in one 200,000-character summary request.
+    for (let i = 0; i < 3; i++) {
+      await client.sendMessage(feed.id, `Note ${i}: ${"n".repeat(70_000)}`);
+      await app.chat.idle();
+    }
+    let calls = 0;
+    model.completion = (input) => `Summary ${++calls}${input.includes("<earlier-summary>") ? " (merged)" : ""}`;
+    const card = await client.compactThread(feed.id);
+    expect(model.completions.length).toBeGreaterThan(1);
+    expect(model.completions[0]!.input).toContain("Note 0:");
+    expect(model.completions[0]!.input).not.toContain("<earlier-summary>");
+    expect(model.completions.at(-1)!.input).toContain("Note 2:");
+    expect(model.completions.at(-1)!.input).toContain(`<earlier-summary>\nSummary ${calls - 1}`);
+    expect(card.text).toBe(`Summary ${calls} (merged)`);
+
+    // When the next summary fails, the card keeps the earlier summary instead of starting empty.
+    await client.sendMessage(feed.id, "One more note");
+    await app.chat.idle();
+    model.completion = () => new Error("The model is unavailable.");
+    const failed = await client.compactThread(feed.id);
+    expect(failed.text).toBe(card.text);
+  });
+
   test("summarizes a feed on request, and a later summary builds on the earlier one", async () => {
     const { app, client, model } = start();
     const { thread: feed } = await client.getFeed("default");

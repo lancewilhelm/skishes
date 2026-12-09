@@ -842,9 +842,13 @@ Inbox and the two sidebar modes.
     a share of the window (60% by default), or a token count (100,000 by default) when the
     window is unknown. A new session's first turn never compacts, because it already
     carries the summary and the recent messages.
-  - Past the budget, Staf writes a summary in the background with the feed's own model, in
-    one request without tools. The summary merges the previous summary with the messages
-    since it. Staf posts it as a summary card, which the feed shows as an **Earlier messages
+  - Past the budget, Staf writes a summary in the background with the feed's own model,
+    without tools. The summary merges the previous summary with the messages since it. A
+    request reads at most 200,000 characters of messages, so Staf summarizes a longer stretch
+    in parts, oldest first, and each request merges its part into the summary so far. Past
+    eight parts, the oldest messages are left out. The instructions ask the model to keep
+    lasting facts about the person, such as names, health limits, allergies, and standing
+    preferences, even when they came up in passing. Staf posts it as a summary card, which the feed shows as an **Earlier messages
     summarized** divider that opens to the text. Summary cards stay out of the sidebar
     preview, the feed's updates, and the earlier conversation that a new session receives.
   - Then the feed's next turn starts a new session with a fresh memory block. Its first
@@ -852,9 +856,10 @@ Inbox and the two sidebar modes.
     about a quarter of the budget when that is smaller, and always the newest one, cut to
     fit), then the new message. The old session's copy is deleted. A summary that finishes
     while a turn runs takes effect after that turn.
-  - When the provider cannot write a summary, the card is empty, the divider
-    reads **Started fresh from the recent messages**, and the new session starts from the
-    recent messages alone.
+  - When a summary request fails, the card keeps the summary so far: the previous summary
+    and any parts that finished. When the provider cannot write a summary and there is no
+    previous one, the card is empty, the divider reads **Started fresh from the recent
+    messages**, and the new session starts from the recent messages alone.
   - The feed's **Context** button shows the context tokens that the last reply used and the
     model's context limit when the provider reports it. After compaction, the button waits
     for a new reply before showing a count.

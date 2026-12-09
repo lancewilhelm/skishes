@@ -2,8 +2,14 @@ import type { Activity, Message } from "@staf/protocol";
 
 /** How long Staf waits for a summary before it compacts with the recent messages alone. */
 export const SUMMARY_TIMEOUT_MS = 3 * 60_000;
-/** The most characters of conversation that one summary request reads. The newest are kept. */
-const SUMMARY_INPUT_LENGTH = 200_000;
+/** The most characters of conversation that one summary request reads. */
+export const SUMMARY_INPUT_LENGTH = 200_000;
+/**
+ * The most summary requests in one compaction. A longer stretch of conversation is summarized
+ * oldest part first, each request folding its part into the summary so far. Past this many
+ * parts, the oldest messages are left out.
+ */
+export const MAX_SUMMARY_PARTS = 8;
 const MIN_SUMMARY_INPUT_LENGTH = 8_000;
 const TOOL_CALL_ARGS_LIMIT = 400;
 const TOOL_OUTPUT_LIMIT = 1_200;
@@ -15,6 +21,7 @@ export const SUMMARY_INSTRUCTIONS = [
   "You summarize a long conversation between a person and their AI assistant, so that the assistant can continue it in a fresh session that sees only your summary and the last few messages.",
   "",
   "Write Markdown, at most about 800 words, in the third person (\"The person asked…\", \"The assistant agreed to…\"). Keep:",
+  "- lasting facts about the person and the people in their life, even when they came up in passing: names and relationships, health limits, allergies, diet, schedules, and standing preferences about how the assistant should work. Keep each detail exact (who has which allergy, which exercises to avoid) and carry these forward from the earlier summary unless the new messages changed them;",
   "- what the person is working on and cares about right now;",
   "- decisions and the reasons for them;",
   "- facts, names, dates, numbers, and links that later turns may need;",
@@ -43,14 +50,15 @@ function formatActivities(activities: readonly Activity[] | undefined): string[]
 }
 
 /**
- * The input of one summary request: the earlier summary, if any, and the messages since it,
- * oldest first, cut from the oldest end when the conversation is very long.
+ * The messages since the last summary as tagged turns, oldest first, split into parts that
+ * each fit one summary request. Keeps the newest `MAX_SUMMARY_PARTS` parts.
  */
-export function summaryInput(
-  previous: string,
+export function summaryParts(
   messages: Array<Pick<Message, "role" | "text" | "createdAt"> & { activities?: readonly Activity[] }>,
-): string {
-  const turns: string[] = [];
+  limit = SUMMARY_INPUT_LENGTH,
+): string[][] {
+  const parts: string[][] = [];
+  let part: string[] = [];
   let length = 0;
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
@@ -58,11 +66,25 @@ export function summaryInput(
     const steps = formatActivities(message.activities);
     const body = [...steps, ...(message.text.trim() ? [message.text.trim()] : [])].join("\n");
     if (!body) continue;
-    const turn = `<${tag} at="${new Date(message.createdAt).toISOString()}">\n${body}\n</${tag}>`;
-    if (length + turn.length > SUMMARY_INPUT_LENGTH) break;
-    turns.unshift(turn);
+    const open = `<${tag} at="${new Date(message.createdAt).toISOString()}">\n`;
+    const close = `\n</${tag}>`;
+    let turn = `${open}${body}${close}`;
+    if (turn.length > limit) turn = `${open}${truncateBlock(body, limit - open.length - close.length - 20)}${close}`;
+    if (length + turn.length > limit && part.length > 0) {
+      parts.unshift(part);
+      if (parts.length >= MAX_SUMMARY_PARTS) return parts;
+      part = [];
+      length = 0;
+    }
+    part.unshift(turn);
     length += turn.length;
   }
+  if (part.length > 0 || parts.length === 0) parts.unshift(part);
+  return parts;
+}
+
+/** The input of one summary request: the summary so far, if any, and the next part of the conversation. */
+export function summaryInput(previous: string, turns: readonly string[]): string {
   return [
     ...(previous.trim() ? [`<earlier-summary>\n${previous.trim()}\n</earlier-summary>`] : []),
     `<conversation>\n${turns.join("\n")}\n</conversation>`,

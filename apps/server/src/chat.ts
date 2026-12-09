@@ -26,7 +26,7 @@ import {
   writeAttachmentFile,
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput } from "./compaction.ts";
+import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
 import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
@@ -585,8 +585,10 @@ export class ChatService {
 
   /**
    * Summarizes what the feed said since its last summary with the feed's own model, and posts
-   * the summary as a card. A harness that cannot write one, or a request that fails, leaves the
-   * card empty, and the next session starts from the recent messages alone.
+   * the summary as a card. A long stretch is summarized in parts, oldest first, each part folded
+   * into the summary so far. When a request fails, the card keeps the summary so far, which is
+   * the earlier summary when no part finished. A harness that cannot summarize leaves the card
+   * empty. Either way, the next session also gets the recent messages.
    */
   private async writeSummary(threadId: string): Promise<Message> {
     const thread = this.store.getThread(threadId);
@@ -594,13 +596,16 @@ export class ChatService {
     const harness = this.harnesses.get(thread.harness);
     let summary = "";
     if (harness?.complete) {
+      summary = this.store.latestSummary(threadId)?.text ?? "";
       try {
-        summary = await harness.complete({
-          model: thread.model,
-          instructions: SUMMARY_INSTRUCTIONS,
-          input: summaryInput(this.store.latestSummary(threadId)?.text ?? "", this.store.messagesSinceSummary(threadId)),
-          signal: AbortSignal.any([this.closing.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
-        });
+        for (const part of summaryParts(this.store.messagesSinceSummary(threadId))) {
+          summary = await harness.complete({
+            model: thread.model,
+            instructions: SUMMARY_INSTRUCTIONS,
+            input: summaryInput(summary, part),
+            signal: AbortSignal.any([this.closing.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
+          });
+        }
       } catch (error) {
         if (this.closing.signal.aborted) throw error;
         console.error(`Staf could not summarize thread ${threadId}:`, error);

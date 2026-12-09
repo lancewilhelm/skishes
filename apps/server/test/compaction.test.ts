@@ -4,6 +4,8 @@ import {
   isOverflowErrorMessage,
   splitHistoryForCompaction,
   summaryInput,
+  summaryParts,
+  MAX_SUMMARY_PARTS,
   summaryInputFromLoopItems,
 } from "../src/compaction.ts";
 
@@ -110,7 +112,7 @@ describe("compaction helpers", () => {
   });
 
   test("summaryInput includes condensed non-reasoning tool steps alongside message text", () => {
-    const text = summaryInput("Earlier note.", [
+    const text = summaryInput("Earlier note.", summaryParts([
       { role: "user", text: "Run tests.", createdAt: 1_700_000_000_000 },
       {
         role: "assistant",
@@ -121,12 +123,36 @@ describe("compaction helpers", () => {
           { id: "a2", kind: "command", title: "Ran bun test", detail: "42 passed ".repeat(60), status: "done", startedAt: 2 },
         ],
       },
-    ]);
+    ])[0]!);
     expect(text).toContain("<earlier-summary>");
     expect(text).toContain("<tool-step>Ran bun test:");
     expect(text).toContain("… [truncated]");
     expect(text).not.toContain("Thought it through");
     expect(text).toContain("All green.");
+  });
+
+  test("summaryParts splits a long stretch oldest first and keeps every message up to the part limit", () => {
+    const messages = Array.from({ length: 10 }, (_, i) => ({ role: "user" as const, text: `Message ${i} ${"x".repeat(80)}`, createdAt: 1_700_000_000_000 + i }));
+    const parts = summaryParts(messages, 300);
+    expect(parts.length).toBeGreaterThan(1);
+    const flat = parts.flat().join("\n");
+    for (let i = 0; i < 10; i++) expect(flat).toContain(`Message ${i} `);
+    expect(parts[0]![0]).toContain("Message 0 ");
+    expect(parts.at(-1)!.at(-1)).toContain("Message 9 ");
+    for (const part of parts) expect(part.join("\n").length).toBeLessThanOrEqual(300 + part.length);
+
+    // Past the part limit, the oldest messages are left out.
+    const many = Array.from({ length: MAX_SUMMARY_PARTS + 3 }, (_, i) => ({ role: "user" as const, text: `Old ${i} ${"y".repeat(200)}`, createdAt: i }));
+    const kept = summaryParts(many, 260);
+    expect(kept).toHaveLength(MAX_SUMMARY_PARTS);
+    expect(kept.flat().join("\n")).not.toContain("Old 0 ");
+    expect(kept.at(-1)!.at(-1)).toContain(`Old ${MAX_SUMMARY_PARTS + 2} `);
+
+    // A single message longer than a part is cut to fit.
+    const [huge] = summaryParts([{ role: "user", text: "z".repeat(1_000), createdAt: 0 }], 300);
+    expect(huge).toHaveLength(1);
+    expect(huge![0]!.length).toBeLessThanOrEqual(300);
+    expect(summaryParts([])).toEqual([[]]);
   });
 
   test("estimateItemsTokens accounts for text, tools, and images", () => {

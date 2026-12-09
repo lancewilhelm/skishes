@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-08. Feed summaries read the whole stretch and keep lasting facts
+
+A feed's summary used to read only the newest 200,000 characters of the messages since the
+last summary. A feed compacts at 60% of the model's window by default, which is about
+1,200,000 characters on a 500,000-token model, so most of each stretch never reached the
+summarizer. Now Staf summarizes a longer stretch in parts of up to 200,000 characters,
+oldest first, and each request merges its part into the summary so far. After eight parts,
+the oldest messages are left out, which bounds the cost of one compaction. The summary
+instructions also ask the model to keep lasting facts about the person, such as names,
+health limits, allergies, and standing preferences, even when they came up in passing.
+When a request fails, the card keeps the summary so far instead of starting empty.
+
+Why: in the long-thread benchmark at 20% of the window, the first summary kept none of six
+early facts. With the memory tool off, the agent then answered 5 of 8 probes in the same
+feed. After the change, the summaries kept every early fact and the agent answered 7 of 8.
+Splitting the input did most of the work. The new instructions also kept a short-email
+preference that the run without them dropped. Saved memory had hidden the problem for facts
+that the agent saved.
+
 ## 2026-12-08. Conversation search matches any word, with stemming
 
 `conversation_search` and `fleet_search_conversations` used to need every word of the query in
