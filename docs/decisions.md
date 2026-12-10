@@ -28,9 +28,11 @@ now does the same behind **Settings → Labs → Thank-you confetti**, which sta
 person sets the intensity in the lab's card, and the choice is saved with their
 preferences, so it follows them between devices. The web app matches the message text
 against a short list of thank-you phrases when the person sends it. It does not ask the
-model, so it costs nothing and adds no delay. Messages over 160 characters do not count,
-because those are requests that only end with thanks. The confetti is drawn on one canvas
-with no added dependency.
+model, so it costs nothing and adds no delay. Thanks near the start of a message, or praise
+that opens it (such as "Cool!" or "Perfect."), counts at any length, because people often
+thank the agent and then ask for the next thing. Thanks later in a message over 160
+characters does not count, because that is a request that only ends politely. The confetti
+is drawn on one canvas with no added dependency.
 
 ## 2026-12-09. Show how much of each subscription plan is used
 

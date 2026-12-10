@@ -261,11 +261,13 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   analysis. Clients receive the normalized stats on each message. Per-provider usage
   views come in a later slice.
 - **Thank-you confetti.** Turn on **Settings → Labs → Thank-you confetti**, as in Hermes, and a
-  message that thanks the agent (such as "thanks!", "ty", or "you're the best") throws confetti
-  from the send button. The web app decides this from the message text alone, before it
-  sends the message, and nothing about it reaches the host or the agent. Short messages
-  count. A long request that ends with "thanks", "no thanks", and "thanks in advance" do
-  not. When the lab is on, its card shows an intensity bar of 20 steps, from Subtle to
+  message that thanks or praises the agent (such as "thanks!", "ty", "you're the best", or
+  "Cool! Next…") throws confetti from the send button. The web app decides this from the
+  message text alone, before it sends the message, and nothing about it reaches the host or
+  the agent. Thanks in the first 80 characters, or praise that opens the message, counts at
+  any length. Thanks later on counts only in a message of 160 characters or fewer, so a long
+  request that ends with "thanks" does not. "No thanks" and "thanks in advance" never
+  count. When the lab is on, its card shows an intensity bar of 20 steps, from Subtle to
   Chaos, and a **Celebrate** button to try it. Each person's choice is saved with their
   preferences. A little throws a handful from the button, more adds cannons from the sides
   of the window, and the top of the bar adds a shower from above. With reduced motion, the

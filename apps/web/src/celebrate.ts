@@ -12,7 +12,9 @@ const TICKS = CONFETTI_INTENSITY.max;
 const UP = -Math.PI / 2;
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
 
-/** A message longer than this is a request that happens to say thanks, not a thank-you. */
+/** Thanks this near the start of a message count however long the rest of it is. */
+const NEAR_START = 80;
+/** Thanks later in a message count only when the message is this short. Otherwise it is a request that ends politely. */
 const LONGEST_THANKS = 160;
 const GRATITUDE = new RegExp(
   "\\b(" + [
@@ -22,16 +24,36 @@ const GRATITUDE = new RegExp(
     "you rock", "(great|nice|good|amazing|awesome) (job|work|one)", "well done", "nailed it", "cheers",
     "merci", "gracias", "danke", "grazie", "obrigad[oa]", "arigato",
   ].join("|") + ")\\b",
+  "gi",
+);
+/**
+ * A word of praise that opens a message on its own, such as "Cool!" or "Perfect, now…". The word must end its own
+ * phrase, so "Cool down the room" and "Great Britain" do not count.
+ */
+const PRAISE_OPENER = new RegExp(
+  "^\\W*((oh|ok|okay|wow|yes|yeah|ah)[\\s,!.]+)?(" + [
+    "cool", "nice", "perfect", "awesome", "great", "sweet", "amazing", "excellent", "brilliant", "fantastic",
+    "wonderful", "beautiful", "lovely", "neat", "rad", "superb", "splendid", "outstanding", "incredible",
+    "bravo", "yay", "woo+(hoo+)?", "(hell|heck) yeah", "let'?s go+", "love (it|this|that)", "so good",
+    "very nice", "very cool", "super cool", "looks (great|good|perfect|awesome|amazing)",
+  ].join("|") + ")\\s*([!.,;:\u2014\u2013-]|$)",
   "i",
 );
 /** Thanks that turn something down, or that come before the work is done. */
 const NOT_THANKS = /\b(no|nope|nah)[\s,!.]+thank|\bthanks? in advance\b|\bthank you in advance\b/i;
 
-/** True when a message reads as a thank-you, such as "thanks!" or "perfect, you're the best". */
+/**
+ * True when a message reads as a thank-you or praise, such as "thanks!", "Cool! Next, …", or "perfect, you're the
+ * best". Praise that opens the message counts at any length. Thanks later on counts only in a short message.
+ */
 export function isThanks(text: string): boolean {
-  const message = text.trim().replace(/[‘’]/g, "'");
-  if (!message || message.length > LONGEST_THANKS) return false;
-  return GRATITUDE.test(message) && !NOT_THANKS.test(message);
+  const message = text.trim().replace(/[\u2018\u2019]/g, "'");
+  if (!message || NOT_THANKS.test(message)) return false;
+  if (PRAISE_OPENER.test(message)) return true;
+  for (const match of message.matchAll(GRATITUDE)) {
+    if (match.index < NEAR_START || message.length <= LONGEST_THANKS) return true;
+  }
+  return false;
 }
 
 /** One full-window sheet for every throw, in front of everything and never in the way of a click. */
