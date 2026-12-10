@@ -77,6 +77,7 @@ import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.t
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { GoogleServiceId } from "./tools.ts";
 import type { LocalSpeechVoice } from "./preferences.ts";
+import type { SaveSkillRequest, SkillDetail, SkillSummary } from "./skills.ts";
 
 export class StafApiError extends Error {
   constructor(
@@ -350,6 +351,55 @@ export class StafClient {
 
   deleteConnection(id: string): Promise<void> {
     return this.request("DELETE", `/api/connections/${encodeURIComponent(id)}`);
+  }
+
+  listSkills(): Promise<SkillSummary[]> {
+    return this.request("GET", "/api/skills");
+  }
+
+  getSkill(name: string): Promise<SkillDetail> {
+    return this.request("GET", `/api/skills/${encodeURIComponent(name)}`);
+  }
+
+  /** Makes a skill from SKILL.md text. The name comes from its frontmatter. */
+  createSkill(input: SaveSkillRequest): Promise<SkillDetail> {
+    return this.request("POST", "/api/skills", input);
+  }
+
+  /** Replaces a skill's SKILL.md. The name in its frontmatter must stay the same. */
+  saveSkill(name: string, input: SaveSkillRequest): Promise<SkillDetail> {
+    return this.request("PUT", `/api/skills/${encodeURIComponent(name)}`, input);
+  }
+
+  /** Moves a skill to the host's trash, and turns it off for every agent. */
+  deleteSkill(name: string): Promise<void> {
+    return this.request("DELETE", `/api/skills/${encodeURIComponent(name)}`);
+  }
+
+  /**
+   * Adds a skill from a folder's files or a single SKILL.md. Each file's path is relative to
+   * the picked folder, such as "meal-plan/SKILL.md". With `replace`, it replaces a skill of the
+   * same name.
+   */
+  async importSkill(files: readonly { path: string; file: Blob }[], options: { replace?: boolean } = {}): Promise<SkillDetail> {
+    const form = new FormData();
+    for (const { path, file } of files) {
+      form.append("file", file, path.split("/").pop() || "file");
+      form.append("path", path);
+    }
+    const res = await this.fetchImpl(`${this.baseUrl}/api/skills/import${options.replace ? "?replace=1" : ""}`, {
+      method: "POST",
+      headers: {
+        "x-staf-client": "1",
+        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
+      },
+      body: form,
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
+      throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+    }
+    return (await res.json()) as SkillDetail;
   }
 
   getAgentMemory(agentId: string): Promise<AgentMemorySnapshot> {

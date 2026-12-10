@@ -13,3 +13,4 @@ export * from "./reactions.ts";
 export { SseParser, StafApiError, StafClient } from "./client.ts";
 export * from "./computers.ts";
 export * from "./mcp.ts";
+export * from "./skills.ts";

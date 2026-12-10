@@ -35,7 +35,8 @@ function deleteMention(view: EditorView, backward: boolean): boolean {
   if (!selection.empty) return false;
   const { $from } = selection;
   const node = backward ? $from.nodeBefore : $from.nodeAfter;
-  if (!node || node.type !== view.state.schema.nodes.mention) return false;
+  const { mention, skill } = view.state.schema.nodes;
+  if (!node || (node.type !== mention && node.type !== skill)) return false;
   const start = backward ? selection.from - node.nodeSize : selection.from;
   view.dispatch(closeHistory(view.state.tr).delete(start, start + node.nodeSize).scrollIntoView());
   return true;
@@ -125,6 +126,13 @@ export function ComposerEditor(props: Props) {
         },
       },
       nodeViews: {
+        skill(node: EditorNode) {
+          const dom = document.createElement("span");
+          dom.className = "composer-skill";
+          dom.dataset.skill = node.attrs.name;
+          dom.textContent = `/${node.attrs.name}`;
+          return { dom, ignoreMutation: () => true };
+        },
         mention(node: EditorNode) {
           const agent: MentionAgent = node.attrs.agent;
           const dom = document.createElement("span");

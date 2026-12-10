@@ -51,6 +51,8 @@ export interface AgentSettings {
   avatar?: AgentAvatar;
   /** The voice for local voice calls. Alba when it is missing. */
   voice?: LocalSpeechVoice;
+  /** The names of the person's skills that are turned on for this agent. */
+  skills: string[];
 }
 
 /** What an agent may reach while it runs. */
@@ -58,6 +60,8 @@ export interface AgentAccess {
   network: boolean;
   /** Absolute paths. */
   writableFolders: string[];
+  /** Absolute paths that the agent's commands and file tools may read but not change, such as the person's skills. */
+  readableFolders?: string[];
 }
 
 export interface Agent {
@@ -83,6 +87,8 @@ export interface Agent {
   instructions: string;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
+  /** The names of the person's skills that are turned on for this agent. Some may no longer exist. */
+  skills: string[];
 }
 
 export class AgentNotFoundError extends Error {
@@ -110,9 +116,11 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   memory: { ...DEFAULT_MEMORY_SETTINGS },
   tools: {},
   computer: false,
+  skills: [],
 };
 
 const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const NAME_LENGTH = 60;
 const INSTRUCTIONS_LENGTH = 50_000;
 
@@ -131,6 +139,8 @@ export interface AgentEdit {
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
+  /** The names of the person's skills to turn on. Staf does not check that they exist. */
+  skills?: string[];
 }
 
 /** Picture formats that an avatar may use, by file extension. */
@@ -176,6 +186,20 @@ export class Agents {
     private readonly stafHome: string,
     readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
   ) {}
+
+  /** The person's skill library, which every one of their agents can read. See skills.ts. */
+  skillsFolder(personId = DEFAULT_PERSON_ID): string {
+    const dir = join(this.peopleRoot, personId, "skills");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  /** Turns a skill off for every one of a person's agents, such as after the skill is deleted. */
+  removeSkillFromAll(personId: string, name: string): void {
+    for (const agent of this.list(personId)) {
+      if (agent.skills.includes(name)) this.update(agent.id, { skills: agent.skills.filter((skill) => skill !== name) }, personId);
+    }
+  }
 
   /** Returns the agents folder for one person. */
   personAgentsRoot(personId = DEFAULT_PERSON_ID): string {
@@ -252,11 +276,13 @@ export class Agents {
       access: {
         network: settings.network,
         writableFolders,
+        readableFolders: [this.skillsFolder(personId)],
       },
       dir,
       workspace,
       instructions,
       voice: settings.voice ?? DEFAULT_SPEECH_VOICE,
+      skills: settings.skills,
     };
   }
 
@@ -509,6 +535,12 @@ function applyEditToRaw(
   if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
   if (edit.voice !== undefined) raw.voice = edit.voice;
+  if (edit.skills !== undefined) {
+    const names = [...new Set(edit.skills.map((name) => name.trim()))];
+    if (!names.every((name) => SKILL_NAME_RE.test(name))) throw new AgentInputError("Skill names use lowercase letters, digits, and hyphens.");
+    if (names.length > 0) raw.skills = names.sort();
+    else delete raw.skills;
+  }
   if (edit.memory !== undefined) {
     raw.memory = normalizeMemoryEdit(current.memory, edit.memory);
   }
@@ -592,6 +624,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
+    skills: field("skills", isStringList, "a list of skill names"),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
     // So does an unknown voice, such as one that a later Staf removed. The agent uses Alba.

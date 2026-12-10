@@ -1,10 +1,11 @@
 import { ComputerService } from "./computers/service.ts";
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@staf/protocol";
 import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { Apps } from "./apps.ts";
+import { SkillLibrary } from "./skills.ts";
 import { AuthService } from "./auth.ts";
 import { readCommandAccess } from "./command-access.ts";
 import { EventBus } from "./bus.ts";
@@ -221,6 +222,7 @@ export function createApp(options: AppOptions): App {
   const gmail = new Gmail(google);
   const calendar = new Calendar(google);
   const apps = new Apps(store, bus);
+  const skills = new SkillLibrary(paths.people, join(paths.home, "trash"));
   const chat = new ChatService(
     store,
     agents,
@@ -233,6 +235,7 @@ export function createApp(options: AppOptions): App {
     () => stafTools,
     apps,
     log,
+    skills,
   );
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
@@ -289,6 +292,7 @@ export function createApp(options: AppOptions): App {
     imageGen: chatGptImageGen,
     computers,
     mcpConnections,
+    skills,
   });
   const mcp = new McpServer(runTokens, stafTools);
   const updater = new Updater({
@@ -336,6 +340,7 @@ export function createApp(options: AppOptions): App {
     speech,
     updater,
     log,
+    skills,
     allowedHosts,
     web: options.web,
     development: options.development,

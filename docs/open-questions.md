@@ -6,6 +6,26 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## How should Staf install skills from a URL or a registry?
+
+**Status.** Open, as of 2026-12-10. Installing from a URL or a registry is decided and
+**Planned**. Today, skills come from an upload or the editor, or from an agent when the
+person asks.
+
+**Why it matters.** Most published skills live on GitHub, skills.sh, or ClawHub. Hermes and
+OpenClaw install from them by name, scan each skill, and record its source and hash so they
+can check for updates. Staf's rules allow no network calls besides the opt-in update check,
+so this needs a second, narrow exception in AGENTS.md.
+
+**What we know.** The install would start only when the person asks for it, in Settings or
+in a chat, and would send nothing about the household. An agent with network access can
+already download a skill with its commands and save it with `skill_manage`, but nothing
+scans it first.
+
+**What would settle it.** Decide which sources to support first (a GitHub folder URL, a
+`SKILL.md` URL, a registry), what a scan would check, whether Staf records each skill's
+source and hash to offer updates, and how the exception reads in AGENTS.md.
+
 ## How should people make a custom voice from their own recording?
 
 **Status.** On hold, as of 2026-12-09. The preset voices come first.

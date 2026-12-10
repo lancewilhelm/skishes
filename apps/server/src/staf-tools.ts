@@ -65,6 +65,7 @@ import type { GoogleAccount } from "./plugins/google.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
+import { SKILL_FILE, type SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { isScriptRun, type RunContext } from "./mcp/tokens.ts";
@@ -446,6 +447,48 @@ const STAF_TOOLS = [
       required: ["taskId"],
       properties: {
         taskId: { type: "string", description: "The ID of the scheduled task to delete." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "skill_view",
+    description:
+      "Load one of your skills: its SKILL.md instructions, its folder, and its other files. Load a skill before you act when the person names it or the task matches its description, then follow it. Pass file_path to read one of the skill's other files, such as references/notes.md.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", description: "The skill's name, as listed in your instructions." },
+        file_path: { type: "string", description: "A file inside the skill's folder, such as references/notes.md. Omit it to load SKILL.md." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "skill_manage",
+    description:
+      "Create or change a skill in the person's library, only when the person asks you to in this chat. A skill is a SKILL.md file that starts with YAML frontmatter (name: lowercase-with-hyphens, description: what it does and when to use it, in one or two sentences), then Markdown instructions: when to use it, the steps, and the pitfalls. " +
+      "Write the reusable method for a class of task, not a log of one conversation. Put long detail in references/ files and repeatable code in scripts/ files, and point to them from SKILL.md. " +
+      "Skills that you create are turned on for you. You can change only skills that are turned on for you. Prefer patch for small fixes.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: {
+          type: "string",
+          enum: ["create", "edit", "patch", "write_file", "remove_file"],
+          description: "create: a new skill from content. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file.",
+        },
+        name: { type: "string", description: "The skill to change. Required for every action except create." },
+        content: { type: "string", description: "The whole SKILL.md text, with frontmatter (create and edit)." },
+        old_string: { type: "string", description: "The exact text to replace (patch). It must be unique unless replace_all is true." },
+        new_string: { type: "string", description: "The replacement text (patch)." },
+        replace_all: { type: "boolean", description: "Replace every match (patch)." },
+        file_path: { type: "string", description: "A path inside the skill's folder, such as scripts/fetch.py (write_file, remove_file, and patch of a file other than SKILL.md)." },
+        file_content: { type: "string", description: "The file's text (write_file)." },
       },
       additionalProperties: false,
     },
@@ -1273,6 +1316,7 @@ interface StafToolsDeps {
   imageGen?: ChatGptImageGen;
   computers?: ComputerService;
   mcpConnections?: McpConnections;
+  skills?: SkillLibrary;
 }
 
 type ToolArguments = Record<string, unknown>;
@@ -1417,6 +1461,10 @@ export class StafTools {
           return success(this.readThread(run, args));
         case "memory":
           return success(this.handleMemory(run, args));
+        case "skill_view":
+          return success(this.handleSkillView(run, args));
+        case "skill_manage":
+          return success(this.handleSkillManage(run, args));
         case "app_records_list":
           return success(this.appRecordsList(run, args));
         case "app_records_put":
@@ -1912,6 +1960,99 @@ export class StafTools {
     const agent = this.deps.agents.get(run.agentId, run.personId);
     if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
     return agent;
+  }
+
+  /** The person's skill library and the agent, for a skill tool. */
+  private skillScope(run: RunContext): { library: SkillLibrary; agent: Agent } {
+    const library = this.deps.skills;
+    if (!library) throw new ToolInputError("Skills are unavailable on this host.");
+    const agent = this.deps.agents.get(run.agentId, run.personId);
+    if (!agent) throw new ToolInputError("This agent no longer exists.");
+    return { library, agent };
+  }
+
+  private requireSkillOn(agent: Agent, name: string): void {
+    if (!agent.skills.includes(name)) {
+      throw new ToolInputError(
+        `The skill "${name}" is not turned on for you. Use a skill from the list in your instructions, or ask the person to turn "${name}" on for you in Settings → Skills.`,
+      );
+    }
+  }
+
+  private handleSkillView(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const { library, agent } = this.skillScope(run);
+    const name = requireString(args.name, "Name the skill to load.");
+    this.requireSkillOn(agent, name);
+    const filePath = optionalString(args.file_path, "file_path");
+    if (filePath && filePath !== SKILL_FILE) {
+      return { name, file_path: filePath, content: library.readFile(run.personId, name, filePath) };
+    }
+    const skill = library.get(run.personId, name);
+    if (!skill) throw new ToolInputError(`There is no skill named "${name}". The person may have deleted it.`);
+    return {
+      name,
+      folder: library.folder(run.personId, name),
+      ...(skill.problem ? { problem: `${skill.problem} Fix it with skill_manage so that Staf can list and run this skill.` } : {}),
+      content: skill.content,
+      ...(skill.files.length
+        ? { files: skill.files, note: "Read these with skill_view and file_path, or run scripts by their path inside the folder above." }
+        : {}),
+    };
+  }
+
+  private handleSkillManage(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+    const { library, agent } = this.skillScope(run);
+    if (run.trigger !== "chat") {
+      throw new ToolInputError("Skills change only when the person asks in a chat. Mention the change in your report instead, and the person can ask for it.");
+    }
+    const action = args.action;
+    let skill;
+    if (action === "create") {
+      if (typeof args.content !== "string") throw new ToolInputError("Pass the whole SKILL.md text as content.");
+      skill = library.create(run.personId, args.content);
+      this.deps.agents.update(agent.id, { skills: [...agent.skills, skill.name] }, run.personId);
+      this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    } else {
+      const name = requireString(args.name, "Name the skill to change.");
+      this.requireSkillOn(agent, name);
+      const filePath = optionalString(args.file_path, "file_path");
+      switch (action) {
+        case "edit":
+          if (typeof args.content !== "string") throw new ToolInputError("Pass the whole SKILL.md text as content.");
+          skill = library.save(run.personId, name, args.content);
+          break;
+        case "patch":
+          if (typeof args.old_string !== "string" || typeof args.new_string !== "string") {
+            throw new ToolInputError("Pass old_string and new_string.");
+          }
+          skill = library.patch(run.personId, name, {
+            oldString: args.old_string,
+            newString: args.new_string,
+            replaceAll: args.replace_all === true,
+            ...(filePath && filePath !== SKILL_FILE ? { path: filePath } : {}),
+          });
+          break;
+        case "write_file":
+          if (!filePath) throw new ToolInputError("Pass file_path.");
+          if (typeof args.file_content !== "string") throw new ToolInputError("Pass the file's text as file_content.");
+          skill = library.writeFile(run.personId, name, filePath, args.file_content);
+          break;
+        case "remove_file":
+          if (!filePath) throw new ToolInputError("Pass file_path.");
+          skill = library.removeFile(run.personId, name, filePath);
+          break;
+        default:
+          throw new ToolInputError('action must be "create", "edit", "patch", "write_file", or "remove_file".');
+      }
+    }
+    this.deps.bus.publish({ type: "skills.changed" }, run.personId);
+    return {
+      saved: true,
+      name: skill.name,
+      folder: library.folder(run.personId, skill.name),
+      ...(skill.problem ? { problem: skill.problem } : {}),
+      files: skill.files,
+    };
   }
 
   private handleMemory(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
@@ -3282,6 +3423,7 @@ export class StafTools {
 }
 
 const SCRIPT_BLOCKED_TOOLS = new Set([
+  "skill_manage",
   "attach_file",
   "image_generate",
   "request_secret",

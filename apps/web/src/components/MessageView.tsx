@@ -1,5 +1,5 @@
-import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { type MouseEvent, memo, useEffect, useMemo, useState } from "react";
+import { SKILL_COMMAND_PATTERN, type MemoryEntry, type Message, type PendingRequest } from "@staf/protocol";
+import { type MouseEvent, type ReactNode, memo, useEffect, useMemo, useState } from "react";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
 import { Activities } from "./Activities.tsx";
@@ -12,6 +12,7 @@ import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
+import { useStore } from "../store.ts";
 
 export const MessageView = memo(function MessageView({
   message,
@@ -48,7 +49,11 @@ function UserMessage({ message }: { message: Message }) {
     <div className="message user" {...longPress}>
       <div className="user-content">
         {message.attachments.length > 0 && <Attachments attachments={message.attachments} align="right" />}
-        {message.text && <div className="bubble">{message.text}</div>}
+        {message.text && (
+          <div className="bubble">
+            <WithSkills text={message.text} />
+          </div>
+        )}
         {message.reaction && (
           <span className="reaction-badge" role="img" aria-label={`Reacted ${message.reaction}`}>
             {message.reaction}
@@ -58,6 +63,22 @@ function UserMessage({ message }: { message: Message }) {
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
   );
+}
+
+/** A message's text, with each /name of a skill in the person's library in bold. */
+function WithSkills({ text }: { text: string }) {
+  const skills = useStore((state) => state.skills);
+  if (!text.includes("/") || skills.length === 0) return <>{text}</>;
+  const names = new Set(skills.map((skill) => skill.name));
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(SKILL_COMMAND_PATTERN)) {
+    if (!names.has(match[1]!)) continue;
+    parts.push(text.slice(last, match.index), <span key={match.index} className="message-skill">{match[0]}</span>);
+    last = match.index + match[0].length;
+  }
+  parts.push(text.slice(last));
+  return <>{parts}</>;
 }
 
 /** A finished answer with no text, files, or steps beyond reasoning, such as one that was only a reaction. */

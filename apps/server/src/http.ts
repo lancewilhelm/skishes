@@ -71,6 +71,7 @@ import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
+import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 
 export interface HttpOptions {
@@ -97,6 +98,7 @@ export interface HttpOptions {
   mcpConnections: McpConnections;
   updater: Updater;
   log: HostLog;
+  skills: SkillLibrary;
   computers: ComputerService;
   speech: SpeechWorker;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
@@ -196,6 +198,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
+      if (error instanceof SkillError) return json({ error: error.message }, error.status);
       if (error instanceof UpdateError) return json({ error: error.message }, error.status);
       if (error instanceof McpClientError) return json({ error: error.message }, error.status === 401 ? 422 : error.status);
       if (error instanceof AgentInputError || error instanceof AgentConfigError || error instanceof ModelProviderInputError) {
@@ -770,6 +773,44 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return new Response(null, { status: 204 });
       }),
     },
+    "/api/skills": {
+      GET: api((_req, _server, ctx) => json(options.skills.list(ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const skill = options.skills.create(ctx.person.id, readSkillText(body));
+        bus.publish({ type: "skills.changed" }, ctx.person.id);
+        return json(skill, 201);
+      }),
+    },
+    "/api/skills/import": {
+      POST: api(async (req, _server, ctx) => {
+        const skill = options.skills.import(ctx.person.id, await readSkillUpload(req), {
+          replace: new URL(req.url).searchParams.get("replace") === "1",
+        });
+        bus.publish({ type: "skills.changed" }, ctx.person.id);
+        return json(skill, 201);
+      }),
+    },
+    "/api/skills/:name": {
+      GET: api((req, _server, ctx) => {
+        const skill = options.skills.get(ctx.person.id, req.params.name!);
+        if (!skill) throw new SkillError(`There is no skill named "${req.params.name}".`, 404);
+        return json(skill);
+      }),
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const skill = options.skills.save(ctx.person.id, req.params.name!, readSkillText(body));
+        bus.publish({ type: "skills.changed" }, ctx.person.id);
+        return json(skill);
+      }),
+      DELETE: api((req, _server, ctx) => {
+        options.skills.remove(ctx.person.id, req.params.name!);
+        options.agents.removeSkillFromAll(ctx.person.id, req.params.name!);
+        bus.publish({ type: "skills.changed" }, ctx.person.id);
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
+        return new Response(null, { status: 204 });
+      }),
+    },
     "/api/memories/:id": {
       PATCH: api(async (req, _server, ctx) => {
         const input = readUpdateMemory(await readJson(req));
@@ -1167,6 +1208,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
       voice: agent.voice,
+      skills: agent.skills,
     };
   }
 
@@ -1218,6 +1260,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     if (body.voice !== undefined) {
       if (!isLocalSpeechVoice(body.voice)) throw new ChatError(400, "Unknown local speech voice.");
       edit.voice = body.voice;
+    }
+    if (body.skills !== undefined) {
+      if (!Array.isArray(body.skills) || !body.skills.every((name) => typeof name === "string")) {
+        throw new ChatError(400, "Skills must be a list of skill names.");
+      }
+      edit.skills = body.skills;
     }
     return edit;
   }
@@ -1568,6 +1616,31 @@ function readAttachmentIds(value: unknown): string[] {
     throw new ChatError(400, "Attachment IDs must be an array of strings.");
   }
   return value as string[];
+}
+
+function readSkillText(body: Record<string, unknown>): string {
+  if (typeof body.content !== "string") throw new ChatError(400, "Send the skill's SKILL.md text as content.");
+  return body.content;
+}
+
+/** Reads an uploaded skill folder: "file" fields, each with a "path" field in the same order. */
+async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
+  const type = req.headers.get("content-type") ?? "";
+  if (!type.toLowerCase().includes("multipart/form-data")) throw new ChatError(400, "Upload skill files as multipart/form-data.");
+  let form: Awaited<ReturnType<Request["formData"]>>;
+  try {
+    form = await req.formData();
+  } catch {
+    throw new ChatError(400, "Could not read the uploaded form data.");
+  }
+  const files = form.getAll("file");
+  const paths = form.getAll("path");
+  if (files.length === 0 || files.length !== paths.length) throw new ChatError(400, 'Send each "file" with a "path" field.');
+  return Promise.all(files.map(async (file, index) => {
+    const path = paths[index];
+    if (!(file instanceof File) || typeof path !== "string") throw new ChatError(400, 'Send each "file" with a "path" field.');
+    return { path, bytes: new Uint8Array(await file.arrayBuffer()) };
+  }));
 }
 
 async function readUploadedFile(req: Request): Promise<{ name: string; mimeType: string | null; bytes: Uint8Array }> {

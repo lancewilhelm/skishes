@@ -169,6 +169,25 @@ export function describeStafTool(
     }
     case "read_thread":
       return { kind: "search", title: running ? "Reading an earlier thread" : "Read an earlier thread" };
+    case "skill_view": {
+      const name = str("name");
+      const file = str("file_path");
+      if (file && file !== "SKILL.md") {
+        return { kind: "note", title: running ? `Reading ${file} from skill ${name}` : `Read ${file} from skill ${name}` };
+      }
+      return { kind: "note", title: running ? (name ? `Loading skill ${name}` : "Loading a skill") : (name ? `Used skill ${name}` : "Used a skill") };
+    }
+    case "skill_manage": {
+      const name = str("name") || /^name:\s*["']?([a-z0-9-]+)/m.exec(str("content"))?.[1] || "";
+      const created = str("action") === "create";
+      const label = name ? ` ${name}` : "";
+      return {
+        kind: "note",
+        title: running
+          ? (created ? `Creating skill${label}` : `Updating skill${label}`)
+          : (created ? `Created skill${label}` : `Updated skill${label}`),
+      };
+    }
     case "memory": {
       const action = str("action");
       if (action === "list") return { kind: "note", title: running ? "Checking saved memory" : "Checked saved memory" };

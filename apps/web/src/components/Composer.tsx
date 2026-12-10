@@ -13,14 +13,17 @@ import {
 import {
   createComposerState,
   insertMention,
+  insertSkill,
   matchMentionAgents,
+  matchSkills,
   type MentionAgent,
   type MentionQuery,
+  type MentionSkill,
   queryAt,
 } from "../composer-mentions.ts";
 import { celebrateThanks } from "../celebrate.ts";
 import { usePhoneLayout } from "../hooks.ts";
-import { getState, setComposing, useStore } from "../store.ts";
+import { getState, openSettings, setComposing, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
@@ -50,6 +53,8 @@ const drafts = new Map<string, Draft>();
 
 type MentionPicker = { query: MentionQuery; activeId: string | null };
 
+type PickerOption = { id: string; agent: MentionAgent; skill?: undefined } | { id: string; skill: MentionSkill; agent?: undefined };
+
 export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory }: Props) {
   const isPhone = usePhoneLayout();
   const draftKey = useStore((s) => {
@@ -70,10 +75,25 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   const listboxId = useId();
   const activeOption = useRef<HTMLDivElement>(null);
   const roster = useStore((state) => state.agents);
-  const agents = picker ? roster.filter((agent) => agent.id !== agentId) : [];
-  const matches = picker ? matchMentionAgents(agents, picker.query.text) : [];
-  const openPicker = picker && (matches.length > 0 || !picker.query.text.includes(" ")) ? picker : null;
-  const active = matches.find((agent) => agent.id === openPicker?.activeId) ?? matches[0];
+  const library = useStore((state) => state.skills);
+  const self = roster.find((agent) => agent.id === agentId);
+  const choosingSkill = picker?.query.trigger === "/";
+  const agents = picker && !choosingSkill ? roster.filter((agent) => agent.id !== agentId) : [];
+  // The / menu offers the skills that are on for this agent and that a person may invoke.
+  const skills = choosingSkill && self?.tools.skills
+    ? library.filter((skill) => !skill.problem && skill.userInvocable && self.skills.includes(skill.name))
+    : [];
+  const matches: PickerOption[] = !picker
+    ? []
+    : choosingSkill
+      ? matchSkills(skills, picker.query.text).map((skill) => ({ id: `skill-${skill.name}`, skill }))
+      : matchMentionAgents(agents, picker.query.text).map((agent) => ({ id: agent.id, agent }));
+  const openPicker = !picker
+    ? null
+    : choosingSkill
+      ? matches.length > 0 || picker.query.text === "" ? picker : null
+      : matches.length > 0 || !picker.query.text.includes(" ") ? picker : null;
+  const active = matches.find((option) => option.id === openPicker?.activeId) ?? matches[0];
   const optionId = (id: string) => `${listboxId}-${id}`;
 
   const saveDraft = (state: EditorState | undefined, nextFiles: File[]) => {
@@ -152,18 +172,18 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
     });
   };
 
-  const chooseAgent = (agent: MentionAgent) => {
+  const choose = (option: PickerOption) => {
     const editor = editorRef.current;
     if (!editor) return;
     const query = queryAt(editor.state);
     if (!query) return;
-    editor.dispatch(insertMention(editor.state, query, agent));
+    editor.dispatch(option.skill ? insertSkill(editor.state, query, option.skill) : insertMention(editor.state, query, option.agent));
     editor.focus();
     setPicker(null);
   };
 
   const onEnter = () => {
-    if (active) chooseAgent(active);
+    if (openPicker && active) choose(active);
     else submit();
   };
 
@@ -172,6 +192,10 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
       if (event.key === "Escape") {
         event.stopPropagation();
         setPicker(null);
+        return true;
+      }
+      if (active && event.key === "Tab") {
+        choose(active);
         return true;
       }
       if (active && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -218,24 +242,45 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
       {openPicker && (
         <div className="composer-mention-picker" onMouseDown={(event) => event.preventDefault()}>
           {matches.length > 0 ? (
-            <div id={listboxId} role="listbox" aria-label="Mention an agent">
-              {matches.map((agent) => (
+            <div id={listboxId} role="listbox" aria-label={choosingSkill ? "Use a skill" : "Mention an agent"}>
+              {matches.map((option) => (
                 <div
-                  key={agent.id}
-                  id={optionId(agent.id)}
-                  ref={agent === active ? activeOption : undefined}
+                  key={option.id}
+                  id={optionId(option.id)}
+                  ref={option === active ? activeOption : undefined}
                   role="option"
-                  aria-selected={agent === active}
-                  className="composer-mention-option"
+                  aria-selected={option === active}
+                  className={`composer-mention-option${option.skill ? " skill" : ""}`}
                   onMouseMove={() => {
-                    if (agent !== active) setPicker({ ...openPicker, activeId: agent.id });
+                    if (option !== active) setPicker({ ...openPicker, activeId: option.id });
                   }}
-                  onClick={() => chooseAgent(agent)}
+                  onClick={() => choose(option)}
                 >
-                  <AgentAvatar agent={agent} size={28} state="idle" />
-                  <span>{agent.name}</span>
+                  {option.skill ? (
+                    <>
+                      <span className="composer-skill-icon" aria-hidden="true">
+                        <Icon name="spark" size={16} />
+                      </span>
+                      <span className="composer-skill-text">
+                        <span className="composer-skill-name">/{option.skill.name}</span>
+                        <span className="composer-skill-description">{option.skill.description}</span>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <AgentAvatar agent={option.agent} size={28} state="idle" />
+                      <span>{option.agent.name}</span>
+                    </>
+                  )}
                 </div>
               ))}
+            </div>
+          ) : choosingSkill ? (
+            <div className="composer-mention-empty" role="status">
+              {self && !self.tools.skills ? `Skills are off for ${self.name}. ` : `No skills are on for ${self?.name ?? "this agent"}. `}
+              <button type="button" className="link-button" onClick={() => openSettings({ section: "skills" })}>
+                Open skills
+              </button>
             </div>
           ) : (
             <div className="composer-mention-empty" role="status">

@@ -14,6 +14,9 @@ about what it should help with.
 ├─ avatar.png      the agent's picture, when its avatar is one (or .jpg, .webp, .gif)
 ├─ workspace/      the agent's working folder
 └─ home/           the agent's home folder
+
+~/.staf/people/<person-id>/skills/<name>/
+└─ SKILL.md        one of the person's skills, with any scripts and notes beside it
 ```
 
 Each person in the household has their own agents. The owner's person ID is `default`.
@@ -21,7 +24,7 @@ The agent ID is the folder name. It uses lowercase letters, digits, and dashes, 
 `travel` or `kids-homework`.
 
 **The workspace** is where the agent works. The agent can create, edit, and run files
-there: notes, scripts, skills, and outputs such as reports. Files that the agent makes
+there: notes, scripts, and outputs such as reports. Files that the agent makes
 stay there between conversations.
 
 **The home folder** is the
@@ -581,7 +584,61 @@ Staf reads usage from the provider when a view shows it and keeps the reading fo
 minute. A turn spends part of the plan, so the next view reads it again. The refresh
 button in Settings reads it at once. Providers that bill by the token show no usage.
 
+## Skills
+
+A skill is a saved method for a kind of task, such as planning a week of dinners or
+writing the monthly budget summary. Skills use the open Agent Skills format, so a skill
+written for Claude Code, Codex, Hermes, or OpenClaw works in Staf as it is.
+
+Each skill is a folder with a `SKILL.md` file:
+
+```markdown
+---
+name: meal-plan
+description: Plans the week's dinners around what is in the pantry. Use when someone asks what to cook.
+---
+
+# Meal plan
+
+1. Ask how many people are eating each night.
+2. Check the pantry list in references/pantry.md.
+```
+
+The folder can also hold scripts and notes that the instructions point to.
+
+**Your skills belong to you.** They live in `~/.staf/people/<person-id>/skills/`, and
+another person in the household never sees them. Turn each skill on for the agents that
+should use it.
+
+**Add a skill** in Settings → Skills. Choose **New skill** to write one, **Import a
+folder** to add a skill's folder, or **Import SKILL.md** for a skill with only that file.
+A new skill turns on for the agent that is open. To turn a skill on or off for an agent,
+select the agent's name under the skill. Installing a skill from a URL or a registry is
+**Planned**.
+
+**Use a skill** by typing `/` anywhere in a message. A menu lists the skills that are on
+for the agent. Keep typing to narrow it, then press Enter or Tab, or click the skill. You
+can name several skills in one message, such as "Use /meal-plan and /groceries for
+Sunday." The agent also loads a skill without being asked when a task clearly matches the
+skill's description, so write descriptions that say when to use the skill.
+
+**Agents change skills when you ask.** Ask an agent to save something that it just worked
+out as a skill, or to fix a skill, and it does so. A skill that an agent creates turns on
+for it, and it can edit only skills that are on for it. Agents never change skills on their
+own: when a skill misled one, it tells you and offers a fix. Scheduled runs cannot change
+skills. Each change shows as a step in the answer. Agents
+cannot delete skills. Delete one in Settings, which moves it to Staf's trash folder.
+
+Two optional lines in the frontmatter change who can start a skill:
+
+- `user-invocable: false` hides the skill from the `/` menu.
+- `disable-model-invocation: true` stops agents from loading it on their own, so it runs
+  only when you invoke it.
+
+To turn skills off for an agent entirely, turn off **Skills** in its **Tools**.
+
 ## What Staf adds to the instructions
 
 Each run gets Staf's own short guidance first (answer first, use Markdown, the current
-date and time zone), then the agent's `AGENTS.md`.
+date and time zone), then the agent's `AGENTS.md`. When the agent's **Skills** tool is on,
+the list of its skills follows, with each one's name and description.

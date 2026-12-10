@@ -300,6 +300,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         workspace: request.cwd,
         home: join(dirname(request.cwd), "home"),
         writable: request.access.writableFolders,
+        readable: request.access.readableFolders ?? [],
         network: request.access.network,
       }, access);
       const target = await this.target(request.model, request.signal);
@@ -333,6 +334,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const tools: ToolContext = {
         shell,
         roots: [folders.workspace, folders.home, folders.temp, ...folders.writable],
+        readOnlyRoots: folders.readable,
         home: folders.home,
         tempDir: folders.temp,
         tempMount: this.sandbox().kind === "bubblewrap" && !fullAccess ? "/tmp" : undefined,
@@ -1150,6 +1152,7 @@ function environment(folders: ShellPaths, fullAccess: boolean): string {
     `- Workspace, where commands start: ${folders.workspace}`,
     `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
     ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
+    ...(folders.readable.length ? [`- Folders that you may read but not change: ${folders.readable.join(", ")}`] : []),
     `- Network: ${fullAccess ? "full host access" : folders.network ? "public HTTP and HTTPS through Staf's proxy" : "off"}.`,
     "- The temporary folder ($TMPDIR) and any processes end with this turn.",
     fullAccess

@@ -15,6 +15,8 @@ export interface ShellPaths {
   temp: string;
   /** Other folders that the agent was granted. */
   writable: string[];
+  /** Folders that the agent may read but not change, such as the person's skills. */
+  readable: string[];
   network: boolean;
 }
 
@@ -42,7 +44,7 @@ export class AgentShell {
 
   constructor(
     private readonly runner: ScriptRunner,
-    private readonly folders: { workspace: string; home: string; writable: string[]; network: boolean },
+    private readonly folders: { workspace: string; home: string; writable: string[]; readable?: string[]; network: boolean },
     private readonly access?: CommandAccess,
     private readonly limits?: { headChars?: number; tailChars?: number; maxSpillBytes?: number },
   ) {}
@@ -147,18 +149,21 @@ export class AgentShell {
     mkdirSync(this.folders.home, { recursive: true, mode: 0o700 });
     // Keep the path short and outside every folder that the agent can write.
     const temp = realpathSync(mkdtempSync(process.platform === "darwin" ? "/private/tmp/staf-turn-" : "/tmp/staf-turn-"));
-    const existing = this.folders.writable.flatMap((folder) => {
+    const existing = (folders: readonly string[]) => folders.flatMap((folder) => {
       try {
         return [realpathSync(folder)];
       } catch {
         return [];
       }
     });
+    const writable = existing(this.folders.writable);
     this.prepared = {
       workspace: realpathSync(this.folders.workspace),
       home: realpathSync(this.folders.home),
       temp,
-      writable: existing,
+      writable,
+      // A folder that the agent may write needs no read-only copy.
+      readable: existing(this.folders.readable ?? []).filter((folder) => !writable.includes(folder)),
       network: this.folders.network,
     };
     return this.prepared;

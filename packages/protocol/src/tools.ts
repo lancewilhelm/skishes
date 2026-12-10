@@ -4,6 +4,7 @@ export type StafToolId =
   | "reactions"
   | "image_generation"
   | "memory"
+  | "skills"
   | "conversation_search"
   | "scheduled_tasks"
   | "app_records"
@@ -68,6 +69,14 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     name: "Memory",
     description: "Read and update this agent's saved About you and Agent notes blocks across conversations.",
     mcpTools: ["memory"],
+    defaultEnabled: true,
+  },
+  {
+    id: "skills",
+    name: "Skills",
+    description:
+      "Load the skills that you turned on for this agent when a task matches them, and create or edit skills in your library. Skills that the agent makes are turned on for it.",
+    mcpTools: ["skill_view", "skill_manage"],
     defaultEnabled: true,
   },
   {

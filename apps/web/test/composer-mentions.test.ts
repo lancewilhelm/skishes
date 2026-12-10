@@ -4,7 +4,9 @@ import { TextSelection } from "prosemirror-state";
 import {
   createComposerState,
   insertMention,
+  insertSkill,
   matchMentionAgents,
+  matchSkills,
   type MentionAgent,
   queryAt,
 } from "../src/composer-mentions.ts";
@@ -55,4 +57,42 @@ test("treats a mention as one unit and restores it with undo and redo", () => {
   state = state.apply(state.tr.insertText("\nCould you help?"));
   state = state.apply(state.tr.delete(0, 1));
   expect(state.doc.textContent).toBe(" \nCould you help?");
+});
+
+test("opens a skill query after / anywhere in the message, but not inside a word or a path", () => {
+  const at = (text: string, caret = text.length) => {
+    const state = createComposerState();
+    const typed = state.tr.insertText(text);
+    return queryAt(state.apply(typed.setSelection(TextSelection.create(typed.doc, caret))));
+  };
+  expect(at("/")).toEqual({ trigger: "/", start: 0, end: 1, text: "" });
+  expect(at("plan dinner with /me")).toMatchObject({ trigger: "/", text: "me" });
+  expect(at("plan (/meal) now", "plan (/me".length)).toEqual({ trigger: "/", start: 6, end: 11, text: "me" });
+  expect(at("and/or")).toBeNull();
+  expect(at("look in /usr/bin")).toBeNull();
+  expect(at("/meal plan")).toBeNull();
+});
+
+test("matches skills by name first, with hyphens as spaces, then by description", () => {
+  const skills = [
+    { name: "weekly-review", description: "Reviews the week's plans." },
+    { name: "meal-plan", description: "Plans dinners." },
+    { name: "groceries", description: "Builds a shopping list for the meal plan." },
+  ];
+  expect(matchSkills(skills, "").map(({ name }) => name)).toEqual(["groceries", "meal-plan", "weekly-review"]);
+  expect(matchSkills(skills, "meal").map(({ name }) => name)).toEqual(["meal-plan", "groceries"]);
+  expect(matchSkills(skills, "meal plan").map(({ name }) => name)).toEqual(["meal-plan", "groceries"]);
+  expect(matchSkills(skills, "wr").map(({ name }) => name)).toEqual(["weekly-review"]);
+  expect(matchSkills(skills, "zzz")).toEqual([]);
+});
+
+test("inserts a skill as one unit that sends as /name", () => {
+  let state = createComposerState();
+  state = state.apply(state.tr.insertText("use /me please"));
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, "use /me".length)));
+  const query = queryAt(state);
+  if (!query) throw new Error("Expected a skill query");
+  state = state.apply(insertSkill(state, query, { name: "meal-plan", description: "Plans dinners." }));
+  expect(state.doc.textContent).toBe("use /meal-plan please");
+  expect(queryAt(state)).toBeNull();
 });

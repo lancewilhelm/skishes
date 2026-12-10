@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { compactionBudget, isMcpToolEnabled, type CompactionSettings, type TokenUsage } from "@staf/protocol";
+import { compactionBudget, invokedSkillNames, isMcpToolEnabled, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@staf/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
@@ -35,6 +35,7 @@ import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { StafTools } from "./staf-tools.ts";
 import type { HostLog } from "./host-log.ts";
+import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta, type StoredThread } from "./store.ts";
 
 export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
@@ -179,6 +180,7 @@ export class ChatService {
     private readonly getStafTools: (() => StafTools) | null = null,
     private readonly apps: Apps | null = null,
     private readonly log: HostLog | null = null,
+    private readonly skills: SkillLibrary | null = null,
   ) {}
 
   listThreads(personId = DEFAULT_PERSON_ID): ThreadSummary[] {
@@ -1037,6 +1039,8 @@ export class ChatService {
     }
     const trigger = options.trigger ?? "chat";
     let promptText = text;
+    const invoked = this.invokedSkills(agent, text);
+    if (invoked.length) promptText = `${invokedSkillsNote(invoked, (name) => this.skills!.folder(agent.personId, name))}\n\n${promptText}`;
     if (workspacePaths.length) {
       const files = pendingAttachments.map((item, i) =>
         `${workspacePaths[i]} (${item.mimeType}, ${formatBytes(item.sizeBytes)})`
@@ -1205,6 +1209,7 @@ export class ChatService {
         chatInstructions(agent, new Date(sessionStartedAt), memorySnapshot ?? "", {
           imageGenerationAvailable: this.getStafTools?.().isImageGenerationAvailable() ?? false,
         }),
+        ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent))] : []),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && canReact(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
         ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : []),
@@ -1255,6 +1260,20 @@ export class ChatService {
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
     return { userMessage, assistantMessage };
+  }
+
+  /** The skills in the person's library that are turned on for an agent. */
+  private agentSkills(agent: Agent): SkillSummary[] {
+    if (!this.skills) return [];
+    const enabled = new Set(agent.skills);
+    return this.skills.list(agent.personId).filter((skill) => enabled.has(skill.name));
+  }
+
+  /** The skills that a message invokes with /name, among those that the person may invoke for this agent. */
+  private invokedSkills(agent: Agent, text: string): SkillDetail[] {
+    if (!this.skills || !agent.tools.skills || !text.includes("/")) return [];
+    const available = new Set(this.agentSkills(agent).filter((skill) => !skill.problem && skill.userInvocable).map((skill) => skill.name));
+    return invokedSkillNames(text, available).flatMap((name) => this.skills!.get(agent.personId, name) ?? []);
   }
 
   /** Loads an agent, and turns a settings problem into an error that the person can read. */

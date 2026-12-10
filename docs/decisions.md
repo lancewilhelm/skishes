@@ -3,6 +3,41 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-10. Add skills in the Agent Skills format, owned by each person
+
+Agents can now use skills: folders with a `SKILL.md` file in the open Agent Skills format,
+which Hermes Agent, OpenClaw, Codex, OpenCode, Goose, and Claude Code all read. Using the
+same format means that skills from those projects install in Staf unchanged.
+
+- **Each person owns a library and turns skills on per agent.** Skills do not cross between
+  people. One library per person, rather than one per agent, lets an agent share a skill
+  with the person's other agents. Per-agent toggles keep each agent's list short.
+- **Agents read, write, and edit skills,** through `skill_view` and `skill_manage`. Their
+  commands can read the library, to run a skill's scripts, but cannot write it. That way,
+  every change goes through a tool that checks the format, and the change shows as a step.
+  Agents cannot delete skills.
+- **The person starts every skill change.** An agent changes a skill only when the person
+  asks in a chat. It does not save or fix skills on its own, and when a skill misled it, it
+  says so and offers a fix. Scheduled runs, scheduled scripts, and turns that another agent
+  started cannot change skills at all. Skills are instructions that the person's other
+  agents follow, so a change that nobody asked for, or one written after reading an
+  untrusted email, could reach every agent that uses the skill.
+- **`/` works anywhere in the message box,** not only at the start, as Codex's and
+  OpenClaw's inline skill references do. The menu inserts a skill as one unit, and only
+  names of skills that are on for the agent count, so a path such as `/usr/bin` never
+  loads anything.
+- **Invoked skills go in the message, not the instructions.** Like Hermes, Staf adds the
+  skill's text before the person's message, so the instructions stay the same between
+  turns.
+- **The list asks the agent to load a skill when a task clearly matches,** as Codex does.
+  Hermes tells its agent to load any skill that is even partly relevant, and to update
+  skills after most sessions. That costs tokens and fills the library with near-duplicates,
+  which Hermes then needs a curator, a consolidation pass, and rollback to clean up. Staf
+  has no background review and no curator.
+- **Installing from a URL or a registry is planned.** Most published skills live on GitHub,
+  skills.sh, or ClawHub, so the person should be able to install one without downloading
+  it first. How that fits the rule against network calls is in open-questions.md.
+
 ## 2026-12-10. Add a bubble style for bot avatars, drawn as solids in SVG
 
 A bot can now be drawn in a **Bubble** style: a glossy body that turns in three

@@ -79,6 +79,13 @@ export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: 
     (proxyPort === undefined ? "" :
       `(allow network-outbound (remote tcp "localhost:${proxyPort}"))\n` +
       `(allow mach-lookup (global-name "com.apple.trustd" "com.apple.trustd.agent" "com.apple.SecurityServer" "com.apple.TrustEvaluationAgent"))\n`);
-  const bindings = folders.flatMap((folder, index) => ["-D", `${names[index]}=${folder}`]);
-  return ["/usr/bin/sandbox-exec", ...bindings, "-p", policy, "/bin/sh", "-c", command];
+  const readable = paths.readable.map((_, index) => `R${index}`);
+  const policyWithReads = readable.length
+    ? policy + `(allow file-read* file-map-executable (subpath ${readable.map((name) => `(param "${name}")`).join(" ")}))\n`
+    : policy;
+  const bindings = [
+    ...folders.flatMap((folder, index) => ["-D", `${names[index]}=${folder}`]),
+    ...paths.readable.flatMap((folder, index) => ["-D", `${readable[index]}=${folder}`]),
+  ];
+  return ["/usr/bin/sandbox-exec", ...bindings, "-p", policyWithReads, "/bin/sh", "-c", command];
 }

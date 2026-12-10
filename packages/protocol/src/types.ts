@@ -638,6 +638,8 @@ export interface AgentSummary {
   writableFolders: string[];
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
+  /** The names of the person's skills that are turned on for this agent. */
+  skills: string[];
 }
 
 /** Fields that the API can change on an agent. */
@@ -656,6 +658,8 @@ export interface AgentInput {
   tools?: Partial<Record<StafToolId, boolean>>;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
+  /** The names of the person's skills to turn on for this agent. */
+  skills?: string[];
 }
 
 export interface HarnessInfo {
@@ -1004,6 +1008,8 @@ export type StreamEvent =
   | { type: "apps.changed"; agentId: string }
   /** A record in one of an agent's apps was written or deleted, by its page or by the agent. */
   | { type: "app.records.changed"; agentId: string; slug: string; collection: string }
+  /** A skill in the person's library was added, changed, or removed. */
+  | { type: "skills.changed" }
   /** Active memories or memory proposals changed for an agent. */
   | { type: "memories.changed"; agentId: string; threadId?: string | null }
   /** Interactive approvals or secret requests were created or resolved. `requests` holds them as they are now. */

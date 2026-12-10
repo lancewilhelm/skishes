@@ -57,6 +57,7 @@ import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { ConfettiLab } from "./ConfettiLab.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
+import { SkillsPane } from "./SkillsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
 import { ModelPickerField } from "./ModelPicker.tsx";
@@ -133,6 +134,14 @@ export function Settings({ view }: { view: SettingsView }) {
             >
               <Icon name="lock" size={16} />
               Secrets
+            </button>
+            <button
+              type="button"
+              className={activeSection === "skills" ? "active" : ""}
+              onClick={() => openSettings({ section: "skills" })}
+            >
+              <Icon name="note" size={16} />
+              Skills
             </button>
             <button
               type="button"
@@ -222,6 +231,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "integrations" && <IntegrationsPane isOwner={isOwner} />}
             {activeSection === "notifications" && <NotificationsPane />}
             {activeSection === "secrets" && <SecretsPane />}
+            {activeSection === "skills" && <SkillsPane />}
             {activeSection === "agents" && <AgentsPane />}
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}

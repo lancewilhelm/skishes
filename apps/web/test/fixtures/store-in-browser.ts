@@ -107,6 +107,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       return json([]);
     case "/api/agents":
       return json([]);
+    case "/api/skills":
+      return json([]);
     case "/api/preferences":
       return json(DEFAULT_PREFERENCES);
     case "/api/integrations":

@@ -20,6 +20,8 @@ export interface ToolContext {
   shell: AgentShell;
   /** The real paths that file tools may use: the workspace first, then the home folder and granted folders. */
   roots: string[];
+  /** Real paths that file tools may read but not change, such as the person's skills. */
+  readOnlyRoots?: string[];
   home: string;
   tempDir?: string;
   tempMount?: string;
@@ -214,7 +216,7 @@ export async function runTool(name: string, args: Record<string, unknown>, conte
 async function terminal(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
   const command = requireString(args, "command");
   const seconds = Math.min(MAX_TIMEOUT_S, Math.max(1, optionalNumber(args, "timeout") ?? DEFAULT_TIMEOUT_S));
-  const workdir = typeof args.workdir === "string" && args.workdir ? resolvePath(context, args.workdir) : undefined;
+  const workdir = typeof args.workdir === "string" && args.workdir ? resolvePath(context, args.workdir, "read") : undefined;
   const result = await context.shell.run(command, { ...(workdir ? { cwd: workdir } : {}), timeoutMs: seconds * 1000, signal: context.signal });
   const status = result.timedOut
     ? `Staf stopped the command after ${seconds} seconds.`
@@ -230,7 +232,7 @@ async function terminal(args: Record<string, unknown>, context: ToolContext): Pr
 }
 
 function readFile(args: Record<string, unknown>, context: ToolContext): string {
-  const path = resolvePath(context, requireString(args, "path"));
+  const path = resolvePath(context, requireString(args, "path"), "read");
   const stat = statOrThrow(path, args.path);
   if (stat.isDirectory()) {
     const entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
@@ -291,7 +293,7 @@ function patch(args: Record<string, unknown>, context: ToolContext): string {
 
 function searchFiles(args: Record<string, unknown>, context: ToolContext): string {
   const pattern = requireString(args, "pattern");
-  const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".");
+  const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".", "read");
   const baseStat = statOrThrow(base, args.path ?? ".");
   const limit = Math.min(200, Math.max(1, optionalNumber(args, "limit") ?? 50));
   const anywhere = (glob: string) => new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
@@ -358,7 +360,7 @@ function* walk(folder: string, context: ToolContext): Generator<string> {
  * Turns a path from the model into a real path inside the folders that the agent can use.
  * Symbolic links are resolved first, so a link cannot lead outside them.
  */
-export function resolvePath(context: ToolContext, input: string): string {
+export function resolvePath(context: ToolContext, input: string, mode: "read" | "write" = "write"): string {
   let expanded = input === "~" ? context.home : input.startsWith("~/") ? join(context.home, input.slice(2)) : input;
   const alreadyTempDir =
     context.tempDir !== undefined && (input === context.tempDir || input.startsWith(context.tempDir + sep));
@@ -389,7 +391,12 @@ export function resolvePath(context: ToolContext, input: string): string {
   } catch {
     throw new ToolError(`${input} is a link to a file that does not exist.`);
   }
-  if (!context.roots.some((root) => real === root || real.startsWith(root + sep))) {
+  const inside = (roots: readonly string[]) => roots.some((root) => real === root || real.startsWith(root + sep));
+  if (!inside(context.roots)) {
+    if (mode === "read" && inside(context.readOnlyRoots ?? [])) return real;
+    if (inside(context.readOnlyRoots ?? [])) {
+      throw new ToolError(`${input} is read-only for file tools. Change skills with skill_manage.`);
+    }
     throw new ToolError(`${input} is outside the folders that you can use: ${context.roots.join(", ")}.`);
   }
   return real;

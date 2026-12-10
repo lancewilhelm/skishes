@@ -42,9 +42,11 @@ test("other systems run scheduled scripts only when the owner opts in", () => {
 });
 
 test("an agent's Linux sandbox exposes the proxy and keeps its own network namespace", () => {
-  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/staf-turn-1", writable: ["/media/photos"], network: false };
+  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/staf-turn-1", writable: ["/media/photos"], readable: ["/s/skills"], network: false };
   const offline = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls");
   const pairs = (flag: string) => offline.flatMap((value, index) => (value === flag ? [`${offline[index + 1]} -> ${offline[index + 2]}`] : []));
+
+  expect(pairs("--ro-bind")).toContain("/s/skills -> /s/skills");
 
   expect(pairs("--bind")).toEqual([
     "/tmp/staf-turn-1 -> /tmp",

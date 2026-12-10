@@ -38,6 +38,8 @@ import {
   type SaveGoogleCredentialsRequest,
   type ScheduledTask,
   type SecretSummary,
+  type SkillDetail,
+  type SkillSummary,
   type SetSecretRequest,
   type LocalSpeechVoice,
   type StafToolId,
@@ -108,6 +110,8 @@ export interface State {
   pendingRequests: Record<string, PendingRequest[]>;
   /** Safe metadata for person-scoped secrets saved on the host. */
   secrets: SecretSummary[];
+  /** The person's skill library. Agents list the ones that are turned on for them. */
+  skills: SkillSummary[];
   /** Status of person-scoped integrations (such as Gmail). */
   integrations: IntegrationsSummary | null;
   mcpSettings: McpSettings | null;
@@ -180,6 +184,7 @@ export type SettingsView =
   | { section: "integrations" }
   | { section: "notifications" }
   | { section: "secrets" }
+  | { section: "skills" }
   | { section: "agents" }
   | { section: "appearance" }
   | { section: "voice" }
@@ -291,6 +296,7 @@ let state: State = {
   proposals: {},
   pendingRequests: {},
   secrets: [],
+  skills: [],
   integrations: null,
   mcpSettings: null,
   mcpSettingsError: null,
@@ -925,6 +931,99 @@ export async function saveSecret(input: SetSecretRequest): Promise<boolean> {
     return true;
   } catch (error) {
     report(error);
+    return false;
+  }
+}
+
+export async function loadSkills(): Promise<void> {
+  const newest = startLoad("skills");
+  try {
+    const skills = await api.listSkills();
+    if (newest()) set({ skills });
+  } catch (error) {
+    report(error);
+  }
+}
+
+/** Loads one skill with its SKILL.md text, for the editor. */
+export async function fetchSkill(name: string): Promise<SkillDetail | null> {
+  try {
+    return await api.getSkill(name);
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+/** Makes a new skill, or saves a skill's SKILL.md, and returns it. Errors go to the caller, so the editor can show them. */
+export async function saveSkill(name: string | null, content: string): Promise<SkillDetail> {
+  const skill = name ? await api.saveSkill(name, { content }) : await api.createSkill({ content });
+  await loadSkills();
+  return skill;
+}
+
+/** Adds a skill from a picked folder or SKILL.md file. Asks before it replaces a skill of the same name. */
+export async function importSkill(files: readonly { path: string; file: Blob }[]): Promise<SkillDetail | null> {
+  set({ error: null });
+  try {
+    const skill = await api.importSkill(files);
+    await loadSkills();
+    return skill;
+  } catch (error) {
+    if (!(error instanceof StafApiError) || error.status !== 409) {
+      report(error);
+      return null;
+    }
+    const replace = await confirmAction({
+      title: "Replace the skill?",
+      body: `${error.message} Staf moves the current copy to its trash folder.`,
+      confirmLabel: "Replace",
+      danger: true,
+    });
+    if (!replace) return null;
+    try {
+      const skill = await api.importSkill(files, { replace: true });
+      await loadSkills();
+      return skill;
+    } catch (retry) {
+      report(retry);
+      return null;
+    }
+  }
+}
+
+export async function deleteSkill(name: string): Promise<boolean> {
+  const confirmed = await confirmAction({
+    title: `Delete the skill ${name}?`,
+    body: "Staf turns it off for every agent and moves its folder to the trash folder on the host.",
+    confirmLabel: "Delete",
+    danger: true,
+  });
+  if (!confirmed) return false;
+  try {
+    await api.deleteSkill(name);
+    await Promise.all([loadSkills(), loadAgents()]);
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+/** Turns one skill on or off for one agent. */
+export async function setAgentSkill(agentId: string, name: string, on: boolean): Promise<boolean> {
+  const agent = state.agents.find((item) => item.id === agentId);
+  if (!agent) return false;
+  const skills = on ? [...new Set([...agent.skills, name])] : agent.skills.filter((skill) => skill !== name);
+  // Show the change at once. The reload below brings the saved list.
+  set((current) => ({ agents: current.agents.map((item) => (item.id === agentId ? { ...item, skills } : item)) }));
+  try {
+    await api.updateAgent(agentId, { skills });
+    await loadAgents();
+    return true;
+  } catch (error) {
+    report(error);
+    await loadAgents().catch(() => {});
     return false;
   }
 }
@@ -1907,6 +2006,9 @@ function apply(event: StreamEvent): void {
         void loadThread(event.threadId);
       }
       return;
+    case "skills.changed":
+      void loadSkills();
+      return;
     case "secrets.changed":
       if (state.settings?.section === "secrets" || state.secrets.length > 0) {
         void loadSecrets();
@@ -1987,6 +2089,7 @@ function showSignIn(): void {
     proposals: {},
     pendingRequests: {},
     secrets: [],
+    skills: [],
     integrations: null,
     mcpSettings: null,
     mcpSettingsError: null,
@@ -2326,6 +2429,7 @@ function loadEverything(): void {
   void loadThreads().catch(report);
   void loadHarnesses().catch(() => {});
   void loadAgents({ openView: true }).catch(report);
+  void loadSkills();
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
   reloadMcp();

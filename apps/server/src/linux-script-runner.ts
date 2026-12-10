@@ -71,6 +71,7 @@ export function bubblewrapShellCommand(
   proxy?: { dir: string; runtime: string; relay: string[] },
 ): string[] {
   const writable = [paths.workspace, paths.home, ...paths.writable].flatMap((path) => ["--bind", path, path]);
+  const readable = paths.readable.flatMap((path) => ["--ro-bind", path, path]);
   return [
     bwrap,
     ...ISOLATION,
@@ -79,6 +80,7 @@ export function bubblewrapShellCommand(
     "--ro-bind-try", "/opt", "/opt",
     "--bind", paths.temp, "/tmp",
     ...(proxy ? ["--ro-bind", proxy.runtime, proxy.runtime, "--ro-bind", proxy.dir, proxy.dir] : []),
+    ...readable,
     ...writable,
     "--chdir", cwd,
     "--remount-ro", "/",

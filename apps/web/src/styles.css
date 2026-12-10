@@ -2369,6 +2369,67 @@ textarea:focus-visible {
   background: var(--active);
 }
 
+.composer-skill {
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--active);
+  color: var(--link);
+  font-weight: 500;
+}
+
+.composer-skill.ProseMirror-selectednode {
+  outline: 2px solid var(--link);
+}
+
+.composer-mention-option.skill {
+  align-items: flex-start;
+  padding-block: 7px;
+}
+
+.composer-skill-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--active);
+  color: var(--muted);
+}
+
+.composer-skill-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.composer-skill-name {
+  color: var(--text);
+}
+
+.composer-skill-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.composer-mention-empty .link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.message-skill {
+  font-weight: 600;
+}
+
 .composer-files {
   display: flex;
   flex-wrap: wrap;
@@ -5448,6 +5509,77 @@ button.link {
 
 .secret-row-hint {
   font-family: var(--code-font);
+}
+
+.skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skill-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.skill-editor textarea {
+  width: 100%;
+  min-height: 280px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--code-font);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.skill-row {
+  align-items: flex-start;
+}
+
+.skill-description,
+.skill-problem {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.skill-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.skill-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.skill-agent.on {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.skill-row-buttons {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 760px) {

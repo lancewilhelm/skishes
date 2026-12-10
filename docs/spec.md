@@ -106,11 +106,13 @@ staf/
 ├─ backups/before-<version>/ the database as it was before each update
 ├─ auth/                    ChatGPT sign-in and API provider settings
 ├─ logs/                    the host log (host.jsonl) and the service's output (staf.log)
-└─ people/<person-id>/agents/<agent-id>/
-   ├─ agent.json            settings; outside the sandbox, edited via Staf or `update_my_profile`
-   ├─ AGENTS.md             instructions; outside the sandbox, edited via Staf or `update_my_profile`
-   ├─ avatar.<ext>          the agent's uploaded picture, if it has one
-   └─ workspace/            the agent's working folder: notes, scripts, skills, outputs
+└─ people/<person-id>/
+   ├─ skills/<name>/        the person's skill library; agents read it, and change it with skill_manage
+   └─ agents/<agent-id>/
+      ├─ agent.json         settings; outside the sandbox, edited via Staf or `update_my_profile`
+      ├─ AGENTS.md          instructions; outside the sandbox, edited via Staf or `update_my_profile`
+      ├─ avatar.<ext>       the agent's uploaded picture, if it has one
+      └─ workspace/         the agent's working folder: notes, scripts, outputs
 ```
 
 [deployment.md](deployment.md) describes every file, backups, remote access, and the plan for an
@@ -132,7 +134,7 @@ The web app and CLI see normalized events for text, tool activity, and turn outc
 ## Staf tools and approvals
 
 The loop calls tools for files, attachments, reactions, image generation, schedules,
-conversation search, memory, secret requests, Gmail, and Calendar. Staf identifies the
+conversation search, memory, skills, secret requests, Gmail, and Calendar. Staf identifies the
 person and agent from the turn and enforces that agent's current permissions. An action
 that needs approval, such as sending an email, waits until the person answers its card.
 
@@ -1273,6 +1275,66 @@ agent can react to the person's message, including in place of a text reply.
 - **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
   was set, which decides what the next note mentions. It stays inside the server.
 
+### Skills
+
+A skill is a saved method for a kind of task, such as planning a week of dinners. Staf uses
+the open Agent Skills format (agentskills.io), so skills from other agent tools install as
+they are. See [agents.md](agents.md#skills) for how to use them.
+
+- **Format.** A skill is a folder with a `SKILL.md` file: YAML frontmatter with a `name`
+  (lowercase letters, digits, and hyphens, matching the folder name) and a `description`
+  of what it does and when to use it, then Markdown instructions. The folder can also hold
+  `scripts/`, `references/`, and `assets/`. Two optional flags follow other harnesses:
+  `user-invocable: false` hides a skill from the `/` menu, and
+  `disable-model-invocation: true` keeps it out of the agent's list, so it loads only when
+  the person invokes it. Staf checks each skill when it lists it. A skill with a problem,
+  such as a missing description, shows its problem in Settings and is left out of the menu
+  and the agent's list.
+- **Ownership.** Each person has one library in `people/<person-id>/skills/`. Skills never
+  cross between people. A person turns each skill on for each agent, and `agent.json`
+  keeps the agent's list in `skills`. Deleting a skill moves its folder to Staf's trash
+  folder and turns it off for every agent.
+- **Settings → Skills.** It lists the library, with each skill's description, its files, and
+  a toggle for each agent. **New skill** opens an editor for `SKILL.md`. **Import a folder**
+  and **Import SKILL.md** upload a skill (up to 200 files, 1 MB each, and 8 MB in all).
+  Files that start with a dot, `__pycache__`, and `node_modules` are skipped. An import
+  with the name of an existing skill asks before it replaces the skill. A skill that a
+  person makes or imports turns on for the agent that is open.
+- **The `/` menu.** Typing `/` anywhere in the message box, at the start or after a space or
+  an opening bracket, opens a menu above the box. It lists the skills that are on for the
+  agent and that a person may invoke, and it narrows as the person types: by name first,
+  with hyphens matching spaces, then by description. Arrow keys, Enter, Tab, a click, or a
+  tap insert the skill as one unit, which the message carries as `/name`. Several skills
+  can go in one message. A `/` in a path such as `/usr/bin` closes the menu. With no skills
+  on, `/` shows a link to Settings → Skills. Sent messages show `/name` in bold.
+- **Invoking.** When a message names skills that are on for the agent, Staf adds each one's
+  `SKILL.md`, folder, and file list before the person's text, with a note that the person
+  invoked it. The saved message keeps only what the person typed.
+- **Automatic use.** The agent's instructions list the name and description of each skill
+  that is on for it, within an 8,000-character budget. Over budget, descriptions get
+  shorter first, and then skills at the end are left out with a note. The agent loads a
+  skill with `skill_view` when the person names it or a task clearly matches, and it reads
+  other files with `skill_view` and `file_path`. Because the list is in the instructions,
+  a change to the library reaches the agent on its next turn.
+- **Writing skills.** `skill_manage` creates a skill (which turns on for that agent) and
+  edits, patches, adds, or removes files in skills that are on for the agent. It cannot
+  delete a skill. The person starts every change: the instructions tell the agent to change
+  skills only when the person asks, and to offer a fix when a skill misled it rather than
+  make one. `skill_manage` refuses in scheduled runs and in turns that another agent
+  started, and scheduled scripts cannot call it. Staf has no background review of skills. Each call shows as a step, such as "Used skill meal-plan" or "Updated
+  skill meal-plan".
+- **Sandbox.** The agent's commands and file tools can read the person's skill folder, so
+  the agent can run a skill's scripts, but they cannot change it. Only `skill_manage` and
+  the web app write skills, so each change is checked.
+- **Tools.** `skills` in an agent's **Tools** (on by default) turns on `skill_view`,
+  `skill_manage`, the list in the instructions, and the `/` menu.
+- **API.** `GET` and `POST /api/skills`, `POST /api/skills/import` (multipart `file` and
+  `path` fields, `?replace=1`), and `GET`, `PUT`, and `DELETE /api/skills/:name`. Changes
+  stream a `skills.changed` event.
+- **Install from a URL or a registry (Planned).** The person will be able to install a
+  skill from a URL or a registry such as skills.sh. See open-questions.md for the network
+  rule, scanning, and source tracking.
+
 ### Agent computers in Labs
 
 The host owner enables **Settings → Labs → Agent computers**. This makes setup available.
@@ -1379,7 +1441,6 @@ These ideas have no assigned slice or release date.
 - **Sub-tasks and agent-to-agent collaboration** (studying how harnesses and hosts such
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).
-- **Skills** that people can add to their Staf agents and use across model providers.
 - **Custom agent voices** made from a short recording, with Pocket TTS's voice copying.
   See the [open question](open-questions.md#how-should-people-make-a-custom-voice-from-their-own-recording).
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic

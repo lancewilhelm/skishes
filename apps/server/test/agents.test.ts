@@ -44,12 +44,14 @@ describe("Agents", () => {
   });
 
   test("fills in defaults for settings that an older agent.json leaves out", () => {
-    const { agents, write } = setup();
+    const { agents, write, peopleRoot } = setup();
     write("older", { name: "Older", harness: "codex", model: null });
     expect(agents.get("older")!.access).toEqual({
       network: DEFAULT_SETTINGS.network,
       writableFolders: [],
+      readableFolders: [join(peopleRoot, "default", "skills")],
     });
+    expect(agents.get("older")!.skills).toEqual([]);
   });
 
   test("reads a Claude Code alias that an older agent saved as the numbered model", () => {
