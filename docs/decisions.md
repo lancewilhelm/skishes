@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Throw confetti when a person says thanks
+
+Hermes throws confetti when a person thanks it, and it makes the app feel friendly. Staf
+now does the same behind **Settings → Labs → Thank-you confetti**, which starts off. Each
+person sets the intensity in the lab's card, and the choice is saved with their
+preferences, so it follows them between devices. The web app matches the message text
+against a short list of thank-you phrases when the person sends it. It does not ask the
+model, so it costs nothing and adds no delay. Messages over 160 characters do not count,
+because those are requests that only end with thanks. The confetti is drawn on one canvas
+with no added dependency.
+
 ## 2026-12-09. Show how much of each subscription plan is used
 
 The owner had no way to see how close ChatGPT or Claude was to its limit until a turn

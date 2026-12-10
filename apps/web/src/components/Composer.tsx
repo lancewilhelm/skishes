@@ -18,6 +18,7 @@ import {
   type MentionQuery,
   queryAt,
 } from "../composer-mentions.ts";
+import { celebrateThanks } from "../celebrate.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { getState, setComposing, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
@@ -65,6 +66,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   const [dragging, setDragging] = useState(false);
   const editorRef = useRef<EditorView>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const listboxId = useId();
   const activeOption = useRef<HTMLDivElement>(null);
   const roster = useStore((state) => state.agents);
@@ -126,6 +128,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
     const editor = editorRef.current;
     const value = (editor?.state.doc.textContent ?? "").trim();
     if ((!value && files.length === 0) || running) return;
+    celebrateThanks(value, getState().preferences, form.current);
     onSend(value, files);
     drafts.delete(draftKey);
     editor?.updateState(createComposerState());
@@ -205,6 +208,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
 
   return (
     <form
+      ref={form}
       className={`composer${dragging ? " dragging" : ""}`}
       onSubmit={submit}
       onDragOver={onDragOver}

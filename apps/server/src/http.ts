@@ -8,6 +8,8 @@ import {
   type GoogleServiceId,
   isFontPreference,
   isLocalSpeechVoice,
+  CONFETTI_INTENSITY,
+  isConfettiIntensity,
   isMemoryBlock,
   isStafToolId,
   isReaction,
@@ -1648,6 +1650,16 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
   if (body.localSpeechVoice !== undefined) {
     if (!isLocalSpeechVoice(body.localSpeechVoice)) throw new ChatError(400, "Unknown local speech voice.");
     patch.localSpeechVoice = body.localSpeechVoice;
+  }
+  if (body.confetti !== undefined) {
+    if (typeof body.confetti !== "boolean") throw new ChatError(400, "confetti must be true or false.");
+    patch.confetti = body.confetti;
+  }
+  if (body.confettiIntensity !== undefined) {
+    if (!isConfettiIntensity(body.confettiIntensity)) {
+      throw new ChatError(400, `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`);
+    }
+    patch.confettiIntensity = body.confettiIntensity;
   }
   return patch;
 }

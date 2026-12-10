@@ -4,6 +4,7 @@ import {
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_PREFERENCES,
   isLocalSpeechVoice,
+  isConfettiIntensity,
   isThemePreference,
   readFontPreference,
   type Activity,
@@ -2697,6 +2698,8 @@ export class Store {
       contextStats: patch.contextStats ?? current.contextStats,
       localVoice: patch.localVoice ?? current.localVoice,
       localSpeechVoice: patch.localSpeechVoice ?? current.localSpeechVoice,
+      confetti: patch.confetti ?? current.confetti,
+      confettiIntensity: patch.confettiIntensity ?? current.confettiIntensity,
     };
     this.db
       .query(
@@ -3428,6 +3431,8 @@ function normalizePreferences(value: unknown): UserPreferences {
     contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,
     localVoice: typeof data.localVoice === "boolean" ? data.localVoice : DEFAULT_PREFERENCES.localVoice,
     localSpeechVoice: isLocalSpeechVoice(data.localSpeechVoice) ? data.localSpeechVoice : DEFAULT_PREFERENCES.localSpeechVoice,
+    confetti: typeof data.confetti === "boolean" ? data.confetti : DEFAULT_PREFERENCES.confetti,
+    confettiIntensity: isConfettiIntensity(data.confettiIntensity) ? data.confettiIntensity : DEFAULT_PREFERENCES.confettiIntensity,
   };
 }
 

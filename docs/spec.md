@@ -61,7 +61,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats** and **Local voice calls**. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
+| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -242,6 +242,16 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   them. The raw usage payload from each provider is kept only in the database for later
   analysis. Clients receive the normalized stats on each message. Per-provider usage
   views come in a later slice.
+- **Thank-you confetti.** Turn on **Settings → Labs → Thank-you confetti**, as in Hermes, and a
+  message that thanks the agent (such as "thanks!", "ty", or "you're the best") throws confetti
+  from the send button. The web app decides this from the message text alone, before it
+  sends the message, and nothing about it reaches the host or the agent. Short messages
+  count. A long request that ends with "thanks", "no thanks", and "thanks in advance" do
+  not. When the lab is on, its card shows an intensity bar of 20 steps, from Subtle to
+  Chaos, and a **Celebrate** button to try it. Each person's choice is saved with their
+  preferences. A little throws a handful from the button, more adds cannons from the sides
+  of the window, and the top of the bar adds a shower from above. With reduced motion, the
+  pieces appear where they would land and fade.
 - **Chat context stats.** Turn on **Settings → Labs → Chat context stats** to see a
   **Context** button below the composer, opposite the model picker in a thread. The button shows
   the last completed reply's context use, with a percentage when the model's limit is

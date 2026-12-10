@@ -797,6 +797,10 @@ export interface UserPreferences {
   localVoice: boolean;
   /** The voice that reads replies in a local call. */
   localSpeechVoice: LocalSpeechVoice;
+  /** Whether a thank-you message throws confetti. Off by default. */
+  confetti: boolean;
+  /** How much confetti a thank-you throws, from 1 (a pinch) to 20 (everything). */
+  confettiIntensity: number;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

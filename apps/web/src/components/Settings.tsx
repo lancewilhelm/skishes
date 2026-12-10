@@ -55,6 +55,7 @@ import { Icon } from "./Icon.tsx";
 import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
+import { ConfettiLab } from "./ConfettiLab.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
@@ -872,6 +873,7 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
           Show a Context button below the message box. Open it to see token use, cache hits, and the size of the request.
         </span>
       </Switch>
+      <ConfettiLab />
       {isOwner && <ComputersLabSettings />}
     </div>
   );

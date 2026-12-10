@@ -24,7 +24,17 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   contextStats: false,
   localVoice: false,
   localSpeechVoice: "alba",
+  confetti: false,
+  confettiIntensity: 8,
 };
+
+/** The steps of the confetti intensity bar. */
+export const CONFETTI_INTENSITY = { min: 1, max: 20 } as const;
+
+export function isConfettiIntensity(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value)
+    && value >= CONFETTI_INTENSITY.min && value <= CONFETTI_INTENSITY.max;
+}
 
 const THEME_SET = new Set<string>(THEME_PREFERENCES);
 const FONT_SET = new Set<string>(FONT_PREFERENCES);

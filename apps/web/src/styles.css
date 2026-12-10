@@ -3780,6 +3780,221 @@ button.link {
   margin: 0;
 }
 
+/* Thank-you confetti in Labs: an intensity bar and a button that share a tray. */
+.confetti-tray {
+  --cf-fg: #111113;
+  --cf-fg-2: #6b6b73;
+  --cf-off: #dcdce1;
+  --cf-surface: #fff;
+  --cf-tray: #f1f1f3;
+  --cf-on: #fff;
+  --cf-hover: #2a2a2e;
+  --cf-ease: cubic-bezier(.22, 1, .36, 1);
+  /* A spring that lands a little past and comes back: a tick popping into a piece of confetti. */
+  --cf-pop: linear(0, 0.0236, 0.0855, 0.1735, 0.2771, 0.3878, 0.4988, 0.6052, 0.7031, 0.7903, 0.8655, 0.9282, 0.9788, 1.0178, 1.0464, 1.0658, 1.0775, 1.0828, 1.0831, 1.0796, 1.0733, 1.0652, 1.0562, 1.0469, 1.0378, 1.0292, 1.0214, 1.0145, 1.0087, 1.004, 1.0002, 0.9973, 0.9953, 0.994, 0.9933, 0.993, 0.9932, 0.9936, 0.9942, 0.9949, 0.9957, 0.9964, 0.9972, 0.9979, 1);
+  display: grid;
+  gap: 6px;
+  width: min(300px, 100%);
+  padding: 6px;
+  border-radius: 24px;
+  background: var(--cf-tray);
+  color: var(--cf-fg);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: -.005em;
+  -webkit-tap-highlight-color: transparent;
+  will-change: transform;
+}
+
+.confetti-tray *,
+.confetti-tray *::before,
+.confetti-tray *::after {
+  box-sizing: border-box;
+}
+
+/* On a dark page the tray is a shade darker than the page, the panel a shade lighter, and the button turns light. */
+:root[data-theme="dark"] .confetti-tray {
+  --cf-fg: #f2f2f2;
+  --cf-fg-2: #a3a3a6;
+  --cf-off: #47474c;
+  --cf-surface: #2b2b2e;
+  --cf-tray: #111112;
+  --cf-on: #111113;
+  --cf-hover: #d8d8dc;
+}
+
+.confetti-panel {
+  border-radius: 18px;
+  background: var(--cf-surface);
+  box-shadow: 0 1px 1.5px rgb(17 17 19 / .05), 0 3px 8px -4px rgb(17 17 19 / .06);
+}
+
+.confetti-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px 0;
+}
+
+.confetti-label {
+  font-weight: 500;
+}
+
+/* Every name stands in the same place, against the right edge. */
+.confetti-level {
+  display: inline-grid;
+  justify-items: end;
+  color: var(--cf-fg-2);
+  white-space: pre;
+  font-kerning: none;
+}
+
+.confetti-word {
+  grid-area: 1 / 1;
+  display: inline-flex;
+}
+
+/* A letter grows in out of a blur, each one a moment after the one before it. */
+.confetti-letter {
+  display: inline-block;
+  transition: scale var(--cf-snap-ms) var(--cf-snap), opacity .2s ease, filter .22s ease;
+  transition-delay: calc(var(--i) * 12ms);
+}
+
+@starting-style {
+  .confetti-word[data-new] .confetti-letter {
+    opacity: 0;
+    filter: blur(5px);
+    scale: .55;
+  }
+}
+
+/* The letters of the name before it leave where they stood, all at once and faster. */
+.confetti-word[data-out] .confetti-letter {
+  opacity: 0;
+  filter: blur(5px);
+  scale: .55;
+  transition: scale .2s cubic-bezier(.4, 0, 1, 1), opacity .13s ease, filter .15s ease;
+  transition-delay: 0s;
+}
+
+/* Twenty slots of a fixed width, so a tick can change shape without moving its neighbours. */
+.confetti-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding: 0 11px;
+  border-radius: 14px;
+  outline: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.confetti-bar[data-held] {
+  cursor: grabbing;
+}
+
+.confetti-bar:focus-visible {
+  box-shadow: 0 0 0 2px var(--cf-fg);
+}
+
+.confetti-slot {
+  display: grid;
+  place-items: center;
+  width: 10px;
+  height: 100%;
+  flex: none;
+}
+
+/* Unlit, a tick is a grey dot. Lit, it is a piece of confetti. */
+.confetti-tick {
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cf-off);
+  transition: width .5s var(--cf-pop), height .5s var(--cf-pop), rotate .5s var(--cf-pop), scale .5s var(--cf-pop), background-color .12s var(--cf-ease), border-radius .2s var(--cf-ease);
+}
+
+.confetti-tick[data-lit] {
+  width: 5px;
+  height: var(--tall);
+  border-radius: 1.5px;
+  background: var(--color);
+  rotate: var(--lean);
+}
+
+.confetti-tick[data-lit][data-round] {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+
+/* The one the bar has reached stands a little taller than the rest. */
+.confetti-tick[data-head] {
+  scale: 1.28;
+}
+
+/* Going back down is quicker than coming up, and does not bounce. */
+.confetti-tick:not([data-lit]) {
+  transition-duration: .22s, .22s, .22s, .22s, .12s, .2s;
+  transition-timing-function: var(--cf-ease);
+}
+
+.confetti-button {
+  display: block;
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--cf-fg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), 0 1px 2px rgb(17 17 19 / .2);
+  color: var(--cf-on);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: scale .16s var(--cf-ease), background-color .16s var(--cf-ease);
+}
+
+.confetti-button:active {
+  scale: .975;
+}
+
+.confetti-button:focus-visible {
+  outline: 2px solid var(--cf-fg);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .confetti-button:hover {
+    background: var(--cf-hover);
+  }
+}
+
+/* The air the confetti flies in: the whole window, in front of everything, and never in the way of a click. */
+.confetti-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-tick,
+  .confetti-button,
+  .confetti-letter,
+  .confetti-word[data-out] .confetti-letter {
+    transition: none;
+  }
+}
+
 .top-padding-setting {
   display: grid;
   gap: 6px;
