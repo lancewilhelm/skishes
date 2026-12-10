@@ -35,7 +35,7 @@ export function PlanUsage({ harness, refresh = false }: { harness: string; refre
   if (!state || (state.status === "ready" && !state.usage)) return null;
   const usage = state.status === "ready" ? state.usage : null;
   return (
-    <div className="plan-usage" aria-busy={state.status === "loading"}>
+    <div className="plan-usage" data-provider={harness} aria-busy={state.status === "loading"}>
       <div className="plan-usage-heading">
         <h3>Usage{usage?.plan && <span className="muted"> · {planName(usage.plan)}</span>}</h3>
         {refresh && (

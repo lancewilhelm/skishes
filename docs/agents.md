@@ -555,8 +555,10 @@ next to the switch.
 ChatGPT and Claude Subscription show how much of the plan is used, in the model picker
 and in **Settings → Providers**. Each window, such as Claude's 5-hour and weekly
 windows, gets a bar and the time until it resets. The line across the bar marks where
-the bar would be if the plan were used at an even rate through the window. A used bar past
-its line turns amber, because the plan would run out before the window resets.
+the bar would be if the plan were used at an even rate through the window. When use is
+ahead of the line, the percentage turns amber, because the plan would run out before the
+window resets. Each provider's bars use its brand color: clay orange for Claude and green
+for ChatGPT.
 
 To see what is left instead, turn on **Show what's left of each plan** in **Settings →
 Appearance**. It changes every usage bar on that device. Each bar then fills with what

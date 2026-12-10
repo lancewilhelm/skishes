@@ -7934,6 +7934,21 @@ button.link {
   --usage-ahead: #f0b03f;
 }
 
+/* Each provider's bars use its brand color. Being ahead of pace shows in the number. */
+.plan-usage[data-provider="claude-subscription"],
+.plan-usage[data-provider="anthropic"] {
+  --usage-fill: #d97757;
+}
+
+.plan-usage[data-provider="chatgpt"],
+.plan-usage[data-provider="openai"] {
+  --usage-fill: #10a37f;
+}
+
+.plan-usage[data-provider="gemini"] {
+  --usage-fill: #4285f4;
+}
+
 .plan-usage-heading {
   display: flex;
   align-items: center;
@@ -8018,10 +8033,6 @@ button.link {
   width: var(--used);
   border-radius: 999px;
   background: var(--usage-fill);
-}
-
-.usage-row[data-pace="ahead"] .usage-fill {
-  background: var(--usage-ahead);
 }
 
 .usage-row[data-full] .usage-fill {
