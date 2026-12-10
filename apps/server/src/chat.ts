@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { compactionBudget, isMcpToolEnabled, type CompactionSettings, type TokenUsage } from "@staf/protocol";
 import type {
   Activity,
+  AgentReplyDelivery,
   Attachment,
   Message,
   MessageCard,
@@ -67,6 +68,10 @@ const AGENT_MESSAGE_INSTRUCTIONS =
   `Answer directly and concisely with what that agent needs, using only your own knowledge, memory, workspace, and enabled tools. ` +
   `If no reply is warranted—for example, if the message is purely an FYI, a status update with nothing to act on, or you have nothing relevant to add—return exactly ${NO_AGENT_REPLY} as your final answer, with no extra text or formatting. ` +
   `Memory updates during an inter-agent turn are saved as proposals for the person to review, and approval-gated actions pause until the person approves them.`;
+
+const AGENT_MESSAGE_TO_USER_INSTRUCTIONS =
+  `Staf will post your reply to the person in your own chat with them, as your message, and also return it to the agent that asked. ` +
+  `Write it for the person: answer them directly, without addressing the other agent or saying that you are replying through it.`;
 
 /** True when a delegated agent chose not to reply (empty text or the quiet-reply sentinel). */
 export function isQuietAgentReply(text: string): boolean {
@@ -675,6 +680,10 @@ export class ChatService {
     message: string;
     threadId?: string;
     expectReply?: boolean;
+    /** "user" also posts the reply in the person's feed with the target agent. */
+    deliver?: AgentReplyDelivery;
+    /** The caller's answer that is running this call, which shows the delegated thread once it exists. */
+    callerMessageId?: string;
     surfaceThreadId: string;
     surfaceMessageId: string;
     surfaceAgentId: string;
@@ -685,6 +694,10 @@ export class ChatService {
     messageId: string;
     reply: string | null;
     quiet: boolean;
+    /** The copy of the reply in the person's feed with the target agent, when `deliver` is "user". */
+    postedMessageId?: string;
+    /** Why Staf could not post the reply in the person's feed, when `deliver` is "user". */
+    postError?: string;
     status: "complete" | "failed" | "interrupted";
     error?: string;
   }> {
@@ -717,6 +730,7 @@ export class ChatService {
     }
 
     const expectReply = input.expectReply ?? true;
+    const deliver = input.deliver ?? "caller";
     const sent = this.send(threadId, input.message, [], {
       trigger: "agent",
       personId: input.personId,
@@ -724,6 +738,7 @@ export class ChatService {
         callerAgentId: input.callerAgentId,
         callerAgentName: input.callerAgentName,
         expectReply,
+        deliver,
         surfaceThreadId: input.surfaceThreadId,
         surfaceMessageId: input.surfaceMessageId,
         surfaceAgentId: input.surfaceAgentId,
@@ -731,12 +746,20 @@ export class ChatService {
         parentSignal: input.signal,
       },
     });
+    if (input.callerMessageId) {
+      this.linkDelegation(input.callerMessageId, input.personId, target.id, input.message, {
+        threadId,
+        messageId: sent.assistantMessage.id,
+      });
+    }
     const callerAvatar = this.loadAgent(input.callerAgentId, input.personId)?.avatar;
     const prompt = sent.userMessage.text;
     const startedAt = sent.assistantMessage.createdAt;
     const baseCard: Extract<MessageCard, { kind: "agent-message" }> = {
       kind: "agent-message",
       threadId,
+      messageId: sent.assistantMessage.id,
+      ...(deliver === "user" ? { deliver } : {}),
       callerAgentId: input.callerAgentId,
       callerAgentName: input.callerAgentName,
       ...(callerAvatar ? { callerAvatar } : {}),
@@ -758,7 +781,7 @@ export class ChatService {
 
     const finalizeFeedCard = (
       outcome:
-        | { status: "done"; reply: string | null; quiet: boolean; completedAt: number }
+        | { status: "done"; reply: string | null; quiet: boolean; postedMessageId?: string; completedAt: number }
         | { status: "failed"; error: string; completedAt: number },
     ) => {
       if (!feedCardId) return;
@@ -775,6 +798,7 @@ export class ChatService {
               status: "done",
               reply: outcome.reply,
               ...(outcome.quiet ? { quiet: true } : {}),
+              ...(outcome.postedMessageId ? { postedMessageId: outcome.postedMessageId } : {}),
               completedAt: outcome.completedAt,
             },
             text,
@@ -823,12 +847,24 @@ export class ChatService {
     if (finalMessage.status === "complete") {
       const quiet = isQuietAgentReply(finalMessage.text);
       const reply = quiet ? null : finalMessage.text;
-      finalizeFeedCard({ status: "done", reply, quiet, completedAt });
+      let postedMessageId: string | undefined;
+      let postError: string | undefined;
+      if (deliver === "user" && !quiet) {
+        try {
+          postedMessageId = this.postDelegatedReply(target.id, input.personId, finalMessage);
+        } catch (error) {
+          postError = error instanceof Error ? error.message : String(error);
+          console.error(`Staf could not post ${target.id}'s reply in the person's feed:`, error);
+        }
+      }
+      finalizeFeedCard({ status: "done", reply, quiet, ...(postedMessageId ? { postedMessageId } : {}), completedAt });
       return {
         threadId,
         messageId: finalMessage.id,
         reply,
         quiet,
+        ...(postedMessageId ? { postedMessageId } : {}),
+        ...(postError ? { postError } : {}),
         status: "complete",
       };
     }
@@ -844,6 +880,64 @@ export class ChatService {
     };
   }
 
+  /**
+   * Adds the delegated thread to the caller's running message_agent step, so that the agent chat
+   * can show the contacted agent's steps while it works.
+   */
+  private linkDelegation(
+    callerMessageId: string,
+    personId: string,
+    targetAgentId: string,
+    message: string,
+    link: { threadId: string; messageId: string },
+  ): void {
+    const live = this.live.get(callerMessageId);
+    if (!live) return;
+    const step = live.activities.find(
+      (activity) =>
+        activity.kind === "agent" &&
+        activity.status === "running" &&
+        activity.delegation?.targetAgentId === targetAgentId &&
+        activity.delegation.threadId === undefined &&
+        activity.delegation.prompt === message.trim(),
+    );
+    if (!step?.delegation) return;
+    step.delegation = { ...step.delegation, ...link };
+    if (live.reportDraft) return;
+    const caller = this.store.updateMessage(callerMessageId, { activities: live.activities });
+    if (caller) this.bus.publish({ type: "message.activity", threadId: caller.threadId, messageId: caller.id, activity: step }, personId);
+  }
+
+  /**
+   * Posts a delegated answer in the person's feed with the agent that wrote it, with its steps
+   * and files, and notifies the person as for any other answer. Returns the posted message's ID.
+   */
+  private postDelegatedReply(agentId: string, personId: string, answer: Message): string {
+    const feed = this.feedFor(agentId, personId);
+    const posted = this.store.addMessage({
+      threadId: feed.id,
+      role: "assistant",
+      text: answer.text,
+      status: "complete",
+      ...(answer.harness ? { harness: answer.harness, model: answer.model ?? null } : {}),
+      postedFrom: answer.id,
+    });
+    this.store.updateMessage(posted.id, { activities: answer.activities });
+    for (const file of answer.attachments) {
+      const stored = this.store.getAttachment(file.id);
+      if (!stored) continue;
+      const fullPath = resolveAttachmentPath(this.attachmentsDir, stored.storagePath);
+      if (!existsSync(fullPath)) continue;
+      this.saveAttachment(feed.id, posted.id, { name: stored.name, mimeType: stored.mimeType, bytes: readFileSync(fullPath) });
+    }
+    const message = this.store.getMessage(posted.id)!;
+    const updated = this.store.updateThread(feed.id, { touch: true });
+    this.bus.publish({ type: "message.created", message }, personId);
+    this.bus.publish({ type: "message.completed", message }, personId);
+    if (updated) this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, personId);
+    return message.id;
+  }
+
   send(
     threadId: string,
     rawText: string,
@@ -856,6 +950,7 @@ export class ChatService {
         callerAgentId: string;
         callerAgentName: string;
         expectReply: boolean;
+        deliver?: AgentReplyDelivery;
         surfaceThreadId: string;
         surfaceMessageId: string;
         surfaceAgentId: string;
@@ -1073,6 +1168,7 @@ export class ChatService {
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && canReact(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
         ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : []),
+        ...(options.delegation?.deliver === "user" ? [AGENT_MESSAGE_TO_USER_INSTRUCTIONS] : []),
         ...(thread.app && appName
           ? [appThreadInstructions(thread.app, appName, isMcpToolEnabled("app_records_put", agent.tools))]
           : []),
@@ -1491,7 +1587,7 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
             ? `Could not answer: ${card.error ?? "error"}`
             : card.quiet
               ? "Stayed quiet (no reply needed)."
-              : `Your reply: ${
+              : `${card.postedMessageId ? "Your reply, which Staf also posted to the person in this chat" : "Your reply"}: ${
                   card.reply && card.reply.length > FEED_CARD_LENGTH
                     ? `${card.reply.slice(0, FEED_CARD_LENGTH)}… [cut]`
                     : (card.reply ?? "")

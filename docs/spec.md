@@ -1188,6 +1188,16 @@ and prepares the way for multi-agent group chats:
      tool permissions. Consecutive `message_agent` calls to distinct agents run in
      parallel (up to four at once), and stopping the parent turn cancels all active child
      turns.
+   - **Reply delivery:** `deliver` chooses where the reply goes. `"caller"`, the default,
+     returns it only to the calling agent. The tool description asks that agent to say who
+     wrote a reply that it passes on, keep its substance, and redo the work only when the
+     person asks or the reply looks wrong. `"user"` also posts the reply to the person as
+     the contacted agent's own message in their feed with it, with its steps and files, and
+     notifies the person as for any answer. The contacted agent is told that its reply goes
+     to the person, and the caller gets the text with a note not to repeat or rewrite it.
+     The posted copy records the delegated answer in `posted_from`. It does not count as a
+     turn of the feed's session, so the `agent-message` card, which notes that Staf posted
+     the reply, stays in the agent's next feed turn.
    - **Quiet replies:** When a contacted agent decides that no reply is warranted (such as
      an FYI, a duplicate notice, or nothing relevant to add), it returns `STAF_NO_REPLY`.
      Staf strips the marker, records the exchange as quiet, and tells the caller that the
@@ -1211,8 +1221,12 @@ and prepares the way for multi-agent group chats:
      exchange as a group chat between the calling agent and the contacted agents: the
      caller's messages, each addressed with an `@name` mention, then each answer in the
      order it arrived, with the sender's avatar, name, time, and an **Open thread** link.
-     A quiet answer is a centered status line, a pending answer shows a typing indicator,
-     and a failed one shows its error.
+     Each answer shows the contacted agent's steps above it, read from its thread and
+     updated live while it works, and a reply sent with `deliver: "user"` notes that it was
+     posted in the person's chat with that agent. Staf adds the delegated thread to the
+     caller's running step as soon as it exists, so that the steps show while the answer is
+     pending. A quiet answer is a centered status line, a pending answer shows a typing
+     indicator, and a failed one shows its error.
 2. **Multi-agent group chats. Planned.** Conversations that include several agents
    together, each identified by its avatar and name, reusing quiet replies so that agents
    stay silent when they have nothing to add.

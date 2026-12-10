@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Let a contacted agent answer the person in its own chat
+
+A person asked their manpower agent to have their intel agent write a brief "and send that
+message in my chat." `message_agent` could only return the reply to the agent that called
+it, so the coordinator checked the intel agent's sources again, rewrote the brief, and posted
+its own version. The intel agent's chat showed only the "Message from" notice, and no view
+showed the intel agent's steps.
+
+Now `message_agent` takes `deliver: "caller" | "user"`. With `"user"`, Staf also posts the
+reply as the contacted agent's own message in the person's feed with it, with its steps and
+files, and notifies the person as for any answer. The contacted agent is told that its reply
+goes to the person. The coordinator gets the text and a note not to repeat or rewrite it.
+The copy is marked with `posted_from`, so that it does not count as a turn of the feed's own
+session. The "Message from" card stays in the agent's next feed turn instead, because that
+session never saw the copy.
+
+With the default `"caller"`, the agent chat now shows each answer's steps, read from the
+contacted agent's thread and updated live. The coordinator's running step learns the
+delegated thread as soon as Staf creates it. The `message_agent` description also asks the
+coordinator to say which agent wrote a reply, keep its substance, and redo its work only when
+the person asks or the reply looks wrong. That guidance lives in the tool description, not
+the system prompt, which has a fixed size budget.
+
 ## 2026-12-09. Show answers without a bubble on phones
 
 On phones, each answer from the agent sat in a grey bubble, while the desktop layout shows

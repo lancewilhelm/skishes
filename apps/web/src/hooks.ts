@@ -117,3 +117,15 @@ export function useLongPress(onLongPress: () => void) {
     },
   };
 }
+
+/** Milliseconds since `startedAt`, updated each second while `active`, or undefined when not. */
+export function useElapsed(active: boolean, startedAt: number): number | undefined {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active, startedAt]);
+  return active ? Math.max(0, now - startedAt) : undefined;
+}

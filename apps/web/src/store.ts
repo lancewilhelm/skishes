@@ -675,6 +675,20 @@ export async function loadThread(id: string): Promise<void> {
 }
 
 /**
+ * Loads a thread's newest messages without opening it, such as the contacted agent's thread in
+ * an agent chat. Live events keep it current after that. A failure leaves it unloaded.
+ */
+export async function preloadThread(id: string): Promise<void> {
+  if (state.messages[id]) return;
+  try {
+    const detail = await api.getThread(id);
+    set((current) => (current.messages[id] ? {} : storeDetail(current, detail)));
+  } catch {
+    // The agent chat still shows the answer, only without its steps.
+  }
+}
+
+/**
  * Loads the page of a thread's messages before the oldest one that is loaded, one page at a
  * time. A page that arrives after the thread was reloaded from scratch, such as a cleared
  * feed, is dropped.

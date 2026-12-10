@@ -1626,6 +1626,15 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
 
     // Nora returns quiet STAF_NO_REPLY on FYI turns, and a real reply otherwise.
     handlers.set(nora.id, async (req) => {
+      if (req.input.includes("deliver-user")) {
+        expect(req.instructions).toContain("Staf will post your reply to the person in your own chat with them");
+        req.emit({
+          type: "activity",
+          activity: { id: "nora-search", kind: "search", title: "Searched the web: forecast", status: "done", startedAt: Date.now() },
+        });
+        req.emit({ type: "text", text: "Rain after 3 PM. Take an umbrella." });
+        return { status: "completed" };
+      }
       if (req.input.includes("FYI")) {
         expect(req.instructions).not.toContain("react tool");
         const reaction = await callTool(req, "react", { emoji: "👍" });
@@ -1778,6 +1787,61 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         });
       }
 
+      // 4b. deliver: "user" posts the reply, with its steps, in the person's feed with Nora, and the
+      // caller's running step learns the delegated thread as soon as it exists.
+      const directorMessageId = directorReq.stafTools!.run.messageId;
+      const briefPrompt = "Brief the person on today's rain (deliver-user)";
+      directorReq.emit({
+        type: "activity",
+        activity: {
+          id: "call-brief",
+          kind: "agent",
+          title: "Messaging Nora Quinn",
+          status: "running",
+          startedAt: Date.now(),
+          delegation: { targetAgentId: nora.id, targetAgentName: "Nora Quinn", prompt: briefPrompt },
+        },
+      });
+      const briefRes = await directorReq.stafTools!.call("message_agent", {
+        agentId: nora.id,
+        message: briefPrompt,
+        deliver: "user",
+      });
+      expect(briefRes.kind).toBe("success");
+      if (briefRes.kind === "success") {
+        expect(briefRes.data).toMatchObject({ replied: true, postedToUser: true, reply: "Rain after 3 PM. Take an umbrella." });
+        expect(briefRes.data.note).toContain("Do not repeat or rewrite it");
+        expect(briefRes.activity?.delegation).toMatchObject({
+          threadId: briefRes.data.threadId,
+          messageId: briefRes.data.messageId,
+          deliver: "user",
+        });
+        const linked = app.store
+          .getMessage(directorMessageId)!
+          .activities.find((activity) => activity.id === "call-brief");
+        expect(linked?.delegation).toMatchObject({ threadId: briefRes.data.threadId, messageId: briefRes.data.messageId });
+
+        const noraFeed = await client.getFeed(nora.id);
+        const card = noraFeed.messages.find(
+          (m) => m.role === "card" && m.card?.kind === "agent-message" && m.card.prompt === briefPrompt,
+        );
+        const posted = noraFeed.messages.find((m) => m.role === "assistant" && m.text === "Rain after 3 PM. Take an umbrella.");
+        expect(posted).toBeDefined();
+        expect(posted!.activities.map((activity) => activity.title)).toEqual(["Searched the web: forecast"]);
+        expect(card?.card).toMatchObject({
+          kind: "agent-message",
+          messageId: briefRes.data.messageId,
+          deliver: "user",
+          postedMessageId: posted!.id,
+          status: "done",
+        });
+        // The card stays in Nora's next feed turn, because her feed session never saw the posted copy.
+        expect(app.store.listCardsSinceLastAnswer(noraFeed.thread.id).map((m) => m.id)).toContain(card!.id);
+      }
+      expect(
+        (await callTool(directorReq, "message_agent", { agentId: nora.id, message: "hi", deliver: "everyone" })).isError,
+      ).toBe(true);
+
       // 5. Surfaced approval: Maya's approval card surfaces right on Director's parent thread!
       const approvalCall = callTool(directorReq, "message_agent", {
         agentId: maya.id,
@@ -1819,6 +1883,13 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     expect(mayaFeedPrompt).toContain("Message from agent Director");
     expect(mayaFeedPrompt).toContain("Health advice (propose-memory)");
     expect(mayaFeedPrompt).toContain("Hydrate early and walk before noon.");
+
+    const noraFeedBefore = await client.getFeed(nora.id);
+    await client.sendMessage(noraFeedBefore.thread.id, "What did you tell me about the rain?");
+    await app.chat.idle();
+    expect(seenInputs.get(nora.id)?.at(-1)).toContain(
+      "Your reply, which Staf also posted to the person in this chat: Rain after 3 PM. Take an umbrella.",
+    );
 
     const staleCard = app.chat.postCard(
       nora.id,

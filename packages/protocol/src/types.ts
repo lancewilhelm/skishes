@@ -82,6 +82,8 @@ export type MessageCard =
       kind: "agent-message";
       /** The delegated thread where this agent handled the inter-agent message. */
       threadId: string;
+      /** This agent's answer in the delegated thread, which holds its steps. */
+      messageId?: string;
       callerAgentId: string;
       callerAgentName: string;
       /** Snapshot of the calling agent's avatar in case that agent is later deleted. */
@@ -92,6 +94,10 @@ export type MessageCard =
       reply?: string | null;
       /** True when this agent decided that no reply was needed. */
       quiet?: boolean;
+      /** "user" when Staf posts the reply to the person in this feed, not only to the caller. */
+      deliver?: AgentReplyDelivery;
+      /** The copy of the reply that Staf posted in this feed, when `deliver` is "user". */
+      postedMessageId?: string;
       /** Error text when the delegated turn failed or was stopped. */
       error?: string;
       /** Current state of the delegated turn. */
@@ -117,6 +123,12 @@ export type ActivityKind =
 
 export type ActivityStatus = "running" | "done" | "failed";
 
+/**
+ * Where a contacted agent's reply goes. "caller" returns it only to the agent that sent the
+ * message. "user" also posts it to the person in their feed with the contacted agent.
+ */
+export type AgentReplyDelivery = "caller" | "user";
+
 /** Metadata for one inter-agent message step, shown as a clickable avatar notice. */
 export interface AgentDelegation {
   targetAgentId: string;
@@ -127,6 +139,10 @@ export interface AgentDelegation {
   prompt: string;
   /** The delegated thread ID once created. */
   threadId?: string;
+  /** The target agent's answer in the delegated thread, which holds its steps. */
+  messageId?: string;
+  /** "user" when Staf also posted the reply in the person's feed with the target agent. */
+  deliver?: AgentReplyDelivery;
   /** The target agent's reply text, or null when it stayed quiet (STAF_NO_REPLY). */
   reply?: string | null;
   /** True when the target agent decided no reply was warranted. */

@@ -46,7 +46,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -479,6 +479,19 @@ export class Store {
     if (version < 30) this.migrateToV30();
     if (version < 31) this.migrateToV31();
     if (version < 32) this.migrateToV32();
+    if (version < 33) this.migrateToV33();
+  }
+
+  /**
+   * Marks an answer that Staf copied into a feed from a delegated thread, so that it does not
+   * count as a turn of the feed's own session.
+   */
+  private migrateToV33(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'posted_from'").get();
+      if (!column) this.db.run("ALTER TABLE messages ADD COLUMN posted_from TEXT");
+      this.db.run("PRAGMA user_version = 33");
+    })();
   }
 
   /**
@@ -1434,6 +1447,8 @@ export class Store {
     model?: string | null;
     card?: MessageCard;
     voiceCallId?: string;
+    /** The delegated answer that this message copies into a feed. */
+    postedFrom?: string;
   }): Message {
     const message: Message = {
       id: crypto.randomUUID(),
@@ -1451,8 +1466,8 @@ export class Store {
     if (message.status !== "streaming") message.completedAt = message.createdAt;
     this.db
       .query(
-        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, created_at, completed_at)
-         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $createdAt, $completedAt)`,
+        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, created_at, completed_at)
+         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $createdAt, $completedAt)`,
       )
       .run({
         id: message.id,
@@ -1464,6 +1479,7 @@ export class Store {
         model: message.model ?? null,
         card: message.card ? JSON.stringify(message.card) : null,
         voiceCallId: message.voiceCallId ?? null,
+        postedFrom: input.postedFrom ?? null,
         createdAt: message.createdAt,
         completedAt: message.completedAt ?? null,
       });
@@ -1664,14 +1680,19 @@ export class Store {
     }));
   }
 
-  /** A thread's cards that came after its last completed answer, oldest first. */
+  /**
+   * A thread's cards that came after its last completed answer, oldest first. An answer that
+   * Staf copied in from a delegated thread does not count, because the feed's session never saw
+   * it, and the card that it belongs to tells the agent about it.
+   */
   listCardsSinceLastAnswer(threadId: string): Message[] {
     const rows = this.db
       .query(
         `SELECT * FROM messages
          WHERE thread_id = $threadId AND role = 'card' AND ${NOT_SUMMARY}
            AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
-                        WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete')
+                        WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete'
+                          AND posted_from IS NULL)
          ORDER BY created_at, rowid`,
       )
       .all({ threadId }) as MessageRow[];
@@ -1915,6 +1936,7 @@ export class Store {
          JOIN threads t ON t.id = m.thread_id
          WHERE t.person_id = $personId
            AND m.role = 'assistant'
+           AND m.posted_from IS NULL
            AND m.status != 'streaming'
            AND m.created_at >= $sinceMs
            AND ($agentId IS NULL OR t.agent_id = $agentId)
@@ -3682,6 +3704,9 @@ function parseMessageCard(raw: string | null): MessageCard | null {
       if (card.callerAvatar) parsed.callerAvatar = card.callerAvatar;
       if (card.reply !== undefined) parsed.reply = typeof card.reply === "string" ? card.reply : null;
       if (card.quiet === true) parsed.quiet = true;
+      if (typeof card.messageId === "string") parsed.messageId = card.messageId;
+      if (card.deliver === "user") parsed.deliver = "user";
+      if (typeof card.postedMessageId === "string") parsed.postedMessageId = card.postedMessageId;
       if (typeof card.error === "string") parsed.error = card.error;
       if (typeof card.completedAt === "number") parsed.completedAt = card.completedAt;
       return parsed;

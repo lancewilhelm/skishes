@@ -1,6 +1,6 @@
 import type { MemoryEntry, Message, PendingRequest } from "@staf/protocol";
 import { type MouseEvent, memo, useEffect, useMemo, useState } from "react";
-import { useLongPress } from "../hooks.ts";
+import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
@@ -137,17 +137,6 @@ function ScheduledTriggerMessage({ message }: { message: Message }) {
   );
 }
 
-function useStreamingElapsed(active: boolean, startedAt: number): number | undefined {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [active, startedAt]);
-  return active ? Math.max(0, now - startedAt) : undefined;
-}
-
 function AssistantMessage({
   message,
   proposals,
@@ -169,7 +158,7 @@ function AssistantMessage({
     event.preventDefault();
     setLoadedImages((prev) => new Set(prev).add(url));
   };
-  const elapsedMs = useStreamingElapsed(streaming, message.createdAt);
+  const elapsedMs = useElapsed(streaming, message.createdAt);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const delegations = useMemo(

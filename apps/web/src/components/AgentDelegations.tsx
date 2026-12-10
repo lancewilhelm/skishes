@@ -1,9 +1,17 @@
 import { seededAvatar, type Activity, type AgentAvatar as Avatar, type Message, type MessageCard } from "@staf/protocol";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { type DelegationChatEntry, delegationActivities, delegationChat } from "../delegation-chat.ts";
+import {
+  type DelegatedAnswer,
+  type DelegationChatEntry,
+  delegationActivities,
+  delegationChat,
+  findDelegatedAnswer,
+} from "../delegation-chat.ts";
 import { renderMarkdown } from "../markdown.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
-import { openThread, useStore } from "../store.ts";
+import { useElapsed } from "../hooks.ts";
+import { openThread, preloadThread, useStore } from "../store.ts";
+import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
@@ -177,6 +185,8 @@ export function ReceivedAgentMessage({
           targetAvatar: recipient.avatar,
           prompt: card.prompt,
           threadId: card.threadId,
+          ...(card.messageId ? { messageId: card.messageId } : {}),
+          ...(card.deliver ? { deliver: card.deliver } : {}),
           ...(card.reply !== undefined ? { reply: card.reply } : {}),
           ...(card.quiet ? { quiet: true } : {}),
           ...(card.error !== undefined ? { error: card.error } : {}),
@@ -253,6 +263,12 @@ function DelegationChat({
   const who = (id: string) => participants.get(id)!;
   const waiting = entries.filter((entry) => entry.kind === "waiting").length;
   const replies = entries.filter((entry) => entry.kind === "reply").length;
+  // Each contacted agent's thread holds the steps behind its answer.
+  const threadIds = [...new Set(entries.flatMap((entry) => ("threadId" in entry && entry.threadId ? [entry.threadId] : [])))];
+  const threadKey = threadIds.join(" ");
+  useEffect(() => {
+    for (const id of threadKey.split(" ")) if (id) void preloadThread(id);
+  }, [threadKey]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -376,10 +392,25 @@ function ChatEntry({
             {openLink}
           </div>
         )}
+        {entry.kind !== "sent" && <AnswerSteps answer={entry} />}
         <MessageBody entry={entry} sender={sender} target={target} />
+        {entry.kind === "reply" && entry.deliver === "user" && (
+          <div className="delegation-posted">Posted in your chat with {sender.name}</div>
+        )}
       </div>
     </div>
   );
+}
+
+/** The steps behind a contacted agent's answer, read from its thread and updated live. */
+function AnswerSteps({ answer }: { answer: DelegatedAnswer }) {
+  const messages = useStore((s) => (answer.threadId ? s.messages[answer.threadId] : undefined));
+  const message = findDelegatedAnswer(messages, answer);
+  const streaming = message?.status === "streaming";
+  const elapsedMs = useElapsed(streaming, message?.createdAt ?? 0);
+  if (!message) return null;
+  // The name line above shows how long a finished answer took, so the steps leave it out.
+  return <Activities activities={message.activities} streaming={streaming} elapsedMs={elapsedMs} />;
 }
 
 function MessageBody({ entry, sender, target }: { entry: DelegationChatEntry; sender: Participant; target?: Participant }) {

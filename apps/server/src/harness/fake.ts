@@ -4,7 +4,8 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
 /**
  * A harness that answers without a model. Tests use it, and `STAF_HARNESS=fake`
  * uses it for offline work on the web app. A message that ends with `fake react <emoji>`
- * gets only that reaction, or the react tool's error as text when Staf refuses it.
+ * gets only that reaction, or the react tool's error as text when Staf refuses it. One that
+ * ends with `fake message_agent {...}` calls message_agent with those arguments.
  */
 export class FakeHarness implements HarnessAdapter {
   readonly id: string;
@@ -71,6 +72,39 @@ export class FakeHarness implements HarnessAdapter {
         request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
         return { status: "completed" };
       }
+    }
+
+    // Like the loop's tool calls, a message to another agent shows as a step while it runs.
+    const delegate = /(?:^|\n)fake message_agent (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
+    if (delegate && request.stafTools) {
+      const args = JSON.parse(delegate) as Record<string, unknown>;
+      const step = {
+        id: "message-agent-1",
+        kind: "agent" as const,
+        title: "Messaging another agent",
+        ...(request.stafTools.prepareActivity?.("message_agent", args) ?? {}),
+        status: "running" as const,
+        startedAt: Date.now(),
+      };
+      request.emit({ type: "activity", activity: step });
+      const result = await request.stafTools.call("message_agent", args);
+      const finished = result.activity?.delegation;
+      request.emit({
+        type: "activity",
+        activity: {
+          ...step,
+          ...(result.activity ?? {}),
+          ...(finished ? { delegation: { ...step.delegation!, ...finished } } : {}),
+          status: result.kind === "success" ? "done" : "failed",
+          completedAt: Date.now(),
+        },
+      });
+      const text =
+        result.kind === "success"
+          ? String(result.data.note ?? result.data.reply ?? "No reply.")
+          : result.message;
+      request.emit({ type: "text", text });
+      return { status: "completed" };
     }
 
     const computerUrl = /fake computer (https?:\/\/\S+)\s*$/u.exec(request.input)?.[1];

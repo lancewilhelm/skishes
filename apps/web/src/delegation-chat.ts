@@ -1,14 +1,25 @@
-import type { Activity, AgentDelegation } from "@staf/protocol";
+import type { Activity, AgentDelegation, AgentReplyDelivery, Message } from "@staf/protocol";
 
 /** Consecutive messages from one agent within this window share one name line. */
 const GROUP_WINDOW_MS = 5 * 60_000;
 
+/** Where an answer lives in the contacted agent's thread, so that the chat can show its steps. */
+export interface DelegatedAnswer {
+  threadId?: string;
+  /** The answer's message. Older records have none, so the chat finds it by time. */
+  messageId?: string;
+  /** When the caller sent the message. The answer is the first one at or after this time. */
+  sentAt: number;
+  /** "user" when Staf also posted the answer in the person's chat with the contacted agent. */
+  deliver?: AgentReplyDelivery;
+}
+
 export type DelegationChatEvent =
   | { kind: "sent"; key: string; at: number; senderId: string; targetId: string; text: string }
-  | { kind: "reply"; key: string; at: number; senderId: string; text: string; durationMs?: number; threadId?: string }
-  | { kind: "quiet"; key: string; at: number; senderId: string; threadId?: string }
-  | { kind: "failed"; key: string; at: number; senderId: string; error: string; threadId?: string }
-  | { kind: "waiting"; key: string; at: number; senderId: string; threadId?: string };
+  | ({ kind: "reply"; key: string; at: number; senderId: string; text: string; durationMs?: number } & DelegatedAnswer)
+  | ({ kind: "quiet"; key: string; at: number; senderId: string } & DelegatedAnswer)
+  | ({ kind: "failed"; key: string; at: number; senderId: string; error: string } & DelegatedAnswer)
+  | ({ kind: "waiting"; key: string; at: number; senderId: string } & DelegatedAnswer);
 
 export type DelegationChatEntry = DelegationChatEvent & {
   /** True when this message shows the sender's avatar and name, instead of joining the one above. */
@@ -33,7 +44,12 @@ export function delegationChat(activities: Activity[], callerId: string): Delega
   for (const activity of delegationActivities(activities)) {
     const { delegation } = activity;
     const targetId = delegation.targetAgentId;
-    const threadId = delegation.threadId;
+    const answer: DelegatedAnswer = {
+      ...(delegation.threadId ? { threadId: delegation.threadId } : {}),
+      ...(delegation.messageId ? { messageId: delegation.messageId } : {}),
+      ...(delegation.deliver ? { deliver: delegation.deliver } : {}),
+      sentAt: activity.startedAt,
+    };
     events.push({
       kind: "sent",
       key: `${activity.id}:sent`,
@@ -46,12 +62,12 @@ export function delegationChat(activities: Activity[], callerId: string): Delega
     const doneAt = activity.completedAt ?? activity.startedAt;
     const key = `${activity.id}:answer`;
     if (activity.status === "running") {
-      events.push({ kind: "waiting", key, at: Number.POSITIVE_INFINITY, senderId: targetId, threadId, order: order++ });
+      events.push({ kind: "waiting", key, at: Number.POSITIVE_INFINITY, senderId: targetId, ...answer, order: order++ });
     } else if (activity.status === "failed") {
       const error = delegation.error ?? "The agent could not answer.";
-      events.push({ kind: "failed", key, at: doneAt, senderId: targetId, error, threadId, order: order++ });
+      events.push({ kind: "failed", key, at: doneAt, senderId: targetId, error, ...answer, order: order++ });
     } else if (delegation.quiet) {
-      events.push({ kind: "quiet", key, at: doneAt, senderId: targetId, threadId, order: order++ });
+      events.push({ kind: "quiet", key, at: doneAt, senderId: targetId, ...answer, order: order++ });
     } else {
       const durationMs =
         activity.completedAt !== undefined ? Math.max(0, activity.completedAt - activity.startedAt) : undefined;
@@ -62,7 +78,7 @@ export function delegationChat(activities: Activity[], callerId: string): Delega
         senderId: targetId,
         text: delegation.reply ?? "",
         durationMs,
-        threadId,
+        ...answer,
         order: order++,
       });
     }
@@ -91,4 +107,14 @@ export function delegationChat(activities: Activity[], callerId: string): Delega
  */
 function joinable(event: DelegationChatEvent): boolean {
   return event.kind === "sent";
+}
+
+/**
+ * The contacted agent's answer in its loaded thread: the message that the delegation names, or
+ * for older records, the first answer that started at or after the caller sent the message.
+ */
+export function findDelegatedAnswer(messages: readonly Message[] | undefined, answer: DelegatedAnswer): Message | undefined {
+  if (!messages) return undefined;
+  if (answer.messageId) return messages.find((message) => message.id === answer.messageId);
+  return messages.find((message) => message.role === "assistant" && message.createdAt >= answer.sentAt);
 }

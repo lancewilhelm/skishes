@@ -1,6 +1,6 @@
-import type { Activity, AgentDelegation } from "@staf/protocol";
+import type { Activity, AgentDelegation, Message } from "@staf/protocol";
 import { describe, expect, test } from "bun:test";
-import { delegationChat } from "../src/delegation-chat.ts";
+import { delegationChat, findDelegatedAnswer } from "../src/delegation-chat.ts";
 
 function delegation(
   id: string,
@@ -60,5 +60,26 @@ describe("delegation chat", () => {
       delegation("b", "maya", "done", 10 * 60_000, 10 * 60_000 + 500, { reply: "Two" }),
     ];
     expect(summary(activities)).toEqual(["sent:director*", "reply:maya*", "sent:director*", "reply:maya*"]);
+  });
+
+  test("each answer carries where its steps live, and finds its message by ID or by time", () => {
+    const activities = [delegation("a", "maya", "done", 1_000, 4_000, { reply: "Drink water.", messageId: "m2", deliver: "user" })];
+    const reply = delegationChat(activities, "director").find((e) => e.kind === "reply")!;
+    expect(reply).toMatchObject({ threadId: "t-maya", messageId: "m2", deliver: "user", sentAt: 1_000 });
+
+    const message = (id: string, role: Message["role"], createdAt: number): Message => ({
+      id,
+      threadId: "t-maya",
+      role,
+      text: "",
+      activities: [],
+      attachments: [],
+      status: "complete",
+      createdAt,
+    });
+    const thread = [message("m0", "assistant", 500), message("u1", "user", 1_200), message("m1", "assistant", 1_200), message("m2", "assistant", 9_000)];
+    expect(findDelegatedAnswer(thread, { threadId: "t-maya", messageId: "m2", sentAt: 1_000 })?.id).toBe("m2");
+    expect(findDelegatedAnswer(thread, { threadId: "t-maya", sentAt: 1_000 })?.id).toBe("m1");
+    expect(findDelegatedAnswer(undefined, { threadId: "t-maya", sentAt: 1_000 })).toBeUndefined();
   });
 });

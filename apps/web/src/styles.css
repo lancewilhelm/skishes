@@ -6526,6 +6526,16 @@ button.link {
   white-space: pre-wrap;
 }
 
+.delegation-msg-main .activities {
+  margin-bottom: 4px;
+}
+
+.delegation-posted {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
 .delegation-mention {
   font-weight: 600;
   color: var(--link);

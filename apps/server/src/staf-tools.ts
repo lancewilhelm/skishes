@@ -15,6 +15,7 @@ import {
   STAF_TOOL_CATALOG,
   type Activity,
   type AgentMemorySettings,
+  type AgentReplyDelivery,
   type ApprovalDetailRow,
   type CreateScheduledTaskRequest,
   type MemoryBlock,
@@ -732,7 +733,7 @@ const STAF_TOOLS = [
   {
     name: "message_agent",
     description:
-      "Send a message to another one of this person's agents and wait for its reply. The contacted agent runs with its own instructions, model, memory, workspace, and tool permissions. Call message_agent for several distinct agents in the same turn to run them in parallel. Set expectReply to false for one-way FYIs where no answer is needed. If the contacted agent decides no reply is warranted, it returns quiet: true and reply: null—do not re-send unless you have a new question.",
+      "Send a message to another one of this person's agents and wait for its reply. The contacted agent runs with its own instructions, model, memory, workspace, and tool permissions. By default, the reply comes back only to you, and the person does not see it unless you pass it on. Set deliver to \"user\" when the person wants to hear from that agent directly: Staf then also posts the reply as that agent's own message in the person's chat with it. When you pass a reply on, say which agent wrote it and keep its substance as written; redo its work only if the person asks or the reply looks wrong. Call message_agent for several distinct agents in the same turn to run them in parallel. Set expectReply to false for one-way FYIs where no answer is needed. If the contacted agent decides no reply is warranted, it returns quiet: true and reply: null—do not re-send unless you have a new question.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -747,6 +748,12 @@ const STAF_TOOLS = [
         expectReply: {
           type: "boolean",
           description: "Defaults to true. Set to false for a one-way FYI so the recipient stays quiet unless something is urgent.",
+        },
+        deliver: {
+          type: "string",
+          enum: ["caller", "user"],
+          description:
+            'Where the reply goes. "caller" (the default) returns it only to you. "user" also posts it to the person in their own chat with the contacted agent, as that agent\'s message.',
         },
       },
       additionalProperties: false,
@@ -2077,6 +2084,11 @@ export class StafTools {
     const message = requireString(args.message, "Provide a non-empty message to send.");
     const threadId = optionalString(args.threadId, "threadId");
     const expectReply = optionalBoolean(args.expectReply, "expectReply") ?? true;
+    const deliverArg = optionalString(args.deliver, "deliver") ?? "caller";
+    if (deliverArg !== "caller" && deliverArg !== "user") {
+      throw new ToolInputError('Set deliver to "caller" or "user".');
+    }
+    const deliver: AgentReplyDelivery = deliverArg;
 
     if (targetAgentId === run.agentId) {
       throw new ToolInputError("You cannot message yourself.");
@@ -2105,6 +2117,8 @@ export class StafTools {
       message,
       ...(threadId ? { threadId } : {}),
       expectReply,
+      deliver,
+      callerMessageId: run.messageId,
       surfaceThreadId: run.surfaceThreadId ?? run.threadId,
       surfaceMessageId: run.surfaceMessageId ?? run.messageId,
       surfaceAgentId: run.surfaceAgentId ?? run.agentId,
@@ -2118,6 +2132,8 @@ export class StafTools {
       targetAvatar: target.avatar,
       prompt: message,
       threadId: result.threadId,
+      messageId: result.messageId,
+      ...(deliver === "user" ? { deliver } : {}),
     };
 
     if (result.status !== "complete") {
@@ -2148,11 +2164,21 @@ export class StafTools {
         threadId: result.threadId,
         messageId: result.messageId,
         reply: result.reply,
+        ...(result.postedMessageId ? { postedToUser: true } : {}),
         ...(result.quiet
           ? {
               note: `${target.name} received your message and chose not to reply (no reply warranted). Do not message them again unless you have a new question.`,
             }
-          : {}),
+          : result.postedMessageId
+            ? {
+                note: `Staf posted this reply to the person as ${target.name}'s message in their chat with ${target.name}. Do not repeat or rewrite it. Tell the person where to find it, and add only what they asked you for.`,
+              }
+            : result.postError
+              ? {
+                  postedToUser: false,
+                  note: `Staf could not post this reply in the person's chat with ${target.name} (${result.postError}). Tell the person so, and pass the reply on yourself.`,
+                }
+              : {}),
       },
       {
         kind: "agent",
