@@ -58,6 +58,18 @@ const REACTION_INSTRUCTIONS =
   "You can react to the person's message with one emoji with Staf's react tool. " +
   "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text.";
 
+/**
+ * Sent with each spoken turn rather than in the instructions, so the instructions stay the
+ * same, and cached, when a person moves between typing and talking. Text that the agent
+ * writes before a tool call is spoken right away, which tells the person that it is working.
+ */
+const VOICE_CALL_NOTE =
+  "[Staf: the person is talking to you in a voice call. Staf reads your reply aloud, and they may not be looking at the screen. " +
+  "Reply in plain spoken sentences, without Markdown, lists, tables, links, or code, unless they ask for them. " +
+  "Keep it short and conversational, and ask at most one question at a time. Always answer in words, not only with a reaction. " +
+  "Before you use a tool or start work that takes more than a few seconds, first write one short sentence that says what you are about to do, " +
+  "such as \"Let me check the forecast.\" During long work, write a short progress sentence between steps.]";
+
 /** The agent can react to a message from the person in the Staf app. */
 export function canReact(source: ThreadSource, trigger: RunTrigger): boolean {
   return trigger === "chat" && source !== "discord" && source !== "slack";
@@ -1005,6 +1017,7 @@ export class ChatService {
       const note = `[Staf: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
       promptText = promptText ? `${note}\n\n${promptText}` : note;
     }
+    if (options.voiceCallId) promptText = `${VOICE_CALL_NOTE}\n\n${promptText}`;
     // The agent hears about the person's new reactions with their next message. Read them before it is saved.
     const reactions = this.store.reactionsSinceLastMessage(threadId);
     if (reactions.length) {

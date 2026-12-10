@@ -15,6 +15,7 @@ import {
   useStore,
 } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { AgentVoicePane } from "./AgentVoicePane.tsx";
 import { ArtifactsPane } from "./ArtifactsPane.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
@@ -31,6 +32,7 @@ const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> 
   { id: "tasks", label: "Scheduled tasks", icon: "clock" },
   { id: "memory", label: "Memory", icon: "bookmark" },
   { id: "tools", label: "Tools", icon: "tool" },
+  { id: "voice", label: "Voice", icon: "audio" },
   { id: "connections", label: "Connections", icon: "chat" },
   { id: "artifacts", label: "Artifacts", icon: "file" },
 ];
@@ -39,6 +41,9 @@ const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> 
 export function AgentPanel({ view }: { view: AgentPanelView }) {
   const dialog = useRef<HTMLDivElement>(null);
   const agents = useStore((s) => s.agents);
+  // The Voice section appears once the person turns on local voice calls in Labs.
+  const localVoice = useStore((s) => s.preferences.localVoice);
+  const sections = SECTIONS.filter((section) => section.id !== "voice" || localVoice);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
 
@@ -106,7 +111,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
         <div className="modal-body">
           {view.mode === "edit" && (
             <nav className="settings-nav" aria-label="Agent sections">
-              {SECTIONS.map((section) => (
+              {sections.map((section) => (
                 <button
                   key={section.id}
                   type="button"
@@ -153,6 +158,10 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
 
             {view.mode === "edit" && view.section === "tools" && agent && (
               <ToolsPane key={agent.id} agent={agent} />
+            )}
+
+            {view.mode === "edit" && view.section === "voice" && localVoice && agent && (
+              <AgentVoicePane key={agent.id} agent={agent} />
             )}
 
             {view.mode === "edit" && view.section === "connections" && agent && (

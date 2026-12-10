@@ -1,8 +1,6 @@
 import {
   GOOGLE_SERVICES,
-  LOCAL_SPEECH_VOICES,
   STAF_TOOL_CATALOG,
-  isLocalSpeechVoice,
   type FontPreference,
   type GoogleServiceId,
   type HarnessInfo,
@@ -12,6 +10,7 @@ import {
   type SpeechSetup,
   type StafToolId,
   type ThemePreference,
+  type VoiceInterruption,
 } from "@staf/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { newAgentChoice, providerChoices } from "../providers.ts";
@@ -69,6 +68,7 @@ export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
   const auth = useAuth();
   const isOwner = auth?.person?.role !== "member";
+  const localVoice = useStore((s) => s.preferences.localVoice);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -150,6 +150,16 @@ export function Settings({ view }: { view: SettingsView }) {
               <Icon name="appearance" size={16} />
               Appearance
             </button>
+            {localVoice && (
+              <button
+                type="button"
+                className={activeSection === "voice" ? "active" : ""}
+                onClick={() => openSettings({ section: "voice" })}
+              >
+                <Icon name="audio" size={16} />
+                Voice
+              </button>
+            )}
             <button
               type="button"
               className={activeSection === "labs" ? "active" : ""}
@@ -214,6 +224,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "agents" && <AgentsPane />}
             {activeSection === "appearance" && <AppearancePane />}
+            {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
             {activeSection === "labs" && <LabsPane isOwner={isOwner} />}
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
@@ -868,10 +879,28 @@ function SecretsPane() {
 
 function LabsPane({ isOwner }: { isOwner: boolean }) {
   const contextStats = useStore((s) => s.preferences.contextStats);
+  const localVoice = useStore((s) => s.preferences.localVoice);
   return (
     <div className="appearance-pane labs-pane">
       <h3>Labs</h3>
-      <LocalVoiceLab isOwner={isOwner} />
+      <div className="lab-settings">
+        <Switch
+          label="Local voice calls"
+          on={localVoice}
+          disabled={false}
+          onChange={(on) => void updatePreferences({ localVoice: on })}
+        >
+          <strong>Local voice calls</strong>
+          <span className="field-note">Start a hands-free call in a thread. Speech runs on this host.</span>
+        </Switch>
+        {localVoice && (
+          <div className="provider-actions">
+            <button type="button" className="button" onClick={() => openSettings({ section: "voice" })}>
+              Open voice settings
+            </button>
+          </div>
+        )}
+      </div>
       <Switch
         label="Chat context stats"
         on={contextStats}
@@ -889,8 +918,65 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
-  const localVoice = useStore((s) => s.preferences.localVoice);
+/** Settings for local voice calls. Labs shows this section once a person turns calls on. */
+function VoicePane({ isOwner }: { isOwner: boolean }) {
+  const voiceInterruption = useStore((s) => s.preferences.voiceInterruption);
+  const voiceProgress = useStore((s) => s.preferences.voiceProgress);
+  return (
+    <div className="appearance-pane labs-pane">
+      <h3>Voice</h3>
+      <LocalSpeechSetup isOwner={isOwner} />
+      <p className="field-note">Each agent has its own voice. Choose it under Voice in the agent&apos;s settings.</p>
+
+      <h3 className="appearance-heading">During a call</h3>
+      <div className="theme-options voice-interruptions" role="radiogroup" aria-label="Interrupting the agent">
+        {INTERRUPTIONS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={voiceInterruption === option.id}
+            className={`theme-option${voiceInterruption === option.id ? " selected" : ""}`}
+            onClick={() => void updatePreferences({ voiceInterruption: option.id })}
+          >
+            <span className="theme-label">{option.label}</span>
+            <span className="theme-hint">{option.hint}</span>
+          </button>
+        ))}
+      </div>
+      <Switch
+        label="Progress updates"
+        on={voiceProgress}
+        disabled={false}
+        onChange={(on) => void updatePreferences({ voiceProgress: on })}
+      >
+        <strong>Progress updates</strong>
+        <span className="field-note">
+          Play a soft tone when Staf sends what you said. While the agent works without speaking, say that it is
+          still working and what it is doing.
+        </span>
+      </Switch>
+      <p className="field-note">
+        Staf always tells you out loud when the agent needs your approval. These choices sync across your devices.
+      </p>
+    </div>
+  );
+}
+
+const INTERRUPTIONS: { id: VoiceInterruption; label: string; hint: string }[] = [
+  {
+    id: "speech",
+    label: "Speak to interrupt",
+    hint: "Talk over the agent to stop it. Staf checks that it heard you and not the agent's voice from your speaker.",
+  },
+  {
+    id: "tap",
+    label: "Tap to interrupt",
+    hint: "Staf stops listening while the agent speaks. Use Stop to cut it off. Good on speakerphone or in a noisy room.",
+  },
+];
+
+function LocalSpeechSetup({ isOwner }: { isOwner: boolean }) {
   const [setup, setSetup] = useState<SpeechSetup | null>(null);
   const [choice, setChoice] = useState<SpeechDevice | null>(null);
   const [busy, setBusy] = useState(false);
@@ -935,20 +1021,11 @@ function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
 
   return (
     <div className="lab-settings">
-      <Switch
-        label="Local voice calls"
-        on={localVoice}
-        disabled={false}
-        onChange={(on) => void updatePreferences({ localVoice: on })}
-      >
-        <strong>Local voice calls</strong>
-        <span className="field-note">Start a hands-free call in a thread.</span>
-      </Switch>
       {error && <p className="field-note" role="alert">{error}</p>}
       {!setup && !error && <p className="field-note" role="status">Checking speech setup…</p>}
       {setup?.state === "installing" && (
         <p className="field-note" role="status">
-          {setup.step === "download" ? "Downloading speech models and Python packages…" : "Checking transcription and playback…"}
+          {setup.step === "download" ? "Downloading speech models, voices, and Python packages…" : "Checking transcription and playback…"}
         </p>
       )}
       {(setup?.state === "failed" || setup?.state === "unavailable") && (
@@ -958,7 +1035,9 @@ function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
       )}
       {setup?.state === "missing" && (
         <p className="field-note">
-          {isOwner ? "Staf downloads the speech models and Python packages to this host." : "Ask the host owner to install local speech."}
+          {isOwner
+            ? "Staf downloads the speech models, voices, and Python packages to this host. After an update adds voices, run setup again."
+            : "Ask the host owner to set up local speech in Settings → Voice."}
         </p>
       )}
       {isOwner && (setup?.cudaAvailable || setup?.activeDevice === "cuda") && (
@@ -986,95 +1065,6 @@ function LocalVoiceLab({ isOwner }: { isOwner: boolean }) {
           {setup.activeDevice === "cuda" ? "Local speech is ready. Playback uses NVIDIA CUDA." : "Local speech is ready."}
         </p>
       )}
-      {ready && localVoice && <LocalSpeechSettings />}
-    </div>
-  );
-}
-
-function LocalSpeechSettings() {
-  const voice = useStore((s) => s.preferences.localSpeechVoice);
-  const [saving, setSaving] = useState(false);
-
-  async function selectVoice(value: string) {
-    if (!isLocalSpeechVoice(value)) return;
-    setSaving(true);
-    try {
-      await updatePreferences({ localSpeechVoice: value });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div>
-      <label className="field">
-        <span>Voice for local calls</span>
-        <select value={voice} disabled={saving} onChange={(event) => void selectVoice(event.target.value)}>
-          {Object.entries(LOCAL_SPEECH_VOICES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>
-      <VoiceSample key={voice} disabled={saving} />
-    </div>
-  );
-}
-
-function VoiceSample({ disabled }: { disabled: boolean }) {
-  const active = useRef<AbortController | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => () => active.current?.abort(), []);
-
-  async function play() {
-    const session = new AbortController();
-    active.current = session;
-    setPlaying(true);
-    setError("");
-    const player = new Audio();
-    let url: string | undefined;
-    session.signal.addEventListener("abort", () => {
-      player.pause();
-      player.removeAttribute("src");
-      if (url) URL.revokeObjectURL(url);
-    }, { once: true });
-    function stop() {
-      if (active.current !== session) return;
-      session.abort();
-      active.current = null;
-      setPlaying(false);
-    }
-
-    try {
-      const clip = await api.synthesizeVoice("Hello. This is how I'll sound in your Staf calls.", session.signal);
-      if (session.signal.aborted) return;
-      url = URL.createObjectURL(new Blob([clip], { type: "audio/wav" }));
-      player.src = url;
-      player.addEventListener("ended", stop, { once: true });
-      player.addEventListener("error", () => {
-        if (!session.signal.aborted) setError("The browser could not play the voice sample.");
-        stop();
-      }, { once: true });
-      await player.play();
-    } catch (cause) {
-      if (!session.signal.aborted) setError(cause instanceof Error ? cause.message : "The voice sample failed.");
-      stop();
-    }
-  }
-
-  return (
-    <div className="provider-actions">
-      <button type="button" className="button" disabled={disabled} onClick={() => {
-        if (playing) {
-          active.current?.abort();
-          active.current = null;
-          setPlaying(false);
-        } else {
-          void play();
-        }
-      }}>
-        {playing ? "Stop sample" : "Play sample"}
-      </button>
-      {error && <span className="field-note" role="alert">{error}</span>}
     </div>
   );
 }

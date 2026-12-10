@@ -6,6 +6,27 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## How should people make a custom voice from their own recording?
+
+**Status.** On hold, as of 2026-12-09. The preset voices come first.
+
+**Why it matters.** Pocket TTS can copy a voice from a short recording, which would let
+a person give their agent a familiar voice. It also makes it easy to copy someone's
+voice without their consent.
+
+**What we know.** Staf installs Kyutai's `pocket-tts-without-voice-cloning` weights,
+which play only the preset voices. The weights that can copy a voice are in the gated
+`kyutai/pocket-tts` repository on Hugging Face. To download them, someone with a
+Hugging Face account must accept Kyutai's terms, which forbid copying a voice without
+explicit consent, and give setup an access token. The files are the same size, about
+220 MB. Pocket TTS can save a copied voice as a small file, so that later calls do not
+need the recording.
+
+**What would settle it.** The host owner decides whether to accept Kyutai's terms and
+how setup gets the token. The design must also say how a person confirms that they
+have consent, where a recording and its saved voice live, and who can use a voice that
+someone else made.
+
 ## Should Staf look up missing details before it asks?
 
 On GPT Terra at medium effort, the extra instruction helped the agent complete seven

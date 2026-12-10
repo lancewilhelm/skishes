@@ -3,18 +3,31 @@ const START_FRAMES = 3;
 const END_FRAMES = 16;
 const MAX_FRAMES = 19_600 / FRAME_MS;
 const SPEECH_LEVEL = 0.015;
+/**
+ * While the agent's voice plays, its echo from a speaker reaches the microphone even with the
+ * browser's echo cancellation on. Speech must then last longer and be well above the level
+ * that the echo usually reaches.
+ */
+const PLAYBACK_START_FRAMES = 8;
+const ECHO_MARGIN = 2.5;
+
+/** Whether the agent's voice is playing, and whether the person may talk over it. */
+export type Playback = "silent" | "interruptible" | "uninterruptible";
 
 export async function openMicrophone({
   context,
   signal,
+  playback,
   onSpeech,
   onUtterance,
   onEnded,
 }: {
   context: AudioContext;
   signal: AbortSignal;
-  onSpeech: () => void;
-  onUtterance: (audio: ArrayBuffer) => void;
+  playback: () => Playback;
+  /** `overPlayback` is true when the person started talking while the agent's voice played. */
+  onSpeech: (overPlayback: boolean) => void;
+  onUtterance: (audio: ArrayBuffer, overPlayback: boolean) => void;
   onEnded: () => void;
 }): Promise<{ setMuted(muted: boolean): void }> {
   await context.audioWorklet.addModule("/voice-capture.js");
@@ -43,31 +56,43 @@ export async function openMicrophone({
 
   let leading: Float32Array[] = [];
   let utterance: Float32Array[] | null = null;
+  let overPlayback = false;
   let loud = 0;
   let quiet = 0;
   let muted = false;
+  // The usual level of the agent's echo in the microphone. It adapts during playback.
+  let echo = SPEECH_LEVEL * 2;
   capture.port.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!(data instanceof Float32Array) || muted || signal.aborted) return;
     const rms = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
+    const state = playback();
+    const level = state === "silent" ? SPEECH_LEVEL : Math.max(SPEECH_LEVEL * 2, echo * ECHO_MARGIN);
     if (utterance) {
       utterance.push(data);
-      quiet = rms >= SPEECH_LEVEL ? 0 : quiet + 1;
+      quiet = rms >= level ? 0 : quiet + 1;
       if (quiet >= END_FRAMES || utterance.length >= MAX_FRAMES) {
         const frames = utterance.slice(0, utterance.length - Math.max(0, quiet - 2));
         utterance = null;
         loud = 0;
         quiet = 0;
-        onUtterance(encodePcm(frames, context.sampleRate));
+        onUtterance(encodePcm(frames, context.sampleRate), overPlayback);
       }
-    } else {
-      leading.push(data);
-      if (leading.length > 6) leading.shift();
-      loud = rms >= SPEECH_LEVEL ? loud + 1 : 0;
-      if (loud >= START_FRAMES) {
-        utterance = leading;
-        leading = [];
-        onSpeech();
-      }
+      return;
+    }
+    // Clamping keeps the person's voice from raising the estimate fast enough to hide it.
+    if (state !== "silent") echo += (Math.min(rms, level) - echo) * 0.05;
+    leading.push(data);
+    if (leading.length > PLAYBACK_START_FRAMES + 3) leading.shift();
+    if (state === "uninterruptible") {
+      loud = 0;
+      return;
+    }
+    loud = rms >= level ? loud + 1 : 0;
+    if (loud >= (state === "silent" ? START_FRAMES : PLAYBACK_START_FRAMES)) {
+      utterance = leading.slice(-(loud + 3));
+      leading = [];
+      overPlayback = state !== "silent";
+      onSpeech(overPlayback);
     }
   };
   return {

@@ -32,7 +32,11 @@ import sherpa_onnx
 SAMPLE_RATE = 16_000
 PARAKEET = "parakeet-tdt-0.6b-v3-int8"
 POCKET_LANGUAGE = "english_2026-10"
-POCKET_VOICES = ("alba", "fantine", "paul")
+# Pocket TTS's English preset voices. Keep this list in step with LOCAL_SPEECH_VOICES.
+POCKET_VOICES = (
+    "alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles", "cosette", "eponine", "eve", "fantine", "george",
+    "jane", "javert", "jean", "marius", "mary", "michael", "paul", "peter_yearsley", "stuart_bell", "vera",
+)
 PARAKEET_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 PARAKEET_SOURCE = (
     "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
@@ -106,10 +110,9 @@ class Speech:
             if not torch.cuda.is_available():
                 raise SystemExit("PyTorch could not find a usable NVIDIA GPU.")
             self.synthesizer.to("cuda")
-        self.voices = {
-            voice: self.synthesizer.get_state_for_audio_prompt(pocket / f"{voice}.safetensors")
-            for voice in POCKET_VOICES
-        }
+        # Each voice loads on first use, so the worker starts quickly and keeps only the voices that people chose.
+        self.pocket = pocket
+        self.voices = {}
         self.recognizer_lock = Lock()
         self.synthesizer_lock = Lock()
 
@@ -123,7 +126,11 @@ class Speech:
 
     def speak(self, body, voice):
         with self.synthesizer_lock:
-            samples = self.synthesizer.generate_audio(self.voices[voice], body.decode().strip()).detach().cpu().numpy()
+            state = self.voices.get(voice)
+            if state is None:
+                state = self.synthesizer.get_state_for_audio_prompt(self.pocket / f"{voice}.safetensors")
+                self.voices[voice] = state
+            samples = self.synthesizer.generate_audio(state, body.decode().strip()).detach().cpu().numpy()
         if not samples.size:
             raise ValueError("Speech model produced no audio")
         pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2")

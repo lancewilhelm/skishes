@@ -1,6 +1,7 @@
-import type { Message } from "@staf/protocol";
+import { DEFAULT_SPEECH_VOICE, type LocalSpeechVoice, type Message } from "@staf/protocol";
 import { api, getState } from "./store.ts";
-import { openMicrophone } from "./voice-microphone.ts";
+import { openMicrophone, type Playback } from "./voice-microphone.ts";
+import { isEcho, progressPhrase, ReplyReader, spokenText } from "./voice-speech.ts";
 
 export type CallStatus =
   | "Connecting"
@@ -12,27 +13,54 @@ export type CallStatus =
 type SpokenReply = {
   message: Message;
   speech: AbortController;
-  offset: number;
+  reader: ReplyReader;
   playing: boolean;
+  /** Whether the agent has said anything in this reply. */
+  spoke: boolean;
+  /** How many progress updates Staf has spoken for this reply. */
+  updates: number;
 };
+
+/** The agent's volume while Staf checks whether the person is talking over it. */
+const DUCKED = 0.2;
+/** How long a room keeps echoing the agent's voice after playback stops. */
+const ECHO_TAIL_MS = 350;
+/** The first spoken update when the agent has said nothing, and the time between later ones. */
+const FIRST_UPDATE_MS = 6_000;
+const UPDATE_MS = 20_000;
+const REVIEW_PROMPT = "I need your approval to continue. It's on the screen.";
 
 export class LocalVoiceCall {
   readonly startedAt = Date.now();
   readonly id = crypto.randomUUID();
   private readonly lifetime = new AbortController();
   private readonly context = new AudioContext();
+  private readonly output = this.context.createGain();
   private reply: SpokenReply | null = null;
   private queuedText = "";
   private sending = false;
   private microphone: Awaited<ReturnType<typeof openMicrophone>> | null = null;
   private recording = false;
   private transcribing = false;
+  /** A short progress update that plays while the agent works. */
+  private cue: { controller: AbortController; done: Promise<void> } | null = null;
+  private readonly cueAudio = new Map<string, AudioBuffer>();
+  /** What the agent said recently, to recognize its echo in the microphone. */
+  private heard: { text: string; at: number }[] = [];
+  private sounding = 0;
+  private echoUntil = 0;
+  private lastSoundAt = Date.now();
+  private reviewNeeded = false;
+  private reviewAnnounced = false;
 
   constructor(
     private readonly threadId: string,
+    private readonly agentId: string,
     private readonly onStatus: (status: CallStatus) => void,
     private readonly onError: (error: unknown) => void,
-  ) {}
+  ) {
+    this.output.connect(this.context.destination);
+  }
 
   async start(): Promise<void> {
     const { signal } = this.lifetime;
@@ -41,23 +69,48 @@ export class LocalVoiceCall {
     this.microphone = await openMicrophone({
       context: this.context,
       signal,
-      onSpeech: () => {
+      playback: () => this.playback(),
+      onSpeech: (overPlayback) => {
         this.recording = true;
-        this.stopPlayback();
-        this.onStatus("Listening");
+        this.cue?.controller.abort();
+        if (overPlayback) {
+          // Lower the agent's voice until the transcript shows whether this was the person or an echo.
+          this.setVolume(DUCKED);
+        } else {
+          this.stopPlayback();
+          this.onStatus("Listening");
+        }
       },
-      onUtterance: (audio) => void this.transcribe(audio).catch((error) => this.fail(error)),
+      onUtterance: (audio, overPlayback) => void this.transcribe(audio, overPlayback).catch((error) => this.fail(error)),
       onEnded: () => this.fail(new Error("The microphone disconnected. Start the call again.")),
     });
-    if (!signal.aborted) this.onStatus("Listening");
+    if (signal.aborted) return;
+    this.onStatus("Listening");
+    const ticks = setInterval(() => this.tick(), 500);
+    signal.addEventListener("abort", () => clearInterval(ticks), { once: true });
   }
 
   setMuted(muted: boolean): void {
     this.microphone?.setMuted(muted);
     if (muted && this.recording) {
       this.recording = false;
+      this.setVolume(1);
       void this.advance().catch((error) => this.fail(error));
     }
+  }
+
+  /** Stops the agent's voice. The agent keeps working on its reply. */
+  interrupt(): void {
+    this.cue?.controller.abort();
+    if (!this.reply?.playing) return;
+    this.stopPlayback();
+    this.onStatus(this.reply.message.status === "streaming" ? "Waiting for reply" : "Listening");
+  }
+
+  /** Tells the call that the agent waits for the person to approve a request on the screen. */
+  setReviewNeeded(needed: boolean): void {
+    if (needed && !this.reviewNeeded) this.reviewAnnounced = false;
+    this.reviewNeeded = needed;
   }
 
   close(): void {
@@ -79,14 +132,33 @@ export class LocalVoiceCall {
     void this.advance().catch((error) => this.fail(error));
   }
 
-  private async transcribe(audio: ArrayBuffer): Promise<void> {
+  /** The agent's current voice, so that a change in its settings applies during the call. */
+  private voice(): LocalSpeechVoice {
+    return getState().agents.find((agent) => agent.id === this.agentId)?.voice ?? DEFAULT_SPEECH_VOICE;
+  }
+
+  private playback(): Playback {
+    const active = this.reply?.playing || this.cue !== null || this.sounding > 0 || performance.now() < this.echoUntil;
+    if (!active) return "silent";
+    return getState().preferences.voiceInterruption === "tap" ? "uninterruptible" : "interruptible";
+  }
+
+  private async transcribe(audio: ArrayBuffer, overPlayback: boolean): Promise<void> {
     this.recording = false;
-    if (this.transcribing || this.lifetime.signal.aborted) return;
+    if (this.transcribing || this.lifetime.signal.aborted) {
+      if (overPlayback) this.setVolume(1);
+      return;
+    }
     this.transcribing = true;
-    this.onStatus("Transcribing");
+    if (!overPlayback) this.onStatus("Transcribing");
     try {
       const text = (await api.transcribeVoice(audio, this.lifetime.signal)).trim();
-      if (text) this.queuedText = [this.queuedText, text].filter(Boolean).join(" ");
+      if (overPlayback && isEcho(text, this.recentSpeech())) {
+        this.setVolume(1);
+      } else if (text) {
+        if (overPlayback) this.stopPlayback();
+        this.queuedText = [this.queuedText, text].filter(Boolean).join(" ");
+      }
     } finally {
       this.transcribing = false;
     }
@@ -105,15 +177,19 @@ export class LocalVoiceCall {
       this.sending = true;
       this.stopPlayback();
       this.onStatus("Waiting for reply");
+      if (getState().preferences.voiceProgress) this.chime();
       try {
         const { assistantMessage } = await api.sendVoiceMessage(this.threadId, { text, voiceCallId: this.id });
         if (this.lifetime.signal.aborted) return;
         this.reply = {
           message: assistantMessage,
           speech: new AbortController(),
-          offset: 0,
+          reader: new ReplyReader(),
           playing: false,
+          spoke: false,
+          updates: 0,
         };
+        this.lastSoundAt = Date.now();
       } finally {
         this.sending = false;
       }
@@ -133,16 +209,19 @@ export class LocalVoiceCall {
     reply.playing = true;
     try {
       while (!signal.aborted) {
-        const chunk = nextSpeech(reply.message, reply.offset);
+        const chunk = reply.reader.next(reply.message);
         if (!chunk) break;
-        reply.offset += chunk.length;
         const text = spokenText(chunk);
         if (!text) continue;
-        const wav = await api.synthesizeVoice(text, signal);
+        const wav = await api.synthesizeVoice(text, this.voice(), signal);
         if (signal.aborted) return;
         const buffer = await this.context.decodeAudioData(wav);
+        // Let a progress update finish before the reply starts.
+        await this.cue?.done;
         if (signal.aborted) return;
         this.onStatus("Speaking");
+        reply.spoke = true;
+        this.remember(text);
         await this.play(buffer, signal);
       }
       if (!signal.aborted) this.onStatus(reply.message.status === "streaming" ? "Waiting for reply" : "Listening");
@@ -153,46 +232,115 @@ export class LocalVoiceCall {
     }
   }
 
+  /**
+   * Keeps a person who is not looking at the screen informed while the agent works: a spoken
+   * update when the agent has been quiet for a while, and a prompt when it needs approval.
+   */
+  private tick(): void {
+    const reply = this.reply;
+    if (!reply || reply.message.status !== "streaming" || reply.playing || this.cue) return;
+    if (this.recording || this.transcribing || this.sending || this.queuedText) return;
+    if (this.reviewNeeded) {
+      if (!this.reviewAnnounced) {
+        this.reviewAnnounced = true;
+        this.say(REVIEW_PROMPT);
+      }
+      return;
+    }
+    // After the person stops a reply, Staf stays quiet until the agent finishes.
+    if (reply.speech.signal.aborted || !getState().preferences.voiceProgress) return;
+    const started = reply.spoke || reply.updates > 0;
+    if (Date.now() - this.lastSoundAt < (started ? UPDATE_MS : FIRST_UPDATE_MS)) return;
+    this.say(progressPhrase(reply.message, reply.spoke ? reply.updates + 1 : reply.updates));
+    reply.updates++;
+  }
+
+  private say(text: string): void {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, this.lifetime.signal]);
+    const done = (async () => {
+      const voice = this.voice();
+      const key = `${voice}:${text}`;
+      let buffer = this.cueAudio.get(key);
+      if (!buffer) {
+        buffer = await this.context.decodeAudioData(await api.synthesizeVoice(text, voice, signal));
+        this.cueAudio.set(key, buffer);
+      }
+      if (signal.aborted) return;
+      this.remember(text);
+      await this.play(buffer, signal);
+    })().catch(() => {
+      // A missed update is not worth ending the call. The reply still plays.
+    }).finally(() => {
+      if (this.cue?.controller === controller) this.cue = null;
+    });
+    this.cue = { controller, done };
+  }
+
+  /** Two soft notes that tell the person that Staf heard them and sent their words. */
+  private chime(): void {
+    const start = this.context.currentTime + 0.02;
+    [660, 880].forEach((frequency, index) => {
+      const at = start + index * 0.11;
+      const tone = this.context.createOscillator();
+      const envelope = this.context.createGain();
+      tone.frequency.value = frequency;
+      envelope.gain.setValueAtTime(0, at);
+      envelope.gain.linearRampToValueAtTime(0.06, at + 0.015);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+      tone.connect(envelope).connect(this.output);
+      this.sounding++;
+      tone.addEventListener("ended", () => {
+        this.sounding--;
+        this.echoUntil = performance.now() + ECHO_TAIL_MS;
+        tone.disconnect();
+        envelope.disconnect();
+      }, { once: true });
+      tone.start(at);
+      tone.stop(at + 0.2);
+    });
+  }
+
   private play(buffer: AudioBuffer, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
       const source = this.context.createBufferSource();
       source.buffer = buffer;
-      source.connect(this.context.destination);
+      source.connect(this.output);
       const stop = () => source.stop();
       signal.addEventListener("abort", stop, { once: true });
+      this.sounding++;
       source.addEventListener("ended", () => {
         signal.removeEventListener("abort", stop);
         source.disconnect();
+        this.sounding--;
+        this.echoUntil = performance.now() + ECHO_TAIL_MS;
+        this.lastSoundAt = Date.now();
         resolve();
       }, { once: true });
       source.start();
     });
   }
 
+  private remember(text: string): void {
+    const now = Date.now();
+    this.heard = [...this.heard.filter((item) => now - item.at < 30_000), { text, at: now }];
+  }
+
+  private recentSpeech(): string {
+    return this.heard.map((item) => item.text).join(" ");
+  }
+
+  private setVolume(volume: number): void {
+    this.output.gain.setTargetAtTime(volume, this.context.currentTime, 0.04);
+  }
+
   private stopPlayback(): void {
     this.reply?.speech.abort();
+    this.cue?.controller.abort();
+    this.setVolume(1);
   }
 
   private fail(error: unknown): void {
     if (!this.lifetime.signal.aborted) this.onError(error);
   }
-}
-
-function nextSpeech(message: Message, offset: number): string {
-  const rest = message.text.slice(offset);
-  const sentence = /[.!?](?:["'”)]*)(?=\s)|\n\n/.exec(rest);
-  if (sentence && sentence.index < 360) return rest.slice(0, sentence.index + sentence[0].length);
-  if (rest.length > 360) {
-    const space = rest.lastIndexOf(" ", 360);
-    return rest.slice(0, space > 200 ? space : 360);
-  }
-  return message.status === "streaming" ? "" : rest;
-}
-
-function spokenText(text: string): string {
-  return text
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`#~]/g, "")
-    .trim();
 }

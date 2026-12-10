@@ -7,6 +7,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { useNow } from "../hooks.ts";
 import { useVoiceTranscript, VoiceTranscriptDialog } from "./VoiceTranscript.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
+import { useStore } from "../store.ts";
 
 type Display = { kind: "idle" } | { kind: "call"; status: CallStatus } | { kind: "error"; message: string };
 
@@ -68,7 +69,7 @@ export function VoiceCall({ threadId, agent, messages, running, onReviewRequest,
     };
     try {
       const onStatus = (status: CallStatus) => setDisplay({ kind: "call", status });
-      const call = new LocalVoiceCall(threadId, onStatus, onError);
+      const call = new LocalVoiceCall(threadId, agent.id, onStatus, onError);
       active.current = call;
       onActiveCall(call.id);
       setDisplay({ kind: "call", status: "Connecting" });
@@ -116,6 +117,8 @@ function ActiveCall({ call, status, agent, threadId, messages, onReviewRequest, 
   const [compact, setCompact] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+  const tapToStop = useStore((s) => s.preferences.voiceInterruption === "tap");
+  useEffect(() => call.setReviewNeeded(!!onReviewRequest), [call, !!onReviewRequest]);
   const transcript = useVoiceTranscript(threadId, call.id, messages.filter((m) => m.voiceCallId === call.id), showTranscript);
   const resize = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { resize.current?.focus({ preventScroll: true }); }, [compact]);
@@ -126,7 +129,7 @@ function ActiveCall({ call, status, agent, threadId, messages, onReviewRequest, 
       : ["Listening to you", "Speak when you’re ready.", "listening", "audio"],
     Transcribing: ["Transcribing…", "Turning your words into text.", "working", "note"],
     "Waiting for reply": [`${agent.name} is thinking`, "Waiting for a reply.", "thinking", "more"],
-    Speaking: [`${agent.name} is speaking`, muted ? "Your microphone is muted." : "Speak to interrupt.", "speaking", "audio"],
+    Speaking: [`${agent.name} is speaking`, muted ? "Your microphone is muted." : tapToStop ? "Tap Stop to interrupt." : "Speak or tap Stop to interrupt.", "speaking", "audio"],
   } satisfies Record<CallStatus, [string, string, AvatarState, IconName]>;
   const [label, hint, mood, icon] = states[status];
   const statusLine = <div className="call-status" role="status"><Icon name={icon} size={18} />{label}</div>;
@@ -145,6 +148,7 @@ function ActiveCall({ call, status, agent, threadId, messages, onReviewRequest, 
       call.setMuted(!muted);
       setMuted(!muted);
     }, muted ? "is-muted" : "", status === "Connecting")}
+    {compact && status === "Speaking" && control("Stop", "stop", () => call.interrupt())}
     {compact ? resizeButton : control("Transcript", "note", () => setShowTranscript(true))}
     {control("End call", "end-call", onEnd, "hang-up")}
   </div>;
@@ -156,6 +160,9 @@ function ActiveCall({ call, status, agent, threadId, messages, onReviewRequest, 
         <div className="call-top">{clock}{resizeButton}</div>
         <div className="call-center">
           {avatar}<h1>{agent.name}</h1>{statusLine}<p>{hint}</p>
+          {status === "Speaking" && <button className="button call-stop" type="button" onClick={() => call.interrupt()}>
+            <Icon name="stop" size={16} />Stop
+          </button>}
           {onReviewRequest && <button className="button" type="button" onClick={() => {
             setCompact(true);
             onReviewRequest();

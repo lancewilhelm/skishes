@@ -1,5 +1,5 @@
 import captureSource from "../../web/src/voice-capture.worklet.js" with { type: "text" };
-import type { UserPreferences } from "@staf/protocol";
+import { DEFAULT_SPEECH_VOICE, isLocalSpeechVoice, type UserPreferences } from "@staf/protocol";
 import { ChatError } from "./chat.ts";
 import type { SpeechWorker } from "./speech-setup.ts";
 
@@ -16,7 +16,7 @@ export function voiceCapture(): Response {
 export async function localVoice(
   req: Request,
   operation: Operation,
-  preferences: Pick<UserPreferences, "localVoice" | "localSpeechVoice">,
+  preferences: Pick<UserPreferences, "localVoice">,
   worker: SpeechWorker,
 ): Promise<Response> {
   if (!preferences.localVoice) throw new ChatError(403, "Enable Local voice calls in Settings → Labs.");
@@ -31,6 +31,13 @@ export async function localVoice(
     }
   }
 
+  // The web app names the voice of the agent on the call, or the voice that the person previews.
+  const requested = new URL(req.url).searchParams.get("voice");
+  if (requested !== null && (operation !== "speak" || !isLocalSpeechVoice(requested))) {
+    throw new ChatError(400, "Unknown local speech voice.");
+  }
+  const voice = requested ?? DEFAULT_SPEECH_VOICE;
+
   const endpoint = await worker.endpoint();
   let response: Response;
   try {
@@ -38,7 +45,7 @@ export async function localVoice(
       method: operation === "health" ? "GET" : "POST",
       headers: {
         "x-staf-voice-worker": endpoint.token,
-        ...(operation === "speak" ? { "x-staf-speech-voice": preferences.localSpeechVoice } : {}),
+        ...(operation === "speak" ? { "x-staf-speech-voice": voice } : {}),
       },
       body,
       redirect: "error",

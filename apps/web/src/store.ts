@@ -39,6 +39,7 @@ import {
   type ScheduledTask,
   type SecretSummary,
   type SetSecretRequest,
+  type LocalSpeechVoice,
   type StafToolId,
   StafApiError,
   StafClient,
@@ -181,6 +182,7 @@ export type SettingsView =
   | { section: "secrets" }
   | { section: "agents" }
   | { section: "appearance" }
+  | { section: "voice" }
   | { section: "labs" }
   | { section: "people" }
   | { section: "updates" }
@@ -210,7 +212,7 @@ function takeReopenedSettings(): SettingsView | null {
   }
 }
 
-export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "connections" | "artifacts";
+export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "voice" | "connections" | "artifacts";
 
 export type AgentPanelView =
   | { mode: "create" }
@@ -1411,6 +1413,17 @@ export async function saveAgentTools(
 ): Promise<boolean> {
   try {
     await api.updateAgent(agentId, { tools });
+    await loadAgents();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+export async function saveAgentVoice(agentId: string, voice: LocalSpeechVoice): Promise<boolean> {
+  try {
+    await api.updateAgent(agentId, { voice });
     await loadAgents();
     return true;
   } catch (error) {

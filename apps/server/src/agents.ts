@@ -4,6 +4,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AVATAR_IMAGE_MAX_BYTES,
   DEFAULT_MEMORY_SETTINGS,
+  DEFAULT_SPEECH_VOICE,
+  isLocalSpeechVoice,
   isStafToolId,
   MAX_MEMORY_LIMIT,
   MAX_NUDGE_INTERVAL,
@@ -15,6 +17,7 @@ import {
   STAF_TOOL_CATALOG,
   type AgentAvatar,
   type AgentMemorySettings,
+  type LocalSpeechVoice,
   type StafToolId,
 } from "@staf/protocol";
 import type { Paths } from "./config.ts";
@@ -46,6 +49,8 @@ export interface AgentSettings {
   computer: boolean;
   /** How the agent looks. Staf picks a random bot when it is missing. */
   avatar?: AgentAvatar;
+  /** The voice for local voice calls. Alba when it is missing. */
+  voice?: LocalSpeechVoice;
 }
 
 /** What an agent may reach while it runs. */
@@ -76,6 +81,8 @@ export interface Agent {
   workspace: string;
   /** The contents of AGENTS.md. */
   instructions: string;
+  /** The voice that reads this agent's replies in a local voice call. */
+  voice: LocalSpeechVoice;
 }
 
 export class AgentNotFoundError extends Error {
@@ -123,6 +130,7 @@ export interface AgentEdit {
   tools?: Partial<Record<StafToolId, boolean>>;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
+  voice?: LocalSpeechVoice;
 }
 
 /** Picture formats that an avatar may use, by file extension. */
@@ -248,13 +256,14 @@ export class Agents {
       dir,
       workspace,
       instructions,
+      voice: settings.voice ?? DEFAULT_SPEECH_VOICE,
     };
   }
 
   /** Validates creation input without writing anything to disk. */
   validateCreate(
     input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
-      Pick<AgentEdit, "memory" | "tools" | "network" | "avatar">,
+      Pick<AgentEdit, "memory" | "tools" | "network" | "avatar" | "voice">,
     personId = DEFAULT_PERSON_ID,
     exactId?: string,
   ): void {
@@ -285,7 +294,7 @@ export class Agents {
   /** Creates an agent folder, and returns the new agent. */
   create(
     input: Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
-      Pick<AgentEdit, "memory" | "tools" | "network" | "avatar">,
+      Pick<AgentEdit, "memory" | "tools" | "network" | "avatar" | "voice">,
     personId = DEFAULT_PERSON_ID,
     /** An exact ID instead of one made from the name. It must be free. */
     exactId?: string,
@@ -317,6 +326,7 @@ export class Agents {
       memory,
       tools,
       avatar,
+      ...(input.voice ? { voice: input.voice } : {}),
     };
     writeFileSync(join(dir, "agent.json"), JSON.stringify(settings, null, 2) + "\n");
     writeFileSync(join(dir, "AGENTS.md"), input.instructions);
@@ -498,6 +508,7 @@ function applyEditToRaw(
   if (edit.fast !== undefined) raw.fast = edit.fast;
   if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
+  if (edit.voice !== undefined) raw.voice = edit.voice;
   if (edit.memory !== undefined) {
     raw.memory = normalizeMemoryEdit(current.memory, edit.memory);
   }
@@ -583,6 +594,8 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     tools: parseToolsSettings(id, value.tools),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
+    // So does an unknown voice, such as one that a later Staf removed. The agent uses Alba.
+    ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
   };
 }
 

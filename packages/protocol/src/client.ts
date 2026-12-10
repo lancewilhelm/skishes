@@ -76,6 +76,7 @@ import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./up
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { GoogleServiceId } from "./tools.ts";
+import type { LocalSpeechVoice } from "./preferences.ts";
 
 export class StafApiError extends Error {
   constructor(
@@ -258,8 +259,10 @@ export class StafClient {
     return result.text;
   }
 
-  async synthesizeVoice(text: string, signal: AbortSignal): Promise<ArrayBuffer> {
-    const response = await this.voiceRequest("/api/voice/speak", signal, { data: text, type: "text/plain" });
+  /** Reads text aloud in an agent's voice. */
+  async synthesizeVoice(text: string, voice: LocalSpeechVoice, signal: AbortSignal): Promise<ArrayBuffer> {
+    const path = `/api/voice/speak?voice=${encodeURIComponent(voice)}`;
+    const response = await this.voiceRequest(path, signal, { data: text, type: "text/plain" });
     return response.arrayBuffer();
   }
 

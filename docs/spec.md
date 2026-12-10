@@ -61,7 +61,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
+| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** page to Settings and to each agent's settings. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -1299,26 +1299,54 @@ takeover and native desktop app controls are **Planned**.
 
 ### Local voice calls
 
-The host owner can select **Install speech on this host** in **Settings → Labs**.
-Staf uses `uv` to install a locked Python environment and download the models under
-its data folder. Setup continues if the owner closes Settings. Staf reports that
-speech is ready after a local test of transcription and playback. The owner can
-retry a failed setup. One installation serves the household. On Linux x86-64 hosts
-with an NVIDIA GPU, the owner can choose CUDA for Pocket TTS playback. Parakeet
-transcription runs on the CPU. Staf changes the device after the new setup passes.
+Each person turns on **Local voice calls** in **Settings → Labs**. This adds a
+**Voice** section to Settings, for speech setup and how calls behave, and a **Voice**
+section to each agent's settings, for the agent's own voice.
 
-Turn on **Local voice calls** in **Settings → Labs**. The handset in the feed
-or thread header opens the call screen on desktop and mobile. Tap the agent's
-name or avatar for its menu in the mobile feed. The browser asks for microphone
-access. After you pause, Parakeet transcribes what you said and Staf sends it
-to the agent in the open conversation.
-Pocket TTS reads the agent's reply aloud as text arrives. In Labs, choose and
-preview Alba, Fantine, or Paul. Alba is the default. Speak to stop playback. If
-the agent is still working, Staf queues your follow-up until the turn ends.
+The host owner can select **Install speech on this host** in **Settings → Voice**.
+Staf uses `uv` to install a locked Python environment and download the models and
+Pocket TTS's 21 English preset voices under its data folder. Setup continues if the
+owner closes Settings. Staf reports that speech is ready after a local test of
+transcription and playback. The owner can retry a failed setup. One installation
+serves the household. On Linux x86-64 hosts with an NVIDIA GPU, the owner can choose
+CUDA for Pocket TTS playback. Parakeet transcription runs on the CPU. Staf changes the
+device after the new setup passes.
+
+The handset in the feed or thread header opens the call screen on desktop and mobile.
+Tap the agent's name or avatar for its menu in the mobile feed. The browser asks for
+microphone access. After you pause, Parakeet transcribes what you said and Staf sends
+it to the agent in the open conversation. Pocket TTS reads the agent's reply aloud as
+text arrives, in the voice of the agent on the call. In the agent's **Voice** section,
+the person previews and chooses one of the 21 voices. The choice is saved in the agent's
+`agent.json`. Alba is the default.
+
+Staf tells the agent that each spoken turn is part of a voice call. The note travels
+with the person's words, not in the instructions, so the instructions stay cached when
+a person moves between typing and talking. It asks for short, plain spoken sentences
+and, before a tool call or long work, one sentence that says what the agent is about
+to do. Staf reads that sentence aloud as soon as it arrives, so the person hears that
+the agent is working.
+
+**Progress updates** is on by default. Staf plays a soft tone when it sends the
+person's words. If the agent says nothing for 6 seconds, Staf says "One moment." After
+that, while the agent works quietly, Staf gives a short update about every 20 seconds,
+such as "Still on it. I'm searching the web." The update names the agent's newest
+running step by its kind, never by its content. When the agent waits for an approval,
+Staf always says so once, even with progress updates off.
+
+**Speak to interrupt** is the default. When the person talks over the agent, Staf
+lowers the agent's voice instead of stopping it. If the transcript matches what the
+agent just said, it was the agent's own echo from the speaker, and Staf restores the
+volume and drops it. Otherwise Staf stops the reply and keeps the person's words. While
+the agent speaks, speech must last longer and be louder than the echo level that Staf
+measures during playback. **Tap to interrupt** ignores the microphone while the agent
+speaks. In both modes, **Stop** on the call screen cuts off the reply. If the agent is
+still working, Staf queues the person's follow-up until the turn ends.
+
 The call screen shows the agent, elapsed time, and whose turn it is. **Mute**
 silences the microphone and discards any unfinished utterance. **Transcript**
 opens the live spoken turns. **Minimize** returns to the conversation with a
-compact dock for mute, expand, and hang-up. Pending approvals can be reviewed
+compact dock for mute, stop, expand, and hang-up. Pending approvals can be reviewed
 there while the call continues. Ending the call or leaving the conversation
 releases the microphone.
 
@@ -1328,7 +1356,8 @@ or thread where it started. **Open transcript** shows both sides of the call.
 can use both the typed messages and the transcript when it replies.
 
 Staf starts the managed speech process when someone previews a voice or starts a
-call. The process uses the installed models offline and listens on loopback. Staf
+call. The process uses the installed models offline, loads each voice the first time
+someone uses it, and listens on loopback. Staf
 stores the same text that it stores for a typed conversation. The browser and speech
 process hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
 
@@ -1342,6 +1371,8 @@ These ideas have no assigned slice or release date.
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).
 - **Skills** that people can add to their Staf agents and use across model providers.
+- **Custom agent voices** made from a short recording, with Pocket TTS's voice copying.
+  See the [open question](open-questions.md#how-should-people-make-a-custom-voice-from-their-own-recording).
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).

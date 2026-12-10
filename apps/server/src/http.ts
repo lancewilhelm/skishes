@@ -8,6 +8,7 @@ import {
   type GoogleServiceId,
   isFontPreference,
   isLocalSpeechVoice,
+  isVoiceInterruption,
   CONFETTI_INTENSITY,
   isConfettiIntensity,
   isMemoryBlock,
@@ -536,6 +537,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
             ...(edit.avatar ? { avatar: edit.avatar } : {}),
             ...(edit.memory ? { memory: edit.memory } : {}),
             ...(edit.tools ? { tools: edit.tools } : {}),
+            ...(edit.voice ? { voice: edit.voice } : {}),
           },
           ctx.person.id,
         );
@@ -1164,6 +1166,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
+      voice: agent.voice,
     };
   }
 
@@ -1211,6 +1214,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       const avatar = parseAvatar(body.avatar);
       if (!avatar) throw new ChatError(400, "That avatar is not valid.");
       edit.avatar = avatar;
+    }
+    if (body.voice !== undefined) {
+      if (!isLocalSpeechVoice(body.voice)) throw new ChatError(400, "Unknown local speech voice.");
+      edit.voice = body.voice;
     }
     return edit;
   }
@@ -1652,9 +1659,13 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     if (typeof body.localVoice !== "boolean") throw new ChatError(400, "localVoice must be true or false.");
     patch.localVoice = body.localVoice;
   }
-  if (body.localSpeechVoice !== undefined) {
-    if (!isLocalSpeechVoice(body.localSpeechVoice)) throw new ChatError(400, "Unknown local speech voice.");
-    patch.localSpeechVoice = body.localSpeechVoice;
+  if (body.voiceInterruption !== undefined) {
+    if (!isVoiceInterruption(body.voiceInterruption)) throw new ChatError(400, "voiceInterruption must be \"speech\" or \"tap\".");
+    patch.voiceInterruption = body.voiceInterruption;
+  }
+  if (body.voiceProgress !== undefined) {
+    if (typeof body.voiceProgress !== "boolean") throw new ChatError(400, "voiceProgress must be true or false.");
+    patch.voiceProgress = body.voiceProgress;
   }
   if (body.confetti !== undefined) {
     if (typeof body.confetti !== "boolean") throw new ChatError(400, "confetti must be true or false.");

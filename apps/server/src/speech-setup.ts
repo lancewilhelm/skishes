@@ -100,7 +100,7 @@ export class SpeechWorker {
     }
     const device = this.activeDevice();
     if (!device) {
-      throw new ChatError(503, "Set up local speech in Settings → Labs before starting a call.");
+      throw new ChatError(503, "Set up local speech in Settings → Voice before starting a call.");
     }
     const existing = this.workers.get(device);
     if (existing) return existing.endpoint;
@@ -249,7 +249,7 @@ export class SpeechWorker {
     if (!this.installation && this.activeDevice() === device) {
       this.setup = { state: "failed", target: device, reason: `Staf could not start local speech. ${LOG_HINT}` };
     }
-    return new ChatError(503, "Staf could not start local speech. Open Settings → Labs to retry setup.");
+    return new ChatError(503, "Staf could not start local speech. Open Settings → Voice to retry setup.");
   }
 }
 

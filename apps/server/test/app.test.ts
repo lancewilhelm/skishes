@@ -45,7 +45,7 @@ async function collect(client: StafClient, until: (event: StreamEvent) => boolea
 
 describe("chat over HTTP", () => {
   test("saves both sides of a voice call and reads its transcript from the same thread", async () => {
-    const { client, app } = start();
+    const { client, app, harness } = start();
     const thread = await client.createThread();
     const other = await client.createThread();
     const voiceCallId = crypto.randomUUID();
@@ -69,12 +69,11 @@ describe("chat over HTTP", () => {
     ]);
     await client.updatePreferences({ localVoice: false });
     const transcript = await client.getVoiceTranscript(thread.id, voiceCallId);
-    expect(transcript.map(({ role, text }) => [role, text])).toEqual([
-      ["user", spoken[0]],
-      ["assistant", `You said: **${spoken[0]}**`],
-      ["user", spoken[1]],
-      ["assistant", `You said: **${spoken[1]}**`],
-    ]);
+    expect(transcript.map(({ role }) => role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(transcript.map(({ text }) => text).filter((_, index) => index % 2 === 0)).toEqual([...spoken]);
+    // Only spoken turns tell the agent that its reply will be read aloud. The saved text leaves the note out.
+    expect(harness.requests.map(({ input }) => input.includes("talking to you in a voice call"))).toEqual([true, false, true]);
+    expect(transcript[1]!.text).toEndWith(`${spoken[0]}**`);
     await expect(client.getVoiceTranscript(other.id, voiceCallId)).rejects.toMatchObject({ status: 404 });
   });
 
@@ -573,36 +572,44 @@ describe("changing the harness of a conversation", () => {
 describe("preferences over HTTP", () => {
   test("returns defaults, persists partial updates, and streams preferences.changed", async () => {
     const { client, paths } = start();
-    expect(await client.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(await client.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
 
     const events = await collect(
       client,
       (event) => event.type === "preferences.changed",
-      () => client.updatePreferences({ theme: "dark", font: "fraunces", contextStats: true, localVoice: true, localSpeechVoice: "paul", confetti: true, confettiIntensity: 15 }),
+      () => client.updatePreferences({ theme: "dark", font: "fraunces", contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15 }),
     );
     expect(events).toContainEqual({
       type: "preferences.changed",
-      preferences: { theme: "dark", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, localSpeechVoice: "paul", confetti: true, confettiIntensity: 15, newAgentModel: null },
+      preferences: { theme: "dark", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, newAgentModel: null },
     });
 
     const updated = await client.updatePreferences({ theme: "light" });
-    expect(updated).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, localSpeechVoice: "paul", confetti: true, confettiIntensity: 15, newAgentModel: null });
+    expect(updated).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, newAgentModel: null });
 
     // Preferences stay persisted in staf.db across restarts.
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences()).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, localSpeechVoice: "paul", confetti: true, confettiIntensity: 15, newAgentModel: null });
+    expect(reopened.getPreferences()).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, newAgentModel: null });
     reopened.createPerson({ id: "member", name: "Member", username: "member", role: "member" });
     expect(reopened.getPreferences("member").contextStats).toBe(false);
     expect(reopened.getPreferences("member").localVoice).toBe(false);
-    expect(reopened.getPreferences("member").localSpeechVoice).toBe("alba");
     reopened.close();
+  });
+
+  test("rejects unknown voice settings and speech in unknown voices", async () => {
+    const { client } = start();
+    await expect(client.updatePreferences({ voiceInterruption: "shout" as never })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updatePreferences({ voiceProgress: "yes" as never })).rejects.toMatchObject({ status: 400 });
+    await client.updatePreferences({ localVoice: true });
+    // Staf checks the voice before it starts the speech process.
+    await expect(client.synthesizeVoice("Hi.", "nobody" as never, AbortSignal.timeout(5_000))).rejects.toMatchObject({ status: 400 });
   });
 
   test.each(["sans", "bricolage", "space-grotesk", "allo", "katagami-text", "paper-mono", "fraunces", "serif"] as const)(
     "accepts and stores the %s font",
     async (font) => {
       const { client, paths } = start();
-      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font, sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", font, sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
       expect((await client.getPreferences()).font).toBe(font);
       const reopened = new Store(paths.db);
       expect(reopened.getPreferences().font).toBe(font);
@@ -621,17 +628,18 @@ describe("preferences over HTTP", () => {
     for (const confettiIntensity of [0, 21, 4.5, "8" as never]) {
       await expect(client.updatePreferences({ confettiIntensity })).rejects.toMatchObject({ status: 400 });
     }
-    const retiredVoice = await fetch(`${url}/api/preferences`, {
+    // An older web app may still send the person's voice, which moved to each agent. The host ignores it.
+    const oldVoice = await fetch(`${url}/api/preferences`, {
       method: "PATCH",
       headers: { "content-type": "application/json", "x-staf-client": "1" },
-      body: JSON.stringify({ localSpeechVoice: "marius" }),
+      body: JSON.stringify({ localSpeechVoice: "paul" }),
     });
-    expect(retiredVoice.status).toBe(400);
+    expect(oldVoice.status).toBe(200);
     expect((await client.updatePreferences({ sidebarThreads: true })).sidebarThreads).toBe(true);
-    await client.updatePreferences({ sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba" });
+    await client.updatePreferences({ sidebarThreads: false, contextStats: false, localVoice: false });
     expect((await client.getPreferences()).font).toBe("sans");
     // An older web app may still send the retired sidebar mode. The host ignores it.
-    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
 
     const res = await fetch(`${url}/api/preferences`, {
       method: "PATCH",
@@ -667,8 +675,8 @@ describe("preferences over HTTP", () => {
       .run({ data: JSON.stringify({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" }) });
     seeded.close();
 
-    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
-    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(await client.getPreferences()).toEqual({ theme: "dark", font: "fraunces", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "fraunces", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
     const reopened = new Store(paths.db);
     expect(reopened.getPreferences().font).toBe("fraunces");
     reopened.close();
@@ -996,8 +1004,8 @@ describe("Store migration", () => {
     expect(assistant).toMatchObject({ harness: "codex", model: null, attachments: [] });
     expect(store.getThread("t1")!.runningSince).toBeNull();
     expect(assistant!.stats).toBeUndefined();
-    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
     store.close();
   });
 
@@ -1007,20 +1015,42 @@ describe("Store migration", () => {
     store.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
       .run({ data: "{not json" });
-    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(store.getPreferences()).toEqual({ theme: "system", font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
-      .run({ data: JSON.stringify({ theme: "dark", font: "unknown", heroFont: "unknown", sidebarMode: 42, localVoice: true, localSpeechVoice: "javert" }) });
-    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans", sidebarThreads: false, contextStats: false, localVoice: true, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+      .run({ data: JSON.stringify({ theme: "dark", font: "unknown", heroFont: "unknown", sidebarMode: 42, localVoice: true, voiceInterruption: "shout", voiceProgress: "yes" }) });
+    expect(store.getPreferences()).toEqual({ theme: "dark", font: "sans", sidebarThreads: false, contextStats: false, localVoice: true, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
       .run({ data: JSON.stringify({ theme: "dark", font: "sans", sidebarThreads: "yes" }) });
     expect(store.getPreferences().sidebarThreads).toBe(false);
     expect(store.updatePreferences({ sidebarThreads: true }).sidebarThreads).toBe(true);
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: true, contextStats: false, localVoice: false, localSpeechVoice: "alba", confetti: false, confettiIntensity: 8, newAgentModel: null });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", font: "sans", sidebarThreads: true, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, newAgentModel: null });
     store.close();
+  });
+});
+
+describe("agent voices over HTTP", () => {
+  test("gives each agent its own voice, and falls back to Alba", async () => {
+    const { client, paths } = start();
+    const made = await client.createAgent({ name: "Speaker", harness: "fake", model: null, effort: null, fast: false, instructions: "", voice: "george" });
+    expect(made.voice).toBe("george");
+    const plain = await client.createAgent({ name: "Plain", harness: "fake", model: null, effort: null, fast: false, instructions: "" });
+    expect(plain.voice).toBe("alba");
+
+    expect((await client.updateAgent(plain.id, { voice: "vera" })).voice).toBe("vera");
+    const voiceOf = async (id: string) => (await client.listAgents()).find((agent) => agent.id === id)?.voice;
+    expect(await voiceOf(made.id)).toBe("george");
+    await expect(client.updateAgent(plain.id, { voice: "nobody" as never })).rejects.toMatchObject({ status: 400 });
+
+    // A voice that this Staf does not offer, such as one written by hand, leaves the agent working.
+    const settingsPath = join(paths.people, "default", "agents", plain.id, "agent.json");
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    expect(settings.voice).toBe("vera");
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, voice: "retired" }));
+    expect(await voiceOf(plain.id)).toBe("alba");
   });
 });
 

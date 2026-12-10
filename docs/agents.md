@@ -101,6 +101,7 @@ defaults shown.
 |---|---|---|
 | `name` | `"Staf"` | The name shown for the agent. |
 | `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
+| `voice` | `"alba"` | The voice that reads the agent's replies in a local voice call, such as `"george"`. The **Voice** section of the agent's settings lists every voice. Staf uses Alba when the field is missing or names a voice that it does not offer. |
 | `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"claude-sonnet-5-5"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
@@ -396,6 +397,10 @@ use Staf's choice until it is.
 
 Click or tap the avatar beside **Name** to open the avatar editor. See
 [Choosing a look](avatars.md#choosing-a-look) for the available options.
+
+When you turn on **Local voice calls** in **Settings → Labs**, the agent's settings gain a
+**Voice** section. Play a sample of any of the 21 voices, which says the agent's name, and
+select one. Each agent keeps its own voice, and a change applies even during a call.
 
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
 Staf to use the switch. Changes apply when you save the profile and start the next answer.

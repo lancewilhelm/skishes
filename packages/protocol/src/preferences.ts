@@ -11,19 +11,44 @@ export const FONT_PREFERENCES: readonly FontPreference[] = [
   "fraunces",
   "serif",
 ];
+/** Pocket TTS's English preset voices, in the order that Settings lists them. */
 export const LOCAL_SPEECH_VOICES = {
   alba: "Alba",
+  anna: "Anna",
+  azelma: "Azelma",
+  bill_boerst: "Bill",
+  caro_davy: "Caro",
+  charles: "Charles",
+  cosette: "Cosette",
+  eponine: "Eponine",
+  eve: "Eve",
   fantine: "Fantine",
+  george: "George",
+  jane: "Jane",
+  javert: "Javert",
+  jean: "Jean",
+  marius: "Marius",
+  mary: "Mary",
+  michael: "Michael",
   paul: "Paul",
+  peter_yearsley: "Peter",
+  stuart_bell: "Stuart",
+  vera: "Vera",
 } as const;
 export type LocalSpeechVoice = keyof typeof LOCAL_SPEECH_VOICES;
+/** The voice of an agent that has none chosen. */
+export const DEFAULT_SPEECH_VOICE: LocalSpeechVoice = "alba";
+/** How a person stops the agent while it speaks: by talking over it, or by tapping Stop. */
+export const VOICE_INTERRUPTIONS = ["speech", "tap"] as const;
+export type VoiceInterruption = (typeof VOICE_INTERRUPTIONS)[number];
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
   font: "sans",
   sidebarThreads: false,
   contextStats: false,
   localVoice: false,
-  localSpeechVoice: "alba",
+  voiceInterruption: "speech",
+  voiceProgress: true,
   confetti: false,
   confettiIntensity: 8,
   newAgentModel: null,
@@ -50,6 +75,10 @@ export function isFontPreference(value: unknown): value is FontPreference {
 
 export function isLocalSpeechVoice(value: unknown): value is LocalSpeechVoice {
   return typeof value === "string" && Object.hasOwn(LOCAL_SPEECH_VOICES, value);
+}
+
+export function isVoiceInterruption(value: unknown): value is VoiceInterruption {
+  return typeof value === "string" && (VOICE_INTERRUPTIONS as readonly string[]).includes(value);
 }
 
 /**

@@ -3,6 +3,39 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Make voice calls work on a speakerphone and while the agent works
+
+On a speakerphone, the agent's voice from the speaker reached the microphone and
+stopped the agent mid-reply. Browser echo cancellation reduces that echo but does not
+remove it, and Staf treated any sound above a low level for 120 ms as the person
+talking. Now, while the agent speaks, Staf needs 320 ms of speech that is well above
+the echo level it measures during playback. Staf lowers the agent's voice instead of
+stopping it. When the transcript matches what the agent just said, Staf drops it as
+echo and restores the volume. **Tap to interrupt** ignores the microphone during
+playback for rooms where that is not enough. Both modes have a **Stop** button.
+
+A person on a call who is not looking at the screen had no sign that the agent was
+working. Each spoken turn now tells the agent that it is in a call and asks for one
+sentence about what it will do before tool calls or long work. Staf speaks that
+sentence as soon as it arrives. The note goes with the turn, not the instructions, so
+the cached instructions stay the same. Staf also plays a tone when it sends the
+person's words, says "One moment." after 6 quiet seconds, and gives a short update
+about every 20 seconds. Staf writes these updates itself instead of asking a model,
+which adds no cost or delay. The person can turn them off.
+
+Calls also read text that the loop moves into a note step when a tool starts. Before,
+the call kept a character offset into the answer, so it could skip the start of the
+answer that followed a tool call.
+
+Speech setup and call behavior moved to a **Voice** settings page that appears when a
+person turns on local voice calls in Labs. Each agent has its own voice, which the person
+picks in the **Voice** section of the agent's settings and Staf saves in `agent.json`. A
+person who talks to several agents can then tell them apart by ear. Staf offers Pocket
+TTS's 21 English preset voices with a sample for each. The worker downloads them at setup
+and loads each one on first use. The voice that a person chose in Labs before this change
+is not carried over, because it was only one day old. Agents start with Alba.
+Staf leaves out the presets that Kyutai recorded for other languages.
+
 ## 2026-12-09. Let a contacted agent answer the person in its own chat
 
 A person asked their manpower agent to have their intel agent write a brief "and send that

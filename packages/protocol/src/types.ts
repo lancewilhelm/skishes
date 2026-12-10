@@ -2,7 +2,7 @@
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
 import type { AgentAvatar } from "./avatar.ts";
-import type { LocalSpeechVoice } from "./preferences.ts";
+import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
 import type { GoogleServiceId, StafToolId } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
@@ -636,6 +636,8 @@ export interface AgentSummary {
   network: boolean;
   /** Extra writable folders, which the host owner edits in agent.json. */
   writableFolders: string[];
+  /** The voice that reads this agent's replies in a local voice call. */
+  voice: LocalSpeechVoice;
 }
 
 /** Fields that the API can change on an agent. */
@@ -652,6 +654,8 @@ export interface AgentInput {
   avatar?: AgentAvatar;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<StafToolId, boolean>>;
+  /** The voice for local voice calls. A new agent without one uses Alba. */
+  voice?: LocalSpeechVoice;
 }
 
 export interface HarnessInfo {
@@ -816,8 +820,10 @@ export interface UserPreferences {
   contextStats: boolean;
   /** Whether this person can start a local voice call. Off by default. */
   localVoice: boolean;
-  /** The voice that reads replies in a local call. */
-  localSpeechVoice: LocalSpeechVoice;
+  /** Whether talking over the agent stops it ("speech"), or only the Stop button does ("tap"). */
+  voiceInterruption: VoiceInterruption;
+  /** Whether a call plays a soft tone and short spoken updates while the agent works. On by default. */
+  voiceProgress: boolean;
   /** Whether a thank-you message throws confetti. Off by default. */
   confetti: boolean;
   /** How much confetti a thank-you throws, from 1 (a pinch) to 20 (everything). */

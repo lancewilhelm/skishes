@@ -198,29 +198,41 @@ The first run that uses the tool starts the browser.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Staf
 host. Make sure that the Staf service can find `uv` on its `PATH`.
 
-1. Sign in to Staf as the host owner. In **Settings → Labs**, select
-   **Install speech on this host**.
-2. Wait for **Local speech is ready**. Staf downloads Python packages and
-   the Parakeet and Pocket TTS models. It then tests both models. If setup fails,
-   check `speech/setup.log` in the Staf data folder and select **Retry speech setup**.
-3. Open Staf on localhost or over HTTPS. Turn on **Local voice calls** in Labs.
-   Choose **Alba**, **Fantine**, or **Paul** and select **Play sample**.
-4. Open the agent's feed or an existing thread and select the handset in the
+1. Sign in to Staf as the host owner. Turn on **Local voice calls** in
+   **Settings → Labs**, then select **Open voice settings**.
+2. In **Settings → Voice**, select **Install speech on this host**. Wait for
+   **Local speech is ready**. Staf downloads Python packages, the Parakeet and
+   Pocket TTS models, and Pocket TTS's 21 English preset voices (about 130 MB).
+   It then tests both models. If setup fails, check `speech/setup.log` in the
+   Staf data folder and select **Retry speech setup**.
+3. Open Staf on localhost or over HTTPS. Select an agent's name in the header and
+   open **Voice**. Play a sample of any voice and select the one that you want.
+   Each agent has its own voice.
+4. Under **During a call**, choose **Speak to interrupt** or **Tap to interrupt**.
+   Tap to interrupt suits a speakerphone in a noisy room. **Progress updates**
+   plays a soft tone when Staf sends your words and gives short spoken updates
+   while the agent works quietly.
+5. Open the agent's feed or an existing thread and select the handset in the
    header. Allow microphone access. When the call screen says **Listening to
-   you**, speak and pause to send a message. Speak during playback to interrupt.
-5. Use **Mute** to silence your microphone or **Transcript** to read along.
+   you**, speak and pause to send a message. Select **Stop**, or speak when
+   Speak to interrupt is on, to cut off the agent's reply.
+6. Use **Mute** to silence your microphone or **Transcript** to read along.
    **Minimize** lets you review the conversation and respond to approvals.
    Select **Expand call** to return to the call screen.
-6. Select **End call** to release the microphone. In the finished **Voice call** card,
+7. Select **End call** to release the microphone. In the finished **Voice call** card,
    select **Open transcript** to read the call. From there, **Continue in chat**
    takes you to the message box.
+
+When an update to Staf changes the speech worker, such as adding voices, **Settings →
+Voice** asks the host owner to run setup again. Staf reuses the files that it already
+downloaded and fetches only what is new.
 
 Staf saves the installed models and environment under `speech/` in its data
 folder. It starts the worker when a call or sample needs it and reuses the files
 after a restart.
 
 On a Linux x86-64 host with an NVIDIA GPU, the host owner can select **NVIDIA GPU
-(CUDA)** under **Playback device** in Labs. This downloads the CUDA packages for
+(CUDA)** under **Playback device** in **Settings → Voice**. This downloads the CUDA packages for
 Pocket TTS. Transcription uses the CPU. Select **CPU** to switch playback back.
 
 ### Use a manually managed worker
