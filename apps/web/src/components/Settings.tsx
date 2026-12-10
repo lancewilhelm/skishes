@@ -57,7 +57,7 @@ import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
-import { PlanUsage, USAGE_PROVIDERS } from "./PlanUsage.tsx";
+import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
@@ -1157,6 +1157,9 @@ function AppearancePane() {
       <p className="field-note">
         Theme, font, and sidebar choices are saved on your Staf host and sync across your browsers and devices.
       </p>
+
+      <h3 className="appearance-heading">Plan usage</h3>
+      <UsageViewSetting />
 
       <h3 className="appearance-heading">Installed app</h3>
       <AppTopPadding />

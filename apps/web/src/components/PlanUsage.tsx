@@ -4,6 +4,7 @@ import { loadUsage, useStore } from "../store.ts";
 import {
   barShares, currentUsageView, elapsedShare, formatResetsIn, paceOf, setUsageView, subscribeUsageView, type UsageView,
 } from "../usage.ts";
+import { Switch } from "./ConnectionsPane.tsx";
 import { Icon } from "./Icon.tsx";
 
 /** Providers that report how much of a subscription plan is used. */
@@ -37,7 +38,6 @@ export function PlanUsage({ harness, refresh = false }: { harness: string; refre
     <div className="plan-usage" aria-busy={state.status === "loading"}>
       <div className="plan-usage-heading">
         <h3>Usage{usage?.plan && <span className="muted"> · {planName(usage.plan)}</span>}</h3>
-        <ViewSwitch view={view} />
         {refresh && (
           <button
             type="button"
@@ -54,31 +54,6 @@ export function PlanUsage({ harness, refresh = false }: { harness: string; refre
       {state.status === "loading" && <p className="plan-usage-status">Checking usage…</p>}
       {state.status === "error" && <p className="plan-usage-status error">{state.error}</p>}
       {usage?.windows.map((window) => <UsageRow key={window.id} window={window} now={now} view={view} />)}
-    </div>
-  );
-}
-
-/** Switches every bar on this device between how much is used and how much is left. */
-function ViewSwitch({ view }: { view: UsageView }) {
-  const choices: { view: UsageView; label: string; title: string }[] = [
-    { view: "used", label: "Used", title: "Show how much is used" },
-    { view: "remaining", label: "Left", title: "Show how much is left" },
-  ];
-  return (
-    <div className="segments usage-view" role="radiogroup" aria-label="Show usage as">
-      {choices.map((choice) => (
-        <button
-          key={choice.view}
-          type="button"
-          role="radio"
-          aria-checked={view === choice.view}
-          className={view === choice.view ? "selected" : ""}
-          title={choice.title}
-          onClick={() => setUsageView(choice.view)}
-        >
-          {choice.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -135,4 +110,23 @@ function formatResetTime(at: number, now: number): string {
   const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (date.toDateString() === new Date(now).toDateString()) return `at ${time}`;
   return `${date.toLocaleDateString([], { weekday: "short" })} at ${time}`;
+}
+
+/** The one switch, in Settings → Appearance, that makes every usage bar on this device show what is left. */
+export function UsageViewSetting() {
+  const view = useSyncExternalStore(subscribeUsageView, currentUsageView);
+  return (
+    <Switch
+      label="Show what's left of each plan"
+      on={view === "remaining"}
+      disabled={false}
+      onChange={(on) => setUsageView(on ? "remaining" : "used")}
+    >
+      <strong>Show what's left of each plan</strong>
+      <span className="field-note">
+        Usage bars in the model picker and Settings → Providers fill with what remains instead of what is used.
+        This choice is kept on this device.
+      </span>
+    </Switch>
+  );
 }

@@ -558,10 +558,10 @@ windows, gets a bar and the time until it resets. The line across the bar marks 
 the bar would be if the plan were used at an even rate through the window. A used bar past
 its line turns amber, because the plan would run out before the window resets.
 
-The **Used** and **Left** switch beside each Usage heading shows how much is used or how
-much is left. Left fills each bar with what remains and moves the line to the share of
-the window that remains, so a bar that stops short of its line is ahead of pace. Each
-device keeps its own choice.
+To see what is left instead, turn on **Show what's left of each plan** in **Settings →
+Appearance**. It changes every usage bar on that device. Each bar then fills with what
+remains, and the line moves to the share of the window that remains, so a bar that stops
+short of its line is ahead of pace.
 
 Staf reads usage from the provider when a view shows it and keeps the reading for a
 minute. A turn spends part of the plan, so the next view reads it again. The refresh
