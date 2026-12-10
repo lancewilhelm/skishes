@@ -2740,6 +2740,18 @@ export class Store {
     return next;
   }
 
+  /** Whether a one-time host step, such as a settings migration, already ran. */
+  hostStepDone(key: string): boolean {
+    return this.db.query("SELECT 1 FROM host_settings WHERE key = $key").get({ key: `step:${key}` }) !== null;
+  }
+
+  markHostStepDone(key: string): void {
+    this.db.query(
+      `INSERT INTO host_settings (key, value, updated_at) VALUES ($key, 'true', $now)
+       ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at`,
+    ).run({ key: `step:${key}`, now: Date.now() });
+  }
+
   computersEnabled(): boolean {
     const row = this.db.query("SELECT value FROM host_settings WHERE key = 'agent_computers'").get() as { value: string } | null;
     return row?.value === "true";

@@ -89,6 +89,10 @@ memory blocks stay empty, and the agent can recall only through `conversation_se
 date, because Staf's instructions carry today's real date. LongMemEval's own judge prompts
 grade the answers.
 
+Since 2026-12-10, each question also carries Staf's memory reminder, because the default
+reminder now comes on every message. Runs before then had no reminder, since a question is
+the first message in its thread.
+
 `--system` picks how the agent is set up:
 
 | System | Setup |
@@ -139,7 +143,8 @@ details.
 
 | Variant | Setup |
 |---|---|
-| `current` | Staf as it is: its built-in instructions, the memory tool, and a reminder every 10 messages |
+| `current` | Staf as it is: its built-in instructions, the memory tool, and the default reminder. Since 2026-12-10 that is a reminder on every message and a 4,000-character profile. Runs before then used a reminder every 10 messages and 1,375 characters |
+| `nudge-ten` | The reminder every 10 messages, the old default. Add `--profile-limit 1375` to repeat the runs before 2026-12-10 |
 | `policy` | A memory policy in the agent's AGENTS.md that says to save lasting facts without being asked |
 | `nudge-every` | Staf's memory reminder on every message from the person |
 | `broad-policy` | `current`, plus a longer list of what counts as a lasting fact in AGENTS.md |

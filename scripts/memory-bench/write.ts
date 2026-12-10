@@ -390,7 +390,8 @@ adding another.`;
 
 /** Ways to set up the agent for the write benchmark. */
 export const WRITE_VARIANTS: Record<string, { about: string; agent: { extraInstructions?: string; nudgeInterval?: number } }> = {
-  current: { about: "Staf as it is: the memory tool, its description, and a reminder every 10 messages.", agent: {} },
+  current: { about: "Staf as it is: the memory tool, its description, and the default reminder (every message since 2026-12-10).", agent: {} },
+  "nudge-ten": { about: "The reminder every 10 messages, the default before 2026-12-10. Add --profile-limit 1375 for the old profile cap.", agent: { nudgeInterval: 10 } },
   policy: { about: "A memory policy in AGENTS.md that says to save lasting facts without being asked.", agent: { extraInstructions: MEMORY_POLICY } },
   "nudge-every": { about: "Staf's memory reminder on every message from the person.", agent: { nudgeInterval: 1 } },
   "broad-policy": {

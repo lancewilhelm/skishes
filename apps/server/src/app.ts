@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@staf/protocol";
-import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
+import { Agents, migrateLegacyAgentsLayout, migrateMemoryDefaults } from "./agents.ts";
 import { Apps } from "./apps.ts";
 import { SkillInstaller } from "./skill-install.ts";
 import { type SkillFetch, SkillSources } from "./skill-sources.ts";
@@ -133,6 +133,11 @@ export function createApp(options: AppOptions): App {
   const log = new HostLog(paths.home);
   const store = new Store(paths.db);
   store.recoverInterrupted();
+  if (!store.hostStepDone("memory-defaults-2026-12-10")) {
+    const moved = migrateMemoryDefaults(paths.people);
+    store.markHostStepDone("memory-defaults-2026-12-10");
+    if (moved) log.record("info", "host", `Moved ${moved} agent${moved === 1 ? "" : "s"} to the new memory defaults.`);
+  }
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
   const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus);

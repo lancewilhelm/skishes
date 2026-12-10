@@ -38,11 +38,14 @@ at the start of every conversation:
 
 | Block | Holds | Default limit |
 |---|---|---|
-| **About you** (`profile`) | What the agent knows about its person: preferences, routines, people, places | 1,375 characters (about 500 tokens) |
+| **About you** (`profile`) | What the agent knows about its person: preferences, routines, people, places | 4,000 characters (about 1,000 tokens) |
 | **Agent notes** (`notes`) | What the agent learned about its work and surroundings: how a task is done, where things are, what failed before | 2,200 characters (about 800 tokens) |
 
-These are the Hermes defaults (`memory_char_limit` and `user_char_limit`). The limits can
-be changed per agent in the settings window. Small limits keep every message cheap and
+The notes limit is the Hermes default (`memory_char_limit`). The About you limit was the
+Hermes default of 1,375 characters until December 2026. It is now 4,000, because the memory
+benchmarks found that saves were rejected and a fact was lost at 1,375, and that profiles
+settled at 1,700 to 2,300 characters at 4,000. The limits can be changed per agent in the
+settings window. Small limits keep every message cheap and
 force the agent to keep only what matters. When a block is full, the agent must merge or
 remove entries before it adds one.
 
@@ -77,11 +80,14 @@ message, so a natural question such as "what degree did I graduate with" found n
    fetched content, search results, or older threads, unless the person confirms it.
    Saving before the answer matters because Staf shows text written before a tool call as
    a step, not as the answer.
-2. **A reminder.** Every 10 messages from the person in a thread, Staf adds a short
-   reminder for the agent to save or update lasting facts before it answers (Hermes's
-   `nudge_interval`, adjustable in settings). A thread with fewer messages never gets one.
-   The benchmarks suggest a reminder on every message (see
-   [Status and next steps](#status-and-next-steps)).
+2. **A reminder.** On every message from the person in a typed chat, Staf adds a short
+   reminder for the agent to save or update lasting facts before it answers. The interval
+   is Hermes's `nudge_interval` and can be changed in settings; `0` turns it off. Until
+   December 2026 it came every 10 messages, so a short chat never got one, and Sonnet saved
+   only about half of the facts said in passing. Voice calls skip the reminder, because a
+   save before each spoken answer delays the reply. The built-in memory policy still
+   applies in a call. A memory pass after the call ends is **Planned** (see
+   [open-questions.md](open-questions.md#how-should-voice-calls-save-memory)).
 3. **Runs that read outside content can only propose.** A job that reads email, for
    example, cannot change memory directly. Its changes become proposals in the inbox,
    and the person approves, edits, or rejects them. Staf enforces this in the tool,
@@ -149,9 +155,9 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
   preference score rose from about 11 to about 23 of 30, close to GPT's 24 to 26. On the
   mixed set of 60 LongMemEval questions, both models scored 54 (90%), the best so far.
 - Saving depends on the model. GPT saves nearly every lasting fact said in passing. Sonnet
-  saves about half (14 to 22 of 37) unless it gets a reminder, because a thread with fewer
-  than 10 messages never gets one. With a reminder on every message, Sonnet saved all 37
-  and still saved nothing that it should not.
+  saved about half (14 to 22 of 37) with the old reminder, which a thread with fewer than
+  10 messages never got. With a reminder on every message, Sonnet saved all 37 and still
+  saved nothing that it should not. This is now the default.
 - Both models handle facts that change: they replaced every changed fact in the updates
   set, including three managers and three cars.
 - At the 1,375-character cap, GPT's saves were rejected 5 or 6 times in 22 conversations,
@@ -161,7 +167,7 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
 - One grader is not enough. GPT's grader failed several correct Sonnet answers per run,
   so model comparisons now use a second grader (Opus) and a read of the disagreements.
 
-### Changes on the `memory-tests` branch (2026-12-10)
+### Changes from the 2026-12-10 runs
 
 - The built-in memory policy and the reminder say to save before answering. Without this,
   Sonnet sometimes answered first, then saved, and the answer moved into a step.
@@ -172,34 +178,31 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
 Both changes passed the core, noise, growth, and updates sets on GPT and Sonnet with no
 regression, and all server tests pass.
 
-### Recommended, not built: new defaults
-
-Change the default memory settings for new agents from a reminder every 10 messages and a
-1,375-character profile to a reminder on every message and a 4,000-character profile. The
-reminder adds about 50 tokens to each message, and a fuller profile about 250 tokens to the
-instructions. The change needs a decision because:
-
-- Existing agents keep the settings that they were created with, so the live host's agents
-  would need to be changed in settings, or a migration would have to change them.
-- About 25 server tests compare the exact text sent to the fake provider, so they would
-  need the reminder in their expected text, or test agents that turn it off.
-- Voice call turns should probably skip the reminder, because a save before every spoken
-  answer adds delay.
+- New agents get a reminder on every message and a 4,000-character About you block,
+  instead of a reminder every 10 messages and 1,375 characters. The reminder adds about
+  50 tokens to each message, and a fuller profile about 250 tokens to the instructions.
+- When a host starts for the first time after this change, every agent that still has
+  the old defaults (2,200, 1,375, and 10) moves to the new ones. An agent whose owner
+  changed any memory setting keeps its settings. The move runs once per host, so an owner
+  can choose the old values again later.
+- Voice calls skip the reminder.
 
 ### Next tests, in order
 
-1. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
+1. **The new defaults in real use.** After a week on the live host, read what each agent
+   saved, through the Memory panel or `staf memory`, and note wrong, stale, duplicate, or
+   missing entries. Turn each pattern into a write scenario.
+2. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
    claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
    expensive test, so it was skipped on 2026-12-10.
-2. **Real use.** Read what the agents on the live host have saved, through the Memory panel
-   or `staf memory`, and note wrong, stale, or missing entries. Turn each pattern into a
-   write scenario.
 3. **Search that matches meaning.** Measure how often keyword search misses a paraphrase,
    using the LongMemEval questions that failed after a search, before choosing between
    embeddings and query expansion.
-4. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
+4. **Memory from voice calls.** Add a write set in which the facts come up in a voice
+   call, and compare no reminder, a reminder, and a memory pass after the call.
+5. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
    review the cases where they disagree.
-5. **Rules and procedures.** Add probes, like those in the
+6. **Rules and procedures.** Add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
    whether the agent applies a stated rule and follows a demonstrated procedure.
 

@@ -159,7 +159,7 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
             </label>
           </div>
           <p className="field-note">
-            Set the reminder interval to 0 to turn off periodic memory reminders during chats.
+            Set the reminder interval to 0 to turn off memory reminders during chats. Voice calls never get them.
           </p>
           <div className="memory-limits-actions">
             {limitsSaved && <span className="saved">Saved</span>}

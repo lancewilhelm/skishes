@@ -607,7 +607,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
         effort: "high",
         fast: true,
         network: false,
-        memory: { notesLimit: 3000, profileLimit: 1375, nudgeInterval: 5 },
+        memory: { notesLimit: 3000, profileLimit: 4000, nudgeInterval: 5 },
         avatar: { kind: "bot", shape: "egg", color: "coral" },
         writableFolders: [extraDirReal],
       });

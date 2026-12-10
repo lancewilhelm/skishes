@@ -287,7 +287,7 @@ export async function memory(args: string[]): Promise<number> {
       process.stdout.write(
         bold(`Memory for ${snap.agentId}`) +
           dim(
-            `  (About you ${snap.usage.profile.used}/${snap.usage.profile.limit} chars · Agent notes ${snap.usage.notes.used}/${snap.usage.notes.limit} chars · Reminder every ${snap.settings.nudgeInterval || "off"} messages)\n`,
+            `  (About you ${snap.usage.profile.used}/${snap.usage.profile.limit} chars · Agent notes ${snap.usage.notes.used}/${snap.usage.notes.limit} chars · Reminder ${reminderLabel(snap.settings.nudgeInterval)})\n`,
           ),
       );
       if (snap.proposed.length > 0) {
@@ -374,7 +374,7 @@ export async function memory(args: string[]): Promise<number> {
       }
       const snap = await api.getAgentMemory(agentId);
       process.stdout.write(
-        `About you limit: ${snap.settings.profileLimit} chars\nAgent notes limit: ${snap.settings.notesLimit} chars\nReminder interval: ${snap.settings.nudgeInterval} messages\n`,
+        `About you limit: ${snap.settings.profileLimit} chars\nAgent notes limit: ${snap.settings.notesLimit} chars\nReminder: ${reminderLabel(snap.settings.nudgeInterval)}\n`,
       );
       return 0;
     }
@@ -464,4 +464,9 @@ export async function auth(args: string[]): Promise<number> {
   }
 
   throw new CliError(`Unknown auth subcommand "${sub}".\n\n${AUTH_HELP}`);
+}
+
+function reminderLabel(interval: number): string {
+  if (interval === 0) return "off";
+  return interval === 1 ? "every message" : `every ${interval} messages`;
 }

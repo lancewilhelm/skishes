@@ -1056,10 +1056,12 @@ export class ChatService {
       promptText = `[Staf: since your last answer, the person reacted ${list}]\n\n${promptText}`;
     }
 
-    // Periodic memory reminder every N person messages in a chat thread.
+    // Periodic memory reminder every N person messages in a chat thread. Voice calls skip it,
+    // because saving before each spoken answer delays the reply.
     const userMessageCount = earlier.user + 1;
     if (
       trigger === "chat" &&
+      !options.voiceCallId &&
       this.memory &&
       agent.tools.memory &&
       agent.memory.nudgeInterval > 0 &&

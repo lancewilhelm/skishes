@@ -49,6 +49,22 @@ same format means that skills from those projects install in Staf unchanged.
 - **Staf records each installed skill's source,** with the commit or release and a hash of
   the files, so that **Update** can fetch it again and say whether anything changed.
 
+## 2026-12-10. Remind agents about memory on every message, with a larger profile
+
+New agents get a memory reminder on every typed message and a 4,000-character About you
+block, instead of a reminder every 10 messages and 1,375 characters. On its first start
+after this change, a host moves every agent that still has the old defaults to the new
+ones, once. Agents whose owner changed a memory setting keep their settings. Voice calls
+skip the reminder.
+
+Why: the old reminder never reached a thread with fewer than 10 messages, and Sonnet saved
+only 14 to 22 of 37 facts said in passing without it. With a reminder on every message, it
+saved all 37 and nothing that it should not, and GPT did as well as before. At 1,375
+characters, saves were rejected and one fact was lost in a merge; at 4,000, none were, and
+profiles used 1,700 to 2,300 characters. The cost is about 50 tokens per message and about
+250 more in the instructions. In a voice call, a save before each spoken answer delays the
+reply, so calls rely on the built-in memory policy for now.
+
 ## 2026-12-10. Agents save memory before answering, and never from search results
 
 Staf's built-in memory policy and its memory reminder now tell the agent to save before it

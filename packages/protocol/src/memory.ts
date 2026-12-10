@@ -1,7 +1,17 @@
 import type { AgentMemorySettings, MemoryBlock } from "./types.ts";
 
-/** Default per-agent memory limits matching Hermes's defaults. */
+/**
+ * Default per-agent memory settings. The memory benchmarks showed that a reminder on every
+ * message and a larger About you block help agents keep facts said in passing.
+ */
 export const DEFAULT_MEMORY_SETTINGS: AgentMemorySettings = {
+  notesLimit: 2200,
+  profileLimit: 4000,
+  nudgeInterval: 1,
+};
+
+/** The defaults before 2026-12-10, which came from Hermes. Agents that still have them move to the new defaults once. */
+export const PREVIOUS_MEMORY_DEFAULTS: AgentMemorySettings = {
   notesLimit: 2200,
   profileLimit: 1375,
   nudgeInterval: 10,

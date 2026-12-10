@@ -1,10 +1,10 @@
 import { callTool } from "./fixtures/staf-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StafClient } from "@staf/protocol";
-import { type App } from "../src/app.ts";
+import { createApp, type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
@@ -170,6 +170,56 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
   });
 });
 
+describe("Memory defaults", () => {
+  test("a new agent gets the reminder on every typed message, but not in a voice call", async () => {
+    const harness = new PauseHarness("codex", "ChatGPT", true);
+    const { client, app } = start(harness);
+    const agent = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "" });
+    expect(agent.memory).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
+
+    const thread = await client.createThread({ agentId: agent.id });
+    await client.sendMessage(thread.id, "First message");
+    await app.chat.idle();
+    expect(harness.requests[0]!.input).toContain("Staf memory reminder");
+
+    await client.updatePreferences({ localVoice: true });
+    await client.sendVoiceMessage(thread.id, { text: "Spoken message", voiceCallId: crypto.randomUUID() });
+    await app.chat.idle();
+    expect(harness.requests[1]!.input).toContain("Spoken message");
+    expect(harness.requests[1]!.input).not.toContain("Staf memory reminder");
+  });
+
+  test("moves agents with the old defaults to the new ones once, and keeps settings the owner changed", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-memory-"));
+    const paths = resolvePaths({ STAF_HOME: home });
+    const old = { notesLimit: 2200, profileLimit: 1375, nudgeInterval: 10 };
+    const write = (personId: string, id: string, memory: unknown) => {
+      const dir = join(paths.people, personId, "agents", id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "agent.json"), JSON.stringify({ name: id, harness: "codex", memory }));
+    };
+    write("default", "plain", old);
+    write("default", "custom", { ...old, nudgeInterval: 5 });
+    write("member", "theirs", old);
+    const memoryOf = (personId: string, id: string) =>
+      JSON.parse(readFileSync(join(paths.people, personId, "agents", id, "agent.json"), "utf8")).memory;
+
+    const first = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new PauseHarness()] });
+    apps.push(first);
+    expect(memoryOf("default", "plain")).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
+    expect(memoryOf("member", "theirs")).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
+    expect(memoryOf("default", "custom")).toEqual({ ...old, nudgeInterval: 5 });
+    await first.stop();
+    apps.splice(apps.indexOf(first), 1);
+
+    // An owner who later picks the old values on purpose keeps them after a restart.
+    write("default", "plain", old);
+    const second = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new PauseHarness()] });
+    apps.push(second);
+    expect(memoryOf("default", "plain")).toEqual(old);
+  });
+});
+
 describe("Native memory tool and scheduled-run proposals", () => {
   test("allows direct add/replace/remove during chat, blocks injection, and forces proposals during scheduled runs", async () => {
     const harness = new PauseHarness("codex", "ChatGPT", false);
@@ -323,7 +373,7 @@ describe("staf memory CLI", () => {
     const limits = await runCli("limits", "--notes", "3000", "--nudge", "15");
     expect(limits.code).toBe(0);
     expect(limits.stdout).toContain("Agent notes limit: 3000 chars");
-    expect(limits.stdout).toContain("Reminder interval: 15 messages");
+    expect(limits.stdout).toContain("Reminder: every 15 messages");
 
     const removed = await runCli("rm", idPrefix!);
     expect(removed.code).toBe(0);

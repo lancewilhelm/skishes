@@ -39,19 +39,21 @@ is unavailable and the agent needs to ask. See the
 [findings](research/agent-benchmark-findings.md#look-before-asking) and
 [rerun instructions](benchmark.md#try-looking-up-details-before-asking).
 
-## Should new agents get a memory reminder on every message and a larger profile?
+## How should voice calls save memory?
 
-**Why it matters.** The reminder comes every 10 messages in a thread, so a short chat never
-gets one, and the "About you" block is capped at 1,375 characters, the Hermes default.
+**Why it matters.** Voice calls skip the memory reminder, because a save before each spoken
+answer delays the reply. Facts said in a call may then be lost, mostly on Sonnet, which
+saved only about half of the facts said in passing without a reminder.
 
-**What we know.** Without a reminder, Sonnet saved only 14 to 22 of 37 facts said in
-passing. With a reminder on every message, it saved all 37 and nothing that it should not.
-At the 1,375 cap, saves were rejected and one fact was lost in a merge. At 4,000, no save
-was rejected, and profiles used 1,700 to 2,300 characters. The reminder adds about 50 tokens
-to each message. See [memory.md](memory.md#recommended-not-built-new-defaults).
+**Options.**
 
-**What would settle it.** The host owner decides whether the token cost is worth it, and
-whether existing agents should change too, through settings or a migration.
+- Keep only the built-in memory policy during the call.
+- After the call ends, run one quiet turn that reads the call's transcript and saves
+  lasting facts, with no reply to the person.
+- Remind the agent on the first typed message after a call.
+
+**What would settle it.** A write set in which the facts come up in a voice call, run on
+GPT and Sonnet with each option. See [memory.md](memory.md#next-tests-in-order).
 
 ## How should old memory entries be retired?
 

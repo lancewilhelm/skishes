@@ -62,7 +62,7 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
     const bob = await member.connectMcp({ ...setup, token: MCP_FIXTURE_BOB_TOKEN });
     expect((await member.mcpSettings()).connections).toEqual([bob]);
     await expect(member.refreshMcpConnection(alice.id)).rejects.toMatchObject({ status: 404 });
-    const memberAgent = await member.createAgent({ name: "Assistant", harness: "fake", model: null, effort: null, fast: false, instructions: "" });
+    const memberAgent = await member.createAgent({ name: "Assistant", harness: "fake", model: null, effort: null, fast: false, instructions: "", memory: { nudgeInterval: 0 } });
     const ownerThread = await owner.createThread({ agentId: "default" });
     const memberThread = await member.createThread({ agentId: memberAgent.id });
     const aliceTool = alice.tools[0]!;

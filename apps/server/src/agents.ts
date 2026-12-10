@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AVATAR_IMAGE_MAX_BYTES,
   DEFAULT_MEMORY_SETTINGS,
+  PREVIOUS_MEMORY_DEFAULTS,
   DEFAULT_SPEECH_VOICE,
   isLocalSpeechVoice,
   isStafToolId,
@@ -174,6 +175,48 @@ export function migrateLegacyAgentsLayout(paths: Pick<Paths, "agents" | "people"
   mkdirSync(join(paths.people, DEFAULT_PERSON_ID), { recursive: true, mode: 0o700 });
   renameSync(paths.agents, target);
   return true;
+}
+
+/**
+ * Moves every agent that still has the memory defaults from before 2026-12-10 to the new
+ * defaults. Agents whose owner changed any memory setting keep their settings. Returns the
+ * number of agents that changed. The caller runs it once per host.
+ */
+export function migrateMemoryDefaults(peopleRoot: string): number {
+  if (!existsSync(peopleRoot)) return 0;
+  const same = (value: unknown): boolean => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const memory = value as Record<string, unknown>;
+    return (
+      Object.keys(memory).length === 3 &&
+      memory.notesLimit === PREVIOUS_MEMORY_DEFAULTS.notesLimit &&
+      memory.profileLimit === PREVIOUS_MEMORY_DEFAULTS.profileLimit &&
+      memory.nudgeInterval === PREVIOUS_MEMORY_DEFAULTS.nudgeInterval
+    );
+  };
+  let changed = 0;
+  for (const person of readdirSync(peopleRoot, { withFileTypes: true })) {
+    if (!person.isDirectory()) continue;
+    const agentsRoot = join(peopleRoot, person.name, "agents");
+    if (!existsSync(agentsRoot)) continue;
+    for (const entry of readdirSync(agentsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const settingsPath = join(agentsRoot, entry.name, "agent.json");
+      let raw: unknown;
+      try {
+        raw = JSON.parse(readFileSync(settingsPath, "utf8"));
+      } catch {
+        continue;
+      }
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+      const settings = raw as Record<string, unknown>;
+      if (!same(settings.memory)) continue;
+      settings.memory = { ...DEFAULT_MEMORY_SETTINGS };
+      writeSettings(settingsPath, settings);
+      changed++;
+    }
+  }
+  return changed;
 }
 
 export class Agents {
