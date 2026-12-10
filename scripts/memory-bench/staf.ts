@@ -132,9 +132,15 @@ export interface TurnResult {
 }
 
 /** Sends a message in a thread through Staf's chat service and waits for the answer. */
-export async function sendAndWait(bench: Bench, threadId: string, text: string, timeoutMs = 600_000): Promise<TurnResult> {
+export async function sendAndWait(
+  bench: Bench,
+  threadId: string,
+  text: string,
+  timeoutMs = 600_000,
+  options: { voiceCallId?: string } = {},
+): Promise<TurnResult> {
   const started = Date.now();
-  const { assistantMessage } = bench.app.chat.send(threadId, text);
+  const { assistantMessage } = bench.app.chat.send(threadId, text, [], options.voiceCallId ? { voiceCallId: options.voiceCallId } : {});
   let message: Message | null = assistantMessage;
   while (message?.status === "streaming") {
     if (Date.now() - started > timeoutMs) {

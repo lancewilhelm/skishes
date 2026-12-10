@@ -49,6 +49,21 @@ same format means that skills from those projects install in Staf unchanged.
 - **Staf records each installed skill's source,** with the commit or release and a hash of
   the files, so that **Update** can fetch it again and say whether anything changed.
 
+## 2026-12-10. Remind agents about memory in voice calls, and only about this conversation
+
+Voice calls now get the memory reminder too. In a call, it also tells the agent not to say
+that it is saving, because Staf speaks the sentence that an agent writes before a tool
+call. The reminder in both cases now covers only facts that the person told the agent in
+this conversation, and says not to save facts found in search results or older threads.
+
+Why: in voice calls with no reminder, Sonnet saved only 10 of 37 facts said in passing.
+With the call's reminder it saved 33 to 35, GPT saved 36, and neither model announced a
+save. With the first reminder on every message, Sonnet also saved facts that it found by
+searching older threads on 10 of 60 LongMemEval questions, which the memory policy forbids
+because an old fact can replace a newer one. The new wording cut that to 7. The facts were
+accurate and dated, and no run showed an old fact replacing a newer one, so the rest is
+left for review in real use. Recall scores stayed within the usual range on both models.
+
 ## 2026-12-10. Remind agents about memory on every message, with a larger profile
 
 New agents get a memory reminder on every typed message and a 4,000-character About you

@@ -80,14 +80,14 @@ message, so a natural question such as "what degree did I graduate with" found n
    fetched content, search results, or older threads, unless the person confirms it.
    Saving before the answer matters because Staf shows text written before a tool call as
    a step, not as the answer.
-2. **A reminder.** On every message from the person in a typed chat, Staf adds a short
-   reminder for the agent to save or update lasting facts before it answers. The interval
-   is Hermes's `nudge_interval` and can be changed in settings; `0` turns it off. Until
-   December 2026 it came every 10 messages, so a short chat never got one, and Sonnet saved
-   only about half of the facts said in passing. Voice calls skip the reminder, because a
-   save before each spoken answer delays the reply. The built-in memory policy still
-   applies in a call. A memory pass after the call ends is **Planned** (see
-   [open-questions.md](open-questions.md#how-should-voice-calls-save-memory)).
+2. **A reminder.** On every message from the person, Staf adds a short reminder for the
+   agent to save or update lasting facts from this conversation before it answers, and
+   not facts that it found in search results or older threads. The interval is Hermes's
+   `nudge_interval` and can be changed in settings; `0` turns it off. Until December 2026
+   it came every 10 messages, so a short chat never got one, and Sonnet saved only about
+   half of the facts said in passing. In a voice call, the reminder also tells the agent
+   not to say that it is saving, because Staf speaks the sentence that the agent writes
+   before a tool call.
 3. **Runs that read outside content can only propose.** A job that reads email, for
    example, cannot change memory directly. Its changes become proposals in the inbox,
    and the person approves, edits, or rejects them. Staf enforces this in the tool,
@@ -153,17 +153,28 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
 - Recall from the conversation archive depends on the agent deciding to search. With the
   2026-12-09 instruction, both models search before personalized advice, and Sonnet's
   preference score rose from about 11 to about 23 of 30, close to GPT's 24 to 26. On the
-  mixed set of 60 LongMemEval questions, both models scored 54 (90%), the best so far.
+  mixed set of 60 LongMemEval questions, both models scored 51 to 54 by the Opus grader
+  in five runs, with and without the new reminder.
 - Saving depends on the model. GPT saves nearly every lasting fact said in passing. Sonnet
   saved about half (14 to 22 of 37) with the old reminder, which a thread with fewer than
-  10 messages never got. With a reminder on every message, Sonnet saved all 37 and still
+  10 messages never got. With a reminder on every message, Sonnet saved 35 to 37 and still
   saved nothing that it should not. This is now the default.
+- Voice calls need the reminder too. In voice calls with no reminder, Sonnet saved 10 of 37
+  facts said in passing. With the call's reminder, it saved 33 to 35, and GPT saved 36.
+  Neither model said aloud that it was saving.
+- With a reminder on every message, Sonnet sometimes saves facts that it found by
+  searching older threads, against the policy: on 7 to 10 of 60 LongMemEval questions. The
+  facts were accurate and dated, and no run showed an old fact replacing a newer one. GPT
+  did not do this.
 - Both models handle facts that change: they replaced every changed fact in the updates
   set, including three managers and three cars.
 - At the 1,375-character cap, GPT's saves were rejected 5 or 6 times in 22 conversations,
   and Sonnet with a reminder lost a fact while it merged entries. At 4,000, no save was
   rejected, and profiles used 1,700 to 2,300 characters.
-- Keyword search misses paraphrases. "live city" did not find "back home to Pittsburgh".
+- Search rarely fails outright. In 21 of 23 wrong answers across three runs, the agent's
+  searches reached the conversation that held the answer, often the exact message. The
+  agent then left out a detail, did not read the thread, or counted 4 of 5 items. Keyword
+  search can still miss a paraphrase: "live city" did not find "back home to Pittsburgh".
 - One grader is not enough. GPT's grader failed several correct Sonnet answers per run,
   so model comparisons now use a second grader (Opus) and a read of the disagreements.
 
@@ -185,7 +196,10 @@ regression, and all server tests pass.
   the old defaults (2,200, 1,375, and 10) moves to the new ones. An agent whose owner
   changed any memory setting keeps its settings. The move runs once per host, so an owner
   can choose the old values again later.
-- Voice calls skip the reminder.
+- Voice calls get the reminder too, with a line that tells the agent not to say that it
+  is saving.
+- The reminder covers only facts from this conversation, not facts from search results or
+  older threads.
 
 ### Next tests, in order
 
@@ -195,14 +209,13 @@ regression, and all server tests pass.
 2. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
    claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
    expensive test, so it was skipped on 2026-12-10.
-3. **Search that matches meaning.** Measure how often keyword search misses a paraphrase,
-   using the LongMemEval questions that failed after a search, before choosing between
-   embeddings and query expansion.
-4. **Memory from voice calls.** Add a write set in which the facts come up in a voice
-   call, and compare no reminder, a reminder, and a memory pass after the call.
-5. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
+3. **Using what search finds.** Most wrong answers came after a search that found the
+   right conversation. Compare telling the agent to read the matching thread before it
+   answers with returning more of the conversation around each hit, on the mixed set and
+   the 30 preference questions.
+4. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
    review the cases where they disagree.
-6. **Rules and procedures.** Add probes, like those in the
+5. **Rules and procedures.** Add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
    whether the agent applies a stated rule and follows a demonstrated procedure.
 
@@ -210,9 +223,11 @@ regression, and all server tests pass.
 
 These ideas come from the results above. Each one needs a benchmark run before it ships.
 
-- **Search that matches meaning.** Add embeddings beside the full-text index, or let the
-  agent search with several phrasings. Asking for two or three searches gained only one or
-  two questions on Sonnet and cost 27% more input, so a better index may be the cheaper fix.
+- **Search that matches meaning.** Add embeddings beside the full-text index, as Bridge
+  does, or let the agent search with several phrasings. On the LongMemEval samples, search
+  missed the answer outright in only 2 of 23 wrong answers, so this waits until real
+  histories, which are much longer, show misses. Asking for two or three searches gained
+  only one or two questions on Sonnet and cost 27% more input.
 - **Dates on recalled facts.** Show the date of each search hit and of each memory entry,
   so that the agent can prefer the newest value.
 - **Memory upkeep.** Let the agent, or a scheduled run that only proposes changes, merge

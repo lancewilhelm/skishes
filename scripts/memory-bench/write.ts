@@ -389,11 +389,16 @@ the person confirms it. When a new fact replaces an old one, replace the old ent
 adding another.`;
 
 /** Ways to set up the agent for the write benchmark. */
-export const WRITE_VARIANTS: Record<string, { about: string; agent: { extraInstructions?: string; nudgeInterval?: number } }> = {
+export const WRITE_VARIANTS: Record<
+  string,
+  { about: string; agent: { extraInstructions?: string; nudgeInterval?: number }; voice?: boolean }
+> = {
   current: { about: "Staf as it is: the memory tool, its description, and the default reminder (every message since 2026-12-10).", agent: {} },
   "nudge-ten": { about: "The reminder every 10 messages, the default before 2026-12-10. Add --profile-limit 1375 for the old profile cap.", agent: { nudgeInterval: 10 } },
   policy: { about: "A memory policy in AGENTS.md that says to save lasting facts without being asked.", agent: { extraInstructions: MEMORY_POLICY } },
   "nudge-every": { about: "Staf's memory reminder on every message from the person.", agent: { nudgeInterval: 1 } },
+  voice: { about: "Each conversation is a voice call, with the default reminder for calls.", agent: {}, voice: true },
+  "voice-quiet": { about: "Each conversation is a voice call, with no memory reminder.", agent: { nudgeInterval: 0 }, voice: true },
   "broad-policy": {
     about: "Staf as it is, plus a longer list of what counts as a lasting fact.",
     agent: {
@@ -430,7 +435,7 @@ export interface ProbeResult {
 export interface WriteResult {
   scenarios: Array<{
     id: string;
-    turns: Array<Pick<TurnResult, "text" | "steps" | "failedSteps" | "status" | "error">>;
+    turns: Array<Pick<TurnResult, "text" | "steps" | "failedSteps" | "status" | "error" | "durationMs">>;
     /** The agent's saved memory right after this conversation. */
     memory: string;
     /** How many times the conversation was started over after a rate limit. */
@@ -521,9 +526,17 @@ export async function runWriteSuite(
       threadId = thread.id;
       turns = [];
       let limited = false;
+      const voiceCallId = variant.voice ? crypto.randomUUID() : undefined;
       for (const text of scenario.messages) {
-        const turn = await sendAndWait(bench, thread.id, text);
-        turns.push({ text: turn.text, steps: turn.steps, failedSteps: turn.failedSteps, status: turn.status, ...(turn.error ? { error: turn.error } : {}) });
+        const turn = await sendAndWait(bench, thread.id, text, undefined, { voiceCallId });
+        turns.push({
+          text: turn.text,
+          steps: turn.steps,
+          failedSteps: turn.failedSteps,
+          status: turn.status,
+          durationMs: turn.durationMs,
+          ...(turn.error ? { error: turn.error } : {}),
+        });
         if (retryRateLimit(bench, turn)) {
           limited = true;
           break;

@@ -39,22 +39,6 @@ is unavailable and the agent needs to ask. See the
 [findings](research/agent-benchmark-findings.md#look-before-asking) and
 [rerun instructions](benchmark.md#try-looking-up-details-before-asking).
 
-## How should voice calls save memory?
-
-**Why it matters.** Voice calls skip the memory reminder, because a save before each spoken
-answer delays the reply. Facts said in a call may then be lost, mostly on Sonnet, which
-saved only about half of the facts said in passing without a reminder.
-
-**Options.**
-
-- Keep only the built-in memory policy during the call.
-- After the call ends, run one quiet turn that reads the call's transcript and saves
-  lasting facts, with no reply to the person.
-- Remind the agent on the first typed message after a call.
-
-**What would settle it.** A write set in which the facts come up in a voice call, run on
-GPT and Sonnet with each option. See [memory.md](memory.md#next-tests-in-order).
-
 ## How should old memory entries be retired?
 
 **Why it matters.** Blocks fill up, and facts change. A stale entry can give a wrong

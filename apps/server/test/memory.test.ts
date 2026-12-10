@@ -171,7 +171,7 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
 });
 
 describe("Memory defaults", () => {
-  test("a new agent gets the reminder on every typed message, but not in a voice call", async () => {
+  test("a new agent gets the reminder on every message, and a quiet one in a voice call", async () => {
     const harness = new PauseHarness("codex", "ChatGPT", true);
     const { client, app } = start(harness);
     const agent = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "" });
@@ -186,7 +186,9 @@ describe("Memory defaults", () => {
     await client.sendVoiceMessage(thread.id, { text: "Spoken message", voiceCallId: crypto.randomUUID() });
     await app.chat.idle();
     expect(harness.requests[1]!.input).toContain("Spoken message");
-    expect(harness.requests[1]!.input).not.toContain("Staf memory reminder");
+    expect(harness.requests[1]!.input).toContain("Staf memory reminder");
+    expect(harness.requests[1]!.input).toContain("do not say that you are saving");
+    expect(harness.requests[0]!.input).not.toContain("do not say that you are saving");
   });
 
   test("moves agents with the old defaults to the new ones once, and keeps settings the owner changed", async () => {

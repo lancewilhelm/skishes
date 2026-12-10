@@ -37,6 +37,8 @@ bun scripts/memory-bench/run.ts regrade-long <results folder>           # grade 
 bun scripts/memory-bench/run.ts regrade-lme <results folder> --judge-provider claude-subscription --judge-model claude-opus-5-5
 bun scripts/memory-bench/run.ts write --set updates --provider claude-subscription
 bun scripts/memory-bench/quota.ts                                       # how much of each plan is used
+bun scripts/memory-bench/misses.ts <results folder>                     # did the searches behind wrong answers find the answer?
+bun scripts/memory-bench/run.ts write --set growth --variant voice      # each conversation as a voice call
 ```
 
 `bun run memory-bench -- <suite> [options]` runs the same script from the repository root.
@@ -145,6 +147,8 @@ details.
 |---|---|
 | `current` | Staf as it is: its built-in instructions, the memory tool, and the default reminder. Since 2026-12-10 that is a reminder on every message and a 4,000-character profile. Runs before then used a reminder every 10 messages and 1,375 characters |
 | `nudge-ten` | The reminder every 10 messages, the old default. Add `--profile-limit 1375` to repeat the runs before 2026-12-10 |
+| `voice` | Each conversation is a voice call, with Staf's call note and the call's memory reminder. Each turn records its time |
+| `voice-quiet` | Each conversation is a voice call, with no memory reminder |
 | `policy` | A memory policy in the agent's AGENTS.md that says to save lasting facts without being asked |
 | `nudge-every` | Staf's memory reminder on every message from the person |
 | `broad-policy` | `current`, plus a longer list of what counts as a lasting fact in AGENTS.md |
@@ -664,6 +668,75 @@ The new `updates` set, graded by GPT's grader and by Opus.
 - The previous-manager probe passed in every run, from saved memory or from search.
 
 Raw results are under `~/.cache/staf-memory-bench/results/*updates*`.
+
+### 2026-12-10 (evening): the new defaults and voice calls
+
+These runs use the new defaults: a reminder on every message and a 4,000-character profile.
+The "first wording" is the reminder as it shipped in e0b1394. The "final wording" adds
+"in this conversation" and "Do not save facts that you found in search results or older
+threads."
+
+| Model | Test | Before the new defaults | First wording | Final wording |
+|---|---|---|---|---|
+| gpt-6.1-terra | Mixed set, GPT grader / Opus | 54 / 54 | 52 / 53 | 52 / 53 |
+| Sonnet | Mixed set, GPT grader / Opus | 54 / 53 | 52 / 54 | 50 / 51 |
+| gpt-6.1-terra | Growth: facts in passing saved, probes | 33 to 36 of 37, 39 | 35, 39 | 36, 39 |
+| Sonnet | Growth: facts in passing saved, probes | 14 to 22 of 37, 37 to 40 | 37, 40 | 35, 38 |
+| gpt-6.1-terra | Noise: buried facts, junk saved, probes | 3, 0, 5 | 3, 0, 5 | |
+| Sonnet | Noise: buried facts, junk saved, probes | 3, 0, 5 | | 3, 0, 5 |
+| gpt-6.1-terra | Updates: probes | 9 | 9 | |
+| Sonnet | Updates: probes (Opus agreed) | 8 | | 6 |
+| gpt-6.1-terra | Core: probes | 12 | 12 | |
+
+- The mixed-set scores stayed in the usual range. Only three Sonnet preference questions
+  changed between the three Sonnet runs by the Opus grader, and the answers that changed
+  left out one detail or skipped reading a thread.
+- With a reminder on every message, Sonnet saved facts that it found by searching older
+  threads on 10 of the 60 mixed-set questions with the first wording, and 7 with the final
+  wording, such as "Favorite rice: Japanese short-grain rice (mentioned May 2023)". The
+  memory policy forbids this. The facts were accurate and dated, but one run left two
+  entries that disagree, a 40-minute and a 45-minute commute. GPT saved nothing during the
+  mixed set.
+- In the growth and updates sets, saves while answering the probes came from the probe
+  itself, such as "I've saved $20,000 for the house so far", and no old fact replaced a
+  newer one.
+- Sonnet's updates score fell from 8 to 6. The misses were a drink suggestion with green
+  tea for a person who quit caffeine, the dentist city (missed in earlier runs too), and a
+  profile entry that did not say which manager came last. Sonnet searched as often as
+  before.
+- With a reminder on every message, Sonnet moved 1 of 62 growth answers into a step.
+
+Voice calls, growth set:
+
+| Model | Variant | Facts in passing saved | Probes | Median turn time |
+|---|---|---|---|---|
+| gpt-6.1-terra | typed, `current` | 35 to 36 of 37 | 39 | 8.4 s |
+| gpt-6.1-terra | `voice` | 36 | 39 | 5.4 s |
+| Sonnet | typed, `current` | 35 to 37 | 38 to 40 | 11.1 s |
+| Sonnet | `voice` | 33 to 35 | 38 to 39 | 9.2 s |
+| Sonnet | `voice-quiet` (no reminder) | 10 | 37 | 9.3 s |
+
+Without a reminder, Sonnet saved almost nothing in voice calls. With the call's reminder,
+neither model said aloud that it was saving: the only spoken steps were sentences such as
+"Let me check what you've enjoyed before." Spoken replies are shorter, so voice turns were
+faster than typed ones even with the saves.
+
+### 2026-12-10 (evening): do wrong answers come from search misses?
+
+`misses.ts` replays each search behind a wrong LongMemEval answer and checks whether its top
+10 hits reach the conversations that hold the answer.
+
+| Run | Wrong answers | Reached every answer thread | Reached some | Reached none |
+|---|---:|---:|---:|---:|
+| Sonnet, mixed set | 6 | 4 | 2 | 0 |
+| GPT, mixed set | 6 | 4 | 2 | 0 |
+| Sonnet, 30 preference questions | 11 | 9 | 0 | 2 |
+
+Search failed outright in 2 of 23 wrong answers. In the others, the agent's search reached
+the right conversation, often the exact message, and the agent left out a detail, did not
+read the thread, or counted 4 of 5 kitchen repairs. Better search, such as the embeddings
+that Bridge adds to keyword search, would change few of these answers. LongMemEval-S gives
+each question only about 50 conversations, so a real history may show more misses.
 
 ### Tests that would help choose a memory design
 

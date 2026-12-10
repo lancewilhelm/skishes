@@ -71,6 +71,13 @@ const VOICE_CALL_NOTE =
   "Before you use a tool or start work that takes more than a few seconds, first write one short sentence that says what you are about to do, " +
   "such as \"Let me check the forecast.\" During long work, write a short progress sentence between steps.]";
 
+const MEMORY_REMINDER =
+  "\n\n[Staf memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you write your answer. Do not save facts that you found in search results or older threads.]";
+
+/** A save takes a moment, so in a call the agent saves without the spoken sentence that other tools get. */
+const VOICE_MEMORY_REMINDER =
+  "\n\n[Staf memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you answer. Do not save facts that you found in search results or older threads. A save is quick, so do not say that you are saving.]";
+
 /** The agent can react to a message from the person in the Staf app. */
 export function canReact(source: ThreadSource, trigger: RunTrigger): boolean {
   return trigger === "chat" && source !== "discord" && source !== "slack";
@@ -1056,19 +1063,17 @@ export class ChatService {
       promptText = `[Staf: since your last answer, the person reacted ${list}]\n\n${promptText}`;
     }
 
-    // Periodic memory reminder every N person messages in a chat thread. Voice calls skip it,
-    // because saving before each spoken answer delays the reply.
+    // Periodic memory reminder every N person messages in a chat thread. In a voice call, the
+    // agent would otherwise announce each save aloud, so the call's reminder asks for a quiet one.
     const userMessageCount = earlier.user + 1;
     if (
       trigger === "chat" &&
-      !options.voiceCallId &&
       this.memory &&
       agent.tools.memory &&
       agent.memory.nudgeInterval > 0 &&
       userMessageCount % agent.memory.nudgeInterval === 0
     ) {
-      promptText +=
-        "\n\n[Staf memory reminder: if the person shared durable preferences, facts, routines, or decisions worth keeping for future conversations, save or update them with the memory tool before you write your answer.]";
+      promptText += options.voiceCallId ? VOICE_MEMORY_REMINDER : MEMORY_REMINDER;
     }
 
     // A harness that lost its session, or a thread that moved to another harness, gets the
