@@ -12,10 +12,10 @@ import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { type LmeQuestion, type LmeResult, runQuestion, sample, SYSTEMS } from "./longmemeval.ts";
+import { judgePrompt, type LmeQuestion, type LmeResult, runQuestion, sample, SYSTEMS } from "./longmemeval.ts";
 import { runProfile, summarizeProfile } from "./profile.ts";
 import { regradeLong, runLongThread, summarizeLong, type LongResult } from "./long-thread.ts";
-import { listModels, pct, pool, startBench } from "./staf.ts";
+import { judgeYes, listModels, pct, pool, startBench } from "./staf.ts";
 import { gradeWrite, NEGATIVE_KINDS, runWriteSuite, SETS, WRITE_VARIANTS, type WriteResult } from "./write.ts";
 
 const CACHE = join(homedir(), ".cache", "staf-memory-bench");
@@ -99,6 +99,29 @@ if (suite === "regrade-write") {
   }
   process.exit(0);
 }
+if (suite === "regrade-lme") {
+  // Grades a finished LongMemEval run again with another grader, and lists where the two
+  // graders disagree. The original verdicts stay in results.jsonl.
+  const dir = positionals[1];
+  if (!dir) throw new Error("Usage: run.ts regrade-lme <results folder> [--judge-provider ...] [--judge-model ...]");
+  const bench = await startBench(join(CACHE, "tmp", `${stamp}-${process.pid}`, "home"), judgeModel, "chatgpt", console.error, judgeProvider);
+  try {
+    const rows = (await Bun.file(join(dir, "results.jsonl")).text()).trim().split("\n").map((line) => JSON.parse(line) as LmeResult);
+    const graded = await pool(rows, Number(values.concurrency), async (row) => {
+      if (row.status !== "complete") return { questionId: row.questionId, type: row.type, first: false, second: false, raw: "(no answer)" };
+      const verdict = await judgeYes(bench, judgePrompt(row.type, row.question, row.gold, row.answer, row.abstention));
+      return { questionId: row.questionId, type: row.type, first: row.correct, second: verdict.label, raw: verdict.raw };
+    });
+    const name = `${judgeProvider}-${judgeModel}`.replace(/[^a-z0-9.-]+/gi, "_");
+    writeFileSync(join(dir, `regrade-${name}.jsonl`), graded.map((g) => JSON.stringify(g)).join("\n") + "\n");
+    const count = (f: (g: (typeof graded)[number]) => boolean) => graded.filter(f).length;
+    console.log(`${dir}\n  first grader ${count((g) => g.first)} / ${graded.length}, ${judgeModel} ${count((g) => g.second)} / ${graded.length}, both ${count((g) => g.first && g.second)}, either ${count((g) => g.first || g.second)}`);
+    for (const g of graded.filter((g) => g.first !== g.second)) console.log(`  disagree ${g.questionId} [${g.type}]: first ${g.first ? "yes" : "no"}, ${judgeModel} ${g.second ? "yes" : "no"}`);
+  } finally {
+    await bench.stop();
+  }
+  process.exit(0);
+}
 if (suite === "regrade-long") {
   // Grades a finished long-thread run again, for example after a rubric changed.
   const dir = positionals[1];
@@ -118,7 +141,7 @@ if (suite === "regrade-long") {
   process.exit(0);
 }
 if (suite !== "lme" && suite !== "write" && suite !== "long" && suite !== "profile") {
-  console.error("Usage: run.ts <lme|write|long|profile|models|regrade-write|regrade-long> [options]; see docs/memory-benchmarks.md");
+  console.error("Usage: run.ts <lme|write|long|profile|models|regrade-write|regrade-long|regrade-lme> [options]; see docs/memory-benchmarks.md");
   process.exit(2);
 }
 

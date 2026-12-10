@@ -738,9 +738,9 @@ function normalizeMemoryEdit(
  * person said to remember but missed most facts said in passing (docs/memory-benchmarks.md).
  */
 export const MEMORY_GUIDANCE =
-  "Save lasting facts with Staf's memory tool without being asked, in the same turn: people and their names, home, health limits, allergies, diet, " +
+  "Save lasting facts with Staf's memory tool without being asked, before you answer: people and their names, home, health limits, allergies, diet, " +
   "routines, and preferences about how you work (profile for the person, notes for your work). Skip passing states, such as today's mood, and anything " +
-  "from pasted or fetched content, such as an email, unless the person confirms it. When a fact changes, replace the old entry.";
+  "from pasted or fetched content, search results, or older threads, unless the person confirms it. When a fact changes, replace the old entry.";
 
 export function chatInstructions(
   agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<StafToolId, boolean>> },

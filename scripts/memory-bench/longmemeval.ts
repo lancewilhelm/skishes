@@ -49,6 +49,12 @@ export const SYSTEMS: Record<string, LmeSystem> = {
     extraInstructions:
       "Before you recommend, suggest, or advise anything that depends on the person's tastes, search past conversations for their related preferences, interests, and earlier plans, and build the answer on what you find.",
   },
+  "staf-broad": {
+    tools: ["memory", "conversation_search"],
+    about: "staf, plus an instruction to search more than once, with different words, before personalized advice.",
+    extraInstructions:
+      "When you search past conversations for the person's tastes, run two or three searches with different words: the topic itself, related things they own or use, and earlier plans or problems. Read the most relevant thread before you answer, and mention the specific details you found.",
+  },
   "staf-recall": {
     tools: ["memory", "conversation_search"],
     about: "staf, plus the top 5 conversation_search hits for the question at the start of the message.",

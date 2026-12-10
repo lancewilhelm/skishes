@@ -1066,7 +1066,7 @@ export class ChatService {
       userMessageCount % agent.memory.nudgeInterval === 0
     ) {
       promptText +=
-        "\n\n[Staf memory reminder: if the person shared durable preferences, facts, routines, or decisions worth keeping for future conversations, consider saving or updating them with the memory tool.]";
+        "\n\n[Staf memory reminder: if the person shared durable preferences, facts, routines, or decisions worth keeping for future conversations, save or update them with the memory tool before you write your answer.]";
     }
 
     // A harness that lost its session, or a thread that moved to another harness, gets the

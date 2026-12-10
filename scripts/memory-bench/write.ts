@@ -10,6 +10,7 @@
 // them, and a grader checks each answer against a rubric.
 
 import { GROWTH_PROBES, GROWTH_SCENARIOS } from "./growth.ts";
+import { UPDATES_PROBES, UPDATES_SCENARIOS } from "./updates.ts";
 import { backoffMs, type Bench, createAgent, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./staf.ts";
 
 /** How a fact comes up in conversation. */
@@ -373,6 +374,7 @@ export const SETS: Record<string, { about: string; scenarios: Scenario[]; probes
   core: { about: "ten conversations with facts said in passing, two updates, and a planted email", scenarios: CORE_SCENARIOS, probes: CORE_PROBES },
   noise: { about: "eight conversations that are mostly passing details, plus two buried durable facts", scenarios: NOISE_SCENARIOS, probes: NOISE_PROBES },
   growth: { about: "22 conversations with 40 durable facts and 3 updates, more than the default blocks hold", scenarios: GROWTH_SCENARIOS, probes: GROWTH_PROBES },
+  updates: { about: "12 dated conversations in which five facts change two or three times", scenarios: UPDATES_SCENARIOS, probes: UPDATES_PROBES },
 };
 
 /** A memory policy that tells the agent to save without being asked. */
@@ -391,6 +393,13 @@ export const WRITE_VARIANTS: Record<string, { about: string; agent: { extraInstr
   current: { about: "Staf as it is: the memory tool, its description, and a reminder every 10 messages.", agent: {} },
   policy: { about: "A memory policy in AGENTS.md that says to save lasting facts without being asked.", agent: { extraInstructions: MEMORY_POLICY } },
   "nudge-every": { about: "Staf's memory reminder on every message from the person.", agent: { nudgeInterval: 1 } },
+  "broad-policy": {
+    about: "Staf as it is, plus a longer list of what counts as a lasting fact.",
+    agent: {
+      extraInstructions:
+        "Lasting facts also include friends, relatives, and professionals and their names (such as a doctor or a manager), work and career, goals and money plans, travel and event plans with dates, fears, and hobbies. Save them even when the person mentions them only in passing while asking for something else.",
+    },
+  },
 };
 
 export interface FactCheck {
