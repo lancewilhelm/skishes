@@ -8259,3 +8259,169 @@ button.link {
 .menu-column.side .plan-usage {
   margin: 4px 0 2px;
 }
+
+.skill-find {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skill-find .field-note {
+  margin: 0;
+}
+
+.skill-find-row {
+  display: flex;
+  gap: 8px;
+}
+
+.skill-find-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.skill-find-row .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.skill-found,
+.skill-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.skill-found-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.skill-found-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.skill-found-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.skill-found-text strong {
+  font-weight: 550;
+  color: var(--text);
+}
+
+.skill-found-meta,
+.skill-found-meta a,
+.skill-source-link {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.skill-found-meta a:hover,
+.skill-source-link:hover {
+  color: var(--link);
+}
+
+.skill-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.skill-scan.caution {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.skill-scan.dangerous {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.skill-scan ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.skill-scan li {
+  margin: 4px 0;
+}
+
+.skill-scan li.danger {
+  font-weight: 550;
+}
+
+.skill-scan code {
+  display: block;
+  margin-top: 2px;
+  font: 12px var(--code-font);
+  font-weight: 400;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  opacity: 0.85;
+}
+
+.skill-scan-where {
+  font-family: var(--code-font);
+  font-size: 12px;
+}
+
+.skill-preview-text summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.skill-preview-text pre {
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font: 12.5px/1.5 var(--code-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.skill-preview .field-note {
+  margin: 0;
+}
+
+.skill-found-text > span:not(.skill-found-meta) {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

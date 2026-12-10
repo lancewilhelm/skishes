@@ -610,11 +610,28 @@ The folder can also hold scripts and notes that the instructions point to.
 another person in the household never sees them. Turn each skill on for the agents that
 should use it.
 
-**Add a skill** in Settings → Skills. Choose **New skill** to write one, **Import a
-folder** to add a skill's folder, or **Import SKILL.md** for a skill with only that file.
-A new skill turns on for the agent that is open. To turn a skill on or off for an agent,
-select the agent's name under the skill. Installing a skill from a URL or a registry is
-**Planned**.
+**Install a skill** in Settings → Skills. Type a few words to search skills.sh and
+ClawHub, or paste a link:
+
+- a GitHub repository, folder, or `SKILL.md` file, or just `owner/repo`
+- a skill's page on skills.sh or ClawHub, or `@owner/slug` for ClawHub
+- a site that lists skills at `/.well-known/skills/`, or any https link to a `SKILL.md`
+
+When a link holds several skills, pick one. Staf downloads the skill, scans it, and shows
+you its files, the scan, and its `SKILL.md` before it saves anything. Read it, then press
+**Install**. The scan looks for known risky patterns, such as a command that sends your
+keys to another computer or text that tells the agent to hide something from you. If it
+finds one, the button says **Install anyway**. A clean scan does not prove that a skill
+is safe, so install skills from authors that you trust.
+
+Staf remembers where each installed skill came from and shows it under the skill. Press
+**Update** (the arrows) to fetch it again. Staf shows you the new copy and its scan, or
+tells you that nothing changed. Updating replaces your copy, including any edits.
+
+**Add your own skill** with **New skill** to write one, **Import a folder** to add a
+skill's folder, or **Import SKILL.md** for a skill with only that file. Imports get the
+same scan and review. A skill that you add turns on for the agent that is open. To turn a
+skill on or off for an agent, select the agent's name under the skill.
 
 **Use a skill** by typing `/` anywhere in a message. A menu lists the skills that are on
 for the agent. Keep typing to narrow it, then press Enter or Tab, or click the skill. You

@@ -71,6 +71,7 @@ import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
+import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 
@@ -99,6 +100,7 @@ export interface HttpOptions {
   updater: Updater;
   log: HostLog;
   skills: SkillLibrary;
+  skillInstaller: SkillInstaller;
   computers: ComputerService;
   speech: SpeechWorker;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
@@ -782,14 +784,32 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(skill, 201);
       }),
     },
+    // An uploaded folder or SKILL.md is checked and scanned, then waits for /api/skills/install.
     "/api/skills/import": {
+      POST: api(async (req, _server, ctx) => json(options.skillInstaller.previewUpload(ctx.person.id, await readSkillUpload(req)))),
+    },
+    "/api/skills/install/preview": {
       POST: api(async (req, _server, ctx) => {
-        const skill = options.skills.import(ctx.person.id, await readSkillUpload(req), {
-          replace: new URL(req.url).searchParams.get("replace") === "1",
+        const body = await readJson(req);
+        if (typeof body.source !== "string" || !body.source.trim()) throw new ChatError(400, "Send the skill's address as source.");
+        return json(await options.skillInstaller.previewSource(ctx.person.id, body.source));
+      }),
+    },
+    "/api/skills/install": {
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        if (typeof body.id !== "string") throw new ChatError(400, "Send the preview's id.");
+        const skill = options.skillInstaller.install(ctx.person.id, {
+          id: body.id,
+          replace: body.replace === true,
+          acceptRisk: body.acceptRisk === true,
         });
         bus.publish({ type: "skills.changed" }, ctx.person.id);
         return json(skill, 201);
       }),
+    },
+    "/api/skills/registry": {
+      GET: api(async (req) => json(await options.skillInstaller.search(new URL(req.url).searchParams.get("q") ?? ""))),
     },
     "/api/skills/:name": {
       GET: api((req, _server, ctx) => {

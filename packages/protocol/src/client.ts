@@ -77,7 +77,7 @@ import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.t
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { GoogleServiceId } from "./tools.ts";
 import type { LocalSpeechVoice } from "./preferences.ts";
-import type { SaveSkillRequest, SkillDetail, SkillSummary } from "./skills.ts";
+import type { InstallSkillRequest, SaveSkillRequest, SkillDetail, SkillPreviewResult, SkillSearchResponse, SkillSummary } from "./skills.ts";
 
 export class StafApiError extends Error {
   constructor(
@@ -377,17 +377,17 @@ export class StafClient {
   }
 
   /**
-   * Adds a skill from a folder's files or a single SKILL.md. Each file's path is relative to
-   * the picked folder, such as "meal-plan/SKILL.md". With `replace`, it replaces a skill of the
-   * same name.
+   * Sends a folder's files or a single SKILL.md to be checked and scanned. Each file's path is
+   * relative to the picked folder, such as "meal-plan/SKILL.md". Install the preview with
+   * installSkill.
    */
-  async importSkill(files: readonly { path: string; file: Blob }[], options: { replace?: boolean } = {}): Promise<SkillDetail> {
+  async importSkill(files: readonly { path: string; file: Blob }[]): Promise<SkillPreviewResult> {
     const form = new FormData();
     for (const { path, file } of files) {
       form.append("file", file, path.split("/").pop() || "file");
       form.append("path", path);
     }
-    const res = await this.fetchImpl(`${this.baseUrl}/api/skills/import${options.replace ? "?replace=1" : ""}`, {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/skills/import`, {
       method: "POST",
       headers: {
         "x-staf-client": "1",
@@ -399,7 +399,25 @@ export class StafClient {
       const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
       throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
     }
-    return (await res.json()) as SkillDetail;
+    return (await res.json()) as SkillPreviewResult;
+  }
+
+  /**
+   * Fetches a skill from a GitHub, skills.sh, ClawHub, /.well-known/skills/, or SKILL.md address,
+   * and scans it. Returns the skills to pick from when the address holds several.
+   */
+  previewSkillInstall(source: string): Promise<SkillPreviewResult> {
+    return this.request("POST", "/api/skills/install/preview", { source });
+  }
+
+  /** Installs a previewed skill. */
+  installSkill(input: InstallSkillRequest): Promise<SkillDetail> {
+    return this.request("POST", "/api/skills/install", input);
+  }
+
+  /** Searches skills.sh and ClawHub. */
+  searchSkillRegistries(query: string): Promise<SkillSearchResponse> {
+    return this.request("GET", `/api/skills/registry?q=${encodeURIComponent(query)}`);
   }
 
   getAgentMemory(agentId: string): Promise<AgentMemorySnapshot> {

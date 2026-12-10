@@ -1,11 +1,13 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import type { SkillDetail, SkillSummary } from "@staf/protocol";
+import { createHash } from "node:crypto";
+import type { SkillDetail, SkillSource, SkillSummary } from "@staf/protocol";
 
 // A skill is a folder with a SKILL.md file, in the Agent Skills format (agentskills.io):
 // YAML frontmatter with a name and a description, then Markdown instructions. The folder
 // can also hold scripts, references, and assets. Each person has one library, in
-// ~/.staf/people/<person-id>/skills/<name>/, and turns skills on for each agent.
+// ~/.staf/people/<person-id>/skills/<name>/, and turns skills on for each agent. The library's
+// .sources.json records where installed skills came from.
 
 export const SKILL_FILE = "SKILL.md";
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -14,8 +16,13 @@ const DESCRIPTION_LENGTH = 1024;
 /** The largest SKILL.md that Staf saves. A loaded skill stays in the context for the rest of the conversation. */
 export const SKILL_TEXT_LENGTH = 100_000;
 const FILE_BYTES = 1024 * 1024;
-const TOTAL_BYTES = 8 * 1024 * 1024;
-const FILE_COUNT = 200;
+/** The most that one skill's files may hold in all. */
+export const SKILL_TOTAL_BYTES = 8 * 1024 * 1024;
+const TOTAL_BYTES = SKILL_TOTAL_BYTES;
+/** The most files that one skill may hold. */
+export const SKILL_FILE_COUNT = 200;
+const FILE_COUNT = SKILL_FILE_COUNT;
+const SOURCES_FILE = ".sources.json";
 const PATH_DEPTH = 6;
 const SEGMENT_RE = /^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$/;
 
@@ -117,10 +124,12 @@ export class SkillLibrary {
   /** Every skill folder, with a problem for each one that does not follow the format. */
   list(personId: string): SkillSummary[] {
     const root = this.dir(personId);
+    const sources = this.readSources(personId);
     const skills: SkillSummary[] = [];
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      skills.push(this.summary(root, entry.name));
+      const source = sources[entry.name];
+      skills.push({ ...this.summary(root, entry.name), ...(source ? { source } : {}) });
     }
     return skills.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -132,9 +141,10 @@ export class SkillLibrary {
     const folder = join(root, name);
     if (!isRealFolder(folder)) return null;
     const summary = this.summary(root, name);
+    const source = this.source(personId, name);
     const path = join(folder, SKILL_FILE);
     const content = isRealFile(path) ? readFileSync(path, "utf8") : "";
-    return { ...summary, content };
+    return { ...summary, ...(source ? { source } : {}), content };
   }
 
   /** The absolute path of a skill's folder. */
@@ -228,57 +238,65 @@ export class SkillLibrary {
     mkdirSync(trash, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     renameSync(folder, join(trash, `${personId}-${name}-${stamp}`));
+    this.setSource(personId, name, null);
+  }
+
+  /** Adds a skill from an uploaded folder or a single SKILL.md file. See prepareSkill and install. */
+  import(personId: string, uploads: readonly SkillUpload[], options: { replace?: boolean } = {}): SkillDetail {
+    return this.install(personId, prepareSkill(uploads), options);
   }
 
   /**
-   * Adds a skill from an uploaded folder or a single SKILL.md file. The files may sit inside
-   * one top folder, as when a person picks the skill's folder. Replaces a skill with the same
-   * name only when `replace` is set.
+   * Installs a prepared skill. Replaces a skill with the same name only when `replace` is set,
+   * and records where the skill came from, or forgets an old record when it has no source.
    */
-  import(personId: string, uploads: readonly SkillUpload[], options: { replace?: boolean } = {}): SkillDetail {
-    if (uploads.length === 0) throw new SkillError("Choose a skill folder or a SKILL.md file.");
-    const paths = uploads.map((upload) => upload.path.replace(/\\/g, "/").replace(/^\/+/, ""));
-    const manifests = paths.filter((path) => path === SKILL_FILE || path.endsWith(`/${SKILL_FILE}`));
-    const manifest = manifests.sort((a, b) => a.split("/").length - b.split("/").length)[0];
-    if (!manifest) throw new SkillError("The upload has no SKILL.md file.");
-    const prefix = manifest.slice(0, manifest.length - SKILL_FILE.length);
-    const files = new Map<string, Uint8Array>();
-    let total = 0;
-    uploads.forEach((upload, index) => {
-      const path = paths[index]!;
-      if (!path.startsWith(prefix)) return;
-      const inner = path.slice(prefix.length);
-      // Skip what file managers and version control leave behind.
-      if (inner.split("/").some((part) => part.startsWith(".") || part === "__pycache__" || part === "node_modules")) return;
-      if (inner !== SKILL_FILE) checkSkillPath(inner);
-      if (upload.bytes.byteLength > FILE_BYTES) throw new SkillError(`${inner} is larger than ${FILE_BYTES / 1024 / 1024} MB.`);
-      total += upload.bytes.byteLength;
-      files.set(inner, upload.bytes);
-    });
-    if (files.size > FILE_COUNT) throw new SkillError(`A skill can hold at most ${FILE_COUNT} files.`);
-    if (total > TOTAL_BYTES) throw new SkillError(`Keep each skill under ${TOTAL_BYTES / 1024 / 1024} MB.`);
-    const content = Buffer.from(files.get(SKILL_FILE)!).toString("utf8");
-    const parsed = checkText(content);
+  install(personId: string, skill: PreparedSkill, options: { replace?: boolean; source?: SkillSource } = {}): SkillDetail {
     const root = this.dir(personId);
-    const folder = join(root, parsed.name);
+    const name = skill.parsed.name;
+    const folder = join(root, name);
     if (existsSync(folder) && !options.replace) {
-      throw new SkillError(`A skill named "${parsed.name}" already exists.`, 409);
+      throw new SkillError(`A skill named "${name}" already exists.`, 409);
     }
-    // Write the new copy beside the library, then swap it in, so a failed import changes nothing.
-    const staging = join(root, `.import-${parsed.name}-${crypto.randomUUID().slice(0, 8)}`);
+    // Write the new copy beside the library, then swap it in, so a failed install changes nothing.
+    const staging = join(root, `.import-${name}-${crypto.randomUUID().slice(0, 8)}`);
     mkdirSync(staging, { mode: 0o700 });
     try {
-      for (const [path, bytes] of files) {
+      for (const [path, bytes] of skill.files) {
         const target = join(staging, path);
         mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
         writeFileSync(target, bytes);
       }
-      if (existsSync(folder)) this.remove(personId, parsed.name);
+      if (existsSync(folder)) this.remove(personId, name);
       renameSync(staging, folder);
     } finally {
       rmSync(staging, { recursive: true, force: true });
     }
-    return this.get(personId, parsed.name)!;
+    this.setSource(personId, name, options.source ?? null);
+    return this.get(personId, name)!;
+  }
+
+  /** Where an installed skill came from, or null for one that a person or an agent wrote. */
+  source(personId: string, name: string): SkillSource | null {
+    return this.readSources(personId)[name] ?? null;
+  }
+
+  private readSources(personId: string): Record<string, SkillSource> {
+    try {
+      const data = JSON.parse(readFileSync(join(this.dir(personId), SOURCES_FILE), "utf8")) as unknown;
+      return typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, SkillSource>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private setSource(personId: string, name: string, source: SkillSource | null): void {
+    const sources = this.readSources(personId);
+    if (source) sources[name] = source;
+    else if (name in sources) delete sources[name];
+    else return;
+    const file = join(this.dir(personId), SOURCES_FILE);
+    if (Object.keys(sources).length === 0) rmSync(file, { force: true });
+    else writeFileSync(file, `${JSON.stringify(sources, null, 2)}\n`, { mode: 0o600 });
   }
 
   private existing(personId: string, name: string): string {
@@ -322,6 +340,56 @@ export class SkillLibrary {
       return { ...base, description: "", userInvocable: false, modelInvocable: false, problem: error.message };
     }
   }
+}
+
+/** A skill's files, checked and ready to install. */
+export interface PreparedSkill {
+  parsed: ParsedSkill;
+  /** The text of SKILL.md. */
+  content: string;
+  /** Each file's bytes, by its path inside the skill's folder. */
+  files: Map<string, Uint8Array>;
+  /** The SHA-256 of the paths and bytes, which tells whether two copies differ. */
+  hash: string;
+}
+
+/**
+ * Checks a skill's files from an upload, an archive, or a download. The files may sit inside
+ * one top folder, as when a person picks the skill's folder: the shallowest SKILL.md marks the
+ * skill, and files outside its folder are left out. `skip` leaves out extra files by path, such
+ * as a registry's own metadata.
+ */
+export function prepareSkill(uploads: readonly SkillUpload[], options: { skip?: readonly string[] } = {}): PreparedSkill {
+  if (uploads.length === 0) throw new SkillError("Choose a skill folder or a SKILL.md file.");
+  const paths = uploads.map((upload) => upload.path.replace(/\\/g, "/").replace(/^\/+/, ""));
+  const manifests = paths.filter((path) => path === SKILL_FILE || path.endsWith(`/${SKILL_FILE}`));
+  const manifest = manifests.sort((a, b) => a.split("/").length - b.split("/").length)[0];
+  if (!manifest) throw new SkillError("The skill has no SKILL.md file.");
+  const prefix = manifest.slice(0, manifest.length - SKILL_FILE.length);
+  const files = new Map<string, Uint8Array>();
+  let total = 0;
+  uploads.forEach((upload, index) => {
+    const path = paths[index]!;
+    if (!path.startsWith(prefix)) return;
+    const inner = path.slice(prefix.length);
+    if (options.skip?.includes(inner)) return;
+    // Skip what file managers and version control leave behind.
+    if (inner.split("/").some((part) => part.startsWith(".") || part === "__pycache__" || part === "node_modules")) return;
+    if (inner !== SKILL_FILE) checkSkillPath(inner);
+    if (upload.bytes.byteLength > FILE_BYTES) throw new SkillError(`${inner} is larger than ${FILE_BYTES / 1024 / 1024} MB.`);
+    total += upload.bytes.byteLength;
+    files.set(inner, upload.bytes);
+  });
+  if (files.size > FILE_COUNT) throw new SkillError(`A skill can hold at most ${FILE_COUNT} files.`);
+  if (total > TOTAL_BYTES) throw new SkillError(`Keep each skill under ${TOTAL_BYTES / 1024 / 1024} MB.`);
+  const content = Buffer.from(files.get(SKILL_FILE)!).toString("utf8");
+  const parsed = checkText(content);
+  const hash = createHash("sha256");
+  for (const path of [...files.keys()].sort()) {
+    hash.update(`${path}\0${files.get(path)!.byteLength}\0`);
+    hash.update(files.get(path)!);
+  }
+  return { parsed, content, files, hash: hash.digest("hex") };
 }
 
 function checkText(content: string): ParsedSkill {

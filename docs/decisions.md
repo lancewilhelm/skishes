@@ -34,9 +34,20 @@ same format means that skills from those projects install in Staf unchanged.
   skills after most sessions. That costs tokens and fills the library with near-duplicates,
   which Hermes then needs a curator, a consolidation pass, and rollback to clean up. Staf
   has no background review and no curator.
-- **Installing from a URL or a registry is planned.** Most published skills live on GitHub,
-  skills.sh, or ClawHub, so the person should be able to install one without downloading
-  it first. How that fits the rule against network calls is in open-questions.md.
+- **Installing from a link or a registry.** Most published skills live on GitHub,
+  skills.sh, or ClawHub. Staf installs from all of them, from sites that serve
+  `/.well-known/skills/`, and from any https link to a `SKILL.md`, and it searches
+  skills.sh and ClawHub. AGENTS.md now allows these requests as a second network
+  exception, beside the update check: they run only when a person searches or reviews a
+  skill, and they carry nothing about the household except the words or address that the
+  person typed. Network settings will be reviewed as a whole later.
+- **Every install is scanned and reviewed.** Staf scans the files for known risky
+  patterns, as Hermes's skills guard does, and shows the person the scan and `SKILL.md`
+  before it saves anything. A dangerous finding needs **Install anyway**. Uploads go
+  through the same review. Staf relies on its own scan rather than a registry's verdict.
+  Hermes records that ClawHub served 341 malicious skills in February 2026.
+- **Staf records each installed skill's source,** with the commit or release and a hash of
+  the files, so that **Update** can fetch it again and say whether anything changed.
 
 ## 2026-12-10. Add a bubble style for bot avatars, drawn as solids in SVG
 

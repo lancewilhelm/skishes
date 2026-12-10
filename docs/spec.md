@@ -355,6 +355,9 @@ its current state, including progress from a turn that is still running.
   only passes their permitted results to the model.
 - Email and web content can contain prompt injection. Tools that act on the outside
   world require approval unless a person has granted a standing rule.
+- **Skill installs.** The host contacts GitHub, skills.sh, ClawHub, or an address that a
+  person gave only when that person searches for a skill or reviews one to install, and
+  then sends only `staf` as its user agent. See [Skills](#skills).
 - **Updates.** The host contacts GitHub only after the host owner turns on update checks
   or presses Check now, and then sends only `staf/<version> (<channel>)` as its user
   agent. Each release manifest is signed with Ed25519, and a download must match the
@@ -1298,8 +1301,9 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   a toggle for each agent. **New skill** opens an editor for `SKILL.md`. **Import a folder**
   and **Import SKILL.md** upload a skill (up to 200 files, 1 MB each, and 8 MB in all).
   Files that start with a dot, `__pycache__`, and `node_modules` are skipped. An import
-  with the name of an existing skill asks before it replaces the skill. A skill that a
-  person makes or imports turns on for the agent that is open.
+  shows the same review as an install from a link (below), and replaces a skill of the
+  same name only when the person presses **Replace**. A skill that a person makes,
+  imports, or installs turns on for the agent that is open.
 - **The `/` menu.** Typing `/` anywhere in the message box, at the start or after a space or
   an opening bracket, opens a menu above the box. It lists the skills that are on for the
   agent and that a person may invoke, and it narrows as the person types: by name first,
@@ -1328,12 +1332,45 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   the web app write skills, so each change is checked.
 - **Tools.** `skills` in an agent's **Tools** (on by default) turns on `skill_view`,
   `skill_manage`, the list in the instructions, and the `/` menu.
-- **API.** `GET` and `POST /api/skills`, `POST /api/skills/import` (multipart `file` and
-  `path` fields, `?replace=1`), and `GET`, `PUT`, and `DELETE /api/skills/:name`. Changes
-  stream a `skills.changed` event.
-- **Install from a URL or a registry (Planned).** The person will be able to install a
-  skill from a URL or a registry such as skills.sh. See open-questions.md for the network
-  rule, scanning, and source tracking.
+- **API.** `GET` and `POST /api/skills`; `POST /api/skills/import` (multipart `file` and
+  `path` fields), which returns a preview; `POST /api/skills/install/preview` (`source`),
+  which returns a preview or a list of choices; `POST /api/skills/install` (`id`,
+  `replace`, `acceptRisk`); `GET /api/skills/registry?q=`; and `GET`, `PUT`, and
+  `DELETE /api/skills/:name`. Changes stream a `skills.changed` event.
+- **Installing from a link or a registry.** The install box in Settings → Skills searches
+  skills.sh and ClawHub, or takes an address: a GitHub repository, folder, or `SKILL.md`
+  link (or `owner/repo`, `owner/repo/path`, and `owner/repo@skill`), a skills.sh page, a
+  ClawHub page (or `@owner/slug`), a site that serves `/.well-known/skills/index.json`, or
+  any https link to a `SKILL.md` file. An address that holds several skills, such as a
+  repository, lists them so that the person picks one. Staf fetches GitHub files from the
+  commit that the branch pointed to, and ClawHub skills from the release's zip file,
+  leaving out ClawHub's `_meta.json` and `skill-card.md`. Requests are plain https GETs
+  with the user agent `staf`, a 20-second limit each, and the import limits on size. A
+  redirect to an address that is not https is refused.
+- **Review before install.** Installing, from an address or from an upload, is two steps.
+  The preview checks the files against the format, scans them, and holds them on the
+  host for 15 minutes. The web app shows the name, description, files, the scan, and the
+  text of `SKILL.md`. Nothing is saved until the person presses **Install**, or **Replace**
+  when a skill has the same name.
+- **Scan.** The scan reads every text file, line by line, for known risky patterns:
+  - **Danger:** downloading a script and piping it to a shell; a remote shell; deleting
+    disks or home folders; reading SSH keys, cloud credentials, keychains, browser
+    cookies, or Staf's own data; sending data to webhook and capture services; sending
+    environment variables away; telling the agent to ignore its instructions or to hide
+    things from the person; running code from an encoded string; and hidden or
+    direction-changing Unicode characters.
+  - **Caution:** cron jobs, login items, and shell profile changes; `sudo` and loosened
+    permissions; file uploads with curl; asking for keys or the agent's instructions; long
+    encoded strings; and files that are not text.
+  Any danger finding makes the verdict **dangerous**, and the person must press **Install
+  anyway**. A clean scan does not prove that a skill is safe, and the page says so.
+- **Source.** Staf records each installed skill's source in the library's `.sources.json`:
+  its kind, the address to fetch again, a page to view it, the commit or release, the
+  SHA-256 of its files, and when it was installed. Settings shows "From ..." on the skill
+  with an **Update** button, which runs the same preview again. The preview says when
+  the files match the installed copy. An upload, an editor save, or an agent's change does
+  not record a source, and a replacing upload forgets the old one. Deleting a skill
+  forgets its source.
 
 ### Agent computers in Labs
 

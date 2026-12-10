@@ -38,7 +38,10 @@ import {
   type SaveGoogleCredentialsRequest,
   type ScheduledTask,
   type SecretSummary,
+  type InstallSkillRequest,
   type SkillDetail,
+  type SkillPreviewResult,
+  type SkillSearchResponse,
   type SkillSummary,
   type SetSecretRequest,
   type LocalSpeechVoice,
@@ -962,34 +965,30 @@ export async function saveSkill(name: string | null, content: string): Promise<S
   return skill;
 }
 
-/** Adds a skill from a picked folder or SKILL.md file. Asks before it replaces a skill of the same name. */
-export async function importSkill(files: readonly { path: string; file: Blob }[]): Promise<SkillDetail | null> {
-  set({ error: null });
-  try {
-    const skill = await api.importSkill(files);
-    await loadSkills();
-    return skill;
-  } catch (error) {
-    if (!(error instanceof StafApiError) || error.status !== 409) {
-      report(error);
-      return null;
-    }
-    const replace = await confirmAction({
-      title: "Replace the skill?",
-      body: `${error.message} Staf moves the current copy to its trash folder.`,
-      confirmLabel: "Replace",
-      danger: true,
-    });
-    if (!replace) return null;
-    try {
-      const skill = await api.importSkill(files, { replace: true });
-      await loadSkills();
-      return skill;
-    } catch (retry) {
-      report(retry);
-      return null;
-    }
-  }
+// Installing is two steps: a preview fetches or uploads the skill and scans it, and the person
+// installs the preview after reading it. These throw, so that the Skills pane can show errors
+// beside the form.
+
+/** Uploads a picked folder or SKILL.md file to be checked and scanned. */
+export function previewSkillUpload(files: readonly { path: string; file: Blob }[]): Promise<SkillPreviewResult> {
+  return api.importSkill(files);
+}
+
+/** Fetches a skill from an address, such as a GitHub folder or a ClawHub page, and scans it. */
+export function previewSkillSource(source: string): Promise<SkillPreviewResult> {
+  return api.previewSkillInstall(source);
+}
+
+/** Installs a previewed skill. */
+export async function installSkill(input: InstallSkillRequest): Promise<SkillDetail> {
+  const skill = await api.installSkill(input);
+  await loadSkills();
+  return skill;
+}
+
+/** Searches skills.sh and ClawHub. */
+export function searchSkillRegistries(query: string): Promise<SkillSearchResponse> {
+  return api.searchSkillRegistries(query);
 }
 
 export async function deleteSkill(name: string): Promise<boolean> {

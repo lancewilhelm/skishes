@@ -34,12 +34,20 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
 - Never add telemetry, analytics, error-reporting SDKs, phone-home update checks, or
   third-party CDN assets (such as remote fonts). All stats and logs stay strictly on the
   host owner's machine.
-- The one exception is the update check (`apps/server/src/updater.ts`). It stays off until
-  the host owner turns on **Check automatically** or presses **Check now** in Settings →
-  Updates. It sends only plain GET requests for public release files on GitHub, with the
-  user agent `staf/<version> (<channel>)` and an `If-None-Match` header. It sends no IDs,
-  counts, cookies, or anything else about the household. `STAF_DISABLE_UPDATES=1` turns it
-  off completely. Do not add anything to these requests or add another network call.
+- There are two exceptions. Do not add anything to their requests or add another network
+  call. Network settings will be reviewed as a whole later.
+  - **The update check** (`apps/server/src/updater.ts`). It stays off until the host owner
+    turns on **Check automatically** or presses **Check now** in Settings → Updates. It
+    sends only plain GET requests for public release files on GitHub, with the user agent
+    `staf/<version> (<channel>)` and an `If-None-Match` header. It sends no IDs, counts,
+    cookies, or anything else about the household. `STAF_DISABLE_UPDATES=1` turns it off
+    completely.
+  - **Skill installs** (`apps/server/src/skill-sources.ts`). They run only when a person
+    searches for a skill or reviews one to install it, in Settings → Skills. They send
+    plain GET requests to GitHub, skills.sh, ClawHub, or the https address that the person
+    gave, with the user agent `staf` and no cookies, tokens, or IDs. The only text from the
+    household that leaves the host is the search words or the address that the person
+    typed. Every skill is scanned and shown to the person before it is installed.
 - The release workflow signs each `manifest.json` with Ed25519. Do not ship an updater path
   that skips the signature, size, or SHA-256 checks.
 - Use fakes or recorded provider responses in automated tests.

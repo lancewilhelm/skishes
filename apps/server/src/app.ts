@@ -5,6 +5,8 @@ import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@staf/protocol";
 import { Agents, migrateLegacyAgentsLayout } from "./agents.ts";
 import { Apps } from "./apps.ts";
+import { SkillInstaller } from "./skill-install.ts";
+import { type SkillFetch, SkillSources } from "./skill-sources.ts";
 import { SkillLibrary } from "./skills.ts";
 import { AuthService } from "./auth.ts";
 import { readCommandAccess } from "./command-access.ts";
@@ -66,6 +68,8 @@ export interface AppOptions {
   googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Optional fetch implementation for ChatGPT image generation calls (used in tests). */
   chatgptImageFetch?: typeof fetch;
+  /** Replaces the fetch that installs skills from GitHub, skills.sh, ClawHub, and other addresses (used in tests). */
+  skillFetch?: SkillFetch;
   /** Sends ChatGPT image generation calls to this base URL instead of ChatGPT (used in tests). */
   chatgptApiBase?: string | null;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
@@ -108,6 +112,7 @@ export interface App {
   gmail: Gmail;
   calendar: Calendar;
   push: PushService;
+  skillInstaller: SkillInstaller;
   connections: ConnectionService;
   store: Store;
   agents: Agents;
@@ -223,6 +228,7 @@ export function createApp(options: AppOptions): App {
   const calendar = new Calendar(google);
   const apps = new Apps(store, bus);
   const skills = new SkillLibrary(paths.people, join(paths.home, "trash"));
+  const skillInstaller = new SkillInstaller(skills, new SkillSources(options.skillFetch ? { fetch: options.skillFetch } : {}));
   const chat = new ChatService(
     store,
     agents,
@@ -341,6 +347,7 @@ export function createApp(options: AppOptions): App {
     updater,
     log,
     skills,
+    skillInstaller,
     allowedHosts,
     web: options.web,
     development: options.development,
@@ -363,6 +370,7 @@ export function createApp(options: AppOptions): App {
     gmail,
     calendar,
     push,
+    skillInstaller,
     connections,
     store,
     agents,
