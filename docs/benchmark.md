@@ -2,7 +2,8 @@
 
 The benchmark checks how well a model uses Staf's tools on everyday tasks. Each arm uses
 the same tool definitions with a different set of agent instructions. See the
-[findings from the original experiments](research/agent-benchmark-findings.md).
+[findings from the original experiments](research/agent-benchmark-findings.md). Memory has
+its own benchmarks, described in [memory-benchmarks.md](memory-benchmarks.md).
 
 ## Run it
 

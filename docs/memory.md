@@ -103,27 +103,101 @@ A `memories` table in `staf.db`:
 
 Deleting an agent deletes its memory.
 
-## Importing from another system (later)
+## Importing from another system (Planned)
 
 Someone who comes from another assistant may want to bring their memories along. A later
 `staf memory import` reads a simple file of entries (plain text or JSON) and adds them to
 one agent as proposals to review. Staf will not import from Hermes automatically.
 
-## Later: a larger memory system
+## Status and next steps
+
+This section records where memory work stands as of 2026-12-10. The measurements are in
+[memory-benchmarks.md](memory-benchmarks.md).
+
+### Built and shipped
+
+- Memory v1 as described above: two blocks per agent, the `memory` tool, proposals for
+  runs that read outside content, the injection scan, and the Memory panel and CLI.
+- `conversation_search` matches any word with stemming (2026-12-08). On a 60-question
+  LongMemEval-S sample with gpt-6.1-terra, recall went from 73% to 83%.
+- A memory policy in the built-in instructions (2026-12-08). Agents now save lasting facts
+  said in passing without being asked, and still skip passing states and pasted content.
+- Feed summaries read the whole stretch in parts and keep lasting facts (2026-12-08). Early
+  facts now survive compaction at both 20% and the default 60%.
+- An instruction to search past conversations before advice that depends on the person's
+  tastes (2026-12-09). It raised GPT's preference score from about 20 to 25 of 30.
+
+### Benchmark tooling
+
+The benchmark runner, `scripts/memory-bench/`, and its guide were written on the
+`memory-bench` and `memory-bench-overflow` branches. They came onto `main` on 2026-12-10,
+together with this section. Run them with `bun run memory-bench`. Raw results from the
+first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/`.
+
+### What the benchmarks say so far
+
+- Recall from saved memory is strong. Both GPT and Sonnet answered every probe from a
+  19,000-character profile, 14 times the default cap.
+- Saving is good on GPT with the policy. Sonnet saved every expected fact but also saved two
+  short-lived details, such as a slide deck's deadline.
+- Recall from the conversation archive is the weak part. Preference questions depend on the
+  agent deciding to search. Sonnet searched on only about half of them and scored 11 of 30.
+- Knowledge updates sometimes return the older value. Two of ten failed that way.
+- The default profile cap of 1,375 characters rejected 5 or 6 saves in a 22-conversation
+  growth run. Each rejected save costs a model request, and the agent must merge entries
+  to make room.
+
+### Next tests, in order
+
+1. **The preference instruction on Sonnet.** Run the 30 preference questions with
+   `--system staf --provider claude-subscription` on current code, where `staf` includes the
+   instruction. Compare with Sonnet's 11 of 30 without it and 18 of 30 with automatic recall.
+   If Sonnet still searches rarely, test automatic recall for that provider only.
+2. **A larger default profile cap.** Run `write --set growth` at 1,375, 4,000, and 6,000
+   characters, two runs each, and record rejected saves, probe scores, and the input tokens
+   that the larger block adds to every message. Recall is not the limit, so the choice
+   depends on cost and on how tidy the block stays.
+3. **Knowledge updates and conflicts.** Add write scenarios in which a fact changes two or
+   three times across conversations, and LongMemEval knowledge-update questions run on
+   their own. Check whether `conversation_search` should rank newer messages higher or show
+   dates more plainly.
+4. **Grader checks.** Add a keyword check beside the model grader and review the cases in
+   which they disagree. Several earlier scores moved by one fact because the grader judged
+   the same text differently.
+5. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
+   claude-subscription` and a smaller `--filler`, such as 30, at the start of a usage window.
+6. **Real use.** Read what the agents on the live host have saved, through the Memory panel
+   or `staf memory`, and note wrong, stale, or missing entries. Turn each pattern into a
+   write scenario.
+7. **Rules and procedures.** Add probes, like those in the
+   [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
+   whether the agent applies a stated rule and follows a demonstrated procedure.
+
+### Ways to improve memory
+
+These ideas come from the results above. Each one needs a benchmark run before it ships.
+
+- **Automatic recall as a fallback.** Put the top search hits in the message only for
+  providers or models that rarely search on their own. GPT did not need it.
+- **A larger default cap.** Raise the profile cap if test 2 shows that the token cost is
+  small with prompt caching.
+- **Dates on recalled facts.** Show the date of each search hit and of each memory entry,
+  so that the agent can prefer the newest value.
+- **Memory upkeep.** Let the agent, or a scheduled run that only proposes changes, merge
+  duplicate entries and remove stale ones when a block nears its cap.
+
+### Later: a larger memory system (Planned)
 
 Memory is what makes an agent more useful over time, so v1 is a starting point. A later
 phase will:
 
 1. Survey memory systems such as Hindsight, Mem0, Letta, Zep/Graphiti, and Supermemory:
    how each decides what to keep, how it recalls, and what it costs to run.
-2. Set up benchmarks: public ones (LongMemEval, LoCoMo) and a small set of Staf
-   scenarios. Does the agent recall the right fact when it matters, stay quiet when a
-   memory is not relevant, notice a changed fact, and refuse a "memory" planted in an
-   email?
-3. Build a Hindsight-like system inside Staf, with middle options between v1 and that.
+2. Build a Hindsight-like system inside Staf, with middle options between v1 and that.
    Memory v1 sits behind a small interface so that a new system can replace it.
 
-## Open questions
+The benchmarks above now cover recall, saving, long conversations, and profile size, so a
+new design can be measured against v1 with the same answering and grading models. LoCoMo is
+not set up yet.
 
-- How should old entries be retired once blocks are full and conversation search grows:
-  by age, or only by the agent and by hand?
+Unsettled questions about memory are in [open-questions.md](open-questions.md).

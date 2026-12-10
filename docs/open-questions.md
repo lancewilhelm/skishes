@@ -39,6 +39,47 @@ is unavailable and the agent needs to ask. See the
 [findings](research/agent-benchmark-findings.md#look-before-asking) and
 [rerun instructions](benchmark.md#try-looking-up-details-before-asking).
 
+## How large should the default memory profile be?
+
+**Why it matters.** The "About you" block is capped at 1,375 characters, the Hermes
+default. A small cap keeps every message cheap, but it makes the agent merge or drop entries
+as it learns more about a person.
+
+**What we know.** GPT and Sonnet both recalled every probed fact from a 19,000-character
+profile. In a 22-conversation growth run at the default cap, 5 or 6 saves were rejected for
+lack of room. With caps of 4,000 and 20,000 characters, the agent used only about 1,600.
+See [memory-benchmarks.md](memory-benchmarks.md).
+
+**What would settle it.** Growth runs at 1,375, 4,000, and 6,000 characters that record
+rejected saves, probe scores, and the input tokens that the block adds to each message.
+
+## How should old memory entries be retired?
+
+**Why it matters.** Blocks fill up, and facts change. A stale entry can give a wrong
+answer, and the archive that `conversation_search` reads keeps growing.
+
+**Options.**
+
+- Only the agent and the person remove entries, as now.
+- A scheduled run proposes merges and removals for the person to approve.
+- Entries carry dates, and the agent prefers the newest value.
+
+**What would settle it.** Write scenarios in which a fact changes several times, and a
+review of what agents on the live host have saved after a few weeks.
+
+## Should Staf add search results to the message automatically?
+
+**Why it matters.** Recall from past conversations works only when the agent decides to
+search. Sonnet searched on about half of the preference questions and scored 11 of 30.
+
+**What we know.** On GPT, the search instruction and automatic recall raised preference
+scores by about the same amount, but automatic recall lost two multi-session questions.
+On Sonnet, automatic recall raised the score to 18 of 30. The search instruction that
+shipped on 2026-12-09 has not been tested on Sonnet.
+
+**What would settle it.** The Sonnet preference run with the shipped instruction, the
+first test in [memory.md](memory.md#next-tests-in-order).
+
 ## Can an agent swap an app's folder while Staf reads or writes it?
 
 **Why it matters.** Staf's own process reads `apps/<slug>/index.html` to save versions and

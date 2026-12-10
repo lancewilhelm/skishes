@@ -10,10 +10,11 @@
   "scripts": {
     "dev": "bun run --cwd apps/server dev",
     "test": "bun test",
-    "typecheck": "tsc -p packages/protocol && tsc -p apps/server && tsc -p apps/web && tsc -p scripts/bench",
+    "typecheck": "tsc -p packages/protocol && tsc -p apps/server && tsc -p apps/web && tsc -p scripts/bench && tsc -p scripts/memory-bench",
     "build": "bun run --cwd apps/server build",
     "demo": "bun scripts/demo.ts",
-    "bench": "bun scripts/bench/run.ts"
+    "bench": "bun scripts/bench/run.ts",
+    "memory-bench": "bun scripts/memory-bench/run.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
