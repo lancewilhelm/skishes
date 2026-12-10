@@ -21,8 +21,9 @@ sentence about what it will do before tool calls or long work. Staf speaks that
 sentence as soon as it arrives. The note goes with the turn, not the instructions, so
 the cached instructions stay the same. Staf also says "One moment." after 6 quiet
 seconds and gives a short update about every 20 seconds. A tone when Staf sent the
-person's words was tried and removed, because it sounded like a notification. Staf writes these updates itself instead of asking a model,
-which adds no cost or delay. The person can turn them off.
+person's words was tried and removed, because it sounded like a notification. Staf
+writes these updates itself instead of asking a model, which adds no cost or delay.
+The person can turn them off.
 
 Calls also read text that the loop moves into a note step when a tool starts. Before,
 the call kept a character offset into the answer, so it could skip the start of the

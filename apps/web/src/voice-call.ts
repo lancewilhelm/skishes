@@ -21,8 +21,8 @@ type SpokenReply = {
   updates: number;
 };
 
-/** The agent's volume while Staf checks whether the person is talking over it. */
-const DUCKED = 0.2;
+/** How much of the agent's audio to repeat after a pause, so that it resumes mid-word less often. */
+const RESUME_OVERLAP_S = 0.2;
 /** How long a room keeps echoing the agent's voice after playback stops. */
 const ECHO_TAIL_MS = 350;
 /** The first spoken update when the agent has said nothing, and the time between later ones. */
@@ -35,7 +35,10 @@ export class LocalVoiceCall {
   readonly id = crypto.randomUUID();
   private readonly lifetime = new AbortController();
   private readonly context = new AudioContext();
-  private readonly output = this.context.createGain();
+  /** Set while the agent's voice waits to learn whether the person talked over it. */
+  private hold: { released: Promise<void>; release: () => void } | null = null;
+  /** Stops each source that is playing now, to pause it. */
+  private readonly sources = new Set<() => void>();
   private reply: SpokenReply | null = null;
   private queuedText = "";
   private sending = false;
@@ -58,9 +61,7 @@ export class LocalVoiceCall {
     private readonly agentId: string,
     private readonly onStatus: (status: CallStatus) => void,
     private readonly onError: (error: unknown) => void,
-  ) {
-    this.output.connect(this.context.destination);
-  }
+  ) {}
 
   async start(): Promise<void> {
     const { signal } = this.lifetime;
@@ -74,8 +75,9 @@ export class LocalVoiceCall {
         this.recording = true;
         this.cue?.controller.abort();
         if (overPlayback) {
-          // Lower the agent's voice until the transcript shows whether this was the person or an echo.
-          this.setVolume(DUCKED);
+          // Pause the agent until the transcript shows whether this was the person or an echo.
+          this.pausePlayback();
+          this.onStatus("Listening");
         } else {
           this.stopPlayback();
           this.onStatus("Listening");
@@ -94,7 +96,7 @@ export class LocalVoiceCall {
     this.microphone?.setMuted(muted);
     if (muted && this.recording) {
       this.recording = false;
-      this.setVolume(1);
+      this.resumePlayback();
       void this.advance().catch((error) => this.fail(error));
     }
   }
@@ -138,6 +140,8 @@ export class LocalVoiceCall {
   }
 
   private playback(): Playback {
+    // While the agent is paused, the person is the only one talking.
+    if (this.hold) return "silent";
     const active = this.reply?.playing || this.cue !== null || this.sounding > 0 || performance.now() < this.echoUntil;
     if (!active) return "silent";
     return getState().preferences.voiceInterruption === "tap" ? "uninterruptible" : "interruptible";
@@ -146,15 +150,16 @@ export class LocalVoiceCall {
   private async transcribe(audio: ArrayBuffer, overPlayback: boolean): Promise<void> {
     this.recording = false;
     if (this.transcribing || this.lifetime.signal.aborted) {
-      if (overPlayback) this.setVolume(1);
+      if (overPlayback) this.resumePlayback();
       return;
     }
     this.transcribing = true;
-    if (!overPlayback) this.onStatus("Transcribing");
+    this.onStatus("Transcribing");
     try {
       const text = (await api.transcribeVoice(audio, this.lifetime.signal)).trim();
       if (overPlayback && isEcho(text, this.recentSpeech())) {
-        this.setVolume(1);
+        this.resumePlayback();
+        if (this.reply?.playing) this.onStatus("Speaking");
       } else if (text) {
         if (overPlayback) this.stopPlayback();
         this.queuedText = [this.queuedText, text].filter(Boolean).join(" ");
@@ -177,7 +182,6 @@ export class LocalVoiceCall {
       this.sending = true;
       this.stopPlayback();
       this.onStatus("Waiting for reply");
-      if (getState().preferences.voiceProgress) this.chime();
       try {
         const { assistantMessage } = await api.sendVoiceMessage(this.threadId, { text, voiceCallId: this.id });
         if (this.lifetime.signal.aborted) return;
@@ -277,48 +281,55 @@ export class LocalVoiceCall {
     this.cue = { controller, done };
   }
 
-  /** Two soft notes that tell the person that Staf heard them and sent their words. */
-  private chime(): void {
-    const start = this.context.currentTime + 0.02;
-    [660, 880].forEach((frequency, index) => {
-      const at = start + index * 0.11;
-      const tone = this.context.createOscillator();
-      const envelope = this.context.createGain();
-      tone.frequency.value = frequency;
-      envelope.gain.setValueAtTime(0, at);
-      envelope.gain.linearRampToValueAtTime(0.06, at + 0.015);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
-      tone.connect(envelope).connect(this.output);
-      this.sounding++;
-      tone.addEventListener("ended", () => {
-        this.sounding--;
-        this.echoUntil = performance.now() + ECHO_TAIL_MS;
-        tone.disconnect();
-        envelope.disconnect();
-      }, { once: true });
-      tone.start(at);
-      tone.stop(at + 0.2);
-    });
+  /** Plays a clip to its end. A pause stops it, and playback continues from there after the pause. */
+  private async play(buffer: AudioBuffer, signal: AbortSignal): Promise<void> {
+    let offset = 0;
+    while (!signal.aborted && offset < buffer.duration) {
+      if (this.hold) {
+        await Promise.race([this.hold.released, aborted(signal)]);
+        continue;
+      }
+      const played = await this.playFrom(buffer, offset, signal);
+      offset = this.hold ? Math.max(0, offset + played - RESUME_OVERLAP_S) : buffer.duration;
+    }
   }
 
-  private play(buffer: AudioBuffer, signal: AbortSignal): Promise<void> {
+  /** Plays a clip from `offset` seconds until it ends or stops. Returns how many seconds played. */
+  private playFrom(buffer: AudioBuffer, offset: number, signal: AbortSignal): Promise<number> {
     return new Promise((resolve) => {
       const source = this.context.createBufferSource();
       source.buffer = buffer;
-      source.connect(this.output);
+      source.connect(this.context.destination);
+      const startedAt = this.context.currentTime;
       const stop = () => source.stop();
       signal.addEventListener("abort", stop, { once: true });
+      this.sources.add(stop);
       this.sounding++;
       source.addEventListener("ended", () => {
         signal.removeEventListener("abort", stop);
+        this.sources.delete(stop);
         source.disconnect();
         this.sounding--;
         this.echoUntil = performance.now() + ECHO_TAIL_MS;
         this.lastSoundAt = Date.now();
-        resolve();
+        resolve(this.context.currentTime - startedAt);
       }, { once: true });
-      source.start();
+      source.start(0, offset);
     });
+  }
+
+  private pausePlayback(): void {
+    if (this.hold) return;
+    let release = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    this.hold = { released, release };
+    for (const stop of this.sources) stop();
+  }
+
+  private resumePlayback(): void {
+    const hold = this.hold;
+    this.hold = null;
+    hold?.release();
   }
 
   private remember(text: string): void {
@@ -330,17 +341,20 @@ export class LocalVoiceCall {
     return this.heard.map((item) => item.text).join(" ");
   }
 
-  private setVolume(volume: number): void {
-    this.output.gain.setTargetAtTime(volume, this.context.currentTime, 0.04);
-  }
-
   private stopPlayback(): void {
     this.reply?.speech.abort();
     this.cue?.controller.abort();
-    this.setVolume(1);
+    this.resumePlayback();
   }
 
   private fail(error: unknown): void {
     if (!this.lifetime.signal.aborted) this.onError(error);
   }
+}
+
+function aborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 }

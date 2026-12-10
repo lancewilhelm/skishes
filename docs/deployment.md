@@ -210,8 +210,7 @@ host. Make sure that the Staf service can find `uv` on its `PATH`.
    Each agent has its own voice.
 4. Under **During a call**, choose **Speak to interrupt** or **Tap to interrupt**.
    Tap to interrupt suits a speakerphone in a noisy room. **Progress updates**
-   plays a soft tone when Staf sends your words and gives short spoken updates
-   while the agent works quietly.
+   gives short spoken updates while the agent works quietly.
 5. Open the agent's feed or an existing thread and select the handset in the
    header. Allow microphone access. When the call screen says **Listening to
    you**, speak and pause to send a message. Select **Stop**, or speak when

@@ -952,8 +952,7 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
       >
         <strong>Progress updates</strong>
         <span className="field-note">
-          Play a soft tone when Staf sends what you said. While the agent works without speaking, say that it is
-          still working and what it is doing.
+          While the agent works without speaking, say that it is still working and what it is doing.
         </span>
       </Switch>
       <p className="field-note">
