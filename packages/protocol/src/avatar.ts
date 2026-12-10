@@ -15,9 +15,16 @@ export type AvatarPaletteColor = (typeof AVATAR_SOLIDS)[number] | (typeof AVATAR
 /** A palette color by name, or a custom solid color as `#rrggbb`. */
 export type AvatarColor = AvatarPaletteColor | `#${string}`;
 
+/** How a bot is drawn. Flat is the default. Bubble is a glossy solid that turns in three dimensions. */
+export const AVATAR_STYLES = ["flat", "bubble"] as const;
+export type AvatarStyle = (typeof AVATAR_STYLES)[number];
+
 export type AgentAvatar =
-  /** `mouth` adds a smile below the eyes. It is left out when false. */
-  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true }
+  /**
+   * `mouth` adds a smile below the eyes. It is left out when false. `style` is left out
+   * for the flat style.
+   */
+  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: "bubble" }
   | { kind: "letters"; text: string; color: AvatarColor }
   /** `version` changes with each upload, so the picture's URL changes with it. */
   | { kind: "image"; version: number };
@@ -45,7 +52,14 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
     case "bot":
       if (!(AVATAR_SHAPES as readonly unknown[]).includes(v.shape) || !isAvatarColor(v.color)) return null;
       if (v.mouth !== undefined && typeof v.mouth !== "boolean") return null;
-      return { kind: "bot", shape: v.shape as AvatarShape, color: v.color, ...(v.mouth ? { mouth: true as const } : {}) };
+      if (v.style !== undefined && !(AVATAR_STYLES as readonly unknown[]).includes(v.style)) return null;
+      return {
+        kind: "bot",
+        shape: v.shape as AvatarShape,
+        color: v.color,
+        ...(v.mouth ? { mouth: true as const } : {}),
+        ...(v.style === "bubble" ? { style: "bubble" as const } : {}),
+      };
     case "letters": {
       if (typeof v.text !== "string" || !isAvatarColor(v.color)) return null;
       const text = cleanLetters(v.text);

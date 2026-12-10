@@ -5,6 +5,7 @@ import {
   AVATAR_GLOWS,
   AVATAR_SHAPES,
   AVATAR_SOLIDS,
+  AVATAR_STYLES,
   formatScheduleSummary,
   GOOGLE_SERVICES,
   isMcpToolEnabled,
@@ -249,7 +250,7 @@ const PROFILE_FIELD_PROPERTIES = {
   avatar: {
     type: "object",
     description:
-      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }.',
+      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }. A bot can add "mouth": true for a smile and "style": "bubble" for a glossy solid body.',
   },
 } as const;
 
@@ -2878,6 +2879,7 @@ export class StafTools {
         shapes: AVATAR_SHAPES,
         solids: AVATAR_SOLIDS,
         glows: AVATAR_GLOWS,
+        styles: AVATAR_STYLES,
       },
     };
   }
@@ -3552,7 +3554,7 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
     const parsed = parseAvatar(args.avatar);
     if (!parsed) {
       throw new ToolInputError(
-        'avatar must be { "kind": "bot", shape, color } or { "kind": "letters", text, color }.',
+        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true or "style": "bubble") or { "kind": "letters", text, color }.',
       );
     }
     if (parsed.kind === "image") {

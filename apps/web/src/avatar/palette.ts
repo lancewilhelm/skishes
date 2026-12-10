@@ -70,3 +70,71 @@ export function colorBackground(color: AvatarColor): string {
 export function colorLabel(color: AvatarColor): string {
   return color in COLOR_LABELS ? COLOR_LABELS[color as AvatarPaletteColor] : `Custom ${color}`;
 }
+
+/** The colors of a bubble-style bot: a lit body, its shaded edge, a pale rim, and dark eyes. */
+export interface BubbleTones {
+  /** The lit face's gradient, from the top left to the bottom right. */
+  face: [string, string, string];
+  /** The rounded edge's gradient: lighter than the face above, darker below. */
+  edge: [string, string, string];
+  rim: string;
+  eye: string;
+}
+
+/** Mixes two CSS colors. Hex colors mix here; anything else, such as a theme variable, mixes in the browser. */
+function mix(a: string, b: string, amount: number): string {
+  const parse = (hex: string) => /^#[0-9a-f]{6}$/i.test(hex) && [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const x = parse(a), y = parse(b);
+  if (!x || !y) return `color-mix(in srgb, ${a} ${Math.round((1 - amount) * 100)}%, ${b})`;
+  return `#${x.map((v, i) => Math.round(v + (y[i]! - v) * amount).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function toHsl(hex: string): [number, number, number] {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+}
+
+function fromHsl(h: number, s: number, l: number): string {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * The bubble style's tones for a color. A solid color's light tone leans toward yellow or
+ * cyan and its deep tone leans the other way, so the body shifts hue from top to bottom. A
+ * glow uses its own three colors.
+ */
+export function bubbleTones(color: AvatarColor): BubbleTones {
+  const paint = paintFor(color);
+  let face: [string, string, string];
+  let eye: string;
+  if (paint.kind === "glow") {
+    face = [paint.glow[2], paint.glow[0], paint.glow[1]];
+    eye = paint.deep;
+  } else if (/^#[0-9a-f]{6}$/i.test(paint.fill)) {
+    const [h, s, l] = toHsl(paint.fill);
+    const lean = h >= 60 && h < 240 ? 1 : -1;
+    face = [
+      fromHsl((h - 16 * lean + 360) % 360, s, l + (1 - l) * 0.45),
+      paint.fill,
+      fromHsl((h + 16 * lean + 360) % 360, s, l * 0.86),
+    ];
+    eye = fromHsl(h, s * 0.85, Math.min(l * 0.36, 0.22));
+  } else {
+    // Ink follows the theme. Pull it toward gray, so the white highlight shows in dark mode too.
+    const base = mix(paint.fill, "#7c7c80", 0.4);
+    face = [mix(base, "#ffffff", 0.3), base, mix(base, "#000000", 0.2)];
+    eye = mix(base, "#000000", 0.7);
+  }
+  return {
+    face,
+    edge: [mix(face[0], "#ffffff", 0.35), mix(face[1], face[2], 0.45), mix(face[2], "#000000", 0.3)],
+    rim: mix(face[0], "#ffffff", 0.45),
+    eye,
+  };
+}

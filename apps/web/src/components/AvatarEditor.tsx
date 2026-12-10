@@ -25,6 +25,12 @@ function withMouth(bot: Bot, mouth: boolean): Bot {
   return mouth ? { ...rest, mouth: true } : rest;
 }
 
+/** A bot in the flat or the bubble style. The style is left out when flat, so saved avatars compare equal. */
+function withStyle(bot: Bot, bubble: boolean): Bot {
+  const { style: _, ...rest } = bot;
+  return bubble ? { ...rest, style: "bubble" } : rest;
+}
+
 /**
  * Picks how an agent looks: a bot (shape and color), letters, or a picture. Bots come first.
  * A picture needs a saved agent, because it uploads straight away.
@@ -123,14 +129,29 @@ export function AvatarEditor({
                 onClick={() => {
                   let next = randomAvatar([...others, value]);
                   if (next.kind === "bot" && next.shape === value.shape && next.color === value.color) next = randomAvatar([...others, value, next]);
-                  // Shuffle changes the shape and color, and keeps the mouth choice.
-                  if (next.kind === "bot") choose(withMouth(next, value.mouth === true));
+                  // Shuffle changes the shape and color, and keeps the mouth and style choices.
+                  if (next.kind === "bot") choose(withStyle(withMouth(next, value.mouth === true), value.style === "bubble"));
                 }}
                 title="Pick another look at random"
               >
                 <Icon name="shuffle" size={14} />
                 Shuffle
               </button>
+            </div>
+            <div className="avatar-shapes" role="radiogroup" aria-label="Style">
+              {[false, true].map((bubble) => (
+                <button
+                  key={String(bubble)}
+                  type="button"
+                  role="radio"
+                  aria-checked={(value.style === "bubble") === bubble}
+                  className={`avatar-shape${(value.style === "bubble") === bubble ? " selected" : ""}`}
+                  onClick={() => choose(withStyle(value, bubble))}
+                >
+                  <BotFigure shape={value.shape} color={value.color} bubble={bubble} size={22} still />
+                  {bubble ? "Bubble" : "Flat"}
+                </button>
+              ))}
             </div>
             <div className="avatar-shapes" role="radiogroup" aria-label="Mouth">
               {[false, true].map((mouth) => (

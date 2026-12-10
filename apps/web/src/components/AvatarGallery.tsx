@@ -5,13 +5,20 @@ import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avata
 import { BotFigure } from "./AgentAvatar.tsx";
 
 /** Sample agents for the roster. They are not real agents. */
-const SAMPLES: { name: string; shape: AvatarShape; color: AvatarColor; mouth: boolean }[] = [
-  { name: "Staf", shape: "block", color: "ink", mouth: false },
-  { name: "Mail", shape: "capsule", color: "blue", mouth: false },
-  { name: "Kitchen", shape: "egg", color: "amber", mouth: true },
-  { name: "Money", shape: "coin", color: "green", mouth: false },
-  { name: "Kids", shape: "tower", color: "sunset", mouth: true },
-  { name: "Voice", shape: "sphere", color: "aurora", mouth: false },
+interface Look {
+  shape: AvatarShape;
+  color: AvatarColor;
+  mouth: boolean;
+  bubble: boolean;
+}
+
+const SAMPLES: (Look & { name: string })[] = [
+  { name: "Staf", shape: "block", color: "ink", mouth: false, bubble: false },
+  { name: "Mail", shape: "capsule", color: "blue", mouth: false, bubble: true },
+  { name: "Kitchen", shape: "egg", color: "amber", mouth: true, bubble: false },
+  { name: "Money", shape: "coin", color: "green", mouth: false, bubble: true },
+  { name: "Kids", shape: "tower", color: "sunset", mouth: true, bubble: false },
+  { name: "Voice", shape: "drop", color: "aurora", mouth: false, bubble: true },
 ];
 
 /** One made-up turn: the person asks, and the agent thinks, works, answers, and finishes. */
@@ -69,7 +76,7 @@ export function AvatarGallery() {
     };
     step();
   };
-  const restyle = (change: Partial<{ shape: AvatarShape; color: AvatarColor; mouth: boolean }>) =>
+  const restyle = (change: Partial<Look>) =>
     setLooks((current) => current.map((item, i) => (i === selected ? { ...item, ...change } : item)));
   const info = STATE_INFO.find((item) => item.state === state)!;
 
@@ -77,7 +84,7 @@ export function AvatarGallery() {
     <main className="avatar-gallery">
       <header>
         <h1>Agent avatars</h1>
-        <p>Every state, action, shape, and color, drawn by the same engine as the app. Nothing here is real data.</p>
+        <p>Every state, action, shape, style, and color, drawn by the same engine as the app. Nothing here is real data.</p>
       </header>
 
       <div className="gallery-row" role="group" aria-label="State">
@@ -105,7 +112,7 @@ export function AvatarGallery() {
       </p>
 
       <section className="gallery-card gallery-editor">
-        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} size={220} state={state} follow track={track} />
+        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} bubble={look.bubble} size={220} state={state} follow track={track} />
         <div className="gallery-pick">
           <h2>Shape</h2>
           <div className="avatar-shapes">
@@ -113,6 +120,15 @@ export function AvatarGallery() {
               <button key={shape} type="button" className={`avatar-shape${look.shape === shape ? " selected" : ""}`} onClick={() => restyle({ shape })}>
                 <BotFigure shape={shape} color="ink" size={22} still />
                 {SHAPES[shape].label}
+              </button>
+            ))}
+          </div>
+          <h2>Style</h2>
+          <div className="avatar-shapes">
+            {[false, true].map((bubble) => (
+              <button key={String(bubble)} type="button" className={`avatar-shape${look.bubble === bubble ? " selected" : ""}`} onClick={() => restyle({ bubble })}>
+                <BotFigure shape={look.shape} color={look.color} bubble={bubble} size={22} still />
+                {bubble ? "Bubble" : "Flat"}
               </button>
             ))}
           </div>
@@ -157,7 +173,7 @@ export function AvatarGallery() {
         <div className="gallery-roster">
           {looks.map((item, i) => (
             <button key={item.name} type="button" className={`gallery-person${i === selected ? " on" : ""}`} onClick={() => setSelected(i)}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} size={48} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} bubble={item.bubble} size={48} state={state} track={track} />
               <span>{item.name}</span>
             </button>
           ))}
@@ -165,7 +181,7 @@ export function AvatarGallery() {
         <div className="gallery-sidebar">
           {looks.map((item) => (
             <span key={item.name}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} size={20} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} bubble={item.bubble} size={20} state={state} track={track} />
               {item.name}
             </span>
           ))}
@@ -204,6 +220,7 @@ function TrackedBot({
   shape: AvatarShape;
   color: AvatarColor;
   mouth: boolean;
+  bubble: boolean;
   size: number;
   state: AvatarState;
   follow?: boolean;

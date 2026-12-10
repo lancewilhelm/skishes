@@ -551,6 +551,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
       ]);
       expect(current.data.availableTools.some((t: { id: string }) => t.id === "self_profile")).toBe(true);
       expect(current.data.avatarOptions.shapes).toContain("egg");
+      expect(current.data.avatarOptions.styles).toEqual(["flat", "bubble"]);
 
       // Rejects invalid edits and refuses to touch writableFolders.
       expect((await callTool(req, "update_my_profile", {})).isError).toBe(true);

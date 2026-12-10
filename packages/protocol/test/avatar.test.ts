@@ -25,6 +25,12 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "ink", mouth: "yes" })).toBeNull();
   });
 
+  test("keeps a bot's style only when it is bubble", () => {
+    expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "bubble" })).toEqual({ kind: "bot", shape: "drop", color: "blue", style: "bubble" });
+    expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "flat" })).toEqual({ kind: "bot", shape: "drop", color: "blue" });
+    expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "glass" })).toBeNull();
+  });
+
   test("refuses unknown shapes, colors, and untidy letters", () => {
     expect(parseAvatar({ kind: "bot", shape: "star", color: "ink" })).toBeNull();
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "red" })).toBeNull();

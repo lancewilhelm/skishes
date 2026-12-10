@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_SHAPES } from "@staf/protocol";
-import { everyPose, poseReach, Player, viewBoxFor } from "../src/avatar/engine.ts";
+import { bubblePoseReach, everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
+import { bubbleTones } from "../src/avatar/palette.ts";
+import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, inset, resample, rotation, roundedRect, sidePath, solidExtent } from "../src/avatar/solid.ts";
 
 describe("bot avatar engine", () => {
   test("keeps every shape inside its view box in every pose, at every size", () => {
@@ -13,6 +15,28 @@ describe("bot avatar engine", () => {
         expect({ shape, compact, fits: worst <= half }).toEqual({ shape, compact, fits: true });
       }
     }
+  });
+
+  test("keeps every bubble shape inside its view box in every pose, at every size", () => {
+    const poses = everyPose();
+    for (const shape of AVATAR_SHAPES) {
+      for (const compact of [true, false]) {
+        const half = -Number(viewBoxFor(shape, compact, true).split(" ")[0]);
+        const worst = Math.max(...poses.map((pose) => bubblePoseReach(shape, pose, compact)));
+        expect({ shape, compact, fits: worst <= half }).toEqual({ shape, compact, fits: true });
+      }
+    }
+  });
+
+  test("a nod that is playing changes where it leads without starting again", () => {
+    const player = new Player(false);
+    const audio = { amp: 0, mic: 0 };
+    player.set("ack", 1, "thinking");
+    player.target(500, audio);
+    player.lead("working");
+    player.target(900, audio);
+    player.target(950, audio);
+    expect(player.state).toBe("working");
   });
 
   test("plays a one-shot state once, then moves on to the next", () => {
@@ -33,5 +57,92 @@ describe("bot avatar engine", () => {
     player.target(900, audio);
     player.target(950, audio);
     expect(player.state).toBe("working");
+  });
+});
+
+describe("bubble solids", () => {
+  const block = buildSolid(roundedRect(120, 120, 36), 36, 24);
+
+  test("flattens and resamples an outline evenly", () => {
+    const square = flattenPath("M-50 -50 H50 L50 50 L-50 50 Z");
+    expect(square).toEqual([[-50, -50], [50, -50], [50, 50], [-50, 50]]);
+    const points = resample(square, 40);
+    expect(points.length).toBe(40);
+    const steps = points.map((p, i) => Math.hypot(points[(i + 1) % 40]![0] - p[0], points[(i + 1) % 40]![1] - p[1]));
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThan(0.01);
+  });
+
+  test("moves an outline inward, and drops corners that are tighter than the inset", () => {
+    const circle = resample(roundedRect(100, 100, 50), 120);
+    for (const [x, y] of inset(circle, 10)) expect(Math.hypot(x, y)).toBeCloseTo(40, 0);
+    const tight = resample(flattenPath(SHAPES.spark.type === "prism" && "outline" in SHAPES.spark ? SHAPES.spark.outline : ""), 240);
+    const inner = inset(tight, 14);
+    expect(inner.length).toBeGreaterThan(20);
+    expect(inner.length).toBeLessThan(tight.length);
+    for (const [x, y] of inner) {
+      const nearest = Math.min(...tight.map(([px, py]) => Math.hypot(px - x, py - y)));
+      expect(nearest).toBeGreaterThan(13.6);
+    }
+  });
+
+  test("slices a body from back to front, widest in the middle", () => {
+    const depths = block.slices.map((slice) => slice.z);
+    expect(depths).toEqual([...depths].sort((a, b) => a - b));
+    expect(depths[0]).toBeCloseTo(-depths.at(-1)!, 5);
+    const width = (points: Float32Array) => Math.max(...points.filter((_, i) => i % 2 === 0));
+    const middle = block.slices[Math.floor(block.slices.length / 2)]!;
+    expect(width(middle.points)).toBeCloseTo(60, 0);
+    expect(width(block.slices[0]!.points)).toBeLessThan(45);
+  });
+
+  test("a body seen from the side is as wide as it is deep", () => {
+    expect(solidExtent(block, rotation(0, 0, 0)).x).toBeCloseTo(60, 0);
+    const side = solidExtent(block, rotation(90, 0, 0));
+    expect(side.x).toBeGreaterThan(34);
+    expect(side.x).toBeLessThan(36.5);
+    expect(side.bottom).toBeCloseTo(60, 0);
+  });
+
+  test("fills the side only when the body is turned", () => {
+    expect(sidePath(block, rotation(0, 0, 0))).toBe("");
+    expect(sidePath(block, rotation(90, 0, 0))).toMatch(/^M.*Z$/);
+    const notched = buildSolid(roundedRect(120, 120, 36), 36, 24, true);
+    expect(sidePath(notched, rotation(30, 0, 0))).toBe("");
+    expect(sidePath(notched, rotation(80, 0, 0))).not.toBe("");
+  });
+
+  test("a turned ellipsoid keeps an elliptical outline", () => {
+    expect(ellipsoidOutline(64, 64, 64, rotation(40, 25, 10))).toMatchObject({ rx: expect.closeTo(64, 5), ry: expect.closeTo(64, 5) });
+    const egg = ellipsoidOutline(56, 70, 56, rotation(0, 90, 0));
+    expect(egg.rx).toBeCloseTo(56, 5);
+    expect(egg.ry).toBeCloseTo(56, 5);
+  });
+
+  test("puts the highlight on the upper left of an outline", () => {
+    const count = 72;
+    const xs = new Float32Array(count), ys = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      xs[i] = 50 * Math.cos((i / count) * Math.PI * 2);
+      ys[i] = 50 * Math.sin((i / count) * Math.PI * 2);
+    }
+    const bar = highlightBar(xs, ys, count, 0, 0, -166, -102, 0.8, -179)!;
+    const points = [...bar.d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
+    expect(points.length).toBeGreaterThan(8);
+    for (const [x, y] of points) {
+      expect(x).toBeLessThan(0);
+      expect(y).toBeLessThan(0);
+      expect(Math.hypot(x!, y!)).toBeCloseTo(40, 0);
+    }
+    expect(highlightBar(xs, ys, count, 0, 0, 200, 220, 0.8, 0)).toBeNull();
+  });
+
+  test("gives every color a face that is lighter above than below", () => {
+    const luminance = (hex: string) => [1, 3, 5].reduce((sum, i) => sum + parseInt(hex.slice(i, i + 2), 16), 0);
+    for (const color of ["coral", "amber", "green", "mint", "blue", "violet", "rose", "#3f7cf0"] as const) {
+      const tones = bubbleTones(color);
+      expect(luminance(tones.face[0])).toBeGreaterThan(luminance(tones.face[2]));
+      expect(luminance(tones.eye)).toBeLessThan(luminance(tones.face[2]));
+    }
+    expect(bubbleTones("ink").face[1]).toContain("var(--accent)");
   });
 });

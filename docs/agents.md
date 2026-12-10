@@ -100,7 +100,7 @@ defaults shown.
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | `"Staf"` | The name shown for the agent. |
-| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
+| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile, and `"style": "bubble"` for the bubble style), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
 | `voice` | `"alba"` | The voice that reads the agent's replies in a local voice call, such as `"george"`. The **Voice** section of the agent's settings lists every voice. Staf uses Alba when the field is missing or names a voice that it does not offer. |
 | `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"claude-sonnet-5-5"`. Use `null` for the provider's default. |

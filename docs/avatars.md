@@ -19,8 +19,8 @@ Letters and pictures stay still. Only bots animate.
 ## Choosing a look
 
 Open an agent's settings and select the avatar beside **Name** in **Profile**. In the
-editor, use **Bot** to pick a shape, a mouth, and a color. **Shuffle** picks another shape
-and color at random. Use **Letters** to enter up to two characters and pick a color. Close
+editor, use **Bot** to pick a shape, a style, a mouth, and a color. **Shuffle** picks another
+shape and color at random, and keeps the style and the mouth. Use **Letters** to enter up to two characters and pick a color. Close
 the editor and save the profile to keep a bot or letters. **Picture** uploads an image
 right away, so it works only after you create the agent.
 
@@ -42,6 +42,22 @@ was written by hand without one, get a random bot when Staf starts.
 | Triangle | Rounded triangle | The outline narrows as it turns. |
 | Clover | Four rounded lobes | The outline narrows as it turns. |
 | Spark | Four rounded points | The outline narrows as it turns. |
+
+### Style
+
+A bot is drawn in one of two styles. Both play the same states and motions.
+
+- **Flat** (the default): one color with cutout eyes. The body's outline widens or narrows
+  as it turns, as the table above describes.
+- **Bubble**: a glossy solid that turns in three dimensions, so you see its side and its
+  back when it spins. The light stays at the top left. The front face is lit, and the
+  rounded edge around it is lighter above and darker below. A white bar of highlight follows
+  the part of the face's outline that faces the light, and slides along it as the body
+  turns. A pale rim shows along the lower right. Large bots have a soft shadow on the ground
+  and a dot beside the bar. Bots under 64 pixels leave both out and draw a thicker bar.
+  The Coin also has a raised ring on its face.
+
+In a bubble bot, **Thinking** shrinks the body into the middle one of three drops.
 
 ### Mouth
 
@@ -69,8 +85,13 @@ Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and 
 and drifts three colors inside it. Ink is dark in light mode and light in dark mode. The
 last swatch picks a custom solid color.
 
-The bot's eyes and mouth always use the theme's page background, so changing the body
+A flat bot's eyes and mouth always use the theme's page background, so changing the body
 color gives the face the same cutout look. Letters use a contrasting color for readability.
+
+A bubble bot shades its color. A solid color's light tone leans toward yellow or cyan and
+its deep tone leans the other way, so the body shifts hue from top to bottom. A glow uses
+its own three colors, without the drift. Ink is pulled toward gray, so the white highlight
+shows in both themes. The eyes and the mouth use a deep shade of the body's color.
 
 ## What the bot shows
 
@@ -108,7 +129,7 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 - `packages/protocol/src/avatar.ts` defines the avatar type, the shapes and palette
   names, validation, and the random pick. The server and the web app share it.
 - The server stores the avatar in `agent.json` as `avatar` (a bot with a smile has
-  `"mouth": true`), and a picture as
+  `"mouth": true`, and a bubble bot has `"style": "bubble"`), and a picture as
   `avatar.png`, `avatar.jpg`, `avatar.webp`, or `avatar.gif` beside it. The agent cannot
   write either. `POST /api/agents/:id/avatar` uploads a picture (up to 512 KB, checked by
   its first bytes), and `GET /api/agents/:id/avatar?v=<version>` serves it.
@@ -120,6 +141,15 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 - The body's outline clips the eyes and the glow, so neither can leave the body. Each
   shape's view box is sized from the farthest that any state or action carries it, so no
   pose is cut off. A test checks both.
+- `apps/web/src/avatar/bubble.ts` draws the bubble style from the same poses, still with
+  SVG and no dependencies, filters, or WebGL. `apps/web/src/avatar/solid.ts` holds its
+  geometry. A body is its outline with depth and a rounded edge, stored as a stack of flat
+  slices from back to front. A flat slice of a turned body projects to the same path under
+  one transform, so the slices together make the true silhouette at any angle. One more
+  polygon fills the body's side, where the slices alone would leave gaps. Round shapes are
+  ellipsoids, whose outline is always an ellipse. The silhouette is a clip path, and the
+  shading, the highlight, and the face are painted inside it. Each frame sets about 30
+  transforms for a bubble bot and rebuilds two short paths.
 - `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
   derives the state and label for the composer status row.
 

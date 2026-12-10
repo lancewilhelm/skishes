@@ -295,8 +295,9 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
   speaking, waiting on a request, done, and so on. Select the avatar in the agent's
-  **Profile** to choose a shape or color, add a smile, or use letters or a picture.
-  A bot's eyes and smile use the current theme's page background. The gallery at `/avatars`
+  **Profile** to choose a shape, a style, or a color, add a smile, or use letters or a
+  picture. A bot is flat by default, with eyes and a smile in the current theme's page
+  background. The bubble style draws it as a glossy solid that turns in three dimensions. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Profile, Scheduled tasks, Memory, Tools,
   Connections, and Artifacts open in a dedicated modal. The navigation and tab headings

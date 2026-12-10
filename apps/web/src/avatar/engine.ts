@@ -2,9 +2,12 @@
  * The bot avatar's motion engine. A bot is a solid body (a shape with depth, or a round one)
  * with two stroked eyes. Its motion comes from clips: keyframes on rotation, position,
  * squash, scale, lids, and blink. A state plays a list of clips over a base pose. Actions
- * such as a nod play once on top. See docs/avatars.md, and the gallery at /avatars.
+ * such as a nod play once on top. The flat style is drawn here, and the bubble style in
+ * bubble.ts; both play the same states and clips. See docs/avatars.md, and the gallery at
+ * /avatars.
  */
 import type { AvatarColor, AvatarShape } from "@staf/protocol";
+import { BubbleBody, bubbleExtent, bubbleShadowReach } from "./bubble.ts";
 import { paintFor } from "./palette.ts";
 
 export type AvatarState =
@@ -219,7 +222,7 @@ const CALM = new Set<AvatarState>(["idle", "listening", "asleep", "done", "error
  * Prism shapes have depth, and their eyes sit on the front face. Round shapes keep their
  * outline when they turn, and their eyes wrap around the surface.
  */
-type Geometry =
+export type Geometry =
   | ({ type: "prism"; w: number; h: number; d: number; eyeX: number; eyeY: number } &
       ({ rx: number } | { outline: string }))
   | { type: "round"; rx: number; ry: number; eyeAngle: number; eyeY: number };
@@ -257,12 +260,15 @@ export const SHAPES: Record<AvatarShape, Geometry & { label: string }> = {
  * action carries its outline, so no pose is ever cut off. Small avatars move less (see
  * `COMPACT_MOTION`), so they fill more of their box.
  */
-export function viewBoxFor(shape: AvatarShape, compact: boolean): string {
-  const key = `${shape}:${compact}`;
+export function viewBoxFor(shape: AvatarShape, compact: boolean, bubble = false): string {
+  const key = `${shape}:${compact}:${bubble}`;
   let half = viewBoxes.get(key);
   if (half === undefined) {
     const poses = everyPose();
-    half = Math.ceil(Math.max(...poses.map((pose) => poseReach(shape, pose, compact)))) + 2;
+    const reach = bubble ? bubblePoseReach : poseReach;
+    half = Math.ceil(Math.max(...poses.map((pose) => reach(shape, pose, compact)))) + 2;
+    // A large bubble bot has a ground shadow below it.
+    if (bubble && !compact) half = Math.max(half, Math.ceil(bubbleShadowReach(SHAPES[shape])));
     viewBoxes.set(key, half);
   }
   return `${-half} ${-half} ${half * 2} ${half * 2}`;
@@ -336,6 +342,11 @@ export class Player {
     if (def.shuffle) shuffle(this.list);
     // Bots side by side should not move in step, so a looping state starts partway in.
     if (this.desync && !this.next) this.start = now - Math.random() * CLIPS[this.list[0]!].d * 1000;
+  }
+
+  /** Changes the state that a one-shot state leads into, without starting it again. */
+  lead(next: AvatarState): void {
+    this.next = next;
   }
 
   poke(action: AvatarAction, now: number): void {
@@ -447,6 +458,8 @@ export interface BotOptions {
   mouth?: boolean;
   /** Whether the bot blinks on its own. */
   blinks?: boolean;
+  /** Draws the bot in the bubble style: a glossy solid that turns in three dimensions. */
+  bubble?: boolean;
 }
 
 interface EyeNodes {
@@ -467,6 +480,8 @@ export class BotAvatar {
   private opacity = 1;
   private drift = Math.random() * 6;
   private blinkTimer = 0;
+  private secondBlink = 0;
+  private bubble: BubbleBody | null = null;
   private id = "";
   private geometry!: Geometry;
   private root!: SVGGElement;
@@ -483,7 +498,7 @@ export class BotAvatar {
   private mouthPath: SVGPathElement | null = null;
 
   constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
-    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, ...options };
+    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, bubble: false, ...options };
     this.player = new Player(!options.follow);
     this.player.set("idle", performance.now());
     this.build();
@@ -497,10 +512,10 @@ export class BotAvatar {
     wake();
   }
 
-  /** Changes the shape, color, or mouth, keeping the current state. */
-  configure(shape: AvatarShape, color: AvatarColor, mouth = this.opts.mouth): void {
-    if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth) return;
-    this.opts = { ...this.opts, shape, color, mouth };
+  /** Changes the shape, color, mouth, or style, keeping the current state. */
+  configure(shape: AvatarShape, color: AvatarColor, mouth = this.opts.mouth, bubble = this.opts.bubble): void {
+    if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth && bubble === this.opts.bubble) return;
+    this.opts = { ...this.opts, shape, color, mouth, bubble };
     this.build();
     if (this.opts.still) this.draw(0, performance.now());
   }
@@ -510,7 +525,8 @@ export class BotAvatar {
     if (state === current) return;
     const now = performance.now();
     if (BUSY.has(state) && CALM.has(current)) this.player.set("ack", now, state);
-    else if (current === "ack" && BUSY.has(state)) this.player.set("ack", now, state);
+    // A nod that is already playing keeps going, and only changes where it leads.
+    else if (current === "ack" && BUSY.has(state)) this.player.lead(state);
     else this.player.set(state, now);
   }
 
@@ -522,6 +538,7 @@ export class BotAvatar {
   destroy(): void {
     bots.delete(this);
     window.clearTimeout(this.blinkTimer);
+    window.clearTimeout(this.secondBlink);
   }
 
   private scheduleBlink(): void {
@@ -529,7 +546,7 @@ export class BotAvatar {
       const def = STATES[this.player.state];
       if (!def.noBlink && !def.morph) {
         this.poke("blink");
-        if (Math.random() < 0.2) window.setTimeout(() => this.poke("blink"), 230);
+        if (Math.random() < 0.2) this.secondBlink = window.setTimeout(() => this.poke("blink"), 230);
       }
       this.scheduleBlink();
     }, 1800 + Math.random() * 4200);
@@ -541,7 +558,12 @@ export class BotAvatar {
     const paint = paintFor(this.opts.color);
     const id = (this.id = `bot${uid++}`);
     svg.replaceChildren();
-    svg.setAttribute("viewBox", viewBoxFor(this.opts.shape, this.opts.compact));
+    svg.setAttribute("viewBox", viewBoxFor(this.opts.shape, this.opts.compact, this.opts.bubble));
+    this.bubble = null;
+    if (this.opts.bubble) {
+      this.bubble = new BubbleBody(svg, id, this.opts.shape, geometry, this.opts.color, { compact: this.opts.compact, mouth: this.opts.mouth });
+      return;
+    }
     const defs = el("defs", {}, svg);
     const goo = el("filter", { id: `${id}goo`, x: "-50%", y: "-50%", width: "200%", height: "200%" }, defs);
     el("feGaussianBlur", { stdDeviation: 5 }, goo);
@@ -657,6 +679,27 @@ export class BotAvatar {
     const cph = Math.cos(ph);
     const sph = Math.sin(ph);
     const wave = (i: number) => Math.sin((now / 1000) * 5.5 - i * 1.15) * 7 * m;
+    if (this.bubble) {
+      this.bubble.render({
+        yaw: c.yaw,
+        pitch: c.pitch,
+        roll: c.roll * tilt,
+        dx: c.dx * move,
+        dy: c.dy * move,
+        scale: 1 + c.sc * move,
+        sx: 1 + c.sx * move,
+        sy: 1 + c.sy * move,
+        morph: m,
+        opacity: this.opacity,
+        wave: [wave(0), wave(1), wave(2)],
+        face: this.face,
+        blink: c.bl,
+        lids: c.lids,
+        eyeLift: this.opts.mouth ? EYES_UP : 0,
+        mouth: this.opts.mouth ? { d: this.mouthShape(), down: MOUTH_DOWN } : null,
+      });
+      return;
+    }
     const shapes = [this.body, this.clipShape];
     let bottom: number;
     // Where a face feature sits: side -1 or 1 for an eye, 0 for the mouth, moved down by `dy`.
@@ -731,19 +774,23 @@ export class BotAvatar {
       eye.lid.setAttribute("y", String(top + clamp(c.lids) * (bot - top)));
     }
     if (this.mouthGroup && this.mouthPath) {
-      // The upper lip runs left to right and the lower lip back. Closed, they meet, and the stroke draws a curved line.
       const at = eyeAt(0, MOUTH_DOWN);
-      const mo = this.mouth;
-      const half = Math.max(0.5, SMILE.w * mo.w) / 2;
-      const curve = SMILE.c * mo.c;
-      const open = SMILE.o * clamp(mo.o, 0, 1.3);
-      this.mouthPath.setAttribute("d", `M${-half} 0 Q0 ${curve} ${half} 0 Q0 ${curve + open * 2} ${-half} 0Z`);
+      this.mouthPath.setAttribute("d", this.mouthShape());
       this.mouthGroup.setAttribute("transform", `translate(${at.x} ${at.y}) scale(${Math.max(0.001, at.kx)} ${Math.max(0.001, at.ky)})`);
       this.mouthGroup.setAttribute("opacity", String(at.o * clamp(1 - m * 1.8)));
     }
     this.squash.setAttribute("transform", `translate(0 ${bottom}) scale(${1 + c.sx * move} ${1 + c.sy * move}) translate(0 ${-bottom})`);
     this.root.setAttribute("transform", `translate(${c.dx * move} ${c.dy * move}) rotate(${c.roll * tilt}) scale(${1 + c.sc * move})`);
     this.root.setAttribute("opacity", String(this.opacity));
+  }
+
+  /** The mouth's path. The upper lip runs left to right and the lower lip back. Closed, they meet, and the stroke draws a curved line. */
+  private mouthShape(): string {
+    const mo = this.mouth;
+    const half = Math.max(0.5, SMILE.w * mo.w) / 2;
+    const curve = SMILE.c * mo.c;
+    const open = SMILE.o * clamp(mo.o, 0, 1.3);
+    return `M${-half} 0 Q0 ${curve} ${half} 0 Q0 ${curve + open * 2} ${-half} 0Z`;
   }
 }
 
@@ -815,4 +862,19 @@ export function poseReach(shape: AvatarShape, pose: Pose, compact: boolean): num
     most = Math.max(most, Math.abs(x), Math.abs(y));
   }
   return most;
+}
+
+/** How far a bubble-style shape reaches from the view box's center in one pose. It turns as a true solid. */
+export function bubblePoseReach(shape: AvatarShape, pose: Pose, compact: boolean): number {
+  const g = SHAPES[shape];
+  const { move, tilt } = compact ? COMPACT_MOTION : FULL_MOTION;
+  const extent = bubbleExtent(shape, g, pose.yaw ?? 0, pose.pitch ?? 0, (pose.roll ?? 0) * tilt);
+  const bottom = g.type === "prism" ? g.h / 2 : g.ry;
+  const scale = 1 + (pose.sc ?? 0) * move;
+  const squashY = 1 + (pose.sy ?? 0) * move;
+  const x = extent.x * (1 + (pose.sx ?? 0) * move) * scale + Math.abs((pose.dx ?? 0) * move);
+  const dy = (pose.dy ?? 0) * move;
+  const up = (bottom + (extent.top - bottom) * squashY) * scale + dy;
+  const down = (bottom + (extent.bottom - bottom) * squashY) * scale + dy;
+  return Math.max(x, Math.abs(up), Math.abs(down));
 }

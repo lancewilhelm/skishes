@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-10. Add a bubble style for bot avatars, drawn as solids in SVG
+
+A bot can now be drawn in a **Bubble** style: a glossy body that turns in three
+dimensions. Flat stays the default, and existing agents do not change.
+
+Three approaches were tried first. Painted gloss on the flat bodies looked cheap, and
+the bodies did not turn like solids. three.js looked right, but it would add a large
+dependency, share one WebGL canvas across every avatar, and keep the GPU busy on phones.
+The Grok bot's avatars showed a third way: model each body as a solid, project it on the
+CPU, and draw the result as SVG. Staf does the same. A body is a stack of flat slices,
+and turning it sets one transform per slice. The light stays at the top left, so the
+shading and the highlight bar stay put while the body moves under them. The highlight is
+a solid white bar, because soft gradient highlights looked like blurs.
+
+Both styles play the same states and clips, so a change to a motion applies to both.
+
+While checking the motion logic, two small faults were fixed. A quick nod that led into
+a busy state started again each time the busy state changed, so a fast reply could nod
+several times. It now keeps playing and only changes where it leads. A bot's second
+blink timer also kept running after the bot was removed.
+
 ## 2026-12-09. Let a short word interrupt the agent, and close the gap between sentences
 
 On a call with AirPods, only a loud "okay, stop" interrupted the agent. While the
