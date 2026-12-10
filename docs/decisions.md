@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Show answers without a bubble on phones
+
+On phones, each answer from the agent sat in a grey bubble, while the desktop layout shows
+answers on the page with no background. The bubble made long answers narrower and the two
+layouts look like different apps. Now phones match the desktop: only the person's messages
+sit in bubbles.
+
 ## 2026-12-09. Let each person pick a default model for new agents
 
 A new agent always started on the first ready provider, preferring ChatGPT, with that

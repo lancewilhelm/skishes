@@ -6687,7 +6687,6 @@ button.link {
     --bg: #ffffff;
     --faint: #6c6c70;
     --user: #e5e5ea;
-    --m-bubble: #f2f2f7;
     --m-fill: rgba(0, 0, 0, 0.045);
     --m-fill-strong: rgba(0, 0, 0, 0.08);
     --m-blue: #0066d6;
@@ -6700,7 +6699,6 @@ button.link {
     --surface: #161618;
     --faint: #8e8e93;
     --user: #262629;
-    --m-bubble: #161618;
     --m-fill: rgba(255, 255, 255, 0.075);
     --m-fill-strong: rgba(255, 255, 255, 0.12);
     --m-blue: #0a84ff;
@@ -7494,14 +7492,6 @@ button.link {
     border-radius: 22px;
   }
 
-  .app.phone .message.assistant > .prose {
-    width: fit-content;
-    max-width: calc(100% - 20px);
-    padding: 11px 15px;
-    border-radius: 22px;
-    background: var(--m-bubble);
-  }
-
   /* The agent sheet */
 
   .agent-sheet {
@@ -7909,8 +7899,7 @@ button.link {
   max-width: none;
 }
 
-.voice-transcript .voice-transcript-turn .bubble,
-.voice-transcript .voice-transcript-turn .message.assistant > .prose {
+.voice-transcript .voice-transcript-turn .bubble {
   max-width: none;
   padding: 0;
   background: transparent;

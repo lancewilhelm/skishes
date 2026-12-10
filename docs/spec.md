@@ -241,12 +241,14 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
     **Source**, and **History**. An app opened from All apps or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. In a
     thread, the model picker sits beside **Send**. The feed has no model picker.
-    Messages fade under the header and the message box. Wide tables and code scroll
-    inside their bubble.
+    Messages fade under the header and the message box. As on the desktop, the
+    person's messages sit in bubbles and the agent's answers sit on the canvas with no
+    background. Wide tables and code scroll sideways inside the answer.
   - **Colors.** Dark mode uses a black canvas, which turns off the pixels of an OLED
-    screen, with dark grey bubbles. Light mode uses a white canvas with light grey
-    bubbles. The message box, search field, and agent sheet use solid fills and thin
-    borders. Navigation uses the same flat icon buttons as the desktop layout.
+    screen, with dark grey bubbles for the person's messages. Light mode uses a white
+    canvas with light grey bubbles. The message box, search field, and agent sheet use
+    solid fills and thin borders. Navigation uses the same flat icon buttons as the
+    desktop layout.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a conversation, the step summary and the status row show the
