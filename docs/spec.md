@@ -205,8 +205,16 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   one), a form for the first agent with a name and "What should it help with?" (which
   becomes its instructions), and an optional Google step. Once Google is connected, the
   person chooses whether the new agent may read Gmail and the calendar. The agent uses the
-  first ready provider, preferring ChatGPT, with the provider's default model. Every agent
-  can be deleted, and deleting the last one brings the walkthrough back.
+  person's default model for new agents (see below), or the first ready provider,
+  preferring ChatGPT, with the provider's default model. Every agent can be deleted, and
+  deleting the last one brings the walkthrough back.
+- **Default model for new agents.** In **Settings → Agents**, each person can pick the
+  provider, model, reasoning level, and fast mode that the **New agent** window and the
+  walkthrough start with. The choice is saved with the person's preferences as
+  `newAgentModel`, so it follows them between devices. While it is unset, or while its
+  provider is not ready, Staf picks as the walkthrough does. `POST /api/agents` without a
+  `harness` also uses it. The form can still change the model, and saved agents keep
+  their own.
 - **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
   button that opens the **New agent** window. The agent list sits directly below them.
   The bottom of the sidebar shows the signed-in person, and their menu opens

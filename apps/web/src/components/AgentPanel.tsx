@@ -1,13 +1,10 @@
 import { randomAvatar, type AgentAvatar as Avatar, type AgentSummary } from "@staf/protocol";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   type AgentPanelSection,
   type AgentPanelView,
   clearAgentFeed,
   closeAgentPanel,
-  effortName,
-  loadModels,
-  modelName,
   openAgent,
   openAgentPanel,
   openSettings,
@@ -23,11 +20,11 @@ import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
-import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
+import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
 import { confirmAction } from "../confirm.ts";
-import { providerChoices } from "../providers.ts";
+import { newAgentChoice } from "../providers.ts";
 
 const SECTIONS: Array<{ id: AgentPanelSection; label: string; icon: IconName }> = [
   { id: "profile", label: "Profile", icon: "user" },
@@ -186,18 +183,15 @@ function AgentProfileForm({
   onDeleted: () => void;
 }) {
   const harnesses = useHarnesses();
-  const models = useStore((s) => s.models);
   const auth = useAuth();
   const canChangeNetwork = auth?.authRequired === true && auth.authenticated;
   const networkHintId = useId();
   const agentId = agent?.id ?? null;
   const threadCount = useStore((s) => (agentId ? s.threads.filter((t) => t.agentId === agentId && t.source !== "feed").length : 0));
 
-  const readyProviders = providerChoices(harnesses);
-  const defaultHarness = agent?.harness
-    ?? readyProviders.find((provider) => provider.id === "chatgpt")?.id
-    ?? readyProviders[0]?.id
-    ?? "chatgpt";
+  const preferred = useStore((s) => s.preferences.newAgentModel);
+  // A new agent starts with the default model from Settings → Agents.
+  const [start] = useState(() => agent ?? newAgentChoice(harnesses, preferred));
 
   const others = useStore((s) => s.agents).filter((item) => item.id !== agentId).map((item) => item.avatar);
   const [name, setName] = useState(agent?.name ?? "");
@@ -207,66 +201,14 @@ function AgentProfileForm({
   useEffect(() => {
     if (agent?.avatar.kind === "image") setAvatar(agent.avatar);
   }, [agent?.avatar]);
-  const [harness, setHarness] = useState(defaultHarness);
-  const [model, setModel] = useState<string | null>(agent?.model ?? null);
-  const [effort, setEffort] = useState<string | null>(agent?.effort ?? null);
-  const [fast, setFast] = useState(agent?.fast ?? false);
+  const [harness, setHarness] = useState(start.harness);
+  const [model, setModel] = useState<string | null>(start.model);
+  const [effort, setEffort] = useState<string | null>(start.effort);
+  const [fast, setFast] = useState(start.fast);
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const [networkChoice, setNetworkChoice] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
-
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const pickerRoot = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<number | null>(null);
-
-  useEffect(() => {
-    void loadModels(harness);
-  }, [harness]);
-
-  useLayoutEffect(() => {
-    if (!pickerOpen) return;
-    const measure = () => {
-      const box = pickerRoot.current?.getBoundingClientRect();
-      if (!box) return;
-      setRoom(Math.max(220, window.innerHeight - box.bottom - 80));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [pickerOpen]);
-
-  useEffect(() => {
-    if (!pickerOpen) return;
-    void loadModels(harness);
-    const onDown = (event: PointerEvent) => {
-      if (!pickerRoot.current?.contains(event.target as Node)) setPickerOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setPickerOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [pickerOpen, harness]);
-
-  const info = harnesses.find((h) => h.id === harness);
-  const list = models[harness];
-  const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
-  const resolvedModel = modelName(models, harness, model) ?? (defaultModel ? `Default · ${defaultModel.name}` : "Provider's default");
-  const summaryParts = [
-    info?.label ?? harness,
-    resolvedModel,
-    effort ? effortName(effort) : null,
-    fast ? "Fast" : null,
-  ].filter(Boolean);
 
   const applyChoice = (change: Partial<ModelPickerValue>) => {
     if (change.harness !== undefined) setHarness(change.harness);
@@ -359,7 +301,6 @@ function AgentProfileForm({
             value={avatar}
             others={others}
             onChange={setAvatar}
-            onOpen={() => setPickerOpen(false)}
           />
           <div className="agent-profile-fields">
             <label className="field">
@@ -376,58 +317,11 @@ function AgentProfileForm({
 
             <div className="field">
               <span>Model</span>
-              <div className="agent-model-picker" ref={pickerRoot}>
-                <button
-                  type="button"
-                  className={`model-trigger${pickerOpen ? " open" : ""}`}
-                  aria-haspopup="menu"
-                  aria-expanded={pickerOpen}
-                  onClick={() => setPickerOpen((open) => !open)}
-                >
-                  <span className="model-trigger-label">{summaryParts.join(" · ")}</span>
-                  <span className="model-trigger-chevron" aria-hidden="true">
-                    <Icon name="down" size={15} />
-                  </span>
-                </button>
-                {pickerOpen && (
-                  <div
-                    className="menu wide down agent-model-menu"
-                    role="menu"
-                    style={room ? { maxHeight: Math.min(460, room) } : undefined}
-                  >
-                    <ModelPickerPanel
-                      value={{ harness, model, effort, fast }}
-                      harnesses={harnesses}
-                      models={models}
-                      onChange={applyChoice}
-                      footer={
-                        <div className="menu-footer-row">
-                          <button
-                            type="button"
-                            className="menu-footer-link"
-                            onClick={() => {
-                              setPickerOpen(false);
-                              openSettings({ section: "providers" });
-                            }}
-                          >
-                            <Icon name="settings" size={14} />
-                            Provider settings
-                          </button>
-                          <button type="button" className="menu-footer-done" onClick={() => setPickerOpen(false)}>
-                            Done
-                          </button>
-                        </div>
-                      }
-                    />
-                  </div>
-                )}
-              </div>
-              {!pickerOpen && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
-              {!pickerOpen && (
-                <p className="field-note model-note">
-                  The feed answers with this model. New threads start with it, and each thread can change its own.
-                </p>
-              )}
+              <ModelPickerField
+                value={{ harness, model, effort, fast }}
+                onChange={applyChoice}
+                note="The feed answers with this model. New threads start with it, and each thread can change its own."
+              />
             </div>
           </div>
         </div>

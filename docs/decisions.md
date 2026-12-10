@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Let each person pick a default model for new agents
+
+A new agent always started on the first ready provider, preferring ChatGPT, with that
+provider's default model, so a person who uses Claude had to change the model on every
+new agent. Now **Settings → Agents** saves a default provider, model, reasoning level, and
+fast mode. It is a personal preference rather than a host setting, because agents belong to
+one person and members also make agents. The New agent window and the walkthrough start
+with it, and `POST /api/agents` uses it when the request names no provider. When its
+provider is not ready, Staf falls back to its own choice instead of making an agent that
+cannot answer.
+
 ## 2026-12-09. Throw confetti when a person says thanks
 
 Hermes throws confetti when a person thanks it, and it makes the app feel friendly. Staf

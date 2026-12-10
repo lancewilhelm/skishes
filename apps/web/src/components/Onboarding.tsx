@@ -1,5 +1,6 @@
+import type { NewAgentModel } from "@staf/protocol";
 import { useState, type FormEvent } from "react";
-import { providerChoices } from "../providers.ts";
+import { newAgentChoice, providerChoices } from "../providers.ts";
 import {
   createFirstAgent,
   finishOnboarding,
@@ -31,6 +32,7 @@ export function Onboarding() {
   const harnesses = useHarnesses();
   const made = useStore((s) => s.onboarding);
   const ready = providerChoices(harnesses);
+  const preferred = useStore((s) => s.preferences.newAgentModel);
   const step: Step | null = made ? "google" : !loaded ? null : ready.length === 0 ? "provider" : "agent";
   const current = STEPS.findIndex((item) => item.id === step);
   const name = auth?.person?.name;
@@ -60,7 +62,7 @@ export function Onboarding() {
 
         {step === null && <p className="field-note">Checking your model providers…</p>}
         {step === "provider" && <ProviderStep isOwner={auth?.person?.role !== "member"} />}
-        {step === "agent" && <AgentStep harness={ready.find((p) => p.id === "chatgpt")?.id ?? ready[0]!.id} />}
+        {step === "agent" && <AgentStep choice={newAgentChoice(harnesses, preferred)} />}
         {step === "google" && made && <GoogleStep agentId={made.agentId} />}
 
         {auth?.authRequired && (
@@ -110,7 +112,7 @@ function ProviderStep({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function AgentStep({ harness }: { harness: string }) {
+function AgentStep({ choice }: { choice: NewAgentModel }) {
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [busy, setBusy] = useState(false);
@@ -123,10 +125,7 @@ function AgentStep({ harness }: { harness: string }) {
     setError(null);
     const failed = await createFirstAgent({
       name: name.trim(),
-      harness,
-      model: null,
-      effort: null,
-      fast: false,
+      ...choice,
       instructions: purpose.trim(),
     });
     // On success the walkthrough moves to its next step, and this form goes away.

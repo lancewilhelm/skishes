@@ -1,4 +1,4 @@
-import type { FontPreference, ThemePreference, UserPreferences } from "./types.ts";
+import type { FontPreference, NewAgentModel, ThemePreference, UserPreferences } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 export const FONT_PREFERENCES: readonly FontPreference[] = [
@@ -26,6 +26,7 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   localSpeechVoice: "alba",
   confetti: false,
   confettiIntensity: 8,
+  newAgentModel: null,
 };
 
 /** The steps of the confetti intensity bar. */
@@ -59,4 +60,20 @@ export function readFontPreference(font: unknown, heroFont: unknown): FontPrefer
   if (isFontPreference(font)) return font;
   if (heroFont !== "bricolage" && isFontPreference(heroFont)) return heroFont;
   return DEFAULT_PREFERENCES.font;
+}
+
+/**
+ * Reads a saved model choice for new agents. Returns null for anything that is not one,
+ * so that a damaged value falls back to Staf's own choice.
+ */
+export function readNewAgentModel(value: unknown): NewAgentModel | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  if (typeof data.harness !== "string" || !data.harness.trim()) return null;
+  return {
+    harness: data.harness.trim(),
+    model: typeof data.model === "string" && data.model.trim() ? data.model.trim() : null,
+    effort: typeof data.effort === "string" && /^[a-z]{1,16}$/.test(data.effort) ? data.effort : null,
+    fast: data.fast === true,
+  };
 }

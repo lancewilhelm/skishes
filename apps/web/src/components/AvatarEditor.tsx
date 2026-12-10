@@ -35,7 +35,6 @@ export function AvatarEditor({
   value,
   others,
   onChange,
-  onOpen,
 }: {
   /** The saved agent, or null while it is being made. */
   agent: AgentSummary | null;
@@ -44,7 +43,6 @@ export function AvatarEditor({
   /** The other agents' avatars, so Shuffle can pick a look that differs from theirs. */
   others: AgentAvatar[];
   onChange: (avatar: AgentAvatar) => void;
-  onOpen: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -208,7 +206,6 @@ export function AvatarEditor({
         aria-label="Edit avatar"
         aria-haspopup="dialog"
         onClick={() => {
-          onOpen();
           dialog.current?.showModal();
           setEditing(true);
         }}

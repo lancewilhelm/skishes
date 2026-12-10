@@ -1,7 +1,16 @@
 import type { HarnessInfo, ModelInfo } from "@staf/protocol";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { providerChoices } from "../providers.ts";
-import { effortName, type ModelList, modelInfo } from "../store.ts";
+import {
+  effortName,
+  loadModels,
+  type ModelList,
+  modelInfo,
+  modelName,
+  openSettings,
+  useHarnesses,
+  useStore,
+} from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { PlanUsage, USAGE_PROVIDERS } from "./PlanUsage.tsx";
 
@@ -105,6 +114,130 @@ export function ModelPickerPanel({
         </div>
       </div>
       {footer}
+    </>
+  );
+}
+
+/**
+ * A button that shows a model choice and opens the picker below it. The agent form and
+ * Settings → Agents use it. `note` shows under the button while the picker is closed.
+ */
+export function ModelPickerField({
+  value,
+  onChange,
+  note,
+}: {
+  value: ModelPickerValue;
+  onChange: (change: Partial<ModelPickerValue>) => void;
+  note?: ReactNode;
+}) {
+  const harnesses = useHarnesses();
+  const models = useStore((s) => s.models);
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
+
+  useEffect(() => {
+    void loadModels(value.harness);
+  }, [value.harness]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const box = root.current?.getBoundingClientRect();
+      if (!box) return;
+      setRoom(Math.max(220, window.innerHeight - box.bottom - 80));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    void loadModels(value.harness);
+    const outside = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, value.harness]);
+
+  const info = harnesses.find((h) => h.id === value.harness);
+  const list = models[value.harness];
+  const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
+  const resolvedModel =
+    modelName(models, value.harness, value.model) ?? (defaultModel ? `Default · ${defaultModel.name}` : "Provider's default");
+  const summary = [
+    info?.label ?? value.harness,
+    resolvedModel,
+    value.effort ? effortName(value.effort) : null,
+    value.fast ? "Fast" : null,
+  ].filter(Boolean);
+
+  return (
+    <>
+      <div className="agent-model-picker" ref={root}>
+        <button
+          type="button"
+          className={`model-trigger${open ? " open" : ""}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((was) => !was)}
+        >
+          <span className="model-trigger-label">{summary.join(" · ")}</span>
+          <span className="model-trigger-chevron" aria-hidden="true">
+            <Icon name="down" size={15} />
+          </span>
+        </button>
+        {open && (
+          <div
+            className="menu wide down agent-model-menu"
+            role="menu"
+            style={room ? { maxHeight: Math.min(460, room) } : undefined}
+          >
+            <ModelPickerPanel
+              value={value}
+              harnesses={harnesses}
+              models={models}
+              onChange={onChange}
+              footer={
+                <div className="menu-footer-row">
+                  <button
+                    type="button"
+                    className="menu-footer-link"
+                    onClick={() => {
+                      setOpen(false);
+                      openSettings({ section: "providers" });
+                    }}
+                  >
+                    <Icon name="settings" size={14} />
+                    Provider settings
+                  </button>
+                  <button type="button" className="menu-footer-done" onClick={() => setOpen(false)}>
+                    Done
+                  </button>
+                </div>
+              }
+            />
+          </div>
+        )}
+      </div>
+      {!open && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
+      {!open && note && <p className="field-note model-note">{note}</p>}
     </>
   );
 }

@@ -806,6 +806,22 @@ export interface UserPreferences {
   confetti: boolean;
   /** How much confetti a thank-you throws, from 1 (a pinch) to 20 (everything). */
   confettiIntensity: number;
+  /**
+   * The provider, model, reasoning level, and fast mode that the New agent window and the
+   * first-run walkthrough start with. Null lets Staf choose the first ready provider,
+   * preferring ChatGPT, with its default model.
+   */
+  newAgentModel: NewAgentModel | null;
+}
+
+/** A model choice for new agents, as in `AgentInput`. */
+export interface NewAgentModel {
+  harness: string;
+  /** Null asks for the provider's default model. */
+  model: string | null;
+  /** Null asks for the model's default reasoning level. */
+  effort: string | null;
+  fast: boolean;
 }
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;

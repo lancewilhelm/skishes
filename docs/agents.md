@@ -387,6 +387,13 @@ select it in the sidebar, then click or tap its name or avatar in the header. Th
 level, fast mode, and instructions. Staf names the folder after the agent, for example
 `morning-paper` for "Morning Paper".
 
+To start every new agent on the same model, open **Settings → Agents** and pick a
+**Default model**, with its reasoning level and fast mode. The **New agent** window starts
+with it, and you can still change it there. Agents that you already made keep their own
+model. **Let Staf choose** clears the default, and Staf then picks the first ready
+provider, preferring ChatGPT. If the provider in your default is not ready, new agents
+use Staf's choice until it is.
+
 Click or tap the avatar beside **Name** to open the avatar editor. See
 [Choosing a look](avatars.md#choosing-a-look) for the available options.
 

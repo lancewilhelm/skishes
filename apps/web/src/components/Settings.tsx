@@ -14,7 +14,7 @@ import {
   type ThemePreference,
 } from "@staf/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { providerChoices } from "../providers.ts";
+import { newAgentChoice, providerChoices } from "../providers.ts";
 import {
   api,
   closeSettings,
@@ -60,10 +60,11 @@ import { UpdatesPane } from "./UpdatesPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
+import { ModelPickerField } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 
-/** The global settings window: providers, integrations, secrets, appearance, people, and account. */
+/** The global settings window: providers, integrations, secrets, agent defaults, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
   const auth = useAuth();
@@ -135,6 +136,14 @@ export function Settings({ view }: { view: SettingsView }) {
             </button>
             <button
               type="button"
+              className={activeSection === "agents" ? "active" : ""}
+              onClick={() => openSettings({ section: "agents" })}
+            >
+              <Icon name="spark" size={16} />
+              Agents
+            </button>
+            <button
+              type="button"
               className={activeSection === "appearance" ? "active" : ""}
               onClick={() => openSettings({ section: "appearance" })}
             >
@@ -203,6 +212,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "integrations" && <IntegrationsPane isOwner={isOwner} />}
             {activeSection === "notifications" && <NotificationsPane />}
             {activeSection === "secrets" && <SecretsPane />}
+            {activeSection === "agents" && <AgentsPane />}
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "labs" && <LabsPane isOwner={isOwner} />}
             {activeSection === "people" && isOwner && <PeoplePane />}
@@ -1087,6 +1097,43 @@ const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
   { id: "fraunces", label: "Fraunces Soft", hint: "Serif · Warm display" },
   { id: "serif", label: "System serif", hint: "Serif · Classic" },
 ];
+
+// Agents
+
+/** The model that the New agent window starts with. Saved per person, like appearance. */
+function AgentsPane() {
+  const harnesses = useHarnesses();
+  const saved = useStore((s) => s.preferences.newAgentModel);
+  const fallback = newAgentChoice(harnesses, null);
+  const value = saved ?? fallback;
+  const savedReady = saved === null || harnesses.some((h) => h.id === saved.harness && h.ready);
+  const fallbackLabel = harnesses.find((h) => h.id === fallback.harness)?.label ?? fallback.harness;
+
+  return (
+    <div className="appearance-pane agents-pane">
+      <h3>New agents</h3>
+      <div className="field">
+        <span>Default model</span>
+        <ModelPickerField
+          value={value}
+          onChange={(change) => void updatePreferences({ newAgentModel: { ...value, ...change } })}
+          note={
+            saved === null
+              ? "Staf picks the first ready provider, preferring ChatGPT, with its default model. Pick one to start every new agent with it."
+              : savedReady
+                ? "New agents start with this model. You can still change it in the New agent window, and agents that you already made keep their own."
+                : `This provider is not ready, so new agents start on ${fallbackLabel} until it is.`
+          }
+        />
+      </div>
+      {saved !== null && (
+        <button type="button" className="button agents-pane-reset" onClick={() => void updatePreferences({ newAgentModel: null })}>
+          Let Staf choose
+        </button>
+      )}
+    </div>
+  );
+}
 
 function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);

@@ -3763,6 +3763,10 @@ button.link {
   margin-top: 22px;
 }
 
+.agents-pane-reset {
+  margin-top: 14px;
+}
+
 .labs-pane,
 .lab-settings {
   display: flex;
@@ -6010,7 +6014,7 @@ button.link {
     overflow-wrap: anywhere;
   }
 
-  .menu.agent-model-menu {
+  .agent-profile-fields .menu.agent-model-menu {
     inset-inline: auto 0;
     width: calc(100% + var(--profile-avatar-size) + var(--profile-header-gap));
   }

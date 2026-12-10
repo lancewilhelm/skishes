@@ -179,6 +179,7 @@ export type SettingsView =
   | { section: "integrations" }
   | { section: "notifications" }
   | { section: "secrets" }
+  | { section: "agents" }
   | { section: "appearance" }
   | { section: "labs" }
   | { section: "people" }

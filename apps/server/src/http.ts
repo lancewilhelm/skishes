@@ -446,6 +446,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((_req, _server, ctx) => json(options.store.getPreferences(ctx.person.id))),
       PATCH: api(async (req, _server, ctx) => {
         const patch = readPreferencesPatch(await readJson(req));
+        if (patch.newAgentModel) chat.checkHarness(patch.newAgentModel.harness, null);
         const preferences = options.store.updatePreferences(patch, ctx.person.id);
         bus.publish({ type: "preferences.changed", preferences }, ctx.person.id);
         return json(preferences);
@@ -516,16 +517,20 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),
       POST: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
-        if (edit.name === undefined || edit.harness === undefined) {
+        // Without a harness, the agent takes the person's default model for new agents.
+        const preferred = edit.harness === undefined ? options.store.getPreferences(ctx.person.id).newAgentModel : null;
+        const harness = edit.harness ?? (preferred && options.harnesses.has(preferred.harness) ? preferred.harness : undefined);
+        const fallback = harness === preferred?.harness ? preferred : null;
+        if (edit.name === undefined || harness === undefined) {
           throw new ChatError(400, "Give the agent a name and a harness.");
         }
         const agent = options.agents.create(
           {
             name: edit.name,
-            harness: edit.harness,
-            model: edit.model ?? null,
-            effort: edit.effort ?? null,
-            fast: edit.fast ?? false,
+            harness,
+            model: edit.model !== undefined ? edit.model : (fallback?.model ?? null),
+            effort: edit.effort !== undefined ? edit.effort : (fallback?.effort ?? null),
+            fast: edit.fast ?? fallback?.fast ?? false,
             instructions: edit.instructions ?? "",
             ...(edit.network !== undefined ? { network: edit.network } : {}),
             ...(edit.avatar ? { avatar: edit.avatar } : {}),
@@ -1660,6 +1665,26 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
       throw new ChatError(400, `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`);
     }
     patch.confettiIntensity = body.confettiIntensity;
+  }
+  if (body.newAgentModel !== undefined) {
+    const value = body.newAgentModel;
+    if (value === null) {
+      patch.newAgentModel = null;
+    } else {
+      if (typeof value !== "object" || Array.isArray(value)) {
+        throw new ChatError(400, "newAgentModel must be a model choice or null.");
+      }
+      const choice = value as Record<string, unknown>;
+      if (typeof choice.harness !== "string" || !choice.harness.trim()) {
+        throw new ChatError(400, "newAgentModel needs a provider.");
+      }
+      patch.newAgentModel = {
+        harness: choice.harness.trim(),
+        model: readModel(choice.model) ?? null,
+        effort: readEffort(choice.effort) ?? null,
+        fast: readFast(choice.fast) ?? false,
+      };
+    }
   }
   return patch;
 }
