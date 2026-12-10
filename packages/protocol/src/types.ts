@@ -312,6 +312,11 @@ export interface MessagePage {
   messages: Message[];
   /** Whether the conversation has messages before this page. */
   hasEarlier: boolean;
+  /**
+   * The approvals and secret requests that this page's messages raised. The newest page also
+   * carries every pending request and every request that no message raised.
+   */
+  pendingRequests?: PendingRequest[];
 }
 
 export interface ThreadDetail {
@@ -322,7 +327,7 @@ export interface ThreadDetail {
   hasEarlier: boolean;
   /** Pending memory proposals created in this thread, waiting for a person's review. */
   proposals?: MemoryEntry[];
-  /** Interactive approvals and secret requests attached to this thread. */
+  /** The requests that belong with `messages`, as in `MessagePage`. Older pages bring their own. */
   pendingRequests?: PendingRequest[];
 }
 
@@ -963,8 +968,8 @@ export type StreamEvent =
   | { type: "app.records.changed"; agentId: string; slug: string; collection: string }
   /** Active memories or memory proposals changed for an agent. */
   | { type: "memories.changed"; agentId: string; threadId?: string | null }
-  /** An interactive approval or secret request was created or resolved. */
-  | { type: "requests.changed"; threadId: string; agentId: string }
+  /** Interactive approvals or secret requests were created or resolved. `requests` holds them as they are now. */
+  | { type: "requests.changed"; threadId: string; agentId: string; requests: PendingRequest[] }
   /** Person-scoped secrets saved on the host changed. */
   | { type: "secrets.changed" }
   /** A person's integration (such as Gmail) connected, disconnected, or changed configuration. */

@@ -66,7 +66,7 @@ describe("conversation pages", () => {
     }
     expect(pages).toBe(2);
     expect(loaded.map((m) => m.text)).toEqual(texts);
-    expect(await client.listMessages(thread.id, { before: loaded[0]!.id })).toEqual({ messages: [], hasEarlier: false });
+    expect(await client.listMessages(thread.id, { before: loaded[0]!.id })).toEqual({ messages: [], hasEarlier: false, pendingRequests: [] });
   });
 
   test("the feed opens on its newest page too", async () => {

@@ -275,8 +275,7 @@ export class ChatService {
     const thread = this.visibleThread(id, personId);
     const page = this.pageMessages(id, { limit: MESSAGE_PAGE_SIZE })!;
     const proposals = this.memory ? this.memory.listThreadProposals(id) : [];
-    const pendingRequests = this.requests ? this.requests.listForThread(id) : [];
-    return { thread: publicThread(thread), ...page, proposals, pendingRequests };
+    return { thread: publicThread(thread), ...page, proposals };
   }
 
   /** One page of a thread's messages: the newest ones, or the ones before the message `before`. */
@@ -309,7 +308,12 @@ export class ChatService {
     const page = this.store.pageMessages(id, { ...options, includeStreaming: true });
     if (!page) return null;
     const messages = page.messages.map((message) => this.withLiveMessage(message));
-    return { messages, hasEarlier: page.hasEarlier };
+    // Each page carries the requests that its messages raised, so that the newest page does
+    // not send the thread's whole request history.
+    const pendingRequests = this.requests
+      ? this.requests.listForPage(id, messages.map((message) => message.id), options.beforeId === undefined)
+      : [];
+    return { messages, hasEarlier: page.hasEarlier, pendingRequests };
   }
 
   private withLiveMessage(message: Message): Message {

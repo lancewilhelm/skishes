@@ -2831,6 +2831,25 @@ export class Store {
     return row ? toPendingRequest(row) : null;
   }
 
+  /**
+   * The requests that belong with one page of a thread's messages: those that the page's
+   * messages raised. The newest page also carries every pending request and every request
+   * that no message in the thread raised, such as one from a scheduled script.
+   */
+  listPendingRequestsForPage(threadId: string, messageIds: readonly string[], newest: boolean): StoredPendingRequest[] {
+    const rows = this.db
+      .query(
+        `SELECT * FROM pending_requests
+         WHERE thread_id = $threadId
+           AND (message_id IN (SELECT value FROM json_each($ids))
+             OR ($newest AND (status = 'pending' OR message_id IS NULL
+               OR message_id NOT IN (SELECT id FROM messages WHERE thread_id = $threadId))))
+         ORDER BY created_at ASC`,
+      )
+      .all({ threadId, ids: JSON.stringify(messageIds), newest: newest ? 1 : 0 }) as PendingRequestRow[];
+    return rows.map(toPendingRequest);
+  }
+
   listPendingRequestsForThread(threadId: string): StoredPendingRequest[] {
     const rows = this.db
       .query("SELECT * FROM pending_requests WHERE thread_id = $threadId ORDER BY created_at ASC")

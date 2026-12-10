@@ -608,8 +608,47 @@ function storeDetail(current: State, detail: ThreadDetail): Partial<State> {
     messages: { ...current.messages, [id]: merged.messages },
     earlier: { ...current.earlier, [id]: merged.hasEarlier },
     proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
-    pendingRequests: { ...current.pendingRequests, [id]: detail.pendingRequests ?? [] },
+    pendingRequests: {
+      ...current.pendingRequests,
+      [id]: requestsForNewest(current.pendingRequests[id], detail, merged.messages),
+    },
   };
+}
+
+/**
+ * The newest page brings the requests of its own messages and every pending one. Requests
+ * that older pages brought stay while their messages stay loaded. A pending one that the
+ * newest page left out has been answered since, so its stale copy goes.
+ */
+function requestsForNewest(
+  loaded: PendingRequest[] | undefined,
+  detail: ThreadDetail,
+  messages: Message[],
+): PendingRequest[] {
+  const fresh = detail.pendingRequests ?? [];
+  const freshIds = new Set(fresh.map((request) => request.id));
+  const onPage = new Set(detail.messages.map((message) => message.id));
+  const kept = new Set(messages.map((message) => message.id));
+  const older = (loaded ?? []).filter(
+    (request) =>
+      !freshIds.has(request.id) &&
+      request.status !== "pending" &&
+      request.messageId !== null &&
+      kept.has(request.messageId) &&
+      !onPage.has(request.messageId),
+  );
+  return sortRequests([...older, ...fresh]);
+}
+
+/** Adds or replaces requests by ID, oldest first. */
+function upsertRequests(list: PendingRequest[] | undefined, changed: readonly PendingRequest[]): PendingRequest[] {
+  const byId = new Map((list ?? []).map((request) => [request.id, request]));
+  for (const request of changed) byId.set(request.id, request);
+  return sortRequests([...byId.values()]);
+}
+
+function sortRequests(list: PendingRequest[]): PendingRequest[] {
+  return list.sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /** Loads a thread's messages, proposals, and requests. */
@@ -652,6 +691,10 @@ export async function loadEarlier(threadId: string): Promise<void> {
       return {
         messages: { ...current.messages, [threadId]: [...page.messages.filter((m) => !loaded.has(m.id)), ...list] },
         earlier: { ...current.earlier, [threadId]: page.hasEarlier },
+        pendingRequests: {
+          ...current.pendingRequests,
+          [threadId]: upsertRequests(current.pendingRequests[threadId], page.pendingRequests ?? []),
+        },
       };
     });
   } catch (error) {
@@ -881,11 +924,24 @@ export async function deleteSecret(key: string): Promise<boolean> {
   }
 }
 
+/**
+ * Shows an answered request where it is, even when its message is on a page that is not
+ * loaded. A reload of the thread would leave such a request out, because older pages bring
+ * their own requests.
+ */
+function storeRequest(request: PendingRequest): void {
+  set((current) => ({
+    pendingRequests: {
+      ...current.pendingRequests,
+      [request.threadId]: upsertRequests(current.pendingRequests[request.threadId], [request]),
+    },
+  }));
+}
+
 export async function approvePendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
   set({ error: null });
   try {
-    await api.approvePendingRequest(req.id, note ? { note } : undefined);
-    await loadThread(req.threadId);
+    storeRequest(await api.approvePendingRequest(req.id, note ? { note } : undefined));
     return true;
   } catch (error) {
     report(error);
@@ -896,8 +952,7 @@ export async function approvePendingRequest(req: PendingRequest, note?: string):
 export async function rejectPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
   set({ error: null });
   try {
-    await api.rejectPendingRequest(req.id, note ? { note } : undefined);
-    await loadThread(req.threadId);
+    storeRequest(await api.rejectPendingRequest(req.id, note ? { note } : undefined));
     return true;
   } catch (error) {
     report(error);
@@ -908,8 +963,7 @@ export async function rejectPendingRequest(req: PendingRequest, note?: string): 
 export async function submitSecretRequest(req: PendingRequest, values: Record<string, string>): Promise<boolean> {
   set({ error: null });
   try {
-    await api.submitSecretRequest(req.id, { values });
-    await loadThread(req.threadId);
+    storeRequest(await api.submitSecretRequest(req.id, { values }));
     return true;
   } catch (error) {
     report(error);
@@ -920,8 +974,7 @@ export async function submitSecretRequest(req: PendingRequest, values: Record<st
 export async function cancelPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
   set({ error: null });
   try {
-    await api.cancelPendingRequest(req.id, note ? { note } : undefined);
-    await loadThread(req.threadId);
+    storeRequest(await api.cancelPendingRequest(req.id, note ? { note } : undefined));
     return true;
   } catch (error) {
     report(error);
@@ -1814,7 +1867,15 @@ function apply(event: StreamEvent): void {
       }
       return;
     case "requests.changed":
-      if (event.threadId === openConversation(state) || event.threadId in state.pendingRequests) {
+      // The event carries each changed request, so a card under an older message updates too.
+      if (event.threadId in state.pendingRequests) {
+        set((current) => ({
+          pendingRequests: {
+            ...current.pendingRequests,
+            [event.threadId]: upsertRequests(current.pendingRequests[event.threadId], event.requests),
+          },
+        }));
+      } else if (event.threadId === openConversation(state)) {
         void loadThread(event.threadId);
       }
       return;

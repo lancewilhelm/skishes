@@ -39,6 +39,16 @@ gave each model's default level and showed that Claude Code lowers or leaves out
 that a model does not offer. Saved threads, tasks, and agents that name an alias move to
 the model that the alias pointed to.
 
+## 2026-12-09. Load request cards with the page of messages that raised them
+
+Opening a thread sent every request that it ever had, while it sent only the newest 50
+messages. A card whose answer was not loaded fell to the bottom of the feed, so an approval
+from days earlier showed under the newest message, and a long feed would pile them up there.
+Now each page of messages carries its own requests. The newest page also carries every
+pending request, so a request that waits for the person is never hidden, and every request
+that no message raised. The `requests.changed` event carries the changed requests, and
+answering a request updates its card in place instead of reloading the thread.
+
 ## 2026-12-09. Add a host log under Settings → Logs, and show provider errors in full
 
 A Claude Subscription answer failed with "Claude Code rejected the request", and nothing

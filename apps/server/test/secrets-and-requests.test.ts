@@ -377,3 +377,57 @@ describe("Private secret requests and native approvals", () => {
     expect(blocked.status).toBe(403);
   });
 });
+
+describe("requests travel with their page of messages", () => {
+  test("the newest page leaves out answered requests from older pages, and an older page brings them", async () => {
+    const home = mkdtempSync(join(tmpdir(), "staf-request-pages-"));
+    const app = createTestApp({ paths: resolvePaths({ STAF_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake" });
+    apps.push(app);
+    const client = new StafClient(app.url.href.replace(/\/$/, ""));
+    const thread = await client.createThread();
+    const add = (text: string) => app.store.addMessage({ threadId: thread.id, role: "assistant", text, status: "complete" });
+    const request = (id: string, messageId: string | null) => app.store.createPendingRequest({
+      id, kind: "approval", threadId: thread.id, messageId, agentId: "default", toolName: "calendar_create_event",
+      title: id, payload: { summary: id, details: [] },
+    });
+
+    const old = add("Old answer");
+    request("old-approved", old.id);
+    app.store.resolvePendingRequest("old-approved", { status: "approved" });
+    request("old-pending", old.id);
+    request("no-answer", null);
+    for (let i = 0; i < 60; i += 1) add(`Answer ${i}`);
+    const recent = app.store.listMessages(thread.id).at(-1)!;
+    request("recent-approved", recent.id);
+    app.store.resolvePendingRequest("recent-approved", { status: "approved" });
+
+    // The newest page has its own requests, every pending one, and one that no answer raised.
+    const detail = await client.getThread(thread.id);
+    expect(detail.hasEarlier).toBe(true);
+    expect(detail.pendingRequests?.map((r) => r.id).sort()).toEqual(["no-answer", "old-pending", "recent-approved"]);
+
+    // The older page brings the answered request with the answer that raised it.
+    const earlier = await client.listMessages(thread.id, { before: detail.messages[0]!.id });
+    expect(earlier.messages[0]!.id).toBe(old.id);
+    expect(earlier.pendingRequests?.map((r) => r.id)).toEqual(["old-approved", "old-pending"]);
+
+    // An answer to an old request reaches the web app with the request itself.
+    const events: StreamEvent[] = [];
+    const controller = new AbortController();
+    const stream = client.events(controller.signal)[Symbol.asyncIterator]();
+    expect((await stream.next()).value).toEqual({ type: "ready" });
+    await client.approvePendingRequest("old-pending");
+    for (;;) {
+      const { value, done } = await stream.next();
+      if (done) break;
+      events.push(value);
+      if (value.type === "requests.changed") break;
+    }
+    controller.abort();
+    expect(events.find((event) => event.type === "requests.changed")).toMatchObject({
+      threadId: thread.id,
+      requests: [{ id: "old-pending", status: "approved", messageId: old.id }],
+    });
+    expect((await client.getThread(thread.id)).pendingRequests?.map((r) => r.id).sort()).toEqual(["no-answer", "recent-approved"]);
+  });
+});

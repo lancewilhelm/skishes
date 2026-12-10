@@ -191,6 +191,14 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   after an event, it keeps the older pages that the reader loaded if the new page overlaps
   them. A page that does not overlap them, such as a cleared feed, replaces them. The app
   renders every loaded message, with no virtualization.
+- **Request cards load with their page.** Each page carries the approval and secret
+  requests that its messages raised, and each card sits under the answer that raised it.
+  The newest page also carries every pending request and every request that no message
+  raised, such as one from a scheduled script. When such a request's answer is not loaded,
+  its card sits below the newest message, so that nothing that waits for the person is
+  hidden. An answered request on an older page arrives when the reader scrolls to it, as
+  its answer does. The `requests.changed` event carries each changed request, so a card
+  updates in place wherever it is.
 - **First run:** Staf makes no agent by itself. A person with no agents sees a short
   walkthrough instead of the app: a check that a model provider is ready (the host owner
   can open Settings → Providers from it, and a member is asked to have the owner connect

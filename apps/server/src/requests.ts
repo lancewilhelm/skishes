@@ -52,6 +52,11 @@ export class PendingRequestService {
     return this.store.listPendingRequestsForThread(threadId).map(publicPendingRequest);
   }
 
+  /** The requests that belong with one page of a thread's messages. */
+  listForPage(threadId: string, messageIds: readonly string[], newest: boolean): PendingRequest[] {
+    return this.store.listPendingRequestsForPage(threadId, messageIds, newest).map(publicPendingRequest);
+  }
+
   /**
    * Creates a pending approval request for an active tool call and pauses until the person
    * approves or rejects it, or until the thread is interrupted/deleted or Staf stops.
@@ -93,15 +98,15 @@ export class PendingRequestService {
       },
     });
     this.store.publishReport(surfaceThreadId);
-    this.publishChange(run.personId, surfaceThreadId, surfaceAgentId);
+    this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, [created]);
     this.onCreated?.(publicPendingRequest(created), run.personId);
 
     return new Promise<ApprovalDecision>((resolve) => {
       const onAbort = () => {
         if (!this.waiters.has(id)) return;
-        this.store.resolvePendingRequest(id, { status: "cancelled", resolutionNote: "The turn was stopped." });
+        const cancelled = this.store.resolvePendingRequest(id, { status: "cancelled", resolutionNote: "The turn was stopped." });
         this.finishWaiter(id, { decision: "cancelled", note: "The turn was stopped." } satisfies ApprovalDecision);
-        this.publishChange(run.personId, surfaceThreadId, surfaceAgentId);
+        this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, cancelled ? [cancelled] : []);
       };
       if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
       this.waiters.set(id, {
@@ -206,7 +211,7 @@ export class PendingRequestService {
       },
     });
     this.store.publishReport(run.threadId);
-    this.publishChange(run.personId, run.threadId, run.agentId);
+    this.publishChange(run.personId, run.threadId, run.agentId, [created]);
     this.onCreated?.(publicPendingRequest(created), run.personId);
 
     return new Promise<SecretRequestOutcome>((resolve) => {
@@ -228,7 +233,7 @@ export class PendingRequestService {
       resolutionNote: cleanNote,
     })!;
     this.finishWaiter(id, { decision: "approved", note: cleanNote } satisfies ApprovalDecision);
-    this.publishChange(req.personId, req.threadId, req.agentId);
+    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     return publicPendingRequest(updated);
   }
 
@@ -241,7 +246,7 @@ export class PendingRequestService {
       resolutionNote: cleanNote,
     })!;
     this.finishWaiter(id, { decision: "rejected", note: cleanNote } satisfies ApprovalDecision);
-    this.publishChange(req.personId, req.threadId, req.agentId);
+    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     return publicPendingRequest(updated);
   }
 
@@ -319,7 +324,7 @@ export class PendingRequestService {
       savedKeys,
       fields: fieldResults,
     } satisfies SecretRequestOutcome);
-    this.publishChange(req.personId, req.threadId, req.agentId);
+    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     if (persistedAny) {
       this.bus.publish({ type: "secrets.changed" }, req.personId);
     }
@@ -339,30 +344,30 @@ export class PendingRequestService {
       resolutionNote: cleanReason,
     })!;
     this.resolveCancelledWaiter(id, req.kind, cleanReason);
-    this.publishChange(req.personId, req.threadId, req.agentId);
+    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     return publicPendingRequest(updated);
   }
 
   /** Cancels all pending requests belonging to a thread (called on interrupt or thread deletion). */
   cancelForThread(threadId: string, reason = "The turn was stopped."): void {
     const existing = this.store.listPendingRequestsForThread(threadId);
-    let changed = false;
+    const cancelled: StoredPendingRequest[] = [];
     let agentId = "";
     let personId = DEFAULT_PERSON_ID;
     for (const req of existing) {
       if (req.status !== "pending") continue;
       agentId = req.agentId;
       personId = req.personId;
-      this.store.resolvePendingRequest(req.id, {
+      const updated = this.store.resolvePendingRequest(req.id, {
         status: "cancelled",
         resolutionNote: reason,
       });
+      if (updated) cancelled.push(updated);
       this.resolveCancelledWaiter(req.id, req.kind, reason);
-      changed = true;
     }
     this.secrets.clearThreadRefs(threadId);
-    if (changed) {
-      this.publishChange(personId, threadId, agentId);
+    if (cancelled.length) {
+      this.publishChange(personId, threadId, agentId, cancelled);
     }
   }
 
@@ -409,8 +414,8 @@ export class PendingRequestService {
     }
   }
 
-  private publishChange(personId: string, threadId: string, agentId: string): void {
-    this.bus.publish({ type: "requests.changed", threadId, agentId }, personId);
+  private publishChange(personId: string, threadId: string, agentId: string, changed: StoredPendingRequest[]): void {
+    this.bus.publish({ type: "requests.changed", threadId, agentId, requests: changed.map(publicPendingRequest) }, personId);
     const thread = this.store.getThread(threadId);
     if (thread) {
       this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
