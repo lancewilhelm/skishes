@@ -160,6 +160,7 @@ export class LocalVoiceCall {
     try {
       const text = (await api.transcribeVoice(audio, this.lifetime.signal)).trim();
       if (overPlayback && isEcho(text, this.recentSpeech())) {
+        this.microphone?.heardEcho();
         this.resumePlayback();
         if (this.reply?.playing) this.onStatus("Speaking");
       } else if (overPlayback && isStopRequest(text)) {

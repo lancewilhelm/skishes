@@ -102,8 +102,8 @@ function feed(gate: SpeechGate, levels: number[], playback: Playback): Array<"st
 describe("speech gate", () => {
   test("with headphones, a normal \"stop\" interrupts the agent", () => {
     const gate = new SpeechGate();
-    // A second of playback that the microphone barely hears.
-    expect(feed(gate, Array(25).fill(0.002), "interruptible")).not.toContain("start");
+    // Three seconds of playback that the microphone barely hears.
+    expect(feed(gate, Array(75).fill(0.002), "interruptible")).not.toContain("start");
     expect(feed(gate, STOP_SHAPE.map((x) => x * 0.08), "interruptible")).toContain("start");
   });
 
@@ -114,6 +114,32 @@ describe("speech gate", () => {
     feed(gate, echo, "interruptible");
     expect(feed(gate, echo, "interruptible")).not.toContain("start");
     expect(feed(gate, STOP_SHAPE.map((x) => Math.max(x * 0.4, 0.05)), "interruptible")).toContain("start");
+  });
+
+  test("needs louder speech during the call's first seconds of playback", () => {
+    const gate = new SpeechGate();
+    const burst = [0.1, 0.1, 0.1];
+    expect(feed(gate, burst, "interruptible")).not.toContain("start");
+    feed(gate, Array(75).fill(0.01), "interruptible");
+    expect(feed(gate, burst, "interruptible")).toContain("start");
+  });
+
+  test("after an echo, needs speech louder than that echo until it fades", () => {
+    const gate = new SpeechGate();
+    // A hand cupped around the phone sends a burst of the agent's voice into the microphone.
+    const burst = [0.1, 0.1, 0.1];
+    feed(gate, Array(75).fill(0.01), "interruptible");
+    expect(feed(gate, burst, "interruptible")).toContain("start");
+    // The agent pauses while the utterance is transcribed, and the transcript is echo.
+    expect(feed(gate, Array(16).fill(0.001), "silent").at(-1)).toBe("end");
+    gate.heardEcho();
+    expect(feed(gate, burst, "interruptible")).not.toContain("start");
+    // The person can still stop the agent by speaking up.
+    expect(feed(gate, STOP_SHAPE.map((x) => x * 0.2), "interruptible")).toContain("start");
+    feed(gate, Array(16).fill(0.001), "silent");
+    // Thirty seconds of the agent's voice later, the same burst counts again.
+    feed(gate, Array(750).fill(0.01), "interruptible");
+    expect(feed(gate, burst, "interruptible")).toContain("start");
   });
 
   test("ignores the microphone while the agent speaks in tap mode", () => {

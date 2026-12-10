@@ -123,6 +123,29 @@ a busy state started again each time the busy state changed, so a fast reply cou
 several times. It now keeps playing and only changes where it leads. A bot's second
 blink timer also kept running after the bot was removed.
 
+## 2026-12-10. Learn from echo on a speakerphone, and wait out the first seconds
+
+When a hand cupped around the phone sent the speaker's sound back into the
+microphone, the echo suddenly became louder than Staf's estimate. The agent paused,
+the transcript came back as echo, and the agent resumed, several times in a row.
+Browser echo cancellation cannot fully remove echo when its path changes that
+quickly. Now, when a transcript turns out to be echo, speech must be louder than that
+echo's peak, and that level fades by half over about 14 seconds of the agent's voice.
+In a simulation with Staf's own voice, a jump to five times the echo caused one pause
+instead of four to seven.
+
+The browser's echo cancellation also needs a few seconds to adjust at the start of a
+call. LiveKit ignores interruptions for the first 3 seconds of agent speech, and
+Deepgram suggests a greeting for the same reason. Staf instead needs speech that is up
+to twice as loud during the first 3 seconds of the agent's voice in a call, so a loud
+"stop" still works.
+
+We looked at heavier fixes and did not build them yet. Staf could run its own echo
+canceller with the agent's audio as the reference, but on an iPhone it would run on top
+of Apple's canceller. LiveKit's interruption model runs on its cloud, which does not fit
+Staf's local-only rule. Desktop Chrome may not cancel audio played through Web Audio at
+all, which a local RTCPeerConnection loopback could fix. That needs a fresh test first.
+
 ## 2026-12-09. Let a short word interrupt the agent, and close the gap between sentences
 
 On a call with AirPods, only a loud "okay, stop" interrupted the agent. While the

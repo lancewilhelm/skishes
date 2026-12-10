@@ -1447,7 +1447,11 @@ the reply and sends nothing. Otherwise Staf ends the reply and keeps the person'
 words. While the agent speaks, Staf compares the microphone with the echo level that it
 measures during playback. Three loud frames of 40 ms within 240 ms count as speech when
 one of them is at least 2.5 times the needed level. A short word such as "stop" is
-enough, and the echo of the agent's own voice is not. **Tap to interrupt** ignores the
+enough, and the echo of the agent's own voice is not. During the first 3 seconds of
+the agent's voice in a call, speech must be up to twice as loud, because the browser's
+echo cancellation is still adjusting. When a transcript turns out to be echo, speech
+must be louder than that echo's peak. That level fades by half over about 14 seconds
+of the agent's voice. **Tap to interrupt** ignores the
 microphone while the agent speaks. In both modes, **Stop** on the call screen cuts off
 the reply. If the agent is still working, Staf queues the person's follow-up until the turn ends.
 

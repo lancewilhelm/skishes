@@ -19,7 +19,7 @@ export async function openMicrophone({
   onSpeech: (overPlayback: boolean) => void;
   onUtterance: (audio: ArrayBuffer, overPlayback: boolean) => void;
   onEnded: () => void;
-}): Promise<{ setMuted(muted: boolean): void }> {
+}): Promise<{ heardEcho(): void; setMuted(muted: boolean): void }> {
   await context.audioWorklet.addModule("/voice-capture.js");
   signal.throwIfAborted();
   const stream = await requestMicrophone(signal);
@@ -75,6 +75,7 @@ export async function openMicrophone({
     }
   };
   return {
+    heardEcho: () => gate.heardEcho(),
     setMuted(next) {
       muted = next;
       for (const track of tracks) track.enabled = !muted;
