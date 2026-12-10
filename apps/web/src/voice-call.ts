@@ -1,7 +1,7 @@
 import { DEFAULT_SPEECH_VOICE, type LocalSpeechVoice, type Message } from "@staf/protocol";
 import { api, getState } from "./store.ts";
 import { openMicrophone, type Playback } from "./voice-microphone.ts";
-import { isEcho, progressPhrase, ReplyReader, spokenText } from "./voice-speech.ts";
+import { isEcho, isStopRequest, progressPhrase, ReplyReader, spokenText } from "./voice-speech.ts";
 
 export type CallStatus =
   | "Connecting"
@@ -9,6 +9,8 @@ export type CallStatus =
   | "Transcribing"
   | "Waiting for reply"
   | "Speaking";
+
+type SpokenClip = { text: string; buffer: AudioBuffer };
 
 type SpokenReply = {
   message: Message;
@@ -160,6 +162,9 @@ export class LocalVoiceCall {
       if (overPlayback && isEcho(text, this.recentSpeech())) {
         this.resumePlayback();
         if (this.reply?.playing) this.onStatus("Speaking");
+      } else if (overPlayback && isStopRequest(text)) {
+        // "Stop" over the agent works like the Stop button. The agent does not need to answer it.
+        this.interrupt();
       } else if (text) {
         if (overPlayback) this.stopPlayback();
         this.queuedText = [this.queuedText, text].filter(Boolean).join(" ");
@@ -211,28 +216,41 @@ export class LocalVoiceCall {
     if (reply.playing) return;
     const { signal } = reply.speech;
     reply.playing = true;
+    let upcoming: Promise<SpokenClip | null> | null = null;
     try {
       while (!signal.aborted) {
-        const chunk = reply.reader.next(reply.message);
-        if (!chunk) break;
-        const text = spokenText(chunk);
-        if (!text) continue;
-        const wav = await api.synthesizeVoice(text, this.voice(), signal);
-        if (signal.aborted) return;
-        const buffer = await this.context.decodeAudioData(wav);
+        // Use the clip that was made during the last one, or make one now if the text was not ready then.
+        const clip = (upcoming && await upcoming) ?? await this.nextClip(reply, signal);
+        upcoming = null;
+        if (!clip || signal.aborted) break;
+        // Make the next clip while this one plays, so that sentences follow without a gap.
+        upcoming = this.nextClip(reply, signal);
+        upcoming.catch(() => {});
         // Let a progress update finish before the reply starts.
         await this.cue?.done;
         if (signal.aborted) return;
         this.onStatus("Speaking");
         reply.spoke = true;
-        this.remember(text);
-        await this.play(buffer, signal);
+        this.remember(clip.text);
+        await this.play(clip.buffer, signal);
       }
       if (!signal.aborted) this.onStatus(reply.message.status === "streaming" ? "Waiting for reply" : "Listening");
     } catch (error) {
       if (!signal.aborted) throw error;
     } finally {
       reply.playing = false;
+    }
+  }
+
+  /** Makes the audio for the reply's next piece of text, or returns null when no text is ready. */
+  private async nextClip(reply: SpokenReply, signal: AbortSignal): Promise<SpokenClip | null> {
+    for (;;) {
+      const chunk = reply.reader.next(reply.message);
+      if (!chunk) return null;
+      const text = spokenText(chunk);
+      if (!text) continue;
+      const wav = await api.synthesizeVoice(text, this.voice(), signal);
+      return { text, buffer: await this.context.decodeAudioData(wav) };
     }
   }
 

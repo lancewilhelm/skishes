@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Let a short word interrupt the agent, and close the gap between sentences
+
+On a call with AirPods, only a loud "okay, stop" interrupted the agent. While the
+agent spoke, Staf needed 8 loud frames in a row, about 320 ms, at a level well above
+the echo. A spoken "stop" has about 5 loud frames, with a dip at the "t", so it could
+never count. Now Staf counts loud frames within a 240 ms window: 3 frames, one of which
+is at least 2.5 times the needed level. In a simulation that used Staf's own voice as
+echo, a quiet "stop" interrupted, and loud echo caused no false starts. A person who
+says only "stop" or "wait" over the agent now ends the reply without sending those
+words to the agent.
+
+The person also heard a pause of up to 2 seconds between sentences. Staf made each
+sentence's audio only after the previous sentence finished playing. Now it makes the
+next sentence while the current one plays.
+
 ## 2026-12-09. Make voice calls work on a speakerphone and while the agent works
 
 On a speakerphone, the agent's voice from the speaker reached the microphone and

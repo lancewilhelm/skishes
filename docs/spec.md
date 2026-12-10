@@ -1320,9 +1320,10 @@ The handset in the feed or thread header opens the call screen on desktop and mo
 Tap the agent's name or avatar for its menu in the mobile feed. The browser asks for
 microphone access. After you pause, Parakeet transcribes what you said and Staf sends
 it to the agent in the open conversation. Pocket TTS reads the agent's reply aloud as
-text arrives, in the voice of the agent on the call. In the agent's **Voice** section,
-the person previews and chooses one of the 21 voices. The choice is saved in the agent's
-`agent.json`. Alba is the default.
+text arrives, in the voice of the agent on the call. Staf makes the audio for the
+next sentence while the current one plays, so the person hears no gap between
+sentences. In the agent's **Voice** section, the person previews and chooses one of the
+21 voices. The choice is saved in the agent's `agent.json`. Alba is the default.
 
 Staf tells the agent that each spoken turn is part of a voice call. The note travels
 with the person's words, not in the instructions, so the instructions stay cached when
@@ -1341,11 +1342,14 @@ Staf always says so once, even with progress updates off.
 **Speak to interrupt** is the default. When the person talks over the agent, Staf
 pauses the agent's voice. If the transcript matches what the agent just said, it was
 the agent's own echo from the speaker, so Staf drops it and the agent continues from
-where it paused. Otherwise Staf ends the reply and keeps the person's words. While
-the agent speaks, speech must last longer and be louder than the echo level that Staf
-measures during playback. **Tap to interrupt** ignores the microphone while the agent
-speaks. In both modes, **Stop** on the call screen cuts off the reply. If the agent is
-still working, Staf queues the person's follow-up until the turn ends.
+where it paused. If the person only said a word such as "stop" or "wait", Staf ends
+the reply and sends nothing. Otherwise Staf ends the reply and keeps the person's
+words. While the agent speaks, Staf compares the microphone with the echo level that it
+measures during playback. Three loud frames of 40 ms within 240 ms count as speech when
+one of them is at least 2.5 times the needed level. A short word such as "stop" is
+enough, and the echo of the agent's own voice is not. **Tap to interrupt** ignores the
+microphone while the agent speaks. In both modes, **Stop** on the call screen cuts off
+the reply. If the agent is still working, Staf queues the person's follow-up until the turn ends.
 
 The call screen shows the agent, elapsed time, and whose turn it is. **Mute**
 silences the microphone and discards any unfinished utterance. **Transcript**

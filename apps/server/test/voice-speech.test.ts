@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Activity, Message } from "@staf/protocol";
-import { isEcho, progressPhrase, ReplyReader, spokenText } from "../../web/src/voice-speech.ts";
+import { SpeechGate, type Playback } from "../../web/src/voice-gate.ts";
+import { isEcho, isStopRequest, progressPhrase, ReplyReader, spokenText } from "../../web/src/voice-speech.ts";
 
 type Reply = Pick<Message, "text" | "status" | "activities">;
 
@@ -78,5 +79,51 @@ describe("progress updates", () => {
     expect(progressPhrase({ activities: [] }, 0)).toBe("One moment.");
     expect(progressPhrase({ activities: [searching] }, 1)).toBe("Still working on it. I'm searching the web.");
     expect(progressPhrase({ activities: [{ ...searching, status: "done" }] }, 2)).toBe("Still on it.");
+  });
+});
+
+describe("stop requests", () => {
+  test("recognizes a short request to stop", () => {
+    for (const heard of ["Stop.", "Okay, stop.", "Wait!", "Hold on.", "OK please stop"]) expect(isStopRequest(heard)).toBe(true);
+  });
+
+  test("leaves a question or instruction for the agent", () => {
+    for (const heard of ["Stop, what about Porto?", "Wait, use metric units", "Okay.", ""]) expect(isStopRequest(heard)).toBe(false);
+  });
+});
+
+/** The frame levels of a spoken "Stop.", relative to its loudest frame. The "t" makes a quiet frame. */
+const STOP_SHAPE = [0.06, 0.24, 0.21, 0.06, 1, 0.77, 0.38, 0.15, 0.02, 0.09, 0.08, 0.02];
+
+function feed(gate: SpeechGate, levels: number[], playback: Playback): Array<"start" | "end" | null> {
+  return levels.map((level) => gate.next(level, playback));
+}
+
+describe("speech gate", () => {
+  test("with headphones, a normal \"stop\" interrupts the agent", () => {
+    const gate = new SpeechGate();
+    // A second of playback that the microphone barely hears.
+    expect(feed(gate, Array(25).fill(0.002), "interruptible")).not.toContain("start");
+    expect(feed(gate, STOP_SHAPE.map((x) => x * 0.08), "interruptible")).toContain("start");
+  });
+
+  test("on a speaker, the agent's echo does not interrupt it, but the person's voice does", () => {
+    const gate = new SpeechGate();
+    // Three seconds of echo that rises and falls like speech.
+    const echo = Array.from({ length: 75 }, (_, i) => (i % 3 === 2 ? 0.015 : 0.05));
+    feed(gate, echo, "interruptible");
+    expect(feed(gate, echo, "interruptible")).not.toContain("start");
+    expect(feed(gate, STOP_SHAPE.map((x) => Math.max(x * 0.4, 0.05)), "interruptible")).toContain("start");
+  });
+
+  test("ignores the microphone while the agent speaks in tap mode", () => {
+    const gate = new SpeechGate();
+    expect(feed(gate, Array(20).fill(0.3), "uninterruptible")).not.toContain("start");
+  });
+
+  test("starts after three loud frames when the agent is silent, and ends after a pause", () => {
+    const gate = new SpeechGate();
+    expect(feed(gate, [0.02, 0.02, 0.02], "silent")).toEqual([null, null, "start"]);
+    expect(feed(gate, Array(16).fill(0.001), "silent").at(-1)).toBe("end");
   });
 });

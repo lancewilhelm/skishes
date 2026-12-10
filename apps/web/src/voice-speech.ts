@@ -82,6 +82,21 @@ export function isEcho(heard: string, spoken: string): boolean {
   return words.filter((word) => said.has(word)).length / words.length >= 0.7;
 }
 
+const STOP_REQUEST_WORDS = new Set([
+  "stop", "wait", "hold", "hang", "on", "pause", "cancel", "shut", "up", "quiet", "enough", "never", "mind", "nevermind", "shh",
+  "okay", "ok", "please", "alright", "all", "right", "that's", "thats", "hey", "um", "uh", "oh", "no",
+]);
+
+/**
+ * Whether a transcript only asks the agent to stop talking, such as "Okay, stop." Said over
+ * the agent, it works like the Stop button, so the agent does not answer it.
+ */
+export function isStopRequest(heard: string): boolean {
+  const text = heard.toLowerCase();
+  const words = text.match(/[\p{L}\p{N}']+/gu) ?? [];
+  return words.length > 0 && STOP_WORDS.test(text) && words.every((word) => STOP_REQUEST_WORDS.has(word));
+}
+
 const STEP_PHRASES: Record<ActivityKind, string> = {
   search: "I'm searching the web.",
   page: "I'm reading a page.",
