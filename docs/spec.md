@@ -1224,11 +1224,12 @@ agent can react to the person's message, including in place of a text reply.
   reaction replaces the old one.
 - **Person.** With a mouse, hover over a message to reveal its footer, or tab to a footer
   button. Choose the emoji-plus button under a finished answer to open the picker with
-  👍 ❤️ 😂 😮 😢 🙏. The current reaction appears next to the button's icon. Selecting
-  that emoji again removes it. On a touch screen, the footer is hidden and takes no space.
-  Instead, a long press on a message opens a sheet at the bottom of the screen. The sheet
-  shows the same reactions for a finished answer, then **Copy**. Later message actions go
-  in this sheet too.
+  👍 ❤️ 😂 😮 😢 🙏. The current reaction always shows by itself over the upper-right
+  corner of the answer's first block of text, which mirrors the agent's reaction on the
+  person's message. Selecting that emoji again removes it. On a touch screen, the footer
+  is hidden and takes no space. Instead, a long press on a message opens a sheet at the
+  bottom of the screen. The sheet shows the same reactions for a finished answer, then
+  **Copy**. Later message actions go in this sheet too.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has

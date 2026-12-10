@@ -1870,7 +1870,9 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* The agent's reaction sits on the person's message. */
+/* Each side's reaction sits on the other side's message: the agent's over the upper-left
+   corner of the person's bubble, and the person's over the upper-right corner of the
+   answer's first block of text, or of the whole answer when it has no text. */
 .reaction-badge {
   position: absolute;
   top: 0;
@@ -1878,6 +1880,17 @@ textarea:focus-visible {
   transform: translate(-50%, -50%);
   font-size: 14px;
   line-height: 1;
+}
+
+.message.assistant,
+.reaction-anchor {
+  position: relative;
+}
+
+.message.assistant .reaction-badge {
+  left: auto;
+  right: 0;
+  transform: translate(50%, -50%);
 }
 
 .message-actions {
@@ -1914,11 +1927,6 @@ textarea:focus-visible {
 .message-action[aria-expanded="true"] {
   background: var(--hover);
   color: var(--text);
-}
-
-.message-reaction {
-  font-size: 16px;
-  line-height: 1;
 }
 
 .message-copy {

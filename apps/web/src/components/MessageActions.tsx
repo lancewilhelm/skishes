@@ -149,7 +149,6 @@ export function MessageActions({
             }}
           >
             <Icon name="reaction" size={16} />
-            {message.reaction && <span className="message-reaction" aria-hidden="true">{message.reaction}</span>}
           </button>
           {picking && (
             <QuickReactions

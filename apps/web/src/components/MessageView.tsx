@@ -181,6 +181,14 @@ function AssistantMessage({
     [message.activities],
   );
 
+  // The person's reaction sits on the first block of text, or on the answer when it has none.
+  const reaction = message.reaction ? (
+    <span className="reaction-badge" role="img" aria-label={`You reacted ${message.reaction}`}>
+      {message.reaction}
+    </span>
+  ) : null;
+  const reactionBlock = blocks.findIndex((block) => block.kind === "markdown");
+
   return (
     <div className="message assistant" {...longPress}>
       <AgentDelegations activities={delegations} threadId={message.threadId} />
@@ -191,16 +199,26 @@ function AssistantMessage({
         completedAt={message.completedAt}
         elapsedMs={elapsedMs}
       />
-      {blocks.map((block, index) =>
-        block.kind === "page" ? (
-          <PageReplyCard
-            key={`${index}/${block.agentId}/${block.slug}`}
-            agentId={block.agentId}
-            slug={block.slug}
-            fallback={<MarkdownBody html={block.fallback} onClick={loadExternalImage} />}
-          />
-        ) : <MarkdownBody key={index} html={block.html} onClick={loadExternalImage} />,
-      )}
+      {blocks.map((block, index) => {
+        if (block.kind === "page") {
+          return (
+            <PageReplyCard
+              key={`${index}/${block.agentId}/${block.slug}`}
+              agentId={block.agentId}
+              slug={block.slug}
+              fallback={<MarkdownBody html={block.fallback} onClick={loadExternalImage} />}
+            />
+          );
+        }
+        const body = <MarkdownBody key={index} html={block.html} onClick={loadExternalImage} />;
+        if (!reaction || index !== reactionBlock) return body;
+        return (
+          <div key={index} className="reaction-anchor">
+            {body}
+            {reaction}
+          </div>
+        );
+      })}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
       {requests && requests.length > 0 && (
         <div className="message-proposals">
@@ -223,6 +241,7 @@ function AssistantMessage({
         </div>
       )}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
+      {reactionBlock === -1 && reaction}
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
   );
