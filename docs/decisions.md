@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-09. Show how much of each subscription plan is used
+
+The owner had no way to see how close ChatGPT or Claude was to its limit until a turn
+failed. Staf now shows each allowance window as a bar with a mark where even use would
+be, after T3 Code's usage bars. The readings come from the provider that the owner
+signed in to, as Codex and Claude Code get them: ChatGPT's `wham/usage` endpoint, and
+Claude Code's `get_usage` control request. Neither runs a model. They are requests to
+the owner's own provider account, like listing models, so they are not telemetry and
+they send nothing about the household. Staf reads usage only when a view shows it, and
+keeps a reading for a minute so that opening the picker again does not ask again.
+
 ## 2026-12-09. List each Claude Subscription model by its number
 
 Claude Subscription offered only Claude Code's `opus`, `sonnet`, and `haiku` aliases, so

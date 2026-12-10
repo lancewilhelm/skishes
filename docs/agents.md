@@ -550,6 +550,18 @@ program runs it.
 Fast mode is off unless an agent or a conversation turns it on. Staf shows what it costs
 next to the switch.
 
+### Plan usage
+
+ChatGPT and Claude Subscription show how much of the plan is used, in the model picker
+and in **Settings → Providers**. Each window, such as Claude's 5-hour and weekly
+windows, gets a bar and the time until it resets. The line across the bar marks where
+the bar would be if the plan were used at an even rate through the window. A bar past
+its line turns amber, because the plan would run out before the window resets.
+
+Staf reads usage from the provider when a view shows it and keeps the reading for a
+minute. A turn spends part of the plan, so the next view reads it again. The refresh
+button in Settings reads it at once. Providers that bill by the token show no usage.
+
 ## What Staf adds to the instructions
 
 Each run gets Staf's own short guidance first (answer first, use Markdown, the current

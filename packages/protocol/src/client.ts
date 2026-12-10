@@ -33,6 +33,7 @@ import type {
   LoginStart,
   MemoryEntry,
   ModelInfo,
+  ProviderUsage,
   ModelProviderConfiguration,
   PendingRequest,
   PendingRequestDecisionInput,
@@ -520,6 +521,12 @@ export class StafClient {
 
   listModels(harness: string): Promise<ModelInfo[]> {
     return this.request("GET", `/api/harnesses/${encodeURIComponent(harness)}/models`);
+  }
+
+  /** The plan usage of a subscription provider, or null when the provider reports none. */
+  usage(harness: string, options: { fresh?: boolean } = {}): Promise<ProviderUsage | null> {
+    const query = options.fresh ? "?fresh=1" : "";
+    return this.request("GET", `/api/harnesses/${encodeURIComponent(harness)}/usage${query}`);
   }
 
   startLogin(harness: string): Promise<LoginStart> {

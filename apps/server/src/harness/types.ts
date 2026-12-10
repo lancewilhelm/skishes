@@ -1,4 +1,4 @@
-import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, SessionAction, TokenUsage } from "@staf/protocol";
+import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, ProviderUsage, SessionAction, TokenUsage } from "@staf/protocol";
 import type { AgentAccess } from "../agents.ts";
 import type { StafTools } from "../staf-tools.ts";
 
@@ -102,6 +102,8 @@ export interface HarnessAdapter {
    * uses it to summarize a feed when it compacts.
    */
   complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
+  /** How much of a subscription plan's allowance is used. Absent, or null, for providers that bill by the token. */
+  usage?(options?: { fresh?: boolean }): Promise<ProviderUsage | null>;
   /** Starts a sign-in that Staf keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
   startLogin?(): Promise<LoginStart>;
   /** Whether this adapter accepts normalized LoopItem[] history via TurnRequest.seedHistory. */

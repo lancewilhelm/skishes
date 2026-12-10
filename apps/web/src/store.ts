@@ -30,6 +30,7 @@ import {
   type MemoryEntry,
   type Message,
   type ModelInfo,
+  type ProviderUsage,
   type PendingRequest,
   type PersonSummary,
   type PushPreferences,
@@ -129,6 +130,8 @@ export interface State {
   draft: Partial<Choice>;
   /** Model lists by harness, loaded when someone opens a picker. */
   models: Record<string, ModelList>;
+  /** Plan usage for each subscription provider, read when a view shows it. */
+  usage: Record<string, UsageState>;
   /** Scheduled tasks loaded per agent ID. */
   tasks: Record<string, ScheduledTask[]>;
   /** Memory snapshots loaded per agent ID. */
@@ -165,6 +168,10 @@ export interface Choice {
   fast: boolean;
 }
 
+export type UsageState =
+  | { status: "loading" }
+  | { status: "ready"; usage: ProviderUsage | null }
+  | { status: "error"; error: string };
 export type ModelList = { status: "loading" } | { status: "ready"; list: ModelInfo[] } | { status: "error"; error: string };
 
 export type SettingsView =
@@ -292,6 +299,7 @@ let state: State = {
   onboarding: readOnboarding(),
   draft: lastChoice(initialView.agentId),
   models: {},
+  usage: {},
   tasks: {},
   memories: {},
   artifacts: {},
@@ -938,6 +946,19 @@ export async function loadModels(harness: string, options: { force?: boolean } =
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     set((s) => ({ models: { ...s.models, [harness]: { status: "error", error: message } } }));
+  }
+}
+
+/** Reads a provider's plan usage. The host keeps a read for a minute unless `fresh` is set. */
+export async function loadUsage(harness: string, options: { fresh?: boolean } = {}): Promise<void> {
+  // A reading that is being refreshed stays on screen until the new one arrives.
+  if (state.usage[harness]?.status !== "ready") set((s) => ({ usage: { ...s.usage, [harness]: { status: "loading" } } }));
+  try {
+    const usage = await api.usage(harness, options);
+    set((s) => ({ usage: { ...s.usage, [harness]: { status: "ready", usage } } }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    set((s) => ({ usage: { ...s.usage, [harness]: { status: "error", error: message } } }));
   }
 }
 
@@ -1887,6 +1908,7 @@ function showSignIn(): void {
     agentsLoaded: false,
     draft: {},
     models: {},
+  usage: {},
     tasks: {},
     memories: {},
     artifacts: {},

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { providerChoices } from "../providers.ts";
 import { effortName, type ModelList, modelInfo } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { PlanUsage, USAGE_PROVIDERS } from "./PlanUsage.tsx";
 
 export interface ModelPickerValue {
   harness: string;
@@ -99,6 +100,7 @@ export function ModelPickerPanel({
               <FastSwitch info={info} value={value.fast} onChange={(next) => onChange({ fast: next })} />
             </section>
           )}
+          {harness?.ready && USAGE_PROVIDERS.has(harness.id) && <PlanUsage harness={harness.id} />}
           <ProviderNote harness={harness} switching={switching} />
         </div>
       </div>

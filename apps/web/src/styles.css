@@ -7705,3 +7705,135 @@ button.link {
     border-radius: 21px 21px 0 0;
   }
 }
+
+/* Plan usage: one bar per allowance window, with a mark where steady use would be by now. */
+
+.plan-usage {
+  --usage-fill: var(--link);
+  --usage-ahead: #b86e00;
+  --usage-full: var(--error-text);
+  padding: 0 10px 8px;
+}
+
+:root[data-theme="dark"] .plan-usage {
+  --usage-ahead: #f0b03f;
+}
+
+.plan-usage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.menu .plan-usage-heading h3 {
+  margin-inline: 0;
+}
+
+.plan-usage-heading .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.plan-usage-status {
+  margin: 2px 0 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.plan-usage-status.error {
+  color: var(--error-text);
+}
+
+.usage-row {
+  padding-top: 6px;
+}
+
+.usage-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.usage-label {
+  color: var(--muted);
+}
+
+.usage-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage-row[data-pace="ahead"] .usage-value {
+  color: var(--usage-ahead);
+}
+
+.usage-row[data-full] .usage-value {
+  color: var(--usage-full);
+}
+
+.usage-bar {
+  position: relative;
+  height: 14px;
+  cursor: default;
+}
+
+.usage-track {
+  position: absolute;
+  inset: 4px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+/* A slot cut through the track and fill, so the mark reads on any fill. It stays inside the ends. */
+.usage-track.gapped {
+  --at: clamp(3px, var(--pace), calc(100% - 3px));
+  clip-path: polygon(
+    0 0, calc(var(--at) - 2.5px) 0, calc(var(--at) - 2.5px) 100%, calc(var(--at) + 2.5px) 100%,
+    calc(var(--at) + 2.5px) 0, 100% 0, 100% 100%, 0 100%
+  );
+}
+
+.usage-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--used);
+  border-radius: 999px;
+  background: var(--usage-fill);
+}
+
+.usage-row[data-pace="ahead"] .usage-fill {
+  background: var(--usage-ahead);
+}
+
+.usage-row[data-full] .usage-fill {
+  background: var(--usage-full);
+}
+
+.usage-tick {
+  position: absolute;
+  inset-block: 1px;
+  left: clamp(3px, var(--pace), calc(100% - 3px));
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  transform: translateX(-50%);
+}
+
+.provider .plan-usage {
+  margin-top: 12px;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.provider .plan-usage h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.menu-column.side .plan-usage {
+  margin: 4px 0 2px;
+}

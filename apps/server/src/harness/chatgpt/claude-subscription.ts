@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessInfo, ModelInfo } from "@staf/protocol";
+import type { HarnessInfo, ModelInfo, ProviderUsage, UsageWindow } from "@staf/protocol";
 import { lines } from "../rpc.ts";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
@@ -56,6 +56,7 @@ export function claudeModelId(model: string): string {
 }
 
 const MIN_VERSION = "2.1.337";
+const USAGE_TIMEOUT_MS = 15_000;
 /** How much of Claude Code's own error text Staf shows. */
 const MAX_DETAIL = 500;
 const LOGIN_HINT = "Run claude auth login on the host as the user running Staf.";
@@ -102,6 +103,46 @@ export class ClaudeSubscription {
       return signedIn ? { ...base, ready: true, signedIn } : { ...base, signedIn: false, detail: LOGIN_HINT };
     } catch {
       return { ...base, detail: `Staf could not check Claude Code. ${LOGIN_HINT}` };
+    }
+  }
+
+  /**
+   * Asks Claude Code how much of the plan is used, with the `get_usage` control request that
+   * the Agent SDK sends. Claude Code reads it from the Claude account and runs no model.
+   */
+  async usage(): Promise<ProviderUsage | null> {
+    const root = mkdtempSync(join(tmpdir(), "staf-claude-usage-"));
+    const proc = Bun.spawn([
+      ...(this.command ?? ["claude"]), "-p",
+      "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+      "--setting-sources", "", "--safe-mode", "--strict-mcp-config", "--tools", "",
+      "--disable-slash-commands", "--no-session-persistence",
+    ], {
+      cwd: root,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "ignore",
+      signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
+      env: claudeEnvironment(),
+    });
+    try {
+      proc.stdin.write(JSON.stringify({ type: "control_request", request_id: "usage", request: { subtype: "get_usage" } }) + "\n");
+      await proc.stdin.flush();
+      for await (const line of lines(proc.stdout)) {
+        const row: unknown = JSON.parse(line);
+        if (!row || typeof row !== "object" || !("type" in row) || row.type !== "control_response") continue;
+        const response = "response" in row && row.response && typeof row.response === "object" ? row.response as Record<string, unknown> : {};
+        if (response.request_id !== "usage") continue;
+        if (response.subtype !== "success") {
+          throw new Error(typeof response.error === "string" ? `Claude Code could not read the plan's usage: ${response.error}` : "Claude Code could not read the plan's usage.");
+        }
+        return claudeUsage(response.response, Date.now());
+      }
+      throw new Error("Claude Code stopped before it reported the plan's usage.");
+    } finally {
+      proc.kill("SIGKILL");
+      await proc.exited;
+      rmSync(root, { recursive: true, force: true });
     }
   }
 
@@ -158,6 +199,34 @@ export class ClaudeSubscription {
       rmSync(root, { recursive: true, force: true });
     }
   }
+}
+
+/** Claude's allowance windows, in the order that Claude Code shows them. */
+const CLAUDE_WINDOWS = [
+  { id: "five_hour", label: "5-hour", windowMinutes: 5 * 60 },
+  { id: "seven_day", label: "Weekly", windowMinutes: 7 * 24 * 60 },
+] as const;
+
+/** The windows in Claude Code's answer to `get_usage`, which gives each one in percent. */
+export function claudeUsage(body: unknown, checkedAt: number): ProviderUsage | null {
+  const root = body && typeof body === "object" ? body as Record<string, unknown> : {};
+  const limits = root.rate_limits && typeof root.rate_limits === "object" ? root.rate_limits as Record<string, unknown> : null;
+  if (root.rate_limits_available !== true || !limits) return null;
+  const windows: UsageWindow[] = [];
+  for (const { id, label, windowMinutes } of CLAUDE_WINDOWS) {
+    const window = limits[id] && typeof limits[id] === "object" ? limits[id] as Record<string, unknown> : null;
+    const used = typeof window?.utilization_precise === "number" ? window.utilization_precise : window?.utilization;
+    if (typeof used !== "number" || !Number.isFinite(used)) continue;
+    const resetsAt = typeof window?.resets_at === "string" ? Date.parse(window.resets_at) : NaN;
+    windows.push({
+      id, label, windowMinutes,
+      usedPercent: Math.max(0, Math.min(100, used)),
+      ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
+    });
+  }
+  if (!windows.length) return null;
+  const plan = typeof root.subscription_type === "string" ? root.subscription_type : undefined;
+  return { harness: "claude-subscription", ...(plan ? { plan } : {}), windows, checkedAt };
 }
 
 function supportedVersion(version: string): boolean {

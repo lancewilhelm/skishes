@@ -967,6 +967,23 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         }
       }),
     },
+    "/api/harnesses/:id/usage": {
+      GET: api(async (req, _server, ctx) => {
+        const harness = options.harnesses.get(req.params.id!);
+        if (!harness) throw new ChatError(404, `Staf has no harness named "${req.params.id}".`);
+        const fresh = new URL(req.url).searchParams.get("fresh") === "1";
+        try {
+          const usage = (await harness.usage?.({ fresh })) ?? null;
+          // The plan belongs to the host owner's account, like the account name.
+          if (!usage || ctx.person.role === "owner") return json(usage);
+          const { plan: _plan, ...shared } = usage;
+          return json(shared);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new ChatError(502, `${harness.label} could not report the plan's usage. ${reason}`);
+        }
+      }),
+    },
     "/api/harnesses/:id/login": {
       POST: api(async (req, _server, ctx) => {
         if (ctx.person.role !== "owner") {

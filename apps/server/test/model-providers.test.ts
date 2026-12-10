@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { StafClient, type ModelProviderId } from "@staf/protocol";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
-import { ChatGptLoopAdapter, stripReasoningItems } from "../src/harness/chatgpt/adapter.ts";
+import { ChatGptLoopAdapter, chatGptUsage, stripReasoningItems } from "../src/harness/chatgpt/adapter.ts";
 import { ApiModelProvider } from "../src/harness/chatgpt/api-provider.ts";
-import { ClaudeSubscription } from "../src/harness/chatgpt/claude-subscription.ts";
+import { ClaudeSubscription, claudeUsage } from "../src/harness/chatgpt/claude-subscription.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { ModelProviderSettings } from "../src/model-provider-settings.ts";
 import { Store } from "../src/store.ts";
@@ -1329,6 +1329,63 @@ test("saved Claude Code aliases move to the numbered models", () => {
     expect(reopened.updateThread(fresh.id, { model: "haiku" })?.model).toBe("claude-haiku-5-5");
     reopened.close();
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Claude Subscription reads the plan's usage from Claude Code without running a model", async () => {
+  const subscription = new ClaudeSubscription(claudeFixture);
+  expect(await subscription.usage()).toEqual({
+    harness: "claude-subscription",
+    plan: "max",
+    windows: [
+      { id: "five_hour", label: "5-hour", windowMinutes: 300, usedPercent: 41.6, resetsAt: Date.parse("2026-12-10T02:30:00Z") },
+      { id: "seven_day", label: "Weekly", windowMinutes: 10080, usedPercent: 75, resetsAt: Date.parse("2026-12-13T13:00:00Z") },
+    ],
+    checkedAt: expect.any(Number),
+  });
+  // A plan without usage limits, such as an API key sign-in, reports none.
+  expect(claudeUsage({ rate_limits_available: false, rate_limits: null }, 1)).toBeNull();
+});
+
+test("ChatGPT reads the plan's usage and keeps it for a minute unless asked again", async () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-chatgpt-usage-"));
+  const store = new Store(join(root, "staf.db"));
+  let reads = 0;
+  const fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    expect(url).toBe("https://chatgpt.com/backend-api/wham/usage");
+    reads++;
+    return Response.json({
+      plan_type: "plus",
+      rate_limit: {
+        primary_window: { used_percent: 47, limit_window_seconds: 604800, reset_after_seconds: 3600, reset_at: 1796898063 },
+        secondary_window: { used_percent: 12, limit_window_seconds: 18000, reset_at: 1796870000 },
+      },
+    });
+  }) as typeof globalThis.fetch;
+  try {
+    const auth = { credentials: async () => ({ accessToken: "token", accountId: "account" }), refresh: async () => ({ accessToken: "token" }) };
+    const loop = new ChatGptLoopAdapter({ history: store, auth: auth as never, fetch });
+    const usage = await loop.usage();
+    // The shorter window comes first, as Codex shows it.
+    expect(usage).toEqual({
+      harness: "chatgpt",
+      plan: "plus",
+      windows: [
+        { id: "secondary", label: "5-hour", usedPercent: 12, resetsAt: 1796870000000, windowMinutes: 300 },
+        { id: "primary", label: "Weekly", usedPercent: 47, resetsAt: 1796898063000, windowMinutes: 10080 },
+      ],
+      checkedAt: expect.any(Number),
+    });
+    await loop.usage();
+    expect(reads).toBe(1);
+    await loop.usage({ fresh: true });
+    expect(reads).toBe(2);
+    // API providers bill by the token and report no plan usage.
+    expect(chatGptUsage({ rate_limit: { primary_window: null } }, 1)).toBeNull();
+  } finally {
+    store.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

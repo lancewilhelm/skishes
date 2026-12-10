@@ -697,6 +697,30 @@ export interface ModelInfo {
   fastNote?: string;
 }
 
+/** One allowance window of a provider plan, such as Claude's five-hour session. */
+export interface UsageWindow {
+  /** Stable within a provider, such as "five_hour" or "weekly". */
+  id: string;
+  /** Short name, such as "5-hour" or "Weekly". */
+  label: string;
+  /** How much of the window's allowance is used, from 0 to 100. */
+  usedPercent: number;
+  /** When the window starts again, in milliseconds since the epoch. */
+  resetsAt?: number;
+  /** How long the window lasts, in minutes. With resetsAt it places the even-pace mark. */
+  windowMinutes?: number;
+}
+
+/** How much of a subscription plan's allowance is used, as the provider reports it. */
+export interface ProviderUsage {
+  harness: string;
+  /** The plan, such as "pro". Shown only to the host owner. */
+  plan?: string;
+  windows: UsageWindow[];
+  /** When Staf read the usage, in milliseconds since the epoch. */
+  checkedAt: number;
+}
+
 /** What `/api/health` returns to anyone who can reach the host. Harness status needs sign-in. */
 export interface HealthInfo {
   version: string;

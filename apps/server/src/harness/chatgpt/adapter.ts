@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type TokenUsage } from "@staf/protocol";
+import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@staf/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
 import {
@@ -27,6 +27,10 @@ import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type To
 // Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
 // API at ChatGPT's Codex endpoint, with `store: false`, so Staf keeps the whole history.
 const BASE_URL = "https://chatgpt.com/backend-api/codex";
+/** Where Codex reads the plan's usage for a ChatGPT sign-in. */
+const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
+const USAGE_TTL_MS = 60_000;
+const USAGE_TIMEOUT_MS = 15_000;
 /** The models endpoint hides models that need a newer Codex than `client_version`. */
 const MODELS_CLIENT_VERSION = "99.0.0";
 const MODELS_TTL_MS = 10 * 60_000;
@@ -154,6 +158,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly startLogin?: () => Promise<LoginStart>;
 
   private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
+  private usageRead: { at: number; read: Promise<ProviderUsage | null> } | null = null;
   private runner: ScriptRunner | null = null;
   private readonly fetch: typeof fetch;
   private readonly maxRounds: number;
@@ -233,6 +238,41 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   async close(): Promise<void> {}
 
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    try {
+      return await this.runTurnOnce(request);
+    } finally {
+      // A turn spends part of the plan, so the next read asks the provider again.
+      this.usageRead = null;
+    }
+  }
+
+  /**
+   * How much of the plan's allowance is used, for ChatGPT and Claude Subscription. Reads are
+   * kept for a minute, and `fresh` asks the provider again. Returns null for providers that
+   * bill by the token.
+   */
+  async usage(options: { fresh?: boolean } = {}): Promise<ProviderUsage | null> {
+    const subscription = this.options.subscription;
+    if (!subscription && !this.options.auth) return null;
+    if (options.fresh || !this.usageRead || Date.now() - this.usageRead.at >= USAGE_TTL_MS) {
+      const read = subscription ? subscription.usage() : this.readChatGptUsage();
+      this.usageRead = { at: Date.now(), read };
+      // A failed read is not kept, so the next request tries again.
+      read.catch(() => {
+        if (this.usageRead?.read === read) this.usageRead = null;
+      });
+    }
+    return this.usageRead.read;
+  }
+
+  /** Reads the allowance windows that Codex shows, from the ChatGPT account's usage. */
+  private async readChatGptUsage(): Promise<ProviderUsage | null> {
+    const res = await this.call("GET", CHATGPT_USAGE_URL, { signal: AbortSignal.timeout(USAGE_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`ChatGPT answered HTTP ${res.status} for the plan's usage.`);
+    return chatGptUsage(await res.json(), Date.now());
+  }
+
+  private async runTurnOnce(request: TurnRequest): Promise<TurnOutcome> {
     let saved = request.sessionId ? this.options.history.loopItems(request.sessionId) : [];
     let replaceHistory = false;
     const resumed = saved.length > 0;
@@ -739,7 +779,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     options: { body?: unknown; sessionId?: string; signal?: AbortSignal } = {},
   ): Promise<Response> {
     const send = (credentials: Credentials) =>
-      this.fetch(`${BASE_URL}${path}`, {
+      this.fetch(path.startsWith("https://") ? path : `${BASE_URL}${path}`, {
         method,
         headers: {
           authorization: `Bearer ${credentials.accessToken}`,
@@ -1474,4 +1514,43 @@ async function readHttpFailure(res: Response, label: string, isApiProvider: bool
         ? `ChatGPT's usage limit is reached. ${detail}`.trim()
         : `ChatGPT answered HTTP ${res.status}. ${detail}`.trim();
   return new ProviderHttpError(message, { status: res.status, body: raw, code, retryAfterMs });
+}
+
+/** The allowance windows in a ChatGPT usage answer. Codex calls them primary and secondary. */
+export function chatGptUsage(body: unknown, checkedAt: number): ProviderUsage | null {
+  const root = body && typeof body === "object" ? body as Record<string, unknown> : {};
+  const limits = root.rate_limit && typeof root.rate_limit === "object" ? root.rate_limit as Record<string, unknown> : {};
+  const windows: UsageWindow[] = [];
+  for (const key of ["primary_window", "secondary_window"]) {
+    const raw = limits[key];
+    if (!raw || typeof raw !== "object") continue;
+    const window = raw as Record<string, unknown>;
+    if (typeof window.used_percent !== "number" || !Number.isFinite(window.used_percent)) continue;
+    const seconds = typeof window.limit_window_seconds === "number" ? window.limit_window_seconds : undefined;
+    const minutes = seconds && seconds > 0 ? Math.round(seconds / 60) : undefined;
+    windows.push({
+      id: key === "primary_window" ? "primary" : "secondary",
+      label: minutes ? windowLabel(minutes) : key === "primary_window" ? "Primary" : "Secondary",
+      usedPercent: clampPercent(window.used_percent),
+      ...(typeof window.reset_at === "number" && window.reset_at > 0 ? { resetsAt: window.reset_at * 1000 } : {}),
+      ...(minutes ? { windowMinutes: minutes } : {}),
+    });
+  }
+  if (!windows.length) return null;
+  windows.sort((a, b) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity));
+  return { harness: "chatgpt", ...(typeof root.plan_type === "string" ? { plan: root.plan_type } : {}), windows, checkedAt };
+}
+
+/** A window's name from its length, such as "5-hour" or "Weekly". */
+export function windowLabel(minutes: number): string {
+  const days = minutes / (24 * 60);
+  if (days >= 28) return "Monthly";
+  if (Math.abs(days - 7) < 0.5) return "Weekly";
+  if (days >= 1 && Number.isInteger(days)) return `${days}-day`;
+  const hours = Math.round(minutes / 60);
+  return hours >= 1 ? `${hours}-hour` : `${minutes}-minute`;
+}
+
+export function clampPercent(value: number): number {
+  return Math.max(0, Math.min(100, value));
 }

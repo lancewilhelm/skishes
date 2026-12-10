@@ -57,6 +57,7 @@ import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
+import { PlanUsage, USAGE_PROVIDERS } from "./PlanUsage.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
@@ -274,6 +275,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
           <button type="button" className="button" onClick={() => void loadHarnesses()}>Refresh status</button>
         </div>
       )}
+      {harness.ready && USAGE_PROVIDERS.has(harness.id) && <PlanUsage harness={harness.id} refresh />}
       {pendingCode && (
         <p className="field-note">
           In the page that opened (<a href={pendingCode.url} target="_blank" rel="noreferrer">{pendingCode.url}</a>), enter

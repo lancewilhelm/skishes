@@ -416,6 +416,15 @@ Each slice is used live before the next one starts.
        does not report fast mode. The OpenAI API, OpenRouter, and local models offer no
        levels yet. Fast mode is off by default, because it costs more (see
        [agents.md](agents.md)).
+     - **Plan usage.** ChatGPT and Claude Subscription report how much of the plan's
+       allowance is used in each window, such as Claude's 5-hour and weekly windows.
+       ChatGPT reads it from `https://chatgpt.com/backend-api/wham/usage`, the request that
+       Codex makes. Claude Subscription sends Claude Code the Agent SDK's `get_usage`
+       control request, which runs no model. The host keeps a reading for a minute and
+       drops it after each turn. `GET /api/harnesses/:id/usage` returns it, and
+       `?fresh=1` asks the provider again. Only the host owner sees the plan's name. The
+       model picker and **Settings → Providers** show each window as a bar, with a mark
+       where steady use would be by now.
      - **Changing the model or provider during a conversation.**
        - Another model, level, or fast setting on the same provider applies from the next
          message, in the same harness session.

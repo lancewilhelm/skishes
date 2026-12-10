@@ -15,6 +15,25 @@ if (args.includes("auth")) {
 
 assert.equal(args[args.indexOf("--tools") + 1], "");
 assert(args.includes("--safe-mode") && args.includes("--no-session-persistence"));
+if (!args.includes("--settings")) {
+  // A usage check sends the Agent SDK's get_usage control request and runs no model.
+  for await (const line of console) {
+    const request = JSON.parse(line);
+    assert.deepEqual(request.request, { subtype: "get_usage" });
+    console.log(JSON.stringify({ type: "control_response", response: {
+      subtype: "success", request_id: request.request_id, response: {
+        subscription_type: "max",
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 42, utilization_precise: 41.6, resets_at: "2026-12-10T02:30:00.000000+00:00" },
+          seven_day: { utilization: 75, resets_at: "2026-12-13T13:00:00.000000+00:00" },
+          seven_day_opus: null,
+        },
+      },
+    } }));
+  }
+  process.exit(0);
+}
 const file = args[args.indexOf("--settings") + 1]!;
 assert.equal(statSync(file).mode & 0o777, 0o600);
 const settings = JSON.parse(readFileSync(file, "utf8"));
