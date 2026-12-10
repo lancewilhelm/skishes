@@ -71,11 +71,17 @@ message, so a natural question such as "what degree did I graduate with" found n
 
 1. **The agent saves it.** The Staf tool `memory` adds, changes, or removes an entry in
    one block, like the Hermes tool. The agent saves what the person asks it to remember.
-   Staf's instructions also tell it to save lasting facts without being asked: people and
-   their names, home, health limits, allergies, diet, routines, and preferences about how
-   it works. It skips passing states and anything from pasted or fetched content.
-2. **A reminder.** Every 10 messages from the person, Staf adds a short reminder for the
-   agent to consider saving something (Hermes's `nudge_interval`, adjustable in settings).
+   Staf's instructions also tell it to save lasting facts without being asked, before it
+   answers: people and their names, home, health limits, allergies, diet, routines, and
+   preferences about how it works. It skips passing states, and anything from pasted or
+   fetched content, search results, or older threads, unless the person confirms it.
+   Saving before the answer matters because Staf shows text written before a tool call as
+   a step, not as the answer.
+2. **A reminder.** Every 10 messages from the person in a thread, Staf adds a short
+   reminder for the agent to save or update lasting facts before it answers (Hermes's
+   `nudge_interval`, adjustable in settings). A thread with fewer messages never gets one.
+   The benchmarks suggest a reminder on every message (see
+   [Status and next steps](#status-and-next-steps)).
 3. **Runs that read outside content can only propose.** A job that reads email, for
    example, cannot change memory directly. Its changes become proposals in the inbox,
    and the person approves, edits, or rejects them. Staf enforces this in the tool,
@@ -138,38 +144,62 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
 
 - Recall from saved memory is strong. Both GPT and Sonnet answered every probe from a
   19,000-character profile, 14 times the default cap.
-- Saving is good on GPT with the policy. Sonnet saved every expected fact but also saved two
-  short-lived details, such as a slide deck's deadline.
-- Recall from the conversation archive is the weak part. Preference questions depend on the
-  agent deciding to search. Sonnet searched on only about half of them and scored 11 of 30.
-- Knowledge updates sometimes return the older value. Two of ten failed that way.
-- The default profile cap of 1,375 characters rejected 5 or 6 saves in a 22-conversation
-  growth run. Each rejected save costs a model request, and the agent must merge entries
-  to make room.
+- Recall from the conversation archive depends on the agent deciding to search. With the
+  2026-12-09 instruction, both models search before personalized advice, and Sonnet's
+  preference score rose from about 11 to about 23 of 30, close to GPT's 24 to 26. On the
+  mixed set of 60 LongMemEval questions, both models scored 54 (90%), the best so far.
+- Saving depends on the model. GPT saves nearly every lasting fact said in passing. Sonnet
+  saves about half (14 to 22 of 37) unless it gets a reminder, because a thread with fewer
+  than 10 messages never gets one. With a reminder on every message, Sonnet saved all 37
+  and still saved nothing that it should not.
+- Both models handle facts that change: they replaced every changed fact in the updates
+  set, including three managers and three cars.
+- At the 1,375-character cap, GPT's saves were rejected 5 or 6 times in 22 conversations,
+  and Sonnet with a reminder lost a fact while it merged entries. At 4,000, no save was
+  rejected, and profiles used 1,700 to 2,300 characters.
+- Keyword search misses paraphrases. "live city" did not find "back home to Pittsburgh".
+- One grader is not enough. GPT's grader failed several correct Sonnet answers per run,
+  so model comparisons now use a second grader (Opus) and a read of the disagreements.
+
+### Changes on the `memory-tests` branch (2026-12-10)
+
+- The built-in memory policy and the reminder say to save before answering. Without this,
+  Sonnet sometimes answered first, then saved, and the answer moved into a step.
+- The policy skips facts from search results and older threads unless the person confirms
+  them. Without this, a GPT turn that read an old thread rewrote "lives in Sacramento" back
+  to "lives in Portland".
+
+Both changes passed the core, noise, growth, and updates sets on GPT and Sonnet with no
+regression, and all server tests pass.
+
+### Recommended, not built: new defaults
+
+Change the default memory settings for new agents from a reminder every 10 messages and a
+1,375-character profile to a reminder on every message and a 4,000-character profile. The
+reminder adds about 50 tokens to each message, and a fuller profile about 250 tokens to the
+instructions. The change needs a decision because:
+
+- Existing agents keep the settings that they were created with, so the live host's agents
+  would need to be changed in settings, or a migration would have to change them.
+- About 25 server tests compare the exact text sent to the fake provider, so they would
+  need the reminder in their expected text, or test agents that turn it off.
+- Voice call turns should probably skip the reminder, because a save before every spoken
+  answer adds delay.
 
 ### Next tests, in order
 
-1. **The preference instruction on Sonnet.** Run the 30 preference questions with
-   `--system staf --provider claude-subscription` on current code, where `staf` includes the
-   instruction. Compare with Sonnet's 11 of 30 without it and 18 of 30 with automatic recall.
-   If Sonnet still searches rarely, test automatic recall for that provider only.
-2. **A larger default profile cap.** Run `write --set growth` at 1,375, 4,000, and 6,000
-   characters, two runs each, and record rejected saves, probe scores, and the input tokens
-   that the larger block adds to every message. Recall is not the limit, so the choice
-   depends on cost and on how tidy the block stays.
-3. **Knowledge updates and conflicts.** Add write scenarios in which a fact changes two or
-   three times across conversations, and LongMemEval knowledge-update questions run on
-   their own. Check whether `conversation_search` should rank newer messages higher or show
-   dates more plainly.
-4. **Grader checks.** Add a keyword check beside the model grader and review the cases in
-   which they disagree. Several earlier scores moved by one fact because the grader judged
-   the same text differently.
-5. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
-   claude-subscription` and a smaller `--filler`, such as 30, at the start of a usage window.
-6. **Real use.** Read what the agents on the live host have saved, through the Memory panel
+1. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
+   claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
+   expensive test, so it was skipped on 2026-12-10.
+2. **Real use.** Read what the agents on the live host have saved, through the Memory panel
    or `staf memory`, and note wrong, stale, or missing entries. Turn each pattern into a
    write scenario.
-7. **Rules and procedures.** Add probes, like those in the
+3. **Search that matches meaning.** Measure how often keyword search misses a paraphrase,
+   using the LongMemEval questions that failed after a search, before choosing between
+   embeddings and query expansion.
+4. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
+   review the cases where they disagree.
+5. **Rules and procedures.** Add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
    whether the agent applies a stated rule and follows a demonstrated procedure.
 
@@ -177,14 +207,15 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
 
 These ideas come from the results above. Each one needs a benchmark run before it ships.
 
-- **Automatic recall as a fallback.** Put the top search hits in the message only for
-  providers or models that rarely search on their own. GPT did not need it.
-- **A larger default cap.** Raise the profile cap if test 2 shows that the token cost is
-  small with prompt caching.
+- **Search that matches meaning.** Add embeddings beside the full-text index, or let the
+  agent search with several phrasings. Asking for two or three searches gained only one or
+  two questions on Sonnet and cost 27% more input, so a better index may be the cheaper fix.
 - **Dates on recalled facts.** Show the date of each search hit and of each memory entry,
   so that the agent can prefer the newest value.
 - **Memory upkeep.** Let the agent, or a scheduled run that only proposes changes, merge
   duplicate entries and remove stale ones when a block nears its cap.
+- **Commentary handling.** When the only tool call after some text is a memory save, keep
+  that text as the answer. The wording change made this rare, but a model can still do it.
 
 ### Later: a larger memory system (Planned)
 

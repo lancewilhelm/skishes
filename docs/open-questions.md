@@ -39,19 +39,19 @@ is unavailable and the agent needs to ask. See the
 [findings](research/agent-benchmark-findings.md#look-before-asking) and
 [rerun instructions](benchmark.md#try-looking-up-details-before-asking).
 
-## How large should the default memory profile be?
+## Should new agents get a memory reminder on every message and a larger profile?
 
-**Why it matters.** The "About you" block is capped at 1,375 characters, the Hermes
-default. A small cap keeps every message cheap, but it makes the agent merge or drop entries
-as it learns more about a person.
+**Why it matters.** The reminder comes every 10 messages in a thread, so a short chat never
+gets one, and the "About you" block is capped at 1,375 characters, the Hermes default.
 
-**What we know.** GPT and Sonnet both recalled every probed fact from a 19,000-character
-profile. In a 22-conversation growth run at the default cap, 5 or 6 saves were rejected for
-lack of room. With caps of 4,000 and 20,000 characters, the agent used only about 1,600.
-See [memory-benchmarks.md](memory-benchmarks.md).
+**What we know.** Without a reminder, Sonnet saved only 14 to 22 of 37 facts said in
+passing. With a reminder on every message, it saved all 37 and nothing that it should not.
+At the 1,375 cap, saves were rejected and one fact was lost in a merge. At 4,000, no save
+was rejected, and profiles used 1,700 to 2,300 characters. The reminder adds about 50 tokens
+to each message. See [memory.md](memory.md#recommended-not-built-new-defaults).
 
-**What would settle it.** Growth runs at 1,375, 4,000, and 6,000 characters that record
-rejected saves, probe scores, and the input tokens that the block adds to each message.
+**What would settle it.** The host owner decides whether the token cost is worth it, and
+whether existing agents should change too, through settings or a migration.
 
 ## How should old memory entries be retired?
 
@@ -64,21 +64,12 @@ answer, and the archive that `conversation_search` reads keeps growing.
 - A scheduled run proposes merges and removals for the person to approve.
 - Entries carry dates, and the agent prefers the newest value.
 
-**What would settle it.** Write scenarios in which a fact changes several times, and a
-review of what agents on the live host have saved after a few weeks.
+**What we know.** In the updates set, GPT and Sonnet replaced every fact that changed two
+or three times. One GPT turn rewrote a newer fact with an older one that it found in an old
+thread, which the policy now forbids.
 
-## Should Staf add search results to the message automatically?
-
-**Why it matters.** Recall from past conversations works only when the agent decides to
-search. Sonnet searched on about half of the preference questions and scored 11 of 30.
-
-**What we know.** On GPT, the search instruction and automatic recall raised preference
-scores by about the same amount, but automatic recall lost two multi-session questions.
-On Sonnet, automatic recall raised the score to 18 of 30. The search instruction that
-shipped on 2026-12-09 has not been tested on Sonnet.
-
-**What would settle it.** The Sonnet preference run with the shipped instruction, the
-first test in [memory.md](memory.md#next-tests-in-order).
+**What would settle it.** A review of what agents on the live host have saved after a few
+weeks.
 
 ## Can an agent swap an app's folder while Staf reads or writes it?
 

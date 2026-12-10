@@ -34,6 +34,9 @@ bun scripts/memory-bench/run.ts write --set core --provider claude-subscription
 bun scripts/memory-bench/run.ts write --set growth --control             # probes only, with no history
 bun scripts/memory-bench/run.ts regrade-write <results folder>          # grade a write run again
 bun scripts/memory-bench/run.ts regrade-long <results folder>           # grade a long-thread run again
+bun scripts/memory-bench/run.ts regrade-lme <results folder> --judge-provider claude-subscription --judge-model claude-opus-5-5
+bun scripts/memory-bench/run.ts write --set updates --provider claude-subscription
+bun scripts/memory-bench/quota.ts                                       # how much of each plan is used
 ```
 
 `bun run memory-bench -- <suite> [options]` runs the same script from the repository root.
@@ -55,6 +58,21 @@ Results go to `~/.cache/staf-memory-bench/results/<label>-<time>/`:
 ChatGPT limits bursts of requests. A turn that ChatGPT limits is deleted and sent again
 after a wait of one minute, then two, four, and so on. Run one benchmark at a time with
 `--concurrency 2` or less. With more, the waits make the run slower, not faster.
+
+`quota.ts` prints the usage windows that each plan reports. On 2026-12-10, both readings
+stayed the same for hours of runs, so they can lag far behind. Claude runs stop with an
+error at the usage limit and need a new run after the window resets.
+
+### Two graders
+
+A single grader is not enough to compare models. On 2026-12-10, `gpt-6.1-terra` and Opus 5.5
+agreed within one question on every GPT preference run, but GPT's grader failed 4 or 5 Sonnet
+answers per run that a person reading them would pass. Sonnet's answers are longer, and the
+detail that the rubric asks for is often in the middle. `regrade-lme` grades a LongMemEval
+run again with a second grader, saves its verdicts beside the run, and lists the questions
+on which the graders disagree. For the write benchmark, copy the run's `results.json` and
+`meta.json` to a new folder and run `regrade-write` on the copy, because it rewrites
+`results.json`. Report both graders, and read the disagreements before drawing conclusions.
 
 ## LongMemEval-S
 
@@ -79,6 +97,7 @@ grade the answers.
 | `staf` | Staf as it is: `memory`, `conversation_search`, and `read_thread` |
 | `staf-nudge` | `staf`, plus an instruction to search for the person's tastes before recommending anything |
 | `staf-recall` | `staf`, plus the top 5 `conversation_search` hits for the question at the start of the message |
+| `staf-broad` | `staf`, plus an instruction to run two or three searches with different words and read the best thread |
 
 Since 2026-12-09, Staf's built-in instructions contain the `staf-nudge` instruction whenever
 conversation search is on. On current code, `staf` already includes it, and `staf-nudge`
@@ -123,8 +142,20 @@ details.
 | `current` | Staf as it is: its built-in instructions, the memory tool, and a reminder every 10 messages |
 | `policy` | A memory policy in the agent's AGENTS.md that says to save lasting facts without being asked |
 | `nudge-every` | Staf's memory reminder on every message from the person |
+| `broad-policy` | `current`, plus a longer list of what counts as a lasting fact in AGENTS.md |
 
 The scenarios, facts, and probes are in `scripts/memory-bench/write.ts`.
+
+### Facts that change
+
+`write --set updates` has 12 conversations that move further into the past in order, from
+60 days ago to 5 days ago. Five facts change two or three times: the person's manager (Dana,
+then Luis, then Priya), their job, the day they swim, their car (a Civic, then a bike, then a
+Kia EV6), and their caffeine habit. A second dog adds to the first instead of replacing it,
+a birthday is corrected ("I misspoke"), and a week of work from Denver should not replace
+home in Pittsburgh. Nine probes ask for the newest value, mostly without naming it, and one
+asks who the manager was before the current one. With no history, none of the probes pass.
+The scenarios are in `scripts/memory-bench/updates.ts`.
 
 ### Growth and long conversations
 
@@ -446,7 +477,7 @@ On the mixed set of 60 questions (10 of each type), with gpt-6.1-terra at medium
 - Automatic recall made GPT search less often. On the mixed set, it lost two multi-session
   questions, where one search for the question's words is not enough.
 - Sonnet scored much lower than GPT on preferences, and automatic recall helped it more.
-  **The instruction has not been tested on Sonnet.** That is the most direct gap.
+  The instruction was tested on Sonnet on 2026-12-10, in the section below.
 - The mixed `staf` run scored 3 of 10 preference questions, below the 5 and 7 of the two
   earlier repeats on the same questions. Single runs of ten questions vary by that much.
 
@@ -500,6 +531,134 @@ and the memory tool off. All turns completed.
   window and a smaller `--filler`.
 
 Raw results are under `~/.cache/staf-memory-bench/overnight-2026-12-08/big-*`.
+
+### 2026-12-10: Sonnet on preferences, with two graders
+
+These runs used Sonnet 5.5 through Claude Subscription on the 30 preference questions, with
+code that includes the search instruction from 2026-12-09. GPT's grader is `gpt-6.1-terra`.
+The second grader is Opus 5.5 (`regrade-lme`). "Both" counts answers that both graders passed.
+
+| Model | System | Code | GPT grader | Opus grader | Both | Searched at least once |
+|---|---|---|---:|---:|---:|---:|
+| Sonnet | `staf` | before the instruction | 11 | 13 | 10 | 57% |
+| Sonnet | `staf-recall` | before the instruction | 18 | 18 | 15 | 37% |
+| Sonnet | `staf` | with the instruction | 19 | 24 | 18 | 100% |
+| Sonnet | `staf-broad` | with the instruction | 21 | 25 | 20 | 100% |
+| gpt-6.1-terra | `staf`, two runs | before the instruction | 19, 21 | 19, 20 | 19, 20 | 90% |
+| gpt-6.1-terra | `staf-nudge`, two runs | before the instruction | 26, 24 | 27, 24 | 26, 23 | 100% |
+| gpt-6.1-terra | `staf-recall`, two runs | before the instruction | 26, 25 | 25, 24 | 25, 24 | 97% |
+
+- The instruction works on Sonnet. It now searches before every preference answer, and its
+  score rose from about 11 to about 23.
+- The graders agreed within one question on every GPT run. On Sonnet's runs with the
+  instruction, they disagreed on 6 or 7 answers each. A person read the 7 disagreements in
+  the `staf` run: GPT's grader was wrong on 4, Opus was wrong on 1, and 2 were borderline.
+  That puts Sonnet at about 23 of 30, close to GPT's 24 to 26.
+- `staf-broad` asks for two or three searches with different words. It gained one or two
+  answers, which is within the noise of one run, and used 27% more input tokens (22,435 a
+  question against 17,669). It did not ship.
+- Sonnet's remaining misses come from one narrow search. "phone battery" did not find the
+  earlier message about a power bank.
+
+Raw results are under `~/.cache/staf-memory-bench/results/son-pref-*`. Each regraded run has
+a `regrade-claude-subscription-claude-opus-5-5.jsonl` file beside its results.
+
+### 2026-12-10: the mixed set on both models
+
+Both models answered the same 60 questions (10 of each type) with `--system staf` on the
+`memory-tests` branch, which includes the search instruction and the new memory wording.
+
+| Type | gpt-6.1-terra | Sonnet |
+|---|---:|---:|
+| Single-session user | 9 / 10 | 10 / 10 |
+| Single-session assistant | 10 / 10 | 10 / 10 |
+| Preference | 9 / 10 | 7 / 10 |
+| Multi-session | 8 / 10 | 8 / 10 |
+| Knowledge update | 8 / 10 | 10 / 10 |
+| Temporal reasoning | 10 / 10 | 9 / 10 |
+| **Total, GPT grader** | **54 / 60** | **54 / 60** |
+| Total, Opus grader | 54 / 60 | 53 / 60 |
+| Searched at least once | 100% | 100% |
+| Average input tokens | 10,348 | 17,999 |
+
+Both scores are the best on this sample so far. The earlier best was 52 of 60, with GPT.
+Both models searched before every answer. Sonnet read more threads (0.72 a question against
+GPT's 0.53 on 2026-12-08) and wrote longer answers, so it used about 75% more input.
+
+Raw results are under `~/.cache/staf-memory-bench/results/son-mix-*` and `gpt-mix-*`.
+
+### 2026-12-10: what Sonnet saves, and the memory reminder
+
+The growth set has 22 one-message conversations. Staf's memory reminder counts the person's
+messages in one thread, so at the default of every 10 messages, a one-message conversation
+never gets a reminder. Real chats are often short in the same way. These runs graded probes
+with GPT's grader. The last column gives Opus's count where it was run.
+
+| Model | Setup | Facts said in passing, saved (of 37) | Conversations with no save | Rejected saves | Profile at the end | Probes (of 40) |
+|---|---|---:|---:|---:|---:|---:|
+| gpt-6.1-terra | reminder every 10, cap 1,375 (2026-12-08, two runs) | 34, 33 | 0, 0 | 5, 6 | 1,367, 1,374 | 39, 38 |
+| Sonnet | reminder every 10, cap 1,375 | 21 | 9 | 0 | 998 | 39 |
+| Sonnet | reminder every 10, cap 4,000 | 14 | 13 | 0 | 1,073 | 37 |
+| Sonnet | `broad-policy`, cap 1,375 | 22 | 9 | 1 | 1,374 | 38 |
+| Sonnet | reminder on every message, cap 1,375 | 33 | 2 | 2 | 1,343 | 37 |
+| Sonnet | reminder on every message, cap 4,000 | 33 | 2 | 0 | 1,796 | 35 |
+| Sonnet | the same, with "save before you answer" | 37 | 0 | 0 | 2,318 | 39 |
+| Sonnet | the same, with the final wording | 37 | 0 | 0 | 1,816 | 38 (Opus: 39) |
+| gpt-6.1-terra | reminder on every message, cap 4,000, final wording | 36 | 0 | 0 | 1,721 | 39 (Opus: 39) |
+| Sonnet | reminder every 10, cap 1,375, final wording | 17 | 11 | 0 | 1,063 | 40 |
+
+- Without a reminder, Sonnet saved only about half of the facts said in passing, and the
+  number varied from run to run (14 to 22). A larger cap or a longer list of what to save
+  did not change that. Sonnet never came near the cap, so the cap was not the reason.
+- A reminder on every message brought Sonnet to GPT's level: 33 facts at first, and all 37
+  after the wording change. On the noise set, the same reminder saved all 3 buried facts and
+  none of the 7 items that should not be saved, and all 5 probes passed.
+- At the 1,375 cap with the reminder, Sonnet filled the block and lost the diabetes fact
+  while it merged entries. At 4,000, no save was rejected, and the profile used 1,700 to
+  2,300 characters.
+- Probe scores barely moved, because Sonnet searches past conversations when a probe needs
+  a fact that it did not save. Saved memory matters most when the agent does not think to
+  search: the 4,000-cap run without a reminder failed the lactose and cilantro probes, which
+  it had neither saved nor searched for.
+- The reminder adds about 200 bytes to each message, and a full 4,000-character profile
+  adds about 1,000 bytes to the instructions. Each save is also one more model request. GPT's
+  average input rose from about 3,200 to 5,200 tokens a turn. Sonnet's did not rise.
+
+Two problems came up along the way, and the final wording fixes both:
+
+1. **The answer moved into a step.** Staf treats text before a tool call as commentary. With
+   a reminder on every message, Sonnet often wrote its answer and then saved, so the answer
+   became a step and the reply said only "I've suggested several options above." This
+   happened in 6 of 62 turns at first. With "before you answer" in the built-in policy and in
+   the reminder, it happened in 2 of 62 turns, and in none of the 83 turns of the final runs.
+2. **A search result overwrote a newer fact.** On the flying probe, GPT read an older thread
+   from before the person moved, and updated "lives in Sacramento" to "lives in Portland".
+   The policy now skips facts from search results and older threads unless the person
+   confirms them. No later run rewrote memory from search.
+
+Raw results are under `~/.cache/staf-memory-bench/results/son-growth-*` and
+`gpt-growth-*`.
+
+### 2026-12-10: facts that change
+
+The new `updates` set, graded by GPT's grader and by Opus.
+
+| Model | Setup | Facts said in passing, saved (of 9) | Updates saved (of 10) | Replaced facts removed (of 10) | Probes (of 9), GPT / Opus |
+|---|---|---:|---:|---:|---|
+| Sonnet | reminder every 10, cap 1,375 | 4 | 10 | 10 | 8 |
+| gpt-6.1-terra | reminder every 10, cap 1,375 | 9 | 10 | 10 | 9 |
+| Sonnet | reminder on every message, cap 4,000, final wording | 8 | 10 | 10 | 8 / 8 |
+| gpt-6.1-terra | reminder on every message, cap 4,000, final wording | 9 | 10 | 10 | 9 / 9 |
+
+- Both models replaced every fact that changed, including three managers and three cars,
+  and kept the corrected birthday. Neither treated the week in Denver as a move.
+- Sonnet's one failure in the first run came from keyword search. It searched "live city
+  dentist neighborhood", but the message said "back home to Pittsburgh", and no word matched.
+  It had not saved the home city either. Search that matches meaning, not only words, would
+  catch this.
+- The previous-manager probe passed in every run, from saved memory or from search.
+
+Raw results are under `~/.cache/staf-memory-bench/results/*updates*`.
 
 ### Tests that would help choose a memory design
 

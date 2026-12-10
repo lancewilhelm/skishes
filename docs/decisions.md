@@ -49,6 +49,28 @@ same format means that skills from those projects install in Staf unchanged.
 - **Staf records each installed skill's source,** with the commit or release and a hash of
   the files, so that **Update** can fetch it again and say whether anything changed.
 
+## 2026-12-10. Agents save memory before answering, and never from search results
+
+Staf's built-in memory policy and its memory reminder now tell the agent to save before it
+writes its answer. The policy also tells it to skip facts from search results and older
+threads unless the person confirms them, as it already skipped pasted and fetched content.
+
+Why: Staf shows text written before a tool call as a step. With a reminder on every message,
+Sonnet often answered first and then saved, and 6 of 62 turns lost their answer to a step.
+With the new wording, none of the 83 turns in the final runs did. In another run, a GPT turn
+read an old thread and rewrote "lives in Sacramento" back to "lives in Portland". The
+memory benchmarks found no regression on either model.
+
+## 2026-12-10. No automatic recall for preference questions
+
+Staf keeps the 2026-12-09 instruction to search before personalized advice and does not add
+search results to messages automatically.
+
+Why: the question was whether Sonnet, which searched on only about half of the preference
+questions, needed automatic recall. With the instruction, Sonnet searched on every one, and
+its score rose from about 11 to about 23 of 30, close to GPT's. Automatic recall reached
+18 on Sonnet, and on GPT it lost two multi-session questions.
+
 ## 2026-12-10. Add a bubble style for bot avatars, drawn as solids in SVG
 
 A bot can now be drawn in a **Bubble** style: a glossy body that turns in three
