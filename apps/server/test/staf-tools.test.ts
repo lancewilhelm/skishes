@@ -8,7 +8,7 @@ import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
-import { isQuietAgentReply, NO_AGENT_REPLY } from "../src/chat.ts";
+import { isQuietAgentReply, NO_AGENT_REPLY, splitAgentNote } from "../src/chat.ts";
 import { buildFtsQuery, Store } from "../src/store.ts";
 import { callTool, toolNames } from "./fixtures/staf-tools.ts";
 
@@ -1486,6 +1486,14 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     expect(isQuietAgentReply(`${NO_AGENT_REPLY} because nothing changed`)).toBe(false);
   });
 
+  test("splitAgentNote separates the message for the person from the note to the caller at the last marker", () => {
+    expect(splitAgentNote("Brief.\n\nSTAF_NOTE_TO_AGENT\nSent it.")).toEqual({ message: "Brief.", note: "Sent it." });
+    expect(splitAgentNote("Brief.\n**STAF_NOTE_TO_AGENT:** Sent it.")).toEqual({ message: "Brief.", note: "Sent it." });
+    expect(splitAgentNote("Only a brief.")).toEqual({ message: "Only a brief.", note: null });
+    expect(splitAgentNote("Brief.\nSTAF_NOTE_TO_AGENT")).toEqual({ message: "Brief.", note: null });
+    expect(splitAgentNote("Says STAF_NOTE_TO_AGENT mid-line.")).toEqual({ message: "Says STAF_NOTE_TO_AGENT mid-line.", note: null });
+  });
+
   test("handles normal replies, quiet STAF_NO_REPLY turns, memory proposals, surfaced approvals, cycles/depth, and person isolation", async () => {
     type TurnHandler = (req: TurnRequest) => Promise<TurnOutcome>;
     const handlers = new Map<string, TurnHandler>();
@@ -1627,12 +1635,12 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     // Nora returns quiet STAF_NO_REPLY on FYI turns, and a real reply otherwise.
     handlers.set(nora.id, async (req) => {
       if (req.input.includes("deliver-user")) {
-        expect(req.instructions).toContain("Staf will post your reply to the person in your own chat with them");
+        expect(req.instructions).toContain("Staf will post your message to the person in your own chat with them");
         req.emit({
           type: "activity",
           activity: { id: "nora-search", kind: "search", title: "Searched the web: forecast", status: "done", startedAt: Date.now() },
         });
-        req.emit({ type: "text", text: "Rain after 3 PM. Take an umbrella." });
+        req.emit({ type: "text", text: "Rain after 3 PM. Take an umbrella.\n\nSTAF_NOTE_TO_AGENT\nSent the rain brief." });
         return { status: "completed" };
       }
       if (req.input.includes("FYI")) {
@@ -1809,8 +1817,11 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       });
       expect(briefRes.kind).toBe("success");
       if (briefRes.kind === "success") {
-        expect(briefRes.data).toMatchObject({ replied: true, postedToUser: true, reply: "Rain after 3 PM. Take an umbrella." });
-        expect(briefRes.data.note).toContain("Do not repeat or rewrite it");
+        // The caller reads Nora's note to it, not the message that went to the person.
+        expect(briefRes.data).toMatchObject({ replied: true, postedToUser: true, reply: "Sent the rain brief." });
+        expect(briefRes.data.note).toContain("note to you");
+        expect(briefRes.activity?.delegation?.reply).toBe("Sent the rain brief.");
+        expect(app.store.getMessage(briefRes.data.messageId as string)?.text).toBe("Sent the rain brief.");
         expect(briefRes.activity?.delegation).toMatchObject({
           threadId: briefRes.data.threadId,
           messageId: briefRes.data.messageId,
@@ -1887,9 +1898,9 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     const noraFeedBefore = await client.getFeed(nora.id);
     await client.sendMessage(noraFeedBefore.thread.id, "What did you tell me about the rain?");
     await app.chat.idle();
-    expect(seenInputs.get(nora.id)?.at(-1)).toContain(
-      "Your reply, which Staf also posted to the person in this chat: Rain after 3 PM. Take an umbrella.",
-    );
+    const noraFeedPrompt = seenInputs.get(nora.id)?.at(-1) ?? "";
+    expect(noraFeedPrompt).toContain("Staf posted your message to the person in this chat: Rain after 3 PM. Take an umbrella.");
+    expect(noraFeedPrompt).toContain("Your note to Director: Sent the rain brief.");
 
     const staleCard = app.chat.postCard(
       nora.id,

@@ -9,18 +9,19 @@ On a speakerphone, the agent's voice from the speaker reached the microphone and
 stopped the agent mid-reply. Browser echo cancellation reduces that echo but does not
 remove it, and Staf treated any sound above a low level for 120 ms as the person
 talking. Now, while the agent speaks, Staf needs 320 ms of speech that is well above
-the echo level it measures during playback. Staf lowers the agent's voice instead of
-stopping it. When the transcript matches what the agent just said, Staf drops it as
-echo and restores the volume. **Tap to interrupt** ignores the microphone during
+the echo level it measures during playback. Staf pauses the agent's voice. When the
+transcript matches what the agent just said, Staf drops it as echo and resumes the
+agent where it paused. (Lowering the agent's volume instead meant that the person heard
+the agent keep talking under them, which felt like being talked over.) **Tap to interrupt** ignores the microphone during
 playback for rooms where that is not enough. Both modes have a **Stop** button.
 
 A person on a call who is not looking at the screen had no sign that the agent was
 working. Each spoken turn now tells the agent that it is in a call and asks for one
 sentence about what it will do before tool calls or long work. Staf speaks that
 sentence as soon as it arrives. The note goes with the turn, not the instructions, so
-the cached instructions stay the same. Staf also plays a tone when it sends the
-person's words, says "One moment." after 6 quiet seconds, and gives a short update
-about every 20 seconds. Staf writes these updates itself instead of asking a model,
+the cached instructions stay the same. Staf also says "One moment." after 6 quiet
+seconds and gives a short update about every 20 seconds. A tone when Staf sent the
+person's words was tried and removed, because it sounded like a notification. Staf writes these updates itself instead of asking a model,
 which adds no cost or delay. The person can turn them off.
 
 Calls also read text that the loop moves into a note step when a tool starts. Before,
@@ -47,7 +48,12 @@ showed the intel agent's steps.
 Now `message_agent` takes `deliver: "caller" | "user"`. With `"user"`, Staf also posts the
 reply as the contacted agent's own message in the person's feed with it, with its steps and
 files, and notifies the person as for any answer. The contacted agent is told that its reply
-goes to the person. The coordinator gets the text and a note not to repeat or rewrite it.
+goes to the person. It writes that message, then a `STAF_NOTE_TO_AGENT` line and a short note
+to the coordinator. Staf posts the message and gives the coordinator only the note, the way a
+colleague who was asked to send something reports back that it went out. A second copy of the
+message would also cost the coordinator its tokens again on this turn and on every later turn
+of its session. Splitting one answer costs a few extra output tokens, where a second turn or a
+generated summary would cost a model call.
 The copy is marked with `posted_from`, so that it does not count as a turn of the feed's own
 session. The "Message from" card stays in the agent's next feed turn instead, because that
 session never saw the copy.

@@ -733,7 +733,7 @@ const STAF_TOOLS = [
   {
     name: "message_agent",
     description:
-      "Send a message to another one of this person's agents and wait for its reply. The contacted agent runs with its own instructions, model, memory, workspace, and tool permissions. By default, the reply comes back only to you, and the person does not see it unless you pass it on. Set deliver to \"user\" when the person wants to hear from that agent directly: Staf then also posts the reply as that agent's own message in the person's chat with it. When you pass a reply on, say which agent wrote it and keep its substance as written; redo its work only if the person asks or the reply looks wrong. Call message_agent for several distinct agents in the same turn to run them in parallel. Set expectReply to false for one-way FYIs where no answer is needed. If the contacted agent decides no reply is warranted, it returns quiet: true and reply: null—do not re-send unless you have a new question.",
+      "Send a message to another one of this person's agents and wait for its reply. The contacted agent runs with its own instructions, model, memory, workspace, and tool permissions. By default, the reply comes back only to you, and the person does not see it unless you pass it on. Set deliver to \"user\" when the person wants to hear from that agent directly: that agent then sends its message in its own chat with the person, and replies to you with only a short note about it. When you pass a reply on, say which agent wrote it and keep its substance as written; redo its work only if the person asks or the reply looks wrong. Call message_agent for several distinct agents in the same turn to run them in parallel. Set expectReply to false for one-way FYIs where no answer is needed. If the contacted agent decides no reply is warranted, it returns quiet: true and reply: null—do not re-send unless you have a new question.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -753,7 +753,7 @@ const STAF_TOOLS = [
           type: "string",
           enum: ["caller", "user"],
           description:
-            'Where the reply goes. "caller" (the default) returns it only to you. "user" also posts it to the person in their own chat with the contacted agent, as that agent\'s message.',
+            'Where the reply goes. "caller" (the default) returns it only to you. "user" has the contacted agent send its message to the person in their own chat, and reply to you with a short note about it.',
         },
       },
       additionalProperties: false,
@@ -2171,7 +2171,7 @@ export class StafTools {
             }
           : result.postedMessageId
             ? {
-                note: `Staf posted this reply to the person as ${target.name}'s message in their chat with ${target.name}. Do not repeat or rewrite it. Tell the person where to find it, and add only what they asked you for.`,
+                note: `${target.name} sent their message to the person in their own chat, and the reply here is ${target.name}'s note to you about it${result.reply ? "" : " (they left none)"}. Do not repeat, rewrite, or ask for the message. Tell the person that ${target.name} sent it and where to find it, in a sentence or two.`,
               }
             : result.postError
               ? {
@@ -3888,3 +3888,4 @@ function defaultGeneratedImagePath(prompt: string, ext: string): string {
   const safeExt = extname(ext) ? ext : ".png";
   return join("generated-images", `${stamp}-${slug}-${shortId}${safeExt}`);
 }
+

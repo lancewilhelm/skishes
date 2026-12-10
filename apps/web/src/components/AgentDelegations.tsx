@@ -392,11 +392,11 @@ function ChatEntry({
             {openLink}
           </div>
         )}
-        {entry.kind !== "sent" && <AnswerSteps answer={entry} />}
-        <MessageBody entry={entry} sender={sender} target={target} />
         {entry.kind === "reply" && entry.deliver === "user" && (
           <div className="delegation-posted">Posted in your chat with {sender.name}</div>
         )}
+        {entry.kind !== "sent" && <AnswerSteps answer={entry} />}
+        <MessageBody entry={entry} sender={sender} target={target} />
       </div>
     </div>
   );
@@ -427,11 +427,9 @@ function MessageBody({ entry, sender, target }: { entry: DelegationChatEntry; se
         </div>
       );
     case "reply":
-      return replyHtml ? (
-        <MarkdownBody className="delegation-bubble" html={replyHtml} />
-      ) : (
-        <div className="delegation-bubble muted">No reply text.</div>
-      );
+      // An agent that sent its message to the person may leave the caller no note.
+      if (!replyHtml) return entry.deliver === "user" ? null : <div className="delegation-bubble muted">No reply text.</div>;
+      return <MarkdownBody className="delegation-bubble" html={replyHtml} />;
     case "failed":
       return (
         <div className="delegation-bubble failed">

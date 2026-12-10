@@ -1193,11 +1193,15 @@ and prepares the way for multi-agent group chats:
      wrote a reply that it passes on, keep its substance, and redo the work only when the
      person asks or the reply looks wrong. `"user"` also posts the reply to the person as
      the contacted agent's own message in their feed with it, with its steps and files, and
-     notifies the person as for any answer. The contacted agent is told that its reply goes
-     to the person, and the caller gets the text with a note not to repeat or rewrite it.
+     notifies the person as for any answer. The contacted agent writes its message for the
+     person, then a `STAF_NOTE_TO_AGENT` line and a short note to the caller, as a colleague
+     would report back. Staf posts the part before the last marker line and returns only the
+     note, so the caller does not read the message a second time. The delegated thread and
+     the agent chat keep the note as the agent's answer to the caller. Without a marker, Staf
+     posts the whole reply, and the caller learns that the agent left no note.
      The posted copy records the delegated answer in `posted_from`. It does not count as a
-     turn of the feed's session, so the `agent-message` card, which notes that Staf posted
-     the reply, stays in the agent's next feed turn.
+     turn of the feed's session, so the `agent-message` card stays in the agent's next feed
+     turn, with the posted message and the note to the caller.
    - **Quiet replies:** When a contacted agent decides that no reply is warranted (such as
      an FYI, a duplicate notice, or nothing relevant to add), it returns `STAF_NO_REPLY`.
      Staf strips the marker, records the exchange as quiet, and tells the caller that the
@@ -1327,17 +1331,17 @@ and, before a tool call or long work, one sentence that says what the agent is a
 to do. Staf reads that sentence aloud as soon as it arrives, so the person hears that
 the agent is working.
 
-**Progress updates** is on by default. Staf plays a soft tone when it sends the
-person's words. If the agent says nothing for 6 seconds, Staf says "One moment." After
+**Progress updates** is on by default. If the agent says nothing for 6 seconds after
+the person's turn, Staf says "One moment." After
 that, while the agent works quietly, Staf gives a short update about every 20 seconds,
 such as "Still on it. I'm searching the web." The update names the agent's newest
 running step by its kind, never by its content. When the agent waits for an approval,
 Staf always says so once, even with progress updates off.
 
 **Speak to interrupt** is the default. When the person talks over the agent, Staf
-lowers the agent's voice instead of stopping it. If the transcript matches what the
-agent just said, it was the agent's own echo from the speaker, and Staf restores the
-volume and drops it. Otherwise Staf stops the reply and keeps the person's words. While
+pauses the agent's voice. If the transcript matches what the agent just said, it was
+the agent's own echo from the speaker, so Staf drops it and the agent continues from
+where it paused. Otherwise Staf ends the reply and keeps the person's words. While
 the agent speaks, speech must last longer and be louder than the echo level that Staf
 measures during playback. **Tap to interrupt** ignores the microphone while the agent
 speaks. In both modes, **Stop** on the call screen cuts off the reply. If the agent is

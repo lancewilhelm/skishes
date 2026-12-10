@@ -81,9 +81,26 @@ const AGENT_MESSAGE_INSTRUCTIONS =
   `If no reply is warranted—for example, if the message is purely an FYI, a status update with nothing to act on, or you have nothing relevant to add—return exactly ${NO_AGENT_REPLY} as your final answer, with no extra text or formatting. ` +
   `Memory updates during an inter-agent turn are saved as proposals for the person to review, and approval-gated actions pause until the person approves them.`;
 
+/** The line that splits a reply for the person from the contacted agent's note to its caller. */
+export const AGENT_NOTE_MARKER = "STAF_NOTE_TO_AGENT";
+
 const AGENT_MESSAGE_TO_USER_INSTRUCTIONS =
-  `Staf will post your reply to the person in your own chat with them, as your message, and also return it to the agent that asked. ` +
-  `Write it for the person: answer them directly, without addressing the other agent or saying that you are replying through it.`;
+  `Staf will post your message to the person in your own chat with them, as your message. ` +
+  `Write it for the person: answer them directly, without addressing the other agent or saying that you are replying through it. ` +
+  `Then write ${AGENT_NOTE_MARKER} on its own line, followed by a short note to the agent that asked, as a colleague would send after doing what was asked: that you sent it, and in a sentence or two what it covered or anything that agent should know. ` +
+  `Staf posts only the part before ${AGENT_NOTE_MARKER} to the person, and gives the asking agent only the note.`;
+
+/**
+ * Splits a reply that goes to the person into the message for them and the note to the agent
+ * that asked, at the last marker line. Without a marker, the whole reply is the message.
+ */
+export function splitAgentNote(text: string): { message: string; note: string | null } {
+  const markers = [...text.matchAll(new RegExp(`^[ \\t>*_\`#-]*${AGENT_NOTE_MARKER}[*_\`]*:?[*_\`]*[ \\t]*`, "gm"))];
+  const last = markers.at(-1);
+  if (!last) return { message: text.trim(), note: null };
+  const note = text.slice(last.index + last[0].length).trim();
+  return { message: text.slice(0, last.index).trim(), note: note || null };
+}
 
 /** True when a delegated agent chose not to reply (empty text or the quiet-reply sentinel). */
 export function isQuietAgentReply(text: string): boolean {
@@ -857,28 +874,32 @@ export class ChatService {
     }
     const completedAt = finalMessage.completedAt ?? Date.now();
     if (finalMessage.status === "complete") {
-      const quiet = isQuietAgentReply(finalMessage.text);
-      const reply = quiet ? null : finalMessage.text;
-      let postedMessageId: string | undefined;
-      let postError: string | undefined;
-      if (deliver === "user" && !quiet) {
-        try {
-          postedMessageId = this.postDelegatedReply(target.id, input.personId, finalMessage);
-        } catch (error) {
-          postError = error instanceof Error ? error.message : String(error);
-          console.error(`Staf could not post ${target.id}'s reply in the person's feed:`, error);
-        }
+      if (deliver !== "user") {
+        const quiet = isQuietAgentReply(finalMessage.text);
+        const reply = quiet ? null : finalMessage.text;
+        finalizeFeedCard({ status: "done", reply, quiet, completedAt });
+        return { threadId, messageId: finalMessage.id, reply, quiet, status: "complete" };
       }
-      finalizeFeedCard({ status: "done", reply, quiet, ...(postedMessageId ? { postedMessageId } : {}), completedAt });
-      return {
-        threadId,
-        messageId: finalMessage.id,
-        reply,
-        quiet,
-        ...(postedMessageId ? { postedMessageId } : {}),
-        ...(postError ? { postError } : {}),
-        status: "complete",
-      };
+      // The message goes to the person, and the caller gets only the agent's note about it.
+      const { message, note } = splitAgentNote(finalMessage.text);
+      const quiet = isQuietAgentReply(message);
+      if (quiet) {
+        finalizeFeedCard({ status: "done", reply: note, quiet: note === null, completedAt });
+        return { threadId, messageId: finalMessage.id, reply: note, quiet: note === null, status: "complete" };
+      }
+      let postedMessageId: string | undefined;
+      try {
+        postedMessageId = this.postDelegatedReply(target.id, input.personId, { ...finalMessage, text: message });
+      } catch (error) {
+        const postError = error instanceof Error ? error.message : String(error);
+        console.error(`Staf could not post ${target.id}'s reply in the person's feed:`, error);
+        finalizeFeedCard({ status: "done", reply: message, quiet: false, completedAt });
+        return { threadId, messageId: finalMessage.id, reply: message, quiet: false, postError, status: "complete" };
+      }
+      // The exchange between the agents keeps the note, as what this agent said to the caller.
+      if (note !== null) this.replaceText(finalMessage.id, input.personId, note);
+      finalizeFeedCard({ status: "done", reply: note, quiet: false, postedMessageId, completedAt });
+      return { threadId, messageId: finalMessage.id, reply: note, quiet: false, postedMessageId, status: "complete" };
     }
     const error = finalMessage.error ?? "The contacted agent stopped before finishing.";
     finalizeFeedCard({ status: "failed", error, completedAt });
@@ -918,6 +939,12 @@ export class ChatService {
     if (live.reportDraft) return;
     const caller = this.store.updateMessage(callerMessageId, { activities: live.activities });
     if (caller) this.bus.publish({ type: "message.activity", threadId: caller.threadId, messageId: caller.id, activity: step }, personId);
+  }
+
+  /** Replaces a finished message's text, such as a delegated answer once its message for the person is split off. */
+  private replaceText(messageId: string, personId: string, text: string): void {
+    const updated = this.store.updateMessage(messageId, { text });
+    if (updated) this.bus.publish({ type: "message.completed", message: updated, notify: false }, personId);
   }
 
   /**
@@ -1600,11 +1627,9 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
             ? `Could not answer: ${card.error ?? "error"}`
             : card.quiet
               ? "Stayed quiet (no reply needed)."
-              : `${card.postedMessageId ? "Your reply, which Staf also posted to the person in this chat" : "Your reply"}: ${
-                  card.reply && card.reply.length > FEED_CARD_LENGTH
-                    ? `${card.reply.slice(0, FEED_CARD_LENGTH)}… [cut]`
-                    : (card.reply ?? "")
-                }`;
+              : card.postedMessageId
+                ? postedOutcome(store, card.postedMessageId, card.callerAgentName, card.reply ?? null)
+                : `Your reply: ${clip(card.reply ?? "")}`;
       return `- Message from agent ${card.callerAgentName} (${card.callerAgentId}) in ${titleOf(card.threadId)}, at ${when(message.createdAt)}.\nMessage: ${prompt}\n${outcome}`;
     }
     const body = message.text.length > FEED_CARD_LENGTH ? `${message.text.slice(0, FEED_CARD_LENGTH)}… [cut]` : message.text;
@@ -1632,6 +1657,20 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
   }
   parts.push("[The person's message follows.]");
   return parts.join("\n\n");
+}
+
+/** A feed card's text, cut to the length that the feed context allows. */
+function clip(text: string): string {
+  return text.length > FEED_CARD_LENGTH ? `${text.slice(0, FEED_CARD_LENGTH)}… [cut]` : text;
+}
+
+/**
+ * What an agent's feed turn reads about a message that Staf posted for it in this feed: the
+ * message itself, because the feed's session never saw it, and the agent's note to the caller.
+ */
+function postedOutcome(store: Store, postedMessageId: string, callerName: string, note: string | null): string {
+  const posted = store.getMessage(postedMessageId)?.text ?? "";
+  return `Staf posted your message to the person in this chat: ${clip(posted)}${note ? `\nYour note to ${callerName}: ${clip(note)}` : ""}`;
 }
 
 /** The start of a text on one line, cut to at most `length` characters. */

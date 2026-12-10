@@ -150,7 +150,9 @@ export class FakeHarness implements HarnessAdapter {
 
     if (this.options.fail) return { status: "failed", error: this.options.fail };
 
-    const answer = `You said: **${request.input}**`;
+    // An agent whose answer goes to the person ends it with a note to the agent that asked.
+    const note = request.instructions.includes("STAF_NOTE_TO_AGENT") ? "\n\nSTAF_NOTE_TO_AGENT\nSent the person my answer." : "";
+    const answer = `You said: **${request.input}**${note}`;
     const words = answer.split(/(?<= )/);
     for (const word of words) {
       if (await this.wait(delay, request.signal)) return { status: "interrupted" };
