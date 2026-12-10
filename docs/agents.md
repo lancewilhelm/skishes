@@ -555,8 +555,13 @@ next to the switch.
 ChatGPT and Claude Subscription show how much of the plan is used, in the model picker
 and in **Settings → Providers**. Each window, such as Claude's 5-hour and weekly
 windows, gets a bar and the time until it resets. The line across the bar marks where
-the bar would be if the plan were used at an even rate through the window. A bar past
+the bar would be if the plan were used at an even rate through the window. A used bar past
 its line turns amber, because the plan would run out before the window resets.
+
+The **Used** and **Left** switch beside each Usage heading shows how much is used or how
+much is left. Left fills each bar with what remains and moves the line to the share of
+the window that remains, so a bar that stops short of its line is ahead of pace. Each
+device keeps its own choice.
 
 Staf reads usage from the provider when a view shows it and keeps the reading for a
 minute. A turn spends part of the plan, so the next view reads it again. The refresh
