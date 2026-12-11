@@ -87,6 +87,30 @@
 :root[data-theme="dark"][data-palette="aurora"] { --accent: #7d8cff; }
 :root[data-theme="dark"][data-palette="mono"] { --accent: #c4c4bf; }
 
+/* Scrollbars show only the thumb, in the accent color, over a clear track. Chrome and
+   Firefox read scrollbar-color, which every element inherits. Safari reads the
+   ::-webkit-scrollbar rules below, which Chrome ignores once scrollbar-color is set. */
+:root {
+  scrollbar-color: var(--accent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--accent) padding-box;
+}
+
 /* The app font, picked in Settings -> Appearance. The hero heading and each Appearance
    swatch also use the font's own weight, tracking, and variation settings. */
 
