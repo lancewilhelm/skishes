@@ -3,9 +3,10 @@ import { createRoot } from "react-dom/client";
 import { App } from "./components/App.tsx";
 import { AvatarGallery } from "./components/AvatarGallery.tsx";
 import { openThread } from "./store.ts";
-import { applyFont, applyTheme } from "./theme.ts";
+import { applyFont, applyPalette, applyTheme } from "./theme.ts";
 
 applyTheme();
+applyPalette();
 applyFont();
 
 if ("serviceWorker" in navigator) {

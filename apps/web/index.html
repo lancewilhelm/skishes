@@ -19,8 +19,10 @@
       (function () {
         var setting = null;
         var font = null;
+        var palette = null;
         try {
           setting = localStorage.getItem("staf.theme");
+          palette = localStorage.getItem("staf.palette");
           // Older builds cached only a heading font, whose default was Bricolage Grotesque.
           var heading = localStorage.getItem("staf.heroFont");
           font = localStorage.getItem("staf.font") || (heading === "bricolage" ? null : heading);
@@ -36,6 +38,9 @@
           : (dark ? "#101010" : "#f7f7f5");
         var fonts = ["sans", "bricolage", "space-grotesk", "allo", "katagami-text", "paper-mono", "fraunces", "serif"];
         document.documentElement.dataset.font = fonts.indexOf(font) >= 0 ? font : "sans";
+        // The palette sets the accent; theme.ts also points the tab's icon at it.
+        var palettes = ["bubblegum", "lagoon", "marigold", "grape", "lime", "aurora", "mono"];
+        document.documentElement.dataset.palette = palettes.indexOf(palette) >= 0 ? palette : "bubblegum";
         // Extra top padding for the installed app on this device (see theme.ts).
         try {
           var top = Number(localStorage.getItem("staf.appTopPadding"));

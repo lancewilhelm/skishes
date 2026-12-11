@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { AVATAR_SHAPES } from "@staf/protocol";
+import { AVATAR_SHAPES, PALETTES } from "@staf/protocol";
 import { bubblePoseReach, everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
 import { bubbleTones } from "../src/avatar/palette.ts";
+import { PALETTE_COLORS } from "../src/brand.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, inset, resample, rotation, roundedRect, sidePath, solidExtent } from "../src/avatar/solid.ts";
 
 describe("bot avatar engine", () => {
@@ -143,6 +144,14 @@ describe("bubble solids", () => {
       expect(luminance(tones.face[0])).toBeGreaterThan(luminance(tones.face[2]));
       expect(luminance(tones.eye)).toBeLessThan(luminance(tones.face[2]));
     }
-    expect(bubbleTones("ink").face[1]).toContain("var(--accent)");
+    // Ink stays dark in light mode and light in dark mode, whatever the palette's accent is.
+    expect(bubbleTones("ink").face[1]).toContain("var(--text)");
+  });
+
+  test("draws each glow from the colors of the app icon with the same name", () => {
+    for (const palette of PALETTES) {
+      const { a, b } = PALETTE_COLORS[palette];
+      expect(bubbleTones(palette).face).toEqual([a, expect.any(String), b]);
+    }
   });
 });

@@ -10,6 +10,7 @@ import {
   seededAvatar,
   type AgentAvatar,
 } from "../src/avatar.ts";
+import { PALETTES } from "../src/palette.ts";
 
 describe("parseAvatar", () => {
   test("accepts bots, letters, and pictures", () => {
@@ -17,6 +18,16 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "bot", shape: "block", color: "#3f7cf0" })).toEqual({ kind: "bot", shape: "block", color: "#3f7cf0" });
     expect(parseAvatar({ kind: "letters", text: "MP", color: "coral" })).toEqual({ kind: "letters", text: "MP", color: "coral" });
     expect(parseAvatar({ kind: "image", version: 3 })).toEqual({ kind: "image", version: 3 });
+  });
+
+  test("reads a glow that an older build offered as the palette that replaced it", () => {
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "sunset" })).toEqual({ kind: "bot", shape: "egg", color: "bubblegum" });
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "ember", style: "bubble" })).toEqual({ kind: "bot", shape: "egg", color: "marigold", style: "bubble" });
+    expect(parseAvatar({ kind: "letters", text: "MP", color: "dusk" })).toEqual({ kind: "letters", text: "MP", color: "grape" });
+  });
+
+  test("offers every shared palette as a glow", () => {
+    expect([...AVATAR_GLOWS]).toEqual([...PALETTES]);
   });
 
   test("keeps a bot's mouth only when it is on", () => {

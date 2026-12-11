@@ -11,7 +11,8 @@
   --line: #e2e2de;
   --hover: rgba(0, 0, 0, 0.045);
   --active: rgba(0, 0, 0, 0.075);
-  --accent: #1b1b1a;
+  /* The accent comes from the palette (Bubblegum by default). See the palette rules below. */
+  --accent: #d81b74;
   --accent-text: #ffffff;
   --user: #ebebe7;
   --link: #2457c5;
@@ -54,7 +55,7 @@
   --line: #2c2c2b;
   --hover: rgba(255, 255, 255, 0.05);
   --active: rgba(255, 255, 255, 0.09);
-  --accent: #ececea;
+  --accent: #ff6eb4;
   --accent-text: var(--bg);
   --user: #212121;
   --link: #8ab4ff;
@@ -69,6 +70,22 @@
   --dot-proposals: #6b9bff;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 24px rgba(0, 0, 0, 0.35);
 }
+
+/* The accent of each palette, picked in Settings -> Appearance. The palette also colors the
+   app icon (brand.ts) and an avatar glow. Light accents hold white text, and dark accents
+   hold the page color, at a contrast of at least 4.5:1. */
+:root[data-palette="lagoon"] { --accent: #0b6fd0; }
+:root[data-palette="marigold"] { --accent: #b85a00; }
+:root[data-palette="grape"] { --accent: #8a2be2; }
+:root[data-palette="lime"] { --accent: #23853a; }
+:root[data-palette="aurora"] { --accent: #3d3fe0; }
+:root[data-palette="mono"] { --accent: #5a5a56; }
+:root[data-theme="dark"][data-palette="lagoon"] { --accent: #3cc8f5; }
+:root[data-theme="dark"][data-palette="marigold"] { --accent: #ffb83d; }
+:root[data-theme="dark"][data-palette="grape"] { --accent: #c08aff; }
+:root[data-theme="dark"][data-palette="lime"] { --accent: #8fe04a; }
+:root[data-theme="dark"][data-palette="aurora"] { --accent: #7d8cff; }
+:root[data-theme="dark"][data-palette="mono"] { --accent: #c4c4bf; }
 
 /* The app font, picked in Settings -> Appearance. The hero heading and each Appearance
    swatch also use the font's own weight, tracking, and variation settings. */
@@ -371,6 +388,8 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 14px;
@@ -379,6 +398,8 @@ textarea:focus-visible {
 
 .agent-row-preview {
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 12.5px;
@@ -455,6 +476,8 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -599,6 +622,8 @@ textarea:focus-visible {
   min-width: 56px;
   margin: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 15px;
@@ -813,6 +838,8 @@ textarea:focus-visible {
   color: var(--text);
   font-size: 14px;
   font-weight: 650;
+  text-overflow: ellipsis;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1133,6 +1160,8 @@ textarea:focus-visible {
 .feed-card-title {
   min-width: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-weight: 550;
@@ -1244,6 +1273,8 @@ textarea:focus-visible {
   align-items: center;
   flex-shrink: 0;
   gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1336,6 +1367,8 @@ textarea:focus-visible {
 
 .chat-pill > span:first-child {
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -1368,6 +1401,8 @@ textarea:focus-visible {
 
 .context-pill {
   padding: 3px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1735,7 +1770,7 @@ textarea:focus-visible {
 }
 
 .toggle.on {
-  background: var(--link);
+  background: var(--accent);
 }
 
 .toggle.on::after {
@@ -1833,6 +1868,8 @@ textarea:focus-visible {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1840,6 +1877,8 @@ textarea:focus-visible {
   flex: none;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1940,6 +1979,8 @@ textarea:focus-visible {
   transform: translateY(-50%);
   color: var(--muted);
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2116,6 +2157,8 @@ textarea:focus-visible {
   font-weight: 550;
   color: var(--text);
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -2452,6 +2495,8 @@ textarea:focus-visible {
 
 .composer-file-name {
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -2705,6 +2750,8 @@ textarea:focus-visible {
 
 .activities-toggle > span:nth-child(2) {
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -2764,6 +2811,8 @@ button.activity-head:hover {
 .activity-title {
   min-width: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -3153,6 +3202,8 @@ button.link {
   font-weight: 600;
   line-height: 1.25;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -3163,6 +3214,8 @@ button.link {
   line-height: 1.3;
   color: var(--muted);
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -3196,6 +3249,8 @@ button.link {
   font-size: 13.5px;
   font-weight: 500;
   color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -3263,6 +3318,8 @@ button.link {
 .model-trigger-label {
   min-width: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -3351,6 +3408,8 @@ button.link {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -3429,6 +3488,8 @@ button.link {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4082,7 +4143,7 @@ button.link {
 .top-padding-row input {
   flex: 1;
   max-width: 260px;
-  accent-color: var(--text);
+  accent-color: var(--accent);
 }
 
 .top-padding-value {
@@ -4097,6 +4158,46 @@ button.link {
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-bottom: 12px;
+}
+
+.palette-options {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.palette-option {
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px 8px;
+  text-align: center;
+}
+
+.palette-option .theme-label {
+  max-width: 100%;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-note {
+  margin: 0 0 16px;
+}
+
+.skish-icon {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+
+.skish-icon svg {
+  display: block;
+}
+
+.auth-brand .skish-icon {
+  margin-bottom: 6px;
 }
 
 .font-options {
@@ -4123,6 +4224,8 @@ button.link {
   line-height: 1.15;
   text-align: center;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -4165,6 +4268,8 @@ button.link {
   font-weight: 550;
   text-align: left;
   text-overflow: ellipsis;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -4191,8 +4296,8 @@ button.link {
 }
 
 .theme-option.selected {
-  border-color: var(--link);
-  box-shadow: 0 0 0 1px var(--link);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 /* Small pictures of the screen in each theme's own colors, whatever the current theme is. */
@@ -4512,6 +4617,10 @@ button.link {
     grid-template-columns: 1fr;
   }
 
+  .palette-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .font-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -4612,6 +4721,8 @@ button.link {
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -4797,6 +4908,8 @@ button.link {
 
 .proposal-link {
   font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -4923,6 +5036,8 @@ button.link {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -5429,6 +5544,8 @@ button.link {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -5761,6 +5878,8 @@ button.link {
 .sidebar-person-name {
   min-width: 0;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -6113,6 +6232,8 @@ button.link {
 }
 
 .provider .field-note code {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -6615,6 +6736,8 @@ button.link {
   font-size: 15px;
   line-height: 1.3;
   overflow: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -6769,6 +6892,8 @@ button.link {
   border-radius: 8px;
   font-size: 12px;
   color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   opacity: 0;
   transition: opacity 120ms ease, background 120ms ease;
@@ -8189,6 +8314,8 @@ button.link {
 
 .usage-value {
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

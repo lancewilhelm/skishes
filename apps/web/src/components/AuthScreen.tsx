@@ -2,6 +2,7 @@ import type { PersonInviteInfo } from "@staf/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { acceptInviteAndSignIn, api, dismissInviteToken, loginWithPassword } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { SkishIcon } from "./SkishIcon.tsx";
 
 export function AuthScreen({ inviteToken }: { inviteToken?: string | null }) {
   if (inviteToken) {
@@ -30,6 +31,7 @@ function LoginScreen() {
     <div className="auth-shell">
       <div className="auth-card">
         <div className="auth-brand">
+          <SkishIcon size={64} />
           <h1>Staf</h1>
           <p className="field-note">Sign in with your household account to open your workspace.</p>
         </div>
@@ -126,6 +128,7 @@ function InviteSetupScreen({ token }: { token: string }) {
     <div className="auth-shell">
       <div className="auth-card">
         <div className="auth-brand">
+          <SkishIcon size={64} />
           <h1>Staf</h1>
           {loadError ? (
             <p className="field-note error">{loadError}</p>

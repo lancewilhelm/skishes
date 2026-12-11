@@ -2,6 +2,7 @@
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
 import type { AgentAvatar } from "./avatar.ts";
+import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
 import type { GoogleServiceId, StafToolId } from "./tools.ts";
 
@@ -816,6 +817,8 @@ export type FontPreference =
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
   theme: ThemePreference;
+  /** The color palette of the app icon and the accent. Bubblegum by default. */
+  palette: Palette;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */

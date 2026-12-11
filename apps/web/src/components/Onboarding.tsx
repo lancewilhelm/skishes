@@ -13,6 +13,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { SkishIcon } from "./SkishIcon.tsx";
 
 type Step = "provider" | "agent" | "google";
 
@@ -41,6 +42,7 @@ export function Onboarding() {
     <div className="auth-shell">
       <div className="auth-card onboarding-card">
         <div className="auth-brand">
+          <SkishIcon size={64} />
           <h1>{name ? `Welcome, ${name}` : "Welcome to Staf"}</h1>
           <p className="field-note">A few steps set up your first agent. Everything here stays private to you.</p>
         </div>

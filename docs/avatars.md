@@ -80,10 +80,17 @@ the state:
 
 ### Colors
 
-Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and six glows
-(Aurora, Sunset, Lagoon, Dusk, Ember, and Mono). A glow lights the body from the top left
-and drifts three colors inside it. Ink is dark in light mode and light in dark mode. The
-last swatch picks a custom solid color.
+Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and seven glows
+(Bubblegum, Lagoon, Marigold, Grape, Lime, Aurora, and Mono). A glow lights the body from
+the top left and drifts three colors inside it. Ink is dark in light mode and light in dark
+mode. The last swatch picks a custom solid color.
+
+The glows are the shared palettes that also color the app icon and the accent (see the
+spec's [Interface](spec.md#interface) section). Each glow is made from its palette's two
+icon colors and their middle, with a dark version of the palette's shade for the eyes, so
+an agent in Bubblegum matches the Bubblegum icon. Older builds offered Sunset, Ember, and
+Dusk. An avatar saved with one of those names reads as Bubblegum, Marigold, or Grape, and
+is saved with the new name the next time it changes.
 
 A flat bot's eyes and mouth always use the theme's page background, so changing the body
 color gives the face the same cutout look. Letters use a contrasting color for readability.
@@ -126,8 +133,9 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 
 ## How it is built
 
-- `packages/protocol/src/avatar.ts` defines the avatar type, the shapes and palette
-  names, validation, and the random pick. The server and the web app share it.
+- `packages/protocol/src/avatar.ts` defines the avatar type, the shapes and color names,
+  validation, and the random pick. Its glows are the palettes in
+  `packages/protocol/src/palette.ts`, whose colors are in `apps/web/src/brand.ts`. The server and the web app share it.
 - The server stores the avatar in `agent.json` as `avatar` (a bot with a smile has
   `"mouth": true`, and a bubble bot has `"style": "bubble"`), and a picture as
   `avatar.png`, `avatar.jpg`, `avatar.webp`, or `avatar.gif` beside it. The agent cannot

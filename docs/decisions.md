@@ -3,6 +3,31 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-10. Make the bubble "S" the app icon, with shared color palettes
+
+The app icon is now a glossy bubble "S" in a white sticker border, drawn as an SVG from
+code instead of a fixed picture. Each person picks its color in Settings → Appearance.
+
+- **One palette list for the icon, the accent, and the avatar glows.** Bubblegum (the
+  default), Lagoon, Marigold, Grape, Lime, Aurora, and Mono each set the icon's colors, the
+  accent of the interface, and an avatar glow of the same name. One list keeps the names
+  and colors the same everywhere, so the Settings picker and the avatar picker never show
+  the same color under two names.
+- **The accent follows the palette.** The old accent was near-black in light mode and
+  near-white in dark mode. Each palette now has a deeper accent for light mode and a
+  brighter one for dark mode, each with at least 4.5:1 contrast with its text. Links stay
+  blue, so they still read as links. There is no separate monochrome accent: Mono covers it.
+- **Old glows map to new palettes.** The avatar glows Sunset, Ember, and Dusk became
+  Bubblegum, Marigold, and Grape, and Lagoon and Aurora took the brighter palette colors.
+  Saved avatars read the old names as the new ones, so nothing needs migrating. Ink avatars
+  now use the text color, so they stay dark in light mode and light in dark mode.
+- **Fixed icons stay Bubblegum.** The Home Screen, installed app, and notification icons are
+  PNG files that cannot change per person, so `bun scripts/icons.ts` draws them in the
+  default palette. Only the browser tab's icon and the icons inside the app follow the
+  palette.
+- **The name stays Staf for now.** Renaming the app to Skishes, with each agent called a
+  Skish, is a separate change.
+
 ## 2026-12-10. Add skills in the Agent Skills format, owned by each person
 
 Agents can now use skills: folders with a `SKILL.md` file in the open Agent Skills format,

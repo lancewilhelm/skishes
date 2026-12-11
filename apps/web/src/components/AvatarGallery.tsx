@@ -17,7 +17,7 @@ const SAMPLES: (Look & { name: string })[] = [
   { name: "Mail", shape: "capsule", color: "blue", mouth: false, bubble: true },
   { name: "Kitchen", shape: "egg", color: "amber", mouth: true, bubble: false },
   { name: "Money", shape: "coin", color: "green", mouth: false, bubble: true },
-  { name: "Kids", shape: "tower", color: "sunset", mouth: true, bubble: false },
+  { name: "Kids", shape: "tower", color: "bubblegum", mouth: true, bubble: false },
   { name: "Voice", shape: "drop", color: "aurora", mouth: false, bubble: true },
 ];
 

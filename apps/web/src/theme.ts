@@ -11,6 +11,7 @@ import {
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@staf/protocol";
+import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
 
 export type ThemeSetting = ThemePreference;
@@ -19,6 +20,7 @@ export type { FontPreference, ThemePreference };
 
 const THEME_KEY = "staf.theme";
 const FONT_KEY = "staf.font";
+const PALETTE_KEY = "staf.palette";
 /** Older builds cached the new-chat heading font here. */
 const LEGACY_FONT_KEY = "staf.heroFont";
 const SYNCED_KEY = "staf.prefsSynced";
@@ -32,6 +34,7 @@ let currentTheme: ThemePreference = "system";
 
 export interface CachedPreferences {
   theme: ThemePreference;
+  palette: Palette;
   font: FontPreference;
   synced: boolean;
 }
@@ -44,22 +47,26 @@ export function readCachedPreferences(): CachedPreferences {
   try {
     return {
       theme: parseThemePreference(localStorage.getItem(THEME_KEY)),
+      palette: parsePalette(localStorage.getItem(PALETTE_KEY)),
       font: readFontPreference(localStorage.getItem(FONT_KEY), localStorage.getItem(LEGACY_FONT_KEY)),
       synced: localStorage.getItem(SYNCED_KEY) === "1",
     };
   } catch {
     return {
       theme: DEFAULT_PREFERENCES.theme,
+      palette: DEFAULT_PREFERENCES.palette,
       font: DEFAULT_PREFERENCES.font,
       synced: false,
     };
   }
 }
 
-export function writeCachedPreferences(preferences: Pick<UserPreferences, "theme" | "font">): void {
+export function writeCachedPreferences(preferences: Pick<UserPreferences, "theme" | "palette" | "font">): void {
   try {
     if (preferences.theme === DEFAULT_PREFERENCES.theme) localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, preferences.theme);
+    if (preferences.palette === DEFAULT_PREFERENCES.palette) localStorage.removeItem(PALETTE_KEY);
+    else localStorage.setItem(PALETTE_KEY, preferences.palette);
     if (preferences.font === DEFAULT_PREFERENCES.font) localStorage.removeItem(FONT_KEY);
     else localStorage.setItem(FONT_KEY, preferences.font);
     localStorage.removeItem(LEGACY_FONT_KEY);
@@ -121,8 +128,16 @@ export function applyFont(font: FontPreference = readCachedPreferences().font): 
   document.documentElement.dataset.font = font;
 }
 
-export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "font">): void {
+/** Sets the accent (styles.css reads `data-palette`) and the browser tab's icon. */
+export function applyPalette(palette: Palette = readCachedPreferences().palette): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.palette = palette;
+  applyFavicon(palette);
+}
+
+export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "palette" | "font">): void {
   applyTheme(preferences.theme);
+  applyPalette(preferences.palette);
   applyFont(preferences.font);
 }
 

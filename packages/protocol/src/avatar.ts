@@ -1,3 +1,5 @@
+import { LEGACY_GLOWS, PALETTES } from "./palette.ts";
+
 /**
  * How an agent looks in the app: an animated bot (the default), one or two letters, or a
  * picture. See docs/avatars.md.
@@ -7,9 +9,12 @@
 export const AVATAR_SHAPES = ["block", "coin", "capsule", "tower", "sphere", "egg", "drop", "triangle", "clover", "spark"] as const;
 export type AvatarShape = (typeof AVATAR_SHAPES)[number];
 
-/** Solid colors, then glows, which light the body and drift color inside it. */
+/**
+ * Solid colors, then glows, which light the body and drift color inside it. The glows are
+ * the shared palettes, so each one matches the app icon and accent of the same name.
+ */
 export const AVATAR_SOLIDS = ["ink", "coral", "amber", "green", "mint", "blue", "violet", "rose"] as const;
-export const AVATAR_GLOWS = ["aurora", "sunset", "lagoon", "dusk", "ember", "mono"] as const;
+export const AVATAR_GLOWS = PALETTES;
 export type AvatarPaletteColor = (typeof AVATAR_SOLIDS)[number] | (typeof AVATAR_GLOWS)[number];
 
 /** A palette color by name, or a custom solid color as `#rrggbb`. */
@@ -40,6 +45,12 @@ export function isAvatarColor(value: unknown): value is AvatarColor {
   return typeof value === "string" && (PALETTE.has(value) || HEX.test(value));
 }
 
+/** Reads a saved color, mapping a glow that an older build offered to the palette that replaced it. */
+export function readAvatarColor(value: unknown): AvatarColor | null {
+  if (isAvatarColor(value)) return value;
+  return typeof value === "string" && Object.hasOwn(LEGACY_GLOWS, value) ? LEGACY_GLOWS[value]! : null;
+}
+
 export function isGlowColor(color: AvatarColor): boolean {
   return (AVATAR_GLOWS as readonly string[]).includes(color);
 }
@@ -49,22 +60,25 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   switch (v.kind) {
-    case "bot":
-      if (!(AVATAR_SHAPES as readonly unknown[]).includes(v.shape) || !isAvatarColor(v.color)) return null;
+    case "bot": {
+      const color = readAvatarColor(v.color);
+      if (!(AVATAR_SHAPES as readonly unknown[]).includes(v.shape) || !color) return null;
       if (v.mouth !== undefined && typeof v.mouth !== "boolean") return null;
       if (v.style !== undefined && !(AVATAR_STYLES as readonly unknown[]).includes(v.style)) return null;
       return {
         kind: "bot",
         shape: v.shape as AvatarShape,
-        color: v.color,
+        color,
         ...(v.mouth ? { mouth: true as const } : {}),
         ...(v.style === "bubble" ? { style: "bubble" as const } : {}),
       };
+    }
     case "letters": {
-      if (typeof v.text !== "string" || !isAvatarColor(v.color)) return null;
+      const color = readAvatarColor(v.color);
+      if (typeof v.text !== "string" || !color) return null;
       const text = cleanLetters(v.text);
       if (!text || text !== v.text) return null;
-      return { kind: "letters", text, color: v.color };
+      return { kind: "letters", text, color };
     }
     case "image":
       if (typeof v.version !== "number" || !Number.isSafeInteger(v.version) || v.version < 0) return null;

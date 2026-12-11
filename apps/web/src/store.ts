@@ -322,6 +322,7 @@ let state: State = {
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
+    palette: initialPreferences.palette,
     font: initialPreferences.font,
   },
   settings: takeReopenedSettings(),

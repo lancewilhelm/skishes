@@ -15,6 +15,8 @@ import {
   isStafToolId,
   isReaction,
   isReleaseChannel,
+  isPalette,
+  PALETTES,
   isThemePreference,
   parseAvatar,
   type AgentMemorySettings,
@@ -1729,6 +1731,12 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
       throw new ChatError(400, 'Theme must be "system", "light", or "dark".');
     }
     patch.theme = body.theme;
+  }
+  if (body.palette !== undefined) {
+    if (!isPalette(body.palette)) {
+      throw new ChatError(400, `Palette must be one of: ${PALETTES.join(", ")}.`);
+    }
+    patch.palette = body.palette;
   }
   if (body.font !== undefined) {
     if (!isFontPreference(body.font)) {

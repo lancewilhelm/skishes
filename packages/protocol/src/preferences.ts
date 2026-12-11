@@ -1,3 +1,4 @@
+import { DEFAULT_PALETTE } from "./palette.ts";
 import type { FontPreference, NewAgentModel, ThemePreference, UserPreferences } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
@@ -43,6 +44,7 @@ export const VOICE_INTERRUPTIONS = ["speech", "tap"] as const;
 export type VoiceInterruption = (typeof VOICE_INTERRUPTIONS)[number];
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
+  palette: DEFAULT_PALETTE,
   font: "sans",
   sidebarThreads: false,
   contextStats: false,

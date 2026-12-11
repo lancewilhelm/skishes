@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_PREFERENCES, FONT_PREFERENCES, readFontPreference, type UserPreferences } from "@staf/protocol";
+import { DEFAULT_PREFERENCES, FONT_PREFERENCES, PALETTES, readFontPreference, type UserPreferences } from "@staf/protocol";
 import { legacyPreferencesToMigrate, parseThemePreference } from "../src/theme.ts";
 
 const DEFAULTS: UserPreferences = { ...DEFAULT_PREFERENCES };
@@ -34,6 +34,12 @@ describe("preferences helpers", () => {
     const html = readFileSync(join(import.meta.dir, "../index.html"), "utf8");
     const list = html.match(/var fonts = (\[[^\]]*\]);/)?.[1];
     expect(list && JSON.parse(list)).toEqual([...FONT_PREFERENCES]);
+  });
+
+  test("the pre-paint script in index.html knows every palette", () => {
+    const html = readFileSync(join(import.meta.dir, "../index.html"), "utf8");
+    const list = html.match(/var palettes = (\[[^\]]*\]);/)?.[1];
+    expect(list && JSON.parse(list)).toEqual([...PALETTES]);
   });
 
   test("legacyPreferencesToMigrate migrates unsynced non-default browser settings once", () => {

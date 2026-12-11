@@ -63,6 +63,8 @@ import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
+import { PALETTE_LABELS, PALETTES } from "../brand.ts";
+import { SkishIcon } from "./SkishIcon.tsx";
 
 /** The global settings window: providers, integrations, secrets, agent defaults, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
@@ -1136,6 +1138,7 @@ function AgentsPane() {
 
 function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);
+  const palette = useStore((s) => s.preferences.palette);
   const font = useStore((s) => s.preferences.font);
   const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
   const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Staf");
@@ -1168,6 +1171,26 @@ function AppearancePane() {
           </button>
         ))}
       </div>
+
+      <h3 className="appearance-heading">Color</h3>
+      <div className="palette-options" role="radiogroup" aria-label="Color">
+        {PALETTES.map((item) => (
+          <button
+            key={item}
+            type="button"
+            role="radio"
+            aria-checked={palette === item}
+            className={`theme-option palette-option${palette === item ? " selected" : ""}`}
+            onClick={() => void updatePreferences({ palette: item })}
+          >
+            <SkishIcon palette={item} size={44} />
+            <span className="theme-label">{PALETTE_LABELS[item]}</span>
+          </button>
+        ))}
+      </div>
+      <p className="field-note palette-note">
+        Colors the app icon, buttons, and other highlights. Avatars can use the same colors as glows.
+      </p>
 
       <h3 className="appearance-heading">Font</h3>
       <div className="font-options" role="radiogroup" aria-label="Font">
@@ -1203,7 +1226,7 @@ function AppearancePane() {
       </Switch>
 
       <p className="field-note">
-        Theme, font, and sidebar choices are saved on your Staf host and sync across your browsers and devices.
+        Theme, color, font, and sidebar choices are saved on your Staf host and sync across your browsers and devices.
       </p>
 
       <h3 className="appearance-heading">Plan usage</h3>

@@ -22,7 +22,8 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
 - `apps/web`: the React web app. Bun bundles it, and the binary embeds it.
 - `scripts/`: `bench/` (the tool benchmark, `bun run bench`), `memory-bench/` (the memory
   benchmarks, `bun run memory-bench`), `build.ts` (every build, with its version baked in),
-  `release-manifest.ts` (signs a release), `release-key.sh` (makes the signing key once), and `deploy.sh`.
+  `release-manifest.ts` (signs a release), `release-key.sh` (makes the signing key once), `icons.ts`
+  (redraws the fixed app icons with headless Chrome), and `deploy.sh`.
 - `.github/workflows/release.yml`: dev builds of `main` and stable releases.
 
 ## Rules

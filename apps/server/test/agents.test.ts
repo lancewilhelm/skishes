@@ -199,8 +199,8 @@ describe("Agent avatars", () => {
     const again = agents.setAvatarImage(agent.id, png);
     expect(again.avatar.kind === "image" && withPicture.avatar.kind === "image" && again.avatar.version > withPicture.avatar.version).toBe(true);
 
-    agents.update(agent.id, { avatar: { kind: "bot", shape: "egg", color: "dusk" } });
+    agents.update(agent.id, { avatar: { kind: "bot", shape: "egg", color: "grape" } });
     expect(existsSync(image.path)).toBe(false);
-    expect(agents.get(agent.id)!.avatar).toEqual({ kind: "bot", shape: "egg", color: "dusk" });
+    expect(agents.get(agent.id)!.avatar).toEqual({ kind: "bot", shape: "egg", color: "grape" });
   });
 });

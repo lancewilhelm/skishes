@@ -307,9 +307,19 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   In **Profile**, the avatar sits beside **Name** and **Model**, with **Instructions** below.
   A pencil appears when you hover over the avatar or focus it with the keyboard. The
   pencil stays visible on touchscreens. Selecting the avatar opens the editor in a dialog.
-- **Synced preferences** (slice 2): Appearance preferences (theme, font, and whether the
-  sidebar lists open threads) are stored on the host per person and synced across all
-  devices and sessions.
+- **Synced preferences** (slice 2): Appearance preferences (theme, color, font, and
+  whether the sidebar lists open threads) are stored on the host per person and synced
+  across all devices and sessions.
+- **App icon and color palettes:** the app icon is a glossy bubble "S" in a white sticker
+  border. **Settings → Appearance → Color** picks one of seven palettes: Bubblegum (the
+  default), Lagoon, Marigold, Grape, Lime, Aurora, and Mono. The palette colors the icon in
+  the browser tab, on the sign-in and welcome screens, and in the picker itself. It also
+  sets the accent of the interface (primary buttons, selected tabs and options, and
+  switches), with a deeper accent in light mode and a brighter one in dark mode, each at a
+  contrast of at least 4.5:1 with its text. Each palette is also an avatar glow of the same
+  name. Links and status colors keep their own colors. The installed app, Home Screen, and
+  notification icons are fixed files in Bubblegum, which `bun scripts/icons.ts` redraws
+  from the same code (`apps/web/src/brand.ts`).
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
@@ -517,7 +527,7 @@ Each slice is used live before the next one starts.
        The roster replaced it (see [Interface](#interface)).
 2. **Scheduled tasks, unified Inbox, and agent settings.**
    - 2a: host-synced user preferences and the dedicated agent settings panel. Done.
-     - **User-scoped preferences:** Store theme, font, and sidebar mode in
+     - **User-scoped preferences:** Store theme, color palette, font, and sidebar mode in
        `staf.db` (`GET` and `PATCH /api/preferences`, plus `preferences.changed` live
        events) so that appearance settings sync across every browser and device, using
        `localStorage` only as a pre-paint cache and migrating older browser-local settings

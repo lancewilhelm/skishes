@@ -9,6 +9,7 @@ export * from "./compaction.ts";
 export * from "./logs.ts";
 export * from "./app-records.ts";
 export * from "./avatar.ts";
+export * from "./palette.ts";
 export * from "./reactions.ts";
 export { SseParser, StafApiError, StafClient } from "./client.ts";
 export * from "./computers.ts";

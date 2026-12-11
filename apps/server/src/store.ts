@@ -6,6 +6,7 @@ import {
   isVoiceInterruption,
   isConfettiIntensity,
   readNewAgentModel,
+  isPalette,
   isThemePreference,
   readFontPreference,
   type Activity,
@@ -2716,6 +2717,7 @@ export class Store {
     const current = this.getPreferences(personId);
     const next: UserPreferences = {
       theme: patch.theme ?? current.theme,
+      palette: patch.palette ?? current.palette,
       font: patch.font ?? current.font,
       sidebarThreads: patch.sidebarThreads ?? current.sidebarThreads,
       contextStats: patch.contextStats ?? current.contextStats,
@@ -3482,6 +3484,7 @@ function normalizePreferences(value: unknown): UserPreferences {
   const data = value as Record<string, unknown>;
   return {
     theme: isThemePreference(data.theme) ? data.theme : DEFAULT_PREFERENCES.theme,
+    palette: isPalette(data.palette) ? data.palette : DEFAULT_PREFERENCES.palette,
     font: readFontPreference(data.font, data.heroFont),
     sidebarThreads: typeof data.sidebarThreads === "boolean" ? data.sidebarThreads : DEFAULT_PREFERENCES.sidebarThreads,
     contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,
