@@ -265,7 +265,7 @@ export function serviceStatus(given: ServiceOptions): string {
     );
   }
   const lines = [`Service: ${options.label}`, `Service file: ${state.installed ? manager.file : "missing"}`];
-  if (options !== given) lines.push("This service was installed before Staf became Skishes. Run `skishes service install` to replace it.");
+  if (options !== given) lines.push("This service was installed before Staf became Skishes. Run `staf service install` or `skishes service install` to replace it.");
   lines.push(`Running: ${runningText(manager.name, state)}`);
   const installed = manager.installedEnvironment();
   if (installed) adoptLegacyEnv(installed, options.platform);

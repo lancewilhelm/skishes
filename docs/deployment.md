@@ -408,11 +408,17 @@ run `skishes update rollback`, and start the service again. Changes made after t
 lost.
 
 A rollback from Skishes to a Staf build works through the links that the upgrade left
-behind. The Staf build reads `~/.staf` and `staf.db`, which point at the new names. It runs
-under the Skishes service, which launchd or systemd still starts, but `staf service` does
-not see that service. To manage it, run the Skishes binary again, or uninstall it with
-`launchctl bootout gui/$(id -u)/dev.skishes.host` or `systemctl --user disable --now
-skishes.service`. Do not delete the `staf` links while a Staf build might run.
+behind. The Staf build reads `~/.staf` and `staf.db`, which point at the new names, and the
+`STAF_*` settings that `skishes service install` wrote into the service. It runs under the
+Skishes service, but its own `service` and `update` commands look for the Staf service:
+
+- Going forward again with `update rollback` puts the Skishes build back but cannot restart
+  the service. Restart it with `launchctl kickstart -k gui/$(id -u)/dev.skishes.host` or
+  `systemctl --user restart skishes.service`, which keeps its settings.
+- To stop it, run `launchctl bootout gui/$(id -u)/dev.skishes.host` or
+  `systemctl --user disable --now skishes.service`.
+
+Do not delete the `staf` links while a Staf build might run.
 
 ### Cutting a stable release
 

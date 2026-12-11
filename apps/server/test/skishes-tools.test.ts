@@ -865,7 +865,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
       expect(inspected.isError).toBe(false);
       expect(inspected.data.isSelf).toBe(false);
       expect(inspected.data.profile.name).toBe("Skishes");
-      expect(inspected.data.profile.instructions).toContain("Skishes");
+      expect(inspected.data.profile.instructions).toContain("You are Skish,");
 
       // create_agent blocks manage_agents delegation, writableFolders, and invalid providers.
       expect(
