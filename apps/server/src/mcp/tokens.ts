@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { LEGACY } from "../legacy.ts";
 import { join } from "node:path";
 import { DEFAULT_PERSON_ID } from "../store.ts";
 
@@ -81,16 +82,19 @@ function generateToken(): string {
 export function ensureSkishesBinShim(skishesHome: string): string {
   const binDir = join(skishesHome, "bin");
   mkdirSync(binDir, { recursive: true, mode: 0o700 });
-  const shimPath = join(binDir, "skishes");
   const isCompiled = typeof Bun !== "undefined" && Bun.main.startsWith("/$bunfs/");
   const execLine = isCompiled
     ? `exec ${shellQuote(process.execPath)} "$@"`
     : `exec ${shellQuote(process.execPath)} run ${shellQuote(join(import.meta.dir, "..", "main.ts"))} "$@"`;
-  writeFileSync(shimPath, `#!/bin/sh\n${execLine}\n`, { mode: 0o700 });
-  try {
-    chmodSync(shimPath, 0o700);
-  } catch {
-    // Best-effort on filesystems that ignore chmod.
+  // Scripts written before the rename call the command by its old name, staf.
+  for (const name of ["skishes", LEGACY.command]) {
+    const shimPath = join(binDir, name);
+    writeFileSync(shimPath, `#!/bin/sh\n${execLine}\n`, { mode: 0o700 });
+    try {
+      chmodSync(shimPath, 0o700);
+    } catch {
+      // Best-effort on filesystems that ignore chmod.
+    }
   }
   return binDir;
 }

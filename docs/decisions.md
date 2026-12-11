@@ -3,6 +3,42 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-10. Rename Staf to Skishes
+
+Staf is now called Skishes, and each agent is a Skish. The command, the data folder
+(`~/.skishes`), the database (`skishes.db`), the `SKISHES_*` settings, the packages, the
+services (`dev.skishes.host` on macOS and `skishes` on Linux), and the GitHub repository all
+use the new name. The docs use it everywhere, including older entries in this file.
+
+- **Why.** The new name goes with the bubble "S" icon, and "Skish" gives a single agent a
+  friendly name. People can say Skishes or Skish, whichever they like.
+- **The code says "agent".** The API, the code, and the technical docs keep the word
+  "agent". Only the app's own text says Skish.
+- **Existing hosts move by themselves.** A host that updates from a Staf build keeps working
+  without any steps:
+  - Each `STAF_*` setting counts as its `SKISHES_*` name, unless the new name is set.
+  - At startup, `~/.staf` moves to `~/.skishes`, and `staf.db` with its journal files becomes
+    `skishes.db`. A link stays at each old name, so that saved paths and a Staf build that
+    rollback puts back still find the data.
+  - A service that Staf installed keeps running, and `skishes service` and `skishes update`
+    find it under its old label.
+- **`skishes service install` finishes the move.** It renames a binary called `staf` to
+  `skishes` and leaves a `staf` link, moves `staf.previous` for rollback, and replaces the
+  Staf service with one under the new label. The new service keeps the old service's
+  settings, and it also writes them under the old names, so that a rolled-back Staf build
+  still reads them.
+- **Old names still work where people or pages saved them.** Skishes reads these old names:
+  - the `staf_session` cookie and the `x-staf-*` request headers;
+  - `window.staf` and the `--staf-*` colors in apps that agents made;
+  - the `staf` command in scheduled scripts, and `STAF_*` settings in their environment;
+  - the `STAF_*` markers in answers, `staf_image` references, and the approval buttons in
+    Discord and Slack messages that were sent before the update;
+  - the `staf.*` settings saved in each browser, which move to `skishes.*` once.
+- **Updates keep working.** GitHub sends requests for the old repository address to the new
+  one, so a Staf build finds the first Skishes release. The release workflow reads the
+  signing key from `SKISHES_RELEASE_SIGNING_KEY`, or from `STAF_RELEASE_SIGNING_KEY` until
+  that secret is renamed.
+
 ## 2026-12-10. Let a small model name threads
 
 A thread's title was the start of its first message, which is often a greeting, such as
@@ -83,8 +119,8 @@ code instead of a fixed picture. Each person picks its color in Settings → App
   PNG files that cannot change per person, so `bun scripts/icons.ts` draws them in the
   default palette. Only the browser tab's icon and the icons inside the app follow the
   palette.
-- **The name stays Skishes for now.** Renaming the app to Skishes, with each agent called a
-  Skish, is a separate change.
+- **The rename is separate.** Renaming the app to Skishes, with each agent called a Skish,
+  is its own change.
 
 ## 2026-12-10. Add skills in the Agent Skills format, owned by each person
 

@@ -3,6 +3,7 @@ import { SkishesClient } from "@skishes/protocol";
 import { CLAUDE_QUIET_ENV } from "./harness/chatgpt/claude-subscription.ts";
 import { resolvePaths, resolvePort, resolvePublicUrl } from "./config.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
+import { adoptLegacyEnv } from "./legacy.ts";
 import { installedServiceEnvironment, lingering, serviceOptions, serviceState } from "./service.ts";
 
 export async function doctor(): Promise<number> {
@@ -11,6 +12,8 @@ export async function doctor(): Promise<number> {
   const supportedService = platform === "linux" || platform === "darwin";
   const installed = supportedService ? installedServiceEnvironment(options) : null;
   const env = installed ? { ...options.env, ...installed } : options.env;
+  // A service that Staf installed sets the old names.
+  if (installed) adoptLegacyEnv(env, platform);
   const paths = resolvePaths(env);
   const port = resolvePort(env);
   const publicUrl = resolvePublicUrl(env);

@@ -117,7 +117,7 @@ function extractMessageText(item: Record<string, unknown>): string {
     if (!part) continue;
     if ((part.type === "input_text" || part.type === "output_text" || part.type === "text") && typeof part.text === "string") {
       if (part.text.trim()) parts.push(part.text.trim());
-    } else if (part.type === "input_image" || part.type === "skishes_image") {
+    } else if (part.type === "input_image" || part.type === "skishes_image" || part.type === "staf_image") {
       parts.push("[attached image]");
     }
   }
@@ -136,7 +136,7 @@ export function estimateItemsTokens(items: readonly unknown[]): number {
         const part = asRecord(rawPart);
         if (!part) continue;
         if (typeof part.text === "string") chars += part.text.length;
-        else if (part.type === "input_image" || part.type === "skishes_image") extraTokens += IMAGE_TOKEN_ESTIMATE;
+        else if (part.type === "input_image" || part.type === "skishes_image" || part.type === "staf_image") extraTokens += IMAGE_TOKEN_ESTIMATE;
       }
       if ("reasoning_details" in item && item.reasoning_details !== undefined) {
         chars += JSON.stringify(item.reasoning_details).length;

@@ -658,6 +658,14 @@ describe("preferences over HTTP", () => {
       body: JSON.stringify({ theme: "dark" }),
     });
     expect(res.status).toBe(403);
+
+    // Clients from before Staf became Skishes send the old header name.
+    const legacy = await fetch(`${url}/api/preferences`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "x-staf-client": "1" },
+      body: JSON.stringify({ theme: "dark" }),
+    });
+    expect(legacy.status).toBe(200);
   });
 
   test("saves a default model for new agents, which an agent made without a provider takes", async () => {

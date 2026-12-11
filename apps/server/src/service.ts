@@ -3,6 +3,7 @@ import { homedir, userInfo } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { CliError } from "./cli/commands.ts";
 import { resolvePaths } from "./config.ts";
+import { adoptLegacyEnv, LEGACY, renameLegacyBinary, withLegacyScriptEnv } from "./legacy.ts";
 
 /** Settings that `skishes serve` reads, copied into the service when they are set. */
 const PASSED_ENV = [
@@ -38,6 +39,17 @@ export interface ServiceOptions {
   user: string;
   /** The launchd label, or the systemd unit name without `.service`. */
   label: string;
+  /**
+   * The label of a service that Staf installed before the rename. The commands use it while
+   * only that service is installed, and `install` replaces it. Null when a label is set.
+   */
+  legacyLabel?: string | null;
+  /**
+   * Also writes each setting under its old `STAF_*` name, so that a Staf build that
+   * `skishes update rollback` puts back reads the same settings. Set while a host moves from
+   * a Staf service.
+   */
+  legacyNames?: boolean;
   /** The folder that holds the service file: ~/Library/LaunchAgents or ~/.config/systemd/user. */
   serviceDir: string;
   /** The command that runs Skishes, without the `serve` argument. */
@@ -62,6 +74,7 @@ export function serviceOptions(
     uid: process.getuid?.() ?? 0,
     user: env.USER || userInfo().username,
     label: env.SKISHES_SERVICE_LABEL || (mac ? "dev.skishes.host" : "skishes"),
+    legacyLabel: env.SKISHES_SERVICE_LABEL ? null : LEGACY.serviceLabel(platform),
     serviceDir: mac
       ? env.SKISHES_LAUNCH_AGENTS_DIR || join(homedir(), "Library", "LaunchAgents")
       : env.SKISHES_SYSTEMD_USER_DIR || join(configHome, "systemd", "user"),
@@ -113,7 +126,7 @@ export function serviceEnvironment(options: ServiceOptions): Record<string, stri
     ...fallback,
   ];
   env.PATH = [...new Set(folders)].join(delimiter);
-  return env;
+  return options.legacyNames ? withLegacyScriptEnv(env) : env;
 }
 
 export interface ServiceState {
@@ -161,16 +174,46 @@ export function serviceFileContents(options: ServiceOptions): string {
 }
 
 export function serviceState(options: ServiceOptions): ServiceState {
-  return serviceManager(options).state();
+  return serviceManager(installedOptions(options)).state();
 }
 
 /** The settings that the installed service runs with, or null when no service is installed. */
 export function installedServiceEnvironment(options: ServiceOptions): Record<string, string> | null {
-  return serviceManager(options).installedEnvironment();
+  return serviceManager(installedOptions(options)).installedEnvironment();
+}
+
+/** The options of the service under its old label, when only that one is installed. */
+function legacyOptions(options: ServiceOptions): ServiceOptions | null {
+  if (!options.legacyLabel || options.legacyLabel === options.label) return null;
+  const legacy = { ...options, label: options.legacyLabel, legacyLabel: null };
+  return serviceManager(legacy).state().installed ? legacy : null;
+}
+
+/** The options of the installed service: the old one while it is the only one installed. */
+function installedOptions(options: ServiceOptions): ServiceOptions {
+  const legacy = legacyOptions(options);
+  return legacy && !serviceManager(options).state().installed ? legacy : options;
 }
 
 /** Writes the service file and starts the service, replacing any earlier copy. */
-export function installService(options: ServiceOptions): string {
+export function installService(given: ServiceOptions): string {
+  // Staf's service runs the same host on the same port, so it stops before this one starts.
+  // Its settings carry over unless this command sets them again.
+  const legacy = legacyOptions(given);
+  let options = given;
+  if (legacy) {
+    const old = serviceManager(legacy);
+    const carried: Record<string, string> = {};
+    for (const [name, value] of Object.entries(old.installedEnvironment() ?? {})) {
+      const renamed = name.replace(/^STAF_/, "SKISHES_");
+      if ((PASSED_ENV as readonly string[]).includes(renamed) && given.env[renamed] === undefined) carried[renamed] = value;
+    }
+    options = { ...given, env: { ...given.env, ...carried }, legacyNames: true };
+    old.unload();
+    rmSync(old.file, { force: true });
+  }
+  // Installing again keeps the old names in a service file that already has them.
+  if (serviceManager(options).installedEnvironment()?.STAF_SERVICE !== undefined) options = { ...options, legacyNames: true };
   const manager = serviceManager(options);
   const log = logPath(options);
   mkdirSync(dirname(log), { recursive: true, mode: 0o700 });
@@ -182,6 +225,7 @@ export function installService(options: ServiceOptions): string {
 
   return [
     `Installed the Skishes service "${options.label}". It starts at login and restarts if it stops.`,
+    ...(legacy ? [`Removed the Staf service "${legacy.label}", which it replaces.`] : []),
     `Service file: ${manager.file}`,
     `Log: ${log}`,
     ...manager.notes(),
@@ -189,7 +233,8 @@ export function installService(options: ServiceOptions): string {
 }
 
 /** Restarts the installed service, so that it runs the binary that is on disk now. */
-export function restartService(options: ServiceOptions): string {
+export function restartService(given: ServiceOptions): string {
+  const options = installedOptions(given);
   const manager = serviceManager(options);
   const state = manager.state();
   if (!state.installed || !state.loaded) {
@@ -200,7 +245,8 @@ export function restartService(options: ServiceOptions): string {
 }
 
 /** Stops the service and deletes its file. */
-export function uninstallService(options: ServiceOptions): string {
+export function uninstallService(given: ServiceOptions): string {
+  const options = installedOptions(given);
   const manager = serviceManager(options);
   const before = manager.state();
   if (!before.installed && !before.loaded) return `The Skishes service "${options.label}" is not installed.`;
@@ -209,7 +255,8 @@ export function uninstallService(options: ServiceOptions): string {
   return `Removed the Skishes service "${options.label}".`;
 }
 
-export function serviceStatus(options: ServiceOptions): string {
+export function serviceStatus(given: ServiceOptions): string {
+  const options = installedOptions(given);
   const manager = serviceManager(options);
   const state = manager.state();
   if (!state.installed && !state.loaded) {
@@ -218,10 +265,13 @@ export function serviceStatus(options: ServiceOptions): string {
     );
   }
   const lines = [`Service: ${options.label}`, `Service file: ${state.installed ? manager.file : "missing"}`];
+  if (options !== given) lines.push("This service was installed before Staf became Skishes. Run `skishes service install` to replace it.");
   lines.push(`Running: ${runningText(manager.name, state)}`);
   const installed = manager.installedEnvironment();
-  const logOptions = installed ? { ...options, env: installed } : options;
-  lines.push(`Log: ${logPath(logOptions)}`, ...manager.notes());
+  if (installed) adoptLegacyEnv(installed, options.platform);
+  const log = logPath(installed ? { ...options, env: installed } : options);
+  // Staf's service wrote logs/staf.log.
+  lines.push(`Log: ${options === given ? log : join(dirname(log), `${LEGACY.command}.log`)}`, ...manager.notes());
   return lines.join("\n");
 }
 
@@ -444,9 +494,14 @@ export async function service(args: string[], options = serviceOptions()): Promi
   const [action = "status"] = args;
   let output: string;
   switch (action) {
-    case "install":
+    case "install": {
+      // A compiled binary that is still named staf becomes skishes first.
+      const binary = options.program.length === 1 ? renameLegacyBinary(options.program[0]!) : null;
+      if (binary) options = { ...options, program: [binary.path] };
       output = installService(options);
+      if (binary?.note) output = `${binary.note}\n${output}`;
       break;
+    }
     case "uninstall":
       output = uninstallService(options);
       break;

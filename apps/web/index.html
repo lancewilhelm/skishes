@@ -21,6 +21,14 @@
         var font = null;
         var palette = null;
         try {
+          // Settings saved before Staf became Skishes move to their new names once.
+          for (var i = localStorage.length - 1; i >= 0; i--) {
+            var key = localStorage.key(i);
+            if (!key || key.indexOf("staf.") !== 0) continue;
+            var renamed = "skishes." + key.slice(5);
+            if (localStorage.getItem(renamed) === null) localStorage.setItem(renamed, localStorage.getItem(key));
+            localStorage.removeItem(key);
+          }
           setting = localStorage.getItem("skishes.theme");
           palette = localStorage.getItem("skishes.palette");
           // Older builds cached only a heading font, whose default was Bricolage Grotesque.

@@ -9,8 +9,9 @@ import {
 } from "@skishes/protocol";
 import { type Agent, AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
-import { ChatError, NO_SCHEDULED_REPORT, type ChatService } from "./chat.ts";
+import { ChatError, isMarker, NO_SCHEDULED_REPORT, type ChatService } from "./chat.ts";
 import { ensureSkishesBinShim, type RunTokenStore } from "./mcp/tokens.ts";
+import { withLegacyScriptEnv } from "./legacy.ts";
 import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
 import { resolveScriptRunner, startConfinedScript, type ScriptRunner } from "./script-runner.ts";
@@ -522,7 +523,7 @@ export class Scheduler {
     const status: ScheduledTaskRunStatus =
       final?.status === "complete" ? "complete" : final?.status === "interrupted" ? "interrupted" : "failed";
     const interruptedByPerson = status === "interrupted" && !thread?.reportDraft && !this.stopping.signal.aborted;
-    const quiet = thread?.reportDraft && status === "complete" && final?.text.trim() === NO_SCHEDULED_REPORT;
+    const quiet = thread?.reportDraft && status === "complete" && final !== undefined && final !== null && isMarker(final.text.trim(), NO_SCHEDULED_REPORT);
     const delivered = status === "complete" || interruptedByPerson;
     const hasRetry = batch !== null && !delivered && batch.attempts < MAX_SUMMARY_ATTEMPTS;
     const publish = thread?.reportDraft && !quiet && !hasRetry;
@@ -606,12 +607,12 @@ export class Scheduler {
         stderr: "pipe",
         // The script leads a new process group, so one signal reaches every process it starts.
         detached: true,
-        env: confined?.env ?? {
+        env: confined?.env ?? withLegacyScriptEnv({
           HOME: workspace,
           PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
           ...(serverUrl ? { SKISHES_URL: serverUrl } : {}),
           ...(tokenHandle ? { SKISHES_RUN_TOKEN: tokenHandle.token } : {}),
-        },
+        }),
       });
       const stdout = capture(proc.stdout, MAX_SCRIPT_OUTPUT);
       const stderr = capture(proc.stderr, ERROR_DETAIL.whole);

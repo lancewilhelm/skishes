@@ -10,6 +10,7 @@ import type {
   PersonSummary,
   UpdateAccountRequest,
 } from "@skishes/protocol";
+import { LEGACY } from "./legacy.ts";
 import type { Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { isLoopbackHost } from "./config.ts";
@@ -460,19 +461,20 @@ function extractAuthToken(req: Request): string | null {
   return sessionCookie(req);
 }
 
+/** The session cookie, or the one that Staf set before the rename, so that nobody is signed out. */
 function sessionCookie(req: Request): string | null {
   const cookieHeader = req.headers.get("cookie") ?? "";
   if (!cookieHeader) return null;
+  let legacy: string | null = null;
   for (const part of cookieHeader.split(";")) {
     const eq = part.indexOf("=");
     if (eq === -1) continue;
     const key = part.slice(0, eq).trim();
-    if (key === SESSION_COOKIE_NAME) {
-      const value = part.slice(eq + 1).trim();
-      return value || null;
-    }
+    const value = part.slice(eq + 1).trim() || null;
+    if (key === SESSION_COOKIE_NAME) return value;
+    if (key === LEGACY.sessionCookie) legacy = value;
   }
-  return null;
+  return legacy;
 }
 
 /**

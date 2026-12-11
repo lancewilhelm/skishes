@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { LEGACY, withLegacyScriptEnv } from "./legacy.ts";
 import { join } from "node:path";
 import { bubblewrapCommand, LINUX_SCRIPT_PATH, probeBubblewrap, type BubblewrapProbe } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macSandboxCommand } from "./mac-script-runner.ts";
@@ -124,7 +125,10 @@ export async function startConfinedScript(
     const cli = compiled ? "" : await writeDevelopmentClient(runDir);
     const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
     const command = compiled ? quote(runtime) : `${quote(runtime)} ${quote(cli)}`;
-    writeFileSync(join(runDir, "skishes"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o700 });
+    // Scripts written before the rename call the command by its old name, staf.
+    for (const name of ["skishes", LEGACY.command]) {
+      writeFileSync(join(runDir, name), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o700 });
+    }
 
     server = Bun.serve({
       unix: socket,
@@ -149,13 +153,13 @@ export async function startConfinedScript(
     const mac = runner.kind === "mac-sandbox";
     return {
       command: mac ? macSandboxCommand(paths, input.script) : bubblewrapCommand(runner.bwrap, paths, input.script),
-      env: {
+      env: withLegacyScriptEnv({
         HOME: workspace,
         TMPDIR: temp,
         PATH: [runDir, ...(mac ? MAC_SCRIPT_PATH : LINUX_SCRIPT_PATH)].join(":"),
         SKISHES_TOOL_SOCKET: socket,
         SKISHES_RUN_TOKEN: input.token,
-      },
+      }),
       close,
     };
   } catch (error) {

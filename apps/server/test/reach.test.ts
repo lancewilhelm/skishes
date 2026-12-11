@@ -212,6 +212,16 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     });
     expect(authedThreads.status).toBe(200);
 
+    // A browser that signed in before Staf became Skishes still sends the old cookie name.
+    const legacyThreads = await fetch(`${app.url.origin}/api/threads`, {
+      headers: {
+        host: "mac-mini.tail12345.ts.net",
+        "x-forwarded-proto": "https",
+        cookie: cookiePair.replace(/^skishes_session=/, "staf_session="),
+      },
+    });
+    expect(legacyThreads.status).toBe(200);
+
     // Creating an invite locally still uses SKISHES_PUBLIC_URL so the link works on another device.
     const createMember = await fetch(`${app.url.origin}/api/people`, {
       method: "POST",

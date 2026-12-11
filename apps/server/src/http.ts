@@ -35,6 +35,7 @@ import {
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
 } from "@skishes/protocol";
+import { requestHeader } from "./legacy.ts";
 import type { HTMLBundle, Server } from "bun";
 import {
   type Agent,
@@ -133,7 +134,10 @@ const WIDGET_THEME_STYLE =
   "<style>:where(:root){color-scheme:light dark;" +
   "--skishes-bg:#f7f7f5;--skishes-surface:#fff;--skishes-text:#1b1b1a;--skishes-muted:#6d6d69;--skishes-line:#e2e2de;--skishes-accent:#1b1b1a;--skishes-link:#2457c5;" +
   "--skishes-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Inter,system-ui,sans-serif;" +
-  "color:var(--skishes-text);font-family:var(--skishes-font)}" +
+  "color:var(--skishes-text);font-family:var(--skishes-font);" +
+  // Pages written before Staf became Skishes use the old names.
+  "--staf-bg:var(--skishes-bg);--staf-surface:var(--skishes-surface);--staf-text:var(--skishes-text);--staf-muted:var(--skishes-muted);" +
+  "--staf-line:var(--skishes-line);--staf-accent:var(--skishes-accent);--staf-link:var(--skishes-link);--staf-font:var(--skishes-font)}" +
   "@media (prefers-color-scheme:dark){:where(:root){" +
   "--skishes-bg:#101010;--skishes-surface:#1a1a1a;--skishes-text:#ececea;--skishes-muted:#a3a39f;--skishes-line:#2c2c2b;--skishes-accent:#ececea;--skishes-link:#8ab4ff}}</style>";
 /**
@@ -183,7 +187,7 @@ function appBridgeScript(req: Request): string {
     "window.skishes={records:{list:(collection)=>call(\"list\",collection)," +
     "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
     "delete:(collection,id)=>call(\"delete\",collection,id).then(()=>{})," +
-    "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};})();</script>"
+    "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};window.staf=window.skishes;})();</script>"
   );
 }
 
@@ -231,7 +235,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       return handleErrors(() => {
         const ctx = options.auth.authenticate(req);
         if (!ctx) return json({ error: "Sign in to continue." }, 401);
-        const expected = req.headers.get("x-skishes-session");
+        const expected = requestHeader(req.headers, "x-skishes-session");
         if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         return handler(req, server, ctx);
       });
@@ -312,7 +316,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/computer/frame": {
       GET: api((req, _server, ctx) => {
-        if (!req.headers.has("x-skishes-client")) throw new ComputerError(403, "Open the viewer in Skishes.");
+        if (requestHeader(req.headers, "x-skishes-client") === null) throw new ComputerError(403, "Open the viewer in Skishes.");
         return options.computers.frame(ownAgent(req.params.id!, ctx), req.signal);
       }),
     },
@@ -381,7 +385,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/auth/logout": {
       POST: publicApi((req) => {
         const ctx = options.auth.authenticate(req);
-        const expected = req.headers.get("x-skishes-session");
+        const expected = requestHeader(req.headers, "x-skishes-session");
         if (ctx && expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         if (ctx?.sessionId) options.auth.logout(ctx.sessionId);
         return new Response(null, {
@@ -1420,7 +1424,7 @@ function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService
     );
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
-    if (!req.headers.has("x-skishes-client")) {
+    if (requestHeader(req.headers, "x-skishes-client") === null) {
       return json({ error: "Missing the x-skishes-client header." }, 403);
     }
     const origin = req.headers.get("origin")?.trim();

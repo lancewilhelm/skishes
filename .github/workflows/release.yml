@@ -84,7 +84,7 @@ jobs:
 
       - name: Sign the manifest
         env:
-          SKISHES_RELEASE_SIGNING_KEY: ${{ secrets.SKISHES_RELEASE_SIGNING_KEY }}
+          SKISHES_RELEASE_SIGNING_KEY: ${{ secrets.SKISHES_RELEASE_SIGNING_KEY || secrets.STAF_RELEASE_SIGNING_KEY }}
         run: bun scripts/release-manifest.ts dist
 
       - name: Publish the dev build

@@ -198,13 +198,15 @@ export class SlackAdapter implements MessagingAdapter {
   private onInteraction(payload: any): void {
     if (payload?.type !== "block_actions") return;
     const action = Array.isArray(payload.actions) ? payload.actions[0] : null;
-    if (action?.action_id !== "skishes_approve" && action?.action_id !== "skishes_reject") return;
+    // Cards sent before Staf became Skishes still carry the old action names.
+    const approve = action?.action_id === "skishes_approve" || action?.action_id === "staf_approve";
+    if (!approve && action?.action_id !== "skishes_reject" && action?.action_id !== "staf_reject") return;
     this.listener?.event({
       kind: "decision",
       id: `action:${action.action_ts}`,
       userId: String(payload.user?.id ?? ""),
       requestId: String(action.value),
-      approve: action.action_id === "skishes_approve",
+      approve,
       // The envelope's acknowledgement already told Slack that the press arrived.
       acknowledge: async () => {},
     });

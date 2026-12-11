@@ -66,7 +66,8 @@ function isUserMessage(value: unknown): value is { role: "user"; content: unknow
 }
 
 function isImageReference(value: unknown): value is ImageReference {
-  return value !== null && typeof value === "object" && "type" in value && value.type === "skishes_image"
+  // Sessions saved before Staf became Skishes call the reference staf_image.
+  return value !== null && typeof value === "object" && "type" in value && (value.type === "skishes_image" || value.type === "staf_image")
     && "attachmentId" in value && typeof value.attachmentId === "string";
 }
 

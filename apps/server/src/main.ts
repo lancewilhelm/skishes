@@ -10,6 +10,10 @@ import { doctor } from "./doctor.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 import { update } from "./cli/update.ts";
 import { service } from "./service.ts";
+import { adoptLegacyEnv, migrateLegacyData } from "./legacy.ts";
+
+// Settings with the old STAF_ names still apply. This runs before anything reads them.
+adoptLegacyEnv();
 
 const HELP = `${versionText()}: a personal agent host
 
@@ -62,6 +66,7 @@ Environment:
 `;
 
 async function serve(): Promise<number> {
+  const moved = migrateLegacyData(process.env);
   const paths = resolvePaths();
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const app = createApp({
@@ -77,6 +82,7 @@ async function serve(): Promise<number> {
     development: process.env.NODE_ENV !== "production",
   });
   captureConsole(app.log);
+  for (const line of moved) app.log.record("info", "host", line);
   app.log.record("info", "host", `${versionText()} started at ${app.url}`);
   process.stdout.write(`Skishes is running at ${app.url}\n`);
   if (app.publicUrl) {

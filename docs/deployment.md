@@ -50,6 +50,34 @@ The upgrade leaves old transcripts in `harness/codex/`, `harness/antigravity/`, 
 provider assignments in agent files as well as the database, back up the whole Skishes
 data folder before installing the upgrade.
 
+### Upgrading from Staf
+
+Skishes was called Staf until December 2026. A host that runs a Staf build updates to
+Skishes like any other update, and it keeps its data and settings:
+
+- Each `STAF_*` setting counts as its `SKISHES_*` name, unless the new name is set too.
+- When it starts, Skishes moves `~/.staf` to `~/.skishes` and renames `staf.db` to
+  `skishes.db`. It leaves a link at each old name and writes a line about each move to the
+  host log. With `SKISHES_HOME` or `STAF_HOME` set, the folder stays where it is, and only
+  the database is renamed.
+- The Staf service keeps running under its old label (`dev.staf.host` on macOS, `staf` on
+  Linux), and `skishes service status` says that it was installed before the rename.
+
+Then run `service install` once with the updated binary, such as `~/.local/bin/staf service
+install`. It does three things:
+
+1. It renames the binary to `skishes` and leaves a `staf` link, so both commands work. It
+   also renames `staf.previous`, so that `skishes update rollback` still finds it.
+2. It stops and removes the Staf service, and installs `dev.skishes.host` or
+   `skishes.service` in its place.
+3. It keeps the old service's settings, unless your terminal sets them again. The new
+   service also has them under their `STAF_*` names, so a Staf build that rollback restores
+   reads the same settings.
+
+Browsers keep their sign-in, theme, and other saved settings. Apps, scripts, and messages
+from before the rename keep working, because Skishes still reads the old names that they
+use.
+
 ### Backups
 
 Stop Skishes, then copy the whole `SKISHES_HOME` folder. That captures conversations, agents,
@@ -378,6 +406,13 @@ reads. It then names the backup to restore. To go back in that case, stop Skishe
 `backups/before-<version>/skishes.db` over `skishes.db`, delete `skishes.db-wal` and `skishes.db-shm`,
 run `skishes update rollback`, and start the service again. Changes made after the update are
 lost.
+
+A rollback from Skishes to a Staf build works through the links that the upgrade left
+behind. The Staf build reads `~/.staf` and `staf.db`, which point at the new names. It runs
+under the Skishes service, which launchd or systemd still starts, but `staf service` does
+not see that service. To manage it, run the Skishes binary again, or uninstall it with
+`launchctl bootout gui/$(id -u)/dev.skishes.host` or `systemctl --user disable --now
+skishes.service`. Do not delete the `staf` links while a Staf build might run.
 
 ### Cutting a stable release
 

@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { BUILD } from "./build.ts";
+import { defaultHome } from "./legacy.ts";
 
 export const VERSION = BUILD.version;
 export const DEFAULT_HOST = "127.0.0.1";
@@ -25,7 +26,7 @@ export interface Paths {
 }
 
 export function resolvePaths(env: Record<string, string | undefined> = process.env): Paths {
-  const home = env.SKISHES_HOME ?? join(homedir(), ".skishes");
+  const home = env.SKISHES_HOME ?? defaultHome();
   return {
     home,
     db: join(home, "skishes.db"),

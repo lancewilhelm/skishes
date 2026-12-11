@@ -99,6 +99,16 @@ const AGENT_MESSAGE_INSTRUCTIONS =
 
 /** The line that splits a reply for the person from the contacted agent's note to its caller. */
 export const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
+/**
+ * The markers' names before Staf became Skishes. A session's saved history can still hold
+ * them, and a model may copy them from there, so Skishes reads both.
+ */
+const LEGACY_MARKER = (marker: string) => marker.replace(/^SKISHES_/, "STAF_");
+
+/** True when an answer is exactly a marker such as NO_SCHEDULED_REPORT, by its new or old name. */
+export function isMarker(text: string, marker: string): boolean {
+  return text === marker || text === LEGACY_MARKER(marker);
+}
 
 const AGENT_MESSAGE_TO_USER_INSTRUCTIONS =
   `Skishes will post your message to the person in your own chat with them, as your message. ` +
@@ -111,7 +121,8 @@ const AGENT_MESSAGE_TO_USER_INSTRUCTIONS =
  * that asked, at the last marker line. Without a marker, the whole reply is the message.
  */
 export function splitAgentNote(text: string): { message: string; note: string | null } {
-  const markers = [...text.matchAll(new RegExp(`^[ \\t>*_\`#-]*${AGENT_NOTE_MARKER}[*_\`]*:?[*_\`]*[ \\t]*`, "gm"))];
+  const names = `(?:${AGENT_NOTE_MARKER}|${LEGACY_MARKER(AGENT_NOTE_MARKER)})`;
+  const markers = [...text.matchAll(new RegExp(`^[ \\t>*_\`#-]*${names}[*_\`]*:?[*_\`]*[ \\t]*`, "gm"))];
   const last = markers.at(-1);
   if (!last) return { message: text.trim(), note: null };
   const note = text.slice(last.index + last[0].length).trim();
@@ -123,7 +134,7 @@ export function isQuietAgentReply(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
   const unwrapped = trimmed.replace(/^[`*_"'[\]()\s]+|[`*_"'[\]()\s]+$/g, "");
-  return unwrapped === NO_AGENT_REPLY;
+  return isMarker(unwrapped, NO_AGENT_REPLY);
 }
 
 function appThreadInstructions(slug: string, name: string, records: boolean): string {
@@ -1563,7 +1574,7 @@ export class ChatService {
       turn.overBudget = true;
     }
     const stillDraft = input.reportDraft && this.store.getThread(threadId)?.reportDraft;
-    const stripMarker = input.reportDraft && !stillDraft && text.trim() === NO_SCHEDULED_REPORT;
+    const stripMarker = input.reportDraft && !stillDraft && isMarker(text.trim(), NO_SCHEDULED_REPORT);
     const stripAgentQuiet = input.trigger === "agent" && outcome.status === "completed" && isQuietAgentReply(text);
     const failedDraft = stillDraft && outcome.status !== "completed";
     if (outcome.status === "failed") {

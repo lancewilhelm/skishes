@@ -295,7 +295,7 @@ export class DiscordAdapter implements MessagingAdapter {
       });
       return;
     }
-    const match = data.type === 3 ? /^skishes:(approve|reject):(.+)$/.exec(String(data.data?.custom_id ?? "")) : null;
+    const match = data.type === 3 ? /^(?:skishes|staf):(approve|reject):(.+)$/.exec(String(data.data?.custom_id ?? "")) : null;
     if (!match) return;
     this.listener?.event({
       kind: "decision",
