@@ -1,12 +1,14 @@
 import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
 import { usePhoneLayout } from "../hooks.ts";
-import { formatElapsedVerbose } from "../sidebar.ts";
+import { cardsWithProposals, formatElapsedVerbose } from "../sidebar.ts";
 import {
   loadEarlier,
   modelName,
   openConversation,
+  openThread,
+  preloadProposals,
   sendMessage,
   stopAnswer,
   useHarnesses,
@@ -106,6 +108,7 @@ export function Conversation({
   const agent = useStore((s) => s.agents.find((item) => item.id === thread?.agentId));
   const messages = useStore((s) => (threadId ? (s.messages[threadId] ?? EMPTY) : EMPTY));
   const proposals = useThreadProposals(threadId);
+  const linkedProposals = useLinkedProposals(messages, thread?.source === "feed");
   const pendingRequests = useThreadPendingRequests(threadId);
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
   const streaming = latestAnswer?.status === "streaming";
@@ -252,6 +255,13 @@ export function Conversation({
                   proposals={proposalsByMessage.get(message.id)}
                   requests={requestsByMessage.get(message.id)}
                 />
+                {linkedProposals.has(message.id) && (
+                  <div className="thread-proposals">
+                    {linkedProposals.get(message.id)!.map((proposal) => (
+                      <MemoryProposalCard key={proposal.id} proposal={proposal} onOpenThread={openThread} />
+                    ))}
+                  </div>
+                )}
               </Fragment>,
             ];
           })}
@@ -322,6 +332,30 @@ function ReplyStatusContent({
       )}
     </>
   );
+}
+
+/**
+ * The memory proposals of the threads that the feed's cards link to, by the card's message ID.
+ * A scheduled run or a message from another agent runs in its own thread, which the person
+ * may never open, so its proposals show under its card in the feed.
+ */
+function useLinkedProposals(messages: Message[], isFeed: boolean): Map<string, MemoryEntry[]> {
+  const threads = useStore((s) => s.threads);
+  const loaded = useStore((s) => s.proposals);
+  const links = useMemo(() => (isFeed ? cardsWithProposals(messages, threads) : []), [isFeed, threads, messages]);
+
+  useEffect(() => {
+    for (const link of links) void preloadProposals(link.threadId);
+  }, [links]);
+
+  return useMemo(() => {
+    const byMessage = new Map<string, MemoryEntry[]>();
+    for (const link of links) {
+      const list = loaded[link.threadId];
+      if (list?.length) byMessage.set(link.messageId, list);
+    }
+    return byMessage;
+  }, [links, loaded]);
 }
 
 /** Divider points for a transcript, kept while its message IDs stay the same, as they do while a reply streams. */

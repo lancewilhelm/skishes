@@ -1,4 +1,4 @@
-import type { AgentSummary, ThreadSource, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, Message, ThreadSource, ThreadSummary } from "@staf/protocol";
 
 /** How many open threads the sidebar lists under the current agent. */
 export const SIDEBAR_THREAD_LIMIT = 8;
@@ -49,6 +49,22 @@ function strongestDot(threads: ThreadSummary[]): StatusDot {
     dot ??= next;
   }
   return dot;
+}
+
+/**
+ * The feed cards whose scheduled run or message from another agent left memory proposals in
+ * its own thread, so the feed can show the proposals under the card.
+ */
+export function cardsWithProposals(
+  messages: Message[],
+  threads: ThreadSummary[],
+): { messageId: string; threadId: string }[] {
+  const pending = new Set(threads.filter((thread) => (thread.pendingProposals ?? 0) > 0).map((thread) => thread.id));
+  return messages.flatMap((message) => {
+    const card = message.card;
+    if (card?.kind !== "report" && card?.kind !== "agent-message") return [];
+    return pending.has(card.threadId) ? [{ messageId: message.id, threadId: card.threadId }] : [];
+  });
 }
 
 /** A message as one plain line: no Markdown marks, links reduced to their text, spaces collapsed. */

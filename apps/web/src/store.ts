@@ -687,6 +687,26 @@ export async function loadThread(id: string): Promise<void> {
 }
 
 /**
+ * Loads the memory proposals of a thread that a feed card links to, such as a scheduled run,
+ * so the feed can show them under the card. Live events keep them current after that. A
+ * failure leaves them unloaded, and the thread and the Memory pane still show them.
+ */
+export async function preloadProposals(id: string): Promise<void> {
+  if (id in state.proposals || preloadingProposals.has(id)) return;
+  preloadingProposals.add(id);
+  try {
+    const detail = await api.getThread(id);
+    set((current) => (id in current.proposals ? {} : storeDetail(current, detail)));
+  } catch {
+    // The card still links to the thread.
+  } finally {
+    preloadingProposals.delete(id);
+  }
+}
+
+const preloadingProposals = new Set<string>();
+
+/**
  * Loads a thread's newest messages without opening it, such as the contacted agent's thread in
  * an agent chat. Live events keep it current after that. A failure leaves it unloaded.
  */

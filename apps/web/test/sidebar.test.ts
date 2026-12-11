@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSummary, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, Message, MessageCard, ThreadSummary } from "@staf/protocol";
 import {
   agentInitial,
+  cardsWithProposals,
   formatElapsedVerbose,
   formatThreadAge,
   formatWorkingDuration,
@@ -228,6 +229,45 @@ describe("sidebar labels", () => {
     expect(formatElapsedVerbose(18_000)).toBe("18s");
     expect(formatElapsedVerbose(134_000)).toBe("2m 14s");
     expect(formatElapsedVerbose(3_600_000 + 60_000)).toBe("1h 1m");
+  });
+
+  test("finds the feed cards whose run or agent thread has memory proposals", () => {
+    const card = (id: string, value: MessageCard): Message => ({
+      id,
+      threadId: "feed",
+      role: "card",
+      text: "",
+      card: value,
+      activities: [],
+      attachments: [],
+      status: "complete",
+      createdAt: 0,
+    });
+    const agentCard = (threadId: string): MessageCard => ({
+      kind: "agent-message",
+      threadId,
+      callerAgentId: "edgar",
+      callerAgentName: "Edgar",
+      prompt: "Rowan is set up.",
+      status: "done",
+      startedAt: 0,
+    });
+    const messages = [
+      card("report", { kind: "report", threadId: "run", taskId: "mail", outcome: "reported" }),
+      card("quiet report", { kind: "report", threadId: "quiet run", taskId: "mail", outcome: "reported" }),
+      card("from edgar", agentCard("from edgar thread")),
+      card("discord", { kind: "thread-started", threadId: "discord thread", platform: "discord" }),
+    ];
+    const threads = [
+      makeThread({ id: "run", source: "schedule", pendingProposals: 1 }),
+      makeThread({ id: "quiet run", source: "schedule" }),
+      makeThread({ id: "from edgar thread", source: "agent", pendingProposals: 2 }),
+      makeThread({ id: "discord thread", source: "discord", pendingProposals: 1 }),
+    ];
+    expect(cardsWithProposals(messages, threads)).toEqual([
+      { messageId: "report", threadId: "run" },
+      { messageId: "from edgar", threadId: "from edgar thread" },
+    ]);
   });
 
   test("threadTimeLabel shows working time for running threads and age for idle ones", () => {

@@ -926,7 +926,10 @@ Inbox and the two sidebar modes.
   still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
   Quiet runs post nothing.
 - **Approvals and memory proposals** appear in the conversation that raised them. A
-  thread that waits for the person shows the amber dot, and so does its agent.
+  thread that waits for the person shows the amber dot, and so does its agent. A scheduled
+  run or a message from another agent runs in its own thread, which the person may never
+  open, so the memory proposals from that thread also show under its card in the feed. The
+  blue dot on the agent goes away once the person approves or rejects them there.
 - **Discord and Slack.** Each bot conversation stays its own thread, because the bot's
   direct message shows only the messages that were sent there. When a bot conversation
   starts a new thread, the feed gets a one-line notice that links to it. Only bot threads

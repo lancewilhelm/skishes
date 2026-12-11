@@ -36,7 +36,11 @@ $V up [run-id]
   after one "search" step, with no model and no sign-in. A message that ends with
   `fake react <emoji>` gets only that reaction from the agent, with no text. A message that
   is only `fake message_agent {"agentId":"<id>","message":"<text>"}` (add `"deliver":"user"`
-  as needed) calls `message_agent` with those arguments and shows the call as a step.
+  as needed) calls `message_agent` with those arguments and shows the call as a step. A message
+  that ends with `fake memory {"action":"add","block":"notes","text":"<text>"}` calls the memory
+  tool with those arguments. Staf adds a memory reminder after the person's message by
+  default, which hides these commands from the fake, so first turn it off with
+  `$V cli memory limits --agent <id> --nudge 0`.
 - The agent `Staf` (id `default`) for the host owner, written before the host starts, and the
   sidebar's open threads turned on. Staf makes no first agent by itself, and the recipes use this
   one. `up --empty` skips both, so the web app opens the first-run walkthrough.

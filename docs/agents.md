@@ -462,7 +462,9 @@ menu button in the top-left corner to reach the same sidebar.
   its feed, with "You:" in front when you wrote it, and the time. An agent whose feed is
   still empty shows its newest thread's title instead. An amber
   dot means that one of the agent's conversations waits for you, such as an approval. A
-  blue dot means that one has memory proposals to review.
+  blue dot means that one has memory proposals to review. Proposals from a scheduled run or
+  from a message that another agent sent show under that card in the agent's feed, so you can
+  review them without opening the thread.
 - **Collapse the sidebar** with the button at the top left. Select an avatar to switch
   agents. Choose **Expand sidebar** to see previews and reach the account menu.
   Staf remembers the layout in this browser.

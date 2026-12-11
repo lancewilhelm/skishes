@@ -5,7 +5,8 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
  * A harness that answers without a model. Tests use it, and `STAF_HARNESS=fake`
  * uses it for offline work on the web app. A message that ends with `fake react <emoji>`
  * gets only that reaction, or the react tool's error as text when Staf refuses it. One that
- * ends with `fake message_agent {...}` calls message_agent with those arguments.
+ * ends with `fake message_agent {...}` calls message_agent with those arguments, and one that
+ * ends with `fake memory {...}` calls the memory tool with those arguments.
  */
 export class FakeHarness implements HarnessAdapter {
   readonly id: string;
@@ -72,6 +73,13 @@ export class FakeHarness implements HarnessAdapter {
         request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
         return { status: "completed" };
       }
+    }
+
+    const memory = /(?:^|\n)fake memory (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
+    if (memory && request.stafTools) {
+      const result = await request.stafTools.call("memory", JSON.parse(memory));
+      request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
+      return { status: "completed" };
     }
 
     // Like the loop's tool calls, a message to another agent shows as a step while it runs.

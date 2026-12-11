@@ -13,8 +13,8 @@ section or with `staf memory`. Both surfaces show the same entries.
 - `memory-web-edit-delete` edits or deletes an entry with `Edit memory` and `Delete memory`.
 - `memory-proposals` approves or rejects changes that an agent proposed. The card appears in the
   conversation that raised the proposal, and that thread's row and its agent's row in the sidebar
-  show a blue dot named `Memory proposals to review`. Not driven yet, because only a real agent
-  run makes proposals.
+  show a blue dot named `Memory proposals to review`. A proposal from a message that another
+  agent sent also shows under the `Message from <agent>` notice in the recipient's feed.
 - `memory-limits` changes the character limits and the reminder interval. Not driven yet.
 
 ## How to get to it (user POV)
@@ -46,6 +46,16 @@ Preconditions:
 - **Proof.** The web snapshot and the CLI transcript show the same entry and the same counts.
   The web app writes them as `0 / 1,375 chars` and `20 / 2,200 chars`, and the CLI as
   `0/1375` and `20/2200`.
+
+- **Proposal from another agent.** Create a second agent named `Krilla` (see
+  [Agents](./agents.md)). Run `$V cli memory limits --agent default --nudge 0` and the same for
+  `krilla`, then run
+  `$V cli ask --agent default 'fake message_agent {"agentId":"krilla","message":"fake memory {\"action\":\"add\",\"block\":\"notes\",\"text\":\"Rowan handles health and fitness\"}"}'`.
+  Open `/a/krilla` and wait for `Memory proposal`. The `Krilla` row has
+  `image: Memory proposals to review`, and the card with `Approve`, `Edit`, `Reject`, and
+  `Open thread` sits under `button: Message from Staf. Open the agent chat.` Click `Approve`.
+  The card and the dot go away, and `$V cli memory list --agent krilla` lists the note under
+  `Agent notes`.
 
 ## Gotchas
 
