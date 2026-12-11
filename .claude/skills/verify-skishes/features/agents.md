@@ -7,7 +7,7 @@ feed.
 
 ## Sub-features
 
-- `agents-create` creates an agent from the `New agent` window and opens its feed and settings.
+- `agents-create` creates an agent from the `New Skish` window and opens its feed and settings.
 - `agents-select` chooses an agent in the sidebar, which opens its feed at `/a/<agent id>`.
 - `agents-empty` shows a new agent's empty feed and its empty Threads tab.
 - `agents-edit` changes an agent's name or instructions under Profile.
@@ -17,7 +17,7 @@ feed.
 
 ## How to get to it (user POV)
 
-- The `New agent` button next to `Search` at the top of the sidebar.
+- The `New Skish` button next to `Search` at the top of the sidebar.
 - The agent's row in `navigation: Agents`. Its name joins the agent's name, the time of its
   feed's latest message, and that message, such as `Skish now You: verify ping one`.
 - The agent's name and avatar in the header form the `Edit <name>` button.
@@ -30,18 +30,18 @@ Preconditions:
 - Baseline state, with `$V doctor` passing and the browser open at `/`.
 - No agent is named `Verify Bot`.
 
-- **Open the window.** Run `$V browser click --role button --name "New agent"`. A
+- **Open the window.** Run `$V browser click --role button --name "New Skish"`. A
   `dialog: New agent` appears, with the `Name` and `Instructions` textboxes and a
-  `Create agent` button.
+  `Create Skish` button.
 - **Create.** Run `$V browser fill --role textbox --name Name --value "Verify Bot"`, then
   `$V browser fill --role textbox --name Instructions --value "Answer in one line."`, then
-  `$V browser click --role button --name "Create agent"`. The dialog becomes
+  `$V browser click --role button --name "Create Skish"`. The dialog becomes
   `dialog: Verify Bot settings`, and `$V browser eval 'location.pathname'` prints
   `/a/verify-bot`. The sidebar has a `Verify Bot` row and
   `group: Verify Bot's open threads` with `button: All threads · 0`.
 - **See the sections.** Take a snapshot. `navigation: Agent sections` lists `Profile`,
   `Scheduled tasks`, `Memory`, `Tools`, `Connections`, and `Artifacts`.
-- **Close.** Run `$V browser click --role button --name "Close agent settings"`. The agent's
+- **Close.** Run `$V browser click --role button --name "Close Skish settings"`. The agent's
   empty feed stays open. The header has `heading: Verify Bot` with `button: Edit Verify Bot`
   and `tablist: Verify Bot` with `tab: Feed`, `tab: Threads`, and `tab: Pages`. The page
   shows `heading: Verify Bot` again above the `Message` box.

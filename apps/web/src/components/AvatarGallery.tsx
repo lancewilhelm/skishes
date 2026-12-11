@@ -83,7 +83,7 @@ export function AvatarGallery() {
   return (
     <main className="avatar-gallery">
       <header>
-        <h1>Agent avatars</h1>
+        <h1>Skish avatars</h1>
         <p>Every state, action, shape, style, and color, drawn by the same engine as the app. Nothing here is real data.</p>
       </header>
 
@@ -168,8 +168,8 @@ export function AvatarGallery() {
       </section>
 
       <section className="gallery-card">
-        <h2>A household's agents</h2>
-        <p className="gallery-note">Each agent runs the same states on its own timing. Pick one to restyle it above.</p>
+        <h2>A household's Skishes</h2>
+        <p className="gallery-note">Each Skish runs the same states on its own timing. Pick one to restyle it above.</p>
         <div className="gallery-roster">
           {looks.map((item, i) => (
             <button key={item.name} type="button" className={`gallery-person${i === selected ? " on" : ""}`} onClick={() => setSelected(i)}>

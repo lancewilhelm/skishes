@@ -24,13 +24,13 @@ const BLOCKS: Array<{ id: MemoryBlock; title: string; hint: string; placeholder:
   {
     id: "profile",
     title: "About you",
-    hint: "What this agent knows about you: preferences, routines, people, and places.",
+    hint: "What this Skish knows about you: preferences, routines, people, and places.",
     placeholder: "For example: Prefers morning flights and direct routes.",
   },
   {
     id: "notes",
-    title: "Agent notes",
-    hint: "What this agent learned about its work: how tasks are done, where things live, and what to avoid.",
+    title: "Skish notes",
+    hint: "What this Skish learned about its work: how tasks are done, where things live, and what to avoid.",
     placeholder: "For example: Keep the morning briefing under 2 pages.",
   },
 ];
@@ -136,7 +136,7 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
               />
             </label>
             <label className="field">
-              <span>Agent notes limit (chars)</span>
+              <span>Skish notes limit (chars)</span>
               <input
                 type="number"
                 min={MIN_MEMORY_LIMIT}

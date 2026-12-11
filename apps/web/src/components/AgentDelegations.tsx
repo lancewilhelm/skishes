@@ -41,7 +41,7 @@ export function AgentDelegations({ activities, threadId }: { activities: Activit
     const caller = live(callerId);
     byId.set(callerId, {
       id: callerId,
-      name: caller?.name ?? "Agent",
+      name: caller?.name ?? "Skish",
       avatar: caller?.avatar ?? seededAvatar(callerId),
     });
     for (const { delegation } of items) {
@@ -88,7 +88,7 @@ export function AgentDelegations({ activities, threadId }: { activities: Activit
           className={`delegation-notice${anyRunning ? " live" : ""}`}
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
-          aria-label={`${verb} ${names}${allQuiet ? ", no reply needed" : ""}. Open the agent chat.`}
+          aria-label={`${verb} ${names}${allQuiet ? ", no reply needed" : ""}. Open the Skish chat.`}
         >
           <span className="delegation-verb">{verb}</span>
           {shown.map((target, index) => {
@@ -158,7 +158,7 @@ export function ReceivedAgentMessage({
     const live = agents.find((a) => a.id === recipientId);
     return {
       id: recipientId,
-      name: live?.name ?? "Agent",
+      name: live?.name ?? "Skish",
       avatar: live?.avatar ?? seededAvatar(recipientId),
     };
   }, [agents, recipientId]);
@@ -213,7 +213,7 @@ export function ReceivedAgentMessage({
           className={`delegation-notice${running ? " live" : ""}`}
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
-          aria-label={`Message from ${caller.name}${card.quiet ? ", no reply needed" : ""}. Open the agent chat.`}
+          aria-label={`Message from ${caller.name}${card.quiet ? ", no reply needed" : ""}. Open the Skish chat.`}
         >
           <span className="delegation-verb">Message from</span>
           <span className="delegation-agent-chip">
@@ -292,7 +292,7 @@ function DelegationChat({
         className="modal delegation-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={`Agent chat: ${title}`}
+        aria-label={`Skish chat: ${title}`}
         tabIndex={-1}
       >
         <header className="modal-head delegation-head">
@@ -308,16 +308,16 @@ function DelegationChat({
             <div className="delegation-head-text">
               <h2 title={title}>{title}</h2>
               <p className="drawer-sub">
-                Agent chat · {people.length} agents · {status}
+                Skish chat · {people.length} agents · {status}
               </p>
             </div>
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close agent chat">
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close Skish chat">
             <Icon name="close" />
           </button>
         </header>
 
-        <div className="delegation-log" role="log" aria-label="Messages between agents">
+        <div className="delegation-log" role="log" aria-label="Messages between Skishes">
           {entries.map((entry) => (
             <ChatEntry
               key={entry.key}

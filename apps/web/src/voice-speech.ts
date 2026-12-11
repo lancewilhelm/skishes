@@ -102,7 +102,7 @@ const STEP_PHRASES: Record<ActivityKind, string> = {
   page: "I'm reading a page.",
   command: "I'm running a command.",
   file: "I'm working with some files.",
-  agent: "I'm checking with another agent.",
+  agent: "I'm checking with another Skish.",
   tool: "I'm using a tool.",
   note: "",
   reasoning: "I'm thinking it through.",

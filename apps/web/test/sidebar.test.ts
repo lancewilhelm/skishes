@@ -63,7 +63,7 @@ describe("sidebar model", () => {
       makeThread({ id: "waiting delegation", source: "agent", pendingRequests: 1, updatedAt: 5 }),
     ];
     expect(ids(sidebarModel(threads, AGENTS, "skishes").openThreads)).toEqual(["waiting run", "waiting delegation"]);
-    expect(threadOriginLabel("agent")).toBe("From another agent");
+    expect(threadOriginLabel("agent")).toBe("From another Skish");
   });
 
   test("lists at most 8 open threads under the agent", () => {

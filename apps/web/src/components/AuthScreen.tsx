@@ -140,7 +140,7 @@ function InviteSetupScreen({ token }: { token: string }) {
             </p>
           ) : (
             <p className="field-note">
-              Finish setting up your account for <code>@{invite.username}</code>. Your agents, threads, memory, and
+              Finish setting up your account for <code>@{invite.username}</code>. Your Skishes, threads, memory, and
               integrations will stay private to you.
             </p>
           )}

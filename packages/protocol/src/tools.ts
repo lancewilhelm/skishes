@@ -44,7 +44,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "attach_file",
     name: "Attach files",
-    description: "Attach generated PDFs, images, or other files from the agent's workspace directly to replies.",
+    description: "Attach generated PDFs, images, or other files from the Skish's workspace directly to replies.",
     mcpTools: ["attach_file"],
     defaultEnabled: true,
   },
@@ -67,7 +67,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "memory",
     name: "Memory",
-    description: "Read and update this agent's saved About you and Agent notes blocks across conversations.",
+    description: "Read and update this Skish's saved About you and Skish notes blocks across conversations.",
     mcpTools: ["memory"],
     defaultEnabled: true,
   },
@@ -75,21 +75,21 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "skills",
     name: "Skills",
     description:
-      "Load the skills that you turned on for this agent when a task matches them, and create or edit skills in your library. Skills that the agent makes are turned on for it.",
+      "Load the skills that you turned on for this Skish when a task matches them, and create or edit skills in your library. Skills that the Skish makes are turned on for it.",
     mcpTools: ["skill_view", "skill_manage"],
     defaultEnabled: true,
   },
   {
     id: "conversation_search",
     name: "Conversation search",
-    description: "Search this agent's past conversations with full-text search, and read a thread's messages, to recall earlier details.",
+    description: "Search this Skish's past conversations with full-text search, and read a thread's messages, to recall earlier details.",
     mcpTools: ["conversation_search", "read_thread"],
     defaultEnabled: true,
   },
   {
     id: "scheduled_tasks",
     name: "Scheduled tasks",
-    description: "View, create, update, pause, or delete scheduled tasks that belong to this agent.",
+    description: "View, create, update, pause, or delete scheduled tasks that belong to this Skish.",
     mcpTools: [
       "list_scheduled_tasks",
       "create_scheduled_task",
@@ -101,7 +101,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "app_records",
     name: "Page data",
-    description: "Read and change the records that this agent's pages keep, such as the cards on a task board.",
+    description: "Read and change the records that this Skish's pages keep, such as the cards on a task board.",
     mcpTools: ["app_records_list", "app_records_put", "app_records_delete"],
     defaultEnabled: true,
   },
@@ -117,7 +117,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "integration_setup",
     name: "Integration setup",
     description:
-      "Help the person connect services such as Google Calendar and MCP servers. The person chooses which tools each agent can use.",
+      "Help the person connect services such as Google Calendar and MCP servers. The person chooses which tools each Skish can use.",
     mcpTools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_grant_tools"],
     defaultEnabled: true,
   },
@@ -125,23 +125,23 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "self_profile",
     name: "Edit own profile",
     description:
-      "Read and update this agent's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Changes apply immediately in chat and wait for your approval during scheduled runs.",
+      "Read and update this Skish's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Changes apply immediately in chat and wait for your approval during scheduled runs.",
     mcpTools: ["get_my_profile", "update_my_profile"],
     defaultEnabled: true,
   },
   {
     id: "agent_messaging",
-    name: "Message other agents",
+    name: "Message other Skishes",
     description:
-      "List your other agents and message them to gather information or delegate bounded work. Contacted agents keep their own permissions, can stay quiet when no reply is needed, propose memory changes for review, and surface approvals in this conversation.",
+      "List your other Skishes and message them to gather information or delegate bounded work. Contacted Skishes keep their own permissions, can stay quiet when no reply is needed, propose memory changes for review, and surface approvals in this conversation.",
     mcpTools: ["list_coworkers", "message_agent"],
     defaultEnabled: true,
   },
   {
     id: "manage_agents",
-    name: "Manage other agents",
+    name: "Manage other Skishes",
     description:
-      "List, inspect, create, and update your other agents and their scheduled tasks, and audit transcripts, routine token usage, and memory across your agents. Starts off for every agent; enable it only for agents that should build or maintain your staff. Deleting agents is not allowed, and changes during scheduled runs wait for your approval.",
+      "List, inspect, create, and update your other Skishes and their scheduled tasks, and audit transcripts, routine token usage, and memory across your Skishes. Starts off for every Skish; enable it only for Skishes that should build or maintain your staff. Deleting Skishes is not allowed, and changes during scheduled runs wait for your approval.",
     mcpTools: [
       "list_agents",
       "get_agent",

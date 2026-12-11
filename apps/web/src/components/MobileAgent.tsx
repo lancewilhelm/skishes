@@ -130,7 +130,7 @@ function MobileAgentHeader({
         <button
           type="button"
           className="icon-button mobile-back"
-          aria-label="Back to agents"
+          aria-label="Back to Skishes"
           aria-describedby={attention > 0 ? attentionId : undefined}
           onClick={onRoster}
         >
@@ -139,7 +139,7 @@ function MobileAgentHeader({
         </button>
         {attention > 0 && (
           <span id={attentionId} hidden>
-            {attention === 1 ? "1 other agent has activity" : `${attention} other agents have activity`}
+            {attention === 1 ? "1 other Skish has activity" : `${attention} other Skishes have activity`}
           </span>
         )}
         <button type="button" className="mobile-agent-name" aria-haspopup="dialog" onClick={onSheet}>
@@ -153,7 +153,7 @@ function MobileAgentHeader({
           <button
             type="button"
             className="icon-button mobile-icon-button"
-            aria-label="Agent menu"
+            aria-label="Skish menu"
             aria-haspopup="dialog"
             onClick={onSheet}
           >

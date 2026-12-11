@@ -29,7 +29,7 @@ export function ConfettiLab() {
     <div className="lab-settings">
       <Switch label="Thank-you confetti" on={on} disabled={false} onChange={(next) => void updatePreferences({ confetti: next })}>
         <strong>Thank-you confetti</strong>
-        <span className="field-note">Throw confetti when you thank an agent.</span>
+        <span className="field-note">Throw confetti when you thank a Skish.</span>
       </Switch>
       {on && <Celebrate />}
     </div>

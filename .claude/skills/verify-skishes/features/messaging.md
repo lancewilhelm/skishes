@@ -74,7 +74,7 @@ Preconditions:
 - **Stream an answer (Discord).** In fake mode, run `$V messaging dm discord "verify discord ping"`,
   then `$V messaging wait discord --text "-# "`. The saved message's `history` starts with
   `Working on it…` and ends with the answer and a `-# ` step line. Close the agent window with
-  `--role button --name "Close agent settings"`. In `group: Skishes' open threads`, the thread's
+  `--role button --name "Close Skish settings"`. In `group: Skishes' open threads`, the thread's
   row has `image: Started on Discord`, and its name starts with that label, such as
   `Started on Discord verify discord ping now`.
 - **See the feed notice.** The agent's feed is open after the window closes. Run

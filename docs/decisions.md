@@ -13,7 +13,10 @@ use the new name. The docs use it everywhere, including older entries in this fi
 - **Why.** The new name goes with the bubble "S" icon, and "Skish" gives a single agent a
   friendly name. People can say Skishes or Skish, whichever they like.
 - **The code says "agent".** The API, the code, and the technical docs keep the word
-  "agent". Only the app's own text says Skish.
+  "agent". The app's own text says Skish, and so do the text that agents read and the app
+  shows: tool names such as **Message other Skishes**, approval cards such as **Create
+  Skish**, and the memory block **Skish notes**, which was **Agent notes**. The open
+  **Agent Skills** format keeps its name.
 - **Existing hosts move by themselves.** A host that updates from a Staf build keeps working
   without any steps:
   - Each `STAF_*` setting counts as its `SKISHES_*` name, unless the new name is set.

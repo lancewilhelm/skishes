@@ -118,7 +118,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             <h3 className="tools-section-title">Skishes tools</h3>
             <p className="tasks-intro">
               Tool permissions for {agent.name} on models that support tool calls. Everyday tools start on; opt-in
-              tools such as Manage other agents start off until you turn them on.
+              tools such as Manage other Skishes start off until you turn them on.
             </p>
           </div>
           {hasCustom && (
@@ -152,7 +152,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
               >
                 Settings → Integrations
               </button>{" "}
-              and granted here per agent.
+              and granted here per Skish.
             </p>
           </div>
           {google && (
@@ -201,7 +201,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
 
         <p className="field-note">
           Command networking is under Profile → Access. Extra writable folders (<code>writableFolders</code>) are set in
-          the agent&apos;s <code>agent.json</code>.
+          the Skish&apos;s <code>agent.json</code>.
         </p>
       </section>
     </div>

@@ -67,7 +67,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
       <header>
         <div>
           <h3>MCP servers</h3>
-          <p className="provider-sub">Connect services and choose which agents may use their tools.</p>
+          <p className="provider-sub">Connect services and choose which Skishes may use their tools.</p>
         </div>
       </header>
 

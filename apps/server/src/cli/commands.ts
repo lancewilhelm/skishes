@@ -287,7 +287,7 @@ export async function memory(args: string[]): Promise<number> {
       process.stdout.write(
         bold(`Memory for ${snap.agentId}`) +
           dim(
-            `  (About you ${snap.usage.profile.used}/${snap.usage.profile.limit} chars · Agent notes ${snap.usage.notes.used}/${snap.usage.notes.limit} chars · Reminder ${reminderLabel(snap.settings.nudgeInterval)})\n`,
+            `  (About you ${snap.usage.profile.used}/${snap.usage.profile.limit} chars · Skish notes ${snap.usage.notes.used}/${snap.usage.notes.limit} chars · Reminder ${reminderLabel(snap.settings.nudgeInterval)})\n`,
           ),
       );
       if (snap.proposed.length > 0) {
@@ -374,7 +374,7 @@ export async function memory(args: string[]): Promise<number> {
       }
       const snap = await api.getAgentMemory(agentId);
       process.stdout.write(
-        `About you limit: ${snap.settings.profileLimit} chars\nAgent notes limit: ${snap.settings.notesLimit} chars\nReminder: ${reminderLabel(snap.settings.nudgeInterval)}\n`,
+        `About you limit: ${snap.settings.profileLimit} chars\nSkish notes limit: ${snap.settings.notesLimit} chars\nReminder: ${reminderLabel(snap.settings.nudgeInterval)}\n`,
       );
       return 0;
     }

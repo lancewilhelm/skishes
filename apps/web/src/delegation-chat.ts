@@ -64,7 +64,7 @@ export function delegationChat(activities: Activity[], callerId: string): Delega
     if (activity.status === "running") {
       events.push({ kind: "waiting", key, at: Number.POSITIVE_INFINITY, senderId: targetId, ...answer, order: order++ });
     } else if (activity.status === "failed") {
-      const error = delegation.error ?? "The agent could not answer.";
+      const error = delegation.error ?? "The Skish could not answer.";
       events.push({ kind: "failed", key, at: doneAt, senderId: targetId, error, ...answer, order: order++ });
     } else if (delegation.quiet) {
       events.push({ kind: "quiet", key, at: doneAt, senderId: targetId, ...answer, order: order++ });

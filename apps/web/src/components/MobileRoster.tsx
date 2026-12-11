@@ -134,7 +134,7 @@ function MobileHome({
         <button
           type="button"
           className="icon-button mobile-icon-button"
-          aria-label="New agent"
+          aria-label="New Skish"
           onClick={() => openAgentPanel({ mode: "create" })}
         >
           <Icon name="plus" size={20} />
@@ -184,7 +184,7 @@ function MobileHome({
 function Roster({ rows }: { rows: RosterRow[] }) {
   const now = useNow(rows.some((row) => row.running) ? 1000 : 30_000);
   return (
-    <nav className="roster" aria-label="Agents">
+    <nav className="roster" aria-label="Skishes">
       {rows.map((row) => (
         <RosterItem key={row.agent.id} row={row} now={now} />
       ))}
@@ -264,7 +264,7 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
       ) : (
         loaded && (
           <p className="mobile-empty">
-            No pages yet. Ask an agent to build one, such as a budget calculator or a task board.
+            No pages yet. Ask a Skish to build one, such as a budget calculator or a task board.
           </p>
         )
       )}
@@ -291,7 +291,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
   if (!needle) {
     return (
       <p className="mobile-empty">
-        Search agents, threads, and apps, and the messages in conversations that you have opened.
+        Search Skishes, threads, and apps, and the messages in conversations that you have opened.
       </p>
     );
   }
@@ -304,7 +304,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
 
   return (
     <div className="mobile-results">
-      <ResultSection title="Agents">
+      <ResultSection title="Skishes">
         {results.agents.map((row) => (
           <ResultRow
             key={row.agent.id}
@@ -333,7 +333,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
       <ResultSection title="Messages">
         {results.messages.map(({ message, thread, agent, snippet }) => {
           const where = thread && isListedThread(thread) ? thread.title : "Feed";
-          const author = message.role === "user" ? "You" : (agent?.name ?? "Agent");
+          const author = message.role === "user" ? "You" : (agent?.name ?? "Skish");
           return (
             <ResultRow
               key={message.id}

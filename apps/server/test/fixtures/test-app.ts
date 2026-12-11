@@ -14,7 +14,7 @@ export function seedDefaultAgent(app: App, personId = "default"): void {
       model: null,
       effort: null,
       fast: false,
-      instructions: "# Skishes\n\nYou are Skishes, a personal assistant for a household.\n",
+      instructions: "# Skish\n\nYou are Skish, a personal assistant for a household.\n",
       memory: { nudgeInterval: 0 },
     },
     personId,

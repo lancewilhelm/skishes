@@ -16,7 +16,7 @@ import { ClaudeSubscription } from "../../apps/server/src/harness/chatgpt/claude
 export type BenchProvider = "chatgpt" | "claude-subscription";
 
 /** The instructions of the agent that verify-skishes and older hosts seed. */
-export const AGENT_INSTRUCTIONS = "# Skishes\n\nYou are Skishes, a personal assistant for a household.\n";
+export const AGENT_INSTRUCTIONS = "# Skish\n\nYou are Skish, a personal assistant for a household.\n";
 
 export interface Bench {
   app: App;

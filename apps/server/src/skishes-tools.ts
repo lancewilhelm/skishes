@@ -236,7 +236,7 @@ const PROFILE_FIELD_PROPERTIES = {
     type: "object",
     description: "Per-agent memory limits and reminder interval (only supplied fields change).",
     properties: {
-      notesLimit: { type: "integer", description: "Character limit for the Agent notes block." },
+      notesLimit: { type: "integer", description: "Character limit for the Skish notes block." },
       profileLimit: { type: "integer", description: "Character limit for the About you block." },
       nudgeInterval: { type: "integer", description: "Messages between memory reminders (0 turns reminders off)." },
     },
@@ -1020,7 +1020,7 @@ const SKISHES_TOOLS = [
   {
     name: "fleet_get_memory",
     description:
-      "Read another agent's saved memory blocks (About you / profile and Agent notes), character usage, limits, and pending proposal count (read-only).",
+      "Read another agent's saved memory blocks (About you / profile and Skish notes), character usage, limits, and pending proposal count (read-only).",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: "object",
@@ -2384,8 +2384,8 @@ export class SkishesTools {
     if (run.trigger !== "chat") {
       const decision = await this.deps.requests.requestApproval(run, {
         toolName: "create_agent",
-        title: "Create agent",
-        summary: `Create a new agent named "${input.name}".`,
+        title: "Create Skish",
+        summary: `Create a new Skish named "${input.name}".`,
         details: describeAgentCreate(input, exactId),
       });
       if (decision.decision !== "approved") {
@@ -2547,7 +2547,7 @@ export class SkishesTools {
         title: "Delete scheduled task",
         summary: `Delete scheduled task "${existing.name}" from ${targetName} (${existing.agentId}).`,
         details: [
-          { label: "Agent", value: `${targetName} (${existing.agentId})` },
+          { label: "Skish", value: `${targetName} (${existing.agentId})` },
           { label: "Task", value: existing.name },
           { label: "Schedule", value: formatScheduleSummary(existing.schedule) },
         ],
@@ -2964,10 +2964,10 @@ export class SkishesTools {
     if (run.trigger !== "chat") {
       const decision = await this.deps.requests.requestApproval(run, {
         toolName,
-        title: "Update agent profile",
+        title: "Update Skish profile",
         summary: `Update ${current.name}'s profile (${changedFields.join(", ")}).`,
         details: [
-          ...(toolName === "update_agent" ? [{ label: "Agent", value: `${current.name} (${current.id})` }] : []),
+          ...(toolName === "update_agent" ? [{ label: "Skish", value: `${current.name} (${current.id})` }] : []),
           ...describeProfileEdit(current, edit),
         ],
       });
@@ -3527,7 +3527,7 @@ function parseUpdateTaskArgs(args: Record<string, unknown>): UpdateScheduledTask
 
 function describeFleetTaskCreate(target: Agent, input: CreateScheduledTaskRequest): ApprovalDetailRow[] {
   const rows: ApprovalDetailRow[] = [
-    { label: "Agent", value: `${target.name} (${target.id})` },
+    { label: "Skish", value: `${target.name} (${target.id})` },
     { label: "Task", value: input.name },
     { label: "Schedule", value: formatScheduleSummary(input.schedule) },
   ];
@@ -3544,7 +3544,7 @@ function describeFleetTaskUpdate(
   patch: UpdateScheduledTaskRequest,
 ): ApprovalDetailRow[] {
   const rows: ApprovalDetailRow[] = [
-    { label: "Agent", value: `${target.name} (${target.id})` },
+    { label: "Skish", value: `${target.name} (${target.id})` },
     { label: "Task", value: patch.name !== undefined ? `${existing.name} → ${patch.name}` : existing.name },
   ];
   if (patch.schedule !== undefined) rows.push({ label: "Schedule", value: formatScheduleSummary(patch.schedule) });

@@ -145,8 +145,8 @@ export function SkillsPane() {
           <h3>Skills</h3>
           <p className="field-note">
             Skills are saved instructions for tasks, in the open Agent Skills format: a folder with a <code>SKILL.md</code> file
-            and any scripts or notes that it uses. Turn a skill on for an agent, then type <kbd>/</kbd> in the message box to
-            use it, or let the agent load it when a task matches. Agents write and change skills when you ask them to.
+            and any scripts or notes that it uses. Turn a skill on for a Skish, then type <kbd>/</kbd> in the message box to
+            use it, or let the Skish load it when a task matches. Skishes write and change skills when you ask them to.
           </p>
         </div>
       </div>
@@ -221,7 +221,7 @@ export function SkillsPane() {
           </label>
           <p className="field-note">
             The frontmatter needs a <code>name</code> (lowercase letters, digits, and hyphens) and a <code>description</code> that
-            says when to use the skill. Agents see only the description until they load the skill.
+            says when to use the skill. Skishes see only the description until they load the skill.
           </p>
           {editing.error && <p className="field-note error">{editing.error}</p>}
           <div className="proposal-actions">
@@ -273,7 +273,7 @@ export function SkillsPane() {
 
       {skills.length === 0 ? (
         <p className="secrets-empty">
-          No skills yet. Install one, make one here, import a skill folder, or ask an agent to save a task that it worked out as a
+          No skills yet. Install one, make one here, import a skill folder, or ask a Skish to save a task that it worked out as a
           skill.
         </p>
       ) : (
@@ -484,7 +484,7 @@ function SkillRow({
           </div>
         )}
         {agents.length > 0 && (
-          <div className="skill-agents" role="group" aria-label={`Agents that use ${skill.name}`}>
+          <div className="skill-agents" role="group" aria-label={`Skishes that use ${skill.name}`}>
             {agents.map((agent) => {
               const on = agent.skills.includes(skill.name);
               return (

@@ -78,8 +78,8 @@ export function Sidebar() {
               type="button"
               className="sidebar-action"
               onClick={go(() => openAgentPanel({ mode: "create" }))}
-              aria-label="New agent"
-              title="New agent"
+              aria-label="New Skish"
+              title="New Skish"
             >
               <Icon name="plus" size={18} />
             </button>
@@ -87,7 +87,7 @@ export function Sidebar() {
         )}
       </div>
 
-      <nav className="sidebar-chats" aria-label="Agents">
+      <nav className="sidebar-chats" aria-label="Skishes">
         {model.agents.map((row) => {
           const isCurrent = row.agent.id === view.agentId;
           return (

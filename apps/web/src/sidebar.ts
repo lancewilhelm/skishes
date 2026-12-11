@@ -182,7 +182,7 @@ export function threadGroups(
     if (thread.settledAt !== null) groups.settled.push(thread);
     else if (isConversation(thread)) groups.open.push(thread);
     else if (thread.source === "agent") {
-      const titleName = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another agent";
+      const titleName = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another Skish";
       const sender = thread.fromAgentId;
       const liveName = sender ? agentNames.get(sender) : undefined;
       if (sender && liveName) addTo(groups.fromAgents, `agent:${sender}`, liveName, thread, sender);
@@ -221,7 +221,7 @@ const ORIGIN_LABELS: Record<ThreadSource, string> = {
   discord: "Started on Discord",
   slack: "Started on Slack",
   schedule: "Scheduled run",
-  agent: "From another agent",
+  agent: "From another Skish",
 };
 
 /** Where a thread started, as the Threads tab says it. */

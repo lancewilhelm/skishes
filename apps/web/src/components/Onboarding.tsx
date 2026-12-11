@@ -19,7 +19,7 @@ type Step = "provider" | "agent" | "google";
 
 const STEPS: Array<{ id: Step; label: string }> = [
   { id: "provider", label: "Model provider" },
-  { id: "agent", label: "First agent" },
+  { id: "agent", label: "First Skish" },
   { id: "google", label: "Google" },
 ];
 
@@ -44,7 +44,7 @@ export function Onboarding() {
         <div className="auth-brand">
           <SkishIcon size={64} />
           <h1>{name ? `Welcome, ${name}` : "Welcome to Skishes"}</h1>
-          <p className="field-note">A few steps set up your first agent. Everything here stays private to you.</p>
+          <p className="field-note">A few steps set up your first Skish. Everything here stays private to you.</p>
         </div>
 
         <ol className="onboarding-steps" aria-label="Setup steps">
@@ -92,7 +92,7 @@ function ProviderStep({ isOwner }: { isOwner: boolean }) {
       {isOwner ? (
         <>
           <p className="field-note">
-            Agents need a model to answer. Sign in with ChatGPT, or add an API key for OpenAI, Anthropic, OpenRouter, or a
+            Skishes need a model to answer. Sign in with ChatGPT, or add an API key for OpenAI, Anthropic, OpenRouter, or a
             local model. This step moves on by itself once one is ready.
           </p>
           <button type="button" className="button primary auth-submit" onClick={() => openSettings({ section: "providers" })}>
@@ -102,7 +102,7 @@ function ProviderStep({ isOwner }: { isOwner: boolean }) {
       ) : (
         <>
           <p className="field-note">
-            Agents need a model to answer, and none is connected yet. Ask the person who runs Skishes to connect one under
+            Skishes need a model to answer, and none is connected yet. Ask the person who runs Skishes to connect one under
             Settings → Providers.
           </p>
           <button type="button" className="button auth-submit" disabled={checking} onClick={() => void check()}>
@@ -139,9 +139,9 @@ function AgentStep({ choice }: { choice: NewAgentModel }) {
 
   return (
     <form className="onboarding-step auth-form" onSubmit={(e) => void submit(e)}>
-      <h2>Make your first agent</h2>
+      <h2>Make your first Skish</h2>
       <p className="field-note">
-        An agent is someone you talk to in Skishes. You can make more later, each with its own job.
+        A Skish is someone you talk to. You can make more later, each with its own job.
       </p>
       <label className="field">
         <span>Name</span>
@@ -165,7 +165,7 @@ function AgentStep({ choice }: { choice: NewAgentModel }) {
         />
       </label>
       <p className="field-note">
-        This becomes the agent's instructions. You can change them, and its model and tools, from the agent's settings.
+        This becomes the Skish's instructions. You can change them, and its model and tools, from the Skish's settings.
       </p>
       {error && (
         <div className="notice error">
@@ -174,7 +174,7 @@ function AgentStep({ choice }: { choice: NewAgentModel }) {
         </div>
       )}
       <button type="submit" className="button primary auth-submit" disabled={busy || !name.trim()}>
-        {busy ? "Creating…" : "Create agent"}
+        {busy ? "Creating…" : "Create Skish"}
       </button>
     </form>
   );
@@ -182,7 +182,7 @@ function AgentStep({ choice }: { choice: NewAgentModel }) {
 
 function GoogleStep({ agentId }: { agentId: string }) {
   const google = useStore((s) => s.integrations?.google ?? null);
-  const agentName = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "your agent");
+  const agentName = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "your Skish");
   const [gmail, setGmail] = useState(true);
   const [calendar, setCalendar] = useState(true);
   const [busy, setBusy] = useState(false);

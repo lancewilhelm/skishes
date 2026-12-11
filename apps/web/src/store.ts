@@ -1015,7 +1015,7 @@ export function searchSkillRegistries(query: string): Promise<SkillSearchRespons
 export async function deleteSkill(name: string): Promise<boolean> {
   const confirmed = await confirmAction({
     title: `Delete the skill ${name}?`,
-    body: "Skishes turns it off for every agent and moves its folder to the trash folder on the host.",
+    body: "Skishes turns it off for every Skish and moves its folder to the trash folder on the host.",
     confirmLabel: "Delete",
     danger: true,
   });

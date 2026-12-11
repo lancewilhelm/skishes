@@ -129,7 +129,7 @@ export class LocalVoiceCall {
     const updated = messages.find((message) => message.id === reply.message.id);
     if (updated) reply.message = updated;
     if (reply.message.status === "failed") {
-      this.fail(new Error(reply.message.error ?? "The agent could not reply. Check the conversation."));
+      this.fail(new Error(reply.message.error ?? "The Skish could not reply. Check the conversation."));
       return;
     }
     if (reply.message.status === "interrupted") this.stopPlayback();

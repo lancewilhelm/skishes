@@ -242,7 +242,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
       {openPicker && (
         <div className="composer-mention-picker" onMouseDown={(event) => event.preventDefault()}>
           {matches.length > 0 ? (
-            <div id={listboxId} role="listbox" aria-label={choosingSkill ? "Use a skill" : "Mention an agent"}>
+            <div id={listboxId} role="listbox" aria-label={choosingSkill ? "Use a skill" : "Mention a Skish"}>
               {matches.map((option) => (
                 <div
                   key={option.id}
@@ -277,14 +277,14 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
             </div>
           ) : choosingSkill ? (
             <div className="composer-mention-empty" role="status">
-              {self && !self.tools.skills ? `Skills are off for ${self.name}. ` : `No skills are on for ${self?.name ?? "this agent"}. `}
+              {self && !self.tools.skills ? `Skills are off for ${self.name}. ` : `No skills are on for ${self?.name ?? "this Skish"}. `}
               <button type="button" className="link-button" onClick={() => openSettings({ section: "skills" })}>
                 Open skills
               </button>
             </div>
           ) : (
             <div className="composer-mention-empty" role="status">
-              {agents.length === 0 ? "No other agents" : "No matching agents"}
+              {agents.length === 0 ? "No other Skishes" : "No matching Skishes"}
             </div>
           )}
         </div>

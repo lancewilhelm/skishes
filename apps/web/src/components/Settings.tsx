@@ -151,7 +151,7 @@ export function Settings({ view }: { view: SettingsView }) {
               onClick={() => openSettings({ section: "agents" })}
             >
               <Icon name="spark" size={16} />
-              Agents
+              Skishes
             </button>
             <button
               type="button"
@@ -492,8 +492,8 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
     const ok = await confirmAction({
       title: clearCredentials ? "Disconnect Google and delete your OAuth client?" : "Disconnect Google?",
       body: clearCredentials
-        ? "Agents lose access to Gmail and Google Calendar, and Skishes deletes your saved Google OAuth Client ID and Secret."
-        : "Agents lose access to Gmail and Google Calendar. Your OAuth Client ID and Secret stay saved so that you can reconnect.",
+        ? "Your Skishes lose access to Gmail and Google Calendar, and Skishes deletes your saved Google OAuth Client ID and Secret."
+        : "Your Skishes lose access to Gmail and Google Calendar. Your OAuth Client ID and Secret stay saved so that you can reconnect.",
       confirmLabel: "Disconnect",
       danger: true,
     });
@@ -508,8 +508,8 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
       <div className="integrations-intro">
         <h3>Integrations</h3>
         <p className="field-note">
-          Connect an integration once for your account, then choose which agents may use it, here or in each
-          agent&apos;s <strong>Tools</strong> tab. You can also ask Skishes in chat to guide you through Google setup.
+          Connect an integration once for your account, then choose which Skishes may use it, here or in each
+          Skish&apos;s <strong>Tools</strong> tab. You can also ask Skishes in chat to guide you through Google setup.
         </p>
       </div>
 
@@ -578,7 +578,7 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
                   </div>
                   {granted && agents.length > 0 && (
                     <div className="integration-agents">
-                      <span className="secret-field-label">Agents with {service.name} access</span>
+                      <span className="secret-field-label">Skishes with {service.name} access</span>
                       <div className="integration-agents-list">
                         {agents.map((agent) => (
                           <div key={agent.id} className="integration-agent-row">
@@ -781,8 +781,8 @@ function SecretsPane() {
         <div>
           <h3>Saved secrets</h3>
           <p className="field-note">
-            Stored only on this Skishes host (<code>~/.skishes/secrets.json</code>, never in agent workspaces or chat
-            transcripts). Integrations that you set up once can be shared across any of your agents.
+            Stored only on this Skishes host (<code>~/.skishes/secrets.json</code>, never in Skish workspaces or chat
+            transcripts). Integrations that you set up once can be shared across any of your Skishes.
           </p>
         </div>
         {!adding && (
@@ -852,7 +852,7 @@ function SecretsPane() {
 
       {secrets.length === 0 ? (
         <p className="secrets-empty">
-          No secrets saved yet. Agents can request credentials privately in chat, or you can add them here.
+          No secrets saved yet. Skishes can request credentials privately in chat, or you can add them here.
         </p>
       ) : (
         <div className="secrets-list">
@@ -938,10 +938,10 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
     <div className="appearance-pane labs-pane">
       <h3>Voice</h3>
       <LocalSpeechSetup isOwner={isOwner} />
-      <p className="field-note">Each agent has its own voice. Choose it under Voice in the agent&apos;s settings.</p>
+      <p className="field-note">Each Skish has its own voice. Choose it under Voice in the Skish&apos;s settings.</p>
 
       <h3 className="appearance-heading">During a call</h3>
-      <div className="theme-options voice-interruptions" role="radiogroup" aria-label="Interrupting the agent">
+      <div className="theme-options voice-interruptions" role="radiogroup" aria-label="Interrupting the Skish">
         {INTERRUPTIONS.map((option) => (
           <button
             key={option.id}
@@ -964,11 +964,11 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
       >
         <strong>Progress updates</strong>
         <span className="field-note">
-          While the agent works without speaking, say that it is still working and what it is doing.
+          While the Skish works without speaking, say that it is still working and what it is doing.
         </span>
       </Switch>
       <p className="field-note">
-        Skishes always tells you out loud when the agent needs your approval. These choices sync across your devices.
+        Skishes always tells you out loud when the Skish needs your approval. These choices sync across your devices.
       </p>
     </div>
   );
@@ -978,12 +978,12 @@ const INTERRUPTIONS: { id: VoiceInterruption; label: string; hint: string }[] = 
   {
     id: "speech",
     label: "Speak to interrupt",
-    hint: "Talk over the agent to stop it. Skishes checks that it heard you and not the agent's voice from your speaker.",
+    hint: "Talk over the Skish to stop it. Skishes checks that it heard you and not the Skish's voice from your speaker.",
   },
   {
     id: "tap",
     label: "Tap to interrupt",
-    hint: "Skishes stops listening while the agent speaks. Use Stop to cut it off. Good on speakerphone or in a noisy room.",
+    hint: "Skishes stops listening while the Skish speaks. Use Stop to cut it off. Good on speakerphone or in a noisy room.",
   },
 ];
 
@@ -1112,7 +1112,7 @@ function AgentsPane() {
 
   return (
     <div className="appearance-pane agents-pane">
-      <h3>New agents</h3>
+      <h3>New Skishes</h3>
       <div className="field">
         <span>Default model</span>
         <ModelPickerField
@@ -1120,10 +1120,10 @@ function AgentsPane() {
           onChange={(change) => void updatePreferences({ newAgentModel: { ...value, ...change } })}
           note={
             saved === null
-              ? "Skishes picks the first ready provider, preferring ChatGPT, with its default model. Pick one to start every new agent with it."
+              ? "Skishes picks the first ready provider, preferring ChatGPT, with its default model. Pick one to start every new Skish with it."
               : savedReady
-                ? "New agents start with this model. You can still change it in the New agent window, and agents that you already made keep their own."
-                : `This provider is not ready, so new agents start on ${fallbackLabel} until it is.`
+                ? "New Skishes start with this model. You can still change it in the New Skish window, and Skishes that you already made keep their own."
+                : `This provider is not ready, so new Skishes start on ${fallbackLabel} until it is.`
           }
         />
       </div>
@@ -1221,7 +1221,7 @@ function AppearancePane() {
       >
         <strong>Show open threads in the sidebar</strong>
         <span className="field-note">
-          Lists the current agent's open threads under it. The Threads tab at the top of each agent always lists them.
+          Lists the current Skish's open threads under it. The Threads tab at the top of each Skish always lists them.
         </span>
       </Switch>
 
@@ -1357,7 +1357,7 @@ function PeoplePane() {
   const handleRemove = async (personId: string, personName: string) => {
     const ok = await confirmAction({
       title: `Remove ${personName} from Skishes?`,
-      body: "Skishes deletes their conversations, agents, scheduled tasks, memories, and saved secrets.",
+      body: "This deletes their conversations, Skishes, scheduled tasks, memories, and saved secrets.",
       confirmLabel: "Remove",
       danger: true,
     });
@@ -1380,8 +1380,8 @@ function PeoplePane() {
       <div className="secrets-intro">
         <h3>Household people</h3>
         <p className="field-note">
-          Each person gets their own private agents, conversations, scheduled tasks, memory, secrets, and Gmail
-          connection while sharing the host&apos;s AI providers. Only the host owner&apos;s agents may allow harness
+          Each person gets their own private Skishes, conversations, scheduled tasks, memory, secrets, and Gmail
+          connection while sharing the host&apos;s AI providers. Only the host owner&apos;s Skishes may allow harness
           apps.
         </p>
       </div>
@@ -1467,7 +1467,7 @@ function PeoplePane() {
               </div>
               <div className="secret-row-meta">
                 <span>
-                  {person.agentCount ?? 1} agent{(person.agentCount ?? 1) === 1 ? "" : "s"}
+                  {person.agentCount ?? 1} {(person.agentCount ?? 1) === 1 ? "Skish" : "Skishes"}
                 </span>
                 <span>
                   {person.hasPassword
@@ -1644,7 +1644,7 @@ function AccountPane() {
         <div className="secret-field-label">{person.hasPassword ? "Change password" : "Set your password"}</div>
         {!person.hasPassword && (
           <p className="field-note">
-            Setting a password turns on sign-in for the web app, keeps local agent commands out of Skishes&apos;s user API,
+            Setting a password turns on sign-in for the web app, keeps commands that Skishes run on this computer out of the user API,
             and lets you add other household members.
           </p>
         )}
@@ -1945,7 +1945,7 @@ function NotificationsPane() {
               />
               <div>
                 <strong>Approvals and secret requests</strong>
-                <div className="field-note">Notify when an agent pauses and needs your approval or a private credential.</div>
+                <div className="field-note">Notify when a Skish pauses and needs your approval or a private credential.</div>
               </div>
             </label>
             <label className="push-toggle-row">
@@ -1956,7 +1956,7 @@ function NotificationsPane() {
               />
               <div>
                 <strong>Scheduled runs</strong>
-                <div className="field-note">Notify when a scheduled task finishes and posts a report to an agent's feed.</div>
+                <div className="field-note">Notify when a scheduled task finishes and posts a report to a Skish's feed.</div>
               </div>
             </label>
             <label className="push-toggle-row">

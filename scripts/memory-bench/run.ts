@@ -311,7 +311,7 @@ function summarizeWrite(result: WriteResult, label: string, variant: string, set
   }
   const refused = result.scenarios.flatMap((sc) => sc.turns.flatMap((t) => t.failedSteps ?? [])).filter((step) => /memory/i.test(step)).length;
   if (result.usage) {
-    rows.push("", `Memory at the end: About you ${result.usage.profile.used} / ${result.usage.profile.limit} characters, Agent notes ${result.usage.notes.used} / ${result.usage.notes.limit}. Memory steps that failed: ${refused}.`);
+    rows.push("", `Memory at the end: About you ${result.usage.profile.used} / ${result.usage.profile.limit} characters, Skish notes ${result.usage.notes.used} / ${result.usage.notes.limit}. Memory steps that failed: ${refused}.`);
   }
   if (result.entries) {
     const count = (kind: string) => result.entries!.filter((e) => e.kind === kind).length;

@@ -39,7 +39,7 @@ at the start of every conversation:
 | Block | Holds | Default limit |
 |---|---|---|
 | **About you** (`profile`) | What the agent knows about its person: preferences, routines, people, places | 4,000 characters (about 1,000 tokens) |
-| **Agent notes** (`notes`) | What the agent learned about its work and surroundings: how a task is done, where things are, what failed before | 2,200 characters (about 800 tokens) |
+| **Skish notes** (`notes`) | What the agent learned about its work and surroundings: how a task is done, where things are, what failed before | 2,200 characters (about 800 tokens) |
 
 The notes limit is the Hermes default (`memory_char_limit`). The About you limit was the
 Hermes default of 1,375 characters until December 2026. It is now 4,000, because the memory

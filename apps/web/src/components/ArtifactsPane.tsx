@@ -124,7 +124,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
         <>
           <p className="tasks-intro">
             Files that {agent.name} attached to its replies. Deleting a thread removes its delivered copy here while
-            keeping files inside the agent&apos;s workspace.
+            keeping files inside the Skish&apos;s workspace.
           </p>
           {filteredDelivered.length === 0 ? (
             <p className="memory-empty">
@@ -257,7 +257,7 @@ function WorkspaceFileCard({ agentId, file }: { agentId: string; file: Workspace
   const remove = async () => {
     const ok = await confirmAction({
       title: `Delete "${file.path}"?`,
-      body: "Skishes deletes the file from this agent's workspace.",
+      body: "Skishes deletes the file from this Skish's workspace.",
       confirmLabel: "Delete",
       danger: true,
     });

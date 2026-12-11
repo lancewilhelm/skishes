@@ -209,8 +209,8 @@ export function AvatarEditor({
             </button>
             <p className="field-note">
               {agent
-                ? "Skishes crops it to a square and keeps it on this host. A picture stays still; bots move with what the agent is doing."
-                : "Make the agent first, then add a picture."}
+                ? "Skishes crops it to a square and keeps it on this host. A picture stays still; bots move with what the Skish is doing."
+                : "Make the Skish first, then add a picture."}
             </p>
             {uploadError && <p className="field-note error">{uploadError}</p>}
           </div>

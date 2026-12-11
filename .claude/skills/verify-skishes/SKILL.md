@@ -17,8 +17,8 @@ their journeys exercise Skishes' integrations without touching real accounts.
 
 Everything goes through one helper, `scripts/skishes-verify.sh`. Run it from anywhere. It finds the
 repo from its own path. Below, `$V` means
-`/Users/lancewilhelm/projects/Skishes/.claude/skills/verify-skishes/scripts/skishes-verify.sh`
-(or that path relative to your checkout or worktree: `.claude/skills/verify-skishes/scripts/skishes-verify.sh`).
+`.claude/skills/verify-skishes/scripts/skishes-verify.sh` in your checkout or worktree. Use its
+absolute path, because the shell's folder can change between commands.
 
 ## Launch
 

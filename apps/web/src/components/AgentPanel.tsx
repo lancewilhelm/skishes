@@ -72,7 +72,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
 
   if (view.mode === "edit" && !agent) return null;
 
-  const title = agent ? agent.name : "New agent";
+  const title = agent ? agent.name : "New Skish";
   const subtitle = agent ? agent.harnessLabel : null;
 
   return (
@@ -84,7 +84,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
         className={`modal agent-modal${view.mode === "create" ? " compact" : ""}`}
         role="dialog"
         aria-modal="true"
-        aria-label={agent ? `${agent.name} settings` : "New agent"}
+        aria-label={agent ? `${agent.name} settings` : "New Skish"}
         tabIndex={-1}
         ref={dialog}
       >
@@ -102,7 +102,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
             type="button"
             className="icon-button"
             onClick={closeAgentPanel}
-            aria-label="Close agent settings"
+            aria-label="Close Skish settings"
           >
             <Icon name="close" />
           </button>
@@ -110,7 +110,7 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
 
         <div className="modal-body">
           {view.mode === "edit" && (
-            <nav className="settings-nav" aria-label="Agent sections">
+            <nav className="settings-nav" aria-label="Skish sections">
               {sections.map((section) => (
                 <button
                   key={section.id}
@@ -341,7 +341,7 @@ function AgentProfileForm({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             rows={10}
-            placeholder="Who is this agent, and how should it answer?"
+            placeholder="Who is this Skish, and how should it answer?"
           />
         </label>
 
@@ -391,7 +391,7 @@ function AgentProfileForm({
         <span className="spacer" />
         {notice && <span className="saved" role="status">{notice}</span>}
         <button type="submit" className="button primary" disabled={busy || !changed || !name.trim()}>
-          {agent ? "Save" : "Create agent"}
+          {agent ? "Save" : "Create Skish"}
         </button>
       </footer>
     </form>
@@ -406,7 +406,7 @@ function AccessSummary({ agent }: { agent: AgentSummary }) {
         <dt>Extra writable folders</dt>
         <dd>{folders}</dd>
       </dl>
-      <p className="field-note">Set extra folders in the agent’s <code>agent.json</code> file.</p>
+      <p className="field-note">Set extra folders in the Skish’s <code>agent.json</code> file.</p>
     </>
   );
 }

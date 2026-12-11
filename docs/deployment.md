@@ -202,7 +202,7 @@ port, or other service settings, rerun `skishes service install` with those sett
 
 #### Optional packages for agent computers
 
-On Debian and Arch Linux, open **Settings → Labs** and turn on **Agent computers**.
+On Debian and Arch Linux, open **Settings → Labs** and turn on **Skish computers**.
 Choose **Download and install packages** to install bubblewrap, Chromium, Xvfb,
 fonts, and certificate packages through the host's package manager. On Arch Linux,
 run the regular system update first if the package database is missing or stale.

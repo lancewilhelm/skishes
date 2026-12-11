@@ -2,7 +2,7 @@
 //
 // Each question gets its own agent. Its ~50 history sessions are saved as that agent's earlier
 // threads, with their original dates, the way they would sit in skishes.db after real use. No
-// model call writes memory during loading, so the "About you" and "Agent notes" blocks stay
+// model call writes memory during loading, so the "About you" and "Skish notes" blocks stay
 // empty and the agent can only recall through conversation_search and read_thread. The
 // question is then asked in a new chat thread, and the answer is graded with LongMemEval's
 // own judge prompts.

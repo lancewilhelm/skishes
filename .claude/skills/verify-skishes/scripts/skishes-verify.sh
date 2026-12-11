@@ -121,7 +121,7 @@ seed_agent() {
   local harness=fake
   [ "$mode" = real ] && harness=chatgpt
   printf '{\n  "name": "Skish",\n  "harness": "%s"\n}\n' "$harness" >"$dir/agent.json"
-  printf '# Skishes\n\nYou are Skishes, a personal assistant for a household.\n' >"$dir/AGENTS.md"
+  printf '# Skish\n\nYou are Skish, a personal assistant for a household.\n' >"$dir/AGENTS.md"
 }
 
 cmd_up() {

@@ -485,7 +485,7 @@ function TaskForm({
           />
           <p className="field-note">
             Command that runs inside {agent.name}'s workspace with access to <code>skishes tool</code>. Leave Prompt empty
-            to run only the script, or include a Prompt to wake the agent only when the script prints output.
+            to run only the script, or include a Prompt to wake the Skish only when the script prints output.
           </p>
         </label>
 
@@ -497,8 +497,8 @@ function TaskForm({
             rows={hasScript ? 4 : 6}
             placeholder={
               hasScript
-                ? "Optional: what should this agent do with the script's output?"
-                : "What should this agent do when this task runs?"
+                ? "Optional: what should this Skish do with the script's output?"
+                : "What should this Skish do when this task runs?"
             }
             required={!hasScript}
           />
@@ -514,7 +514,7 @@ function TaskForm({
               />
               Report only when needed
             </label>
-            <p className="field-note">The agent can finish quietly when it has nothing to report.</p>
+            <p className="field-note">The Skish can finish quietly when it has nothing to report.</p>
           </div>
         )}
 

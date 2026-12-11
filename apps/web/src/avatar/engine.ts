@@ -193,7 +193,7 @@ const STATES: Record<AvatarState, StateDef> = {
 /** What each state means and how it moves, for the gallery and the docs. */
 export const STATE_INFO: { state: AvatarState; label: string; trigger: string; motion: string }[] = [
   { state: "idle", label: "Idle", trigger: "Nothing is running.", motion: "Breathes, blinks, and glances a little. A large avatar faces the pointer." },
-  { state: "listening", label: "Listening", trigger: "The person is typing to this agent.", motion: "Leans in with wide eyes, nods twice, and tilts its head." },
+  { state: "listening", label: "Listening", trigger: "The person is typing to this Skish.", motion: "Leans in with wide eyes, nods twice, and tilts its head." },
   { state: "ack", label: "Got it", trigger: "A reply starts.", motion: "One quick nod, then it moves on." },
   { state: "thinking", label: "Thinking", trigger: "Reasoning before the first text.", motion: "The body splits into three drops that ripple." },
   { state: "working", label: "Working", trigger: "A tool or command is running.", motion: "Looks down, half-lidded; quick hops and scans." },

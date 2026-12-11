@@ -17,6 +17,11 @@ Skishes replaces the general assistants that a household uses today, such as Cha
 well are quick questions on the go, briefings and alerts, and long projects that span many
 conversations.
 
+The app calls each agent a Skish, and several of them Skishes, the same as the app itself.
+People can use whichever name they like. The API, the code, and these docs say "agent". Until
+December 2026 Skishes was called Staf, and it still reads the old names where hosts, browsers,
+and scripts saved them (see [Running Skishes](deployment.md#upgrading-from-staf)).
+
 Agents are quiet by default. An agent watches things or reaches out first only after a
 person asks it to, and each agent has a setting for how proactive it is. Riskier or newer
 options sit behind a **Labs** toggle with a clear warning.
@@ -61,7 +66,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Skishes' agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Skishes thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** page to Settings and to each agent's settings. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
+| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** page to Settings and to each agent's settings. Only the host owner can make **Skish computers** available, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -213,15 +218,15 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   person's default model for new agents (see below), or the first ready provider,
   preferring ChatGPT, with the provider's default model. Every agent can be deleted, and
   deleting the last one brings the walkthrough back.
-- **Default model for new agents.** In **Settings → Agents**, each person can pick the
-  provider, model, reasoning level, and fast mode that the **New agent** window and the
+- **Default model for new agents.** In **Settings → Skishes**, each person can pick the
+  provider, model, reasoning level, and fast mode that the **New Skish** window and the
   walkthrough start with. The choice is saved with the person's preferences as
   `newAgentModel`, so it follows them between devices. While it is unset, or while its
   provider is not ready, Skishes picks as the walkthrough does. `POST /api/agents` without a
   `harness` also uses it. The form can still change the model, and saved agents keep
   their own.
 - **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
-  button that opens the **New agent** window. The agent list sits directly below them.
+  button that opens the **New Skish** window. The agent list sits directly below them.
   The bottom of the sidebar shows the signed-in person, and their menu opens
   **Settings** and **Sign out** (when sign-in is on). On desktop, **Collapse sidebar**
   leaves one avatar button per agent and a control to expand the sidebar. The current
@@ -232,14 +237,14 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
   person. The top bar holds the account menu (Settings, a ready update, and
-  Sign out) and `+` for **New agent**. The bottom bar holds **All apps**, a
+  Sign out) and `+` for **New Skish**. The bottom bar holds **All apps**, a
   grid of every agent's apps with the newest first, and **Search**. Search finds agents,
   thread titles, apps, and the text of messages in conversations that the device has
   already loaded. The roster, All apps, and Search share the root address `/`, so the
   browser's back gesture from an agent returns to them.
-  - **An agent's page** has a floating header. **Back to agents** shows how many other
+  - **An agent's page** has a floating header. **Back to Skishes** shows how many other
     agents have a status dot or a running thread. The agent's avatar and name, and the
-    **Agent menu** button, open the agent sheet. The sheet switches between **Feed**,
+    **Skish menu** button, open the agent sheet. The sheet switches between **Feed**,
     **Threads**, and **Apps**, and opens the agent's Memory, Tools, Connections,
     Schedules, Artifacts, and Profile settings. A thread's header has **Back to threads**,
     the title, and the ⋯ menu. An app's header has a way back, its name, and **Chat**,
@@ -921,7 +926,7 @@ Inbox and the two sidebar modes.
   - **Scheduled runs**: the other runs, with one collapsed row per task. The row shows the
     task's name, how many runs it has, and the newest run's time. Opening it lists the runs,
     newest first.
-  - **From other agents**: the other threads that another agent started, with one collapsed
+  - **From other Skishes**: the other threads that another agent started, with one collapsed
     row per agent, which shows that agent's avatar and current name. Their notices still
     appear in the feed.
 

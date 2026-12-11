@@ -35,9 +35,9 @@ export function ComputerPermission({ agent }: { agent: AgentSummary }) {
     <article className="tool-card">
       <Switch on={enabled} disabled={busy || (!enabled && !status?.available)} label="Computer" onChange={() => void toggle()}>
           <h4>Computer</h4>
-          <p className="tool-card-desc">Let this agent browse public websites in its own browser. You can watch it from the conversation.</p>
-          {status && !status.available && <p className="field-note">The host owner needs to enable and set up Agent computers in Labs.</p>}
-          {status?.available && !agent.network && <p className="field-note">This agent also needs network access in its profile.</p>}
+          <p className="tool-card-desc">Let this Skish browse public websites in its own browser. You can watch it from the conversation.</p>
+          {status && !status.available && <p className="field-note">The host owner needs to enable and set up Skish computers in Labs.</p>}
+          {status?.available && !agent.network && <p className="field-note">This Skish also needs network access in its profile.</p>}
           {error && <p className="field-note" role="alert">{error}</p>}
       </Switch>
     </article>
@@ -93,7 +93,7 @@ function ComputerViewer({ agent, onClose }: { agent: AgentSummary; onClose: () =
           if (objectUrl) URL.revokeObjectURL(objectUrl);
           objectUrl = "";
           setImage("");
-          setMessage("Waiting for the agent’s browser…");
+          setMessage("Waiting for the Skish’s browser…");
         }
       }
       timer = setTimeout(() => void tick(), 750);

@@ -36,13 +36,13 @@ export function ComputersLabSettings() {
       {!lab && !error && <p role="status" className="field-note">Checking this host…</p>}
       {lab && (
         <>
-          <Switch on={lab.enabled} disabled={busy} label="Agent computers" onChange={(enabled) => void change(() => api.setComputerLab(enabled))}>
-            <strong>Agent computers</strong>
-            <span className="field-note">Give selected agents a Linux browser that you can watch live. Each agent needs its own permission in Tools.</span>
+          <Switch on={lab.enabled} disabled={busy} label="Skish computers" onChange={(enabled) => void change(() => api.setComputerLab(enabled))}>
+            <strong>Skish computers</strong>
+            <span className="field-note">Give selected Skishes a Linux browser that you can watch live. Each Skish needs its own permission in Tools.</span>
           </Switch>
           {setup?.state === "unsupported" && <p className="field-note">{setup.reason}</p>}
           {lab.enabled && setup?.state === "ready" && (
-            <p role="status" className="field-note">Packages are installed. Enable Computer in an agent’s Tools settings.</p>
+            <p role="status" className="field-note">Packages are installed. Enable Computer in a Skish’s Tools settings.</p>
           )}
           {lab.enabled && setup && "packages" in setup && (
             <div className="lab-settings">

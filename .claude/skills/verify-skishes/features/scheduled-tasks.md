@@ -66,7 +66,7 @@ Preconditions:
   Then run `$V browser open /`, open the Scheduled tasks section again, and run
   `$V browser wait --text "will try the summary again"`. The card's error reads
   `The fake model is unavailable (<run id>). Skishes saved the script output and will try the summary again.`
-  Close the window with `--role button --name "Close agent settings"`. The feed has no report
+  Close the window with `--role button --name "Close Skish settings"`. The feed has no report
   card, the sidebar's `group: Skishes' open threads` does not list the run, and the Threads tab
   (`--role tab --name Threads`) lists `DisclosureTriangle: Mail tracker 1 thread <time>` under
   `Scheduled runs`.

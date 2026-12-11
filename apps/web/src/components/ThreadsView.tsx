@@ -81,7 +81,7 @@ export function ThreadsView() {
               )}
               {shown.fromAgents.length > 0 && (
                 <section className="threads-group" aria-labelledby="threads-agents">
-                  <h2 id="threads-agents">From other agents</h2>
+                  <h2 id="threads-agents">From other Skishes</h2>
                   {shown.fromAgents.map((group) => (
                     <CollapsibleThreads key={group.key} group={group} now={now} expanded={searching} />
                   ))}

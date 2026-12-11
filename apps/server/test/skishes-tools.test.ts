@@ -676,7 +676,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
       expect(pending1[0]).toMatchObject({
         kind: "approval",
         toolName: "update_my_profile",
-        title: "Update agent profile",
+        title: "Update Skish profile",
       });
       await client.rejectPendingRequest(pending1[0]!.id);
       const rejectedRes = await rejectedCall;
@@ -997,7 +997,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
       await Bun.sleep(20);
       const req1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
       expect(req1).toHaveLength(1);
-      expect(req1[0]).toMatchObject({ kind: "approval", toolName: "create_agent", title: "Create agent" });
+      expect(req1[0]).toMatchObject({ kind: "approval", toolName: "create_agent", title: "Create Skish" });
       await client.rejectPendingRequest(req1[0]!.id);
       expect((await rejectedCreate).data).toMatchObject({ created: false, approved: false, decision: "rejected" });
       expect(app.agents.get("rejected-bot")).toBeNull();
@@ -1023,7 +1023,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
       await Bun.sleep(20);
       const req3 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
       expect(req3).toHaveLength(1);
-      expect(req3[0]).toMatchObject({ kind: "approval", toolName: "update_agent", title: "Update agent profile" });
+      expect(req3[0]).toMatchObject({ kind: "approval", toolName: "update_agent", title: "Update Skish profile" });
       await client.approvePendingRequest(req3[0]!.id);
       expect((await approvedUpdate).data).toMatchObject({ updated: true, approved: true });
       expect(app.agents.get("approved-bot")!.name).toBe("Meal Planner");
@@ -1877,7 +1877,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       expect(surfaced[0]).toMatchObject({
         kind: "approval",
         threadId: parentThread.id,
-        title: "Dr. Maya Reyes · Update agent profile",
+        title: "Dr. Maya Reyes · Update Skish profile",
       });
       await client.approvePendingRequest(surfaced[0]!.id);
       const approvedMaya = await approvalCall;

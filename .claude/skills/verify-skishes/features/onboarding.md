@@ -42,14 +42,14 @@ Preconditions:
 - In fake mode the fake harness is ready, so the walkthrough opens on its second step. The
   provider step needs a host with no ready provider, which the fake mode cannot give.
 
-- **Walkthrough.** Run `$V browser wait --text "Make your first agent"`. The snapshot has
-  `heading: Welcome, Owner`, `list: Setup steps` with `Model provider`, `First agent`, and
+- **Walkthrough.** Run `$V browser wait --text "Make your first Skish"`. The snapshot has
+  `heading: Welcome, Owner`, `list: Setup steps` with `Model provider`, `First Skish`, and
   `Google`, `textbox: Name`, `textbox: What should it help with?`, and `button: Create agent`.
   `$V browser eval 'location.pathname'` prints `/`. Second view: `curl -s "$SKISHES_BASE_URL/api/agents"`
   prints `[]`.
 - **First agent.** Fill `--role textbox --name Name` with `Juniper` and
   `--role textbox --name "What should it help with?"` with `Plan meals and keep the grocery list.`,
-  then click `--role button --name "Create agent"`. Run `$V browser wait --text "Connect Google"`.
+  then click `--role button --name "Create Skish"`. Run `$V browser wait --text "Connect Google"`.
   Second view: `$SKISHES_HOME_DIR/people/default/agents/juniper/AGENTS.md` reads
   `Plan meals and keep the grocery list.`
 - **Connect Google.** Click `--role button --name "Connect Google"`. `dialog: Settings` opens on
@@ -70,13 +70,13 @@ Preconditions:
   view: `curl -s "$SKISHES_BASE_URL/api/preferences"` has `"sidebarThreads":true`.
 - **Delete the last agent.** Click `--role button --name "Edit Juniper"`, then
   `--role button --name Delete` twice (the second answers `dialog: Delete Juniper?`). Run
-  `$V browser wait --text "Make your first agent"`. The address is `/`.
+  `$V browser wait --text "Make your first Skish"`. The address is `/`.
 - **Member.** Make an agent again so the owner has one. Then make a member with an invite, for
   example with a short Bun script in the repo that uses `SkishesClient`: `updateAccount` with a new
   password, `login` with `mode: "cli"`, `setToken`, and `createPerson({ name: "Sam", username: "sam" })`,
   which prints `inviteUrl`. Setting the password turns on sign-in for the rest of the run.
   `$V browser open "/?invite=<token>"`, fill `New password` and `Confirm password`, and click
-  `Create account & sign in`. Run `$V browser wait --text "Make your first agent"`. The heading is
+  `Create account & sign in`. Run `$V browser wait --text "Make your first Skish"`. The heading is
   `Welcome, Sam`, and `button: Sign out` shows. Make `Pip`, click `Skip for now`, fill
   `--role textbox --name Message` with `hello pip`, press Enter, and wait for `You said:`.
 

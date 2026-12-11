@@ -59,7 +59,7 @@ function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
   const id = useStore((s) => agentId ?? s.threads.find((thread) => thread.id === message.threadId)?.agentId);
   const live = useStore((s) => s.agents.find((agent) => agent.id === id));
   if (!id) return null;
-  const agent = live ?? { id, name: "Another agent", avatar: seededAvatar(id) };
+  const agent = live ?? { id, name: "Another Skish", avatar: seededAvatar(id) };
   const time = new Date(message.createdAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return (
     <div className="message-speaker">
