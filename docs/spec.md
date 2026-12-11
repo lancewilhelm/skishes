@@ -898,6 +898,16 @@ Inbox and the two sidebar modes.
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. Settling stays
   for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
+- **Thread titles.** A new thread is named after the start of its first message, up to 60
+  characters. A thread from another agent leaves out the sender's name, because its avatar
+  shows the sender. In **Settings → Conversations → Thread titles**, the host owner can pick a
+  title model: a provider that can make a one-off request (`writesTitles` on the provider's
+  status) and one of its models. After a thread's first answer, Staf sends that model the
+  first message and the start of the answer (up to 2,000 characters each), and uses the
+  answer's first line as the title. Staf keeps the first-message title when no model is set,
+  when the request fails or takes longer than 30 seconds, or when the person renamed the
+  thread meanwhile. Scheduled runs keep their `<Task> · <Date>` titles. The setting is
+  stored in `host_settings` under `titles`, and it is off by default.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
   the agent sheet holds these pages instead of tabs (see **Phone layout** under
@@ -912,7 +922,15 @@ Inbox and the two sidebar modes.
     task's name, how many runs it has, and the newest run's time. Opening it lists the runs,
     newest first.
   - **From other agents**: the other threads that another agent started, with one collapsed
-    row per agent. Their notices still appear in the feed.
+    row per agent, which shows that agent's avatar and current name. Their notices still
+    appear in the feed.
+
+  A thread that another agent started shows that agent's avatar in place of the origin icon,
+  in every thread list and in the thread's header, beside the answering agent's avatar. Staf
+  records the sending agent on each message that another agent wrote (`fromAgentId`), and the
+  thread takes the first one. In the thread, each agent's messages show its avatar, name, and
+  time, and the sending agent's messages sit on the left. The person's own messages stay on
+  the right, as in any thread.
   - **Settled**: threads that the person settled.
 
   It has a search box when there are threads to search. A search opens the collapsed rows

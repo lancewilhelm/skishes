@@ -292,7 +292,7 @@ describe("request checks", () => {
 
   test("reports harness readiness", async () => {
     const { client } = start();
-    expect(await client.listHarnesses()).toEqual([{ id: "fake", label: "Fake harness", program: "Fake", signIn: "machine", ready: true }]);
+    expect(await client.listHarnesses()).toEqual([{ id: "fake", label: "Fake harness", program: "Fake", signIn: "machine", ready: true, writesTitles: true }]);
   });
 });
 

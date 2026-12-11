@@ -3,9 +3,11 @@ import {
   COMPACTION_PERCENT_RANGE,
   type CompactionSettings,
   type CompactionSettingsPatch,
+  type TitleSettings,
+  type TitleSettingsPatch,
 } from "@staf/protocol";
 import { useEffect, useState, type FormEvent } from "react";
-import { api } from "../store.ts";
+import { api, loadHarnesses, loadModels, useHarnesses, useStore } from "../store.ts";
 import { Switch } from "./ConnectionsPane.tsx";
 
 /** Settings → Conversations, which only the host owner sees. */
@@ -121,7 +123,102 @@ export function ConversationsPane() {
           </form>
         </>
       )}
+
+      <ThreadTitles />
     </div>
+  );
+}
+
+/**
+ * The title model: off, so that each thread is named after the start of its first message, or
+ * a provider and model that write a short title after the first answer.
+ */
+function ThreadTitles() {
+  const [settings, setSettings] = useState<TitleSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const harnesses = useHarnesses();
+  const loaded = useStore((s) => s.harnesses !== null);
+  const writers = harnesses.filter((harness) => harness.writesTitles && (harness.ready || harness.id === settings?.harness));
+  const models = useStore((s) => (settings?.harness ? s.models[settings.harness] : undefined));
+
+  useEffect(() => {
+    api.getTitleSettings().then(setSettings, (err: unknown) => setError(message(err)));
+    if (!loaded) void loadHarnesses();
+  }, [loaded]);
+
+  useEffect(() => {
+    if (settings?.harness) void loadModels(settings.harness);
+  }, [settings?.harness]);
+
+  async function save(patch: TitleSettingsPatch) {
+    setBusy(true);
+    setError(null);
+    try {
+      setSettings(await api.updateTitleSettings(patch));
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="title-settings" aria-labelledby="title-settings-heading">
+      <h4 id="title-settings-heading">Thread titles</h4>
+      <p className="field-note">
+        Without a title model, Staf names each thread after the start of its first message. With one, Staf asks it for a
+        short title after the first answer. It sends the first message and the start of the answer to that provider.
+        Scheduled runs keep their task names, and a title that you edit stays.
+      </p>
+      {error && (
+        <p className="secret-error" role="alert">
+          {error}
+        </p>
+      )}
+      {settings && (
+        <div className="title-settings-fields">
+          <label className="field">
+            <span>Title model provider</span>
+            <select
+              value={settings.harness ?? ""}
+              disabled={busy}
+              onChange={(event) => void save({ harness: event.target.value || null, model: null })}
+            >
+              <option value="">Off: use the first message</option>
+              {writers.map((harness) => (
+                <option key={harness.id} value={harness.id}>
+                  {harness.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {settings.harness && (
+            <label className="field">
+              <span>Title model</span>
+              <select
+                value={settings.model ?? ""}
+                disabled={busy || models?.status !== "ready"}
+                onChange={(event) => void save({ model: event.target.value || null })}
+              >
+                <option value="">Provider's default</option>
+                {models?.status === "ready" &&
+                  models.list.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                {settings.model && models?.status === "ready" && !models.list.some((model) => model.id === settings.model) && (
+                  <option value={settings.model}>{settings.model}</option>
+                )}
+              </select>
+            </label>
+          )}
+          {settings.harness && models?.status === "error" && <p className="field-note">{models.error}</p>}
+          {settings.harness && <p className="field-note">Pick a small, fast model. A title is a few words.</p>}
+        </div>
+      )}
+    </section>
   );
 }
 

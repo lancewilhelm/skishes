@@ -3,6 +3,7 @@ import {
   COMPACTION_FALLBACK_RANGE,
   COMPACTION_PERCENT_RANGE,
   type CompactionSettingsPatch,
+  type TitleSettingsPatch,
   GOOGLE_SERVICES,
   MAX_THREAD_TITLE_LENGTH,
   type GoogleServiceId,
@@ -241,7 +242,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   const probeHarness = (harness: HarnessAdapter): Promise<HarnessInfo> => {
     let probe = probes.get(harness.id);
     if (!probe) {
-      probe = harness.status().finally(() => probes.delete(harness.id));
+      probe = harness
+        .status()
+        .then((info) => (harness.complete ? { ...info, writesTitles: true } : info))
+        .finally(() => probes.delete(harness.id));
       probes.set(harness.id, probe);
     }
     return probe;
@@ -317,6 +321,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: ownerApi(async (req) => {
         const next = { ...options.store.getCompactionSettings(), ...readCompactionSettings(await readJson(req)) };
         options.store.saveCompactionSettings(next);
+        return json(next);
+      }),
+    },
+    "/api/settings/titles": {
+      GET: ownerApi(() => json(options.store.getTitleSettings())),
+      PATCH: ownerApi(async (req) => {
+        const next = { ...options.store.getTitleSettings(), ...readTitleSettings(await readJson(req)) };
+        if (next.harness === null) next.model = null;
+        else if (!options.harnesses.get(next.harness)?.complete) {
+          throw new ChatError(400, `There is no provider "${next.harness}" that can write titles.`);
+        }
+        options.store.saveTitleSettings(next);
         return json(next);
       }),
     },
@@ -1833,6 +1849,17 @@ function readCompactionSettings(body: Record<string, unknown>): CompactionSettin
   };
   if (body.percent !== undefined) patch.percent = whole(body.percent, COMPACTION_PERCENT_RANGE, "The percentage");
   if (body.fallbackTokens !== undefined) patch.fallbackTokens = whole(body.fallbackTokens, COMPACTION_FALLBACK_RANGE, "The token budget");
+  return patch;
+}
+
+function readTitleSettings(body: Record<string, unknown>): TitleSettingsPatch {
+  const patch: TitleSettingsPatch = {};
+  for (const key of ["harness", "model"] as const) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (value !== null && (typeof value !== "string" || !value.trim())) throw new ChatError(400, `${key} must be a name or null.`);
+    patch[key] = value === null ? null : value.trim();
+  }
   return patch;
 }
 

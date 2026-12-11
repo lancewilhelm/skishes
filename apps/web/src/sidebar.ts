@@ -139,33 +139,38 @@ export interface ThreadGroups {
 
 /** Threads that the Threads tab collapses into one row, newest first. */
 export interface CollapsedGroup {
-  /** The task's ID, or the name from the thread titles. */
+  /** The task's ID, the sending agent's ID, or the name from the thread titles. */
   key: string;
   name: string;
+  /** The agent that sent a group of threads from another agent, when Staf recorded it. */
+  agentId?: string;
   threads: ThreadSummary[];
 }
 
 /**
  * The Threads tab: every thread for the agent except its feed, newest first. Open threads are
  * split into the person's conversations, scheduled runs grouped by task, and threads from
- * other agents grouped by the agent that sent them. A query keeps the threads whose title
- * contains it, ignoring case. `taskNames` maps task IDs to their current names. A run of a
- * task that is not there takes its name from its title, "<Task> · <Date>". A thread from
- * another agent takes the agent's name from its title, "From <Agent>: <message>".
+ * other agents grouped by the agent that sent them. A query keeps the threads whose title, or
+ * whose sending agent's name, contains it, ignoring case. `taskNames` maps task IDs to their
+ * current names. A run of a task that is not there takes its name from its title,
+ * "<Task> · <Date>". `agentNames` maps agent IDs to their current names. An older thread that
+ * does not record its sender, or one from an agent that is gone, takes the agent's name from
+ * its title, "From <Agent>: <message>".
  */
 export function threadGroups(
   threads: ThreadSummary[],
   agentId: string,
   query = "",
   taskNames: ReadonlyMap<string, string> = new Map(),
+  agentNames: ReadonlyMap<string, string> = new Map(),
 ): ThreadGroups {
   const needle = query.trim().toLocaleLowerCase();
   const groups: ThreadGroups = { open: [], scheduled: [], fromAgents: [], settled: [] };
   const byKey = new Map<string, CollapsedGroup>();
-  const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary) => {
+  const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary, agentId?: string) => {
     let group = byKey.get(key);
     if (!group) {
-      group = { key, name, threads: [] };
+      group = { key, name, ...(agentId ? { agentId } : {}), threads: [] };
       byKey.set(key, group);
       list.push(group);
     }
@@ -173,12 +178,15 @@ export function threadGroups(
   };
   for (const thread of newestFirst(threads)) {
     if (thread.agentId !== agentId || !isListedThread(thread)) continue;
-    if (needle && !thread.title.toLocaleLowerCase().includes(needle)) continue;
+    if (needle && !matches(thread, needle, agentNames)) continue;
     if (thread.settledAt !== null) groups.settled.push(thread);
     else if (isConversation(thread)) groups.open.push(thread);
     else if (thread.source === "agent") {
-      const name = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another agent";
-      addTo(groups.fromAgents, `agent:${name}`, name, thread);
+      const titleName = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another agent";
+      const sender = thread.fromAgentId;
+      const liveName = sender ? agentNames.get(sender) : undefined;
+      if (sender && liveName) addTo(groups.fromAgents, `agent:${sender}`, liveName, thread, sender);
+      else addTo(groups.fromAgents, `agent:${titleName}`, titleName, thread);
     } else {
       const titleName = runTaskName(thread.title);
       const name = (thread.taskId && taskNames.get(thread.taskId)) || titleName;
@@ -186,6 +194,13 @@ export function threadGroups(
     }
   }
   return groups;
+}
+
+/** Whether a thread's title, or the name of the agent that sent it, contains the query. */
+function matches(thread: ThreadSummary, needle: string, agentNames: ReadonlyMap<string, string>): boolean {
+  if (thread.title.toLocaleLowerCase().includes(needle)) return true;
+  const sender = thread.source === "agent" && thread.fromAgentId ? agentNames.get(thread.fromAgentId) : undefined;
+  return sender !== undefined && sender.toLocaleLowerCase().includes(needle);
 }
 
 /** How many threads the groups hold. */

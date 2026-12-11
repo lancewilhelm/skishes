@@ -1752,6 +1752,13 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         expect(mayaFeedCards[0]!.text).toContain("Message from Director: Health advice (propose-memory)");
         expect(mayaFeedCards[0]!.text).toContain("Hydrate early and walk before noon.");
 
+        // The thread records Director as the writer of its message, so the web app shows Director's avatar.
+        const mayaThread = await client.getThread(mayaRes.data.threadId as string);
+        expect(mayaThread.thread.fromAgentId).toBe(director.id);
+        // The avatar shows the sender, so the title is the message alone.
+        expect(mayaThread.thread.title).toBe("Health advice (propose-memory)");
+        expect(mayaThread.messages.filter((m) => m.role === "user").map((m) => m.fromAgentId)).toEqual([director.id]);
+
         // Follow-up in the same delegated threadId works cleanly.
         const followUp = await callTool(directorReq, "message_agent", {
           agentId: maya.id,

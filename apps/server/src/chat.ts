@@ -37,6 +37,7 @@ import type { StafTools } from "./staf-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
 export const NO_AGENT_REPLY = "STAF_NO_REPLY";
@@ -145,7 +146,6 @@ export class ChatError extends Error {
   }
 }
 
-const TITLE_LENGTH = 60;
 const FEED_TITLE = "Feed";
 
 type ThreadChoice = { title?: string; harness?: string; model?: string | null; effort?: string | null; fast?: boolean };
@@ -687,6 +687,34 @@ export class ChatService {
   }
 
   /**
+   * Asks the owner's title model for a thread's title after its first answer. The thread keeps
+   * the title from its first message when no title model is set, when the person renamed the
+   * thread meanwhile, or when the request fails.
+   */
+  private async writeTitle(threadId: string, current: string, first: { from: string; text: string }, answerId: string): Promise<void> {
+    const settings = this.store.getTitleSettings();
+    const harness = settings.harness ? this.harnesses.get(settings.harness) : undefined;
+    if (!harness?.complete || !first.text.trim()) return;
+    try {
+      const answer = await harness.complete({
+        model: settings.model,
+        instructions: TITLE_INSTRUCTIONS,
+        input: titleInput(first, this.store.getMessage(answerId)?.text ?? ""),
+        signal: AbortSignal.any([this.closing.signal, AbortSignal.timeout(TITLE_TIMEOUT_MS)]),
+      });
+      const title = cleanTitle(answer);
+      const thread = this.store.getThread(threadId);
+      if (!title || !thread || thread.titleEdited || thread.title !== current || title === current) return;
+      const updated = this.store.updateThread(threadId, { title });
+      if (updated && !updated.reportDraft) {
+        this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, updated.personId);
+      }
+    } catch (error) {
+      if (!this.closing.signal.aborted) console.error(`Staf could not write a title for thread ${threadId}:`, error);
+    }
+  }
+
+  /**
    * Starts the thread's next turn in a new session, with a fresh memory block. The old
    * session's copy of the conversation is deleted, and Staf's messages stay.
    */
@@ -769,7 +797,9 @@ export class ChatService {
       const created = this.createThread(
         target.id,
         {
-          title: excerpt(`From ${input.callerAgentName}: ${input.message}`, TITLE_LENGTH),
+          // The thread shows the sender's avatar, so its title is the message alone until a
+          // title model names it.
+          title: excerpt(input.message, TITLE_LENGTH),
           source: "agent",
         },
         input.personId,
@@ -1124,7 +1154,10 @@ export class ChatService {
       : undefined;
     const handoff = isFirst ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
-    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments, options.voiceCallId);
+    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments, {
+      ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
+      ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
+    });
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
     let memorySnapshot = thread.memorySnapshot;
@@ -1288,6 +1321,10 @@ export class ChatService {
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
+    if (isFirst && !thread.reportDraft && !thread.titleEdited && wantsModelTitle(thread.source)) {
+      const from = options.delegation?.callerAgentName ?? TITLE_INPUT_FROM_PERSON;
+      void done.then(() => this.writeTitle(threadId, updated.title, { from, text }, assistantMessage.id));
+    }
     return { userMessage, assistantMessage };
   }
 
@@ -1722,7 +1759,3 @@ function postedOutcome(store: Store, postedMessageId: string, callerName: string
 }
 
 /** The start of a text on one line, cut to at most `length` characters. */
-function excerpt(text: string, length = 200): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > length ? `${line.slice(0, length - 1)}…` : line;
-}

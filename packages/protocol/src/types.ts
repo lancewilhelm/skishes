@@ -48,6 +48,8 @@ export interface ThreadSummary {
   pendingProposals?: number;
   /** Number of pending interactive approvals or secret requests waiting on the person. */
   pendingRequests?: number;
+  /** The agent that started a thread whose source is "agent". Older threads may have none. */
+  fromAgentId?: string;
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
@@ -321,6 +323,11 @@ export interface Message {
   card?: MessageCard;
   /** Groups the spoken turns and replies of a local voice call. */
   voiceCallId?: string;
+  /**
+   * The agent that wrote a user message, when another agent sent it instead of the person.
+   * The web app shows that agent's avatar and name on it.
+   */
+  fromAgentId?: string;
   /**
    * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
    * user message. Cards and streaming messages have none.
@@ -688,6 +695,8 @@ export interface HarnessInfo {
   account?: string;
   /** Host-owned settings for API providers. The API never returns the key. */
   configuration?: ModelProviderConfiguration;
+  /** Whether the provider can write thread titles, in Settings → Conversations. */
+  writesTitles?: boolean;
 }
 
 export const MODEL_PROVIDER_IDS = ["openai", "anthropic", "openrouter", "local"] as const;

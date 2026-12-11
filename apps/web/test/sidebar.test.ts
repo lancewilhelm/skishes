@@ -193,6 +193,21 @@ describe("Threads tab", () => {
     expect(ids(sidebarModel(list, AGENTS, "staf").openThreads)).toEqual(["replied run", "waiting run", "answered margo"]);
   });
 
+  test("groups messages from another agent by the agent that sent them, under its current name", () => {
+    const list = [
+      makeThread({ id: "renamed", title: "From Krilla: Hello", source: "agent", fromAgentId: "krilla", updatedAt: 30 }),
+      makeThread({ id: "older name", title: "From Krill: Hi", source: "agent", fromAgentId: "krilla", updatedAt: 20 }),
+      makeThread({ id: "gone", title: "From Ghost: Boo", source: "agent", fromAgentId: "ghost", updatedAt: 10 }),
+    ];
+    const groups = threadGroups(list, "staf", "", new Map(), new Map([["krilla", "Krilla (DS)"]]));
+    expect(groups.fromAgents.map((group) => [group.name, group.agentId, ids(group.threads)])).toEqual([
+      ["Krilla (DS)", "krilla", ["renamed", "older name"]],
+      ["Ghost", undefined, ["gone"]],
+    ]);
+    const found = threadGroups(list, "staf", "krilla (ds)", new Map(), new Map([["krilla", "Krilla (DS)"]]));
+    expect(found.fromAgents.map((group) => ids(group.threads))).toEqual([["renamed", "older name"]]);
+  });
+
   test("filters by title, ignoring case and surrounding spaces", () => {
     const groups = threadGroups(threads, "staf", "  PLUMBER ");
     expect(ids(groups.open)).toEqual(["plumber"]);

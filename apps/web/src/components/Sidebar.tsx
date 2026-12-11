@@ -15,7 +15,8 @@ import {
   useStore,
 } from "../store.ts";
 import { sidebarUpdateControl } from "../updates.ts";
-import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
+import { Icon, StatusDotMark } from "./Icon.tsx";
+import { ThreadMark } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
 const SIDEBAR_COLLAPSED_KEY = "staf.sidebarCollapsed";
@@ -207,7 +208,7 @@ function ThreadRow({
         {...longPress}
       >
         <span className="thread-origin-slot">
-          <ThreadOrigin source={thread.source} size={13} />
+          <ThreadMark thread={thread} size={13} avatarSize={16} />
         </span>
         <span className="thread-title">{thread.title}</span>
         <StatusDotMark dot={threadDot(thread)} />

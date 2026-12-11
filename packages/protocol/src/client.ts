@@ -74,6 +74,7 @@ import type {
 import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
+import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { GoogleServiceId } from "./tools.ts";
 import type { LocalSpeechVoice } from "./preferences.ts";
@@ -213,6 +214,14 @@ export class StafClient {
 
   updateCompactionSettings(patch: CompactionSettingsPatch): Promise<CompactionSettings> {
     return this.request("PATCH", "/api/settings/compaction", patch);
+  }
+
+  getTitleSettings(): Promise<TitleSettings> {
+    return this.request("GET", "/api/settings/titles");
+  }
+
+  updateTitleSettings(patch: TitleSettingsPatch): Promise<TitleSettings> {
+    return this.request("PATCH", "/api/settings/titles", patch);
   }
 
   listPeople(): Promise<PersonSummary[]> {

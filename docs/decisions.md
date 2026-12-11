@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-10. Let a small model name threads
+
+A thread's title was the start of its first message, which is often a greeting, such as
+"From Krilla (DS): Hi Edgar, this is Krilla (DS). Lance aske…". The host owner can now pick
+a title model in **Settings → Conversations**. After a thread's first answer, Staf asks it for
+a title of 2 to 6 words. The request goes to a model provider that the owner already set up,
+and it carries only the first message and the start of the answer. It is off by default, so
+a host makes no extra model requests until the owner turns it on. Without a title model, a
+thread from another agent now leaves the "From <agent>:" part out of its title, because the
+thread shows the sender's avatar.
+
+## 2026-12-10. Show which agent wrote each message in a thread between agents
+
+A thread that another agent started used to look like the person's own chat: the other
+agent's message appeared as a user bubble on the right. Staf now records the sending agent
+on each such message, and the web app shows that agent's avatar and name on its messages, on
+the thread's rows, and in the thread's header. The answering agent's messages show its avatar
+and name too. Older messages take their sender from the feed card that Staf posted for them.
+
 ## 2026-12-10. React to report cards instead of settling them, and group scheduled runs
 
 Report cards in the feed no longer have a **Settle** button. The person can react to a

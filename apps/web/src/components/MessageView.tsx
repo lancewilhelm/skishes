@@ -1,4 +1,4 @@
-import { SKILL_COMMAND_PATTERN, type MemoryEntry, type Message, type PendingRequest } from "@staf/protocol";
+import { SKILL_COMMAND_PATTERN, seededAvatar, type MemoryEntry, type Message, type PendingRequest } from "@staf/protocol";
 import { type MouseEvent, type ReactNode, memo, useEffect, useMemo, useState } from "react";
 import { splitMentions } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
@@ -19,11 +19,17 @@ import { useStore } from "../store.ts";
 export const MessageView = memo(function MessageView({
   message,
   scheduledTrigger,
+  agentChat = false,
   proposals,
   requests,
 }: {
   message: Message;
   scheduledTrigger?: boolean;
+  /**
+   * Whether the thread is a conversation between agents. Each agent's messages then show its
+   * avatar and name, because the person is not the only one who writes in it.
+   */
+  agentChat?: boolean;
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
 }) {
@@ -38,11 +44,56 @@ export const MessageView = memo(function MessageView({
     if (scheduledTrigger) {
       return <ScheduledTriggerMessage message={message} />;
     }
+    if (message.fromAgentId) return <AgentSentMessage message={message} agentId={message.fromAgentId} />;
     return <UserMessage message={message} />;
   }
   if (saysNothing(message) && !proposals?.length && !requests?.length) return null;
-  return <AssistantMessage message={message} proposals={proposals} requests={requests} />;
+  return <AssistantMessage message={message} proposals={proposals} requests={requests} speaker={agentChat} />;
 });
+
+/**
+ * The avatar, name, and time above a message in a conversation between agents. `agentId` is
+ * the writer, or the thread's own agent when it is left out.
+ */
+function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
+  const id = useStore((s) => agentId ?? s.threads.find((thread) => thread.id === message.threadId)?.agentId);
+  const live = useStore((s) => s.agents.find((agent) => agent.id === id));
+  if (!id) return null;
+  const agent = live ?? { id, name: "Another agent", avatar: seededAvatar(id) };
+  const time = new Date(message.createdAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return (
+    <div className="message-speaker">
+      <AgentAvatar agent={agent} size={24} state={message.status === "streaming" ? "thinking" : "idle"} />
+      <span className="message-speaker-name">{agent.name}</span>
+      <time dateTime={new Date(message.createdAt).toISOString()}>{time}</time>
+    </div>
+  );
+}
+
+/** A message that another agent sent in a thread that it started, on the left with its avatar. */
+function AgentSentMessage({ message, agentId }: { message: Message; agentId: string }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
+  return (
+    <div className="message agent-sent" {...longPress}>
+      <Speaker message={message} agentId={agentId} />
+      <div className="agent-sent-content">
+        {message.text && (
+          <div className="bubble">
+            <MessageText text={message.text} />
+          </div>
+        )}
+        {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
+        {message.reaction && (
+          <span className="reaction-badge" role="img" aria-label={`Reacted ${message.reaction}`}>
+            {message.reaction}
+          </span>
+        )}
+      </div>
+      <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
+    </div>
+  );
+}
 
 function UserMessage({ message }: { message: Message }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -184,10 +235,13 @@ function AssistantMessage({
   message,
   proposals,
   requests,
+  speaker = false,
 }: {
   message: Message;
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
+  /** Shows the agent's avatar and name above the answer. */
+  speaker?: boolean;
 }) {
   const streaming = message.status === "streaming";
   // External images stay placeholders until the reader loads each one.
@@ -223,6 +277,7 @@ function AssistantMessage({
 
   return (
     <div className="message assistant" {...longPress}>
+      {speaker && <Speaker message={message} />}
       <AgentDelegations activities={delegations} threadId={message.threadId} />
       <Activities
         activities={otherActivities}

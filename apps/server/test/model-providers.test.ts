@@ -1333,6 +1333,50 @@ test("saved Claude Code aliases move to the numbered models", () => {
   }
 });
 
+test("messages that another agent sent take their writer from the agent's feed card", () => {
+  const root = mkdtempSync(join(tmpdir(), "staf-from-agent-"));
+  try {
+    const path = join(root, "staf.db");
+    const store = new Store(path);
+    const create = (title: string, source: "agent" | "feed") =>
+      store.createThread({ title, agentId: "maya", harness: "fake", model: null, effort: null, fast: false, source }).id;
+    const feed = create("Feed", "feed");
+    const thread = create("From Director: Hello", "agent");
+    const first = store.addMessage({ threadId: thread, role: "user", text: "Hello", status: "complete" });
+    const answer = store.addMessage({ threadId: thread, role: "assistant", text: "Hi", status: "complete" });
+    const reply = store.addMessage({ threadId: thread, role: "user", text: "From the person", status: "complete" });
+    store.addMessage({
+      threadId: feed,
+      role: "card",
+      text: "Message from Director: Hello",
+      status: "complete",
+      card: {
+        kind: "agent-message",
+        threadId: thread,
+        messageId: answer.id,
+        callerAgentId: "director",
+        callerAgentName: "Director",
+        prompt: "Hello",
+        status: "done",
+        startedAt: answer.createdAt,
+      },
+    });
+    store.close();
+    const db = new Database(path);
+    db.run("ALTER TABLE messages DROP COLUMN from_agent_id");
+    db.run("PRAGMA user_version = 34");
+    db.close();
+    const reopened = new Store(path);
+    expect(reopened.getThread(thread)?.fromAgentId).toBe("director");
+    expect(reopened.getMessage(first.id)?.fromAgentId).toBe("director");
+    expect(reopened.getMessage(reply.id)?.fromAgentId).toBeUndefined();
+    expect(reopened.getThread(feed)?.fromAgentId).toBeUndefined();
+    reopened.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Claude Subscription reads the plan's usage from Claude Code without running a model", async () => {
   const subscription = new ClaudeSubscription(claudeFixture);
   expect(await subscription.usage()).toEqual({

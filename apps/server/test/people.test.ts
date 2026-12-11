@@ -167,7 +167,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     const [ownerView, , memberView] = await pending;
     expect(probes).toBe(1);
     expect(ownerView).toEqual([expect.objectContaining({ id: "codex", ready: true, account: "owner@example.com" })]);
-    expect(memberView).toEqual([{ id: "codex", label: "Fake codex", program: "Fake", signIn: "machine", ready: true }]);
+    expect(memberView).toEqual([{ id: "codex", label: "Fake codex", program: "Fake", signIn: "machine", ready: true, writesTitles: true }]);
   });
 
   test("two requests that use the same reset link at once cannot both change the password", async () => {

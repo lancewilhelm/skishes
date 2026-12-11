@@ -19,7 +19,8 @@ import { PagesView } from "./PagesView.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
-import { Icon, ThreadOrigin } from "./Icon.tsx";
+import { Icon } from "./Icon.tsx";
+import { ThreadMark } from "./ThreadMark.tsx";
 import { MobileApp } from "./MobileRoster.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -195,7 +196,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
       {page.kind === "thread" ? (
         <>
           {back}
-          {thread && <ThreadOrigin source={thread.source} size={14} />}
+          {thread && <ThreadMark thread={thread} size={14} avatarSize={24} />}
           <h1 className="view-head-title">{thread?.title ?? "Thread"}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
           {localVoice && <div className="view-head-call" ref={callSlot} />}

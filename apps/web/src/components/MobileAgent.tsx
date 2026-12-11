@@ -13,7 +13,8 @@ import {
 } from "../store.ts";
 import type { Page, View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { Icon, type IconName, ThreadOrigin } from "./Icon.tsx";
+import { Icon, type IconName } from "./Icon.tsx";
+import { ThreadMark } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { HeaderCallSlot } from "./VoiceCall.tsx";
 
@@ -176,7 +177,7 @@ function MobileAgentHeader({
         </button>
         <div className="mobile-title">
           {agent && <AgentAvatar agent={agent} size={26} />}
-          {thread && <ThreadOrigin source={thread.source} size={13} />}
+          {thread && <ThreadMark thread={thread} size={13} avatarSize={26} />}
           <h1>{page.kind === "new-thread" ? "New thread" : (thread?.title ?? "Thread")}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
         </div>

@@ -13,7 +13,9 @@ import { loadAgentTasks, openThread, sendMessage, startThread, useAgentTasks, us
 import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
-import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
+import { AgentAvatar } from "./AgentAvatar.tsx";
+import { Icon, StatusDotMark } from "./Icon.tsx";
+import { ThreadMark } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
 /**
@@ -30,10 +32,12 @@ export function ThreadsView() {
     if (!tasksLoaded) void loadAgentTasks(agentId);
   }, [agentId, tasksLoaded]);
   const taskNames = useMemo(() => new Map(tasks.map((task) => [task.id, task.name])), [tasks]);
+  const agents = useStore((s) => s.agents);
+  const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const [query, setQuery] = useState("");
   const searching = query.trim().length > 0;
-  const all = threadGroups(threads, agentId, "", taskNames);
-  const shown = searching ? threadGroups(threads, agentId, query, taskNames) : all;
+  const all = threadGroups(threads, agentId, "", taskNames, agentNames);
+  const shown = searching ? threadGroups(threads, agentId, query, taskNames, agentNames) : all;
   const total = threadGroupsCount(all);
   const now = useNow(threads.some((thread) => thread.status === "running") ? 1000 : 30_000);
   const isPhone = usePhoneLayout();
@@ -128,6 +132,7 @@ function ThreadGroup({ label, threads, now }: { label: string; threads: ThreadSu
 function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; now: number; expanded: boolean }) {
   const { name: label, threads } = group;
   const [open, setOpen] = useState(false);
+  const sender = useStore((s) => (group.agentId ? s.agents.find((agent) => agent.id === group.agentId) : undefined));
   const newest = threads[0];
   const dot = threads.map(threadDot).find((value) => value !== null) ?? null;
   return (
@@ -142,6 +147,7 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
         <span className="thread-origin-slot threads-collapsible-chevron">
           <Icon name="chevron" size={14} />
         </span>
+        {sender && <AgentAvatar agent={sender} size={28} state="idle" />}
         <span className="thread-meta">
           <span className="thread-title">{label}</span>
           <span className="thread-origin-line">
@@ -168,7 +174,7 @@ function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
     <div className={`thread-row threads-row${menuOpen ? " menu-open" : ""}`}>
       <button type="button" className="thread-link" onClick={() => openThread(thread.id)} {...longPress}>
         <span className="thread-origin-slot">
-          <ThreadOrigin source={thread.source} size={15} />
+          <ThreadMark thread={thread} size={15} avatarSize={20} />
         </span>
         <span className="thread-meta">
           <span className="thread-title">{thread.title}</span>

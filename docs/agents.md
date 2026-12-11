@@ -487,7 +487,8 @@ menu button in the top-left corner to reach the same sidebar.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread with where each one started: your open conversations, then
   **Scheduled runs** grouped by task, then **From other agents** grouped by agent, then
-  **Settled**. The
+  **Settled**. A thread that another agent started shows that agent's avatar, and inside it each
+  agent's messages show its avatar and name, so you can tell who wrote what. The
   scheduled and agent groups start collapsed, and a search opens the ones that match. In **Settings →
   Appearance**, you can also show up to eight open threads under the agent's row.
 - **Start a new thread** with **New thread** above the list in the **Threads** tab. You
@@ -499,6 +500,10 @@ menu button in the top-left corner to reach the same sidebar.
   instead. **Settle** takes the thread out of the sidebar, and **Move back to open**, in the
   **Threads** tab, puts it back. To rename, enter a title and choose **Save**. The
   conversation stays in the same place in the list.
+- **Get better thread titles.** A thread is named after the start of its first message. To
+  get short titles instead, such as "Weekly grocery list", the host owner picks a small,
+  fast model under **Settings → Conversations → Thread titles**. Staf then asks that model for
+  a title after each thread's first answer. A title that you edit stays.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
 
 In a thread, the pill under the message box shows the model or provider, and the

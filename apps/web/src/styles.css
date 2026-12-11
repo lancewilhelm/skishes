@@ -609,6 +609,35 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
+/* The sending agent's avatar on a thread from another agent. */
+.thread-sender {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.thread-sender > * {
+  flex-shrink: 0;
+}
+
+/* In a thread's header, the sending agent's avatar overlaps the answering agent's avatar in the
+   back button by 5px: the header's 8px gap, the button's 6px end padding, and 5px more. */
+.view-head-back + .thread-sender {
+  position: relative;
+  margin-left: -19px;
+}
+
+.mobile-title > .thread-sender {
+  position: relative;
+  margin-left: -12px;
+}
+
+/* An avatar wider than the slot spills out evenly on both sides, so titles stay lined up. */
+.thread-origin-slot > .thread-sender {
+  width: 100%;
+}
+
 /* The bar above the open page */
 
 .view-head {
@@ -753,6 +782,24 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.title-settings {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.title-settings h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.title-settings-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
 }
 
 .settled-tag {
@@ -1958,6 +2005,44 @@ textarea:focus-visible {
   align-items: flex-end;
   gap: 8px;
   max-width: 85%;
+}
+
+/* In a conversation between agents, each agent's message starts with its avatar and name. */
+.message-speaker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.message-speaker-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.message-speaker time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Another agent's message sits on the left, under its name, so it does not read as the person's. */
+.agent-sent-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 85%;
+  padding-left: 32px;
+}
+
+.agent-sent-content .bubble {
+  border-top-left-radius: 6px;
+}
+
+.agent-sent-content .reaction-badge {
+  left: 32px;
 }
 
 .bubble {

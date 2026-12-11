@@ -252,6 +252,7 @@ export function Conversation({
                 <MessageView
                   message={message}
                   scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
+                  agentChat={thread?.source === "agent"}
                   proposals={proposalsByMessage.get(message.id)}
                   requests={requestsByMessage.get(message.id)}
                 />

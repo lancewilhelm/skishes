@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import {
   DEFAULT_COMPACTION_SETTINGS,
+  DEFAULT_TITLE_SETTINGS,
   DEFAULT_PREFERENCES,
   isVoiceInterruption,
   isConfettiIntensity,
@@ -15,6 +16,7 @@ import {
   type AppRecordCollection,
   type AppVersion,
   type CompactionSettings,
+  type TitleSettings,
   type ApprovalDetailRow,
   type Attachment,
   type MemoryBlock,
@@ -47,7 +49,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -144,7 +146,9 @@ const LATEST_MESSAGE = `FROM messages m WHERE m.thread_id = t.id AND m.text != '
 const THREAD_EXTRAS = `(SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
   (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
-  (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text`;
+  (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text,
+  CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
+    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id`;
 
 interface ThreadRow {
   id: string;
@@ -172,6 +176,7 @@ interface ThreadRow {
   pending_requests?: number;
   last_role?: MessageRole | null;
   last_text?: string | null;
+  from_agent_id?: string | null;
 }
 
 interface PendingRequestRow {
@@ -273,6 +278,8 @@ interface MessageRow {
   /** The JSON `MessageCard` of a card message. */
   card: string | null;
   voice_call_id: string | null;
+  /** The agent that wrote a user message in an inter-agent thread. */
+  from_agent_id: string | null;
   reaction: string | null;
   /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
   reacted_at: number | null;
@@ -483,6 +490,34 @@ export class Store {
     if (version < 32) this.migrateToV32();
     if (version < 33) this.migrateToV33();
     if (version < 34) this.migrateToV34();
+    if (version < 35) this.migrateToV35();
+  }
+
+  /**
+   * Records which agent wrote each message that another agent sent, so that the web app can
+   * show that agent's avatar on it. Older messages take the caller from the feed card that
+   * Staf posted for the message: the card names the answer, and the message comes just before it.
+   */
+  private migrateToV35(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'from_agent_id'").get();
+      if (!column) this.db.run("ALTER TABLE messages ADD COLUMN from_agent_id TEXT");
+      this.db.run(`UPDATE messages SET from_agent_id = (
+                     SELECT json_extract(c.card, '$.callerAgentId')
+                     FROM messages c
+                     JOIN messages answer ON answer.id = json_extract(c.card, '$.messageId')
+                     WHERE c.role = 'card' AND json_extract(c.card, '$.kind') = 'agent-message'
+                       AND answer.thread_id = messages.thread_id
+                       AND messages.id = (
+                         SELECT u.id FROM messages u
+                         WHERE u.thread_id = answer.thread_id AND u.role = 'user'
+                           AND (u.created_at < answer.created_at OR (u.created_at = answer.created_at AND u.rowid < answer.rowid))
+                         ORDER BY u.created_at DESC, u.rowid DESC LIMIT 1)
+                     LIMIT 1)
+                   WHERE role = 'user' AND from_agent_id IS NULL
+                     AND thread_id IN (SELECT id FROM threads WHERE source = 'agent')`);
+      this.db.run("PRAGMA user_version = 35");
+    })();
   }
 
   /**
@@ -1470,6 +1505,8 @@ export class Store {
     voiceCallId?: string;
     /** The delegated answer that this message copies into a feed. */
     postedFrom?: string;
+    /** The agent that wrote this user message, in a thread that another agent started. */
+    fromAgentId?: string;
   }): Message {
     const message: Message = {
       id: crypto.randomUUID(),
@@ -1482,13 +1519,14 @@ export class Store {
       ...(input.harness ? { harness: input.harness, model: input.model ?? null } : {}),
       ...(input.card ? { card: input.card } : {}),
       ...(input.voiceCallId ? { voiceCallId: input.voiceCallId } : {}),
+      ...(input.fromAgentId ? { fromAgentId: input.fromAgentId } : {}),
       createdAt: Date.now(),
     };
     if (message.status !== "streaming") message.completedAt = message.createdAt;
     this.db
       .query(
-        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, created_at, completed_at)
-         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $createdAt, $completedAt)`,
+        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, from_agent_id, created_at, completed_at)
+         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $fromAgentId, $createdAt, $completedAt)`,
       )
       .run({
         id: message.id,
@@ -1501,6 +1539,7 @@ export class Store {
         card: message.card ? JSON.stringify(message.card) : null,
         voiceCallId: message.voiceCallId ?? null,
         postedFrom: input.postedFrom ?? null,
+        fromAgentId: input.fromAgentId ?? null,
         createdAt: message.createdAt,
         completedAt: message.completedAt ?? null,
       });
@@ -2038,8 +2077,13 @@ export class Store {
     return row ? toAttachment(row) : null;
   }
 
-  addUserMessage(threadId: string, text: string, attachments: StoredAttachment[], voiceCallId?: string): Message {
-    const create = () => this.addMessage({ threadId, role: "user", text, status: "complete", voiceCallId });
+  addUserMessage(
+    threadId: string,
+    text: string,
+    attachments: StoredAttachment[],
+    options: { voiceCallId?: string; fromAgentId?: string } = {},
+  ): Message {
+    const create = () => this.addMessage({ threadId, role: "user", text, status: "complete", ...options });
     if (!attachments.length) return create();
     return this.db.transaction(() => {
       const message = create();
@@ -2802,6 +2846,26 @@ export class Store {
     this.db
       .query(
         `INSERT INTO host_settings (key, value, updated_at) VALUES ('compaction', $value, $now)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run({ value: JSON.stringify(settings), now: Date.now() });
+  }
+
+  /** The owner's title settings, or the defaults (no title model) when the owner never saved any. */
+  getTitleSettings(): TitleSettings {
+    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'titles'").get() as { value: string } | null;
+    if (!row) return { ...DEFAULT_TITLE_SETTINGS };
+    try {
+      return { ...DEFAULT_TITLE_SETTINGS, ...(JSON.parse(row.value) as Partial<TitleSettings>) };
+    } catch {
+      return { ...DEFAULT_TITLE_SETTINGS };
+    }
+  }
+
+  saveTitleSettings(settings: TitleSettings): void {
+    this.db
+      .query(
+        `INSERT INTO host_settings (key, value, updated_at) VALUES ('titles', $value, $now)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       )
       .run({ value: JSON.stringify(settings), now: Date.now() });
@@ -3609,6 +3673,7 @@ function toThread(row: ThreadRow): StoredThread {
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
+    ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
     sessionId: row.session_id,
     memorySnapshot: row.memory_snapshot ?? null,
     status: row.status,
@@ -3704,6 +3769,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   const card = parseMessageCard(row.card);
   if (card) message.card = card;
   if (row.voice_call_id) message.voiceCallId = row.voice_call_id;
+  if (row.from_agent_id) message.fromAgentId = row.from_agent_id;
   if (row.reaction !== null) message.reaction = row.reaction;
   return message;
 }
