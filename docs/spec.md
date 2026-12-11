@@ -176,7 +176,10 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   Choose an agent with the arrow keys and Enter, or click or tap its row. The composer
   shows the agent's avatar and name at the cursor, in line with the rest of the message.
   The mention is one editable unit. The current conversation's agent receives it as
-  `@Name` in the message text.
+  `@Name` in the message text. After the message is sent, its bubble shows each `@Name`
+  of a current agent with the same avatar and name, so the conversation matches the
+  composer. The web app finds these by name, so a renamed agent's old mentions stay plain
+  text.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
@@ -892,21 +895,36 @@ Inbox and the two sidebar modes.
   also sit under it (at most eight), and **All threads** opens the Threads tab.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
-  memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. On a
+  memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. Settling stays
+  for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
   the agent sheet holds these pages instead of tabs (see **Phone layout** under
   [Interface](#interface)). On desktop, click the avatar or name to open the agent's
   **Profile**. With a mouse, the cursor changes to a pointer when you hover over either one.
-- **Threads tab.** The Threads tab lists every thread for the agent, open and settled, with
-  where each one started. It has a search box when there are threads to search.
+- **Threads tab.** The Threads tab lists every thread for the agent, with where each one
+  started, in four sections:
+  - **Open**: the person's conversations. A scheduled run or a message from another agent
+    joins them once the person writes in it (Staf records the first time as `repliedAt` on
+    the thread) or while it waits for the person.
+  - **Scheduled runs**: the other runs, with one collapsed row per task. The row shows the
+    task's name, how many runs it has, and the newest run's time. Opening it lists the runs,
+    newest first.
+  - **From other agents**: the other threads that another agent started, with one collapsed
+    row per agent. Their notices still appear in the feed.
+  - **Settled**: threads that the person settled.
+
+  It has a search box when there are threads to search. A search opens the collapsed rows
+  that match.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
   from the Threads list also starts a thread. A new thread starts empty and leaves nothing
   in the feed.
-- **Scheduled reports.** A run that reports posts a card to the feed with **Open run**
-  and **Settle**. A reply in the feed's message box continues the conversation about it. The run is still kept as a thread that
-  the card opens, but it does not appear among the open threads. Quiet runs post nothing.
+- **Scheduled reports.** A run that reports posts a card to the feed with **Open run**. The
+  person tells the agent that they saw it by reacting to the card or by replying in the
+  feed's message box, and the agent learns either one on its next feed turn. The run is
+  still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
+  Quiet runs post nothing.
 - **Approvals and memory proposals** appear in the conversation that raised them. A
   thread that waits for the person shows the amber dot, and so does its agent.
 - **Discord and Slack.** Each bot conversation stays its own thread, because the bot's
@@ -917,8 +935,9 @@ Inbox and the two sidebar modes.
   them:
   - Before the person's message, each feed turn shows the cards since the agent's last
     answer (the newest 20, each cut at 2,000 characters) and up to 15 open threads: the
-    title, where it started, its last activity, and whether it waits for the person. The
-    stored message stays as the person typed it.
+    title, where it started, its last activity, and whether it waits for the person. A
+    scheduled run counts as open only after the person wrote in it, or while it waits for
+    them. The stored message stays as the person typed it.
   - `conversation_search` finds messages across the agent's threads, and a new
     `read_thread` tool pages through one thread's messages. Both see only the person's
     own threads with that agent, and the **Conversation search** setting in the agent's
@@ -1259,9 +1278,9 @@ A person can react to an agent's answer with one emoji, as a tapback in the web 
 agent can react to the person's message, including in place of a text reply.
 
 - **Shape.** A thread has one person and one agent, so a message can carry one reaction:
-  the other side's. `Message.reaction` is the person's emoji on an assistant message and
-  the agent's on a user message. Cards and streaming messages have none. Setting a new
-  reaction replaces the old one.
+  the other side's. `Message.reaction` is the person's emoji on an assistant message or on
+  a scheduled report card in the feed, and the agent's on a user message. Other cards and
+  streaming messages have none. Setting a new reaction replaces the old one.
 - **Person.** With a mouse, hover over a message to reveal its footer, or tab to a footer
   button. Choose the emoji-plus button under a finished answer to open the picker with
   👍 ❤️ 😂 😮 😢 🙏. The current reaction always shows by itself over the upper-right
@@ -1278,7 +1297,13 @@ agent can react to the person's message, including in place of a text reply.
 - **The agent learns on its next turn.** A reaction does not start a turn. With the
   person's next message, Staf adds one note to the prompt, such as `[Staf: since your
   last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that
-  the person set since their previous message.
+  the person set since their previous message. A reaction on a report card names the run,
+  as in `👍 to your scheduled report "Important email · Dec 10": "…"`.
+- **Reactions and memory.** When the agent can save memories, the note adds that reactions
+  are a light signal of what the person values. The agent uses its own judgment: it may
+  save a pattern that it notices across reactions, but one reaction alone rarely needs
+  saving. A person who wants more or less of this tells the agent, as with any other
+  preference.
 - **Agent.** The `react` tool (`reactions` in **Tools**, on by default) takes `{ "emoji":
   "👍" }` and reacts to the person's message that started the current turn. The web app
   shows the emoji by itself over the upper-left corner of that message. The call is not

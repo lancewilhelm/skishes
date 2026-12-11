@@ -1289,6 +1289,41 @@ textarea:focus-visible {
   padding: 9px 12px;
 }
 
+/* A task's scheduled runs, or the messages from other agents, collapsed into one row. */
+.threads-collapsible > summary {
+  list-style: none;
+  padding: 9px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.threads-collapsible > summary::-webkit-details-marker {
+  display: none;
+}
+
+.threads-collapsible > summary:hover {
+  background: var(--hover);
+}
+
+.threads-collapsible-chevron {
+  color: var(--faint);
+  transition: transform 120ms ease;
+}
+
+.threads-collapsible[open] .threads-collapsible-chevron {
+  transform: rotate(90deg);
+}
+
+.threads-collapsible-rows {
+  margin-left: 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .threads-collapsible-chevron {
+    transition: none;
+  }
+}
+
 .thread-meta {
   flex: 1;
   min-width: 0;
@@ -1926,7 +1961,8 @@ textarea:focus-visible {
   position: relative;
 }
 
-.message.assistant .reaction-badge {
+.message.assistant .reaction-badge,
+.feed-card-message .reaction-badge {
   left: auto;
   right: 0;
   transform: translate(50%, -50%);
@@ -2052,7 +2088,8 @@ textarea:focus-visible {
   }
 
   .message.user,
-  .message.assistant {
+  .message.assistant,
+  .feed-card-message {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -2471,6 +2508,17 @@ textarea:focus-visible {
 
 .message-skill {
   font-weight: 600;
+}
+
+.message-mention {
+  color: var(--link);
+  white-space: nowrap;
+}
+
+.message-mention .message-mention-avatar {
+  display: inline-block;
+  margin-inline-end: 4px;
+  vertical-align: -3px;
 }
 
 .composer-files {

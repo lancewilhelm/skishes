@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-10. React to report cards instead of settling them, and group scheduled runs
+
+Report cards in the feed no longer have a **Settle** button. The person can react to a
+card, as to any answer, or reply in the feed. The agent learns about either one on its next
+feed turn. The Threads tab now lists scheduled runs under **Scheduled runs**, in one
+collapsed row per task, and threads that other agents started under **From other agents**.
+A run or an agent's thread joins the person's open conversations once the person writes in
+it, or while it waits for them.
+
+- **Why.** Settling told the agent nothing, because run threads were already left out of
+  the agent's open threads. It only moved the run in the Threads tab, so a task that runs
+  often, such as an email check, filled the open list until each run was settled by hand.
+- **Reactions and memory.** A reaction is a light signal. Staf tells the agent to use its
+  judgment and save a pattern only when it notices one. The person can tune this by telling
+  the agent, so Staf sets no fixed rule.
+- **Settle stays for now.** Threads keep **Settle** in their ⋯ menu, and the name stays.
+  How Staf organizes runs, threads, and the old Inbox ideas is an open question.
+
 ## 2026-12-10. Agents read the threads that search found before they answer with details
 
 When conversation search is on, Staf's built-in instructions now tell the agent to read the

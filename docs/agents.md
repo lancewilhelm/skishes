@@ -49,9 +49,10 @@ Staf's API, so it uses only the data that the agent wrote into it. The page sits
 reply with no border, in Staf's colors. Point at it to show buttons that open it in a new
 tab or download the file. The CLI and messaging apps show the reply text instead.
 
-**Reactions.** Point at an answer, or press and hold it on a touch screen, to react with
-👍 ❤️ 😂 😮 😢 or 🙏. Choose the same emoji again to remove it. The agent does not answer a
-reaction. It sees your new reactions with your next message. The agent can react to your
+**Reactions.** Point at an answer or a scheduled report card, or press and hold it on a
+touch screen, to react with 👍 ❤️ 😂 😮 😢 or 🙏. Choose the same emoji again to remove it.
+The agent does not answer a reaction. It sees your new reactions with your next message,
+and it may save a pattern that it notices in them to memory. The agent can react to your
 message too, with the `react` tool, and its emoji appears by itself over the upper-left
 corner of your message. When a reaction says everything, such as for thanks, the agent may
 send no text at all.
@@ -439,10 +440,12 @@ chosen weekdays) at a local time of day, on a fixed minute or hour interval, or 
 chosen date and time.
 
 A scheduled run keeps its steps in a thread marked with a clock icon. When the run
-reports, the agent's feed shows a card with the report, **Open run**, which opens the run's
-thread, and **Settle**. A run that failed shows a warning card instead. Run threads appear
-in the agent's **Threads** tab, and among its open threads in the sidebar only while they
-wait for you. Turn on **Report only when needed**
+reports, the agent's feed shows a card with the report and **Open run**, which opens the
+run's thread. A run that failed shows a warning card instead. To let the agent know that
+you saw a card, react to it or reply in the feed. The agent sees either one on its next
+turn. Run threads appear under **Scheduled runs** in the agent's **Threads** tab, with one
+collapsed row per task. A run moves to **Open**, and to the sidebar's open threads, once you
+write in it or while it waits for you. Turn on **Report only when needed**
 to let the agent finish quietly. See [scheduled reports](automations.md#report-only-when-needed)
 for the setup.
 
@@ -471,15 +474,19 @@ menu button in the top-left corner to reach the same sidebar.
   agent's steps are still in the conversation.
 - **Mention another agent.** Type `@` in the message box and enter a few letters of the
   agent's name. Use the arrow keys and Enter to select it, or click or tap its row. The
-  agent's avatar and name appear in line with your text. To remove the mention, put the
-  cursor just after it and press Backspace. Press Escape to close the picker.
+  agent's avatar and name appear in line with your text, and they stay in your message
+  after you send it. To remove the mention, put the cursor just after it and press
+  Backspace. Press Escape to close the picker.
 - **Keep a long feed going.** When the feed reaches its context budget, Staf writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
   message stays in the feed. The host owner can change when Staf compacts the feed in
   **Settings → Conversations**.
 - **See the agent's threads.** The agent's **Threads** tab
-  lists every thread, open and settled, with where each one started. In **Settings →
+  lists every thread with where each one started: your open conversations, then
+  **Scheduled runs** grouped by task, then **From other agents** grouped by agent, then
+  **Settled**. The
+  scheduled and agent groups start collapsed, and a search opens the ones that match. In **Settings →
   Appearance**, you can also show up to eight open threads under the agent's row.
 - **Start a new thread** with **New thread** above the list in the **Threads** tab. You
   can also send a message from the **Threads** list. A new thread starts empty and

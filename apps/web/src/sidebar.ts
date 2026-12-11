@@ -68,15 +68,17 @@ function newestFirst(threads: ThreadSummary[]): ThreadSummary[] {
 }
 
 /**
- * A thread that belongs in the sidebar under its agent: open, and not the feed. Scheduled
- * runs and inter-agent delegations show here only while they wait for the person.
+ * Whether a thread is one of the person's conversations. A scheduled run or a message from
+ * another agent counts only after the person wrote in it, or while it waits for them.
  */
+function isConversation(thread: ThreadSummary): boolean {
+  if (thread.source !== "schedule" && thread.source !== "agent") return true;
+  return thread.repliedAt !== undefined || (thread.pendingRequests ?? 0) > 0;
+}
+
+/** A thread that belongs in the sidebar under its agent: an open conversation, and not the feed. */
 function isSidebarThread(thread: ThreadSummary): boolean {
-  if (!isListedThread(thread) || thread.settledAt !== null) return false;
-  if (thread.source === "schedule" || thread.source === "agent") {
-    return (thread.pendingRequests ?? 0) > 0;
-  }
-  return true;
+  return isListedThread(thread) && thread.settledAt === null && isConversation(thread);
 }
 
 /** Everything the sidebar shows, derived from the thread list, in the agents' own order. */
@@ -110,23 +112,76 @@ export function sidebarModel(
 }
 
 export interface ThreadGroups {
+  /** The person's open conversations. */
   open: ThreadSummary[];
+  /** Scheduled runs that are not conversations, one group per task. */
+  scheduled: CollapsedGroup[];
+  /** Threads that other agents started and that are not conversations, one group per agent. */
+  fromAgents: CollapsedGroup[];
   settled: ThreadSummary[];
 }
 
+/** Threads that the Threads tab collapses into one row, newest first. */
+export interface CollapsedGroup {
+  /** The task's ID, or the name from the thread titles. */
+  key: string;
+  name: string;
+  threads: ThreadSummary[];
+}
+
 /**
- * The Threads tab: every thread for the agent except its feed, newest first, split into
- * open and settled. A query keeps the threads whose title contains it, ignoring case.
+ * The Threads tab: every thread for the agent except its feed, newest first. Open threads are
+ * split into the person's conversations, scheduled runs grouped by task, and threads from
+ * other agents grouped by the agent that sent them. A query keeps the threads whose title
+ * contains it, ignoring case. `taskNames` maps task IDs to their current names. A run of a
+ * task that is not there takes its name from its title, "<Task> · <Date>". A thread from
+ * another agent takes the agent's name from its title, "From <Agent>: <message>".
  */
-export function threadGroups(threads: ThreadSummary[], agentId: string, query = ""): ThreadGroups {
+export function threadGroups(
+  threads: ThreadSummary[],
+  agentId: string,
+  query = "",
+  taskNames: ReadonlyMap<string, string> = new Map(),
+): ThreadGroups {
   const needle = query.trim().toLocaleLowerCase();
-  const groups: ThreadGroups = { open: [], settled: [] };
+  const groups: ThreadGroups = { open: [], scheduled: [], fromAgents: [], settled: [] };
+  const byKey = new Map<string, CollapsedGroup>();
+  const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary) => {
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, name, threads: [] };
+      byKey.set(key, group);
+      list.push(group);
+    }
+    group.threads.push(thread);
+  };
   for (const thread of newestFirst(threads)) {
     if (thread.agentId !== agentId || !isListedThread(thread)) continue;
     if (needle && !thread.title.toLocaleLowerCase().includes(needle)) continue;
-    (thread.settledAt === null ? groups.open : groups.settled).push(thread);
+    if (thread.settledAt !== null) groups.settled.push(thread);
+    else if (isConversation(thread)) groups.open.push(thread);
+    else if (thread.source === "agent") {
+      const name = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another agent";
+      addTo(groups.fromAgents, `agent:${name}`, name, thread);
+    } else {
+      const titleName = runTaskName(thread.title);
+      const name = (thread.taskId && taskNames.get(thread.taskId)) || titleName;
+      addTo(groups.scheduled, `task:${thread.taskId ?? titleName}`, name, thread);
+    }
   }
   return groups;
+}
+
+/** How many threads the groups hold. */
+export function threadGroupsCount(groups: ThreadGroups): number {
+  const collapsed = [...groups.scheduled, ...groups.fromAgents].reduce((sum, group) => sum + group.threads.length, 0);
+  return groups.open.length + collapsed + groups.settled.length;
+}
+
+/** The task name in a run's title, "<Task> · <Date>". */
+function runTaskName(title: string): string {
+  const at = title.lastIndexOf(" · ");
+  return (at > 0 ? title.slice(0, at) : title).trim() || "Scheduled task";
 }
 
 const ORIGIN_LABELS: Record<ThreadSource, string> = {

@@ -1,8 +1,10 @@
 import { SKILL_COMMAND_PATTERN, type MemoryEntry, type Message, type PendingRequest } from "@staf/protocol";
 import { type MouseEvent, type ReactNode, memo, useEffect, useMemo, useState } from "react";
+import { splitMentions } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
 import { Activities } from "./Activities.tsx";
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { FeedCard } from "./FeedCard.tsx";
@@ -51,7 +53,7 @@ function UserMessage({ message }: { message: Message }) {
         {message.attachments.length > 0 && <Attachments attachments={message.attachments} align="right" />}
         {message.text && (
           <div className="bubble">
-            <WithSkills text={message.text} />
+            <MessageText text={message.text} />
           </div>
         )}
         {message.reaction && (
@@ -62,6 +64,26 @@ function UserMessage({ message }: { message: Message }) {
       </div>
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
+  );
+}
+
+/** A message's text, with each @name of an agent shown as a chip with its avatar, as in the composer. */
+function MessageText({ text }: { text: string }) {
+  const agents = useStore((state) => state.agents);
+  const parts = useMemo(() => splitMentions(text, agents), [text, agents]);
+  return (
+    <>
+      {parts.map((part, index) =>
+        typeof part === "string" ? (
+          <WithSkills key={index} text={part} />
+        ) : (
+          <span key={index} className="message-mention">
+            <AgentAvatar agent={part.agent} size={16} state="idle" className="message-mention-avatar" />
+            {part.agent.name}
+          </span>
+        ),
+      )}
+    </>
   );
 }
 

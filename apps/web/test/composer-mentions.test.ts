@@ -9,6 +9,7 @@ import {
   matchSkills,
   type MentionAgent,
   queryAt,
+  splitMentions,
 } from "../src/composer-mentions.ts";
 
 function agent(id: string, name: string): MentionAgent {
@@ -95,4 +96,18 @@ test("inserts a skill as one unit that sends as /name", () => {
   state = state.apply(insertSkill(state, query, { name: "meal-plan", description: "Plans dinners." }));
   expect(state.doc.textContent).toBe("use /meal-plan please");
   expect(queryAt(state)).toBeNull();
+});
+
+test("splits sent text at each @name of a known agent, preferring the longest name", () => {
+  const edgar = agent("1", "Edgar");
+  const edgarL1 = agent("2", "Edgar (L1)");
+  const parts = splitMentions("Please tell @Edgar (L1) and @Edgar, not me@Edgar or @Edgars.", [edgar, edgarL1]);
+  expect(parts).toEqual([
+    "Please tell ",
+    { agent: edgarL1, text: "@Edgar (L1)" },
+    " and ",
+    { agent: edgar, text: "@Edgar" },
+    ", not me@Edgar or @Edgars.",
+  ]);
+  expect(splitMentions("no mentions", [edgar])).toEqual(["no mentions"]);
 });

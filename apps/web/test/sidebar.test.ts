@@ -8,6 +8,7 @@ import {
   previewText,
   sidebarModel,
   threadGroups,
+  threadGroupsCount,
   threadOriginLabel,
   threadTimeLabel,
 } from "../src/sidebar.ts";
@@ -140,15 +141,55 @@ describe("Threads tab", () => {
     makeThread({ id: "feed", source: "feed", title: "Feed", updatedAt: 99 }),
     makeThread({ id: "plumber", title: "Plumber quote for the sink", updatedAt: 50 }),
     makeThread({ id: "gmail", title: "Gmail filter cleanup", settledAt: 1, updatedAt: 30 }),
-    makeThread({ id: "brief", title: "Morning brief", source: "schedule", updatedAt: 40 }),
+    makeThread({ id: "brief", title: "Morning brief · Dec 9", source: "schedule", taskId: "t1", updatedAt: 40 }),
     makeThread({ id: "printer", title: "Fix the printer", settledAt: 1, updatedAt: 45 }),
     makeThread({ id: "travel", agentId: "travel", title: "Plumber in Asheville", updatedAt: 60 }),
   ];
+  const runIds = (groups: ReturnType<typeof threadGroups>) =>
+    groups.scheduled.map((group) => [group.name, ids(group.threads)]);
 
-  test("groups the agent's threads into open and settled, newest first, without the feed", () => {
+  test("groups the agent's threads into open, scheduled, and settled, newest first, without the feed", () => {
     const groups = threadGroups(threads, "staf");
-    expect(ids(groups.open)).toEqual(["plumber", "brief"]);
+    expect(ids(groups.open)).toEqual(["plumber"]);
+    expect(runIds(groups)).toEqual([["Morning brief", ["brief"]]]);
     expect(ids(groups.settled)).toEqual(["printer", "gmail"]);
+    expect(threadGroupsCount(groups)).toBe(4);
+  });
+
+  test("groups scheduled runs by task, with the task's current name when it is known", () => {
+    const runs = [
+      makeThread({ id: "mail 1", title: "Important email · Dec 9", source: "schedule", taskId: "mail", updatedAt: 10 }),
+      makeThread({ id: "brief 1", title: "Morning brief · Dec 9", source: "schedule", taskId: "brief", updatedAt: 20 }),
+      makeThread({ id: "mail 2", title: "Important email · Dec 10", source: "schedule", taskId: "mail", updatedAt: 30 }),
+      makeThread({ id: "gone", title: "Old task · Dec 1", source: "schedule", taskId: null, updatedAt: 5 }),
+    ];
+    const groups = threadGroups(runs, "staf", "", new Map([["mail", "Email check"]]));
+    expect(runIds(groups)).toEqual([
+      ["Email check", ["mail 2", "mail 1"]],
+      ["Morning brief", ["brief 1"]],
+      ["Old task", ["gone"]],
+    ]);
+    expect(groups.open).toEqual([]);
+  });
+
+  test("moves a run or a message from another agent to open once the person replies or it waits", () => {
+    const list = [
+      makeThread({ id: "replied run", source: "schedule", taskId: "mail", repliedAt: 5, updatedAt: 40 }),
+      makeThread({ id: "waiting run", source: "schedule", taskId: "mail", pendingRequests: 1, updatedAt: 30 }),
+      makeThread({ id: "quiet run", source: "schedule", taskId: "mail", updatedAt: 20 }),
+      makeThread({ id: "from margo", title: "From Margo: Passport photos", source: "agent", updatedAt: 15 }),
+      makeThread({ id: "from milo", title: "From Milo: Homework", source: "agent", updatedAt: 12 }),
+      makeThread({ id: "margo again", title: "From Margo: Dentist", source: "agent", updatedAt: 11 }),
+      makeThread({ id: "answered margo", source: "agent", repliedAt: 9, updatedAt: 10 }),
+    ];
+    const groups = threadGroups(list, "staf");
+    expect(ids(groups.open)).toEqual(["replied run", "waiting run", "answered margo"]);
+    expect(runIds(groups)).toEqual([["quiet run", ["quiet run"]]]);
+    expect(groups.fromAgents.map((group) => [group.name, ids(group.threads)])).toEqual([
+      ["Margo", ["from margo", "margo again"]],
+      ["Milo", ["from milo"]],
+    ]);
+    expect(ids(sidebarModel(list, AGENTS, "staf").openThreads)).toEqual(["replied run", "waiting run", "answered margo"]);
   });
 
   test("filters by title, ignoring case and surrounding spaces", () => {
@@ -156,7 +197,8 @@ describe("Threads tab", () => {
     expect(ids(groups.open)).toEqual(["plumber"]);
     expect(groups.settled).toEqual([]);
     expect(ids(threadGroups(threads, "staf", "i").settled)).toEqual(["printer", "gmail"]);
-    expect(threadGroups(threads, "staf", "feed")).toEqual({ open: [], settled: [] });
+    expect(runIds(threadGroups(threads, "staf", "brief"))).toEqual([["Morning brief", ["brief"]]]);
+    expect(threadGroups(threads, "staf", "feed")).toEqual({ open: [], scheduled: [], fromAgents: [], settled: [] });
   });
 
   test("says where each thread started", () => {

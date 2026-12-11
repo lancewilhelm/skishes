@@ -38,6 +38,12 @@ export interface ThreadSummary {
   app: string | null;
   /** Unix time in milliseconds when this thread was settled, or null while active. */
   settledAt: number | null;
+  /**
+   * Unix time in milliseconds when the person first wrote in a thread that Staf started, such as
+   * a scheduled run or a message from another agent. The Threads tab then lists it with the
+   * person's conversations instead of in its group.
+   */
+  repliedAt?: number;
   /** Number of pending memory proposals attached to this thread. */
   pendingProposals?: number;
   /** Number of pending interactive approvals or secret requests waiting on the person. */

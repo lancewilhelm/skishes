@@ -1,9 +1,11 @@
 import type { Message, MessageCard, MessagingPlatform } from "@staf/protocol";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useLongPress } from "../hooks.ts";
 import { renderMarkdown } from "../markdown.ts";
-import { openThread, settleThread, useStore } from "../store.ts";
+import { openThread, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
+import { MessageActions } from "./MessageActions.tsx";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
@@ -18,6 +20,8 @@ export function FeedCard({
   // The card shows the thread's current title and state, which can change after it was posted.
   const thread = useStore((s) => s.threads.find((t) => t.id === card.threadId) ?? null);
   const time = cardTime(message.createdAt);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
 
   if (card.kind === "thread-started") {
     return (
@@ -39,33 +43,36 @@ export function FeedCard({
     );
   }
 
+  // A report has no Settle button. The person can react to it or reply in the feed, and the
+  // agent hears about either on its next turn.
   const failed = card.outcome === "failed";
-  const settled = thread?.settledAt != null;
   return (
-    <article className={`message feed-card${failed ? " failed" : ""}`}>
-      <div className="feed-card-head">
-        <Icon name={failed ? "alert" : "clock"} size={14} />
-        <span className="feed-card-title">{thread?.title ?? "Scheduled run"}</span>
-        <span className="feed-card-time">· {time}</span>
+    <div className="message feed-card-message" {...longPress}>
+      <div className="reaction-anchor">
+        <article className={`feed-card${failed ? " failed" : ""}`}>
+          <div className="feed-card-head">
+            <Icon name={failed ? "alert" : "clock"} size={14} />
+            <span className="feed-card-title">{thread?.title ?? "Scheduled run"}</span>
+            <span className="feed-card-time">· {time}</span>
+          </div>
+          {failed && <p className="feed-card-failed">This run failed.</p>}
+          <CardText text={message.text} />
+          {thread && (
+            <div className="feed-card-actions">
+              <button type="button" className="button" onClick={() => openThread(thread.id)}>
+                Open run
+              </button>
+            </div>
+          )}
+        </article>
+        {message.reaction && (
+          <span className="reaction-badge" role="img" aria-label={`You reacted ${message.reaction}`}>
+            {message.reaction}
+          </span>
+        )}
       </div>
-      {failed && <p className="feed-card-failed">This run failed.</p>}
-      <CardText text={message.text} />
-      {thread && (
-        <div className="feed-card-actions">
-          <button type="button" className="button" onClick={() => openThread(thread.id)}>
-            Open run
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={settled}
-            onClick={() => void settleThread(thread.id, true)}
-          >
-            {settled ? "Settled" : "Settle"}
-          </button>
-        </div>
-      )}
-    </article>
+      <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
+    </div>
   );
 }
 

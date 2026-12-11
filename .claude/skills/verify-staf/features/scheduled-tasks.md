@@ -25,9 +25,10 @@ script prints nothing stays quiet and posts nothing. There is no Inbox.
 - `Edit <agent name>` in the agent's header, then `Scheduled tasks` under Agent sections,
   then `New task`.
 - Each task card's `Open last run`, `Run now`, `Edit`, `Delete`, and `Pause <name>` controls.
-- The report card in the agent's feed, with `Open run` and `Settle`.
-- The run's thread, titled `<task name> · <date>`, on the agent's Threads tab. The sidebar's open
-  threads do not list scheduled runs unless one waits for the person.
+- The report card in the agent's feed, with `Open run` and a reaction button on hover.
+- The run's thread, titled `<task name> · <date>`, on the agent's Threads tab, in the task's
+  collapsed row under `Scheduled runs`. A run moves to `Open`, and to the sidebar's open threads,
+  once the person writes in it or while it waits for them.
 - An agent can also create tasks with its scheduling tools during a chat. That path needs a real
   harness and is not driven here.
 
@@ -67,12 +68,13 @@ Preconditions:
   `The fake model is unavailable (<run id>). Staf saved the script output and will try the summary again.`
   Close the window with `--role button --name "Close agent settings"`. The feed has no report
   card, the sidebar's `group: Staf's open threads` does not list the run, and the Threads tab
-  (`--role tab --name Threads`) lists one `Mail tracker · <date>` row under `Open · 1`.
+  (`--role tab --name Threads`) lists `DisclosureTriangle: Mail tracker 1 thread <time>` under
+  `Scheduled runs`.
   `$STAF_VERIFY_RUN/home/people/default/agents/default/workspace/runs.log` has one line.
 - **Restart and retry.** Before the next attempt time passes, run `$V restart` with no
   settings. Within about a minute and a quarter, the batch reads `delivered|2`. It may read
   `pending|2` first, while the attempt runs. Run `$V browser open /`. The feed has one report
-  card titled `Mail tracker · <date>`, with the summary, `Open run`, and `Settle`. Click
+  card titled `Mail tracker · <date>`, with the summary and `Open run`. Click
   `--role button --name "Open run"` and run `$V browser wait --text "You said:"`. The same
   thread shows the failed reply and then the finished summary of
   `New mail: Your flight tomorrow (<run id>)`. `$V cli threads` lists that thread and `Feed`,

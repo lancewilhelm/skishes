@@ -47,7 +47,7 @@ import {
   type UserPreferences,
 } from "@staf/protocol";
 
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -160,6 +160,7 @@ interface ThreadRow {
   task_id: string | null;
   app: string | null;
   settled_at: number | null;
+  replied_at?: number | null;
   session_id: string | null;
   memory_snapshot: string | null;
   status: ThreadStatus;
@@ -481,6 +482,19 @@ export class Store {
     if (version < 31) this.migrateToV31();
     if (version < 32) this.migrateToV32();
     if (version < 33) this.migrateToV33();
+    if (version < 34) this.migrateToV34();
+  }
+
+  /**
+   * Records when the person first wrote in a thread that Staf started for them, such as a
+   * scheduled run, so that the Threads tab can list it with their conversations.
+   */
+  private migrateToV34(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'replied_at'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN replied_at INTEGER");
+      this.db.run("PRAGMA user_version = 34");
+    })();
   }
 
   /**
@@ -1220,7 +1234,8 @@ export class Store {
 
   /**
    * The person's open threads with an agent, newest first: not settled, not the feed, and not
-   * an unpublished report. A scheduled run's thread counts only while it waits for the person.
+   * an unpublished report. A scheduled run's thread counts only after the person wrote in it, or
+   * while it waits for them.
    */
   listOpenThreads(personId: string, agentId: string, limit: number): StoredThread[] {
     const rows = this.db
@@ -1232,7 +1247,7 @@ export class Store {
            WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
              AND t.settled_at IS NULL AND t.source != 'feed'
          )
-         WHERE source != 'schedule' OR pending_requests > 0
+         WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
          ORDER BY updated_at DESC
          LIMIT $limit`,
       )
@@ -1283,6 +1298,7 @@ export class Store {
       effort?: string | null;
       fast?: boolean;
       settledAt?: number | null;
+      repliedAt?: number;
       sessionId?: string | null;
       memorySnapshot?: string | null;
       status?: ThreadStatus;
@@ -1292,6 +1308,7 @@ export class Store {
   ): StoredThread | null {
     const current = this.getThread(id);
     if (!current) return null;
+    const repliedAt = current.repliedAt ?? patch.repliedAt;
     const next: StoredThread = {
       ...current,
       title: patch.title ?? current.title,
@@ -1301,6 +1318,8 @@ export class Store {
       effort: patch.effort === undefined ? current.effort : patch.effort,
       fast: patch.fast ?? current.fast,
       settledAt: patch.settledAt === undefined ? current.settledAt : patch.settledAt,
+      // The first reply counts, so a later one never moves the time.
+      ...(repliedAt !== undefined ? { repliedAt } : {}),
       sessionId: patch.sessionId === undefined ? current.sessionId : patch.sessionId,
       memorySnapshot: patch.memorySnapshot === undefined ? current.memorySnapshot : patch.memorySnapshot,
       status: patch.status ?? current.status,
@@ -1310,7 +1329,7 @@ export class Store {
     this.db
       .query(
         `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
-           settled_at = $settledAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
+           settled_at = $settledAt, replied_at = $repliedAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
            status = $status, running_since = $runningSince, updated_at = $updatedAt WHERE id = $id`,
       )
       .run({
@@ -1322,6 +1341,7 @@ export class Store {
         effort: next.effort,
         fast: next.fast ? 1 : 0,
         settledAt: next.settledAt,
+        repliedAt: next.repliedAt ?? null,
         sessionId: next.sessionId,
         memorySnapshot: next.memorySnapshot,
         status: next.status,
@@ -1539,15 +1559,16 @@ export class Store {
    * The person's reactions on a thread's answers that they set after their newest message,
    * oldest answer first, with each answer's text.
    */
-  reactionsSinceLastMessage(threadId: string): Array<{ reaction: string; text: string }> {
-    return this.db
+  reactionsSinceLastMessage(threadId: string): Array<{ reaction: string; text: string; card: MessageCard | null }> {
+    const rows = this.db
       .query(
-        `SELECT reaction, text FROM messages
-         WHERE thread_id = $threadId AND role = 'assistant' AND reaction IS NOT NULL
+        `SELECT reaction, text, card FROM messages
+         WHERE thread_id = $threadId AND role IN ('assistant', 'card') AND reaction IS NOT NULL
            AND reacted_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
          ORDER BY created_at, rowid`,
       )
-      .all({ threadId }) as Array<{ reaction: string; text: string }>;
+      .all({ threadId }) as Array<{ reaction: string; text: string; card: string | null }>;
+    return rows.map((row) => ({ reaction: row.reaction, text: row.text, card: parseMessageCard(row.card) }));
   }
 
   /** The person's newest message before a message in the same thread. */
@@ -3585,6 +3606,7 @@ function toThread(row: ThreadRow): StoredThread {
     app: row.app ?? null,
     reportDraft: row.report_draft === 1,
     settledAt: row.settled_at,
+    ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
     sessionId: row.session_id,

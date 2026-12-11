@@ -14,14 +14,15 @@ export function MessageActions({
   menuOpen,
   onMenuClose,
 }: {
-  message: Pick<Message, "id" | "threadId" | "role" | "status" | "text" | "reaction">;
+  message: Pick<Message, "id" | "threadId" | "role" | "status" | "text" | "reaction" | "card">;
   menuOpen: boolean;
   onMenuClose: () => void;
 }) {
   const assistant = message.role === "assistant";
-  const canReact = assistant && message.status === "complete";
+  const report = message.role === "card" && message.card?.kind === "report";
+  const canReact = (assistant && message.status === "complete") || report;
   const canCopy =
-    (message.role === "user" || (assistant && message.status !== "streaming")) &&
+    (message.role === "user" || report || (assistant && message.status !== "streaming")) &&
     message.text.trim().length > 0;
   const [picking, setPicking] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copying" | "copied" | "failed">("idle");

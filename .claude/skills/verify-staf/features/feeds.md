@@ -17,8 +17,9 @@ agent's last answer and the person's open threads with the agent. The header's `
   in each feed turn, and stores the message as the person typed it.
 - `feed-tabs` switches between `tab: Feed` (`/a/<agent id>`) and `tab: Threads`
   (`/a/<agent id>/threads`).
-- `feed-report-card` posts a card for a scheduled run that reports, with `Open run` and `Settle`.
-  `Settle` becomes a disabled `Settled` button.
+- `feed-report-card` posts a card for a scheduled run that reports, with `Open run`. Hovering
+  the card shows `Add reaction` and `Copy message`. A reaction shows as `image: You reacted <emoji>`
+  and reaches the feed's next turn.
 - `feed-failed-card` posts a card that says `This run failed.` for a run that fails for good.
 - `feed-sidebar` shows the agent's row, its open threads, and `All threads · N` in the sidebar.
 - `feed-bot-notice` posts `You started <title> on Discord` for a new bot thread. The
@@ -87,20 +88,22 @@ Preconditions:
   `$V browser wait --text "You said: verify report one"`, then click
   `--role button --name "Back to Staf"`.
 - **See the card.** The feed ends with a card titled `Daily brief · <date>` and the summary
-  `You said: verify report one`, with `button: Open run` and `button: Settle`. Save a snapshot and
+  `You said: verify report one`, with `button: Open run` and no `Settle`. Save a snapshot and
   a screenshot to `evidence/feeds/report-card.*`. The group does not list the run, and it reads
   `All threads · 2`.
 - **Open the run.** Click `--role button --name "Open run"`. The address is `/t/<run id>`, the
   same thread as before. Click `--role button --name "Back to Staf"`.
-- **Settle from the card.** Click `--role button --name Settle`, then run
-  `$V browser wait-role --role button --name Settled`. The button is disabled. On the Threads
-  tab, `heading: Settled · 1` lists the run, and its row's name starts with `Scheduled run`.
+- **React to the card.** Run `$V browser hover --role button --name "Open run"`, click
+  `--role button --name "Add reaction"`, then `--role button --name "React 👍"`. The card shows
+  `image: You reacted 👍`. Send a message in the feed. The feed's last answer echoes
+  `the person reacted 👍 to your scheduled report "Daily brief · <date>"`. On the Threads tab,
+  `region: Scheduled runs` holds a collapsed `DisclosureTriangle: Daily brief 1 thread <time>`.
 - **See a failed card.** Run `$V restart STAF_FAKE_FAIL="The fake model is unavailable (verify feed)."`,
   then `$V browser open /`. Open `Edit Staf` → `Scheduled tasks` again and click
   `--role button --name "Run now"`. When the run's thread opens, click
   `--role button --name "Back to Staf"`, then run `$V browser wait --text "This run failed."`.
   The new card shows `This run failed.` and `The fake model is unavailable (verify feed).`, with
-  its own `Open run` and `Settle`. Save a snapshot to `evidence/feeds/failed-card.aria.txt`. Then
+  its own `Open run`. Save a snapshot to `evidence/feeds/failed-card.aria.txt`. Then
   run `$V restart` with no settings, so later turns work again.
 - **Proof.** Run `$V cli threads`. It lists `Feed`, `verify thread one`, and two
   `Daily brief · <date>` threads. Then run
@@ -118,8 +121,8 @@ Preconditions:
 - The feed is not in the sidebar's open threads, the Threads tab, or `All threads · N`. It has no
   ⋯ menu, so it cannot be renamed, settled, or deleted. `staf threads` lists it as `Feed`, and an
   agent's delete dialog counts it as a thread.
-- Each report card has its own `Open run` and `Settle`. Once the feed has two cards, add
-  `--nth 1` for the newer one. A settled card shows `Settled` instead of `Settle`.
+- Each report card has its own `Open run`. Once the feed has two cards, add `--nth 1` for the
+  newer one.
 - With `Report only when needed` checked, `Run now` does not open the run's thread, and a run
   that has nothing to report posts no card. Leave it unchecked in this recipe.
 - A scheduled run's thread is hidden from the sidebar's open threads unless it waits for the

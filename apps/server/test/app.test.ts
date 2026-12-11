@@ -722,10 +722,27 @@ describe("threads settle state and source", () => {
     const settledThread = settledEvents.find((event) => event.type === "thread.upserted");
     expect(settledThread?.type === "thread.upserted" && settledThread.thread.settledAt).toBeNumber();
 
-    // Replying to a settled thread moves it back into unsettled state automatically.
+    // Replying to a settled thread moves it back into unsettled state automatically. The
+    // person's first reply in a run is kept, so the Threads tab lists the run with their
+    // conversations, and the time does not move with later replies.
+    expect(scheduled.repliedAt).toBeUndefined();
     await client.sendMessage(scheduled.id, "Tell me more");
     await app.chat.idle();
-    expect((await client.getThread(scheduled.id)).thread.settledAt).toBeNull();
+    const replied = (await client.getThread(scheduled.id)).thread;
+    expect(replied.settledAt).toBeNull();
+    expect(replied.repliedAt).toBeNumber();
+    await client.sendMessage(scheduled.id, "And then?");
+    await app.chat.idle();
+    expect((await client.getThread(scheduled.id)).thread.repliedAt).toBe(replied.repliedAt!);
+
+    // A scheduled run's own prompt is not a reply, and chat threads never record one.
+    const run = app.chat.createThread("default", { source: "schedule" });
+    app.chat.send(run.id, "Check the mail", [], { trigger: "schedule" });
+    await app.chat.idle();
+    expect(app.store.getThread(run.id)!.repliedAt).toBeUndefined();
+    await client.sendMessage(chat.id, "Hello");
+    await app.chat.idle();
+    expect((await client.getThread(chat.id)).thread.repliedAt).toBeUndefined();
 
     // Explicit unsettle works too, and invalid values are rejected.
     await client.updateThread(chat.id, { settled: true });

@@ -210,11 +210,37 @@ describe("The person's reactions", () => {
 
     await exchange(app, client, thread.id, "Another one?");
     expect(harness.requests[1]!.input).toStartWith(
-      '[Staf: since your last answer, the person reacted 😂 to your message: "You said: **Suggest a film**"]\n\nAnother one?',
+      '[Staf: since your last answer, the person reacted 😂 to your message: "You said: **Suggest a film**". Reactions are a light signal',
     );
+    expect(harness.requests[1]!.input).toEndWith("One reaction alone rarely needs saving.]\n\nAnother one?");
 
     await exchange(app, client, thread.id, "Thanks");
     expect(harness.requests[2]!.input).toBe("Thanks");
+  });
+
+  test("the person can react to a scheduled report in the feed, and the feed's next turn hears about it", async () => {
+    const harness = new FakeHarness();
+    const { app, client } = startHost({ harness });
+    const run = app.chat.createThread("default", { title: "Important email · Dec 10", source: "schedule" });
+    const card = app.chat.postCard(
+      "default",
+      "default",
+      { kind: "report", threadId: run.id, taskId: null, outcome: "reported" },
+      "One email from the school needs an answer.",
+    );
+    const feed = (await client.getFeed("default")).thread;
+
+    expect((await client.setReaction(feed.id, card.id, "👍")).reaction).toBe("👍");
+    await exchange(app, client, feed.id, "Thanks");
+    const input = harness.requests.at(-1)!.input;
+    expect(input).toContain(
+      'the person reacted 👍 to your scheduled report "Important email · Dec 10": "One email from the school needs an answer."',
+    );
+    expect(input).toEndWith("Thanks");
+
+    // A summary card is not something to react to.
+    const summary = app.chat.postCard("default", "default", { kind: "summary" }, "Earlier talk.");
+    expect(await statusOf(client.setReaction(feed.id, summary.id, "👍"))).toBe(400);
   });
 });
 

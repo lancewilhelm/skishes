@@ -75,6 +75,22 @@ have no `openat` with `O_NOFOLLOW` on every part of a path.
 inode before and after the read, or moving the app files out of the agent's workspace so
 that the agent changes them only through Staf's tools.
 
+## Where do scheduled runs belong?
+
+**Why it matters.** Each scheduled run is a thread, so a task that runs often creates many
+threads. The Threads tab now groups runs by task, and report cards no longer need settling,
+but the model still carries ideas from the retired Inbox, such as settling.
+
+**Options.**
+
+- Keep runs as threads, grouped by task in the Threads tab (the current design).
+- Show a task's runs as its history in **Scheduled tasks**, and keep only the runs that the
+  person wrote in among the threads.
+- Delete old runs that the person never opened after some time.
+- Replace **Settle** with another way to put threads away, or drop it.
+
+**What settles it.** How the grouped Threads tab feels with frequent tasks on the live host.
+
 ## What is a long project?
 
 **Why it matters.** Long projects that span many conversations are one of the three jobs

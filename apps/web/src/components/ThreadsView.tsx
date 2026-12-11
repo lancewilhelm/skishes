@@ -1,23 +1,40 @@
 import type { ThreadSummary } from "@staf/protocol";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLongPress, useNow, usePhoneLayout } from "../hooks.ts";
-import { threadDot, threadGroups, threadOriginLabel, threadTimeLabel } from "../sidebar.ts";
-import { openThread, sendMessage, startThread, useStore } from "../store.ts";
+import {
+  type CollapsedGroup,
+  threadDot,
+  threadGroups,
+  threadGroupsCount,
+  threadOriginLabel,
+  threadTimeLabel,
+} from "../sidebar.ts";
+import { loadAgentTasks, openThread, sendMessage, startThread, useAgentTasks, useStore } from "../store.ts";
 import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon, StatusDotMark, ThreadOrigin } from "./Icon.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
-/** The agent's Threads tab: every thread, open and settled, with a search box. */
+/**
+ * The agent's Threads tab, with a search box: the person's open conversations, then scheduled
+ * runs grouped by task, then messages from other agents, then settled threads.
+ */
 export function ThreadsView() {
   const agentId = useStore((s) => s.view.agentId);
   const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
   const threads = useStore((s) => s.threads);
+  const tasks = useAgentTasks(agentId);
+  const tasksLoaded = useStore((s) => agentId in s.tasks);
+  useEffect(() => {
+    if (!tasksLoaded) void loadAgentTasks(agentId);
+  }, [agentId, tasksLoaded]);
+  const taskNames = useMemo(() => new Map(tasks.map((task) => [task.id, task.name])), [tasks]);
   const [query, setQuery] = useState("");
-  const all = threadGroups(threads, agentId);
-  const shown = query.trim() ? threadGroups(threads, agentId, query) : all;
-  const total = all.open.length + all.settled.length;
+  const searching = query.trim().length > 0;
+  const all = threadGroups(threads, agentId, "", taskNames);
+  const shown = searching ? threadGroups(threads, agentId, query, taskNames) : all;
+  const total = threadGroupsCount(all);
   const now = useNow(threads.some((thread) => thread.status === "running") ? 1000 : 30_000);
   const isPhone = usePhoneLayout();
 
@@ -45,11 +62,27 @@ export function ThreadsView() {
         <div className="column">
           {total === 0 ? (
             <p className="threads-empty">No threads with {name} yet. A message below starts one.</p>
-          ) : shown.open.length + shown.settled.length === 0 ? (
+          ) : threadGroupsCount(shown) === 0 ? (
             <p className="threads-empty">No threads match “{query.trim()}”.</p>
           ) : (
             <>
               <ThreadGroup label="Open" threads={shown.open} now={now} />
+              {shown.scheduled.length > 0 && (
+                <section className="threads-group" aria-labelledby="threads-scheduled">
+                  <h2 id="threads-scheduled">Scheduled runs</h2>
+                  {shown.scheduled.map((group) => (
+                    <CollapsibleThreads key={group.key} group={group} now={now} expanded={searching} />
+                  ))}
+                </section>
+              )}
+              {shown.fromAgents.length > 0 && (
+                <section className="threads-group" aria-labelledby="threads-agents">
+                  <h2 id="threads-agents">From other agents</h2>
+                  {shown.fromAgents.map((group) => (
+                    <CollapsibleThreads key={group.key} group={group} now={now} expanded={searching} />
+                  ))}
+                </section>
+              )}
               <ThreadGroup label="Settled" threads={shown.settled} now={now} />
             </>
           )}
@@ -84,6 +117,46 @@ function ThreadGroup({ label, threads, now }: { label: string; threads: ThreadSu
         <ThreadsRow key={thread.id} thread={thread} now={now} />
       ))}
     </section>
+  );
+}
+
+/**
+ * A task's runs, or one agent's threads, collapsed to a row with the thread count and the
+ * newest thread's time. A search opens it, and closing the search returns it to the person's
+ * own choice.
+ */
+function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; now: number; expanded: boolean }) {
+  const { name: label, threads } = group;
+  const [open, setOpen] = useState(false);
+  const newest = threads[0];
+  const dot = threads.map(threadDot).find((value) => value !== null) ?? null;
+  return (
+    <details
+      className="threads-collapsible"
+      open={expanded || open}
+      onToggle={(event) => {
+        if (!expanded) setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary className="thread-link">
+        <span className="thread-origin-slot threads-collapsible-chevron">
+          <Icon name="chevron" size={14} />
+        </span>
+        <span className="thread-meta">
+          <span className="thread-title">{label}</span>
+          <span className="thread-origin-line">
+            {threads.length} {threads.length === 1 ? "thread" : "threads"}
+          </span>
+        </span>
+        <StatusDotMark dot={dot} />
+        {newest && <span className="thread-time">{threadTimeLabel(newest, now)}</span>}
+      </summary>
+      <div className="threads-collapsible-rows">
+        {threads.map((thread) => (
+          <ThreadsRow key={thread.id} thread={thread} now={now} />
+        ))}
+      </div>
+    </details>
   );
 }
 
