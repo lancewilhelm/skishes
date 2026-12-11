@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentComputer, ComputerLab } from "@staf/protocol";
+import type { AgentComputer, ComputerLab } from "@skishes/protocol";
 import type { Agent, Agents } from "../agents.ts";
 import { startCommandProxy } from "../command-proxy.ts";
 import { bubblewrapComputerCommand } from "../linux-script-runner.ts";
@@ -10,7 +10,7 @@ import { readComputerAction } from "./actions.ts";
 import { ComputerInstaller, computerPrograms, type ComputerPrograms } from "./install.ts";
 
 const IDLE_MS = 10 * 60_000;
-const CONTROL_PATH = "/run/staf-computer";
+const CONTROL_PATH = "/run/skishes-computer";
 let workerBundle: Promise<string> | undefined;
 
 async function bundleWorker(): Promise<string> {
@@ -18,7 +18,7 @@ async function bundleWorker(): Promise<string> {
     entrypoints: [join(import.meta.dir, "worker.ts")],
     target: "bun",
   });
-  if (!success || !outputs[0]) throw new Error("Staf could not build its computer worker.");
+  if (!success || !outputs[0]) throw new Error("Skishes could not build its computer worker.");
   return outputs[0].text();
 }
 
@@ -42,7 +42,7 @@ export class ComputerError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-/** Owns computer setup and the one active desktop budget for this Staf host. */
+/** Owns computer setup and the one active desktop budget for this Skishes host. */
 export class ComputerService {
   private readonly installer = new ComputerInstaller();
   private active: RunningComputer | null = null;
@@ -203,7 +203,7 @@ export class ComputerService {
 }
 
 async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: AbortSignal): Promise<DesktopProcess> {
-  const directory = mkdtempSync("/tmp/staf-computer-");
+  const directory = mkdtempSync("/tmp/skishes-computer-");
   const profile = join(realpathSync(agent.dir), "computer");
   let proxy: Awaited<ReturnType<typeof startCommandProxy>> | undefined;
   let proc: Bun.Subprocess | undefined;
@@ -238,9 +238,9 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
     proxy = await startCommandProxy(join(directory, "proxy.sock"), []);
     signal.throwIfAborted();
     proc = Bun.spawn(bubblewrapComputerCommand(programs.bwrap, profile, directory, runtime, [
-      "/run/staf", compiled ? "__computer-worker" : `${CONTROL_PATH}/worker.js`, programs.xvfb, programs.chromium,
+      "/run/skishes", compiled ? "__computer-worker" : `${CONTROL_PATH}/worker.js`, programs.xvfb, programs.chromium,
     ]), {
-      env: { HOME: "/home/staf", PATH: "/usr/bin:/bin", LANG: "C.UTF-8", XDG_RUNTIME_DIR: "/tmp" },
+      env: { HOME: "/home/skishes", PATH: "/usr/bin:/bin", LANG: "C.UTF-8", XDG_RUNTIME_DIR: "/tmp" },
       stdin: "ignore", stdout: "ignore", stderr: "pipe",
     });
     const logs = proc.stderr as ReadableStream<Uint8Array>;
@@ -259,7 +259,7 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
       await Bun.sleep(80);
     }
     if (stderr) console.error("Agent computer startup:", stderr.trim());
-    throw new ComputerError(503, "The virtual display or sandboxed Chromium could not start. Check the Staf host log.");
+    throw new ComputerError(503, "The virtual display or sandboxed Chromium could not start. Check the Skishes host log.");
   } catch (error) {
     await stop();
     cleanup();

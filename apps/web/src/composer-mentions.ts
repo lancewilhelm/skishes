@@ -1,4 +1,4 @@
-import type { AgentSummary, SkillSummary } from "@staf/protocol";
+import type { AgentSummary, SkillSummary } from "@skishes/protocol";
 import { closeHistory, history } from "prosemirror-history";
 import { Schema } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";

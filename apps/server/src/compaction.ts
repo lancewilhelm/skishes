@@ -1,6 +1,6 @@
-import type { Activity, Message } from "@staf/protocol";
+import type { Activity, Message } from "@skishes/protocol";
 
-/** How long Staf waits for a summary before it compacts with the recent messages alone. */
+/** How long Skishes waits for a summary before it compacts with the recent messages alone. */
 export const SUMMARY_TIMEOUT_MS = 3 * 60_000;
 /** The most characters of conversation that one summary request reads. */
 export const SUMMARY_INPUT_LENGTH = 200_000;
@@ -59,7 +59,7 @@ export function summaryParts(
 ): string[][] {
   const turns: string[] = [];
   for (const message of messages) {
-    const tag = message.role === "user" ? "person" : message.role === "card" ? "staf-update" : "assistant";
+    const tag = message.role === "user" ? "person" : message.role === "card" ? "skishes-update" : "assistant";
     const steps = formatActivities(message.activities);
     const body = [...steps, ...(message.text.trim() ? [message.text.trim()] : [])].join("\n");
     if (!body) continue;
@@ -117,7 +117,7 @@ function extractMessageText(item: Record<string, unknown>): string {
     if (!part) continue;
     if ((part.type === "input_text" || part.type === "output_text" || part.type === "text") && typeof part.text === "string") {
       if (part.text.trim()) parts.push(part.text.trim());
-    } else if (part.type === "input_image" || part.type === "staf_image") {
+    } else if (part.type === "input_image" || part.type === "skishes_image") {
       parts.push("[attached image]");
     }
   }
@@ -136,7 +136,7 @@ export function estimateItemsTokens(items: readonly unknown[]): number {
         const part = asRecord(rawPart);
         if (!part) continue;
         if (typeof part.text === "string") chars += part.text.length;
-        else if (part.type === "input_image" || part.type === "staf_image") extraTokens += IMAGE_TOKEN_ESTIMATE;
+        else if (part.type === "input_image" || part.type === "skishes_image") extraTokens += IMAGE_TOKEN_ESTIMATE;
       }
       if ("reasoning_details" in item && item.reasoning_details !== undefined) {
         chars += JSON.stringify(item.reasoning_details).length;

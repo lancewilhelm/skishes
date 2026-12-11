@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AVATAR_SHAPES, PALETTES } from "@staf/protocol";
+import { AVATAR_SHAPES, PALETTES } from "@skishes/protocol";
 import { bubblePoseReach, everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
 import { bubbleTones } from "../src/avatar/palette.ts";
 import { PALETTE_COLORS } from "../src/brand.ts";

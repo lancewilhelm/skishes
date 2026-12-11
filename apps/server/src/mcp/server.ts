@@ -1,5 +1,5 @@
 import { VERSION } from "../config.ts";
-import type { StafTools } from "../staf-tools.ts";
+import type { SkishesTools } from "../skishes-tools.ts";
 import type { RunTokenStore } from "./tokens.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
@@ -27,7 +27,7 @@ export class McpAuthError extends Error {
 }
 
 export class McpServer {
-  constructor(private readonly tokens: RunTokenStore, private readonly tools: StafTools) {}
+  constructor(private readonly tokens: RunTokenStore, private readonly tools: SkishesTools) {}
 
   /**
    * Handles one MCP JSON-RPC 2.0 message authenticated by a run token.
@@ -48,7 +48,7 @@ export class McpServer {
 
     const run = this.tokens.verifyActiveRun(token);
     if (!run) {
-      throw new McpAuthError("Invalid or revoked Staf run token.");
+      throw new McpAuthError("Invalid or revoked Skishes run token.");
     }
 
     if (req.method.startsWith("notifications/")) {
@@ -62,7 +62,7 @@ export class McpServer {
         return rpcResult(id, {
           protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: "staf", version: VERSION },
+          serverInfo: { name: "skishes", version: VERSION },
         });
       }
       case "ping":

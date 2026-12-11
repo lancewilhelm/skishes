@@ -1,5 +1,5 @@
-// CLI subcommand (`staf tool <name> [json]`) that lets workspace scripts call the
-// agent's enabled Staf MCP tools through the running host using STAF_RUN_TOKEN,
+// CLI subcommand (`skishes tool <name> [json]`) that lets workspace scripts call the
+// agent's enabled Skishes MCP tools through the running host using SKISHES_RUN_TOKEN,
 // without ever placing OAuth tokens or secrets inside an agent workspace.
 
 import { resolveServerUrl } from "../config.ts";
@@ -13,20 +13,20 @@ export interface ToolCliArgs {
 }
 
 const TOOL_HELP = `Usage:
-  staf tool list                     List the Staf MCP tools enabled for this run
-  staf tool <name> ['{"k":"v"}']     Call one Staf MCP tool with optional JSON arguments
-  echo '{"k":"v"}' | staf tool <name> -
+  skishes tool list                     List the Skishes MCP tools enabled for this run
+  skishes tool <name> ['{"k":"v"}']     Call one Skishes MCP tool with optional JSON arguments
+  echo '{"k":"v"}' | skishes tool <name> -
 
 Environment:
-  STAF_RUN_TOKEN   Scoped run token provided automatically to scheduled scripts
-  STAF_URL         Staf host URL (default http://127.0.0.1:4280)
+  SKISHES_RUN_TOKEN   Scoped run token provided automatically to scheduled scripts
+  SKISHES_URL         Skishes host URL (default http://127.0.0.1:4280)
 `;
 
 export function parseToolCliArgs(
   args: string[],
   env: Record<string, string | undefined> = process.env,
 ): ToolCliArgs {
-  let token = env.STAF_RUN_TOKEN ?? "";
+  let token = env.SKISHES_RUN_TOKEN ?? "";
   let url = "";
   const positional: string[] = [];
 
@@ -47,7 +47,7 @@ export function parseToolCliArgs(
     throw new ToolCliUsageError(TOOL_HELP);
   }
   if (!token.trim()) {
-    throw new Error("staf tool requires a scoped run token via STAF_RUN_TOKEN or --token.");
+    throw new Error("skishes tool requires a scoped run token via SKISHES_RUN_TOKEN or --token.");
   }
 
   if (first === "list") {
@@ -113,24 +113,24 @@ export async function runToolCli(args: string[]): Promise<number> {
   let response: Response;
   try {
     response = await fetch(endpoint, {
-      ...(process.env.STAF_TOOL_SOCKET ? { unix: process.env.STAF_TOOL_SOCKET } : {}),
+      ...(process.env.SKISHES_TOOL_SOCKET ? { unix: process.env.SKISHES_TOOL_SOCKET } : {}),
       method: "POST",
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${parsed.token}`,
-        "x-staf-client": "staf-tool",
+        "x-skishes-client": "skishes-tool",
       },
       body: JSON.stringify(rpcBody),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`Could not reach Staf host at ${parsed.url}: ${reason}\n`);
+    process.stderr.write(`Could not reach Skishes host at ${parsed.url}: ${reason}\n`);
     return 1;
   }
 
   const bodyText = await response.text();
   if (!response.ok) {
-    let msg = `Staf tool request failed (${response.status}).`;
+    let msg = `Skishes tool request failed (${response.status}).`;
     try {
       const err = JSON.parse(bodyText) as { error?: unknown };
       if (typeof err.error === "string" && err.error) msg = err.error;
@@ -152,12 +152,12 @@ export async function runToolCli(args: string[]): Promise<number> {
   try {
     rpc = JSON.parse(bodyText) as typeof rpc;
   } catch {
-    process.stderr.write("Unexpected non-JSON response from Staf.\n");
+    process.stderr.write("Unexpected non-JSON response from Skishes.\n");
     return 1;
   }
 
   if (rpc.error) {
-    process.stderr.write(`${rpc.error.message ?? "Staf MCP error."}\n`);
+    process.stderr.write(`${rpc.error.message ?? "Skishes MCP error."}\n`);
     return 1;
   }
 

@@ -1,4 +1,4 @@
-import { QUICK_REACTIONS, type Message } from "@staf/protocol";
+import { QUICK_REACTIONS, type Message } from "@skishes/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { useDismiss } from "../hooks.ts";
 import { reactToMessage } from "../store.ts";

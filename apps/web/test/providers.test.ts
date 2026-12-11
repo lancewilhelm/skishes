@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { HarnessInfo } from "@staf/protocol";
+import type { HarnessInfo } from "@skishes/protocol";
 import { providerChoices } from "../src/providers.ts";
 
 function provider(id: string, ready: boolean): HarnessInfo {
-  return { id, label: id, program: id, signIn: "staf", ready };
+  return { id, label: id, program: id, signIn: "skishes", ready };
 }
 
 describe("provider choices", () => {

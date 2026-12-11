@@ -59,7 +59,7 @@ function createFakeGoogle() {
 }
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "staf-gmail-disconnect-"));
+  const dir = mkdtempSync(join(tmpdir(), "skishes-gmail-disconnect-"));
   dirs.push(dir);
   const secrets = new SecretStore(join(dir, "secrets.json"));
   const google = createFakeGoogle();

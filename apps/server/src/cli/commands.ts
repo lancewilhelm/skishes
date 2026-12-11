@@ -7,9 +7,9 @@ import {
   type Activity,
   type HarnessInfo,
   type Message,
-  StafApiError,
-  StafClient,
-} from "@staf/protocol";
+  SkishesApiError,
+  SkishesClient,
+} from "@skishes/protocol";
 import { resolvePaths, resolveServerUrl } from "../config.ts";
 import { ChatGptAuth } from "../harness/chatgpt/auth.ts";
 import { streamAnswer, type AnswerOutput } from "./stream.ts";
@@ -19,7 +19,7 @@ const dim = (text: string) => (tty ? `\x1b[2m${text}\x1b[22m` : text);
 const bold = (text: string) => (tty ? `\x1b[1m${text}\x1b[22m` : text);
 
 function readSavedCliToken(): string | null {
-  if (process.env.STAF_TOKEN?.trim()) return process.env.STAF_TOKEN.trim();
+  if (process.env.SKISHES_TOKEN?.trim()) return process.env.SKISHES_TOKEN.trim();
   const path = resolvePaths().cliSession;
   if (!existsSync(path)) return null;
   try {
@@ -46,18 +46,18 @@ function clearCliToken(): void {
   if (existsSync(path)) rmSync(path, { force: true });
 }
 
-function client(): StafClient {
-  return new StafClient(resolveServerUrl(), undefined, { token: readSavedCliToken() });
+function client(): SkishesClient {
+  return new SkishesClient(resolveServerUrl(), undefined, { token: readSavedCliToken() });
 }
 
 /** Fails with a helpful message when the host is not running. */
-export async function connect(): Promise<StafClient> {
+export async function connect(): Promise<SkishesClient> {
   const api = client();
   try {
     await api.health();
   } catch (error) {
-    if (error instanceof StafApiError) throw error;
-    throw new CliError(`Staf is not running at ${api.baseUrl}. Start it with \`staf serve\`.`);
+    if (error instanceof SkishesApiError) throw error;
+    throw new CliError(`Skishes is not running at ${api.baseUrl}. Start it with \`skishes serve\`.`);
   }
   return api;
 }
@@ -74,7 +74,7 @@ const terminalOutput: AnswerOutput = {
 
 function finishAnswer(message: Message): void {
   if (message.text && !message.text.endsWith("\n")) process.stdout.write("\n");
-  if (message.status === "failed") process.stderr.write(`Staf could not answer: ${message.error}\n`);
+  if (message.status === "failed") process.stderr.write(`Skishes could not answer: ${message.error}\n`);
   if (message.status === "interrupted") process.stderr.write(dim("Stopped.\n"));
 }
 
@@ -106,7 +106,7 @@ export async function ask(args: string[]): Promise<number> {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--thread") {
       threadId = args[++i]?.trim() || null;
-      if (!threadId) throw new CliError("--thread needs a thread ID. Run staf threads to list them.");
+      if (!threadId) throw new CliError("--thread needs a thread ID. Run skishes threads to list them.");
     } else {
       const next = readChoice(args, i, choice);
       if (next >= 0) i = next;
@@ -114,7 +114,7 @@ export async function ask(args: string[]): Promise<number> {
     }
   }
   const question = words.join(" ").trim() || (process.stdin.isTTY ? "" : await Bun.stdin.text());
-  if (!question.trim()) throw new CliError('Ask a question, for example: staf ask "Is it going to rain today?"');
+  if (!question.trim()) throw new CliError('Ask a question, for example: skishes ask "Is it going to rain today?"');
 
   const api = await connect();
   if (threadId) {
@@ -126,7 +126,7 @@ export async function ask(args: string[]): Promise<number> {
   process.once("SIGINT", () => stop.abort());
   const message = await streamAnswer(api, threadId, question, terminalOutput, stop.signal);
   finishAnswer(message);
-  process.stderr.write(dim(`Continue with: staf chat ${threadId}\n`));
+  process.stderr.write(dim(`Continue with: skishes chat ${threadId}\n`));
   return message.status === "failed" ? 1 : 0;
 }
 
@@ -201,17 +201,17 @@ export async function status(): Promise<number> {
   const api = client();
   try {
     const health = await api.health();
-    process.stdout.write(`Staf ${health.version} is running at ${api.baseUrl}\n`);
+    process.stdout.write(`Skishes ${health.version} is running at ${api.baseUrl}\n`);
   } catch {
-    process.stdout.write(`Staf is not running at ${api.baseUrl}.\n`);
+    process.stdout.write(`Skishes is not running at ${api.baseUrl}.\n`);
     return 1;
   }
   let harnesses: HarnessInfo[];
   try {
     harnesses = await api.listHarnesses();
   } catch (error) {
-    if (error instanceof StafApiError && error.status === 401) {
-      process.stdout.write(dim("  Sign in with `staf auth login` to see the providers.\n"));
+    if (error instanceof SkishesApiError && error.status === 401) {
+      process.stdout.write(dim("  Sign in with `skishes auth login` to see the providers.\n"));
       return 0;
     }
     throw error;
@@ -225,15 +225,15 @@ export async function status(): Promise<number> {
 }
 
 export async function login(args: string[]): Promise<number> {
-  if (args[0] !== "chatgpt") throw new CliError("Usage: staf login chatgpt");
+  if (args[0] !== "chatgpt") throw new CliError("Usage: skishes login chatgpt");
   return loginChatGpt();
 }
 
-/** Signs Staf's own agent loop in to ChatGPT with a device code, which works over SSH too. */
+/** Signs Skishes' own agent loop in to ChatGPT with a device code, which works over SSH too. */
 async function loginChatGpt(): Promise<number> {
   const auth = new ChatGptAuth({ file: resolvePaths().chatgptAuth });
   const { url, code, done } = await auth.startLogin();
-  process.stdout.write(`To sign Staf in to ChatGPT, open ${url}\nand enter the code ${code}\n\nWaiting for you to finish…\n`);
+  process.stdout.write(`To sign Skishes in to ChatGPT, open ${url}\nand enter the code ${code}\n\nWaiting for you to finish…\n`);
   try {
     await done;
   } catch (error) {
@@ -245,13 +245,13 @@ async function loginChatGpt(): Promise<number> {
 }
 
 const MEMORY_HELP = `Usage:
-  staf memory [list] [--agent <id>]
-  staf memory add [--agent <id>] <notes|profile> "<text>"
-  staf memory edit <id> "<text>"
-  staf memory rm <id>
-  staf memory approve <id> ["<text>"]
-  staf memory reject <id>
-  staf memory limits [--agent <id>] [--notes <chars>] [--profile <chars>] [--nudge <count>]
+  skishes memory [list] [--agent <id>]
+  skishes memory add [--agent <id>] <notes|profile> "<text>"
+  skishes memory edit <id> "<text>"
+  skishes memory rm <id>
+  skishes memory approve <id> ["<text>"]
+  skishes memory reject <id>
+  skishes memory limits [--agent <id>] [--notes <chars>] [--profile <chars>] [--nudge <count>]
 `;
 
 export async function memory(args: string[]): Promise<number> {
@@ -321,7 +321,7 @@ export async function memory(args: string[]): Promise<number> {
       const [block, ...words] = subArgs;
       const text = words.join(" ").trim();
       if (!isMemoryBlock(block) || !text) {
-        throw new CliError('Usage: staf memory add [--agent <id>] <notes|profile> "<text>"');
+        throw new CliError('Usage: skishes memory add [--agent <id>] <notes|profile> "<text>"');
       }
       const created = await api.createMemory(agentId, { block, text });
       process.stdout.write(`Saved ${created.id.slice(0, 8)} in ${memoryBlockLabel(block)}.\n`);
@@ -330,7 +330,7 @@ export async function memory(args: string[]): Promise<number> {
     case "edit": {
       const [idOrPrefix, ...words] = subArgs;
       const text = words.join(" ").trim();
-      if (!idOrPrefix || !text) throw new CliError('Usage: staf memory edit <id> "<text>"');
+      if (!idOrPrefix || !text) throw new CliError('Usage: skishes memory edit <id> "<text>"');
       const id = await resolveMemoryId(api, agentId, idOrPrefix);
       await api.updateMemory(id, { text });
       process.stdout.write(`Updated ${id.slice(0, 8)}.\n`);
@@ -340,7 +340,7 @@ export async function memory(args: string[]): Promise<number> {
     case "remove":
     case "delete": {
       const idOrPrefix = subArgs[0];
-      if (!idOrPrefix) throw new CliError("Usage: staf memory rm <id>");
+      if (!idOrPrefix) throw new CliError("Usage: skishes memory rm <id>");
       const id = await resolveMemoryId(api, agentId, idOrPrefix);
       await api.deleteMemory(id);
       process.stdout.write(`Removed ${id.slice(0, 8)}.\n`);
@@ -348,7 +348,7 @@ export async function memory(args: string[]): Promise<number> {
     }
     case "approve": {
       const [idOrPrefix, ...words] = subArgs;
-      if (!idOrPrefix) throw new CliError('Usage: staf memory approve <id> ["<text>"]');
+      if (!idOrPrefix) throw new CliError('Usage: skishes memory approve <id> ["<text>"]');
       const id = await resolveMemoryId(api, agentId, idOrPrefix);
       const edited = words.join(" ").trim();
       await api.approveMemory(id, edited ? { text: edited } : {});
@@ -357,7 +357,7 @@ export async function memory(args: string[]): Promise<number> {
     }
     case "reject": {
       const idOrPrefix = subArgs[0];
-      if (!idOrPrefix) throw new CliError("Usage: staf memory reject <id>");
+      if (!idOrPrefix) throw new CliError("Usage: skishes memory reject <id>");
       const id = await resolveMemoryId(api, agentId, idOrPrefix);
       await api.rejectMemory(id);
       process.stdout.write(`Rejected ${id.slice(0, 8)}.\n`);
@@ -389,8 +389,8 @@ function parseIntFlag(flag: string, value: string | undefined): number {
   return n;
 }
 
-/** Resolves a full memory ID or unique short prefix (such as the 8-char ID printed by `staf memory list`). */
-async function resolveMemoryId(api: StafClient, agentId: string, idOrPrefix: string): Promise<string> {
+/** Resolves a full memory ID or unique short prefix (such as the 8-char ID printed by `skishes memory list`). */
+async function resolveMemoryId(api: SkishesClient, agentId: string, idOrPrefix: string): Promise<string> {
   if (idOrPrefix.length >= 32) return idOrPrefix;
   const snap = await api.getAgentMemory(agentId);
   const all = [...snap.active, ...snap.proposed];
@@ -401,9 +401,9 @@ async function resolveMemoryId(api: StafClient, agentId: string, idOrPrefix: str
 }
 
 const AUTH_HELP = `Usage:
-  staf auth whoami                           Show the signed-in Staf account
-  staf auth login [--username <u>] [--password <p>]   Sign the CLI in to a Staf account
-  staf auth logout                           Sign the CLI out and remove its saved token
+  skishes auth whoami                           Show the signed-in Skishes account
+  skishes auth login [--username <u>] [--password <p>]   Sign the CLI in to a Skishes account
+  skishes auth logout                           Sign the CLI out and remove its saved token
 `;
 
 export async function auth(args: string[]): Promise<number> {
@@ -418,7 +418,7 @@ export async function auth(args: string[]): Promise<number> {
   if (sub === "whoami") {
     const status = await api.authStatus();
     if (!status.authenticated || !status.person) {
-      process.stdout.write("Not signed in. Run `staf auth login` to sign in.\n");
+      process.stdout.write("Not signed in. Run `skishes auth login` to sign in.\n");
       return 1;
     }
     const mode = status.authRequired ? "signed in" : "local single-user mode";
@@ -433,7 +433,7 @@ export async function auth(args: string[]): Promise<number> {
       // Clear local token even if server session already expired.
     }
     clearCliToken();
-    process.stdout.write("Signed out of the Staf CLI.\n");
+    process.stdout.write("Signed out of the Skishes CLI.\n");
     return 0;
   }
 
@@ -456,8 +456,8 @@ export async function auth(args: string[]): Promise<number> {
         rl.close();
       }
     }
-    const result = await api.login({ username, password, mode: "cli", label: "Staf CLI" });
-    if (!result.token) throw new CliError("Staf did not return a CLI session token.");
+    const result = await api.login({ username, password, mode: "cli", label: "Skishes CLI" });
+    if (!result.token) throw new CliError("Skishes did not return a CLI session token.");
     saveCliToken(result.token, result.person.username);
     process.stdout.write(`Signed in as ${result.person.name} (@${result.person.username}).\n`);
     return 0;

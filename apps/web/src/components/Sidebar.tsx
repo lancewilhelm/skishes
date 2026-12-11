@@ -1,4 +1,4 @@
-import type { ThreadSummary } from "@staf/protocol";
+import type { ThreadSummary } from "@skishes/protocol";
 import { Fragment, useRef, useState } from "react";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import { type AgentRow, agentInitial, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
@@ -19,7 +19,7 @@ import { Icon, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
-const SIDEBAR_COLLAPSED_KEY = "staf.sidebarCollapsed";
+const SIDEBAR_COLLAPSED_KEY = "skishes.sidebarCollapsed";
 
 function readSidebarCollapsed(): boolean {
   try {
@@ -232,7 +232,7 @@ function AccountMenu() {
     setOpen(false);
     action();
   };
-  const name = auth?.person?.name ?? "Staf";
+  const name = auth?.person?.name ?? "Skishes";
 
   return (
     <div className="account-menu" ref={root}>

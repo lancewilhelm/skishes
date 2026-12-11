@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AvailableUpdate, BuildInfo, UpdateStatus } from "@staf/protocol";
+import type { AvailableUpdate, BuildInfo, UpdateStatus } from "@skishes/protocol";
 import {
   channelLabel,
   formatBuildVersion,
@@ -26,7 +26,7 @@ function makeAvailable(overrides: Partial<AvailableUpdate> = {}): AvailableUpdat
     channel: "dev",
     commit: "9f01a2b3c4d5",
     publishedAt: "2026-04-01T12:00:00Z",
-    releaseUrl: "https://github.com/example/staf/releases/tag/dev",
+    releaseUrl: "https://github.com/example/skishes/releases/tag/dev",
     older: false,
     ...overrides,
   };
@@ -131,8 +131,8 @@ describe("updateConfirmRequest", () => {
   test("asks for confirmation before installing a newer build", () => {
     const req = updateConfirmRequest(makeStatus({ available: makeAvailable() }));
     expect(req).toEqual({
-      title: "Update Staf?",
-      body: "Install Staf 0.2.0-dev.2+9f01a2b and restart the host?",
+      title: "Update Skishes?",
+      body: "Install Skishes 0.2.0-dev.2+9f01a2b and restart the host?",
       confirmLabel: "Update and restart",
     });
   });
@@ -248,7 +248,7 @@ describe("sidebarUpdateControl", () => {
       kind: "installing",
       icon: "spinner",
       label: "Installing update",
-      tooltip: "Waiting for Staf to come back on 0.2.0-dev.2+9f01a2b…",
+      tooltip: "Waiting for Skishes to come back on 0.2.0-dev.2+9f01a2b…",
     });
 
     expect(
@@ -303,7 +303,7 @@ describe("sidebarUpdateControl", () => {
       sidebarUpdateControl(
         makeStatus({
           available: makeAvailable(),
-          cannotInstall: "Run Staf under staf service to install updates.",
+          cannotInstall: "Run Skishes under skishes service to install updates.",
         }),
         false,
         null,

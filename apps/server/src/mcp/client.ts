@@ -134,7 +134,7 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
         return boundedResponse(response, budget, failRequest);
       },
     });
-    const client = new Client({ name: "Staf", version: VERSION }, {
+    const client = new Client({ name: "Skishes", version: VERSION }, {
       logger: {},
       inputRequired: { autoFulfill: false },
       versionNegotiation: { mode: "auto" },
@@ -217,7 +217,7 @@ function normalizeResult(result: CallToolResult): McpToolOutput {
     data: {
       ...(text.length > 0 ? { text: text.join("\n") } : {}),
       ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
-      ...(omitted > 0 ? { note: "Staf omitted non-text MCP content." } : {}),
+      ...(omitted > 0 ? { note: "Skishes omitted non-text MCP content." } : {}),
     },
   };
 }

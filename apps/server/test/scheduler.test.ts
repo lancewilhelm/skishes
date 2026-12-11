@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { formatScheduleSummary, StafClient, type StreamEvent } from "@staf/protocol";
+import { formatScheduleSummary, SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -26,8 +26,8 @@ function startSchedulerApp(
     { codex?: FakeHarness; scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {},
 ) {
   const claude = new FakeHarness({ id: "claude" });
-  const home = mkdtempSync(join(tmpdir(), "staf-sched-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-sched-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
@@ -39,7 +39,7 @@ function startSchedulerApp(
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
   const workspace = join(paths.people, "default", "agents", "default", "workspace");
-  return { app, paths, workspace, codex, claude, client: new StafClient(url), url };
+  return { app, paths, workspace, codex, claude, client: new SkishesClient(url), url };
 }
 
 
@@ -48,18 +48,18 @@ test("scheduled scripts receive a workspace home and an explicit environment", a
   const task = await client.createScheduledTask("default", {
     name: "Check job environment",
     schedule: { type: "interval", everyMinutes: 15 },
-    script: 'test -z "${STAF_TEST_HOST_MARKER+x}" && test "$HOME" -ef . && command -v staf >/dev/null',
+    script: 'test -z "${SKISHES_TEST_HOST_MARKER+x}" && test "$HOME" -ef . && command -v skishes >/dev/null',
   });
 
-  const previous = process.env.STAF_TEST_HOST_MARKER;
-  process.env.STAF_TEST_HOST_MARKER = "host-only";
+  const previous = process.env.SKISHES_TEST_HOST_MARKER;
+  process.env.SKISHES_TEST_HOST_MARKER = "host-only";
   try {
     const run = await client.runScheduledTask(task.id);
     expect(run.task.lastRunStatus).toBe("complete");
     expect(run.thread).toBeNull();
   } finally {
-    if (previous === undefined) delete process.env.STAF_TEST_HOST_MARKER;
-    else process.env.STAF_TEST_HOST_MARKER = previous;
+    if (previous === undefined) delete process.env.SKISHES_TEST_HOST_MARKER;
+    else process.env.SKISHES_TEST_HOST_MARKER = previous;
   }
 });
 
@@ -83,7 +83,7 @@ test.if(CONFINED)("confined Python jobs keep workspace state and reach only thei
     "    # A write may land in the sandbox's own scratch space. The test checks the host's copy.",
     "    try: open(path, 'a').write('x')",
     "    except OSError: pass",
-    "denied(lambda: open('/usr/staf-escape', 'w'))",
+    "denied(lambda: open('/usr/skishes-escape', 'w'))",
     "# The host's own web listener and the internet are both out of reach.",
     `for address in (('127.0.0.1', ${app.url.port}), ('1.1.1.1', 53)):`,
     "    with socket.socket() as connection:",
@@ -91,7 +91,7 @@ test.if(CONFINED)("confined Python jobs keep workspace state and reach only thei
     "        result = connection.connect_ex(address)",
     "        assert result in (errno.EPERM, errno.EACCES, errno.ECONNREFUSED, errno.ENETUNREACH), (address, result)",
     "with tempfile.TemporaryFile() as temp: temp.write(b'job scratch')",
-    "tools = json.loads(subprocess.check_output(['staf', 'tool', 'list']))",
+    "tools = json.loads(subprocess.check_output(['skishes', 'tool', 'list']))",
     "assert any(tool['name'] == 'list_scheduled_tasks' for tool in tools)",
     "state = Path('state.txt')",
     "state.write_text((state.read_text() if state.exists() else '') + 'x')",
@@ -112,7 +112,7 @@ test.if(CONFINED)("confined Python jobs keep workspace state and reach only thei
 });
 
 /** The person's threads, without the agent's feed. */
-async function runThreads(client: StafClient) {
+async function runThreads(client: SkishesClient) {
   return (await client.listThreads()).filter((thread) => thread.source !== "feed");
 }
 
@@ -266,7 +266,7 @@ describe("script limits", () => {
   }, 15_000);
 });
 
-async function collect(client: StafClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
+async function collect(client: SkishesClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
   const events: StreamEvent[] = [];
   const controller = new AbortController();
   const iterator = client.events(controller.signal)[Symbol.asyncIterator]();
@@ -305,7 +305,7 @@ describe("optional scheduled reports", () => {
   const end = (event: StreamEvent) => event.type === "thread.upserted" && event.thread.title === boundary;
 
   test("a quiet decision keeps the run out of conversations, search, and events", async () => {
-    const codex = new ReportingHarness(() => "  STAF_NO_REPORT  ");
+    const codex = new ReportingHarness(() => "  SKISHES_NO_REPORT  ");
     const { app, client } = startSchedulerApp({ codex });
     const task = await client.createScheduledTask("default", {
       name: "Mail check", prompt: "Only report a message that needs action.",
@@ -328,16 +328,16 @@ describe("optional scheduled reports", () => {
     });
 
     expect(events.slice(0, -1).every((event) => event.type === "tasks.changed")).toBe(true);
-    expect(codex.requests[0]?.instructions).toContain("return exactly STAF_NO_REPORT");
+    expect(codex.requests[0]?.instructions).toContain("return exactly SKISHES_NO_REPORT");
   });
 
   test("an actionable report publishes once and a script marker cannot suppress it", async () => {
-    const text = "The script mentioned STAF_NO_REPORT, but the contract is due tomorrow.";
+    const text = "The script mentioned SKISHES_NO_REPORT, but the contract is due tomorrow.";
     const codex = new ReportingHarness(() => text);
     const { app, client } = startSchedulerApp({ codex });
     const task = await client.createScheduledTask("default", {
       name: "Mail check", prompt: "Summarize the new email.", reporting: "when-needed",
-      script: "if [ ! -f seen ]; then touch seen; echo STAF_NO_REPORT; fi", schedule,
+      script: "if [ ! -f seen ]; then touch seen; echo SKISHES_NO_REPORT; fi", schedule,
     });
 
     const events = await collect(client, end, async () => {
@@ -362,14 +362,14 @@ describe("optional scheduled reports", () => {
 
   test("an approval reveals the thread and a later quiet decision sends no completion notification", async () => {
     const codex = new ReportingHarness(async (request) => {
-      const run = request.stafTools?.run;
-      if (!run) throw new Error("The request has no Staf tools.");
+      const run = request.skishesTools?.run;
+      if (!run) throw new Error("The request has no Skishes tools.");
       await app.requests.requestApproval(run, {
         title: "Approve a change",
         summary: "The scheduled task needs your decision.",
         toolName: "test_action",
       });
-      return "STAF_NO_REPORT";
+      return "SKISHES_NO_REPORT";
     });
     const { app, client } = startSchedulerApp({ codex });
     const task = await client.createScheduledTask("default", {
@@ -390,15 +390,15 @@ describe("optional scheduled reports", () => {
     });
 
     expect(events.find((event) => event.type === "message.completed")).toMatchObject({ notify: false });
-    expect(JSON.stringify(events)).not.toContain("STAF_NO_REPORT");
+    expect(JSON.stringify(events)).not.toContain("SKISHES_NO_REPORT");
   });
 });
 
 describe("hosts without a script sandbox", () => {
   test("refuse scripts unless the owner opted in, and still run prompt-only tasks", async () => {
-    // What a Linux host without STAF_ALLOW_UNSANDBOXED_SCRIPTS=1 resolves to.
+    // What a Linux host without SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1 resolves to.
     const { app, client, workspace, codex } = startSchedulerApp({
-      scriptRunner: { kind: "refused", reason: "Staf cannot confine scripts here. Set STAF_ALLOW_UNSANDBOXED_SCRIPTS=1." },
+      scriptRunner: { kind: "refused", reason: "Skishes cannot confine scripts here. Set SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1." },
     });
     const schedule = { type: "interval", everyMinutes: 15 } as const;
     const scripted = await client.createScheduledTask("default", {
@@ -409,7 +409,7 @@ describe("hosts without a script sandbox", () => {
     const refused = await client.runScheduledTask(scripted.id);
     expect(refused.thread).toBeNull();
     expect(refused.task.lastRunStatus).toBe("failed");
-    expect(refused.task.lastRunError).toContain("STAF_ALLOW_UNSANDBOXED_SCRIPTS=1");
+    expect(refused.task.lastRunError).toContain("SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1");
     expect(existsSync(join(workspace, "ran"))).toBe(false);
 
     const prompted = await client.runScheduledTask(promptOnly.id);
@@ -426,11 +426,11 @@ describe("saved batches", () => {
   const countLines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").length : 0);
 
   function startHost(home: string, harness: FakeHarness) {
-    const paths = resolvePaths({ STAF_HOME: home });
+    const paths = resolvePaths({ SKISHES_HOME: home });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], scriptRunner: SCRIPT_RUNNER });
     apps.push(app);
     const runs = join(paths.people, "default", "agents", "default", "workspace", "runs.log");
-    return { app, runs, client: new StafClient(app.url.href.replace(/\/$/, "")) };
+    return { app, runs, client: new SkishesClient(app.url.href.replace(/\/$/, "")) };
   }
 
   async function restart(host: ReturnType<typeof startHost>, home: string, harness: FakeHarness) {
@@ -440,7 +440,7 @@ describe("saved batches", () => {
   }
 
   test("a match reaches the Inbox once after a failed summary and a restart", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const home = mkdtempSync(join(tmpdir(), "skishes-batch-"));
     const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
     let host = startHost(home, failing);
     const task = await host.client.createScheduledTask("default", {
@@ -477,7 +477,7 @@ describe("saved batches", () => {
   });
 
   test("a summary that keeps failing gets four attempts in one thread, and the script runs once", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const home = mkdtempSync(join(tmpdir(), "skishes-batch-"));
     const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
     const host = startHost(home, failing);
     const runAt = Date.now() + 60_000;
@@ -502,7 +502,7 @@ describe("saved batches", () => {
   });
 
   test("a private summary retries the saved output after restart and can finish quietly", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-batch-"));
+    const home = mkdtempSync(join(tmpdir(), "skishes-batch-"));
     const failure = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
     let host = startHost(home, failure);
     const task = await host.client.createScheduledTask("default", {
@@ -515,7 +515,7 @@ describe("saved batches", () => {
 
     expect(await host.client.listThreads()).toEqual([]);
     expect(failure.requests).toHaveLength(1);
-    const working = new ReportingHarness(() => "STAF_NO_REPORT");
+    const working = new ReportingHarness(() => "SKISHES_NO_REPORT");
     host = await restart(host, home, working);
     await host.app.scheduler.tick(occurrence + 2 * 60_000);
     await host.app.scheduler.idle();
@@ -529,7 +529,7 @@ describe("saved batches", () => {
   });
 
   test("the migration to saved batches keeps an existing host's tasks", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    const path = join(mkdtempSync(join(tmpdir(), "skishes-migrate-")), "skishes.db");
     const v15 = new Database(path);
     v15.run(readFileSync(join(import.meta.dir, "fixtures", "schema-v15.sql"), "utf8"));
     const insert = v15.query(

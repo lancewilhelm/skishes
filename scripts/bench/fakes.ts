@@ -1,6 +1,6 @@
 // Fake Google (sign-in, Gmail, and Calendar) and a fake Exa web search for the benchmark. The
-// host sends every Google call here with STAF_GOOGLE_API_BASE and every web search and page
-// read with STAF_EXA_TEST_ENDPOINT, so tasks can use mail, a calendar, and the web without real
+// host sends every Google call here with SKISHES_GOOGLE_API_BASE and every web search and page
+// read with SKISHES_EXA_TEST_ENDPOINT, so tasks can use mail, a calendar, and the web without real
 // accounts, and the checks can read what the agent sent or created.
 //
 // The data is fixed, with dates relative to the day that the run starts. `reset()` restores it.
@@ -21,7 +21,7 @@ export interface CalendarEvent extends Record<string, unknown> {
 
 export interface Fakes {
   url: string;
-  /** The MCP address for STAF_EXA_TEST_ENDPOINT. */
+  /** The MCP address for SKISHES_EXA_TEST_ENDPOINT. */
   exaEndpoint: string;
   email: string;
   mail: SentMail[];

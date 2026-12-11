@@ -1,4 +1,4 @@
-import type { BuildInfo, ReleaseChannel, UpdatePhase, UpdateStatus } from "@staf/protocol";
+import type { BuildInfo, ReleaseChannel, UpdatePhase, UpdateStatus } from "@skishes/protocol";
 import type { ConfirmRequest } from "./confirm.ts";
 
 export type UpdateInstallStep = Exclude<UpdatePhase, "failed"> | "reconnecting";
@@ -21,7 +21,7 @@ const INSTALL_STEP_LABELS: Record<Exclude<UpdatePhase, "failed">, string> = {
   "backing-up": "Backing up the database",
   verifying: "Checking the new build",
   installing: "Installing",
-  restarting: "Restarting Staf",
+  restarting: "Restarting Skishes",
 };
 
 const defaultFormatDate = (ts: number): string => new Date(ts).toLocaleString();
@@ -34,7 +34,7 @@ export function channelLabel(channel: ReleaseChannel): string {
 
 export function updateInstallMessage(install: UpdateInstallState): string {
   if (install.step === "reconnecting") {
-    return `Waiting for Staf to come back on ${install.version}…`;
+    return `Waiting for Skishes to come back on ${install.version}…`;
   }
   return `${INSTALL_STEP_LABELS[install.step]} ${install.version}…`;
 }
@@ -87,8 +87,8 @@ export function updateConfirmRequest(status: UpdateStatus): ConfirmRequest | nul
     };
   }
   return {
-    title: "Update Staf?",
-    body: `Install Staf ${available.version} and restart the host?`,
+    title: "Update Skishes?",
+    body: `Install Skishes ${available.version} and restart the host?`,
     confirmLabel: "Update and restart",
   };
 }

@@ -1,5 +1,5 @@
-// A fake Slack for tests and verify-staf: Socket Mode over a WebSocket and the few Web API methods
-// that Staf calls. It speaks to one app, keeps everything in memory, and never reaches Slack.
+// A fake Slack for tests and verify-skishes: Socket Mode over a WebSocket and the few Web API methods
+// that Skishes calls. It speaks to one app, keeps everything in memory, and never reaches Slack.
 // Run it on its own with `bun fake-slack.ts --port <n> --bot-token <xoxb-…> --app-token <xapp-…>`.
 import type { Server, ServerWebSocket } from "bun";
 
@@ -13,7 +13,7 @@ export interface FakeSlackMessage {
   text: string;
   blocks: unknown[];
   files?: Array<{ id: string; name: string; mimetype: string; size: number; url_private_download: string }>;
-  /** Every text that this message had, oldest first. Bot messages grow as Staf edits them. */
+  /** Every text that this message had, oldest first. Bot messages grow as Skishes edits them. */
   history: string[];
 }
 
@@ -29,7 +29,7 @@ interface Envelope {
 export class FakeSlack {
   readonly botUserId = "UBOT0001";
   readonly botId = "BBOT0001";
-  readonly botName = "staf-test-bot";
+  readonly botName = "skishes-test-bot";
   readonly messages: FakeSlackMessage[] = [];
   readonly calls: string[] = [];
   /** Envelope IDs that the app acknowledged. */
@@ -66,7 +66,7 @@ export class FakeSlack {
     });
   }
 
-  /** The Web API base URL, for STAF_SLACK_API_BASE. */
+  /** The Web API base URL, for SKISHES_SLACK_API_BASE. */
   get apiBase(): string {
     return `http://127.0.0.1:${this.server.port}/api`;
   }
@@ -291,5 +291,5 @@ if (import.meta.main) {
     appToken: read("app-token") ?? "xapp-fake",
     port: Number(read("port") ?? 0),
   });
-  process.stdout.write(`Fake Slack is ready. STAF_SLACK_API_BASE=${fake.apiBase}\n`);
+  process.stdout.write(`Fake Slack is ready. SKISHES_SLACK_API_BASE=${fake.apiBase}\n`);
 }

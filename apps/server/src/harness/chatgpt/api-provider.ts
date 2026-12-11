@@ -1,4 +1,4 @@
-import type { HarnessInfo, ModelInfo, ModelProviderId } from "@staf/protocol";
+import type { HarnessInfo, ModelInfo, ModelProviderId } from "@skishes/protocol";
 import type { ModelProviderSettings, StoredModelProvider } from "../../model-provider-settings.ts";
 import { MAX_ANTHROPIC_OUTPUT_TOKENS } from "./anthropic-codec.ts";
 import type { ModelCodec } from "./model-codec.ts";
@@ -27,7 +27,7 @@ const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 /**
  * Anthropic models that take `speed: "fast"` on a plain Messages request. The model list does
- * not report fast mode, so Staf names them here.
+ * not report fast mode, so Skishes names them here.
  */
 const ANTHROPIC_FAST_MODELS = new Set(["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"]);
 
@@ -43,7 +43,7 @@ export class ApiModelProvider {
   status(): HarnessInfo {
     const configuration = this.settings.describe(this.id);
     const ready = this.id === "local" ? Boolean(configuration.baseUrl) : configuration.hasKey;
-    return { id: this.id, label: this.label, program: "Staf's own agent loop", signIn: "api", ready, configuration };
+    return { id: this.id, label: this.label, program: "Skishes' own agent loop", signIn: "api", ready, configuration };
   }
 
   configuration(): StoredModelProvider {

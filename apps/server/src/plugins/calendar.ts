@@ -203,7 +203,7 @@ export function describeWhen(window: EventWindow, calendarTimeZone?: string | nu
   return format.formatRange(new Date(start.dateTime), new Date(end.dateTime));
 }
 
-/** The start and end of an event that Staf read from Google. */
+/** The start and end of an event that Skishes read from Google. */
 export function windowOf(event: CalendarEvent): EventWindow {
   if (event.allDay) return { start: { date: event.start }, end: { date: event.end } };
   const zone = event.timeZone ? { timeZone: event.timeZone } : {};

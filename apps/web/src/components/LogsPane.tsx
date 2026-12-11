@@ -1,4 +1,4 @@
-import type { HostLogEntry, HostLogQuery } from "@staf/protocol";
+import type { HostLogEntry, HostLogQuery } from "@skishes/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../store.ts";
 import { Icon } from "./Icon.tsx";

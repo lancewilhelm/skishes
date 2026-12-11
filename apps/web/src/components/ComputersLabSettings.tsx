@@ -1,4 +1,4 @@
-import type { ComputerLab } from "@staf/protocol";
+import type { ComputerLab } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { api } from "../store.ts";
 import { Switch } from "./ConnectionsPane.tsx";
@@ -46,7 +46,7 @@ export function ComputersLabSettings() {
           )}
           {lab.enabled && setup && "packages" in setup && (
             <div className="lab-settings">
-              <p className="field-note">Staf installs these packages on the host. {setup.packages.join(", ")}.</p>
+              <p className="field-note">Skishes installs these packages on the host. {setup.packages.join(", ")}.</p>
               {setup.state === "failed" && <p className="field-note" role="alert">{setup.reason}</p>}
               <div className="computer-actions">
                 <button className="button" type="button" disabled={busy || installing} onClick={() => void change(() => api.installComputer())}>
@@ -55,7 +55,7 @@ export function ComputersLabSettings() {
                 {!installing && <button className="button" type="button" disabled={busy} onClick={() => void change(() => api.computerLab())}>Check packages</button>}
               </div>
               {setup.state !== "installing" && (
-                <p className="field-note">If the host needs administrator approval, run <code>staf computer install</code> in a terminal on that host.</p>
+                <p className="field-note">If the host needs administrator approval, run <code>skishes computer install</code> in a terminal on that host.</p>
               )}
             </div>
           )}

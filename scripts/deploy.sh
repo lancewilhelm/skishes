@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build and install the Staf Linux binary over SSH.
+# Build and install the Skishes Linux binary over SSH.
 set -eu
 
 if [ "$#" -ne 1 ]; then
@@ -21,7 +21,7 @@ esac
 
 binary=$(mktemp)
 trap 'rm -f "$binary"' EXIT
-printf 'Building Staf for %s\n' "$target"
+printf 'Building Skishes for %s\n' "$target"
 bun scripts/build.ts --target "$target" --outfile "$binary"
 
 # Stage on the same filesystem as the destination. An interrupted upload leaves
@@ -29,11 +29,11 @@ bun scripts/build.ts --target "$target" --outfile "$binary"
 ssh -- "$host" '
   set -eu
   mkdir -p "$HOME/.local/bin"
-  staged=$(mktemp "$HOME/.local/bin/.staf.XXXXXXXX")
+  staged=$(mktemp "$HOME/.local/bin/.skishes.XXXXXXXX")
   trap '\''rm -f "$staged"'\'' EXIT
   cat > "$staged"
   chmod 0755 "$staged"
   "$staged" --version
-  mv -f "$staged" "$HOME/.local/bin/staf"
+  mv -f "$staged" "$HOME/.local/bin/skishes"
 ' < "$binary"
-printf 'Installed ~/.local/bin/staf on %s. Run staf service install there to start it.\n' "$host"
+printf 'Installed ~/.local/bin/skishes on %s. Run skishes service install there to start it.\n' "$host"

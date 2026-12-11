@@ -1,4 +1,4 @@
-import type { PersonInviteInfo } from "@staf/protocol";
+import type { PersonInviteInfo } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { acceptInviteAndSignIn, api, dismissInviteToken, loginWithPassword } from "../store.ts";
 import { Icon } from "./Icon.tsx";
@@ -32,7 +32,7 @@ function LoginScreen() {
       <div className="auth-card">
         <div className="auth-brand">
           <SkishIcon size={64} />
-          <h1>Staf</h1>
+          <h1>Skishes</h1>
           <p className="field-note">Sign in with your household account to open your workspace.</p>
         </div>
 
@@ -129,7 +129,7 @@ function InviteSetupScreen({ token }: { token: string }) {
       <div className="auth-card">
         <div className="auth-brand">
           <SkishIcon size={64} />
-          <h1>Staf</h1>
+          <h1>Skishes</h1>
           {loadError ? (
             <p className="field-note error">{loadError}</p>
           ) : !invite ? (

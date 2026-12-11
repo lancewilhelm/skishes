@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join, posix, resolve, sep } from "node:path";
-import type { WorkspaceFile } from "@staf/protocol";
+import type { WorkspaceFile } from "@skishes/protocol";
 
 /** Maximum size for one message attachment (25 MB). */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;

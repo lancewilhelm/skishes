@@ -1,6 +1,6 @@
-import type { SkillScan, SkillScanFinding } from "@staf/protocol";
+import type { SkillScan, SkillScanFinding } from "@skishes/protocol";
 
-// Staf scans a skill before it installs one, because a skill is instructions that agents follow
+// Skishes scans a skill before it installs one, because a skill is instructions that agents follow
 // and scripts that they run. The scan looks for known patterns, in the spirit of Hermes's
 // skills guard: commands that leak secrets or open a remote shell, text that tells the agent
 // to hide things from the person, and hidden characters. It cannot prove that a skill is safe,
@@ -32,8 +32,8 @@ const RULES: Rule[] = [
   {
     severity: "danger",
     pattern:
-      /~\/\.ssh\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws\/credentials|\.netrc\b|\.config\/gcloud|\bsecurity\s+(?:find|dump)-(?:generic|internet)-password|\bdump-keychain\b|\bLogin Data\b|Cookies\.binarycookies|~\/\.staf\b|\.staf\/(?:secrets|people|auth)/i,
-    message: "Reads keys, passwords, cookies, or Staf's own data.",
+      /~\/\.ssh\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws\/credentials|\.netrc\b|\.config\/gcloud|\bsecurity\s+(?:find|dump)-(?:generic|internet)-password|\bdump-keychain\b|\bLogin Data\b|Cookies\.binarycookies|~\/\.skishes\b|\.skishes\/(?:secrets|people|auth)/i,
+    message: "Reads keys, passwords, cookies, or Skishes' own data.",
   },
   {
     severity: "danger",

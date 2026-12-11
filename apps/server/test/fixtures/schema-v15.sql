@@ -1,4 +1,4 @@
--- The Staf database schema at version 15, as Store created it at commit dd20a01.
+-- The Skishes database schema at version 15, as Store created it at commit dd20a01.
 -- Migration tests load it to stand in for an existing host's database.
 CREATE TABLE threads (
           id TEXT PRIMARY KEY,

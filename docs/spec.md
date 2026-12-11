@@ -1,4 +1,4 @@
-# Staf specification
+# Skishes specification
 
 Slices 1–8 and the [post-Slice 6 repair plan](#post-slice-6-repair-plan) are complete.
 [Road to daily use](#road-to-daily-use) lists the next slices, and the
@@ -6,13 +6,13 @@ Slices 1–8 and the [post-Slice 6 repair plan](#post-slice-6-repair-plan) are c
 
 ## Purpose
 
-Staf is a private assistant staff for a household of two people. It has a few named
-agents, and each has its own job, memory, and schedule. You reach them in the Staf app,
-by voice in the app, or in Discord and Slack, where an agent can be its own bot. Staf runs
+Skishes is a private assistant staff for a household of two people. It has a few named
+agents, and each has its own job, memory, and schedule. You reach them in the Skishes app,
+by voice in the app, or in Discord and Slack, where an agent can be its own bot. Skishes runs
 on your own machine (a MacBook or a Linux box now, Docker on Unraid later) and uses the AI
 subscriptions that you already pay for.
 
-Staf replaces the general assistants that a household uses today, such as ChatGPT
+Skishes replaces the general assistants that a household uses today, such as ChatGPT
 (including its always-on "dots"), a Grok-style bot, and Hermes Agent. The jobs it must do
 well are quick questions on the go, briefings and alerts, and long projects that span many
 conversations.
@@ -21,12 +21,12 @@ Agents are quiet by default. An agent watches things or reaches out first only a
 person asks it to, and each agent has a setting for how proactive it is. Riskier or newer
 options sit behind a **Labs** toggle with a clear warning.
 
-Staf is not a coding tool. Any person can still ask an agent to clone a repository into
+Skishes is not a coding tool. Any person can still ask an agent to clone a repository into
 its workspace and have Codex or Claude Code work on it in the background. The agent then
 reports back with a summary and a pull request.
 
-Staf's own [agent loop](#stafs-own-agent-loop) sends the conversation to the selected
-model provider. Staf owns the conversation, schedules, integrations, and approvals, and
+Skishes' own [agent loop](#skishes-own-agent-loop) sends the conversation to the selected
+model provider. Skishes owns the conversation, schedules, integrations, and approvals, and
 runs commands in its sandbox.
 
 ## Principles
@@ -34,7 +34,7 @@ runs commands in its sandbox.
 1. **Simple on the surface.** Every screen shows the result first. Technical details,
    such as tool calls, sources, token use, and the choice of model/provider, stay collapsed
    until someone opens them.
-2. **Provider-agnostic.** Any supported model provider can run any agent or job. Staf owns
+2. **Provider-agnostic.** Any supported model provider can run any agent or job. Skishes owns
    memory, approvals, schedules, and identity.
 3. **Small and light.** One compiled binary and one SQLite file. The host should idle
    at well under 100 MB of memory. Provider subprocesses start only when work needs them.
@@ -44,7 +44,7 @@ runs commands in its sandbox.
 5. **Mac and Linux.** Windows is out of scope. A Docker image for Unraid comes later.
 6. **Quiet by default, proactive on request.** Nothing watches a person's data or
    messages them first unless that person turned it on for that agent.
-7. **Opt-in reach.** Every channel beyond the Staf app, such as a Discord or Slack bot, is
+7. **Opt-in reach.** Every channel beyond the Skishes app, such as a Discord or Slack bot, is
    off until a person connects it, one agent at a time.
 
 ## Concepts
@@ -57,9 +57,9 @@ runs commands in its sandbox.
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without starting an agent. A task with a prompt can also let the agent finish without publishing a report. |
 | **Inbox** | Retired. Agent feeds replaced it. The earlier slices below describe it as it was. |
-| **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds Staf tools and a setup flow. A scheduled task can run a plugin's check as a script. |
-| **Model provider** | A subscription, API service, or local model server that supplies responses to Staf's agent loop. |
-| **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Staf thread. |
+| **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds Skishes tools and a setup flow. A scheduled task can run a plugin's check as a script. |
+| **Model provider** | A subscription, API service, or local model server that supplies responses to Skishes' agent loop. |
+| **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Skishes thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
 | **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** page to Settings and to each agent's settings. Only the host owner can make **Agent computers** available, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
@@ -72,13 +72,13 @@ runs commands in its sandbox.
             │  Agent panel (Profile · Scheduled tasks)     │
             └──────────────────────┬───────────────────────┘
                                    │ HTTP + server-sent events
-   staf (one binary, Bun + TypeScript, Mac or Linux, always on)
+   skishes (one binary, Bun + TypeScript, Mac or Linux, always on)
    ├─ HTTP API and the embedded web app
-   ├─ CLI client (`staf ask`, `staf chat`) that talks to the running host
-   ├─ Store: SQLite in ~/.staf/staf.db
+   ├─ CLI client (`skishes ask`, `skishes chat`) that talks to the running host
+   ├─ Store: SQLite in ~/.skishes/skishes.db
    ├─ Threads, attachments, scheduled tasks, preferences, people
-   ├─ Integrations and Staf tools
-   └─ Staf agent loop: model requests, tool calls, and saved context
+   ├─ Integrations and Skishes tools
+   └─ Skishes agent loop: model requests, tool calls, and saved context
         ├─ ChatGPT subscription via HTTPS
         ├─ Claude subscription via the signed-in Claude Code CLI
         └─ OpenAI-compatible and Anthropic APIs, including a local server
@@ -87,7 +87,7 @@ runs commands in its sandbox.
 ### Repository layout
 
 ```
-staf/
+skishes/
 ├─ packages/protocol   shared types and the platform-neutral API client
 ├─ apps/server         host, model providers, and CLI (compiled to one binary)
 ├─ apps/web            React web app, bundled by Bun and embedded in the binary
@@ -97,20 +97,20 @@ staf/
 ### Data on disk
 
 ```
-~/.staf/                    (override with STAF_HOME)
-├─ staf.db                  SQLite: threads, messages, jobs, inbox, bot connections
+~/.skishes/                    (override with SKISHES_HOME)
+├─ skishes.db                  SQLite: threads, messages, jobs, inbox, bot connections
 ├─ secrets.json             each person's credentials, OAuth tokens, and bot tokens (mode 0600)
 ├─ attachments/<thread-id>/ files attached to messages
-├─ bin/staf                 the `staf` command on PATH during scheduled script runs
+├─ bin/skishes                 the `skishes` command on PATH during scheduled script runs
 ├─ updates/                 a downloaded update while it installs
 ├─ backups/before-<version>/ the database as it was before each update
 ├─ auth/                    ChatGPT sign-in and API provider settings
-├─ logs/                    the host log (host.jsonl) and the service's output (staf.log)
+├─ logs/                    the host log (host.jsonl) and the service's output (skishes.log)
 └─ people/<person-id>/
    ├─ skills/<name>/        the person's skill library; agents read it, and change it with skill_manage
    └─ agents/<agent-id>/
-      ├─ agent.json         settings; outside the sandbox, edited via Staf or `update_my_profile`
-      ├─ AGENTS.md          instructions; outside the sandbox, edited via Staf or `update_my_profile`
+      ├─ agent.json         settings; outside the sandbox, edited via Skishes or `update_my_profile`
+      ├─ AGENTS.md          instructions; outside the sandbox, edited via Skishes or `update_my_profile`
       ├─ avatar.<ext>       the agent's uploaded picture, if it has one
       └─ workspace/         the agent's working folder: notes, scripts, outputs
 ```
@@ -120,7 +120,7 @@ always-on server.
 
 ## Model providers
 
-Staf runs turns in one loop. A provider supplies model discovery, authentication, and
+Skishes runs turns in one loop. A provider supplies model discovery, authentication, and
 responses. The loop saves model context in SQLite and decides which tools to offer.
 
 | Provider | Transport |
@@ -131,33 +131,33 @@ responses. The loop saves model context in SQLite and decides which tools to off
 
 The web app and CLI see normalized events for text, tool activity, and turn outcomes.
 
-## Staf tools and approvals
+## Skishes tools and approvals
 
 The loop calls tools for files, attachments, reactions, image generation, schedules,
-conversation search, memory, skills, secret requests, Gmail, and Calendar. Staf identifies the
+conversation search, memory, skills, secret requests, Gmail, and Calendar. Skishes identifies the
 person and agent from the turn and enforces that agent's current permissions. An action
 that needs approval, such as sending an email, waits until the person answers its card.
 
-Scheduled workspace scripts use `staf tool` with a run token that expires when the
+Scheduled workspace scripts use `skishes tool` with a run token that expires when the
 script ends. Sandboxed scripts reach the tools through a private socket.
 
 ### MCP connections for agents
 
-Staf also acts as an MCP client for tools that people connect. The host owner enables
+Skishes also acts as an MCP client for tools that people connect. The host owner enables
 MCP in **Settings → Integrations** and allows each person in **Settings → People**.
 Both controls start off. An allowed person can connect a public HTTPS MCP server in
 **Integrations** or ask an agent with **Integration setup** to open a private setup
-card in chat. Staf tests the connection before saving it to the person's account.
+card in chat. Skishes tests the connection before saving it to the person's account.
 
 The person grants individual tools to each agent. Agents can propose grants in a
-direct chat. Staf waits for the person to approve the grant and each subsequent tool
+direct chat. Skishes waits for the person to approve the grant and each subsequent tool
 call. Both the host and person settings apply before discovery and each call.
 Pausing access preserves that person's connections and grants. A refresh revokes
 grants for tools that were removed or whose definitions changed.
 
 The outbound client uses Streamable HTTP and supports public and bearer-token
-connections. Staf uses the host secret store for tokens and keeps them outside the
-model, agent workspace, and command environment. Direct chat in Staf is the supported
+connections. Skishes uses the host secret store for tokens and keeps them outside the
+model, agent workspace, and command environment. Direct chat in Skishes is the supported
 entry point. See [MCP servers](agents.md#mcp-servers) for setup.
 
 ## Interface
@@ -204,7 +204,7 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   hidden. An answered request on an older page arrives when the reader scrolls to it, as
   its answer does. The `requests.changed` event carries each changed request, so a card
   updates in place wherever it is.
-- **First run:** Staf makes no agent by itself. A person with no agents sees a short
+- **First run:** Skishes makes no agent by itself. A person with no agents sees a short
   walkthrough instead of the app: a check that a model provider is ready (the host owner
   can open Settings → Providers from it, and a member is asked to have the owner connect
   one), a form for the first agent with a name and "What should it help with?" (which
@@ -217,7 +217,7 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   provider, model, reasoning level, and fast mode that the **New agent** window and the
   walkthrough start with. The choice is saved with the person's preferences as
   `newAgentModel`, so it follows them between devices. While it is unset, or while its
-  provider is not ready, Staf picks as the walkthrough does. `POST /api/agents` without a
+  provider is not ready, Skishes picks as the walkthrough does. `POST /api/agents` without a
   `harness` also uses it. The form can still change the model, and saved agents keep
   their own.
 - **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
@@ -227,7 +227,7 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   leaves one avatar button per agent and a control to expand the sidebar. The current
   agent stays highlighted, and the browser saves the layout choice. Phones have no
   sidebar. They use the roster, described in the next item.
-- **Phone layout.** On a screen 760px wide or narrower, Staf opens to the **roster**, a
+- **Phone layout.** On a screen 760px wide or narrower, Skishes opens to the **roster**, a
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
@@ -258,7 +258,7 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a conversation, the step summary and the status row show the
   elapsed time of the answer.
-- **Turn stats:** Staf records foundational stats for each answer in `staf.db`: duration,
+- **Turn stats:** Skishes records foundational stats for each answer in `skishes.db`: duration,
   time to first token, time to first activity, step count, session action (`new`,
   `resumed`, `handoff`, or `recovered`), model-call turns, reasoning effort, fast mode,
   the resolved model, the stop reason, and token usage and cost when the provider reports
@@ -285,14 +285,14 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   the share of input tokens read from cache. The request body shows the UTF-8 JSON
   sizes of the instructions, turn input, other conversation items, and tool definitions
   before provider formatting and inline image data. Turn input can include context
-  that Staf added for a handoff. Older replies can show their available turn totals.
+  that Skishes added for a handoff. Older replies can show their available turn totals.
   The panel estimates prompt cache warmth from reported reads or writes for the
   current model settings. A blue dot means that the latest reply reported cache
   activity and started less than five minutes ago. An orange-red dot means there is
   no recent evidence of a warm cache. The estimate updates while the panel is open.
-  Staf saves these counts on the host even when the control is off. The setting syncs
+  Skishes saves these counts on the host even when the control is off. The setting syncs
   across the person's devices and is off by default.
-- **Prompt order.** Staf adds the conversation's start time after the agent's own
+- **Prompt order.** Skishes adds the conversation's start time after the agent's own
   instructions and memory so a provider can reuse the preceding text across conversations.
   The start time stays fixed within a provider session. The chat loop sends the enabled
   tools with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
@@ -325,21 +325,21 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   from the same code (`apps/web/src/brand.ts`).
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
-- The CLI covers the same chat: `staf ask "question"` prints one answer, and `staf chat`
+- The CLI covers the same chat: `skishes ask "question"` prints one answer, and `skishes chat`
   opens an interactive conversation.
 - **Messaging connections**: an agent can have a Discord bot, a Slack bot, or both. Each
   bot is a separate app that a person creates in the Discord or Slack developer portal,
   and the agent's **Connections** settings show each app and its status in a collapsed
   card. Opening a card shows setup or management controls. The setup instructions are
   collapsed within the card. A person talks to the agent in a direct message, and each
-  conversation maps to one Staf thread.
+  conversation maps to one Skishes thread.
   Approvals arrive there as well as in the web app, and a connection can also receive the
   agent's scheduled task results. [agents.md](agents.md#discord-and-slack) has the setup.
 
 ## Security
 
-Staf protects its data directory and grants file access to the agent's workspace, home,
-and explicitly configured folders. Staf stages uploaded files in a host-owned directory
+Skishes protects its data directory and grants file access to the agent's workspace, home,
+and explicitly configured folders. Skishes stages uploaded files in a host-owned directory
 and binds them to the user message once the full batch reaches the workspace.
 
 Signing out revokes the current browser session across its tabs. Other sessions
@@ -348,7 +348,7 @@ expires or is revoked. Tabs share a stream only within the same session. The
 host runs turns independently of those connections. Reopening a thread loads
 its current state, including progress from a turn that is still running.
 
-- **Scheduled scripts.** Staf uses the native sandbox on macOS and bubblewrap on
+- **Scheduled scripts.** Skishes uses the native sandbox on macOS and bubblewrap on
   Linux. Scripts can use system tools, keep state in the agent's workspace, and use
   a private temporary directory. Direct network access is blocked. A private socket
   lets each script call its agent's enabled integrations. A quiet poll finishes
@@ -358,21 +358,21 @@ its current state, including progress from a turn that is still running.
   edits within the approved destination and operation.
 - The host listens on loopback by default. Remote access requires a password and
   an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
-- Commands run in Staf's sandbox. The agent's settings and instructions sit outside
+- Commands run in Skishes' sandbox. The agent's settings and instructions sit outside
   the workspace so that shell commands and file tools cannot alter `agent.json` (which
   holds `writableFolders`) or corrupt settings. An agent with `self_profile` enabled can
-  change its own profile fields through Staf's validated `update_my_profile` tool;
+  change its own profile fields through Skishes' validated `update_my_profile` tool;
   interactive chat applies edits immediately, scheduled runs wait for approval, and
   background scripts cannot call it.
-- Secrets for integrations live in the Staf store. Staf handles tool calls itself and
+- Secrets for integrations live in the Skishes store. Skishes handles tool calls itself and
   only passes their permitted results to the model.
 - Email and web content can contain prompt injection. Tools that act on the outside
   world require approval unless a person has granted a standing rule.
 - **Skill installs.** The host contacts GitHub, skills.sh, ClawHub, or an address that a
   person gave only when that person searches for a skill or reviews one to install, and
-  then sends only `staf` as its user agent. See [Skills](#skills).
+  then sends only `skishes` as its user agent. See [Skills](#skills).
 - **Updates.** The host contacts GitHub only after the host owner turns on update checks
-  or presses Check now, and then sends only `staf/<version> (<channel>)` as its user
+  or presses Check now, and then sends only `skishes/<version> (<channel>)` as its user
   agent. Each release manifest is signed with Ed25519, and a download must match the
   signed size and SHA-256. See [Updates](#updates).
 
@@ -391,25 +391,25 @@ from `releases/latest/download/`.
   beside their profile name in the sidebar footer. That sidebar icon shows a check button
   when idle, a spinner while checking or installing, and an update-ready icon when a build
   is available. A check sends `If-None-Match` and treats 304 as no change. It offers the
-  channel's build whenever that build is not the running one. `STAF_DISABLE_UPDATES=1` and
+  channel's build whenever that build is not the running one. `SKISHES_DISABLE_UPDATES=1` and
   source runs turn the updater off.
 - **Install.** Installing from either the sidebar icon or **Settings → Updates** asks for
-  confirmation in Staf's dialog first, with an explicit warning when the target build is
-  older. Installs run only under `staf service` (`STAF_SERVICE` is set), with a writable
-  binary, and never to a build whose schema is older than the database. Staf downloads to
-  `updates/`, checks size and SHA-256, backs up `staf.db` to `backups/before-<version>/`,
-  checks the new binary's `version --json`, keeps the old binary as `staf.previous`,
+  confirmation in Skishes' dialog first, with an explicit warning when the target build is
+  older. Installs run only under `skishes service` (`SKISHES_SERVICE` is set), with a writable
+  binary, and never to a build whose schema is older than the database. Skishes downloads to
+  `updates/`, checks size and SHA-256, backs up `skishes.db` to `backups/before-<version>/`,
+  checks the new binary's `version --json`, keeps the old binary as `skishes.previous`,
   renames the new one into place, and exits so that the service manager starts it.
 - **Running build.** **Settings → Updates** shows the running version with a link to its
   GitHub release for a stable build, or to its commit for a dev build, because each new dev
   build replaces the dev release. The link opens in the owner's browser, so the host makes
   no request for it.
-- **CLI.** `staf update status|check|apply` go through the host. `staf update rollback`
-  runs on the installed binary, swaps `staf.previous` back, and restarts the service. It
+- **CLI.** `skishes update status|check|apply` go through the host. `skishes update rollback`
+  runs on the installed binary, swaps `skishes.previous` back, and restarts the service. It
   refuses when the database is newer than the previous build reads, and names the backup.
 
 The updater is `apps/server/src/updater.ts`, and the release format is
-`apps/server/src/release.ts`. [deployment.md](deployment.md#updating-staf) has the steps.
+`apps/server/src/release.ts`. [deployment.md](deployment.md#updating-skishes) has the steps.
 
 ## Host log
 
@@ -424,7 +424,7 @@ text. Other household members cannot read it.
 - **Errors from providers.** A provider's own reason reaches the person and the log. For
   example, Claude Subscription shows Claude Code's API error text, such as
   `API Error: 400 ...`, instead of a generic message.
-- **Storage.** `logs/host.jsonl` in `STAF_HOME`, one JSON entry per line. At 1 MB, Staf
+- **Storage.** `logs/host.jsonl` in `SKISHES_HOME`, one JSON entry per line. At 1 MB, Skishes
   renames it to `host.1.jsonl` and starts a new file, so the log keeps at most about 2 MB.
   The log never leaves the host.
 
@@ -434,7 +434,7 @@ The log is `apps/server/src/host-log.ts`, and the pane is
 ## Delivery slices
 
 These slices describe the features as they shipped. The newer sections cover agent feeds
-and the move to Staf's own loop.
+and the move to Skishes' own loop.
 
 Each slice is used live before the next one starts.
 
@@ -445,7 +445,7 @@ Each slice is used live before the next one starts.
    - 1d: agents, settings, and cleanup. Done.
      - **Agents are profiles.** An agent is a named assistant with its own
        instructions, workspace, and memory, and a default provider and model. For
-       example, "Staf" for everyday questions and "Paper" for the newspaper.
+       example, "Skishes" for everyday questions and "Paper" for the newspaper.
      - **The pill.** A small pill next to the composer shows the model or provider, and
        the reasoning level and fast mode when they are set, for example "Opus 5.5 ·
        High". It adds the agent's name once there is more than one agent. Its menu picks
@@ -453,7 +453,7 @@ Each slice is used live before the next one starts.
        fast mode for this conversation. A new conversation starts with the agent's
        defaults.
      - **Reasoning levels and fast mode.** Each model lists the levels it offers, and
-       whether it has a fast mode. Staf sends a level or fast mode only when the chosen
+       whether it has a fast mode. Skishes sends a level or fast mode only when the chosen
        model offers it. ChatGPT takes `reasoning.effort` and the `priority` service tier.
        Claude Subscription lists a fixed set of full Claude model IDs, named by
        number, and passes the level to Claude Code as `--effort`, which Claude Code
@@ -461,7 +461,7 @@ Each slice is used live before the next one starts.
        turns fast mode off in print mode. The Anthropic API reads each model's levels
        and adaptive thinking support from `capabilities` in `/v1/models`, and sends
        `output_config.effort` and `thinking: { type: "adaptive" }`. Its fast mode sends
-       `speed: "fast"` on the models that Staf knows take it, because the model list
+       `speed: "fast"` on the models that Skishes knows take it, because the model list
        does not report fast mode. The OpenAI API, OpenRouter, and local models offer no
        levels yet. Fast mode is off by default, because it costs more (see
        [agents.md](agents.md)).
@@ -478,7 +478,7 @@ Each slice is used live before the next one starts.
        - Another model, level, or fast setting on the same provider applies from the next
          message, in the same harness session.
        - Another provider starts a new harness session, because a session cannot move
-         between harnesses. Staf gives the new session the earlier conversation as text,
+         between harnesses. Skishes gives the new session the earlier conversation as text,
          and the thread shows a divider such as "Switched to Claude". The new provider
          sees the earlier questions and answers, but not the details of earlier steps,
          such as command output.
@@ -499,8 +499,8 @@ Each slice is used live before the next one starts.
      - **Clean up the test agents.** The `claude` and `gemini` agents from slice 1 only
        differ by provider. They are removed, and their conversations move to the default
        agent. The agent chips on the new-chat screen are replaced by the pill.
-     - **Deleting a conversation deletes both copies:** Staf's, and the harness's own
-       transcript (Codex and Antigravity in `~/.staf/harness/`, Claude in
+     - **Deleting a conversation deletes both copies:** Skishes', and the harness's own
+       transcript (Codex and Antigravity in `~/.skishes/harness/`, Claude in
        `~/.claude/projects/`).
      - **Harness memory off,** as listed in [memory.md](memory.md).
      - **Light and dark themes.** Settings → Appearance picks System, Light, or Dark,
@@ -531,7 +531,7 @@ Each slice is used live before the next one starts.
 2. **Scheduled tasks, unified Inbox, and agent settings.**
    - 2a: host-synced user preferences and the dedicated agent settings panel. Done.
      - **User-scoped preferences:** Store theme, color palette, font, and sidebar mode in
-       `staf.db` (`GET` and `PATCH /api/preferences`, plus `preferences.changed` live
+       `skishes.db` (`GET` and `PATCH /api/preferences`, plus `preferences.changed` live
        events) so that appearance settings sync across every browser and device, using
        `localStorage` only as a pre-paint cache and migrating older browser-local settings
        once on first connect. The one exception is **Installed app → Extra top
@@ -552,9 +552,9 @@ Each slice is used live before the next one starts.
        chronological list of every thread).
      - **Working time and turn stats:** Show working time and thread age on sidebar
        rows and elapsed time on answers, and store per-answer stats and raw harness usage
-       in `staf.db` (see **Interface**).
+       in `skishes.db` (see **Interface**).
      - **Message attachments:** Store and serve files attached to messages in
-       `~/.staf/attachments/` (`POST /api/threads/:id/attachments`,
+       `~/.skishes/attachments/` (`POST /api/threads/:id/attachments`,
        `POST /api/threads/:id/messages/:messageId/attachments`, `GET /api/attachments/:id`,
        and live `message.attachment` events), attach files from the composer (copied into
        the agent workspace so the harness can read them), and display inline images,
@@ -562,28 +562,28 @@ Each slice is used live before the next one starts.
    - 2c: per-agent scheduled tasks. Done (code); `morning-intel` runs on it.
      - **Scheduled tasks:** Define, pause, edit, delete, and run scheduled tasks per agent
        inside the **Scheduled tasks** tab of that agent's panel (`daily` with optional
-       weekdays, `interval`, or `once`, stored in `scheduled_tasks` in `staf.db`). Each run
+       weekdays, `interval`, or `once`, stored in `scheduled_tasks` in `skishes.db`). Each run
        creates a thread titled `<Task> · <Date>` marked with a schedule clock icon so that
        a person can inspect it and reply to it directly. Scheduled tasks run on Codex or
-       Claude; Staf refuses to schedule a task on Antigravity for now (see
+       Claude; Skishes refuses to schedule a task on Antigravity for now (see
        [decisions.md](decisions.md)), and fast mode stays off unless turned on explicitly.
      - **First live scheduled task:** Port the `morning-intel` skill from Hermes into a
        local agent workspace and run it live.
-3. **The Staf MCP server and memory v1.** Done.
-   - 3a: run tokens, local `/api/mcp` server, `staf mcp-bridge`, adapter wiring across
+3. **The Skishes MCP server and memory v1.** Done.
+   - 3a: run tokens, local `/api/mcp` server, `skishes mcp-bridge`, adapter wiring across
      Codex, Claude (using `--setting-sources ""` + `--strict-mcp-config` because
-     `--safe-mode` ignores `--mcp-config`), and ACP, plus the first Staf tools
+     `--safe-mode` ignores `--mcp-config`), and ACP, plus the first Skishes tools
      (`attach_file` for workspace-to-reply attachment delivery, agent-scoped scheduled
      task tools `list_scheduled_tasks`, `create_scheduled_task`, `update_scheduled_task`,
      and `delete_scheduled_task`, and SQLite FTS5 `conversation_search`). Done.
    - 3b: per-agent memory v1 as designed in [memory.md](memory.md), with `notes` and
-     `profile` blocks in `staf.db`, per-agent character limits and reminder intervals
+     `profile` blocks in `skishes.db`, per-agent character limits and reminder intervals
      (`nudgeInterval`), prompt-injection scanning at both write time and prompt rendering,
      frozen per-thread memory snapshots, the `memory` MCP tool (forcing scheduled runs to
      propose changes), inline proposal review cards in threads and the Inbox, the
-     **Memory** tab in each agent's panel, and the `staf memory` CLI. Done.
+     **Memory** tab in each agent's panel, and the `skishes memory` CLI. Done.
 4. **Gmail and approvals.**
-   - 4a: Person-scoped host secret store (`~/.staf/secrets.json`, mode `0600`), private
+   - 4a: Person-scoped host secret store (`~/.skishes/secrets.json`, mode `0600`), private
      `request_secret` cards (plus `list_secrets` metadata-only lookup), generic blocking
      MCP approvals with inline thread cards and sidebar badges, and **Settings → Secrets**.
      Done.
@@ -593,29 +593,29 @@ Each slice is used live before the next one starts.
      (`gmail_read`: search/read/labels; `gmail_write`: draft plus approval-gated send and
      label updates). Done.
    - 4c: Script-backed and script-gated scheduled tasks (`script` on `scheduled_tasks`,
-     running inside the agent's workspace with `staf tool` on `PATH` and a short-lived
+     running inside the agent's workspace with `skishes tool` on `PATH` and a short-lived
      scoped run token that enforces per-agent tool grants and blocks interactive/write
      tools; quiet skip when stdout is empty), quick per-agent Gmail access toggles in
      **Settings → Integrations**, and automatic idle session resets when an agent's
      enabled tools change. See [automations.md](automations.md). Done.
 5. **People.** Multi-person household accounts with password sign-in (Argon2id + `HttpOnly`
-   session cookies and CLI bearer tokens via `staf auth`), zero-friction loopback access
+   session cookies and CLI bearer tokens via `skishes auth`), zero-friction loopback access
    while only the host owner exists without a password, uniform on-disk folders under
-   `~/.staf/people/<personId>/agents/<agentId>/` (migrating legacy `~/.staf/agents/` on
+   `~/.skishes/people/<personId>/agents/<agentId>/` (migrating legacy `~/.skishes/agents/` on
    startup), strict per-person scoping across SQLite, SSE streams, MCP run tokens,
    scheduled scripts, secrets, and Gmail tokens (with optional inheritance of the host
    owner's Google Cloud OAuth client), owner-only **Settings → People** and one-time
    invite/reset links, **Settings → Account**, and enforcement that only the host owner's
    agents may allow `harnessApps`. Done.
 6. **Reach.**
-   - 6a: Remote access and reverse-proxy hardening (`STAF_HOST`, `STAF_PUBLIC_URL`,
-     `STAF_ALLOWED_HOSTS`, `X-Forwarded-Host`/`X-Forwarded-Proto` and cross-site `Origin`
+   - 6a: Remote access and reverse-proxy hardening (`SKISHES_HOST`, `SKISHES_PUBLIC_URL`,
+     `SKISHES_ALLOWED_HOSTS`, `X-Forwarded-Host`/`X-Forwarded-Proto` and cross-site `Origin`
      checks, refusal to expose non-loopback or remote requests before a password is set,
-     and `STAF_PUBLIC_URL`-aware invite links), plus the installable PWA
+     and `SKISHES_PUBLIC_URL`-aware invite links), plus the installable PWA
      (`manifest.webmanifest`, locally bundled PNG and SVG icons, lightweight `/sw.js`
      service worker that never caches `/api/`, and mobile safe-area layout polish). Done.
    - 6b: Self-hosted Web Push notifications (host-generated P-256 VAPID keypair stored in
-     `secrets.json`, RFC 8291 `aes128gcm` + RFC 8292 VAPID delivery directly from Staf with
+     `secrets.json`, RFC 8291 `aes128gcm` + RFC 8292 VAPID delivery directly from Skishes with
      zero external dependencies or third-party push relays, per-person push subscriptions
      and preferences in SQLite v15, **Settings → Notifications** with per-device toggles
      and test push, and service-worker click routing into the matching thread). Done.
@@ -636,12 +636,12 @@ records the commit and the check for each one. In short:
   in a reply load only when the reader asks.
 - **Long threads (findings 14–16).** Dividers, startup loading, and sending a message
   no longer repeat work in proportion to the thread's length.
-- **The host stays running as a service.** `staf service install` uses launchd on macOS
-  and a systemd user unit on Linux. Both restart Staf after a crash. On Linux,
+- **The host stays running as a service.** `skishes service install` uses launchd on macOS
+  and a systemd user unit on Linux. Both restart Skishes after a crash. On Linux,
   enable lingering to start at boot and keep running after logout.
 - **Scheduled scripts on Linux.** Bubblewrap gives a script its own filesystem and
   network namespaces. It can write to its workspace and use a temporary folder.
-  Staf exposes its allowed tools through a socket for that run. Staf otherwise blocks
+  Skishes exposes its allowed tools through a socket for that run. Skishes otherwise blocks
   scheduled scripts unless the host owner explicitly allows unsandboxed scripts.
 
 **Planned network permissions for jobs.** A person can approve a public
@@ -660,60 +660,60 @@ Saved script output and retries follow the same reporting decision.
 
 ### Road to daily use
 
-Both people in the household start using Staf every day after slices 7 and 8. At that
+Both people in the household start using Skishes every day after slices 7 and 8. At that
 point the host runs as a service on the owner's MacBook or Linux box.
 
 7. **Google Calendar.** Agents can read a person's calendar and propose changes, which
    wait for approval like a Gmail send. It reuses the person's Google OAuth client from
    Gmail and is off for each agent until a person allows it. Done:
    - Each person has one Google connection. What they granted is a set of Google services
-     (Gmail, Google Calendar), which Staf derives from the token's scopes. Adding a service
+     (Gmail, Google Calendar), which Skishes derives from the token's scopes. Adding a service
      uses incremental consent (`include_granted_scopes`), so the person keeps what they
      granted before. **Settings → Integrations** shows one Google card with each service,
      whether it is granted, and its agent checkboxes.
    - `calendar_read` lists calendars, lists events in a time range with an optional text
      search, and reads one event. Event text carries the untrusted-content notice.
      `calendar_write` creates, changes, and deletes events. Each change waits for an
-     approval card with the event's title, time, calendar, and guests. Staf sends
+     approval card with the event's title, time, calendar, and guests. Skishes sends
      `sendUpdates=none` unless the approved request says to notify the guests.
    - Scheduled scripts can read Calendar through the agent's grant and cannot change it.
      Disconnecting Google or deleting a person removes Calendar with Gmail.
-   - `STAF_GOOGLE_API_BASE` points a host at a fake Google. The verify-staf skill's
-     [Calendar recipe](../.claude/skills/verify-staf/features/calendar.md) uses it for a
+   - `SKISHES_GOOGLE_API_BASE` points a host at a fake Google. The verify-skishes skill's
+     [Calendar recipe](../.claude/skills/verify-skishes/features/calendar.md) uses it for a
      real Codex turn that reads events and proposes one that waits for approval.
 8. **Discord and Slack connections.** A person can connect any agent to its own Discord
    bot, Slack bot, or both, as described under **Messaging connections**. Nothing is
    connected by default. Done:
    - A connection belongs to one person, one agent, and one platform. The `connections`
      table holds its settings, `connection_conversations` maps each platform conversation
-     to a Staf thread, and `connection_events` records handled event IDs for seven days.
+     to a Skishes thread, and `connection_events` records handled event IDs for seven days.
      The bot tokens live in `secrets.json` under the person, never in the database.
-   - Staf opens its own connections, so the host needs no public address. Discord uses the
+   - Skishes opens its own connections, so the host needs no public address. Discord uses the
      Gateway WebSocket with only the `DIRECT_MESSAGES` intent, plus REST through `fetch`.
      Slack uses Socket Mode with an app-level token, plus the Web API with the bot token.
      There is no Discord or Slack SDK. Both sit behind one `MessagingAdapter` interface
      (`apps/server/src/messaging/`), and one `ConnectionService` turns their events into
      turns.
    - Only the linked account can use a bot. A new connection shows a one-time code, and
-     the account that sends the code in a direct message becomes the linked one. Staf
+     the account that sends the code in a direct message becomes the linked one. Skishes
      ignores everyone else and logs their user ID without the text.
    - On Slack, a new direct message starts a thread, and replies in its Slack thread
      continue it. On Discord, a plain message continues the latest thread, `/new` starts a
      fresh one, and a reply to an older answer continues that answer's thread. Threads that
      start in a bot show a Discord or Slack mark in the web app.
-   - Answers stream into one message that Staf edits at most every 1.5 seconds. The last
+   - Answers stream into one message that Skishes edits at most every 1.5 seconds. The last
      edit has the full answer and a one-line step summary, and long answers split at the
      platform's limit. Inbound images and files become attachments.
    - Approval cards in a bot conversation have **Approve** and **Reject** buttons and also
      appear in the web app. Answering in either place settles both.
    - **Send scheduled task results** delivers the agent's finished scheduled tasks to the
      bot's direct message. It is off by default.
-   - Staf ignores events that it already handled, reconnects with backoff, and resumes the
+   - Skishes ignores events that it already handled, reconnects with backoff, and resumes the
      Discord session. Turning a connection off, removing it, deleting its agent, or
      deleting its person closes its socket.
-   - `STAF_DISCORD_API_BASE` and `STAF_SLACK_API_BASE` point a host at fake servers. The
-     tests use them, and so does the verify-staf skill's
-     [messaging recipe](../.claude/skills/verify-staf/features/messaging.md), which ran a
+   - `SKISHES_DISCORD_API_BASE` and `SKISHES_SLACK_API_BASE` point a host at fake servers. The
+     tests use them, and so does the verify-skishes skill's
+     [messaging recipe](../.claude/skills/verify-skishes/features/messaging.md), which ran a
      real Codex turn with a streamed reply and an approval answered from the bot.
    - **Planned:** files that the agent sends with `attach_file` stay in the web app and do
      not reach Discord or Slack. A message that arrives while the agent is still answering
@@ -733,8 +733,8 @@ After daily use starts, real use decides the order of the following work:
   [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
-  and push into its workspace and work on it in the background. Each person gives Staf
-  their own Git credentials. Staf shows no coding interface. The agent reports a summary
+  and push into its workspace and work on it in the background. Each person gives Skishes
+  their own Git credentials. Skishes shows no coding interface. The agent reports a summary
   and a pull request in the thread.
 - **Shared provider sign-in in Labs**, which would let other people in the household use the owner's
   Antigravity sign-in. Google's terms forbid sharing one entitlement across people, so the
@@ -742,7 +742,7 @@ After daily use starts, real use decides the order of the following work:
 - **Per-person provider accounts.** The household mixes accounts: a shared family plan
   where one exists, and each person's own sign-in otherwise.
 - **Voice in the app** (see the product backlog).
-- **Failover when a plan hits its limit.** Staf already switches providers during a
+- **Failover when a plan hits its limit.** Skishes already switches providers during a
   thread. It should do so on its own when a provider reports a usage limit, and say so in
   the thread.
 - **Importing memory** from ChatGPT and Hermes Agent.
@@ -751,22 +751,22 @@ After daily use starts, real use decides the order of the following work:
 [Open questions](open-questions.md) lists the questions that daily use should settle,
 such as what a long project is.
 
-### Staf's own agent loop
+### Skishes' own agent loop
 
-Staf runs every agent through its own loop. See [decisions.md](decisions.md).
+Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
 
 1. **Sign-in and plain chat.** Done:
    - The `chatgpt` provider is labeled "ChatGPT". It signs in with
-     a device code under **Settings → Providers** or with `staf login chatgpt`. The tokens
+     a device code under **Settings → Providers** or with `skishes login chatgpt`. The tokens
      live in `auth/chatgpt.json` (mode `0600`), outside `secrets.json`, so that no agent
-     can list or use them. Staf refreshes them itself, with one refresh at a time, and
+     can list or use them. Skishes refreshes them itself, with one refresh at a time, and
      saves the new refresh token that OpenAI returns each time.
    - The sign-in, the endpoint, and the request shape follow Hermes Agent's ChatGPT
-     backend, with `originator: staf`. A turn sends the current context with `store: false`
+     backend, with `originator: skishes`. A turn sends the current context with `store: false`
      and streams the answer and the reasoning summary. The model, the reasoning level,
      fast mode, and interruption work.
    - Each session's items, including the model's encrypted reasoning, are rows in the
-     `loop_items` table of `staf.db`. Deleting the conversation deletes these items.
+     `loop_items` table of `skishes.db`. Deleting the conversation deletes these items.
      A session whose items are gone starts over with the conversation as text.
 2. **Commands and files.** Done:
    - The loop offers Hermes Agent's core tools by their names: `terminal`, `read_file`,
@@ -780,7 +780,7 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      code), while a 429 for the plan's usage limit fails the turn at once. Rejected image or reasoning items in history are stripped and healed in
      SQLite once the retried request succeeds. When a feed reaches 80% of its compaction
      budget (or 75% of its context window, whichever is lower) or a thread reaches 75% of
-     its context window, the loop appends a one-line `[Staf: context ...]` cue to the latest
+     its context window, the loop appends a one-line `[Skishes: context ...]` cue to the latest
      user or post-tool item (never to the system prompt) so that the agent can save durable
      facts to `memory` before compaction. If a turn hits a context-length overflow (`413`,
      `context_length_exceeded`, or a pre-output stream overflow error), the loop compacts
@@ -794,27 +794,27 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
      native-loop providers carries over the session's structured `loop_items` with
      provider-specific reasoning items stripped, falling back to plain-text handoff when an
      opaque provider compaction checkpoint or a newer summary card is present.
-   - `terminal` runs each command in a fresh shell in Staf's sandbox: Seatbelt on macOS
+   - `terminal` runs each command in a fresh shell in Skishes' sandbox: Seatbelt on macOS
      and bubblewrap on Linux, as for scheduled scripts. The command sees system folders,
      Homebrew, and `/etc` read-only. It can read and write the agent's workspace, its home
      folder (`agents/<id>/home/`, which is `$HOME`), the folders that it was granted, and a
-     temporary folder for the turn. The host user's files, Staf's data, and other agents
+     temporary folder for the turn. The host user's files, Skishes' data, and other agents
      are absent. A `cd` or an exported variable does not carry over to the next command.
      Anything that a command leaves running is stopped when the command ends. When a
-     command's output exceeds the inline head-and-tail window, Staf spills up to 10 MiB of
+     command's output exceeds the inline head-and-tail window, Skishes spills up to 10 MiB of
      the full output into a file in the turn's temporary folder and prints its path so that
      `read_file` and `search_files` can inspect the omitted lines during that turn.
    - With the agent's network off, sandboxed commands have no network. With it on,
-     the sandbox routes HTTP requests and HTTPS tunnels through Staf's proxy.
+     the sandbox routes HTTP requests and HTTPS tunnels through Skishes' proxy.
    - Packages that the agent installs (`python3 -m venv ~/venv`, `pip install --user`,
      `npm install`) stay in its home folder or workspace between turns.
-   - The file tools run in Staf's process, within the workspace, the home folder (`~/`),
+   - The file tools run in Skishes' process, within the workspace, the home folder (`~/`),
      the turn's temporary folder, and the granted folders. They resolve symbolic links first,
      so a link cannot lead outside. `patch` replaces exact text that must be unique unless
      `replace_all` is set.
    - If the host has no sandbox (Linux without a working bubblewrap), `terminal` refuses
      each command and says why. The file tools still work.
-3. **Staf's tools in the loop.** Done. The loop offers attachments, scheduled tasks,
+3. **Skishes' tools in the loop.** Done. The loop offers attachments, scheduled tasks,
    conversation search, memory, private secret requests, Gmail, and Google Calendar as
    native tools. The host passes the current turn directly to the tool service, which
    enforces permissions and approvals. A tool that asks
@@ -829,11 +829,11 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
    into the agent's workspace, and attaches it to the reply automatically across any model
    provider. The loop stores references to the files
    in the conversation's attachment store. A model can request several tools at once.
-   Staf runs up to four consecutive read-only calls in parallel. Commands, writes, and
+   Skishes runs up to four consecutive read-only calls in parallel. Commands, writes, and
    requests for approval or private input run one at a time. Near the model's context
    limit, ChatGPT returns an encrypted summary that the loop reuses on later requests.
-   The visible conversation and its attachments stay available in Staf.
-5. **Access and network.** Done. New agents have command networking on by default. Staf
+   The visible conversation and its attachments stay available in Skishes.
+5. **Access and network.** Done. New agents have command networking on by default. Skishes
    routes their commands through a proxy that allows public internet access and
    blocks private, loopback, and host interface addresses. A signed-in person can take
    their agent's commands offline in **Profile → Access**. The host owner can grant a
@@ -842,23 +842,23 @@ Staf runs every agent through its own loop. See [decisions.md](decisions.md).
    with full access runs commands as the host user whenever its network is on.
 6. **More providers.** Done. The host owner can configure OpenAI, Anthropic, and OpenRouter
    API keys and an OpenAI-compatible local model server under **Settings → Providers**.
-   They use the same Staf loop for streaming, history, and tool calls. Staf sends keys to
+   They use the same Skishes loop for streaming, history, and tool calls. Skishes sends keys to
    the configured provider from the host process and stores them separately from agent
    secrets. The **Claude Subscription** provider also uses this loop. It starts
    the official Claude Code CLI with its own sign-in and sends the conversation and tool
-   definitions on each request. Staf executes the calls and saves their results. Claude Code
+   definitions on each request. Skishes executes the calls and saves their results. Claude Code
    runs without its built-in tools or session persistence and with fast mode off.
-7. **Retire the old runtimes.** Done. Staf removed the Codex, Antigravity, and Claude
+7. **Retire the old runtimes.** Done. Skishes removed the Codex, Antigravity, and Claude
    Code agent adapters and their MCP bridge. The Claude Subscription model client still
    uses Claude Code. At startup, Codex and Antigravity assignments move to ChatGPT,
-   and Claude Code assignments move to Claude Subscription. Staf resets model choices and
+   and Claude Code assignments move to Claude Subscription. Skishes resets model choices and
    starts a new session with recent conversation history. It keeps saved conversations,
    workspaces, scheduled tasks, and legacy transcript files. See the
    [upgrade guide](deployment.md#upgrading-from-the-old-runtimes) for sign-in and backups.
 
 ### Daily-use conversations
 
-Start by using Staf's own loop on the live host for regular chats and quiet checks.
+Start by using Skishes' own loop on the live host for regular chats and quiet checks.
 Check that routine email polls stay quiet and actionable reports reach the Inbox.
 Thread renaming makes it easier to find conversations that are worth keeping.
 
@@ -873,7 +873,7 @@ Inbox and the two sidebar modes.
 
 - **Feed.** Choosing an agent opens its feed. The feed is a chat, and it also collects the
   agent's updates as cards, so it reads like an interactive feed. The feed is never
-  settled. When it grows long, Staf compacts it (see **Compaction** below) and keeps its
+  settled. When it grows long, Skishes compacts it (see **Compaction** below) and keeps its
   visible history.
 - **Feed model.** The feed answers with the agent's model settings: the provider, model,
   reasoning level, and fast mode under **Model** in the agent's **Profile**. Its message
@@ -883,7 +883,7 @@ Inbox and the two sidebar modes.
   removing the feed's messages, cards, attachments, and pending proposals. The next message
   starts a fresh model session with the feed's current model settings. A person can clear
   the feed once the current answer or summary finishes.
-- **Threads.** A thread records where it started: fresh in Staf, from a Discord or Slack
+- **Threads.** A thread records where it started: fresh in Skishes, from a Discord or Slack
   conversation, from a scheduled task, or from a message in another conversation. A
   thread that started from a message links back to that message, and the message links
   to the thread.
@@ -902,9 +902,9 @@ Inbox and the two sidebar modes.
   characters. A thread from another agent leaves out the sender's name, because its avatar
   shows the sender. In **Settings → Conversations → Thread titles**, the host owner can pick a
   title model: a provider that can make a one-off request (`writesTitles` on the provider's
-  status) and one of its models. After a thread's first answer, Staf sends that model the
+  status) and one of its models. After a thread's first answer, Skishes sends that model the
   first message and the start of the answer (up to 2,000 characters each), and uses the
-  answer's first line as the title. Staf keeps the first-message title when no model is set,
+  answer's first line as the title. Skishes keeps the first-message title when no model is set,
   when the request fails or takes longer than 30 seconds, or when the person renamed the
   thread meanwhile. Scheduled runs keep their `<Task> · <Date>` titles. The setting is
   stored in `host_settings` under `titles`, and it is off by default.
@@ -916,7 +916,7 @@ Inbox and the two sidebar modes.
 - **Threads tab.** The Threads tab lists every thread for the agent, with where each one
   started, in four sections:
   - **Open**: the person's conversations. A scheduled run or a message from another agent
-    joins them once the person writes in it (Staf records the first time as `repliedAt` on
+    joins them once the person writes in it (Skishes records the first time as `repliedAt` on
     the thread) or while it waits for the person.
   - **Scheduled runs**: the other runs, with one collapsed row per task. The row shows the
     task's name, how many runs it has, and the newest run's time. Opening it lists the runs,
@@ -926,7 +926,7 @@ Inbox and the two sidebar modes.
     appear in the feed.
 
   A thread that another agent started shows that agent's avatar in place of the origin icon,
-  in every thread list and in the thread's header, beside the answering agent's avatar. Staf
+  in every thread list and in the thread's header, beside the answering agent's avatar. Skishes
   records the sending agent on each message that another agent wrote (`fromAgentId`), and the
   thread takes the first one. In the thread, each agent's messages show its avatar, name, and
   time, and the sending agent's messages sit on the left. The person's own messages stay on
@@ -962,29 +962,29 @@ Inbox and the two sidebar modes.
   - `conversation_search` finds messages across the agent's threads, and a new
     `read_thread` tool pages through one thread's messages. Both see only the person's
     own threads with that agent, and the **Conversation search** setting in the agent's
-    **Tools** tab turns both on or off. When conversation search is on, Staf tells the
+    **Tools** tab turns both on or off. When conversation search is on, Skishes tells the
     agent to look up past preferences before it gives advice that depends on the
     person's tastes. It also tells the agent to read the threads that search found before
     it answers with details such as a count, a date, or the latest value, and to keep
     searching for a count until no new items turn up.
 - **Existing threads** stay threads under their agent, and each feed starts empty. The
   Inbox and Thread list preference is retired.
-- **Compaction.** Staf keeps a feed going as it approaches the model's context limit.
-  - Staf's own loop reports how full the context is after each turn: the last request's
+- **Compaction.** Skishes keeps a feed going as it approaches the model's context limit.
+  - Skishes' own loop reports how full the context is after each turn: the last request's
     input and output tokens, and the model's context window when the provider says it
     (ChatGPT's catalog, or a model list's `context_length`, `max_input_tokens`,
     `max_model_len`, or `max_context_length`).
-  - After a feed turn that resumed its session, Staf compares that count with the budget:
+  - After a feed turn that resumed its session, Skishes compares that count with the budget:
     a share of the window (60% by default), or a token count (100,000 by default) when the
     window is unknown. A new session's first turn never compacts, because it already
     carries the summary and the recent messages.
-  - Past the budget, Staf writes a summary in the background with the feed's own model,
+  - Past the budget, Skishes writes a summary in the background with the feed's own model,
     without tools. The summary merges the previous summary with the messages since it. A
-    request reads at most 200,000 characters of messages, so Staf summarizes a longer stretch
+    request reads at most 200,000 characters of messages, so Skishes summarizes a longer stretch
     in parts, oldest first, and each request merges its part into the summary so far. Past
     eight parts, the oldest messages are left out. The instructions ask the model to keep
     lasting facts about the person, such as names, health limits, allergies, and standing
-    preferences, even when they came up in passing. Staf posts it as a summary card, which the feed shows as an **Earlier messages
+    preferences, even when they came up in passing. Skishes posts it as a summary card, which the feed shows as an **Earlier messages
     summarized** divider that opens to the text. Summary cards stay out of the sidebar
     preview, the feed's updates, and the earlier conversation that a new session receives.
   - Then the feed's next turn starts a new session with a fresh memory block. Its first
@@ -1012,12 +1012,12 @@ Build it in two stages:
 ### Widgets and saved pages
 
 A person asks an agent for a chart, a filterable table, or a task board, and uses it in
-Staf. Staf builds this in two stages. A widget lives inside one reply. A saved page belongs to an agent and can keep its own data.
+Skishes. Skishes builds this in two stages. A widget lives inside one reply. A saved page belongs to an agent and can keep its own data.
 
 | | Widget | Saved page |
 |---|---|---|
 | Where it lives | Inside one reply | On its agent, in the **Pages** tab |
-| Its data | Written into the HTML when the agent makes it | Records that Staf stores, which the page and the agent both read and change |
+| Its data | Written into the HTML when the agent makes it | Records that Skishes stores, which the page and the agent both read and change |
 | How it changes | The agent sends a new widget | The person uses the page, or asks the agent to change it |
 | Example | "Chart my spending this month" | A task board |
 
@@ -1029,27 +1029,27 @@ app shows the page inside the reply instead of a download card. The page stays w
 reply, so it is still there when the person reopens the thread. The agent describes the
 widget in its reply text, which is what the CLI and messaging apps show.
 
-Every HTML file that Staf serves, from an attachment or from a workspace, runs in a
+Every HTML file that Skishes serves, from an attachment or from a workspace, runs in a
 sandbox:
 
 - The response has a `Content-Security-Policy` with `sandbox allow-scripts allow-forms`,
   so the page runs in an opaque origin even when someone opens its address in a new tab.
-  It cannot read Staf's session cookie or call Staf's API.
+  It cannot read Skishes' session cookie or call Skishes' API.
 - The policy allows inline scripts, inline styles, and `data:` and `blob:` images and
   fonts. It blocks `fetch`, remote images, remote scripts, and form submissions. The page
   can still handle a form's `submit` event in JavaScript.
 - The web app embeds the page in an `iframe` with `sandbox="allow-scripts allow-forms"`.
-  Staf adds a short script that reports the page's height so that the frame fits its
+  Skishes adds a short script that reports the page's height so that the frame fits its
   content. The script also reports when the pointer enters or leaves the page, so the web
   app can show the widget's buttons even when the browser runs the frame in its own process.
 
 A widget sits on the reply like the text around it, with no border, background, or
-caption. Staf adds a style sheet to every page that it serves. The sheet defines Staf's
-colors as `--staf-*` variables (`--staf-text`, `--staf-muted`, `--staf-line`,
-`--staf-surface`, `--staf-accent`, and `--staf-link`) and sets the page's default text
+caption. Skishes adds a style sheet to every page that it serves. The sheet defines Skishes'
+colors as `--skishes-*` variables (`--skishes-text`, `--skishes-muted`, `--skishes-line`,
+`--skishes-surface`, `--skishes-accent`, and `--skishes-link`) and sets the page's default text
 color, font, and `color-scheme`. Its rules have no specificity, so the page's own styles
 win. The agent leaves the page background transparent and uses these colors, so the
-widget matches Staf's light or dark theme. Buttons to open the page in a new tab and to
+widget matches Skishes' light or dark theme. Buttons to open the page in a new tab and to
 download it appear just under the widget's bottom-right corner when the person points at
 the widget, and they always show on touch screens. They sit outside the page so that they
 never cover its own controls. The usual chat spacing starts below the buttons.
@@ -1060,11 +1060,11 @@ never cover its own controls. The usual chat spacing starts below the buttons.
 
 The first check is a filterable table that an agent makes in a thread. Filter the rows,
 reload the thread, and check that the table still works. Then check that the page cannot
-call Staf's API and that only the person who owns the thread can load it.
+call Skishes' API and that only the person who owns the thread can load it.
 
 #### Pages
 
-A page is a small web app that Staf hosts for one agent. Open it from the agent's **Pages**
+A page is a small web app that Skishes hosts for one agent. Open it from the agent's **Pages**
 tab, next to **Feed** and **Threads**. On a phone, **All pages** also shows pages across
 agents. Both grids use the latest saved HTML for each thumbnail. The browser draws the
 HTML and inline styles without running scripts or loading the page's records. A page that
@@ -1075,40 +1075,40 @@ name, and its **Chat**, **Source**, and **History** buttons. New links use
 `/a/<agent>/pages/<slug>`. Existing `/a/<agent>/apps/<slug>` links still open the same page.
 
 **Reply cards.** An agent can put `[Page name](/a/<agent>/pages/<slug>)` in a Markdown
-paragraph by itself in a feed or thread reply. Staf turns the link into a card with the
+paragraph by itself in a feed or thread reply. Skishes turns the link into a card with the
 page's current name and thumbnail. If the page is unavailable, the reply shows the link.
 The CLI and messaging apps still receive the original reply text.
 
 Each page in its agent's grid has **Rename** and **Delete** in its menu. Rename sets the
 display name and keeps the page's address, source, versions, and records. Delete asks for
-confirmation, removes the page from Staf, and deletes its versions and records. Staf keeps
+confirmation, removes the page from Skishes, and deletes its versions and records. Skishes keeps
 the workspace files and chat. The slug stays reserved so that an old link never opens a
 different page. To use the source again, create a page with a new slug.
 
 **Workspace source.** Save the page in the agent's workspace at `apps/<slug>/index.html`.
-The slug uses lowercase letters, digits, and hyphens. Staf uses the HTML `<title>` as the
+The slug uses lowercase letters, digits, and hyphens. Skishes uses the HTML `<title>` as the
 display name until the person renames the page. The agent makes and changes the page with
 its file tools. Put all the code in `index.html`, because the sandbox blocks requests for
 other files.
 
-**Versions.** Staf saves a version of `index.html` in `staf.db` whenever it changes:
+**Versions.** Skishes saves a version of `index.html` in `skishes.db` whenever it changes:
 
-- After every agent turn, Staf compares each page's file with its latest version and saves
+- After every agent turn, Skishes compares each page's file with its latest version and saves
   the ones that differ. The version names the agent and the request.
-- When the person saves the source in Staf, Staf saves a version under their name. The save
-  names the version that the edit started from, and Staf refuses it when the agent changed
+- When the person saves the source in Skishes, Skishes saves a version under their name. The save
+  names the version that the edit started from, and Skishes refuses it when the agent changed
   the file in the meantime, so neither edit is lost.
 - **History** lists the versions. The person can open an old version and restore it.
   A restore writes that version back to the file and saves it as a new version, so it can
   be undone too.
 
-Staf does not use git for this. Staf would have to run git in a folder that the agent can
+Skishes does not use git for this. Skishes would have to run git in a folder that the agent can
 write to, and git's hooks and configuration in that folder would let a misled agent run
-commands outside its sandbox. Versions in `staf.db` also go into the backup that Staf
+commands outside its sandbox. Versions in `skishes.db` also go into the backup that Skishes
 makes before each update.
 
-**Data.** Staf stores each page's data as collections of JSON records, such as `cards`, in
-`staf.db` under the person, the agent, and the page's slug. A record is a JSON object with an
+**Data.** Skishes stores each page's data as collections of JSON records, such as `cards`, in
+`skishes.db` under the person, the agent, and the page's slug. A record is a JSON object with an
 `id`, its data, and the times that it was made and last changed:
 
 ```ts
@@ -1116,34 +1116,34 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
 ```
 
 - A collection name uses lowercase letters, digits, `_`, and `-`, up to 40 characters. A
-  record ID is up to 100 characters, and Staf makes one when a write leaves it out. A
+  record ID is up to 100 characters, and Skishes makes one when a write leaves it out. A
   record's data is at most 64 KB of JSON. A page holds at most 10,000 records and 20 MB of
   record data. The agent's list tool returns at most 200 records at a time.
 - A write replaces the whole record. The last write wins.
-- The page uses the bridge that Staf adds to every saved page as `window.staf`:
+- The page uses the bridge that Skishes adds to every saved page as `window.skishes`:
 
   ```js
-  const cards = await staf.records.list("cards");          // AppRecord[], oldest first
-  const card = await staf.records.put("cards", { title: "Taxes", column: "todo" });
-  await staf.records.put("cards", { ...card.data, column: "done" }, card.id);
-  await staf.records.delete("cards", card.id);
-  staf.records.onChange((collection) => render());          // after any write, from anywhere
+  const cards = await skishes.records.list("cards");          // AppRecord[], oldest first
+  const card = await skishes.records.put("cards", { title: "Taxes", column: "todo" });
+  await skishes.records.put("cards", { ...card.data, column: "done" }, card.id);
+  await skishes.records.delete("cards", card.id);
+  skishes.records.onChange((collection) => render());          // after any write, from anywhere
   ```
 
-  Each call goes to the web app, which calls Staf's API for the page that it shows. The page
+  Each call goes to the web app, which calls Skishes' API for the page that it shows. The page
   never names its agent or slug, so it reaches only its own records. While the person views
   an old version from **History**, the bridge only reads.
-- The bridge works only for the page that Staf loaded. Each time the web app loads the
-  frame, it puts a new random token in the frame's address, and Staf writes that token
+- The bridge works only for the page that Skishes loaded. Each time the web app loads the
+  frame, it puts a new random token in the frame's address, and Skishes writes that token
   into the bridge script. The bridge sends the token to the web app with a private
   message channel, and every request, answer, and change notice uses that channel. When
   the page goes to another address, such as through a link, the new page has neither the
   token nor the channel, so it cannot reach the records.
 - The agent uses the `app_records` tools: `app_records_list` (the collections and their
   counts, or the records in one collection), `app_records_put`, and `app_records_delete`.
-  A scheduled script can call them through `staf tool`. Dragging a card and saying "move
+  A scheduled script can call them through `skishes tool`. Dragging a card and saying "move
   the dentist card to Done" change the same record, and an open page hears about both.
-- The page runs in the same sandbox as a widget: no network access, no Staf session, and
+- The page runs in the same sandbox as a widget: no network access, no Skishes session, and
   no credentials. When a dashboard needs Gmail data, a scheduled task writes that data
   into the page's records, so approvals stay in the agent loop.
 - Records are not part of a page's versions. Restoring an old page keeps today's data.
@@ -1151,7 +1151,7 @@ interface AppRecord { id: string; data: Record<string, unknown>; createdAt: numb
 
 Pages open in the web app. The CLI and messaging apps reach page data through the agent.
 
-Staf shipped pages in three pull requests, each checked in the running app before the next:
+Skishes shipped pages in three pull requests, each checked in the running app before the next:
 
 1. **Pages and versions.** The **Pages** tab, hosting, versions after each
    turn, **History** with preview and restore, and a page that reloads when the agent
@@ -1171,12 +1171,12 @@ Later work, after real use:
 - Agent runs that a change in a page starts, using scheduled task triggers.
 - A home page for each person that shows pages from several agents.
 - Pages that several people in the household share, such as a grocery list. Today every
-  page, like everything else in Staf, belongs to one person.
+  page, like everything else in Skishes, belongs to one person.
 
 ### Agent profile and fleet management
 
 An agent can maintain its own profile and, when a person grants permission, build and
-audit other agents for that person. Staf builds this in three slices, each used live
+audit other agents for that person. Skishes builds this in three slices, each used live
 before the next:
 
 1. **Edit own profile. Built.** The `self_profile` capability starts enabled on every
@@ -1185,7 +1185,7 @@ before the next:
      (`AGENTS.md`), available model providers, tool catalog, and avatar options. It is
      read-only and also works in scheduled scripts.
    - `update_my_profile` updates any combination of `name`, `avatar`, `instructions`,
-     `harness`, `model`, `effort`, `fast`, `network`, `memory`, and `tools`. Staf
+     `harness`, `model`, `effort`, `fast`, `network`, `memory`, and `tools`. Skishes
      validates every field before saving atomically, publishes `agents.changed` so that
      the web app updates at once, and resets the agent's sessions when `tools` changes.
      `writableFolders` remains host-owner-only in `agent.json` on disk.
@@ -1231,7 +1231,7 @@ before the next:
 
 ### Inter-agent messaging and group chats
 
-Staf lets agents communicate directly with one another for a "director of staff" workflow,
+Skishes lets agents communicate directly with one another for a "director of staff" workflow,
 and prepares the way for multi-agent group chats:
 
 1. **Agent-to-agent messaging. Built.** The `agent_messaging` capability starts enabled on
@@ -1252,17 +1252,17 @@ and prepares the way for multi-agent group chats:
      person asks or the reply looks wrong. `"user"` also posts the reply to the person as
      the contacted agent's own message in their feed with it, with its steps and files, and
      notifies the person as for any answer. The contacted agent writes its message for the
-     person, then a `STAF_NOTE_TO_AGENT` line and a short note to the caller, as a colleague
-     would report back. Staf posts the part before the last marker line and returns only the
+     person, then a `SKISHES_NOTE_TO_AGENT` line and a short note to the caller, as a colleague
+     would report back. Skishes posts the part before the last marker line and returns only the
      note, so the caller does not read the message a second time. The delegated thread and
-     the agent chat keep the note as the agent's answer to the caller. Without a marker, Staf
+     the agent chat keep the note as the agent's answer to the caller. Without a marker, Skishes
      posts the whole reply, and the caller learns that the agent left no note.
      The posted copy records the delegated answer in `posted_from`. It does not count as a
      turn of the feed's session, so the `agent-message` card stays in the agent's next feed
      turn, with the posted message and the note to the caller.
    - **Quiet replies:** When a contacted agent decides that no reply is warranted (such as
-     an FYI, a duplicate notice, or nothing relevant to add), it returns `STAF_NO_REPLY`.
-     Staf strips the marker, records the exchange as quiet, and tells the caller that the
+     an FYI, a duplicate notice, or nothing relevant to add), it returns `SKISHES_NO_REPLY`.
+     Skishes strips the marker, records the exchange as quiet, and tells the caller that the
      agent chose not to reply so that turns are not wasted.
    - **Guardrails and surfaced approvals:** Self-messaging and cycles (such as A → B → A)
      are blocked, and delegation depth is capped at two hops. Memory writes during a
@@ -1273,10 +1273,10 @@ and prepares the way for multi-agent group chats:
    - **UI presentation:** Each delegated turn runs in its own `source: "agent"` thread
      under the target agent (kept out of the target's sidebar unless waiting on the
      person, and listed in the target's **Threads** tab). Above the coordinator's reply,
-     Staf renders one quiet line, centered in the thread, with each contacted agent's
+     Skishes renders one quiet line, centered in the thread, with each contacted agent's
      avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while
      running, or `· no reply needed` when every agent stayed quiet). On the recipient
-     agent's feed, Staf also posts a matching centered notice (`Message from [avatar]
+     agent's feed, Skishes also posts a matching centered notice (`Message from [avatar]
      <Caller> · <time>`, updating live while the agent answers) and includes that update
      in the recipient's next feed turn so the agent remembers incoming inter-agent
      messages when the person talks to it directly. Clicking either notice opens the
@@ -1285,7 +1285,7 @@ and prepares the way for multi-agent group chats:
      order it arrived, with the sender's avatar, name, time, and an **Open thread** link.
      Each answer shows the contacted agent's steps above it, read from its thread and
      updated live while it works, and a reply sent with `deliver: "user"` notes that it was
-     posted in the person's chat with that agent. Staf adds the delegated thread to the
+     posted in the person's chat with that agent. Skishes adds the delegated thread to the
      caller's running step as soon as it exists, so that the steps show while the answer is
      pending. A quiet answer is a centered status line, a pending answer shows a typing
      indicator, and a failed one shows its error.
@@ -1311,12 +1311,12 @@ agent can react to the person's message, including in place of a text reply.
   bottom of the screen. The sheet shows the same reactions for a finished answer, then
   **Copy**. Later message actions go in this sheet too.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
-  `{ "emoji": null }` sets or removes it, and Staf streams a `message.reaction` event.
+  `{ "emoji": null }` sets or removes it, and Skishes streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has
   stopped streaming, or **Copy** in the long-press sheet. It copies the original text to
   the clipboard, including Markdown and line breaks.
 - **The agent learns on its next turn.** A reaction does not start a turn. With the
-  person's next message, Staf adds one note to the prompt, such as `[Staf: since your
+  person's next message, Skishes adds one note to the prompt, such as `[Skishes: since your
   last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that
   the person set since their previous message. A reaction on a report card names the run,
   as in `👍 to your scheduled report "Important email · Dec 10": "…"`.
@@ -1330,15 +1330,15 @@ agent can react to the person's message, including in place of a text reply.
   shows the emoji by itself over the upper-left corner of that message. The call is not
   a step. An answer whose only result is a reaction leaves no row in the web app, sends
   no push notification, and leaves the sidebar preview as it was. In scheduled runs,
-  inter-agent turns, and Discord or Slack conversations, Staf omits the reaction
+  inter-agent turns, and Discord or Slack conversations, Skishes omits the reaction
   instructions and `react` returns an error. Agents that have nothing to add in an
-  inter-agent turn can use `STAF_NO_REPLY`.
+  inter-agent turn can use `SKISHES_NO_REPLY`.
 - **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
   was set, which decides what the next note mentions. It stays inside the server.
 
 ### Skills
 
-A skill is a saved method for a kind of task, such as planning a week of dinners. Staf uses
+A skill is a saved method for a kind of task, such as planning a week of dinners. Skishes uses
 the open Agent Skills format (agentskills.io), so skills from other agent tools install as
 they are. See [agents.md](agents.md#skills) for how to use them.
 
@@ -1348,12 +1348,12 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   `scripts/`, `references/`, and `assets/`. Two optional flags follow other harnesses:
   `user-invocable: false` hides a skill from the `/` menu, and
   `disable-model-invocation: true` keeps it out of the agent's list, so it loads only when
-  the person invokes it. Staf checks each skill when it lists it. A skill with a problem,
+  the person invokes it. Skishes checks each skill when it lists it. A skill with a problem,
   such as a missing description, shows its problem in Settings and is left out of the menu
   and the agent's list.
 - **Ownership.** Each person has one library in `people/<person-id>/skills/`. Skills never
   cross between people. A person turns each skill on for each agent, and `agent.json`
-  keeps the agent's list in `skills`. Deleting a skill moves its folder to Staf's trash
+  keeps the agent's list in `skills`. Deleting a skill moves its folder to Skishes' trash
   folder and turns it off for every agent.
 - **Settings → Skills.** It lists the library, with each skill's description, its files, and
   a toggle for each agent. **New skill** opens an editor for `SKILL.md`. **Import a folder**
@@ -1369,7 +1369,7 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   tap insert the skill as one unit, which the message carries as `/name`. Several skills
   can go in one message. A `/` in a path such as `/usr/bin` closes the menu. With no skills
   on, `/` shows a link to Settings → Skills. Sent messages show `/name` in bold.
-- **Invoking.** When a message names skills that are on for the agent, Staf adds each one's
+- **Invoking.** When a message names skills that are on for the agent, Skishes adds each one's
   `SKILL.md`, folder, and file list before the person's text, with a note that the person
   invoked it. The saved message keeps only what the person typed.
 - **Automatic use.** The agent's instructions list the name and description of each skill
@@ -1383,7 +1383,7 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   delete a skill. The person starts every change: the instructions tell the agent to change
   skills only when the person asks, and to offer a fix when a skill misled it rather than
   make one. `skill_manage` refuses in scheduled runs and in turns that another agent
-  started, and scheduled scripts cannot call it. Staf has no background review of skills. Each call shows as a step, such as "Used skill meal-plan" or "Updated
+  started, and scheduled scripts cannot call it. Skishes has no background review of skills. Each call shows as a step, such as "Used skill meal-plan" or "Updated
   skill meal-plan".
 - **Sandbox.** The agent's commands and file tools can read the person's skill folder, so
   the agent can run a skill's scripts, but they cannot change it. Only `skill_manage` and
@@ -1400,10 +1400,10 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   link (or `owner/repo`, `owner/repo/path`, and `owner/repo@skill`), a skills.sh page, a
   ClawHub page (or `@owner/slug`), a site that serves `/.well-known/skills/index.json`, or
   any https link to a `SKILL.md` file. An address that holds several skills, such as a
-  repository, lists them so that the person picks one. Staf fetches GitHub files from the
+  repository, lists them so that the person picks one. Skishes fetches GitHub files from the
   commit that the branch pointed to, and ClawHub skills from the release's zip file,
   leaving out ClawHub's `_meta.json` and `skill-card.md`. Requests are plain https GETs
-  with the user agent `staf`, a 20-second limit each, and the import limits on size. A
+  with the user agent `skishes`, a 20-second limit each, and the import limits on size. A
   redirect to an address that is not https is refused.
 - **Review before install.** Installing, from an address or from an upload, is two steps.
   The preview checks the files against the format, scans them, and holds them on the
@@ -1413,7 +1413,7 @@ they are. See [agents.md](agents.md#skills) for how to use them.
 - **Scan.** The scan reads every text file, line by line, for known risky patterns:
   - **Danger:** downloading a script and piping it to a shell; a remote shell; deleting
     disks or home folders; reading SSH keys, cloud credentials, keychains, browser
-    cookies, or Staf's own data; sending data to webhook and capture services; sending
+    cookies, or Skishes' own data; sending data to webhook and capture services; sending
     environment variables away; telling the agent to ignore its instructions or to hide
     things from the person; running code from an encoded string; and hidden or
     direction-changing Unicode characters.
@@ -1422,7 +1422,7 @@ they are. See [agents.md](agents.md#skills) for how to use them.
     encoded strings; and files that are not text.
   Any danger finding makes the verdict **dangerous**, and the person must press **Install
   anyway**. A clean scan does not prove that a skill is safe, and the page says so.
-- **Source.** Staf records each installed skill's source in the library's `.sources.json`:
+- **Source.** Skishes records each installed skill's source in the library's `.sources.json`:
   its kind, the address to fetch again, a page to view it, the commit or release, the
   SHA-256 of its files, and when it was installed. Settings shows "From ..." on the skill
   with an **Update** button, which runs the same preview again. The preview says when
@@ -1435,27 +1435,27 @@ they are. See [agents.md](agents.md#skills) for how to use them.
 The host owner enables **Settings → Labs → Agent computers**. This makes setup available.
 **Download and install packages** is a separate action. It uses the Linux distribution's
 package manager on Debian and Arch Linux. When the package manager needs administrator
-approval, the owner runs `staf computer install` in a terminal on the host.
+approval, the owner runs `skishes computer install` in a terminal on the host.
 
 Each agent starts with **Computer** off in its **Tools** settings. A person's grant,
-a ready runtime, and agent networking are all required before Staf offers the `computer`
+a ready runtime, and agent networking are all required before Skishes offers the `computer`
 tool to a model. The tool can open and inspect a public website, click a page control,
 fill a text field, and scroll. It is available to turns that use a model with tools.
 Background scripts cannot call it.
 
-Staf starts Chromium on a virtual Linux display inside bubblewrap. The computer has
-its own process and network namespaces. All web traffic goes through Staf's public
+Skishes starts Chromium on a virtual Linux display inside bubblewrap. The computer has
+its own process and network namespaces. All web traffic goes through Skishes' public
 web proxy. The browser profile stays in the agent's `computer/` folder, which is
-outside its workspace. It contains browser state. The Staf database, host home, and
+outside its workspace. It contains browser state. The Skishes database, host home, and
 other agents' files are outside the desktop's mount set.
 
 One computer runs at a time. One turn controls it at a time, and another agent can use
-its own computer once that turn ends. Staf stops the active browser after ten minutes
+its own computer once that turn ends. Skishes stops the active browser after ten minutes
 of inactivity or when the person revokes access. It keeps the browser profile and
 installed packages across stops.
 
 **Watch computer** in the agent's conversation shows frames from its current browser.
-Staf checks ownership and the active session for every frame. It serves frames on
+Skishes checks ownership and the active session for every frame. It serves frames on
 demand and keeps them out of the transcript and browser cache. Keyboard and mouse
 takeover and native desktop app controls are **Planned**.
 
@@ -1466,43 +1466,43 @@ Each person turns on **Local voice calls** in **Settings → Labs**. This adds a
 section to each agent's settings, for the agent's own voice.
 
 The host owner can select **Install speech on this host** in **Settings → Voice**.
-Staf uses `uv` to install a locked Python environment and download the models and
+Skishes uses `uv` to install a locked Python environment and download the models and
 Pocket TTS's 21 English preset voices under its data folder. Setup continues if the
-owner closes Settings. Staf reports that speech is ready after a local test of
+owner closes Settings. Skishes reports that speech is ready after a local test of
 transcription and playback. The owner can retry a failed setup. One installation
 serves the household. On Linux x86-64 hosts with an NVIDIA GPU, the owner can choose
-CUDA for Pocket TTS playback. Parakeet transcription runs on the CPU. Staf changes the
+CUDA for Pocket TTS playback. Parakeet transcription runs on the CPU. Skishes changes the
 device after the new setup passes.
 
 The handset in the feed or thread header opens the call screen on desktop and mobile.
 Tap the agent's name or avatar for its menu in the mobile feed. The browser asks for
-microphone access. After you pause, Parakeet transcribes what you said and Staf sends
+microphone access. After you pause, Parakeet transcribes what you said and Skishes sends
 it to the agent in the open conversation. Pocket TTS reads the agent's reply aloud as
-text arrives, in the voice of the agent on the call. Staf makes the audio for the
+text arrives, in the voice of the agent on the call. Skishes makes the audio for the
 next sentence while the current one plays, so the person hears no gap between
 sentences. In the agent's **Voice** section, the person previews and chooses one of the
 21 voices. The choice is saved in the agent's `agent.json`. Alba is the default.
 
-Staf tells the agent that each spoken turn is part of a voice call. The note travels
+Skishes tells the agent that each spoken turn is part of a voice call. The note travels
 with the person's words, not in the instructions, so the instructions stay cached when
 a person moves between typing and talking. It asks for short, plain spoken sentences
 and, before a tool call or long work, one sentence that says what the agent is about
-to do. Staf reads that sentence aloud as soon as it arrives, so the person hears that
+to do. Skishes reads that sentence aloud as soon as it arrives, so the person hears that
 the agent is working.
 
 **Progress updates** is on by default. If the agent says nothing for 6 seconds after
-the person's turn, Staf says "One moment." After
-that, while the agent works quietly, Staf gives a short update about every 20 seconds,
+the person's turn, Skishes says "One moment." After
+that, while the agent works quietly, Skishes gives a short update about every 20 seconds,
 such as "Still on it. I'm searching the web." The update names the agent's newest
 running step by its kind, never by its content. When the agent waits for an approval,
-Staf always says so once, even with progress updates off.
+Skishes always says so once, even with progress updates off.
 
-**Speak to interrupt** is the default. When the person talks over the agent, Staf
+**Speak to interrupt** is the default. When the person talks over the agent, Skishes
 pauses the agent's voice. If the transcript matches what the agent just said, it was
-the agent's own echo from the speaker, so Staf drops it and the agent continues from
-where it paused. If the person only said a word such as "stop" or "wait", Staf ends
-the reply and sends nothing. Otherwise Staf ends the reply and keeps the person's
-words. While the agent speaks, Staf compares the microphone with the echo level that it
+the agent's own echo from the speaker, so Skishes drops it and the agent continues from
+where it paused. If the person only said a word such as "stop" or "wait", Skishes ends
+the reply and sends nothing. Otherwise Skishes ends the reply and keeps the person's
+words. While the agent speaks, Skishes compares the microphone with the echo level that it
 measures during playback. Three loud frames of 40 ms within 240 ms count as speech when
 one of them is at least 2.5 times the needed level. A short word such as "stop" is
 enough, and the echo of the agent's own voice is not. During the first 3 seconds of
@@ -1511,7 +1511,7 @@ echo cancellation is still adjusting. When a transcript turns out to be echo, sp
 must be louder than that echo's peak. That level fades by half over about 14 seconds
 of the agent's voice. **Tap to interrupt** ignores the
 microphone while the agent speaks. In both modes, **Stop** on the call screen cuts off
-the reply. If the agent is still working, Staf queues the person's follow-up until the turn ends.
+the reply. If the agent is still working, Skishes queues the person's follow-up until the turn ends.
 
 The call screen shows the agent, elapsed time, and whose turn it is. **Mute**
 silences the microphone and discards any unfinished utterance. **Transcript**
@@ -1520,14 +1520,14 @@ compact dock for mute, stop, expand, and hang-up. Pending approvals can be revie
 there while the call continues. Ending the call or leaving the conversation
 releases the microphone.
 
-After a call with spoken messages, Staf shows one **Voice call** card in the feed
+After a call with spoken messages, Skishes shows one **Voice call** card in the feed
 or thread where it started. **Open transcript** shows both sides of the call.
 **Continue in chat** closes the transcript and focuses the message box. The agent
 can use both the typed messages and the transcript when it replies.
 
-Staf starts the managed speech process when someone previews a voice or starts a
+Skishes starts the managed speech process when someone previews a voice or starts a
 call. The process uses the installed models offline, loads each voice the first time
-someone uses it, and listens on loopback. Staf
+someone uses it, and listens on loopback. Skishes
 stores the same text that it stores for a typed conversation. The browser and speech
 process hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
 
@@ -1546,7 +1546,7 @@ These ideas have no assigned slice or release date.
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).
 - **Usage views** for per-provider tokens, cost, and timing across conversations,
-  using the stats recorded in `staf.db`.
+  using the stats recorded in `skishes.db`.
 - **Google Drive integration** (opt-in read and approval-gated write tools per agent,
   reusing the Google OAuth client from Gmail and Calendar).
 - **Copy conversation** (a one-click Markdown export from the thread header or menu for
@@ -1555,7 +1555,7 @@ These ideas have no assigned slice or release date.
 
 ## Known gaps
 
-- In Staf's own loop on macOS, a command that starts a process in a new session (such as
+- In Skishes' own loop on macOS, a command that starts a process in a new session (such as
   `setsid` or a daemon) can leave that process running after the command ends. On Linux,
   bubblewrap's process namespace stops it.
 - Claude Subscription needs Claude Code on the host. Setup on a fresh headless server

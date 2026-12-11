@@ -55,19 +55,19 @@ function fakeLaunchd() {
 }
 
 function setup(overrides: Partial<ServiceOptions> = {}) {
-  const root = mkdtempSync(join(tmpdir(), "staf-service-"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-service-"));
   const launchd = fakeLaunchd();
   const options: ServiceOptions = {
     platform: "darwin",
     uid: 501,
-    label: "test.staf.host",
+    label: "test.skishes.host",
     user: "me",
     serviceDir: join(root, "LaunchAgents"),
-    program: ["/opt/staf/dist/staf"],
+    program: ["/opt/skishes/dist/skishes"],
     env: {
-      STAF_HOME: join(root, "home"),
-      STAF_PORT: "4999",
-      STAF_HOST: "127.0.0.1",
+      SKISHES_HOME: join(root, "home"),
+      SKISHES_PORT: "4999",
+      SKISHES_HOST: "127.0.0.1",
       PATH: "/Users/me/.local/bin:relative/bin:/usr/bin",
       SECRET_TOKEN: "do-not-copy",
     },
@@ -87,20 +87,20 @@ function readPlist(path: string): Record<string, unknown> {
   return JSON.parse(proc.stdout.toString());
 }
 
-describe("staf service", () => {
-  test.skipIf(process.platform !== "darwin")("writes a launchd agent that runs staf serve and restarts it", () => {
+describe("skishes service", () => {
+  test.skipIf(process.platform !== "darwin")("writes a launchd agent that runs skishes serve and restarts it", () => {
     const { root, options, plist } = setup();
     installService(options);
-    const log = join(root, "home", "logs", "staf.log");
+    const log = join(root, "home", "logs", "skishes.log");
     expect(readPlist(plist)).toEqual({
-      Label: "test.staf.host",
-      ProgramArguments: ["/opt/staf/dist/staf", "serve"],
+      Label: "test.skishes.host",
+      ProgramArguments: ["/opt/skishes/dist/skishes", "serve"],
       EnvironmentVariables: {
-        STAF_HOME: join(root, "home"),
-        STAF_PORT: "4999",
-        STAF_HOST: "127.0.0.1",
-        STAF_SERVICE: "launchd",
-        PATH: "/Users/me/.local/bin:/usr/bin:/opt/staf/dist:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
+        SKISHES_HOME: join(root, "home"),
+        SKISHES_PORT: "4999",
+        SKISHES_HOST: "127.0.0.1",
+        SKISHES_SERVICE: "launchd",
+        PATH: "/Users/me/.local/bin:/usr/bin:/opt/skishes/dist:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
       },
       WorkingDirectory: join(root, "home"),
       RunAtLoad: true,
@@ -111,13 +111,13 @@ describe("staf service", () => {
     expect(existsSync(join(root, "home", "logs"))).toBe(true);
   });
 
-  test.skipIf(process.platform !== "darwin")("escapes paths and makes a relative STAF_HOME absolute", () => {
+  test.skipIf(process.platform !== "darwin")("escapes paths and makes a relative SKISHES_HOME absolute", () => {
     const { options, plist } = setup({ program: ["/Apps/R&D <x>/bun", "/src/main.ts"] });
-    options.env = { ...options.env, STAF_HOME: "relative-home" };
+    options.env = { ...options.env, SKISHES_HOME: "relative-home" };
     installService(options);
     const written = readPlist(plist);
     expect(written.ProgramArguments).toEqual(["/Apps/R&D <x>/bun", "/src/main.ts", "serve"]);
-    expect((written.EnvironmentVariables as Record<string, string>).STAF_HOME).toBe(join(process.cwd(), "relative-home"));
+    expect((written.EnvironmentVariables as Record<string, string>).SKISHES_HOME).toBe(join(process.cwd(), "relative-home"));
   });
 
   test("loads the agent into the person's GUI domain", () => {
@@ -131,14 +131,14 @@ describe("staf service", () => {
   test("installing again replaces the file and reloads the agent", () => {
     const { launchd, options, plist } = setup();
     installService(options);
-    options.env = { ...options.env, STAF_PORT: "5000" };
+    options.env = { ...options.env, SKISHES_PORT: "5000" };
     installService(options);
     expect(launchd.loaded.size).toBe(1);
-    const reloaded = launchd.loaded.get("gui/501/test.staf.host")!;
+    const reloaded = launchd.loaded.get("gui/501/test.skishes.host")!;
     expect(reloaded.pid).toBe(101);
     expect(reloaded.plist).toContain("<string>5000</string>");
     expect(readFileSync(plist, "utf8")).toBe(reloaded.plist);
-    expect(readdirSync(options.serviceDir)).toEqual(["test.staf.host.plist"]);
+    expect(readdirSync(options.serviceDir)).toEqual(["test.skishes.host.plist"]);
   });
 
   test("restarts a running agent so that it runs the binary on disk again", () => {
@@ -161,7 +161,7 @@ describe("staf service", () => {
   test("status reports a file that launchd has not loaded", () => {
     const { options, plist } = setup();
     installService(options);
-    options.launchctl(["bootout", "gui/501/test.staf.host"]);
+    options.launchctl(["bootout", "gui/501/test.skishes.host"]);
     expect(existsSync(plist)).toBe(true);
     expect(serviceStatus(options)).toContain("Running: no (not loaded into launchd)");
   });
@@ -183,21 +183,21 @@ describe("staf service", () => {
   });
 
   test("reads its label, folder, and launchctl from the environment", () => {
-    const root = mkdtempSync(join(tmpdir(), "staf-service-env-"));
+    const root = mkdtempSync(join(tmpdir(), "skishes-service-env-"));
     const fake = join(root, "launchctl");
     writeFileSync(fake, `#!/bin/sh\necho "$@" >> ${join(root, "calls")}\nexit 113\n`, { mode: 0o755 });
     const options = serviceOptions(
       {
-        STAF_SERVICE_LABEL: "env.staf.host",
-        STAF_LAUNCH_AGENTS_DIR: join(root, "agents"),
-        STAF_LAUNCHCTL: fake,
+        SKISHES_SERVICE_LABEL: "env.skishes.host",
+        SKISHES_LAUNCH_AGENTS_DIR: join(root, "agents"),
+        SKISHES_LAUNCHCTL: fake,
       },
       "darwin",
     );
-    expect(options.label).toBe("env.staf.host");
+    expect(options.label).toBe("env.skishes.host");
     expect(options.serviceDir).toBe(join(root, "agents"));
-    expect(options.launchctl(["print", "gui/1/env.staf.host"]).code).toBe(113);
-    expect(readFileSync(join(root, "calls"), "utf8")).toBe("print gui/1/env.staf.host\n");
+    expect(options.launchctl(["print", "gui/1/env.skishes.host"]).code).toBe(113);
+    expect(readFileSync(join(root, "calls"), "utf8")).toBe("print gui/1/env.skishes.host\n");
     expect(options.program).toEqual([process.execPath, join(import.meta.dir, "..", "src", "main.ts")]);
   });
 });
@@ -246,7 +246,7 @@ function fakeSystemd(dir: string) {
 }
 
 function setupLinux(linger = "yes", overrides: Partial<ServiceOptions> = {}) {
-  const root = mkdtempSync(join(tmpdir(), "staf-systemd-"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-systemd-"));
   const serviceDir = join(root, "systemd", "user");
   const systemd = fakeSystemd(serviceDir);
   const lingerCalls: string[][] = [];
@@ -254,13 +254,13 @@ function setupLinux(linger = "yes", overrides: Partial<ServiceOptions> = {}) {
     platform: "linux",
     uid: 1000,
     user: "lance",
-    label: "staf",
+    label: "skishes",
     serviceDir,
-    program: ["/home/lance/.local/bin/staf"],
+    program: ["/home/lance/.local/bin/skishes"],
     env: {
-      STAF_HOME: join(root, "home"),
-      STAF_PORT: "4999",
-      STAF_PUBLIC_URL: "https://deepspace.example.ts.net:8443",
+      SKISHES_HOME: join(root, "home"),
+      SKISHES_PORT: "4999",
+      SKISHES_PUBLIC_URL: "https://deepspace.example.ts.net:8443",
       PATH: "/home/lance/.local/share/mise/shims:relative/bin:/usr/bin",
       SECRET_TOKEN: "do-not-copy",
     },
@@ -272,30 +272,30 @@ function setupLinux(linger = "yes", overrides: Partial<ServiceOptions> = {}) {
     },
     ...overrides,
   };
-  return { root, systemd, options, lingerCalls, unit: join(serviceDir, "staf.service") };
+  return { root, systemd, options, lingerCalls, unit: join(serviceDir, "skishes.service") };
 }
 
-describe("staf service on Linux", () => {
-  test("writes a systemd user unit that runs staf serve, restarts it, and logs to STAF_HOME", () => {
+describe("skishes service on Linux", () => {
+  test("writes a systemd user unit that runs skishes serve, restarts it, and logs to SKISHES_HOME", () => {
     const { root, options, unit } = setupLinux();
     installService(options);
     const home = join(root, "home");
     expect(readFileSync(unit, "utf8")).toBe(`[Unit]
-Description=Staf personal agent host
+Description=Skishes personal agent host
 
 [Service]
-ExecStart="/home/lance/.local/bin/staf" "serve"
-Environment="STAF_HOME=${home}"
-Environment="STAF_PORT=4999"
-Environment="STAF_PUBLIC_URL=https://deepspace.example.ts.net:8443"
-Environment="STAF_SERVICE=systemd"
+ExecStart="/home/lance/.local/bin/skishes" "serve"
+Environment="SKISHES_HOME=${home}"
+Environment="SKISHES_PORT=4999"
+Environment="SKISHES_PUBLIC_URL=https://deepspace.example.ts.net:8443"
+Environment="SKISHES_SERVICE=systemd"
 Environment="PATH=/home/lance/.local/share/mise/shims:/usr/bin:/home/lance/.local/bin:/usr/local/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
 WorkingDirectory=${home}
 Restart=always
 RestartSec=5
 KillMode=mixed
-StandardOutput=append:${home}/logs/staf.log
-StandardError=append:${home}/logs/staf.log
+StandardOutput=append:${home}/logs/skishes.log
+StandardError=append:${home}/logs/skishes.log
 
 [Install]
 WantedBy=default.target
@@ -308,40 +308,40 @@ WantedBy=default.target
     const output = installService(options);
     expect(systemd.calls).toEqual([
       ["--user", "daemon-reload"],
-      ["--user", "enable", "staf.service"],
-      ["--user", "restart", "staf.service"],
+      ["--user", "enable", "skishes.service"],
+      ["--user", "restart", "skishes.service"],
     ]);
     expect(output).toContain("Lingering: on");
     expect(serviceState(options)).toEqual({ installed: true, loaded: true, pid: 200 });
     const status = serviceStatus({ ...options, env: {} });
     expect(status).toContain("Running: yes, PID 200");
-    expect(status).toContain(`Log: ${options.env.STAF_HOME}/logs/staf.log`);
+    expect(status).toContain(`Log: ${options.env.SKISHES_HOME}/logs/skishes.log`);
   });
 
   test("installing again converges on one unit that runs with the new settings", () => {
     const { systemd, options } = setupLinux();
     installService(options);
-    options.env = { ...options.env, STAF_PORT: "5000" };
+    options.env = { ...options.env, SKISHES_PORT: "5000" };
     installService(options);
-    expect(readdirSync(options.serviceDir)).toEqual(["staf.service"]);
-    expect([...systemd.enabled]).toEqual(["staf.service"]);
+    expect(readdirSync(options.serviceDir)).toEqual(["skishes.service"]);
+    expect([...systemd.enabled]).toEqual(["skishes.service"]);
     expect(systemd.active.size).toBe(1);
-    const running = systemd.active.get("staf.service")!;
+    const running = systemd.active.get("skishes.service")!;
     expect(running.pid).toBe(201);
-    expect(running.unit).toContain('Environment="STAF_PORT=5000"');
+    expect(running.unit).toContain('Environment="SKISHES_PORT=5000"');
   });
 
   test("restarts the unit so that it runs the binary on disk again", () => {
     const { systemd, options } = setupLinux();
     installService(options);
     expect(restartService(options)).toContain("Restarted");
-    expect(systemd.calls.at(-1)).toEqual(["--user", "restart", "staf.service"]);
+    expect(systemd.calls.at(-1)).toEqual(["--user", "restart", "skishes.service"]);
     expect(serviceState(options).pid).toBe(201);
   });
 
-  test("restarting a service that is not installed says how to start Staf", () => {
+  test("restarting a service that is not installed says how to start Skishes", () => {
     const { options } = setupLinux();
-    expect(() => restartService(options)).toThrow("staf service install");
+    expect(() => restartService(options)).toThrow("skishes service install");
   });
 
   test("uninstall stops and disables the unit and deletes its file", () => {
@@ -389,26 +389,26 @@ WantedBy=default.target
 
   test("quotes unusual paths so that systemd reads back the same settings", () => {
     const { root, options, unit } = setupLinux();
-    const home = join(root, 'data 100% "staf"');
-    options.env = { ...options.env, STAF_HOME: home };
-    options.program = ["/opt/my $tools/staf"];
+    const home = join(root, 'data 100% "skishes"');
+    options.env = { ...options.env, SKISHES_HOME: home };
+    options.program = ["/opt/my $tools/skishes"];
     installService(options);
     const text = readFileSync(unit, "utf8");
-    expect(text).toContain('ExecStart="/opt/my $$tools/staf" "serve"');
-    expect(text).toContain(`Environment="STAF_HOME=${root}/data 100%% \\"staf\\""`);
-    expect(installedServiceEnvironment(options)?.STAF_HOME).toBe(home);
-    expect(installedServiceEnvironment(options)?.STAF_PUBLIC_URL).toBe("https://deepspace.example.ts.net:8443");
+    expect(text).toContain('ExecStart="/opt/my $$tools/skishes" "serve"');
+    expect(text).toContain(`Environment="SKISHES_HOME=${root}/data 100%% \\"skishes\\""`);
+    expect(installedServiceEnvironment(options)?.SKISHES_HOME).toBe(home);
+    expect(installedServiceEnvironment(options)?.SKISHES_PUBLIC_URL).toBe("https://deepspace.example.ts.net:8443");
   });
 
   test("reads its unit name, folder, and commands from the environment", () => {
-    const root = mkdtempSync(join(tmpdir(), "staf-systemd-env-"));
+    const root = mkdtempSync(join(tmpdir(), "skishes-systemd-env-"));
     const fake = join(root, "systemctl");
     writeFileSync(fake, `#!/bin/sh\necho "$@" >> ${join(root, "calls")}\nexit 3\n`, { mode: 0o755 });
-    const options = serviceOptions({ STAF_SYSTEMD_USER_DIR: join(root, "units"), STAF_SYSTEMCTL: fake }, "linux");
-    expect(options.label).toBe("staf");
+    const options = serviceOptions({ SKISHES_SYSTEMD_USER_DIR: join(root, "units"), SKISHES_SYSTEMCTL: fake }, "linux");
+    expect(options.label).toBe("skishes");
     expect(options.serviceDir).toBe(join(root, "units"));
-    expect(options.systemctl(["--user", "show", "staf.service"]).code).toBe(3);
-    expect(readFileSync(join(root, "calls"), "utf8")).toBe("--user show staf.service\n");
+    expect(options.systemctl(["--user", "show", "skishes.service"]).code).toBe(3);
+    expect(readFileSync(join(root, "calls"), "utf8")).toBe("--user show skishes.service\n");
     expect(serviceOptions({ XDG_CONFIG_HOME: "/cfg" }, "linux").serviceDir).toBe("/cfg/systemd/user");
   });
 });

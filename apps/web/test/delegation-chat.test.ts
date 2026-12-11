@@ -1,4 +1,4 @@
-import type { Activity, AgentDelegation, Message } from "@staf/protocol";
+import type { Activity, AgentDelegation, Message } from "@skishes/protocol";
 import { describe, expect, test } from "bun:test";
 import { delegationChat, findDelegatedAnswer } from "../src/delegation-chat.ts";
 

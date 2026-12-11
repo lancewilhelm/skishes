@@ -1,4 +1,4 @@
-import { MAX_APP_NAME_LENGTH, type AppSummary } from "@staf/protocol";
+import { MAX_APP_NAME_LENGTH, type AppSummary } from "@skishes/protocol";
 import { useId, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { useNow } from "../hooks.ts";
@@ -10,7 +10,7 @@ import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
 
 export function PagesView() {
   const agentId = useStore((s) => s.view.agentId);
-  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
+  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Skishes");
   const pages = useStore((s) => s.apps[agentId]);
   const now = useNow(30_000);
 
@@ -42,7 +42,7 @@ function PageTile({ page, now }: { page: AppSummary; now: number }) {
   const remove = async () => {
     const ok = await confirmAction({
       title: `Delete "${page.name}"?`,
-      body: "This removes the page from Staf and deletes its saved records and version history. Staf keeps the source file and chat.",
+      body: "This removes the page from Skishes and deletes its saved records and version history. Skishes keeps the source file and chat.",
       confirmLabel: "Delete",
       danger: true,
     });

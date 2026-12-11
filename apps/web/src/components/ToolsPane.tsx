@@ -1,11 +1,11 @@
 import {
   GOOGLE_SERVICES,
   builtInToolsForAgent,
-  STAF_TOOL_CATALOG,
+  SKISHES_TOOL_CATALOG,
   type AgentSummary,
-  type StafToolDefinition,
-  type StafToolId,
-} from "@staf/protocol";
+  type SkishesToolDefinition,
+  type SkishesToolId,
+} from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import {
   loadIntegrations,
@@ -31,15 +31,15 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
     if (!integrations) void loadIntegrations();
   }, [integrations]);
 
-  const coreTools = STAF_TOOL_CATALOG.filter((tool) => !tool.integration);
-  const integrationTools = STAF_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
-  const hasCustom = STAF_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
+  const coreTools = SKISHES_TOOL_CATALOG.filter((tool) => !tool.integration);
+  const integrationTools = SKISHES_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
+  const hasCustom = SKISHES_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
   const builtIn = builtInToolsForAgent(agent);
   const google = integrations?.google ?? null;
   const chatGptUnavailable =
     harnesses.length > 0 && !harnesses.some((harness) => harness.id === "chatgpt" && harness.ready);
 
-  const toggle = async (toolId: StafToolId, enabled: boolean) => {
+  const toggle = async (toolId: SkishesToolId, enabled: boolean) => {
     setBusyId(toolId);
     await saveAgentTools(agent.id, { [toolId]: enabled });
     setBusyId(null);
@@ -47,13 +47,13 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
 
   const resetDefaults = async () => {
     setBusyId("reset");
-    const defaults = {} as Record<StafToolId, boolean>;
-    for (const tool of STAF_TOOL_CATALOG) defaults[tool.id] = tool.defaultEnabled;
+    const defaults = {} as Record<SkishesToolId, boolean>;
+    for (const tool of SKISHES_TOOL_CATALOG) defaults[tool.id] = tool.defaultEnabled;
     await saveAgentTools(agent.id, defaults);
     setBusyId(null);
   };
 
-  const renderToolCard = (tool: StafToolDefinition) => {
+  const renderToolCard = (tool: SkishesToolDefinition) => {
     const enabled = agent.tools[tool.id] ?? tool.defaultEnabled;
     const isDefault = enabled === tool.defaultEnabled;
     const missingService =
@@ -115,7 +115,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
       <section className="tools-section">
         <div className="tools-head">
           <div>
-            <h3 className="tools-section-title">Staf tools</h3>
+            <h3 className="tools-section-title">Skishes tools</h3>
             <p className="tasks-intro">
               Tool permissions for {agent.name} on models that support tool calls. Everyday tools start on; opt-in
               tools such as Manage other agents start off until you turn them on.
@@ -237,7 +237,7 @@ function McpToolAccess({ agentId }: { agentId: string }) {
         <h3 className="tools-section-title">MCP tools</h3>
         {canUseMcp ? (
           <p className="tasks-intro">
-            {settings.connections.length > 0 ? "Staf asks before calling these tools in chat." : (
+            {settings.connections.length > 0 ? "Skishes asks before calling these tools in chat." : (
               <>
                 Connect a server in{" "}
                 <button type="button" className="link" onClick={() => openSettings({ section: "integrations" })}>

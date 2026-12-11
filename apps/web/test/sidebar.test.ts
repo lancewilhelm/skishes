@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSummary, Message, MessageCard, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, Message, MessageCard, ThreadSummary } from "@skishes/protocol";
 import {
   agentInitial,
   cardsWithProposals,
@@ -17,7 +17,7 @@ import {
 function makeThread(overrides: Partial<ThreadSummary> & { id: string }): ThreadSummary {
   return {
     title: overrides.id,
-    agentId: "staf",
+    agentId: "skishes",
     harness: "codex",
     model: null,
     effort: null,
@@ -37,7 +37,7 @@ function makeAgent(id: string, name = id): AgentSummary {
   return { id, name } as AgentSummary;
 }
 
-const AGENTS = [makeAgent("staf", "Staf"), makeAgent("travel", "Travel"), makeAgent("homework", "Homework")];
+const AGENTS = [makeAgent("skishes", "Skishes"), makeAgent("travel", "Travel"), makeAgent("homework", "Homework")];
 const ids = (threads: ThreadSummary[]) => threads.map((thread) => thread.id);
 
 describe("sidebar model", () => {
@@ -50,7 +50,7 @@ describe("sidebar model", () => {
       makeThread({ id: "discord", source: "discord", updatedAt: 30 }),
       makeThread({ id: "other agent", agentId: "travel", updatedAt: 80 }),
     ];
-    expect(ids(sidebarModel(threads, AGENTS, "staf").openThreads)).toEqual(["newer", "discord", "older"]);
+    expect(ids(sidebarModel(threads, AGENTS, "skishes").openThreads)).toEqual(["newer", "discord", "older"]);
     expect(ids(sidebarModel(threads, AGENTS, "travel").openThreads)).toEqual(["other agent"]);
   });
 
@@ -62,13 +62,13 @@ describe("sidebar model", () => {
       makeThread({ id: "agent delegation", source: "agent", updatedAt: 40 }),
       makeThread({ id: "waiting delegation", source: "agent", pendingRequests: 1, updatedAt: 5 }),
     ];
-    expect(ids(sidebarModel(threads, AGENTS, "staf").openThreads)).toEqual(["waiting run", "waiting delegation"]);
+    expect(ids(sidebarModel(threads, AGENTS, "skishes").openThreads)).toEqual(["waiting run", "waiting delegation"]);
     expect(threadOriginLabel("agent")).toBe("From another agent");
   });
 
   test("lists at most 8 open threads under the agent", () => {
     const threads = Array.from({ length: 11 }, (_, i) => makeThread({ id: `t${i}`, updatedAt: i }));
-    const { openThreads } = sidebarModel(threads, AGENTS, "staf");
+    const { openThreads } = sidebarModel(threads, AGENTS, "skishes");
     expect(ids(openThreads)).toEqual(["t10", "t9", "t8", "t7", "t6", "t5", "t4", "t3"]);
   });
 
@@ -80,21 +80,21 @@ describe("sidebar model", () => {
       makeThread({ id: "run", source: "schedule" }),
       makeThread({ id: "elsewhere", agentId: "travel" }),
     ];
-    expect(sidebarModel(threads, AGENTS, "staf").threadCount).toBe(3);
+    expect(sidebarModel(threads, AGENTS, "skishes").threadCount).toBe(3);
     expect(sidebarModel(threads, AGENTS, "homework").threadCount).toBe(0);
   });
 
   test("gives each agent an amber dot when any thread waits, otherwise a blue dot for proposals", () => {
     const threads = [
-      makeThread({ id: "staf proposals", pendingProposals: 1 }),
-      makeThread({ id: "staf feed approval", source: "feed", pendingRequests: 1 }),
+      makeThread({ id: "skishes proposals", pendingProposals: 1 }),
+      makeThread({ id: "skishes feed approval", source: "feed", pendingRequests: 1 }),
       makeThread({ id: "travel proposals", agentId: "travel", pendingProposals: 3 }),
       makeThread({ id: "settled travel thread", agentId: "travel", settledAt: 1 }),
       makeThread({ id: "homework", agentId: "homework" }),
     ];
-    const dots = sidebarModel(threads, AGENTS, "staf").agents.map((row) => [row.agent.id, row.dot]);
+    const dots = sidebarModel(threads, AGENTS, "skishes").agents.map((row) => [row.agent.id, row.dot]);
     expect(dots).toEqual([
-      ["staf", "waiting"],
+      ["skishes", "waiting"],
       ["travel", "proposals"],
       ["homework", null],
     ]);
@@ -102,9 +102,9 @@ describe("sidebar model", () => {
 
   test("previews each agent's latest feed message, or its newest thread while the feed is empty", () => {
     const threads = [
-      makeThread({ id: "staf thread", title: "Plumber quote", updatedAt: 50 }),
+      makeThread({ id: "skishes thread", title: "Plumber quote", updatedAt: 50 }),
       makeThread({
-        id: "staf feed",
+        id: "skishes feed",
         source: "feed",
         updatedAt: 40,
         lastMessage: { role: "assistant", text: "The **plumber** can come\non Tuesday." },
@@ -119,9 +119,9 @@ describe("sidebar model", () => {
         lastMessage: { role: "user", text: "Check my essay" },
       }),
     ];
-    const rows = sidebarModel(threads, [...AGENTS, makeAgent("garden", "Garden")], "staf").agents;
+    const rows = sidebarModel(threads, [...AGENTS, makeAgent("garden", "Garden")], "skishes").agents;
     expect(rows.map((row) => [row.agent.name, row.preview, row.latest?.id ?? null])).toEqual([
-      ["Staf", "The plumber can come on Tuesday.", "staf feed"],
+      ["Skishes", "The plumber can come on Tuesday.", "skishes feed"],
       ["Travel", "Asheville cabin", "travel thread"],
       ["Homework", "You: Check my essay", "homework feed"],
       ["Garden", "No messages yet", null],
@@ -150,7 +150,7 @@ describe("Threads tab", () => {
     groups.scheduled.map((group) => [group.name, ids(group.threads)]);
 
   test("groups the agent's threads into open, scheduled, and settled, newest first, without the feed", () => {
-    const groups = threadGroups(threads, "staf");
+    const groups = threadGroups(threads, "skishes");
     expect(ids(groups.open)).toEqual(["plumber"]);
     expect(runIds(groups)).toEqual([["Morning brief", ["brief"]]]);
     expect(ids(groups.settled)).toEqual(["printer", "gmail"]);
@@ -164,7 +164,7 @@ describe("Threads tab", () => {
       makeThread({ id: "mail 2", title: "Important email · Dec 10", source: "schedule", taskId: "mail", updatedAt: 30 }),
       makeThread({ id: "gone", title: "Old task · Dec 1", source: "schedule", taskId: null, updatedAt: 5 }),
     ];
-    const groups = threadGroups(runs, "staf", "", new Map([["mail", "Email check"]]));
+    const groups = threadGroups(runs, "skishes", "", new Map([["mail", "Email check"]]));
     expect(runIds(groups)).toEqual([
       ["Email check", ["mail 2", "mail 1"]],
       ["Morning brief", ["brief 1"]],
@@ -183,14 +183,14 @@ describe("Threads tab", () => {
       makeThread({ id: "margo again", title: "From Margo: Dentist", source: "agent", updatedAt: 11 }),
       makeThread({ id: "answered margo", source: "agent", repliedAt: 9, updatedAt: 10 }),
     ];
-    const groups = threadGroups(list, "staf");
+    const groups = threadGroups(list, "skishes");
     expect(ids(groups.open)).toEqual(["replied run", "waiting run", "answered margo"]);
     expect(runIds(groups)).toEqual([["quiet run", ["quiet run"]]]);
     expect(groups.fromAgents.map((group) => [group.name, ids(group.threads)])).toEqual([
       ["Margo", ["from margo", "margo again"]],
       ["Milo", ["from milo"]],
     ]);
-    expect(ids(sidebarModel(list, AGENTS, "staf").openThreads)).toEqual(["replied run", "waiting run", "answered margo"]);
+    expect(ids(sidebarModel(list, AGENTS, "skishes").openThreads)).toEqual(["replied run", "waiting run", "answered margo"]);
   });
 
   test("groups messages from another agent by the agent that sent them, under its current name", () => {
@@ -199,26 +199,26 @@ describe("Threads tab", () => {
       makeThread({ id: "older name", title: "From Krill: Hi", source: "agent", fromAgentId: "krilla", updatedAt: 20 }),
       makeThread({ id: "gone", title: "From Ghost: Boo", source: "agent", fromAgentId: "ghost", updatedAt: 10 }),
     ];
-    const groups = threadGroups(list, "staf", "", new Map(), new Map([["krilla", "Krilla (DS)"]]));
+    const groups = threadGroups(list, "skishes", "", new Map(), new Map([["krilla", "Krilla (DS)"]]));
     expect(groups.fromAgents.map((group) => [group.name, group.agentId, ids(group.threads)])).toEqual([
       ["Krilla (DS)", "krilla", ["renamed", "older name"]],
       ["Ghost", undefined, ["gone"]],
     ]);
-    const found = threadGroups(list, "staf", "krilla (ds)", new Map(), new Map([["krilla", "Krilla (DS)"]]));
+    const found = threadGroups(list, "skishes", "krilla (ds)", new Map(), new Map([["krilla", "Krilla (DS)"]]));
     expect(found.fromAgents.map((group) => ids(group.threads))).toEqual([["renamed", "older name"]]);
   });
 
   test("filters by title, ignoring case and surrounding spaces", () => {
-    const groups = threadGroups(threads, "staf", "  PLUMBER ");
+    const groups = threadGroups(threads, "skishes", "  PLUMBER ");
     expect(ids(groups.open)).toEqual(["plumber"]);
     expect(groups.settled).toEqual([]);
-    expect(ids(threadGroups(threads, "staf", "i").settled)).toEqual(["printer", "gmail"]);
-    expect(runIds(threadGroups(threads, "staf", "brief"))).toEqual([["Morning brief", ["brief"]]]);
-    expect(threadGroups(threads, "staf", "feed")).toEqual({ open: [], scheduled: [], fromAgents: [], settled: [] });
+    expect(ids(threadGroups(threads, "skishes", "i").settled)).toEqual(["printer", "gmail"]);
+    expect(runIds(threadGroups(threads, "skishes", "brief"))).toEqual([["Morning brief", ["brief"]]]);
+    expect(threadGroups(threads, "skishes", "feed")).toEqual({ open: [], scheduled: [], fromAgents: [], settled: [] });
   });
 
   test("says where each thread started", () => {
-    expect(threadOriginLabel("chat")).toBe("Started in Staf");
+    expect(threadOriginLabel("chat")).toBe("Started in Skishes");
     expect(threadOriginLabel("discord")).toBe("Started on Discord");
     expect(threadOriginLabel("slack")).toBe("Started on Slack");
     expect(threadOriginLabel("schedule")).toBe("Scheduled run");
@@ -227,7 +227,7 @@ describe("Threads tab", () => {
 
 describe("sidebar labels", () => {
   test("agentInitial returns the first uppercase character or a fallback", () => {
-    expect(agentInitial("Staf")).toBe("S");
+    expect(agentInitial("Skishes")).toBe("S");
     expect(agentInitial("  travel")).toBe("T");
     expect(agentInitial("")).toBe("?");
   });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Activity, Message } from "@staf/protocol";
+import type { Activity, Message } from "@skishes/protocol";
 import { SpeechGate, type Playback } from "../../web/src/voice-gate.ts";
 import { isEcho, isStopRequest, progressPhrase, ReplyReader, spokenText } from "../../web/src/voice-speech.ts";
 

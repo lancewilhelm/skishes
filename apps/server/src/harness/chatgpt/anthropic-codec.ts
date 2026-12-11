@@ -1,4 +1,4 @@
-import type { TokenUsage } from "@staf/protocol";
+import type { TokenUsage } from "@skishes/protocol";
 import type { FunctionCall, LoopItem, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 
 export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16_384;

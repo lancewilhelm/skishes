@@ -5,7 +5,7 @@
 //   bun run demo --reset    delete the demo's data folder first
 //
 // The host uses the fake harness, so it needs no sign-in and makes no model calls. Edits to
-// the web app reload in the browser. The data folder is $TMPDIR/staf-demo, never ~/.staf.
+// the web app reload in the browser. The data folder is $TMPDIR/skishes-demo, never ~/.skishes.
 // Sign in as `demo` with the password that the script prints.
 
 import { Database } from "bun:sqlite";
@@ -14,20 +14,20 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const repo = resolve(import.meta.dir, "..");
-const home = join(tmpdir(), "staf-demo");
-const port = Number(process.env.STAF_DEMO_PORT ?? 4290);
+const home = join(tmpdir(), "skishes-demo");
+const port = Number(process.env.SKISHES_DEMO_PORT ?? 4290);
 const base = `http://127.0.0.1:${port}`;
-const DEMO_PASSWORD = "staf-demo-password";
+const DEMO_PASSWORD = "skishes-demo-password";
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 
 if (process.argv.includes("--reset")) rmSync(home, { recursive: true, force: true });
-const fresh = !existsSync(join(home, "staf.db"));
+const fresh = !existsSync(join(home, "skishes.db"));
 
 const host = Bun.spawn(["bun", "--watch", "apps/server/src/main.ts", "serve"], {
   cwd: repo,
-  env: { ...process.env, STAF_HOME: home, STAF_PORT: String(port), STAF_HOST: "127.0.0.1", STAF_HARNESS: "fake", STAF_DISABLE_UPDATES: "1" },
+  env: { ...process.env, SKISHES_HOME: home, SKISHES_PORT: String(port), SKISHES_HOST: "127.0.0.1", SKISHES_HARNESS: "fake", SKISHES_DISABLE_UPDATES: "1" },
   stdout: "inherit",
   stderr: "inherit",
 });
@@ -42,7 +42,7 @@ try {
   stop();
   throw error;
 }
-console.log(`\nStaf demo: ${base}  (data in ${home})\nSign in as demo with the password ${DEMO_PASSWORD}.\n`);
+console.log(`\nSkishes demo: ${base}  (data in ${home})\nSign in as demo with the password ${DEMO_PASSWORD}.\n`);
 await host.exited;
 
 async function waitForHost(): Promise<void> {
@@ -59,7 +59,7 @@ async function waitForHost(): Promise<void> {
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(base + path, {
     method,
-    headers: { "content-type": "application/json", "x-staf-client": "web" },
+    headers: { "content-type": "application/json", "x-skishes-client": "web" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
@@ -77,7 +77,7 @@ interface DemoThread {
 
 async function seed(): Promise<void> {
   const agents = [
-    { name: "Staf", instructions: "Help the household with everyday questions." },
+    { name: "Skish", instructions: "Help the household with everyday questions." },
     { name: "Paper", instructions: "Write the morning paper from the household's interests." },
     { name: "Chef", instructions: "Plan meals and keep the grocery list." },
     { name: "Atlas", instructions: "Plan trips and track bookings." },
@@ -89,12 +89,12 @@ async function seed(): Promise<void> {
   }
 
   const threads: DemoThread[] = [
-    { agent: "Staf", messages: ["What time does the pharmacy on Main Street close today?"], ago: 4 * minute },
-    { agent: "Staf", messages: ["Summarize the HOA email about the pool renovation", "Do we need to reply by a deadline?"], ago: 40 * minute },
-    { agent: "Staf", messages: ["Compare the two quotes for the new water heater"], ago: 3 * hour, settled: true },
-    { agent: "Staf", messages: ["Remind me what we decided about the car insurance renewal"], ago: 26 * hour },
-    { agent: "Staf", messages: ["Draft a thank-you note to the neighbors for watching the dog"], ago: 2 * day + 3 * hour, settled: true },
-    { agent: "Staf", messages: ["Is it going to snow this weekend?"], ago: 5 * day, source: "discord", settled: true },
+    { agent: "Skishes", messages: ["What time does the pharmacy on Main Street close today?"], ago: 4 * minute },
+    { agent: "Skishes", messages: ["Summarize the HOA email about the pool renovation", "Do we need to reply by a deadline?"], ago: 40 * minute },
+    { agent: "Skishes", messages: ["Compare the two quotes for the new water heater"], ago: 3 * hour, settled: true },
+    { agent: "Skishes", messages: ["Remind me what we decided about the car insurance renewal"], ago: 26 * hour },
+    { agent: "Skishes", messages: ["Draft a thank-you note to the neighbors for watching the dog"], ago: 2 * day + 3 * hour, settled: true },
+    { agent: "Skishes", messages: ["Is it going to snow this weekend?"], ago: 5 * day, source: "discord", settled: true },
     { agent: "Paper", messages: ["Morning paper · Dec 5"], ago: 2 * hour, source: "schedule" },
     { agent: "Paper", messages: ["Morning paper · Dec 4"], ago: day + 2 * hour, source: "schedule", settled: true },
     { agent: "Paper", messages: ["Add more local news and less tech to tomorrow's paper"], ago: day + 5 * hour },
@@ -105,7 +105,7 @@ async function seed(): Promise<void> {
     { agent: "Atlas", messages: ["Check-in reminders for the Portland trip"], ago: 9 * day, source: "schedule", settled: true },
   ];
 
-  const db = new Database(join(home, "staf.db"));
+  const db = new Database(join(home, "skishes.db"));
   const now = Date.now();
   for (const thread of threads) {
     const agentId = ids.get(thread.agent)!;
@@ -129,7 +129,7 @@ async function seed(): Promise<void> {
   }
   db.close();
 
-  // Sign-in turns on with a password, which is how a household runs Staf. It also shows Sign out.
+  // Sign-in turns on with a password, which is how a household runs Skishes. It also shows Sign out.
   await call("PATCH", "/api/auth/me", { name: "Sam", username: "demo", newPassword: DEMO_PASSWORD });
 }
 

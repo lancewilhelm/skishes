@@ -1,4 +1,4 @@
-import type { AgentComputer, AgentSummary } from "@staf/protocol";
+import type { AgentComputer, AgentSummary } from "@skishes/protocol";
 import { Monitor } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../store.ts";

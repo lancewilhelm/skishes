@@ -1,4 +1,4 @@
-import type { HarnessInfo, ModelInfo } from "@staf/protocol";
+import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { providerChoices } from "../providers.ts";
 import {

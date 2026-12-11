@@ -20,7 +20,7 @@ function show(next: Pending | null): void {
   for (const listener of listeners) listener();
 }
 
-/** Asks the person to confirm an action in Staf's own dialog, and resolves to their answer. */
+/** Asks the person to confirm an action in Skishes' own dialog, and resolves to their answer. */
 export function confirmAction(request: ConfirmRequest): Promise<boolean> {
   // Only one dialog shows at a time. A new request cancels the one before it.
   pending?.resolve(false);

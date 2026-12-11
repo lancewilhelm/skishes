@@ -2,7 +2,7 @@ import type {
   ApprovalDetailRow,
   PendingRequest,
   SecretRequestField,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
@@ -16,7 +16,7 @@ export interface ApprovalDecision {
 
 export interface SecretRequestOutcome {
   status: "submitted" | "cancelled";
-  /** Keys saved permanently into the person's Staf secret store (never plaintext values). */
+  /** Keys saved permanently into the person's Skishes secret store (never plaintext values). */
   savedKeys?: string[];
   /** Per-field confirmation containing either a saved key + redacted hint or a one-use secretRef. */
   fields?: Record<string, { savedKey?: string; hint?: string; secretRef?: string }>;
@@ -34,7 +34,7 @@ const MAX_FIELDS = 8;
 const FIELD_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 /**
- * Coordinates blocking interactive requests initiated by Staf tools:
+ * Coordinates blocking interactive requests initiated by Skishes tools:
  * - Approval requests (risky external actions such as sending email)
  * - Secret requests (`request_secret` private cards that save directly to the host secret store)
  */
@@ -59,7 +59,7 @@ export class PendingRequestService {
 
   /**
    * Creates a pending approval request for an active tool call and pauses until the person
-   * approves or rejects it, or until the thread is interrupted/deleted or Staf stops.
+   * approves or rejects it, or until the thread is interrupted/deleted or Skishes stops.
    */
   requestApproval(
     run: RunContext,
@@ -123,7 +123,7 @@ export class PendingRequestService {
 
   /**
    * Opens a private secret-input card in the thread and pauses until the person submits or cancels.
-   * Submitted values go straight into Staf's host secret store and NEVER enter chat or tool outputs.
+   * Submitted values go straight into Skishes' host secret store and NEVER enter chat or tool outputs.
    */
   requestSecret(
     run: RunContext,
@@ -372,7 +372,7 @@ export class PendingRequestService {
   }
 
   /** Cancels every active waiter during host shutdown. */
-  cancelAll(reason = "Staf is shutting down."): void {
+  cancelAll(reason = "Skishes is shutting down."): void {
     for (const [id, waiter] of [...this.waiters]) {
       this.store.resolvePendingRequest(id, {
         status: "cancelled",

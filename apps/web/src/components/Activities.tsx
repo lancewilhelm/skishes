@@ -1,4 +1,4 @@
-import { summarizeSteps, type Activity } from "@staf/protocol";
+import { summarizeSteps, type Activity } from "@skishes/protocol";
 import { useState } from "react";
 import { withEllipsis } from "../avatar/mood.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";

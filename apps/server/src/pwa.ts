@@ -10,7 +10,7 @@ const OFFLINE_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Staf is offline</title>
+  <title>Skishes is offline</title>
   <style>
     :root { color-scheme: light dark; }
     body {
@@ -54,14 +54,14 @@ const OFFLINE_HTML = `<!doctype html>
 </head>
 <body>
   <main>
-    <h1>Cannot reach Staf</h1>
-    <p>Check your connection or Tailscale, or wait a moment if Staf is restarting.</p>
+    <h1>Cannot reach Skishes</h1>
+    <p>Check your connection or Tailscale, or wait a moment if Skishes is restarting.</p>
     <button type="button" onclick="location.reload()">Try again</button>
   </main>
 </body>
 </html>`;
 
-const SERVICE_WORKER_JS = `// Staf service worker: handles PWA installability, clean offline navigation fallback,
+const SERVICE_WORKER_JS = `// Skishes service worker: handles PWA installability, clean offline navigation fallback,
 // and self-hosted Web Push notifications. Never caches /api/ responses.
 const OFFLINE_HTML = ${JSON.stringify(OFFLINE_HTML)};
 
@@ -85,13 +85,13 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let payload = { title: "Staf", body: "You have a new update.", url: "/" };
+  let payload = { title: "Skishes", body: "You have a new update.", url: "/" };
   if (event.data) {
     try {
       const parsed = event.data.json();
       if (parsed && typeof parsed === "object") {
         payload = {
-          title: typeof parsed.title === "string" && parsed.title ? parsed.title : "Staf",
+          title: typeof parsed.title === "string" && parsed.title ? parsed.title : "Skishes",
           body: typeof parsed.body === "string" ? parsed.body : "",
           url: typeof parsed.url === "string" && parsed.url.startsWith("/") ? parsed.url : "/",
           threadId: typeof parsed.threadId === "string" ? parsed.threadId : undefined,
@@ -207,7 +207,7 @@ function iconResponse(filePath: string, contentType: string): Response {
   });
 }
 
-/** Root routes that make Staf an installable PWA in both dev mode and the compiled binary. */
+/** Root routes that make Skishes an installable PWA in both dev mode and the compiled binary. */
 export function pwaRoutes(): Record<string, { GET: () => Response }> {
   return {
     "/manifest.webmanifest": {

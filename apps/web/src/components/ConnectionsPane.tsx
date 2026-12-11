@@ -1,4 +1,4 @@
-import type { AgentSummary, ConnectionSummary, MessagingPlatform } from "@staf/protocol";
+import type { AgentSummary, ConnectionSummary, MessagingPlatform } from "@skishes/protocol";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import {
   createConnection,
@@ -148,7 +148,7 @@ function PlatformCard({
                   onClick={async () => {
                     const ok = await confirmAction({
                       title: `Disconnect ${agent.name}'s ${platform.name} ${platform.app}?`,
-                      body: "Staf forgets its tokens.",
+                      body: "Skishes forgets its tokens.",
                       confirmLabel: "Disconnect",
                       danger: true,
                     });
@@ -223,7 +223,7 @@ function TokenForm({
         <TokenField label="Slack app-level token" placeholder="xapp-…" value={appToken} busy={busy} onChange={setAppToken} />
       )}
       <p className="field-note">
-        Staf keeps the tokens in <code>~/.staf/secrets.json</code> on this computer.
+        Skishes keeps the tokens in <code>~/.skishes/secrets.json</code> on this computer.
       </p>
       <div className="proposal-actions">
         <button type="submit" className="button primary" disabled={busy || !ready}>
@@ -307,7 +307,7 @@ function DiscordSteps({ agent }: { agent: string }) {
       </li>
       <li>
         On the <strong>Bot</strong> page, click <strong>Reset Token</strong> and copy the token. Leave the privileged
-        intents off. Staf reads only direct messages, which do not need them.
+        intents off. Skishes reads only direct messages, which do not need them.
       </li>
       <li>
         On the <strong>Installation</strong> page, keep <strong>Guild Install</strong>, add the scopes{" "}
@@ -317,7 +317,7 @@ function DiscordSteps({ agent }: { agent: string }) {
       <li>Paste the token below and click <strong>Connect Discord</strong>.</li>
       <li>
         In Discord, open the bot from the server&apos;s member list, click <strong>Message</strong>, and send it the code
-        that Staf shows here. Then talk to {agent} in that direct message. Type <code>/new</code> to start a fresh
+        that Skishes shows here. Then talk to {agent} in that direct message. Type <code>/new</code> to start a fresh
         conversation, or reply to an earlier answer to continue it.
       </li>
     </ol>
@@ -357,7 +357,7 @@ function SlackSteps({ agent }: { agent: string }) {
       </li>
       <li>Paste both tokens below and click <strong>Connect Slack</strong>.</li>
       <li>
-        In Slack, open the app under <strong>Apps</strong>, and send it the code that Staf shows here. A new message
+        In Slack, open the app under <strong>Apps</strong>, and send it the code that Skishes shows here. A new message
         starts a new conversation, and a reply in its thread continues it.
       </li>
     </ol>

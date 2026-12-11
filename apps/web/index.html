@@ -2,14 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- Images load from Staf, or over HTTPS after a reader chooses to load one (see src/markdown.ts). -->
+    <!-- Images load from Skishes, or over HTTPS after a reader chooses to load one (see src/markdown.ts). -->
     <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob: https:; media-src 'self' data: blob:" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f7f7f5" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Staf" />
+    <meta name="apple-mobile-web-app-title" content="Skishes" />
     <link rel="manifest" href="./public/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./public/icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./public/icons/apple-touch-icon.png" />
@@ -21,11 +21,11 @@
         var font = null;
         var palette = null;
         try {
-          setting = localStorage.getItem("staf.theme");
-          palette = localStorage.getItem("staf.palette");
+          setting = localStorage.getItem("skishes.theme");
+          palette = localStorage.getItem("skishes.palette");
           // Older builds cached only a heading font, whose default was Bricolage Grotesque.
-          var heading = localStorage.getItem("staf.heroFont");
-          font = localStorage.getItem("staf.font") || (heading === "bricolage" ? null : heading);
+          var heading = localStorage.getItem("skishes.heroFont");
+          font = localStorage.getItem("skishes.font") || (heading === "bricolage" ? null : heading);
         } catch (e) {}
         var dark = setting === "dark" || (setting !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         var theme = dark ? "dark" : "light";
@@ -43,12 +43,12 @@
         document.documentElement.dataset.palette = palettes.indexOf(palette) >= 0 ? palette : "bubblegum";
         // Extra top padding for the installed app on this device (see theme.ts).
         try {
-          var top = Number(localStorage.getItem("staf.appTopPadding"));
+          var top = Number(localStorage.getItem("skishes.appTopPadding"));
           if (top > 0) document.documentElement.style.setProperty("--app-top-padding", Math.min(top, 48) + "px");
         } catch (e) {}
       })();
     </script>
-    <title>Staf</title>
+    <title>Skishes</title>
     <!--
       The host serves these fonts from apps/web/public/fonts (see apps/server/src/fonts.ts). They are
       declared here, not in styles.css, because the bundler would inline them into the stylesheet.

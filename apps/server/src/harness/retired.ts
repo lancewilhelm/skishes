@@ -1,16 +1,16 @@
-import { retiredProviderReplacement } from "@staf/protocol";
+import { retiredProviderReplacement } from "@skishes/protocol";
 import type { Agents } from "../agents.ts";
 import type { Store } from "../store.ts";
 
-/** A provider's own defaults: Staf forgets the retired harness's model, reasoning, and speed. */
+/** A provider's own defaults: Skishes forgets the retired harness's model, reasoning, and speed. */
 const DEFAULTS = { model: null, effort: null, fast: false };
 
 /**
  * Moves agents, scheduled tasks, and conversations that name a retired harness to the
- * provider that replaces it. Staf runs this at startup, before any turn. A conversation
+ * provider that replaces it. Skishes runs this at startup, before any turn. A conversation
  * starts a new session on its next message, which receives the recent conversation from
- * Staf's saved history. A retired ID that Staf still has, such as a test's fake harness, and
- * a replacement that Staf does not have are both left alone.
+ * Skishes' saved history. A retired ID that Skishes still has, such as a test's fake harness, and
+ * a replacement that Skishes does not have are both left alone.
  */
 export function moveRetiredAssignments({ store, agents, available }: {
   store: Store;

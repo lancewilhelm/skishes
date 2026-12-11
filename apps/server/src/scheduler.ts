@@ -6,11 +6,11 @@ import {
   type ScheduledTaskRunStatus,
   type ThreadSummary,
   type UpdateScheduledTaskRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { type Agent, AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, NO_SCHEDULED_REPORT, type ChatService } from "./chat.ts";
-import { ensureStafBinShim, type RunTokenStore } from "./mcp/tokens.ts";
+import { ensureSkishesBinShim, type RunTokenStore } from "./mcp/tokens.ts";
 import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
 import { resolveScriptRunner, startConfinedScript, type ScriptRunner } from "./script-runner.ts";
@@ -29,25 +29,25 @@ const MISSED_GRACE_MS = 5 * 60_000;
 const MAX_TASK_NAME = 80;
 const MAX_TASK_SCRIPT = 2_000;
 const SCRIPT_TIMEOUT_MS = 60_000;
-/** Bytes of a script's stdout that Staf keeps and passes to the agent. */
+/** Bytes of a script's stdout that Skishes keeps and passes to the agent. */
 const MAX_SCRIPT_OUTPUT = 32_000;
 /** An error shows short output whole, or its first and last bytes. */
 const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
-const SHUTTING_DOWN = "Staf stopped before this run finished.";
+const SHUTTING_DOWN = "Skishes stopped before this run finished.";
 /** Waits before the second, third, and fourth summary attempts for a saved batch. */
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
 const gaveUp = (error: string | null) =>
-  `${error ?? "The summary failed."} Staf stopped trying after ${MAX_SUMMARY_ATTEMPTS} attempts. The script output is in the thread.`;
+  `${error ?? "The summary failed."} Skishes stopped trying after ${MAX_SUMMARY_ATTEMPTS} attempts. The script output is in the thread.`;
 
 export interface SchedulerScriptOptions {
   handleScriptTool?: McpServer["handleMessage"];
   runTokens?: RunTokenStore | null;
   getServerUrl?: (() => string | null) | null;
-  stafHome?: string | null;
+  skishesHome?: string | null;
   scriptTimeoutMs?: number;
-  /** Defaults to what this platform, bubblewrap, and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  /** Defaults to what this platform, bubblewrap, and SKISHES_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
 }
 
@@ -67,7 +67,7 @@ export class Scheduler {
   private readonly stopping = new AbortController();
   private readonly runTokens: RunTokenStore | null;
   private readonly getServerUrl: (() => string | null) | null;
-  private readonly stafHome: string | null;
+  private readonly skishesHome: string | null;
   private readonly scriptTimeoutMs: number;
   private readonly scriptRunner: ScriptRunner;
 
@@ -81,7 +81,7 @@ export class Scheduler {
   ) {
     this.runTokens = scriptOptions.runTokens ?? null;
     this.getServerUrl = scriptOptions.getServerUrl ?? null;
-    this.stafHome = scriptOptions.stafHome ?? null;
+    this.skishesHome = scriptOptions.skishesHome ?? null;
     this.scriptTimeoutMs = scriptOptions.scriptTimeoutMs ?? SCRIPT_TIMEOUT_MS;
     this.scriptRunner = scriptOptions.scriptRunner ?? resolveScriptRunner();
   }
@@ -367,7 +367,7 @@ export class Scheduler {
     now: number,
     start: RunStart,
   ): Promise<RunScheduledTaskResponse> {
-    if (this.stopping.signal.aborted) throw new ChatError(503, "Staf is shutting down.");
+    if (this.stopping.signal.aborted) throw new ChatError(503, "Skishes is shutting down.");
     if (this.activeRuns.has(task.id)) {
       throw new ChatError(409, "This scheduled task is already running.");
     }
@@ -401,7 +401,7 @@ export class Scheduler {
           return { task: publicScheduledTask(this.store.getScheduledTask(task.id)!), thread: null };
         }
         if (start.batch.attempts >= MAX_SUMMARY_ATTEMPTS) {
-          // Staf stopped during the last attempt, so this batch has no attempts left.
+          // Skishes stopped during the last attempt, so this batch has no attempts left.
           if (threadId) {
             this.finishRun(task, threadId, null, start.batch);
             return { task: publicScheduledTask(this.store.getScheduledTask(task.id)!), thread: null };
@@ -529,7 +529,7 @@ export class Scheduler {
     let error = status === "complete" ? null : (final?.error ?? batch?.lastError ?? null);
     if (batch && !delivered) {
       error = hasRetry
-        ? `${error ?? "The summary failed."} Staf saved the script output and will try the summary again.`
+        ? `${error ?? "The summary failed."} Skishes saved the script output and will try the summary again.`
         : gaveUp(error);
     }
 
@@ -569,7 +569,7 @@ export class Scheduler {
         reported ? final!.text : (error ?? "The run stopped before it finished."),
       );
     } catch (cardError) {
-      console.error(`Staf could not post the report card for task ${task.id}:`, cardError);
+      console.error(`Skishes could not post the report card for task ${task.id}:`, cardError);
     }
   }
 
@@ -589,15 +589,15 @@ export class Scheduler {
       tokenHandle = this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
       if (runner.kind !== "unsandboxed") {
         const handleMessage = this.scriptOptions.handleScriptTool;
-        if (!this.stafHome || !tokenHandle || !handleMessage) {
+        if (!this.skishesHome || !tokenHandle || !handleMessage) {
           throw new Error("The script sandbox is unavailable.");
         }
         confined = await startConfinedScript(runner, {
-          workspace, stafHome: this.stafHome, personId, agentId, script,
+          workspace, skishesHome: this.skishesHome, personId, agentId, script,
           token: tokenHandle.token, handleMessage,
         });
       }
-      const binDir = !confined && this.stafHome ? ensureStafBinShim(this.stafHome) : null;
+      const binDir = !confined && this.skishesHome ? ensureSkishesBinShim(this.skishesHome) : null;
       const executablePath = process.env.PATH || "/usr/bin:/bin";
       const proc = Bun.spawn(confined?.command ?? ["/bin/sh", "-c", script], {
         cwd: workspace,
@@ -609,8 +609,8 @@ export class Scheduler {
         env: confined?.env ?? {
           HOME: workspace,
           PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
-          ...(serverUrl ? { STAF_URL: serverUrl } : {}),
-          ...(tokenHandle ? { STAF_RUN_TOKEN: tokenHandle.token } : {}),
+          ...(serverUrl ? { SKISHES_URL: serverUrl } : {}),
+          ...(tokenHandle ? { SKISHES_RUN_TOKEN: tokenHandle.token } : {}),
         },
       });
       const stdout = capture(proc.stdout, MAX_SCRIPT_OUTPUT);

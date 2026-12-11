@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type ModelProviderId } from "@staf/protocol";
+import { SkishesClient, type ModelProviderId } from "@skishes/protocol";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { ChatGptLoopAdapter, chatGptUsage, stripReasoningItems } from "../src/harness/chatgpt/adapter.ts";
@@ -30,8 +30,8 @@ test.each([
   ["anthropic", "https://api.anthropic.com/v1", "/messages", "x-api-key"],
   ["openrouter", "https://openrouter.ai/api/v1", "/chat/completions", "authorization"],
 ] as const)("%s lists its own models and streams through the native loop", async (id, origin, path, header) => {
-  const root = mkdtempSync(join(tmpdir(), "staf-provider-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-provider-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settingsFile = join(root, "auth", "providers.json");
     const settings = new ModelProviderSettings(settingsFile);
@@ -77,8 +77,8 @@ test.each([
 });
 
 test("a provider's model list gives the context window, and complete() sends one request without tools", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-provider-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-provider-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("openrouter", { apiKey: "fixture-key", model: "fixture" });
@@ -133,9 +133,9 @@ function wireAnswer(id: ModelProviderId): () => Response {
 
 const claudeFixture = [process.execPath, join(import.meta.dir, "fixtures", "fake-claude-subscription.ts")];
 
-test("Claude Subscription runs Staf's file tool and replays the result in Claude Code", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-subscription-test-"));
-  const store = new Store(join(root, "staf.db"));
+test("Claude Subscription runs Skishes' file tool and replays the result in Claude Code", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skishes-subscription-test-"));
+  const store = new Store(join(root, "skishes.db"));
   const priorKey = process.env.ANTHROPIC_API_KEY;
   const priorUrl = process.env.ANTHROPIC_BASE_URL;
   process.env.ANTHROPIC_API_KEY = "fixture-api-key";
@@ -175,7 +175,7 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
     ]);
     expect(await loop.runTurn(turn("xhigh", false, "claude-opus-4-6"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });
     expect(await loop.runTurn(turn("high", false, "claude-haiku-4-5"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });
-    // An alias that an older Staf saved still runs, as the model that it pointed to, with its levels.
+    // An alias that an older Skishes saved still runs, as the model that it pointed to, with its levels.
     expect(await loop.runTurn(turn("max", false, "opus"))).toMatchObject({ report: { resolvedModel: "claude-fixture-max" } });
   } finally {
     if (priorKey === undefined) delete process.env.ANTHROPIC_API_KEY;
@@ -188,8 +188,8 @@ test("Claude Subscription runs Staf's file tool and replays the result in Claude
 });
 
 test("Claude Subscription shows the reason that Claude Code gives for a rejected request", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-subscription-error-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-subscription-error-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const cwd = join(root, "workspace");
     mkdirSync(cwd);
@@ -213,8 +213,8 @@ test("Claude Subscription requires a Claude account sign-in", async () => {
   expect(await subscription.status()).toMatchObject({ ready: false, signedIn: false });
 });
 
-test("a host owner configures a local provider and an agent uses it through Staf HTTP", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-local-model-"));
+test("a host owner configures a local provider and an agent uses it through Skishes HTTP", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skishes-local-model-"));
   let posted = 0;
   const endpoint = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -230,9 +230,9 @@ test("a host owner configures a local provider and an agent uses it through Staf
     posted++;
     return chatStream("Local model replied.");
   } });
-  const paths = resolvePaths({ STAF_HOME: root });
+  const paths = resolvePaths({ SKISHES_HOME: root });
   const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0 });
-  const api = new StafClient(app.url.origin);
+  const api = new SkishesClient(app.url.origin);
   const config = { baseUrl: `${endpoint.url.origin}/v1`, apiKey: "local-fixture-key", tools: false };
   try {
     await expect(api.configureModelProvider("local", config)).rejects.toMatchObject({ status: 403 });
@@ -257,8 +257,8 @@ test("a host owner configures a local provider and an agent uses it through Staf
 });
 
 test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 64,000, defaulting to 16,384)", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-anthropic-caps-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-anthropic-caps-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-default" });
@@ -301,8 +301,8 @@ test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 6
 });
 
 test("Anthropic offers the effort levels and fast mode that each model supports", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-anthropic-effort-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-anthropic-effort-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-opus-5-5" });
@@ -361,7 +361,7 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
     await loop.runTurn(turn("claude-haiku-4-5", "high", false));
 
     expect(posted[0]).toMatchObject({ thinking: { type: "adaptive" }, output_config: { effort: "xhigh" }, speed: "fast" });
-    // Opus 4.6 offers no xhigh and no fast mode, so Staf leaves both out and keeps adaptive thinking.
+    // Opus 4.6 offers no xhigh and no fast mode, so Skishes leaves both out and keeps adaptive thinking.
     expect(posted[1]).toMatchObject({ thinking: { type: "adaptive" } });
     expect(posted[1]).not.toContainAnyKeys(["output_config", "speed"]);
     expect(posted[2]).not.toContainAnyKeys(["thinking", "output_config", "speed"]);
@@ -372,8 +372,8 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
 });
 
 test("OpenRouter marks Anthropic models with cache_control while non-Anthropic and local models stay plain", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-or-cache-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-or-cache-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("openrouter", { apiKey: "fixture-key", model: "anthropic/claude-sonnet-4.6" });
@@ -429,8 +429,8 @@ test("OpenRouter marks Anthropic models with cache_control while non-Anthropic a
 });
 
 test("Anthropic continues on max_tokens for text and truncated tool calls, and stops after three continuations", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-anthropic-continue-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-anthropic-continue-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
@@ -548,8 +548,8 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
 });
 
 test("OpenRouter Chat Completions continues on finish_reason length for both tool calls and text", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-chat-continue-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-chat-continue-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
@@ -595,8 +595,8 @@ test("OpenRouter Chat Completions continues on finish_reason length for both too
 });
 
 test("API providers retry transient 529 and rate-limit 429, skip retries on quota 429 or mid-stream drops", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-api-retries-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-api-retries-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
@@ -745,8 +745,8 @@ test("API providers retry transient 529 and rate-limit 429, skip retries on quot
 });
 
 test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_details on 400 and persists cleaned history", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-poison-reasoning-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-poison-reasoning-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
@@ -845,8 +845,8 @@ test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_detail
 });
 
 test("Anthropic and OpenRouter encode mid-turn context cues after tool results without mutating the cached system prompt", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-provider-context-cue-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-provider-context-cue-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
@@ -891,7 +891,7 @@ test("Anthropic and OpenRouter encode mid-turn context cues after tool results w
     const lastAnthMsg = (anthBodies[1]!.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>).at(-1)!;
     expect(lastAnthMsg.role).toBe("user");
     expect(lastAnthMsg.content.some((block) => block.type === "tool_result")).toBe(true);
-    expect(lastAnthMsg.content.some((block) => block.type === "text" && String(block.text).includes("[Staf: context 156k / 200k tokens.]"))).toBe(true);
+    expect(lastAnthMsg.content.some((block) => block.type === "text" && String(block.text).includes("[Skishes: context 156k / 200k tokens.]"))).toBe(true);
 
     const orBodies: Array<Record<string, unknown>> = [];
     const openrouter = new ApiModelProvider("openrouter", settings, (async (input, init) => {
@@ -938,7 +938,7 @@ test("Anthropic and OpenRouter encode mid-turn context cues after tool results w
       type: "text",
       cache_control: { type: "ephemeral" },
     });
-    expect(String(lastOrMsg.content[0]!.text)).toContain("[Staf: context 153k / 200k tokens.]");
+    expect(String(lastOrMsg.content[0]!.text)).toContain("[Skishes: context 153k / 200k tokens.]");
   } finally {
     store.close();
     rmSync(root, { recursive: true, force: true });
@@ -946,8 +946,8 @@ test("Anthropic and OpenRouter encode mid-turn context cues after tool results w
 });
 
 test("switching between ChatGPT, Anthropic, and OpenRouter preserves structured loop_items tool history and strips provider reasoning", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-provider-switch-history-"));
-  const paths = resolvePaths({ STAF_HOME: join(root, "host") });
+  const root = mkdtempSync(join(tmpdir(), "skishes-provider-switch-history-"));
+  const paths = resolvePaths({ SKISHES_HOME: join(root, "host") });
   const providerSettings = new ModelProviderSettings(join(root, "auth", "providers.json"));
   providerSettings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
   providerSettings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
@@ -1029,7 +1029,7 @@ test("switching between ChatGPT, Anthropic, and OpenRouter preserves structured 
     port: 0,
     harnesses: [chatgptAdapter, anthropicAdapter, openrouterAdapter],
   });
-  const client = new StafClient(app.url.href);
+  const client = new SkishesClient(app.url.href);
   try {
     const agent = app.agents.get("default")!;
     writeFileSync(join(agent.workspace, "facts.txt"), "secret-fact-42");
@@ -1094,8 +1094,8 @@ test("switching between ChatGPT, Anthropic, and OpenRouter preserves structured 
 });
 
 test("Chat Completions recovers in-loop from SSE stream context_length_exceeded and Local baseUrl changes do not replay raw loop_items", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-stream-overflow-local-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-stream-overflow-local-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
@@ -1166,7 +1166,7 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
     expect(JSON.stringify(orBodies[3]!.messages)).toContain("Turn 2: continue");
 
     // Local endpoint change resets sessions without replaying raw tool loop_items to the new server.
-    const paths = resolvePaths({ STAF_HOME: join(root, "local-host") });
+    const paths = resolvePaths({ SKISHES_HOME: join(root, "local-host") });
     const localBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
     const localSettings = new ModelProviderSettings(join(root, "local-host", "auth", "providers.json"));
     localSettings.configure("local", { baseUrl: "http://127.0.0.1:11434/v1", model: "local-a", tools: true });
@@ -1201,7 +1201,7 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
       port: 0,
       harnesses: [localAdapter],
     });
-    const client = new StafClient(app.url.href);
+    const client = new SkishesClient(app.url.href);
     try {
       const agent = app.agents.get("default")!;
       writeFileSync(join(agent.workspace, "secret.txt"), "PRIVATE_LOCAL_TOOL_OUTPUT_999");
@@ -1230,8 +1230,8 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
 });
 
 test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing earlier history", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-anth-overflow-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-anth-overflow-"));
+  const store = new Store(join(root, "skishes.db"));
   try {
     const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
     settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
@@ -1308,9 +1308,9 @@ test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing ea
 });
 
 test("saved Claude Code aliases move to the numbered models", () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-claude-aliases-"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-claude-aliases-"));
   try {
-    const path = join(root, "staf.db");
+    const path = join(root, "skishes.db");
     const store = new Store(path);
     const thread = (harness: string, model: string) =>
       store.createThread({ title: "Old", agentId: "main", harness, model, effort: null, fast: false }).id;
@@ -1334,9 +1334,9 @@ test("saved Claude Code aliases move to the numbered models", () => {
 });
 
 test("messages that another agent sent take their writer from the agent's feed card", () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-from-agent-"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-from-agent-"));
   try {
-    const path = join(root, "staf.db");
+    const path = join(root, "skishes.db");
     const store = new Store(path);
     const create = (title: string, source: "agent" | "feed") =>
       store.createThread({ title, agentId: "maya", harness: "fake", model: null, effort: null, fast: false, source }).id;
@@ -1393,8 +1393,8 @@ test("Claude Subscription reads the plan's usage from Claude Code without runnin
 });
 
 test("ChatGPT reads the plan's usage and keeps it for a minute unless asked again", async () => {
-  const root = mkdtempSync(join(tmpdir(), "staf-chatgpt-usage-"));
-  const store = new Store(join(root, "staf.db"));
+  const root = mkdtempSync(join(tmpdir(), "skishes-chatgpt-usage-"));
+  const store = new Store(join(root, "skishes.db"));
   let reads = 0;
   const fetch = (async (input: string | URL | Request) => {
     const url = String(input);

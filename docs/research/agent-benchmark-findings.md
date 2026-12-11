@@ -1,8 +1,8 @@
-# What Staf's tool experiments found
+# What Skishes' tool experiments found
 
 December 8, 2026
 
-For the ChatGPT models tested, Staf's usual tool definitions gave the best balance
+For the ChatGPT models tested, Skishes' usual tool definitions gave the best balance
 of completed tasks, requests, and latency. The strongest improvement came from telling
 the model when to look up a missing detail. That wording is available in the
 [benchmark runner](../benchmark.md#try-looking-up-details-before-asking).

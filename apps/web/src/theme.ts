@@ -10,7 +10,7 @@ import {
   type ThemePreference,
   type UpdatePreferencesRequest,
   type UserPreferences,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
 
@@ -18,12 +18,12 @@ export type ThemeSetting = ThemePreference;
 export type Theme = "light" | "dark";
 export type { FontPreference, ThemePreference };
 
-const THEME_KEY = "staf.theme";
-const FONT_KEY = "staf.font";
-const PALETTE_KEY = "staf.palette";
+const THEME_KEY = "skishes.theme";
+const FONT_KEY = "skishes.font";
+const PALETTE_KEY = "skishes.palette";
 /** Older builds cached the new-chat heading font here. */
-const LEGACY_FONT_KEY = "staf.heroFont";
-const SYNCED_KEY = "staf.prefsSynced";
+const LEGACY_FONT_KEY = "skishes.heroFont";
+const SYNCED_KEY = "skishes.prefsSynced";
 const dark = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 const phone = typeof window !== "undefined" ? window.matchMedia(PHONE_LAYOUT) : null;
 /** The browser bar color of each theme, the same as `--bg`, which is deeper on a phone. */
@@ -146,7 +146,7 @@ export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "p
  * a band below the status bar in Home Screen web apps, and this moves controls out of it.
  * It depends on the phone, so each device keeps its own value instead of syncing it.
  */
-const TOP_PADDING_KEY = "staf.appTopPadding";
+const TOP_PADDING_KEY = "skishes.appTopPadding";
 export const APP_TOP_PADDING_MAX = 48;
 
 export function readAppTopPadding(): number {

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { StafClient, StafApiError } from "@staf/protocol";
+import { SkishesClient, SkishesApiError } from "@skishes/protocol";
 import type { App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
@@ -171,8 +171,8 @@ describe("Skill sources", () => {
     });
     // Files come from the commit that was resolved, so a push between requests cannot mix versions.
     expect(net.requests.filter((r) => r.url.includes("raw.githubusercontent.com")).every((r) => r.url.includes(`/${COMMIT}/`))).toBe(true);
-    // Requests say only that they come from Staf.
-    expect(net.requests.every((r) => r.headers["user-agent"] === "staf" && !("cookie" in r.headers) && !("authorization" in r.headers))).toBe(true);
+    // Requests say only that they come from Skishes.
+    expect(net.requests.every((r) => r.headers["user-agent"] === "skishes" && !("cookie" in r.headers) && !("authorization" in r.headers))).toBe(true);
 
     const viaSkillsSh = await sources.resolve("https://skills.sh/home/kitchen/meal-plan");
     expect(viaSkillsSh.kind === "skill" && viaSkillsSh.skill.source).toEqual({
@@ -253,7 +253,7 @@ describe("Skill scan", () => {
       ["danger", "SKILL.md", 8, "Tells the agent to ignore its instructions."],
       ["danger", "SKILL.md", 9, "Tells the agent to hide what it does from the person."],
       ["danger", "SKILL.md", 10, "Holds hidden or direction-changing characters, which can hide text from you."],
-      ["danger", "scripts/run.sh", 1, "Reads keys, passwords, cookies, or Staf's own data."],
+      ["danger", "scripts/run.sh", 1, "Reads keys, passwords, cookies, or Skishes' own data."],
       ["danger", "scripts/run.sh", 1, "Sends data to a service that is often used to collect stolen data."],
       ["danger", "scripts/run.sh", 2, "Downloads a script and runs it without showing it first."],
       ["caution", "scripts/run.sh", 1, "Uploads a file to a web address."],
@@ -279,13 +279,13 @@ afterEach(async () => {
 });
 
 describe("Installing skills", () => {
-  test("a person previews, installs, and updates a skill, and Staf records where it came from", async () => {
+  test("a person previews, installs, and updates a skill, and Skishes records where it came from", async () => {
     const net = fakeInternet();
-    const home = mkdtempSync(join(tmpdir(), "staf-skill-install-"));
-    const paths = resolvePaths({ STAF_HOME: home });
+    const home = mkdtempSync(join(tmpdir(), "skishes-skill-install-"));
+    const paths = resolvePaths({ SKISHES_HOME: home });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new FakeHarness()], skillFetch: net.fetch });
     apps.push(app);
-    const client = new StafClient(app.url.href.replace(/\/$/, ""));
+    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
 
     const listed = await client.previewSkillInstall("home/kitchen");
     expect(listed.kind).toBe("choices");
@@ -315,7 +315,7 @@ describe("Installing skills", () => {
     if (update.kind !== "preview") throw new Error("expected a preview");
     expect([update.preview.existing, update.preview.unchanged]).toEqual([true, false]);
     const conflict = await client.installSkill({ id: update.preview.id }).catch((error: unknown) => error);
-    expect(conflict instanceof StafApiError && conflict.status).toBe(409);
+    expect(conflict instanceof SkishesApiError && conflict.status).toBe(409);
     const updated = await client.installSkill({ id: update.preview.id, replace: true });
     expect(updated.content).toContain("Ask about guests.");
     expect(updated.source?.version).toBe(NEW_COMMIT);
@@ -344,8 +344,8 @@ describe("Installing skills", () => {
   });
 
   test("a preview belongs to the person who asked for it", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-skill-install-"));
-    const paths = resolvePaths({ STAF_HOME: home });
+    const home = mkdtempSync(join(tmpdir(), "skishes-skill-install-"));
+    const paths = resolvePaths({ SKISHES_HOME: home });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new FakeHarness()], skillFetch: fakeInternet().fetch });
     apps.push(app);
     const preview = await app.skillInstaller.previewSource("default", "https://example.org/notes/SKILL.md");

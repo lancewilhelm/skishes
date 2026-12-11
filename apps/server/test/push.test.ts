@@ -3,7 +3,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -20,9 +20,9 @@ interface CapturedPush {
 }
 
 function makeTempPaths() {
-  const home = mkdtempSync(join(tmpdir(), "staf-push-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-push-"));
   tempDirs.push(home);
-  return resolvePaths({ STAF_HOME: home });
+  return resolvePaths({ SKISHES_HOME: home });
 }
 
 function makeSubscriberKeys() {
@@ -164,7 +164,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     });
     apps.push(app);
 
-    const client = new StafClient(app.url.origin);
+    const client = new SkishesClient(app.url.origin);
     const initial = await client.pushStatus();
     expect(initial.vapidPublicKey.length).toBeGreaterThan(60);
     expect(initial.preferences).toEqual({ scheduled: true, approvals: true, replies: false });
@@ -199,13 +199,13 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     expect(decrypted.title).toContain("notifications");
     expect(decrypted.url).toBe("/");
 
-    // Next delivery returns 410 Gone -> Staf automatically deletes the expired subscription.
+    // Next delivery returns 410 Gone -> Skishes automatically deletes the expired subscription.
     nextStatus = 410;
     const staleResult = await client.testPush();
     expect(staleResult).toEqual({ sent: 0, failed: 0, removed: 1 });
     expect((await client.pushStatus()).subscriptions).toHaveLength(0);
 
-    // Restarting Staf reuses the exact same persisted VAPID public key.
+    // Restarting Skishes reuses the exact same persisted VAPID public key.
     const savedVapidKey = initial.vapidPublicKey;
     await app.stop();
     apps.pop();
@@ -218,7 +218,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
       harnessOverride: "fake",
     });
     apps.push(restarted);
-    const restartedStatus = await new StafClient(restarted.url.origin).pushStatus();
+    const restartedStatus = await new SkishesClient(restarted.url.origin).pushStatus();
     expect(restartedStatus.vapidPublicKey).toBe(savedVapidKey);
   });
 
@@ -247,7 +247,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
       },
     });
     apps.push(app);
-    const client = new StafClient(app.url.origin);
+    const client = new SkishesClient(app.url.origin);
     const keys = makeSubscriberKeys();
 
     for (const endpoint of [
@@ -312,7 +312,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     apps.push(app);
 
     // Enable auth and add a second household member.
-    const ownerClient = new StafClient(app.url.origin);
+    const ownerClient = new SkishesClient(app.url.origin);
     await ownerClient.updateAccount({ newPassword: "owner-strong-password" });
     const ownerLogin = await ownerClient.login({
       username: "owner",
@@ -327,7 +327,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
       password: "sam-strong-password",
     });
     seedDefaultAgent(app, sam.person.id);
-    const samClient = new StafClient(app.url.origin);
+    const samClient = new SkishesClient(app.url.origin);
     const samLogin = await samClient.login({
       username: "sam",
       password: "sam-strong-password",

@@ -1,4 +1,4 @@
-import { APP_RECORD_COLLECTION, isAppRecordId, type AppSource, type AppVersion } from "@staf/protocol";
+import { APP_RECORD_COLLECTION, isAppRecordId, type AppSource, type AppVersion } from "@skishes/protocol";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { PHONE_LAYOUT, useNow } from "../hooks.ts";
@@ -23,7 +23,7 @@ import { Icon } from "./Icon.tsx";
 
 /**
  * An agent's personal app in a sandboxed frame. The frame reloads when the agent saves a
- * newer version, and its page reads and writes the app's records through `window.staf`.
+ * newer version, and its page reads and writes the app's records through `window.skishes`.
  * Beside it, one panel shows at a time: the app's chat or its History, where a saved version
  * can be previewed and restored. The source editor takes the frame's place.
  */
@@ -119,7 +119,7 @@ type RecordsCall =
 type RecordsReply = { ok: true; result: unknown } | { ok: false; error: string };
 
 /**
- * Answers the records calls of the page in `frame` with Staf's API for this app, and tells
+ * Answers the records calls of the page in `frame` with Skishes' API for this app, and tells
  * the page when the app's records change. The page is untrusted. The bridge takes a hello
  * from the frame with this load's `token`, and the message port in the latest hello then
  * carries every call, answer, and notice. A page that the frame goes to next has neither the
@@ -139,7 +139,7 @@ function useRecordsBridge(
     // The collections that the page listed or changed, which a resync refreshes even when
     // their last record was deleted while the stream was down.
     const used = new Set<string>();
-    const notify = (collection: string) => port?.postMessage({ type: "staf:records-changed", collection });
+    const notify = (collection: string) => port?.postMessage({ type: "skishes:records-changed", collection });
     const onHello = (event: MessageEvent) => {
       const channel = event.ports[0];
       if (!channel || event.source !== frame.current?.contentWindow || !isHello(event.data, token)) return;
@@ -151,7 +151,7 @@ function useRecordsBridge(
         if (!request) return;
         if (typeof request.call !== "string") used.add(request.call.collection);
         void answerRecordsCall(request.call, agentId, slug, readOnly).then((reply) =>
-          channel.postMessage({ type: "staf:records-result", requestId: request.requestId, ...reply }),
+          channel.postMessage({ type: "skishes:records-result", requestId: request.requestId, ...reply }),
         );
       };
     };
@@ -179,14 +179,14 @@ function useRecordsBridge(
 function isHello(message: unknown, token: string): boolean {
   if (typeof message !== "object" || message === null) return false;
   const { type, token: sent } = message as Record<string, unknown>;
-  return type === "staf:bridge" && sent === token;
+  return type === "skishes:bridge" && sent === token;
 }
 
 /** A records call from the page, or the reason that it is not one. Null when the message is not a call. */
 function readRecordsRequest(message: unknown): { requestId: number; call: RecordsCall | string } | null {
   if (typeof message !== "object" || message === null) return null;
   const { type, requestId, op, collection, id, data } = message as Record<string, unknown>;
-  if (type !== "staf:records" || typeof requestId !== "number") return null;
+  if (type !== "skishes:records" || typeof requestId !== "number") return null;
   const badId = 'A record ID is text of 1 to 100 characters, other than "." and "..".';
   let call: RecordsCall | string;
   if (typeof collection !== "string" || !APP_RECORD_COLLECTION.test(collection)) {
@@ -198,7 +198,7 @@ function readRecordsRequest(message: unknown): { requestId: number; call: Record
   } else if (op === "delete") {
     call = isAppRecordId(id) ? { op, collection, id } : badId;
   } else {
-    call = "staf.records has only list, put, delete, and onChange.";
+    call = "skishes.records has only list, put, delete, and onChange.";
   }
   return { requestId, call };
 }
@@ -220,7 +220,7 @@ async function answerRecordsCall(call: RecordsCall | string, agentId: string, sl
         return { ok: true, result: null };
     }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Staf could not reach the page's data." };
+    return { ok: false, error: error instanceof Error ? error.message : "Skishes could not reach the page's data." };
   }
 }
 
@@ -266,7 +266,7 @@ function AppChat({ agentId, slug }: { agentId: string; slug: string }) {
 }
 
 /**
- * The app's page as text. Saving names the version that the edit started from, so Staf
+ * The app's page as text. Saving names the version that the edit started from, so Skishes
  * refuses it when the agent changed the page in the meantime, and the text stays here.
  */
 function AppSourceEditor({ agentId, slug }: { agentId: string; slug: string }) {
@@ -366,7 +366,7 @@ function AppHistory({
   viewing: number | null;
   onChoose: (version: number) => void;
 }) {
-  const agentName = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "Staf");
+  const agentName = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "Skishes");
   const [versions, setVersions] = useState<AppVersion[] | null>(null);
   const now = useNow(30_000);
 

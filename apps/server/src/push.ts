@@ -16,7 +16,7 @@ import type {
   SubscribePushRequest,
   TestPushResponse,
   UnsubscribePushRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
@@ -34,7 +34,7 @@ const MAX_LABEL_LEN = 80;
 const MAX_BODY_CHARS = 180;
 const PUSH_TIMEOUT_MS = 10_000;
 /**
- * The browser push services that Staf delivers to, each with its subdomains: Chrome and other
+ * The browser push services that Skishes delivers to, each with its subdomains: Chrome and other
  * Chromium browsers (FCM), Firefox (Autopush), Safari (Apple), and Edge on Windows (WNS).
  */
 const PUSH_SERVICE_DOMAINS = ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"];
@@ -73,7 +73,7 @@ export interface PushServiceOptions {
   bus: EventBus;
   getPublicUrl: () => string | null;
   fetchImpl?: FetchLike;
-  /** How long one delivery may take before Staf gives up on it. */
+  /** How long one delivery may take before Skishes gives up on it. */
   timeoutMs?: number;
 }
 
@@ -171,7 +171,7 @@ export function encryptWebPushPayload(
 /**
  * Self-hosted Web Push notification service.
  *
- * Generates and persists a local P-256 VAPID keypair in `~/.staf/secrets.json` (never sent
+ * Generates and persists a local P-256 VAPID keypair in `~/.skishes/secrets.json` (never sent
  * to any third-party relay), stores per-person browser subscriptions and notification toggles
  * in SQLite, and sends encrypted RFC 8291 pushes directly to each browser's push endpoint.
  */
@@ -225,7 +225,7 @@ export class PushService {
     this.unsubscribeBus = null;
   }
 
-  /** Ensures this host has a persistent VAPID keypair stored in `~/.staf/secrets.json`. */
+  /** Ensures this host has a persistent VAPID keypair stored in `~/.skishes/secrets.json`. */
   ensureVapidKeys(): VapidKeyPair {
     if (this.cachedVapid) return this.cachedVapid;
 
@@ -307,10 +307,10 @@ export class PushService {
 
   async sendTest(personId: string): Promise<TestPushResponse> {
     return this.notify(personId, "test", {
-      title: "Staf notifications are on",
-      body: "This device will now receive alerts from your Staf host.",
+      title: "Skishes notifications are on",
+      body: "This device will now receive alerts from your Skishes host.",
       url: "/",
-      tag: "staf-test",
+      tag: "skishes-test",
       urgency: "normal",
     });
   }
@@ -325,7 +325,7 @@ export class PushService {
       body,
       url: `/t/${encodeURIComponent(request.threadId)}`,
       threadId: request.threadId,
-      tag: `staf-request-${request.id}`,
+      tag: `skishes-request-${request.id}`,
       urgency: "high",
     });
   }
@@ -351,7 +351,7 @@ export class PushService {
 
     const vapid = this.ensureVapidKeys();
     const publicUrl = this.options.getPublicUrl();
-    const subject = publicUrl && publicUrl.startsWith("https://") ? publicUrl : "mailto:staf@staf.local";
+    const subject = publicUrl && publicUrl.startsWith("https://") ? publicUrl : "mailto:skishes@skishes.local";
     const jsonPayload = JSON.stringify({
       title: truncate(payload.title, 100),
       body: truncate(payload.body, MAX_BODY_CHARS),
@@ -367,7 +367,7 @@ export class PushService {
     await Promise.all(
       subs.map(async (sub) => {
         if (!isPushServiceEndpoint(sub.endpoint)) {
-          // Saved before Staf checked destinations. It can never be delivered, so it is removed.
+          // Saved before Skishes checked destinations. It can never be delivered, so it is removed.
           removed += 1;
           this.options.store.deletePushSubscriptionById(sub.id);
           return;
@@ -421,7 +421,7 @@ export class PushService {
 
     const kind: PushNotificationKind = thread.source === "schedule" ? "scheduled" : "reply";
     const agent = this.options.agents.get(thread.agentId, personId);
-    const agentName = agent?.name ?? "Staf";
+    const agentName = agent?.name ?? "Skishes";
     const title = thread.title ? `${agentName} · ${thread.title}` : agentName;
     const body =
       message.status === "failed"
@@ -433,7 +433,7 @@ export class PushService {
       body,
       url: `/t/${encodeURIComponent(thread.id)}`,
       threadId: thread.id,
-      tag: `staf-thread-${thread.id}`,
+      tag: `skishes-thread-${thread.id}`,
       urgency: "normal",
     });
   }

@@ -2,7 +2,7 @@ import { lstatSync, readlinkSync } from "node:fs";
 import type { ShellPaths } from "./agent-shell.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
-/** Where a script on Linux finds commands, after the run folder's `staf`. */
+/** Where a script on Linux finds commands, after the run folder's `skishes`. */
 export const LINUX_SCRIPT_PATH = ["/usr/local/bin", "/usr/bin", "/bin"];
 
 /** Read-only system folders. On merged-/usr systems, most of the others are links into /usr. */
@@ -11,7 +11,7 @@ const SYSTEM_FOLDERS = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/l
 /**
  * New namespaces for everything (users, processes, network, IPC, host name), so the command
  * has no network and sees only its own processes, with a fresh /proc and a minimal /dev.
- * The sandbox dies with Staf, and a new session keeps it off any terminal. Each command
+ * The sandbox dies with Skishes, and a new session keeps it off any terminal. Each command
  * adds its own /tmp.
  */
 const ISOLATION = [
@@ -40,7 +40,7 @@ function systemMounts(): string[] {
  * The command that runs a script under bubblewrap. The script starts in an empty root with
  * the system folders read-only. Nothing from the home folder is there except its own
  * workspace, which it can write, its run folder, which holds the tool socket, and the
- * runtime that `staf tool` needs. Each appears at its host path.
+ * runtime that `skishes tool` needs. Each appears at its host path.
  */
 export function bubblewrapCommand(bwrap: string, paths: ConfinedPaths, script: string): string[] {
   return [
@@ -61,7 +61,7 @@ export function bubblewrapCommand(bwrap: string, paths: ConfinedPaths, script: s
 }
 
 /**
- * The command that runs one of an agent's own commands under bubblewrap, for Staf's agent
+ * The command that runs one of an agent's own commands under bubblewrap, for Skishes' agent
  * loop. It sees the system folders and /etc read-only, and its workspace, home folder,
  * granted folders, and the turn's temporary folder (as /tmp) read-write. A networked
  * command sees only loopback and a relay to the host's proxy.
@@ -89,7 +89,7 @@ export function bubblewrapShellCommand(
 }
 
 /** A computer has its own filesystem, process, and network namespaces. Chromium sets up
- * a nested user namespace for its renderer sandbox. No Staf data is mounted except the
+ * a nested user namespace for its renderer sandbox. No Skishes data is mounted except the
  * agent's computer profile and the sockets used to drive and watch the browser.
  */
 export function bubblewrapComputerCommand(
@@ -104,10 +104,10 @@ export function bubblewrapComputerCommand(
       .flatMap((path) => ["--ro-bind-try", path, path]),
     "--tmpfs", "/tmp",
     "--tmpfs", "/dev/shm",
-    "--bind", profile, "/home/staf",
-    "--bind", control, "/run/staf-computer",
-    "--ro-bind", runtime, "/run/staf",
-    "--chdir", "/home/staf",
+    "--bind", profile, "/home/skishes",
+    "--bind", control, "/run/skishes-computer",
+    "--ro-bind", runtime, "/run/skishes",
+    "--chdir", "/home/skishes",
     "--remount-ro", "/",
     "--", ...command,
   ];

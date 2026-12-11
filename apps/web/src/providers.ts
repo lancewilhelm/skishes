@@ -1,4 +1,4 @@
-import type { HarnessInfo, NewAgentModel } from "@staf/protocol";
+import type { HarnessInfo, NewAgentModel } from "@skishes/protocol";
 
 /** The ready providers, plus the current one even when it needs setup, so the choice stays visible. */
 export function providerChoices(providers: readonly HarnessInfo[], current?: string): HarnessInfo[] {

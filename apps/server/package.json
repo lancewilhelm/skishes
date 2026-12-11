@@ -1,9 +1,9 @@
 {
-  "name": "@staf/server",
+  "name": "@skishes/server",
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "bin": { "staf": "./src/main.ts" },
+  "bin": { "skishes": "./src/main.ts" },
   "scripts": {
     "dev": "bun --watch src/main.ts serve",
     "build": "bun ../../scripts/build.ts",
@@ -11,6 +11,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.5.0",
-    "@staf/protocol": "workspace:*"
+    "@skishes/protocol": "workspace:*"
   }
 }

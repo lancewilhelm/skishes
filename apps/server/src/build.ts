@@ -1,4 +1,4 @@
-import type { BuildInfo, ReleaseChannel } from "@staf/protocol";
+import type { BuildInfo, ReleaseChannel } from "@skishes/protocol";
 import pkg from "../package.json";
 import { RELEASE_PUBLIC_KEY } from "./release-key.ts";
 import { SCHEMA_VERSION } from "./store.ts";
@@ -12,11 +12,11 @@ interface BakedBuild {
   publicKey?: string;
 }
 
-declare const STAF_BUILD: BakedBuild | undefined;
+declare const SKISHES_BUILD: BakedBuild | undefined;
 
-const baked = typeof STAF_BUILD === "object" ? STAF_BUILD : null;
+const baked = typeof SKISHES_BUILD === "object" ? SKISHES_BUILD : null;
 
-/** This copy of Staf. A host that runs from source (`bun run dev`) reports the "source" channel. */
+/** This copy of Skishes. A host that runs from source (`bun run dev`) reports the "source" channel. */
 export const BUILD: BuildInfo = baked
   ? { version: baked.version, channel: baked.channel, commit: baked.commit, schemaVersion: SCHEMA_VERSION }
   : { version: pkg.version, channel: "source", commit: null, schemaVersion: SCHEMA_VERSION };
@@ -24,8 +24,8 @@ export const BUILD: BuildInfo = baked
 /** The Ed25519 public key (PEM) that release manifests must be signed with, or null when none is set. */
 export const RELEASE_KEY: string | null = baked?.publicKey ?? RELEASE_PUBLIC_KEY;
 
-/** The text that `staf --version` prints. */
+/** The text that `skishes --version` prints. */
 export function versionText(build: BuildInfo = BUILD): string {
   const commit = build.commit ? `, commit ${build.commit.slice(0, 12)}` : "";
-  return `Staf ${build.version} (${build.channel}${commit})`;
+  return `Skishes ${build.version} (${build.channel}${commit})`;
 }

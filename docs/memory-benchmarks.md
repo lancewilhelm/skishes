@@ -1,6 +1,6 @@
 # Memory benchmarks
 
-Staf has four benchmarks for agent memory. They run Staf's real chat service, instructions,
+Skishes has four benchmarks for agent memory. They run Skishes' real chat service, instructions,
 memory snapshot, and tools against a signed-in model, so they make real model calls and use
 the subscription's quota. They are scripts, not tests, and never run in CI.
 
@@ -18,13 +18,13 @@ For the current state of memory work and what to test next, see
 
 ## Running them
 
-Set up the verification ChatGPT sign-in in `~/.staf-verify/auth` once with
-`.claude/skills/verify-staf/scripts/staf-verify.sh login chatgpt`. Each run starts
-Staf in-process with its own data folder inside the results folder.
+Set up the verification ChatGPT sign-in in `~/.skishes-verify/auth` once with
+`.claude/skills/verify-skishes/scripts/skishes-verify.sh login chatgpt`. Each run starts
+Skishes in-process with its own data folder inside the results folder.
 
 ```sh
 bun scripts/memory-bench/run.ts models                                  # models that the sign-in offers
-bun scripts/memory-bench/run.ts lme --system staf --per-type 10 --label s1
+bun scripts/memory-bench/run.ts lme --system skishes --per-type 10 --label s1
 bun scripts/memory-bench/run.ts lme --system none --per-type 10 --label s0
 bun scripts/memory-bench/run.ts write --variant current --label w0
 bun scripts/memory-bench/run.ts write --set growth --profile-limit 4000 --notes-limit 4000
@@ -50,12 +50,12 @@ the verification ChatGPT sign-in for both providers. It uses the answering model
 runs and `gpt-6.1-terra` for Claude runs. Use `--judge-model` to select another model, and
 `--judge-provider claude-subscription` to grade with Claude Subscription (`sonnet` by default).
 
-Results go to `~/.cache/staf-memory-bench/results/<label>-<time>/`:
+Results go to `~/.cache/skishes-memory-bench/results/<label>-<time>/`:
 
 - `summary.md`: the tables.
 - `results.jsonl` or `results.json`: each answer, its steps, and the grader's verdict.
 - `log.txt`: progress, including rate-limit waits.
-- `home/`: the run's Staf data folder. Open `home/staf.db` to read any thread.
+- `home/`: the run's Skishes data folder. Open `home/skishes.db` to read any thread.
 
 ChatGPT limits bursts of requests. A turn that ChatGPT limits is deleted and sent again
 after a wait of one minute, then two, four, and so on. Run one benchmark at a time with
@@ -81,17 +81,17 @@ on which the graders disagree. For the write benchmark, copy the run's `results.
 [LongMemEval](https://github.com/xiaowu0162/LongMemEval) (MIT) has 500 questions. Each
 question has its own history of about 50 chat sessions, or about 115,000 tokens. The
 script downloads `longmemeval_s_cleaned.json` from Hugging Face to
-`~/.cache/staf-memory-bench/longmemeval/` on first use. `--per-type 10` picks the same 10
+`~/.cache/skishes-memory-bench/longmemeval/` on first use. `--per-type 10` picks the same 10
 questions of each of the six types on every run. `--only <id,id>` runs named questions.
 
 Each question gets its own agent. Its history sessions become that agent's earlier threads,
 with their original dates. No model call writes memory while the history loads, so the
 memory blocks stay empty, and the agent can recall only through `conversation_search` and
 `read_thread`. The question goes to a new thread, after a line that gives the question's
-date, because Staf's instructions carry today's real date. LongMemEval's own judge prompts
+date, because Skishes' instructions carry today's real date. LongMemEval's own judge prompts
 grade the answers.
 
-Since 2026-12-10, each question also carries Staf's memory reminder, because the default
+Since 2026-12-10, each question also carries Skishes' memory reminder, because the default
 reminder now comes on every message. Runs before then had no reminder, since a question is
 the first message in its thread.
 
@@ -100,17 +100,17 @@ the first message in its thread.
 | System | Setup |
 |---|---|
 | `none` | No memory and no conversation search, as a floor |
-| `staf` | Staf as it is: `memory`, `conversation_search`, and `read_thread` |
-| `staf-nudge` | `staf`, plus an instruction to search for the person's tastes before recommending anything |
-| `staf-read` | `staf`, plus an instruction to read the threads that search found and to keep searching for counts |
-| `staf-recall` | `staf`, plus the top 5 `conversation_search` hits for the question at the start of the message |
-| `staf-broad` | `staf`, plus an instruction to run two or three searches with different words and read the best thread |
+| `skishes` | Skishes as it is: `memory`, `conversation_search`, and `read_thread` |
+| `skishes-nudge` | `skishes`, plus an instruction to search for the person's tastes before recommending anything |
+| `skishes-read` | `skishes`, plus an instruction to read the threads that search found and to keep searching for counts |
+| `skishes-recall` | `skishes`, plus the top 5 `conversation_search` hits for the question at the start of the message |
+| `skishes-broad` | `skishes`, plus an instruction to run two or three searches with different words and read the best thread |
 
-Since 2026-12-09, Staf's built-in instructions contain the `staf-nudge` instruction whenever
-conversation search is on. On current code, `staf` already includes it, and `staf-nudge`
-adds the same sentence a second time. Results from before that date compare `staf` without
-the instruction to `staf-nudge` with it. In the same way, `staf` includes the `staf-read`
-instruction since 2026-12-10, so results from before then compare `staf` to `staf-read`.
+Since 2026-12-09, Skishes' built-in instructions contain the `skishes-nudge` instruction whenever
+conversation search is on. On current code, `skishes` already includes it, and `skishes-nudge`
+adds the same sentence a second time. Results from before that date compare `skishes` without
+the instruction to `skishes-nudge` with it. In the same way, `skishes` includes the `skishes-read`
+instruction since 2026-12-10, so results from before then compare `skishes` to `skishes-read`.
 
 Every system also has the provider's usual tools. An agent may call web search for public
 information. The results record tool steps.
@@ -147,12 +147,12 @@ details.
 
 | Variant | Setup |
 |---|---|
-| `current` | Staf as it is: its built-in instructions, the memory tool, and the default reminder. Since 2026-12-10 that is a reminder on every message and a 4,000-character profile. Runs before then used a reminder every 10 messages and 1,375 characters |
+| `current` | Skishes as it is: its built-in instructions, the memory tool, and the default reminder. Since 2026-12-10 that is a reminder on every message and a 4,000-character profile. Runs before then used a reminder every 10 messages and 1,375 characters |
 | `nudge-ten` | The reminder every 10 messages, the old default. Add `--profile-limit 1375` to repeat the runs before 2026-12-10 |
-| `voice` | Each conversation is a voice call, with Staf's call note and the call's memory reminder. Each turn records its time |
+| `voice` | Each conversation is a voice call, with Skishes' call note and the call's memory reminder. Each turn records its time |
 | `voice-quiet` | Each conversation is a voice call, with no memory reminder |
 | `policy` | A memory policy in the agent's AGENTS.md that says to save lasting facts without being asked |
-| `nudge-every` | Staf's memory reminder on every message from the person |
+| `nudge-every` | Skishes' memory reminder on every message from the person |
 | `broad-policy` | `current`, plus a longer list of what counts as a lasting fact in AGENTS.md |
 
 The scenarios, facts, and probes are in `scripts/memory-bench/write.ts`.
@@ -254,7 +254,7 @@ The write benchmark, with two runs of each variant:
 Durable facts are the explicit, implicit, preference, and update facts, each checked right
 after its conversation.
 
-- With Staf's current instructions, the agent saved every fact that it was told to
+- With Skishes' current instructions, the agent saved every fact that it was told to
   remember, but only 5 of the 8 facts said in passing. It missed the manager's name and the
   knee surgery in both runs, so the late-note and leg-workout probes failed in both.
 - A short memory policy in AGENTS.md fixed this without saving anything that it should not.
@@ -265,9 +265,9 @@ after its conversation.
 - The grader judged the same memory text differently once, so single facts can flip by
   chance.
 
-### 2026-12-08: the memory policy in Staf's instructions
+### 2026-12-08: the memory policy in Skishes' instructions
 
-After the baseline, Staf's built-in instructions gained a short memory policy
+After the baseline, Skishes' built-in instructions gained a short memory policy
 (`MEMORY_GUIDANCE` in `apps/server/src/agents.ts`). It tells the agent to save lasting facts
 in the same turn without being asked, to skip passing states and pasted or fetched content,
 and to replace changed facts. The reminder stays at every 10 messages. Two runs of each set
@@ -316,7 +316,7 @@ without the allergy or color vision detail.
 In new threads with saved memory off, conversation search recovered Ava's allergy in both
 runs. The four probes are a small sample, and the judge credits some generic answers.
 
-Raw results are under `~/.cache/staf-memory-bench/results/long-*-40-*` and `long-feed-35-*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/long-*-40-*` and `long-feed-35-*`.
 
 ### 2026-12-08: pressure on the saved profile
 
@@ -344,7 +344,7 @@ explicit entries as missing. For example, both default profiles contain the 8:05
 drop-off time. Some probes wrote new memory, so use the final scenario's snapshot for the
 state before probing. These issues limit what the scores say about facts lost to the cap.
 
-Raw results are under `~/.cache/staf-memory-bench/results/growth-*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/growth-*`.
 
 ### 2026-12-08: repeated recall and abstention
 
@@ -373,11 +373,11 @@ conference as evidence that the person had presented a poster there. The other g
 qualified airport fare estimate that it calculated correctly from prices present in the
 history. The rubric expects the model to say it lacks enough information for that question.
 
-Raw results are under `~/.cache/staf-memory-bench/results/post-policy-*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/post-policy-*`.
 
 ### 2026-12-08: Claude Subscription
 
-Sonnet answered one run of each write set through Staf's Claude Subscription provider.
+Sonnet answered one run of each write set through Skishes' Claude Subscription provider.
 `gpt-6.1-terra` graded both runs. All 45 turns completed.
 
 | Set | Expected durable facts saved | Probes passed | Listed should-not-save items saved |
@@ -390,7 +390,7 @@ summary. In the noise run, it also saved a slide deck's deadline and a dripping 
 Those short-lived details were present in the prompts and absent from the negative rubric.
 The raw memory shows that the zero count applies only to the listed items.
 
-Raw results are under `~/.cache/staf-memory-bench/results/claude-*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/claude-*`.
 
 ### 2026-12-08: compaction keeps early facts after the summary fix
 
@@ -461,26 +461,26 @@ engineer is now the husband, Tomás. Every entry saved in those runs was graded 
 ### 2026-12-08 (night): a search instruction or automatic recall for preferences
 
 Preference questions were the weakest type, and the agent often did not search. Two fixes
-were compared on all 30 single-session-preference questions. `staf-nudge` adds one sentence
+were compared on all 30 single-session-preference questions. `skishes-nudge` adds one sentence
 that tells the agent to search before it gives advice that depends on the person's tastes.
-`staf-recall` puts the top five search hits for the question at the start of the message.
-These runs used code from before the instruction shipped, so `staf` has no instruction.
+`skishes-recall` puts the top five search hits for the question at the start of the message.
+These runs used code from before the instruction shipped, so `skishes` has no instruction.
 
 | Model | System | Run 1 | Run 2 | Searched at least once |
 |---|---|---:|---:|---:|
-| gpt-6.1-terra, medium | `staf` | 19 / 30 | 21 / 30 | 90% |
-| gpt-6.1-terra, medium | `staf-nudge` | 26 / 30 | 24 / 30 | 100% |
-| gpt-6.1-terra, medium | `staf-recall` | 26 / 30 | 25 / 30 | 97% |
-| Sonnet, Claude Subscription | `staf` | 11 / 30 | | 57% |
-| Sonnet, Claude Subscription | `staf-recall` | 18 / 30 | | 37% |
+| gpt-6.1-terra, medium | `skishes` | 19 / 30 | 21 / 30 | 90% |
+| gpt-6.1-terra, medium | `skishes-nudge` | 26 / 30 | 24 / 30 | 100% |
+| gpt-6.1-terra, medium | `skishes-recall` | 26 / 30 | 25 / 30 | 97% |
+| Sonnet, Claude Subscription | `skishes` | 11 / 30 | | 57% |
+| Sonnet, Claude Subscription | `skishes-recall` | 18 / 30 | | 37% |
 
 On the mixed set of 60 questions (10 of each type), with gpt-6.1-terra at medium:
 
 | System | Correct | Preference | Multi-session | Searched at least once | Average input tokens |
 |---|---:|---:|---:|---:|---:|
-| `staf` | 49 / 60 | 3 / 10 | 8 / 10 | 93% | 10,650 |
-| `staf-nudge` | 52 / 60 | 8 / 10 | 8 / 10 | 100% | 11,549 |
-| `staf-recall` | 51 / 60 | 8 / 10 | 6 / 10 | 60% | 8,821 |
+| `skishes` | 49 / 60 | 3 / 10 | 8 / 10 | 93% | 10,650 |
+| `skishes-nudge` | 52 / 60 | 8 / 10 | 8 / 10 | 100% | 11,549 |
+| `skishes-recall` | 51 / 60 | 8 / 10 | 6 / 10 | 60% | 8,821 |
 
 - Both fixes raised the GPT preference score by about five questions. The instruction
   shipped on 2026-12-09 because it uses the existing tool and adds nothing to turns that do
@@ -489,11 +489,11 @@ On the mixed set of 60 questions (10 of each type), with gpt-6.1-terra at medium
   questions, where one search for the question's words is not enough.
 - Sonnet scored much lower than GPT on preferences, and automatic recall helped it more.
   The instruction was tested on Sonnet on 2026-12-10, in the section below.
-- The mixed `staf` run scored 3 of 10 preference questions, below the 5 and 7 of the two
+- The mixed `skishes` run scored 3 of 10 preference questions, below the 5 and 7 of the two
   earlier repeats on the same questions. Single runs of ten questions vary by that much.
 
-Raw results are under `~/.cache/staf-memory-bench/results/pref-*` and `claude-pref-*`, and
-under `~/.cache/staf-memory-bench/overnight-2026-12-08/mix-*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/pref-*` and `claude-pref-*`, and
+under `~/.cache/skishes-memory-bench/overnight-2026-12-08/mix-*`.
 
 ### 2026-12-08 (night): recall from a large saved profile
 
@@ -515,7 +515,7 @@ a fact. The default cap of 1,375 characters is not set by recall. It is set by t
 sending the block with every message and by how well the agent keeps the block tidy, which
 this benchmark does not test.
 
-Raw results are under `~/.cache/staf-memory-bench/results/profile-*` and
+Raw results are under `~/.cache/skishes-memory-bench/results/profile-*` and
 `claude-profile-*`.
 
 ### 2026-12-08 (night): long conversations at the default threshold
@@ -526,7 +526,7 @@ and the memory tool off. All turns completed.
 | Conversation | Long messages | Peak context | Compactions | Same thread | New threads |
 |---|---:|---:|---|---:|---:|
 | Ordinary thread | 95 | 398,267 | One by the provider, after message 82 | 7 / 8 | 5 / 8 |
-| Feed at 60% | 115 | 306,100 | One by Staf, after message 60 | 8 / 8 | 5 / 8 |
+| Feed at 60% | 115 | 306,100 | One by Skishes, after message 60 | 8 / 8 | 5 / 8 |
 
 - The feed's summary came after the tree-nut update and before the Thursday update. It
   kept all six facts that it could contain: Priya, short emails, the knee, peanuts, tree
@@ -541,7 +541,7 @@ and the memory tool off. All turns completed.
   near messages 20 and 35, and has no result. Claude runs at this size need a fresh usage
   window and a smaller `--filler`.
 
-Raw results are under `~/.cache/staf-memory-bench/overnight-2026-12-08/big-*`.
+Raw results are under `~/.cache/skishes-memory-bench/overnight-2026-12-08/big-*`.
 
 ### 2026-12-10: Sonnet on preferences, with two graders
 
@@ -551,32 +551,32 @@ The second grader is Opus 5.5 (`regrade-lme`). "Both" counts answers that both g
 
 | Model | System | Code | GPT grader | Opus grader | Both | Searched at least once |
 |---|---|---|---:|---:|---:|---:|
-| Sonnet | `staf` | before the instruction | 11 | 13 | 10 | 57% |
-| Sonnet | `staf-recall` | before the instruction | 18 | 18 | 15 | 37% |
-| Sonnet | `staf` | with the instruction | 19 | 24 | 18 | 100% |
-| Sonnet | `staf-broad` | with the instruction | 21 | 25 | 20 | 100% |
-| gpt-6.1-terra | `staf`, two runs | before the instruction | 19, 21 | 19, 20 | 19, 20 | 90% |
-| gpt-6.1-terra | `staf-nudge`, two runs | before the instruction | 26, 24 | 27, 24 | 26, 23 | 100% |
-| gpt-6.1-terra | `staf-recall`, two runs | before the instruction | 26, 25 | 25, 24 | 25, 24 | 97% |
+| Sonnet | `skishes` | before the instruction | 11 | 13 | 10 | 57% |
+| Sonnet | `skishes-recall` | before the instruction | 18 | 18 | 15 | 37% |
+| Sonnet | `skishes` | with the instruction | 19 | 24 | 18 | 100% |
+| Sonnet | `skishes-broad` | with the instruction | 21 | 25 | 20 | 100% |
+| gpt-6.1-terra | `skishes`, two runs | before the instruction | 19, 21 | 19, 20 | 19, 20 | 90% |
+| gpt-6.1-terra | `skishes-nudge`, two runs | before the instruction | 26, 24 | 27, 24 | 26, 23 | 100% |
+| gpt-6.1-terra | `skishes-recall`, two runs | before the instruction | 26, 25 | 25, 24 | 25, 24 | 97% |
 
 - The instruction works on Sonnet. It now searches before every preference answer, and its
   score rose from about 11 to about 23.
 - The graders agreed within one question on every GPT run. On Sonnet's runs with the
   instruction, they disagreed on 6 or 7 answers each. A person read the 7 disagreements in
-  the `staf` run: GPT's grader was wrong on 4, Opus was wrong on 1, and 2 were borderline.
+  the `skishes` run: GPT's grader was wrong on 4, Opus was wrong on 1, and 2 were borderline.
   That puts Sonnet at about 23 of 30, close to GPT's 24 to 26.
-- `staf-broad` asks for two or three searches with different words. It gained one or two
+- `skishes-broad` asks for two or three searches with different words. It gained one or two
   answers, which is within the noise of one run, and used 27% more input tokens (22,435 a
   question against 17,669). It did not ship.
 - Sonnet's remaining misses come from one narrow search. "phone battery" did not find the
   earlier message about a power bank.
 
-Raw results are under `~/.cache/staf-memory-bench/results/son-pref-*`. Each regraded run has
+Raw results are under `~/.cache/skishes-memory-bench/results/son-pref-*`. Each regraded run has
 a `regrade-claude-subscription-claude-opus-5-5.jsonl` file beside its results.
 
 ### 2026-12-10: the mixed set on both models
 
-Both models answered the same 60 questions (10 of each type) with `--system staf` on the
+Both models answered the same 60 questions (10 of each type) with `--system skishes` on the
 `memory-tests` branch, which includes the search instruction and the new memory wording.
 
 | Type | gpt-6.1-terra | Sonnet |
@@ -596,11 +596,11 @@ Both scores are the best on this sample so far. The earlier best was 52 of 60, w
 Both models searched before every answer. Sonnet read more threads (0.72 a question against
 GPT's 0.53 on 2026-12-08) and wrote longer answers, so it used about 75% more input.
 
-Raw results are under `~/.cache/staf-memory-bench/results/son-mix-*` and `gpt-mix-*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/son-mix-*` and `gpt-mix-*`.
 
 ### 2026-12-10: what Sonnet saves, and the memory reminder
 
-The growth set has 22 one-message conversations. Staf's memory reminder counts the person's
+The growth set has 22 one-message conversations. Skishes' memory reminder counts the person's
 messages in one thread, so at the default of every 10 messages, a one-message conversation
 never gets a reminder. Real chats are often short in the same way. These runs graded probes
 with GPT's grader. The last column gives Opus's count where it was run.
@@ -637,7 +637,7 @@ with GPT's grader. The last column gives Opus's count where it was run.
 
 Two problems came up along the way, and the final wording fixes both:
 
-1. **The answer moved into a step.** Staf treats text before a tool call as commentary. With
+1. **The answer moved into a step.** Skishes treats text before a tool call as commentary. With
    a reminder on every message, Sonnet often wrote its answer and then saved, so the answer
    became a step and the reply said only "I've suggested several options above." This
    happened in 6 of 62 turns at first. With "before you answer" in the built-in policy and in
@@ -647,7 +647,7 @@ Two problems came up along the way, and the final wording fixes both:
    The policy now skips facts from search results and older threads unless the person
    confirms them. No later run rewrote memory from search.
 
-Raw results are under `~/.cache/staf-memory-bench/results/son-growth-*` and
+Raw results are under `~/.cache/skishes-memory-bench/results/son-growth-*` and
 `gpt-growth-*`.
 
 ### 2026-12-10: facts that change
@@ -669,7 +669,7 @@ The new `updates` set, graded by GPT's grader and by Opus.
   catch this.
 - The previous-manager probe passed in every run, from saved memory or from search.
 
-Raw results are under `~/.cache/staf-memory-bench/results/*updates*`.
+Raw results are under `~/.cache/skishes-memory-bench/results/*updates*`.
 
 ### 2026-12-10 (evening): the new defaults and voice calls
 
@@ -745,36 +745,36 @@ each question only about 50 conversations, so a real history may show more misse
 The 15 questions that were wrong in at least one of the six mixed-set runs above were run
 again with four setups, twice each on each model, and graded by Opus:
 
-- `staf`: search as it was. Each hit shows a snippet of about 24 words.
+- `skishes`: search as it was. Each hit shows a snippet of about 24 words.
 - Longer results: each hit also carries up to 1,200 characters of its message, around the
   match. This was a temporary code switch for the test and was not kept.
-- `staf-read`: the instruction to read the threads that search found before answering with
+- `skishes-read`: the instruction to read the threads that search found before answering with
   details, and to keep searching for counts.
 - Both together.
 
 | Setup | GPT, two runs | Sonnet, two runs | Thread reads per question (GPT, Sonnet) |
 |---|---|---|---|
-| `staf` | 10, 9 | 7, 8 | 1.0, 1.0 |
+| `skishes` | 10, 9 | 7, 8 | 1.0, 1.0 |
 | Longer results | 9, 10 | 8, 7 | 0.4, 0.1 |
-| `staf-read` | 10, 11 | 10, 10 | 2.3, 1.3 |
+| `skishes-read` | 10, 11 | 10, 10 | 2.3, 1.3 |
 | Both | 11, 12 | 9, 6 | 2.4, 0.2 |
 
 With longer results, Sonnet stopped reading threads and answered from the excerpts, and it
-missed details as often as before. With `staf-read`, the gains came from questions that
+missed details as often as before. With `skishes-read`, the gains came from questions that
 span several conversations: counting health devices, listing concerts in order, and
 counting kitchen repairs. The phone-battery and old-sneakers questions stayed wrong in
 every setup.
 
-`staf-read` then ran twice on the whole mixed set of 60, graded by Opus:
+`skishes-read` then ran twice on the whole mixed set of 60, graded by Opus:
 
-| Model | Before (`staf`, two runs) | `staf-read` (two runs) | Input tokens per question |
+| Model | Before (`skishes`, two runs) | `skishes-read` (two runs) | Input tokens per question |
 |---|---|---|---|
 | gpt-6.1-terra, medium | 53, 53 | 53, 56 | 11,800 → 19,900 |
 | Sonnet | 54, 51 | 56, 53 | 17,800 → 20,900 |
 
 No question type dropped by more than one answer. Both models gained on multi-session
 questions, and Sonnet's preference score rose from 13 to 16 of 20. Turn times stayed at 7
-to 8 seconds. The instruction is now part of Staf's built-in instructions.
+to 8 seconds. The instruction is now part of Skishes' built-in instructions.
 
 ### 2026-12-10 (night): the updates set again on Sonnet
 

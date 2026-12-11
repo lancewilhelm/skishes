@@ -1,6 +1,6 @@
 import {
   GOOGLE_SERVICES,
-  STAF_TOOL_CATALOG,
+  SKISHES_TOOL_CATALOG,
   type FontPreference,
   type GoogleServiceId,
   type HarnessInfo,
@@ -8,10 +8,10 @@ import {
   type SecretSummary,
   type SpeechDevice,
   type SpeechSetup,
-  type StafToolId,
+  type SkishesToolId,
   type ThemePreference,
   type VoiceInterruption,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { newAgentChoice, providerChoices } from "../providers.ts";
 import {
@@ -297,7 +297,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       {!harness.ready && harness.detail && <p className="field-note error">{harness.detail}</p>}
       {harness.signIn === "api" ? (
         <ModelProviderFields harness={harness} />
-      ) : harness.signIn === "staf" ? (
+      ) : harness.signIn === "skishes" ? (
         <div className="provider-actions">
           {harness.account && <span className="account">Signed in as {harness.account}</span>}
           <button type="button" className="button" onClick={() => void signIn(harness.id).then(setLogin)}>
@@ -359,7 +359,7 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
       await loadHarnesses();
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Staf could not save the provider.");
+      setError(failure instanceof Error ? failure.message : "Skishes could not save the provider.");
     } finally {
       setBusy(false);
     }
@@ -372,7 +372,7 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
       await loadHarnesses();
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Staf could not remove the provider settings.");
+      setError(failure instanceof Error ? failure.message : "Skishes could not remove the provider settings.");
     } finally {
       setBusy(false);
     }
@@ -424,7 +424,7 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
 // Integrations
 
 /** What each Google tool lets an agent do: a short label for the checkbox and a phrase for its accessible name. */
-const GOOGLE_ACCESS: Partial<Record<StafToolId, { label: string; allows: string }>> = {
+const GOOGLE_ACCESS: Partial<Record<SkishesToolId, { label: string; allows: string }>> = {
   gmail_read: { label: "Read", allows: "read Gmail" },
   gmail_write: { label: "Draft & send", allows: "draft and send Gmail" },
   calendar_read: { label: "Read", allows: "read Google Calendar" },
@@ -492,7 +492,7 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
     const ok = await confirmAction({
       title: clearCredentials ? "Disconnect Google and delete your OAuth client?" : "Disconnect Google?",
       body: clearCredentials
-        ? "Agents lose access to Gmail and Google Calendar, and Staf deletes your saved Google OAuth Client ID and Secret."
+        ? "Agents lose access to Gmail and Google Calendar, and Skishes deletes your saved Google OAuth Client ID and Secret."
         : "Agents lose access to Gmail and Google Calendar. Your OAuth Client ID and Secret stay saved so that you can reconnect.",
       confirmLabel: "Disconnect",
       danger: true,
@@ -509,7 +509,7 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
         <h3>Integrations</h3>
         <p className="field-note">
           Connect an integration once for your account, then choose which agents may use it, here or in each
-          agent&apos;s <strong>Tools</strong> tab. You can also ask Staf in chat to guide you through Google setup.
+          agent&apos;s <strong>Tools</strong> tab. You can also ask Skishes in chat to guide you through Google setup.
         </p>
       </div>
 
@@ -558,7 +558,7 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
           <div className="integration-services">
             {GOOGLE_SERVICES.map((service) => {
               const granted = google.services.includes(service.id);
-              const tools = STAF_TOOL_CATALOG.filter((tool) => tool.integration === service.id);
+              const tools = SKISHES_TOOL_CATALOG.filter((tool) => tool.integration === service.id);
               return (
                 <div key={service.id} className="integration-service">
                   <div className="integration-service-head">
@@ -645,7 +645,7 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
               the redirect URI shown above under <strong>Authorized redirect URIs</strong> (or create a{" "}
               <strong>Desktop app</strong> client if connecting from <code>http://127.0.0.1:4280</code>).
             </li>
-            <li>Paste the Client ID and Client Secret below — Staf stores them locally in <code>~/.staf/secrets.json</code>.</li>
+            <li>Paste the Client ID and Client Secret below — Skishes stores them locally in <code>~/.skishes/secrets.json</code>.</li>
           </ol>
         </details>
 
@@ -765,7 +765,7 @@ function SecretsPane() {
   const remove = async (item: SecretSummary) => {
     const ok = await confirmAction({
       title: `Delete the secret "${item.label}"?`,
-      body: `Staf deletes the saved value for ${item.key}.`,
+      body: `Skishes deletes the saved value for ${item.key}.`,
       confirmLabel: "Delete",
       danger: true,
     });
@@ -781,7 +781,7 @@ function SecretsPane() {
         <div>
           <h3>Saved secrets</h3>
           <p className="field-note">
-            Stored only on this Staf host (<code>~/.staf/secrets.json</code>, never in agent workspaces or chat
+            Stored only on this Skishes host (<code>~/.skishes/secrets.json</code>, never in agent workspaces or chat
             transcripts). Integrations that you set up once can be shared across any of your agents.
           </p>
         </div>
@@ -968,7 +968,7 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
         </span>
       </Switch>
       <p className="field-note">
-        Staf always tells you out loud when the agent needs your approval. These choices sync across your devices.
+        Skishes always tells you out loud when the agent needs your approval. These choices sync across your devices.
       </p>
     </div>
   );
@@ -978,12 +978,12 @@ const INTERRUPTIONS: { id: VoiceInterruption; label: string; hint: string }[] = 
   {
     id: "speech",
     label: "Speak to interrupt",
-    hint: "Talk over the agent to stop it. Staf checks that it heard you and not the agent's voice from your speaker.",
+    hint: "Talk over the agent to stop it. Skishes checks that it heard you and not the agent's voice from your speaker.",
   },
   {
     id: "tap",
     label: "Tap to interrupt",
-    hint: "Staf stops listening while the agent speaks. Use Stop to cut it off. Good on speakerphone or in a noisy room.",
+    hint: "Skishes stops listening while the agent speaks. Use Stop to cut it off. Good on speakerphone or in a noisy room.",
   },
 ];
 
@@ -1047,7 +1047,7 @@ function LocalSpeechSetup({ isOwner }: { isOwner: boolean }) {
       {setup?.state === "missing" && (
         <p className="field-note">
           {isOwner
-            ? "Staf downloads the speech models, voices, and Python packages to this host. After an update adds voices, run setup again."
+            ? "Skishes downloads the speech models, voices, and Python packages to this host. After an update adds voices, run setup again."
             : "Ask the host owner to set up local speech in Settings → Voice."}
         </p>
       )}
@@ -1120,7 +1120,7 @@ function AgentsPane() {
           onChange={(change) => void updatePreferences({ newAgentModel: { ...value, ...change } })}
           note={
             saved === null
-              ? "Staf picks the first ready provider, preferring ChatGPT, with its default model. Pick one to start every new agent with it."
+              ? "Skishes picks the first ready provider, preferring ChatGPT, with its default model. Pick one to start every new agent with it."
               : savedReady
                 ? "New agents start with this model. You can still change it in the New agent window, and agents that you already made keep their own."
                 : `This provider is not ready, so new agents start on ${fallbackLabel} until it is.`
@@ -1129,7 +1129,7 @@ function AgentsPane() {
       </div>
       {saved !== null && (
         <button type="button" className="button agents-pane-reset" onClick={() => void updatePreferences({ newAgentModel: null })}>
-          Let Staf choose
+          Let Skishes choose
         </button>
       )}
     </div>
@@ -1141,7 +1141,7 @@ function AppearancePane() {
   const palette = useStore((s) => s.preferences.palette);
   const font = useStore((s) => s.preferences.font);
   const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
-  const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Staf");
+  const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Skishes");
 
   return (
     <div className="appearance-pane">
@@ -1226,7 +1226,7 @@ function AppearancePane() {
       </Switch>
 
       <p className="field-note">
-        Theme, color, font, and sidebar choices are saved on your Staf host and sync across your browsers and devices.
+        Theme, color, font, and sidebar choices are saved on your Skishes host and sync across your browsers and devices.
       </p>
 
       <h3 className="appearance-heading">Plan usage</h3>
@@ -1265,7 +1265,7 @@ function AppTopPadding() {
         <span className="top-padding-value">{padding} px</span>
       </label>
       <span className="field-note">
-        Moves the top bar down when Staf runs from the Home Screen. Recent iOS versions blur a band
+        Moves the top bar down when Skishes runs from the Home Screen. Recent iOS versions blur a band
         below the status bar, so raise this until the top bar is sharp. It is saved on this device
         only and has no effect in a browser tab.
       </span>
@@ -1273,7 +1273,7 @@ function AppTopPadding() {
   );
 }
 
-/** A tiny picture of the Staf screen in one theme. */
+/** A tiny picture of the Skishes screen in one theme. */
 function MiniScreen({ theme }: { theme: "light" | "dark" }) {
   return (
     <span className={`mini ${theme}`}>
@@ -1356,8 +1356,8 @@ function PeoplePane() {
 
   const handleRemove = async (personId: string, personName: string) => {
     const ok = await confirmAction({
-      title: `Remove ${personName} from Staf?`,
-      body: "Staf deletes their conversations, agents, scheduled tasks, memories, and saved secrets.",
+      title: `Remove ${personName} from Skishes?`,
+      body: "Skishes deletes their conversations, agents, scheduled tasks, memories, and saved secrets.",
       confirmLabel: "Remove",
       danger: true,
     });
@@ -1577,7 +1577,7 @@ function AccountPane() {
         kind: "ok",
         text: person.hasPassword
           ? "Password updated."
-          : "Password saved. Sign-in is now active on Staf and you stay signed in on this browser.",
+          : "Password saved. Sign-in is now active on Skishes and you stay signed in on this browser.",
       });
     } else {
       setStatusMessage({ kind: "error", text: res.error });
@@ -1644,7 +1644,7 @@ function AccountPane() {
         <div className="secret-field-label">{person.hasPassword ? "Change password" : "Set your password"}</div>
         {!person.hasPassword && (
           <p className="field-note">
-            Setting a password turns on sign-in for the web app, keeps local agent commands out of Staf&apos;s user API,
+            Setting a password turns on sign-in for the web app, keeps local agent commands out of Skishes&apos;s user API,
             and lets you add other household members.
           </p>
         )}
@@ -1895,7 +1895,7 @@ function NotificationsPane() {
       <div className="secrets-intro">
         <h3>Notifications</h3>
         <p className="field-note">
-          Staf sends encrypted Web Push notifications directly from this host using a local keypair. No third-party push
+          Skishes sends encrypted Web Push notifications directly from this host using a local keypair. No third-party push
           service is used.
         </p>
       </div>
@@ -1909,9 +1909,9 @@ function NotificationsPane() {
             <strong>This device</strong>
             <div className="field-note">
               {!window.isSecureContext
-                ? "Open Staf over HTTPS (such as Tailscale Serve) or localhost to enable push notifications."
+                ? "Open Skishes over HTTPS (such as Tailscale Serve) or localhost to enable push notifications."
                 : isIosNotStandalone && !supportsPush
-                  ? "On iPhone and iPad, tap Share -> Add to Home Screen, open Staf from your Home Screen, and then enable notifications here."
+                  ? "On iPhone and iPad, tap Share -> Add to Home Screen, open Skishes from your Home Screen, and then enable notifications here."
                   : !supportsPush
                     ? "This browser does not support Web Push notifications."
                     : permission === "denied"

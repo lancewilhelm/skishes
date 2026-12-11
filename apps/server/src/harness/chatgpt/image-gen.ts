@@ -3,7 +3,7 @@ import { ChatGptAuth, ChatGptAuthError, type Credentials } from "./auth.ts";
 
 // ChatGPT image generation via the Codex backend's native `images/generations` and
 // `images/edits` endpoints, matching Hermes Agent's `openai-codex` image_gen plugin.
-// Uses Staf's existing ChatGPT subscription OAuth tokens — no OpenAI API key needed.
+// Uses Skishes' existing ChatGPT subscription OAuth tokens — no OpenAI API key needed.
 const DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex";
 const API_MODEL = "gpt-image-2";
 const TIMEOUT_MS = 300_000;
@@ -195,7 +195,7 @@ export class ChatGptImageGen {
     }
     if (!this.options.auth.signedIn()) {
       throw new ChatGptImageGenError(
-        "Image generation requires a signed-in ChatGPT subscription. Sign in under Settings → Providers, or run `staf login chatgpt`.",
+        "Image generation requires a signed-in ChatGPT subscription. Sign in under Settings → Providers, or run `skishes login chatgpt`.",
       );
     }
 
@@ -287,8 +287,8 @@ export class ChatGptImageGen {
         method: "POST",
         headers: {
           authorization: `Bearer ${credentials.accessToken}`,
-          originator: "staf",
-          "user-agent": `Staf/${VERSION}`,
+          originator: "skishes",
+          "user-agent": `Skishes/${VERSION}`,
           "content-type": "application/json",
           "x-codex-image-turn-id": turnId,
           ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),

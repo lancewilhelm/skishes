@@ -59,7 +59,7 @@ describe("renderMarkdown images", () => {
     expect(labels).toEqual(["Load image from tracker.example", "Load image from tracker.example"]);
   });
 
-  test("images that Staf serves itself load normally", () => {
+  test("images that Skishes serves itself load normally", () => {
     const html = renderMarkdown(
       [
         "![upload](/api/attachments/abc/photo.png)",

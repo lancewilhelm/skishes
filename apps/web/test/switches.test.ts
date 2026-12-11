@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Message } from "@staf/protocol";
+import type { Message } from "@skishes/protocol";
 import { sameMessageIds, switchPoints } from "../src/switches.ts";
 
 let next = 0;

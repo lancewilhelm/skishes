@@ -1,7 +1,7 @@
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 
 /** Lightweight cookie-jar fetch wrapper for testing HttpOnly browser sessions. */
-export function browserClient(baseUrl: string): { client: StafClient; cookies: Map<string, string> } {
+export function browserClient(baseUrl: string): { client: SkishesClient; cookies: Map<string, string> } {
   const cookies = new Map<string, string>();
   const fetchWithCookies = async (input: string, init?: RequestInit): Promise<Response> => {
     const headers = new Headers(init?.headers);
@@ -29,5 +29,5 @@ export function browserClient(baseUrl: string): { client: StafClient; cookies: M
     }
     return res;
   };
-  return { client: new StafClient(baseUrl, fetchWithCookies), cookies };
+  return { client: new SkishesClient(baseUrl, fetchWithCookies), cookies };
 }

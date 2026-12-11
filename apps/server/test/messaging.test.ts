@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type ConnectionSummary, type ThreadSummary } from "@staf/protocol";
+import { SkishesClient, type ConnectionSummary, type ThreadSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -29,8 +29,8 @@ class ApprovingHarness extends FakeHarness {
 
   override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     this.requests.push(request);
-    const run = request.stafTools?.run;
-    if (!run) return { status: "failed", error: "The test harness got no Staf tools." };
+    const run = request.skishesTools?.run;
+    if (!run) return { status: "failed", error: "The test harness got no Skishes tools." };
     if (!request.sessionId) request.emit({ type: "session", sessionId: `approve-${crypto.randomUUID()}` });
     const decision = await this.app!.requests.requestApproval(run, {
       toolName: "calendar_create_event",
@@ -63,9 +63,9 @@ class LongHarness extends FakeHarness {
 function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
   const discord = new FakeDiscord({ token: DISCORD_TOKEN, heartbeatMs: 200 });
   const slack = new FakeSlack({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN });
-  const home = mkdtempSync(join(tmpdir(), "staf-messaging-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-messaging-"));
   const app = createTestApp({
-    paths: resolvePaths({ STAF_HOME: home }),
+    paths: resolvePaths({ SKISHES_HOME: home }),
     hostname: "127.0.0.1",
     port: 0,
     harnessOverride: "fake",
@@ -76,7 +76,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
   });
   if (harness instanceof ApprovingHarness) harness.app = app;
   cleanups.push(() => discord.stop(), () => slack.stop(), () => app.stop());
-  const client = new StafClient(app.url.href.replace(/\/$/, ""));
+  const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
   return { app, client, discord, slack, harness };
 }
 
@@ -90,7 +90,7 @@ async function until<T>(check: () => Promise<T | undefined | null | false> | T |
   }
 }
 
-async function connection(client: StafClient, agentId = "default", platform?: string): Promise<ConnectionSummary> {
+async function connection(client: SkishesClient, agentId = "default", platform?: string): Promise<ConnectionSummary> {
   const list = await client.listConnections(agentId);
   return (platform ? list.find((c) => c.platform === platform) : list[0])!;
 }
@@ -130,7 +130,7 @@ function finishedDiscordReply(discord: FakeDiscord, userMessageId: string) {
 }
 
 /** The person's threads, without the agent's feed. */
-async function threads(client: StafClient): Promise<ThreadSummary[]> {
+async function threads(client: SkishesClient): Promise<ThreadSummary[]> {
   return (await client.listThreads()).filter((thread) => thread.source !== "feed");
 }
 
@@ -247,7 +247,7 @@ describe("Discord conversations", () => {
     expect(ctx.discord.botMessages().some((m) => m.content.includes("New Discord conversation"))).toBe(false);
   });
 
-  test("an image in a DM becomes a Staf attachment that the agent can read", async () => {
+  test("an image in a DM becomes a Skishes attachment that the agent can read", async () => {
     const ctx = start();
     await linkDiscord(ctx);
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
@@ -260,7 +260,7 @@ describe("Discord conversations", () => {
     expect(detail.messages[0]!.attachments).toEqual([
       expect.objectContaining({ name: "photo.png", mimeType: "image/png", sizeBytes: bytes.byteLength }),
     ]);
-    expect(ctx.harness.requests[0]!.input).toContain("[Staf: the person attached this file");
+    expect(ctx.harness.requests[0]!.input).toContain("[Skishes: the person attached this file");
   });
 
   test("a long answer is split across messages at Discord's length limit", async () => {
@@ -319,7 +319,7 @@ describe("approvals in a bot conversation", () => {
     const pending = (await ctx.client.getThread(thread!.id)).pendingRequests ?? [];
     expect(pending).toEqual([expect.objectContaining({ kind: "approval", status: "pending", title: "Add calendar event" })]);
 
-    const interaction = ctx.discord.pressButton(PERSON, card.id, `staf:approve:${pending[0]!.id}`);
+    const interaction = ctx.discord.pressButton(PERSON, card.id, `skishes:approve:${pending[0]!.id}`);
     await ctx.discord.waitFor(() => ctx.discord.interactionResponses.get(interaction));
     await ctx.discord.waitFor(() => card.content.startsWith("Approved · Add calendar event") && card.components.length === 0);
     await ctx.discord.waitFor(() =>
@@ -334,17 +334,17 @@ describe("approvals in a bot conversation", () => {
     await linkSlack(ctx);
 
     const top = ctx.slack.sendDm(PERSON, "add lunch with Sam");
-    const card = await ctx.slack.waitFor(() => ctx.slack.botMessages().find((m) => JSON.stringify(m.blocks).includes("staf_approve")));
+    const card = await ctx.slack.waitFor(() => ctx.slack.botMessages().find((m) => JSON.stringify(m.blocks).includes("skishes_approve")));
     expect(card.thread_ts).toBe(top.ts);
     const [thread] = await threads(ctx.client);
     const [request] = (await ctx.client.getThread(thread!.id)).pendingRequests ?? [];
 
-    ctx.slack.pressButton(STRANGER, card.ts, "staf_approve", request!.id);
+    ctx.slack.pressButton(STRANGER, card.ts, "skishes_approve", request!.id);
     await Bun.sleep(150);
     expect((await ctx.client.getThread(thread!.id)).pendingRequests?.[0]).toMatchObject({ status: "pending" });
 
     await ctx.client.rejectPendingRequest(request!.id);
-    await ctx.slack.waitFor(() => card.text.startsWith("Rejected · Add calendar event") && !JSON.stringify(card.blocks).includes("staf_approve"));
+    await ctx.slack.waitFor(() => card.text.startsWith("Rejected · Add calendar event") && !JSON.stringify(card.blocks).includes("skishes_approve"));
     await ctx.slack.waitFor(() =>
       ctx.slack.botMessages().find((m) => m.thread_ts === top.ts && m.text.startsWith("The request was rejected.")),
     );
@@ -441,7 +441,7 @@ describe("stopping a bot", () => {
     ctx.client.setToken(ownerLogin.token!);
     const created = await ctx.client.createPerson({ name: "Sam", username: "sam", password: "sam-password-1" });
     seedDefaultAgent(ctx.app, created.person.id);
-    const sam = new StafClient(ctx.app.url.href.replace(/\/$/, ""));
+    const sam = new SkishesClient(ctx.app.url.href.replace(/\/$/, ""));
     sam.setToken((await sam.login({ username: "sam", password: "sam-password-1", mode: "cli" })).token!);
     await sam.createConnection("default", { platform: "discord", botToken: DISCORD_TOKEN });
     await ctx.discord.waitFor(() => ctx.discord.openSockets === 1);

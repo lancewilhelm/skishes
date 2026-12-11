@@ -33,7 +33,7 @@ export const DEFAULT_OUTPUT_TAIL = 10_000;
 export const DEFAULT_MAX_SPILL_BYTES = 10 * 1024 * 1024;
 
 /**
- * Runs an agent's commands for one turn of Staf's agent loop, each in the sandbox that
+ * Runs an agent's commands for one turn of Skishes' agent loop, each in the sandbox that
  * scheduled scripts use, widened to the agent's home folder, granted folders, and network.
  * Each command runs on its own: a `cd` or an exported variable does not carry over. The
  * turn's temporary folder is deleted by `close`.
@@ -53,7 +53,7 @@ export class AgentShell {
     const runner = this.runner;
     const fullAccess = this.access?.fullAccess === true && this.folders.network;
     if (!fullAccess && runner.kind !== "mac-sandbox" && runner.kind !== "bubblewrap") {
-      const reason = runner.kind === "refused" ? runner.reason : "Staf can run an agent's commands only in its sandbox.";
+      const reason = runner.kind === "refused" ? runner.reason : "Skishes can run an agent's commands only in its sandbox.";
       return { output: reason, exitCode: null, timedOut: false };
     }
     const paths = this.paths();
@@ -148,7 +148,7 @@ export class AgentShell {
     if (this.prepared) return this.prepared;
     mkdirSync(this.folders.home, { recursive: true, mode: 0o700 });
     // Keep the path short and outside every folder that the agent can write.
-    const temp = realpathSync(mkdtempSync(process.platform === "darwin" ? "/private/tmp/staf-turn-" : "/tmp/staf-turn-"));
+    const temp = realpathSync(mkdtempSync(process.platform === "darwin" ? "/private/tmp/skishes-turn-" : "/tmp/skishes-turn-"));
     const existing = (folders: readonly string[]) => folders.flatMap((folder) => {
       try {
         return [realpathSync(folder)];
@@ -188,7 +188,7 @@ async function prepareProxy(mac: boolean, lan: readonly string[]) {
     }
     return { macPort: proxy.port, url: `http://127.0.0.1:${proxy.port}`, close: proxy.close };
   }
-  const dir = mkdtempSync("/tmp/staf-proxy-");
+  const dir = mkdtempSync("/tmp/skishes-proxy-");
   try {
     const socket = join(dir, "proxy.sock");
     const runtime = realpathSync(process.execPath);

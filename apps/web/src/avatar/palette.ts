@@ -1,4 +1,4 @@
-import { AVATAR_GLOWS, AVATAR_SOLIDS, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@staf/protocol";
+import { AVATAR_GLOWS, AVATAR_SOLIDS, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
 /** How a color paints a bot: a flat fill, or a lit body with three drifting colors inside. */

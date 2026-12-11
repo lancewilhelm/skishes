@@ -1,12 +1,12 @@
 import { parseArgs } from "node:util";
-import { isReleaseChannel, StafApiError, StafClient, type UpdateStatus } from "@staf/protocol";
+import { isReleaseChannel, SkishesApiError, SkishesClient, type UpdateStatus } from "@skishes/protocol";
 import { BUILD, versionText } from "../build.ts";
 import { resolvePaths } from "../config.ts";
 import { restartService, serviceOptions } from "../service.ts";
 import { rollback, UpdateError } from "../updater.ts";
 import { CliError, connect } from "./commands.ts";
 
-const USAGE = "Usage: staf update [status|check|apply|rollback] [--channel dev|stable] [--allow-older]";
+const USAGE = "Usage: skishes update [status|check|apply|rollback] [--channel dev|stable] [--allow-older]";
 
 const PHASES: Record<string, string> = {
   checking: "Reading the release",
@@ -14,10 +14,10 @@ const PHASES: Record<string, string> = {
   "backing-up": "Backing up the database",
   verifying: "Checking the new build",
   installing: "Installing",
-  restarting: "Restarting Staf",
+  restarting: "Restarting Skishes",
 };
 
-/** `staf update`: status, check, and apply go through the running host. Rollback works on this binary. */
+/** `skishes update`: status, check, and apply go through the running host. Rollback works on this binary. */
 export async function update(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -45,10 +45,10 @@ export async function update(args: string[]): Promise<number> {
     if (action === "check") return checked.lastCheck?.error ? 1 : 0;
     return await apply(api, checked, values["allow-older"]);
   } catch (error) {
-    if (error instanceof StafApiError && error.status === 401) {
-      throw new CliError("Sign in as the host owner with `staf auth login` first.");
+    if (error instanceof SkishesApiError && error.status === 401) {
+      throw new CliError("Sign in as the host owner with `skishes auth login` first.");
     }
-    if (error instanceof StafApiError) throw new CliError(error.message);
+    if (error instanceof SkishesApiError) throw new CliError(error.message);
     throw error;
   }
 }
@@ -71,7 +71,7 @@ function print(status: UpdateStatus): void {
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
-async function apply(api: StafClient, status: UpdateStatus, allowOlder: boolean): Promise<number> {
+async function apply(api: SkishesClient, status: UpdateStatus, allowOlder: boolean): Promise<number> {
   const target = status.available;
   if (!target) return status.lastCheck?.error ? 1 : 0;
   if (target.older && !allowOlder) {
@@ -100,12 +100,12 @@ async function apply(api: StafClient, status: UpdateStatus, allowOlder: boolean)
       return 0;
     }
   }
-  throw new CliError(`Staf did not come back on ${target.version} within 2 minutes. Run \`staf service status\` and read the log.`);
+  throw new CliError(`Skishes did not come back on ${target.version} within 2 minutes. Run \`skishes service status\` and read the log.`);
 }
 
 function rollbackHere(): number {
   if (BUILD.channel === "source") {
-    throw new CliError("Rollback works on an installed Staf binary. Run it as that binary, such as ~/.local/bin/staf.");
+    throw new CliError("Rollback works on an installed Skishes binary. Run it as that binary, such as ~/.local/bin/skishes.");
   }
   try {
     const output = rollback({
@@ -116,7 +116,7 @@ function rollbackHere(): number {
         try {
           return restartService(serviceOptions());
         } catch (error) {
-          return `Start Staf again to use it. (${error instanceof Error ? error.message : error})`;
+          return `Start Skishes again to use it. (${error instanceof Error ? error.message : error})`;
         }
       },
     });

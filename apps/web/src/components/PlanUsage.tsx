@@ -1,4 +1,4 @@
-import type { UsageWindow } from "@staf/protocol";
+import type { UsageWindow } from "@skishes/protocol";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import { loadUsage, useStore } from "../store.ts";
 import {

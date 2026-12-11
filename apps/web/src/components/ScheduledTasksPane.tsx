@@ -4,7 +4,7 @@ import {
   type CreateScheduledTaskRequest,
   type ScheduledTask,
   type TaskSchedule,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   closeAgentPanel,
@@ -484,7 +484,7 @@ function TaskForm({
             maxLength={500}
           />
           <p className="field-note">
-            Command that runs inside {agent.name}'s workspace with access to <code>staf tool</code>. Leave Prompt empty
+            Command that runs inside {agent.name}'s workspace with access to <code>skishes tool</code>. Leave Prompt empty
             to run only the script, or include a Prompt to wake the agent only when the script prints output.
           </p>
         </label>

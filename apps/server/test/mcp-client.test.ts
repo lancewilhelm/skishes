@@ -88,7 +88,7 @@ for (const era of ["modern", "legacy"] as const) {
       expect(tools).toEqual([firstTool, secondTool]);
       const result = await fixture.transport.call(target, "account", { account: "test" }, tools[0]?.inputSchema);
       expect(result).toEqual({ isError: false, data: {
-        text: "Fixture result", structuredContent: { account: "test" }, note: "Staf omitted non-text MCP content.",
+        text: "Fixture result", structuredContent: { account: "test" }, note: "Skishes omitted non-text MCP content.",
       } });
       const calls = fixture.requests.filter(({ method }) => method === "tools/call");
       expect(calls).toHaveLength(1);

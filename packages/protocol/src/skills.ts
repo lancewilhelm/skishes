@@ -12,27 +12,27 @@ export interface SkillSummary {
   files: string[];
   /** When the skill last changed, in milliseconds since the epoch. */
   updatedAt: number;
-  /** Why Staf cannot use the skill, such as a SKILL.md without a description. */
+  /** Why Skishes cannot use the skill, such as a SKILL.md without a description. */
   problem?: string;
   /** Where the skill was installed from. Skills that a person wrote, uploaded, or asked an agent for have none. */
   source?: SkillSource;
 }
 
-/** The kinds of places that Staf installs skills from. */
+/** The kinds of places that Skishes installs skills from. */
 export type SkillSourceKind = "github" | "skills.sh" | "clawhub" | "well-known" | "url";
 
-/** Where a skill came from, so that Staf can show it and fetch it again to update it. */
+/** Where a skill came from, so that Skishes can show it and fetch it again to update it. */
 export interface SkillSource {
   kind: SkillSourceKind;
-  /** What Staf fetches to update the skill, such as a GitHub folder URL or "@owner/slug" on ClawHub. */
+  /** What Skishes fetches to update the skill, such as a GitHub folder URL or "@owner/slug" on ClawHub. */
   ref: string;
   /** A page that shows the skill. */
   url: string;
-  /** The commit or release that Staf installed, when the source has one. */
+  /** The commit or release that Skishes installed, when the source has one. */
   version?: string;
   /** The SHA-256 of the installed files, which tells whether an update changed anything. */
   hash: string;
-  /** When Staf installed it, in milliseconds since the epoch. */
+  /** When Skishes installed it, in milliseconds since the epoch. */
   installedAt: number;
 }
 
@@ -50,13 +50,13 @@ export interface SkillScanFinding {
   excerpt?: string;
 }
 
-/** The result of Staf's scan of a skill before it installs it. */
+/** The result of Skishes' scan of a skill before it installs it. */
 export interface SkillScan {
   verdict: "clean" | "caution" | "dangerous";
   findings: SkillScanFinding[];
 }
 
-/** A skill that Staf fetched or received and scanned, waiting for the person to install it. */
+/** A skill that Skishes fetched or received and scanned, waiting for the person to install it. */
 export interface SkillPreview {
   /** Pass it to installSkill. It expires after 15 minutes. */
   id: string;

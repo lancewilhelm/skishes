@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_THREAD_TITLE_LENGTH, PALETTES, StafClient, type StreamEvent } from "@staf/protocol";
+import { MAX_THREAD_TITLE_LENGTH, PALETTES, SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -18,16 +18,16 @@ afterEach(async () => {
 });
 
 function start(harness = new FakeHarness()) {
-  const home = mkdtempSync(join(tmpdir(), "staf-app-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-app-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, harness, paths, url, client: new StafClient(url) };
+  return { app, harness, paths, url, client: new SkishesClient(url) };
 }
 
 /** Collects events until `until` returns true. */
-async function collect(client: StafClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
+async function collect(client: SkishesClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
   const events: StreamEvent[] = [];
   const controller = new AbortController();
   const iterator = client.events(controller.signal)[Symbol.asyncIterator]();
@@ -271,14 +271,14 @@ describe("agents", () => {
     const agents = await client.listAgents();
     // Agents list by name; an agent with broken settings is left out.
     expect(agents.map((a) => a.id)).toEqual(["odd", "default"]);
-    expect(agents[1]).toMatchObject({ name: "Staf", harness: "fake" });
+    expect(agents[1]).toMatchObject({ name: "Skishes", harness: "fake" });
 
     await expect(client.createThread({ agentId: "broken" })).rejects.toMatchObject({ status: 409 });
   });
 });
 
 describe("request checks", () => {
-  test("rejects changes without the Staf client header", async () => {
+  test("rejects changes without the Skishes client header", async () => {
     const { url } = start();
     const res = await fetch(`${url}/api/threads`, { method: "POST" });
     expect(res.status).toBe(403);
@@ -298,8 +298,8 @@ describe("request checks", () => {
 
 describe("Store", () => {
   test("marks answers that a previous process left unfinished", () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-store-"));
-    const store = new Store(join(home, "staf.db"));
+    const home = mkdtempSync(join(tmpdir(), "skishes-store-"));
+    const store = new Store(join(home, "skishes.db"));
     const thread = store.createThread({ title: "t", agentId: "default", harness: "fake", model: null, effort: null, fast: false });
     store.updateThread(thread.id, { status: "running" });
     const message = store.addMessage({ threadId: thread.id, role: "assistant", text: "", status: "streaming" });
@@ -308,7 +308,7 @@ describe("Store", () => {
 
     expect(store.getMessage(message.id)).toMatchObject({
       status: "interrupted",
-      error: "Staf restarted before this answer finished.",
+      error: "Skishes restarted before this answer finished.",
     });
     expect(store.getThread(thread.id)!.status).toBe("idle");
     store.close();
@@ -319,20 +319,20 @@ describe("Store", () => {
 function startTwo() {
   const alpha = new FakeHarness({ id: "alpha" });
   const beta = new FakeHarness({ id: "beta" });
-  const home = mkdtempSync(join(tmpdir(), "staf-app-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-app-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [alpha, beta] });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, alpha, beta, paths, client: new StafClient(url) };
+  return { app, alpha, beta, paths, client: new SkishesClient(url) };
 }
 
-async function ask(client: StafClient, threadId: string, text: string) {
+async function ask(client: SkishesClient, threadId: string, text: string) {
   return streamAnswer(client, threadId, text, { text: () => {}, activity: () => {} });
 }
 
 test("upgrading a host moves retired providers and hands off the existing conversation", async () => {
-  const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-cutover-")) });
+  const paths = resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-cutover-")) });
   const legacy = { model: "fake-large", effort: "high", fast: true };
   const defaults = { model: null, effort: null, fast: false };
   const oldHost = createTestApp({
@@ -340,10 +340,10 @@ test("upgrading a host moves retired providers and hands off the existing conver
     harnesses: ["codex", "claude", "antigravity", "openai"].map((id) => new FakeHarness({ id })),
   });
   apps.push(oldHost);
-  const local = new StafClient(oldHost.url.origin);
+  const local = new SkishesClient(oldHost.url.origin);
   await local.updateAccount({ newPassword: "upgrade-test-password" });
   const { token } = await local.login({ username: "owner", password: "upgrade-test-password", mode: "cli" });
-  const owner = new StafClient(oldHost.url.origin, undefined, { token });
+  const owner = new SkishesClient(oldHost.url.origin, undefined, { token });
   await owner.updateAgent("default", { ...legacy, instructions: "Keep this profile." });
   const conversation = await owner.createThread({ agentId: "default" });
   const original = await ask(owner, conversation.id, "Keep this conversation.");
@@ -372,7 +372,7 @@ test("upgrading a host moves retired providers and hands off the existing conver
 
   const upgraded = createTestApp(upgradedOptions);
   apps.push(upgraded);
-  const client = new StafClient(upgraded.url.origin, undefined, { token });
+  const client = new SkishesClient(upgraded.url.origin, undefined, { token });
   expect((await client.listAgents())[0]).toMatchObject({ ...defaults, harness: "chatgpt", instructions: "Keep this profile." });
   expect((await client.listHarnesses()).map(({ id }) => id)).toEqual(["chatgpt", "claude-subscription", "openai"]);
   expect(upgraded.agents.get(memberAgent.id, "member")).toMatchObject({ ...defaults, harness: "chatgpt", instructions: "Keep this too." });
@@ -400,7 +400,7 @@ test("upgrading a host moves retired providers and hands off the existing conver
   const restarted = createTestApp(upgradedOptions);
   apps.push(restarted);
   expect(restarted.store.getThread(conversation.id)?.sessionId).toBe(newSessionId);
-  expect(await new StafClient(restarted.url.origin, undefined, { token }).listScheduledTasks("default")).toEqual(tasks);
+  expect(await new SkishesClient(restarted.url.origin, undefined, { token }).listScheduledTasks("default")).toEqual(tasks);
 });
 
 describe("agents over HTTP", () => {
@@ -587,7 +587,7 @@ describe("preferences over HTTP", () => {
     const updated = await client.updatePreferences({ theme: "light" });
     expect(updated).toEqual({ theme: "light", palette: "bubblegum", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, newAgentModel: null });
 
-    // Preferences stay persisted in staf.db across restarts.
+    // Preferences stay persisted in skishes.db across restarts.
     const reopened = new Store(paths.db);
     expect(reopened.getPreferences()).toEqual({ theme: "light", palette: "bubblegum", font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, newAgentModel: null });
     reopened.createPerson({ id: "member", name: "Member", username: "member", role: "member" });
@@ -601,7 +601,7 @@ describe("preferences over HTTP", () => {
     await expect(client.updatePreferences({ voiceInterruption: "shout" as never })).rejects.toMatchObject({ status: 400 });
     await expect(client.updatePreferences({ voiceProgress: "yes" as never })).rejects.toMatchObject({ status: 400 });
     await client.updatePreferences({ localVoice: true });
-    // Staf checks the voice before it starts the speech process.
+    // Skishes checks the voice before it starts the speech process.
     await expect(client.synthesizeVoice("Hi.", "nobody" as never, AbortSignal.timeout(5_000))).rejects.toMatchObject({ status: 400 });
   });
 
@@ -627,7 +627,7 @@ describe("preferences over HTTP", () => {
     reopened.close();
   });
 
-  test("validates preferences and requires the Staf client header on PATCH", async () => {
+  test("validates preferences and requires the Skishes client header on PATCH", async () => {
     const { client, url } = start();
     await expect(client.updatePreferences({ theme: "sepia" as never })).rejects.toMatchObject({ status: 400 });
     await expect(client.updatePreferences({ font: "comic-sans" as never })).rejects.toMatchObject({ status: 400 });
@@ -642,7 +642,7 @@ describe("preferences over HTTP", () => {
     // An older web app may still send the person's voice, which moved to each agent. The host ignores it.
     const oldVoice = await fetch(`${url}/api/preferences`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-staf-client": "1" },
+      headers: { "content-type": "application/json", "x-skishes-client": "1" },
       body: JSON.stringify({ localSpeechVoice: "paul" }),
     });
     expect(oldVoice.status).toBe(200);
@@ -678,7 +678,7 @@ describe("preferences over HTTP", () => {
     await expect(client.createAgent({ name: "Quill", instructions: "" } as never)).rejects.toMatchObject({ status: 400 });
   });
 
-  test("moves a heading font saved by an older Staf to the app-wide font", async () => {
+  test("moves a heading font saved by an older Skishes to the app-wide font", async () => {
     const { client, paths } = start();
     const seeded = new Store(paths.db);
     seeded.db
@@ -831,7 +831,7 @@ describe("message attachments", () => {
     const { app, client, harness, paths } = start();
     const thread = await client.createThread({ agentId: "default" });
     const workspace = join(paths.people, "default", "agents", "default", "workspace");
-    const elsewhere = mkdtempSync(join(tmpdir(), "staf-other-"));
+    const elsewhere = mkdtempSync(join(tmpdir(), "skishes-other-"));
     symlinkSync(elsewhere, join(workspace, "attachments"));
     const files = await Promise.all(["first", "second"].map(name =>
       client.uploadAttachment(thread.id, new Blob([name]), "notes.txt")));
@@ -881,7 +881,7 @@ describe("message attachments", () => {
     const refreshed = await client.getThread(thread.id);
     expect(refreshed.messages[1]!.attachments).toHaveLength(1);
 
-    // Empty uploads and missing x-staf-client header are rejected.
+    // Empty uploads and missing x-skishes-client header are rejected.
     await expect(
       client.uploadAttachment(thread.id, new Blob([], { type: "text/plain" }), "empty.txt"),
     ).rejects.toMatchObject({ status: 400 });
@@ -913,10 +913,10 @@ describe("message attachments", () => {
     expectWidgetHeaders(res);
     const body = await res.text();
     expect(body).toStartWith(page);
-    expect(body.slice(page.length)).toContain("staf:widget-height");
-    expect(body.slice(page.length)).toContain("--staf-text");
-    expect(body.slice(page.length)).toContain("staf:widget-pointer");
-    expect(body).not.toContain("window.staf");
+    expect(body.slice(page.length)).toContain("skishes:widget-height");
+    expect(body.slice(page.length)).toContain("--skishes-text");
+    expect(body.slice(page.length)).toContain("skishes:widget-pointer");
+    expect(body).not.toContain("window.skishes");
 
     const download = await fetch(`${url}${widget.url}&download=1`);
     expect(download.status).toBe(200);
@@ -935,7 +935,7 @@ describe("message attachments", () => {
     expectWidgetHeaders(res);
     const body = await res.text();
     expect(body).toStartWith(page);
-    expect(body.slice(page.length)).toContain("staf:widget-height");
+    expect(body.slice(page.length)).toContain("skishes:widget-height");
 
     const download = await fetch(`${url}/api/agents/default/workspace?path=budget.html&download=1`);
     expect(download.headers.get("content-disposition")).toStartWith("attachment;");
@@ -1003,8 +1003,8 @@ function expectWidgetHeaders(res: Response) {
 
 describe("Store migration", () => {
   test("upgrades a version 1 database, records its sessions, and adds preferences", () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-store-"));
-    const path = join(home, "staf.db");
+    const home = mkdtempSync(join(tmpdir(), "skishes-store-"));
+    const path = join(home, "skishes.db");
     const v1 = new Database(path);
     v1.run(`CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, agent_id TEXT NOT NULL, harness TEXT NOT NULL,
       session_id TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
@@ -1038,8 +1038,8 @@ describe("Store migration", () => {
   });
 
   test("falls back to defaults when stored preference JSON is malformed or has unknown values", () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-store-"));
-    const store = new Store(join(home, "staf.db"));
+    const home = mkdtempSync(join(tmpdir(), "skishes-store-"));
+    const store = new Store(join(home, "skishes.db"));
     store.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
       .run({ data: "{not json" });
@@ -1073,7 +1073,7 @@ describe("agent voices over HTTP", () => {
     expect(await voiceOf(made.id)).toBe("george");
     await expect(client.updateAgent(plain.id, { voice: "nobody" as never })).rejects.toMatchObject({ status: 400 });
 
-    // A voice that this Staf does not offer, such as one written by hand, leaves the agent working.
+    // A voice that this Skishes does not offer, such as one written by hand, leaves the agent working.
     const settingsPath = join(paths.people, "default", "agents", plain.id, "agent.json");
     const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
     expect(settings.voice).toBe("vera");

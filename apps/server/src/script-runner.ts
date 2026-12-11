@@ -7,7 +7,7 @@ import type { McpServer } from "./mcp/server.ts";
 /**
  * How the host runs a scheduled task's script. macOS confines it with Apple's sandbox, and
  * Linux with bubblewrap. Where neither works, a script would run with the host user's full
- * access, so it runs only when the host owner sets STAF_ALLOW_UNSANDBOXED_SCRIPTS=1.
+ * access, so it runs only when the host owner sets SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1.
  */
 export type ScriptRunner =
   | { kind: "mac-sandbox" }
@@ -18,8 +18,8 @@ export type ScriptRunner =
 export type ConfinedRunner = Extract<ScriptRunner, { kind: "mac-sandbox" | "bubblewrap" }>;
 
 const OPT_IN =
-  "To run scripts with your user account's full access instead, start Staf with " +
-  "STAF_ALLOW_UNSANDBOXED_SCRIPTS=1. Tasks without a script still run.";
+  "To run scripts with your user account's full access instead, start Skishes with " +
+  "SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1. Tasks without a script still run.";
 
 export function resolveScriptRunner(
   platform: string = process.platform,
@@ -27,7 +27,7 @@ export function resolveScriptRunner(
   probe: (env: Record<string, string | undefined>) => BubblewrapProbe = probeBubblewrap,
 ): ScriptRunner {
   if (platform === "darwin") return { kind: "mac-sandbox" };
-  const optedIn = env.STAF_ALLOW_UNSANDBOXED_SCRIPTS === "1";
+  const optedIn = env.SKISHES_ALLOW_UNSANDBOXED_SCRIPTS === "1";
   if (platform === "linux") {
     const bubblewrap = probe(env);
     if (bubblewrap.ok) return { kind: "bubblewrap", bwrap: bubblewrap.bwrap };
@@ -35,15 +35,15 @@ export function resolveScriptRunner(
     return {
       kind: "refused",
       reason:
-        `Staf confines scheduled scripts on Linux with bubblewrap, but ${bubblewrap.reason}, so it did not ` +
+        `Skishes confines scheduled scripts on Linux with bubblewrap, but ${bubblewrap.reason}, so it did not ` +
         "run this script. Install bubblewrap (for example `sudo pacman -S bubblewrap` or " +
-        `\`sudo apt install bubblewrap\`) and restart Staf. ${OPT_IN}`,
+        `\`sudo apt install bubblewrap\`) and restart Skishes. ${OPT_IN}`,
     };
   }
   if (optedIn) return { kind: "unsandboxed" };
   return {
     kind: "refused",
-    reason: `Staf can confine scheduled scripts only on macOS and Linux, so it did not run this script. ${OPT_IN}`,
+    reason: `Skishes can confine scheduled scripts only on macOS and Linux, so it did not run this script. ${OPT_IN}`,
   };
 }
 
@@ -51,13 +51,13 @@ export function resolveScriptRunner(
 export interface ConfinedPaths {
   /** The agent's workspace: the script's working directory, home, and only writable folder. */
   workspace: string;
-  /** The Bun runtime or the compiled Staf binary, which runs `staf tool`. */
+  /** The Bun runtime or the compiled Skishes binary, which runs `skishes tool`. */
   runtime: string;
-  /** A private folder for this run that holds the tool socket and the `staf` shim. */
+  /** A private folder for this run that holds the tool socket and the `skishes` shim. */
   run: string;
   /** A private, writable temporary folder for this run. */
   temp: string;
-  /** The Unix socket that answers `staf tool` calls for this run. */
+  /** The Unix socket that answers `skishes tool` calls for this run. */
   socket: string;
 }
 
@@ -89,7 +89,7 @@ export async function startConfinedScript(
   runner: ConfinedRunner,
   input: {
     workspace: string;
-    stafHome: string;
+    skishesHome: string;
     personId: string;
     agentId: string;
     script: string;
@@ -98,7 +98,7 @@ export async function startConfinedScript(
   },
 ) {
   const workspace = join(
-    realpathSync(input.stafHome), "people", input.personId, "agents", input.agentId, "workspace",
+    realpathSync(input.skishesHome), "people", input.personId, "agents", input.agentId, "workspace",
   );
   if (realpathSync(input.workspace) !== workspace) {
     throw new Error("The scheduled workspace must be a directory inside this agent's folder.");
@@ -106,7 +106,7 @@ export async function startConfinedScript(
 
   // macOS has a short Unix socket path limit. Keep the broker and its shim outside
   // the writable workspace, with a fresh socket and token for each running job.
-  const runDir = mkdtempSync(runner.kind === "mac-sandbox" ? "/private/tmp/staf-job-" : "/tmp/staf-job-");
+  const runDir = mkdtempSync(runner.kind === "mac-sandbox" ? "/private/tmp/skishes-job-" : "/tmp/skishes-job-");
   let server: ReturnType<typeof Bun.serve> | undefined;
   const close = async () => {
     try {
@@ -124,7 +124,7 @@ export async function startConfinedScript(
     const cli = compiled ? "" : await writeDevelopmentClient(runDir);
     const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
     const command = compiled ? quote(runtime) : `${quote(runtime)} ${quote(cli)}`;
-    writeFileSync(join(runDir, "staf"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o700 });
+    writeFileSync(join(runDir, "skishes"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o700 });
 
     server = Bun.serve({
       unix: socket,
@@ -153,8 +153,8 @@ export async function startConfinedScript(
         HOME: workspace,
         TMPDIR: temp,
         PATH: [runDir, ...(mac ? MAC_SCRIPT_PATH : LINUX_SCRIPT_PATH)].join(":"),
-        STAF_TOOL_SOCKET: socket,
-        STAF_RUN_TOKEN: input.token,
+        SKISHES_TOOL_SOCKET: socket,
+        SKISHES_RUN_TOKEN: input.token,
       },
       close,
     };

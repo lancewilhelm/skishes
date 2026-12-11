@@ -1,6 +1,6 @@
 Every WOFF2 font in this folder is licensed under the SIL Open Font License, Version 1.1
 (https://openfontlicense.org/). Each font's license text sits next to it in a *-OFL.txt file.
-Staf serves these files itself and never loads fonts from another site.
+Skishes serves these files itself and never loads fonts from another site.
 
 Latin-subset variable fonts from Google Fonts. The OFL texts come from google/fonts at
 commit 659809eda7ec80537c26fcc286990c183a71dab0.

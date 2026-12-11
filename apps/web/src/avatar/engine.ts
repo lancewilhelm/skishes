@@ -6,7 +6,7 @@
  * bubble.ts; both play the same states and clips. See docs/avatars.md, and the gallery at
  * /avatars.
  */
-import type { AvatarColor, AvatarShape } from "@staf/protocol";
+import type { AvatarColor, AvatarShape } from "@skishes/protocol";
 import { BubbleBody, bubbleExtent, bubbleShadowReach } from "./bubble.ts";
 import { paintFor } from "./palette.ts";
 

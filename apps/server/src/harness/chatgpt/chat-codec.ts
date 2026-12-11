@@ -1,4 +1,4 @@
-import { SseParser, type TokenUsage } from "@staf/protocol";
+import { SseParser, type TokenUsage } from "@skishes/protocol";
 import type { FunctionCall, LoopItem, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
 
 type JsonObject = Record<string, unknown>;

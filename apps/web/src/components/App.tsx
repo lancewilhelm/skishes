@@ -50,7 +50,7 @@ export function App() {
       <div className="auth-shell">
         {bootError && (
           <div className="auth-card">
-            <div className="auth-brand">Staf</div>
+            <div className="auth-brand">Skishes</div>
             <h1 className="auth-title">Cannot connect</h1>
             <p className="auth-error">{bootError}</p>
             <button type="button" className="primary" onClick={() => void loadAuthStatus()}>
@@ -127,7 +127,7 @@ const AGENT_TABS = [
 function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) => void }) {
   const view = useStore((s) => s.view);
   const agent = useStore((s) => s.agents.find((item) => item.id === s.view.agentId) ?? null);
-  const name = agent?.name ?? "Staf";
+  const name = agent?.name ?? "Skishes";
   const thread = useStore((s) => {
     const id = s.view.page.kind === "thread" ? s.view.page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
@@ -272,7 +272,7 @@ function Notices() {
 
   return (
     <div className="notices">
-      {connection === "offline" && <div className="pill">Reconnecting to Staf…</div>}
+      {connection === "offline" && <div className="pill">Reconnecting to Skishes…</div>}
       {blocked && (
         <details className="notice warn">
           <summary>

@@ -32,8 +32,8 @@ export interface RunContext {
 }
 
 /**
- * Keeps the in-memory run tokens of scheduled scripts. A script receives `STAF_RUN_TOKEN` and
- * calls the agent's enabled Staf tools with `staf tool`. The token works only while the script
+ * Keeps the in-memory run tokens of scheduled scripts. A script receives `SKISHES_RUN_TOKEN` and
+ * calls the agent's enabled Skishes tools with `skishes tool`. The token works only while the script
  * runs, and it never carries credentials or OAuth tokens.
  */
 export class RunTokenStore {
@@ -70,18 +70,18 @@ function generateToken(): string {
   crypto.getRandomValues(bytes);
   let hex = "";
   for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
-  return `staf_run_${hex}`;
+  return `skishes_run_${hex}`;
 }
 
 /**
- * Ensures `<stafHome>/bin/staf` exists as an executable shim so workspace scripts can run
- * `staf tool <name> '<json>'` identically in both development (`bun run`) and compiled
- * production binaries (`dist/staf`). Returns the directory path to prepend to `PATH`.
+ * Ensures `<skishesHome>/bin/skishes` exists as an executable shim so workspace scripts can run
+ * `skishes tool <name> '<json>'` identically in both development (`bun run`) and compiled
+ * production binaries (`dist/skishes`). Returns the directory path to prepend to `PATH`.
  */
-export function ensureStafBinShim(stafHome: string): string {
-  const binDir = join(stafHome, "bin");
+export function ensureSkishesBinShim(skishesHome: string): string {
+  const binDir = join(skishesHome, "bin");
   mkdirSync(binDir, { recursive: true, mode: 0o700 });
-  const shimPath = join(binDir, "staf");
+  const shimPath = join(binDir, "skishes");
   const isCompiled = typeof Bun !== "undefined" && Bun.main.startsWith("/$bunfs/");
   const execLine = isCompiled
     ? `exec ${shellQuote(process.execPath)} "$@"`

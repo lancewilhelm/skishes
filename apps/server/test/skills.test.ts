@@ -2,19 +2,19 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { invokedSkillNames, StafClient, type SkillSummary } from "@staf/protocol";
+import { invokedSkillNames, SkishesClient, type SkillSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { parseSkillText, SkillError, SkillLibrary, skillsInstructions } from "../src/skills.ts";
-import { callTool } from "./fixtures/staf-tools.ts";
+import { callTool } from "./fixtures/skishes-tools.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 
 const skillText = (name: string, description = `Plans ${name}.`, body = "1. Do the thing.") =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${body}\n`;
 
 function library() {
-  const home = mkdtempSync(join(tmpdir(), "staf-skills-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-skills-"));
   return { home, skills: new SkillLibrary(join(home, "people"), join(home, "trash")) };
 }
 
@@ -186,11 +186,11 @@ afterEach(async () => {
 describe("Skills in a conversation", () => {
   test("a person invokes a skill with /name, and the agent loads, creates, and edits skills", async () => {
     const harness = new GateHarness();
-    const home = mkdtempSync(join(tmpdir(), "staf-skill-chat-"));
-    const paths = resolvePaths({ STAF_HOME: home });
+    const home = mkdtempSync(join(tmpdir(), "skishes-skill-chat-"));
+    const paths = resolvePaths({ SKISHES_HOME: home });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: null, harnesses: [harness] });
     apps.push(app);
-    const client = new StafClient(app.url.href.replace(/\/$/, ""));
+    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
 
     await client.createSkill({ content: skillText("meal-plan", "Plans the week's dinners.", "1. Ask about guests.") });
     await client.createSkill({ content: skillText("budget") });

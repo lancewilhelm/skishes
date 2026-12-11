@@ -1,4 +1,4 @@
-import { SKILL_COMMAND_PATTERN, seededAvatar, type MemoryEntry, type Message, type PendingRequest } from "@staf/protocol";
+import { SKILL_COMMAND_PATTERN, seededAvatar, type MemoryEntry, type Message, type PendingRequest } from "@skishes/protocol";
 import { type MouseEvent, type ReactNode, memo, useEffect, useMemo, useState } from "react";
 import { splitMentions } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
@@ -324,7 +324,7 @@ function AssistantMessage({
       {message.status === "failed" && (
         <div className="notice error">
           <Icon name="alert" size={16} />
-          <span>{message.error ?? "Staf could not answer."}</span>
+          <span>{message.error ?? "Skishes could not answer."}</span>
         </div>
       )}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
@@ -335,7 +335,7 @@ function AssistantMessage({
 }
 
 /**
- * Where Staf compacted the feed. The summary that the next session started from opens below
+ * Where Skishes compacted the feed. The summary that the next session started from opens below
  * it. An empty summary means that the session started from the recent messages alone.
  */
 function SummaryDivider({ message }: { message: Message }) {

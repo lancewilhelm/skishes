@@ -216,7 +216,7 @@ export function renderReport(results: readonly TrialResult[], meta: Record<strin
   const fmt = (value: number, digits = 0) => Number.isNaN(value) ? "–" : value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
   const pct = (value: number) => Number.isNaN(value) ? "–" : `${Math.round(value * 100)}%`;
   const lines = [
-    "# Staf agent benchmark",
+    "# Skishes agent benchmark",
     "",
     ...Object.entries(meta).map(([key, value]) => `- **${key}:** ${value}`),
     "",

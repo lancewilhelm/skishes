@@ -111,7 +111,7 @@ export function RenameDialog({
         } catch (error) {
           setSubmission({
             kind: "error",
-            message: error instanceof Error ? error.message : `Staf could not rename the ${kind}.`,
+            message: error instanceof Error ? error.message : `Skishes could not rename the ${kind}.`,
           });
         }
       }}>

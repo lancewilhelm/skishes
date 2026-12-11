@@ -1,6 +1,6 @@
-# Staf agent benchmark
+# Skishes agent benchmark
 
-The benchmark checks how well a model uses Staf's tools on everyday tasks. Each arm uses
+The benchmark checks how well a model uses Skishes' tools on everyday tasks. Each arm uses
 the same tool definitions with a different set of agent instructions. See the
 [findings from the original experiments](research/agent-benchmark-findings.md). Memory has
 its own benchmarks, described in [memory-benchmarks.md](memory-benchmarks.md).
@@ -8,10 +8,10 @@ its own benchmarks, described in [memory-benchmarks.md](memory-benchmarks.md).
 ## Run it
 
 For a real model, sign in to the verification home first. Its credentials are separate
-from your own Staf host.
+from your own Skishes host.
 
 ```sh
-.claude/skills/verify-staf/scripts/staf-verify.sh login chatgpt
+.claude/skills/verify-skishes/scripts/skishes-verify.sh login chatgpt
 ```
 
 Run the benchmark from the repository. Real model calls count against your provider plan.
@@ -25,7 +25,7 @@ bun run bench -- --fake --tasks chat-only --trials 1
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--arms` | `tools` | Comma-separated arms. Use `tools,tools-look-before-asking` to compare instructions. |
-| `--toolsets` | `household` | `household` enables the usual tools plus Gmail and Google Calendar. `all` enables every Staf tool. |
+| `--toolsets` | `household` | `household` enables the usual tools plus Gmail and Google Calendar. `all` enables every Skishes tool. |
 | `--tasks` | All tasks | Comma-separated task IDs. |
 | `--trials` | `3` | Trials of each task in each arm and tool set. |
 | `--harness`, `--model`, `--effort` | `chatgpt`, the provider's default model, `medium` | Provider and model settings for each agent. |
@@ -36,7 +36,7 @@ bun run bench -- --fake --tasks chat-only --trials 1
 | `--resume <folder>` | | Runs missing trials and retries errors using the saved settings. |
 | `--report <folder>` | | Regenerates the Markdown report from saved results. |
 | `--keep-host` | | Keeps the disposable host's data after the run. |
-| `--auth <folder>` | `~/.staf-verify/auth` | The verification sign-ins that the disposable host uses. |
+| `--auth <folder>` | `~/.skishes-verify/auth` | The verification sign-ins that the disposable host uses. |
 
 ### Try looking up details before asking
 
@@ -55,8 +55,8 @@ synthetic inbox. The other tasks check recall from an earlier chat and a request
 
 ## How a run works
 
-- Each trial uses a new agent and thread on a disposable Staf host. The runner connects
-  fake Gmail and Calendar through Staf's Google sign-in flow and points web search at
+- Each trial uses a new agent and thread on a disposable Skishes host. The runner connects
+  fake Gmail and Calendar through Skishes' Google sign-in flow and points web search at
   a local fake Exa. The inbox, calendar, and web pages contain synthetic data.
 - The runner approves synthetic mail and calendar actions through the same approval API
   that the chat uses. Trials that change the fake inbox or calendar run one at a time and
@@ -102,5 +102,5 @@ Tasks live in `scripts/bench/tasks.ts`. Each has a prompt, an optional setup, an
 The `none`, `single`, and `multi` tasks say what to do. The `vague` tasks do not name a tool,
 so the agent must find the right one, such as searching mail before it adds an event.
 
-To add a task, add an entry with a check that reads Staf's state, or the fakes' state, through
+To add a task, add an entry with a check that reads Skishes' state, or the fakes' state, through
 the API. Mark a task `exclusive` when it changes the fake Gmail or Calendar.

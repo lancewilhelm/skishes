@@ -2389,7 +2389,7 @@ textarea:focus-visible {
 }
 
 /* A widget sits on the reply with no frame. The server gives the page a transparent
-   background and Staf's colors, and the controls appear on hover. The frame reaches 8px
+   background and Skishes' colors, and the controls appear on hover. The frame reaches 8px
    past the column on each side, into the column's padding, so that a page with the
    browser's default 8px body margin lines up with the reply text. */
 .attachment-widget {

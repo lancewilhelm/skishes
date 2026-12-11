@@ -55,7 +55,7 @@ export class SlackAdapter implements MessagingAdapter {
     this.reconnect = null;
     const socket = this.socket;
     this.socket = null;
-    socket?.close(1000, "Staf stopped this bot.");
+    socket?.close(1000, "Skishes stopped this bot.");
   }
 
   async post(target: ReplyTarget, text: string): Promise<Posted> {
@@ -68,8 +68,8 @@ export class SlackAdapter implements MessagingAdapter {
       {
         type: "actions",
         elements: [
-          { type: "button", text: { type: "plain_text", text: "Approve" }, style: "primary", action_id: "staf_approve", value: requestId },
-          { type: "button", text: { type: "plain_text", text: "Reject" }, style: "danger", action_id: "staf_reject", value: requestId },
+          { type: "button", text: { type: "plain_text", text: "Approve" }, style: "primary", action_id: "skishes_approve", value: requestId },
+          { type: "button", text: { type: "plain_text", text: "Reject" }, style: "danger", action_id: "skishes_reject", value: requestId },
         ],
       },
     ]);
@@ -109,7 +109,7 @@ export class SlackAdapter implements MessagingAdapter {
       unfurl_links: false,
       ...(target.threadId ? { thread_ts: target.threadId } : {}),
     })) as { channel: string; ts: string };
-    // A reply in the post's Slack thread continues the post's Staf thread.
+    // A reply in the post's Slack thread continues the post's Skishes thread.
     const root = target.threadId ?? result.ts;
     return {
       channelId: result.channel,
@@ -144,7 +144,7 @@ export class SlackAdapter implements MessagingAdapter {
         envelope_id?: string;
         payload?: any;
       };
-      // Acknowledge first, so that Slack does not retry while Staf works. Staf deduplicates retries anyway.
+      // Acknowledge first, so that Slack does not retry while Skishes works. Skishes deduplicates retries anyway.
       if (frame.envelope_id) socket.send(JSON.stringify({ envelope_id: frame.envelope_id }));
       if (frame.type === "hello") {
         this.attempt = 0;
@@ -154,7 +154,7 @@ export class SlackAdapter implements MessagingAdapter {
       if (frame.type === "disconnect") {
         // Slack refreshes Socket Mode connections every few hours. Reconnect at once.
         this.attempt = 0;
-        socket.close(1000, "Slack asked Staf to reconnect.");
+        socket.close(1000, "Slack asked Skishes to reconnect.");
         return;
       }
       if (frame.type === "events_api") this.onEvent(frame.payload);
@@ -165,7 +165,7 @@ export class SlackAdapter implements MessagingAdapter {
       if (this.socket !== socket) return;
       this.socket = null;
       if (this.stopped) return;
-      this.retry(new Error("Lost the connection to Slack. Staf is reconnecting."), this.attempt === 0 ? 0 : undefined);
+      this.retry(new Error("Lost the connection to Slack. Skishes is reconnecting."), this.attempt === 0 ? 0 : undefined);
     };
   }
 
@@ -188,7 +188,7 @@ export class SlackAdapter implements MessagingAdapter {
         size: typeof file.size === "number" ? file.size : null,
         url: String(file.url_private_download ?? file.url_private),
       })),
-      // A top-level message starts a new Staf thread. A reply in a Slack thread continues its thread.
+      // A top-level message starts a new Skishes thread. A reply in a Slack thread continues its thread.
       continues: event.thread_ts ? [`thread:${channel}:${root}`] : [],
       binds: [`thread:${channel}:${root}`],
       reply: { channelId: channel, threadId: root },
@@ -198,13 +198,13 @@ export class SlackAdapter implements MessagingAdapter {
   private onInteraction(payload: any): void {
     if (payload?.type !== "block_actions") return;
     const action = Array.isArray(payload.actions) ? payload.actions[0] : null;
-    if (action?.action_id !== "staf_approve" && action?.action_id !== "staf_reject") return;
+    if (action?.action_id !== "skishes_approve" && action?.action_id !== "skishes_reject") return;
     this.listener?.event({
       kind: "decision",
       id: `action:${action.action_ts}`,
       userId: String(payload.user?.id ?? ""),
       requestId: String(action.value),
-      approve: action.action_id === "staf_approve",
+      approve: action.action_id === "skishes_approve",
       // The envelope's acknowledgement already told Slack that the press arrived.
       acknowledge: async () => {},
     });
@@ -217,7 +217,7 @@ export class SlackAdapter implements MessagingAdapter {
       return;
     }
     this.listener?.state("connecting", {
-      error: error instanceof Error ? error.message : "Lost the connection to Slack. Staf is reconnecting.",
+      error: error instanceof Error ? error.message : "Lost the connection to Slack. Skishes is reconnecting.",
     });
     this.reconnect = setTimeout(() => void this.connect(), delayMs ?? backoffMs(this.attempt));
     this.attempt += 1;

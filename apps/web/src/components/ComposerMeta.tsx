@@ -1,4 +1,4 @@
-import type { LastModelRequestStats, MessageStats } from "@staf/protocol";
+import type { LastModelRequestStats, MessageStats } from "@skishes/protocol";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useNow } from "../hooks.ts";
 import { useStore } from "../store.ts";

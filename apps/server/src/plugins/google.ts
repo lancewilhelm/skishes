@@ -4,7 +4,7 @@ import {
   type GoogleIntegrationStatus,
   type GoogleServiceId,
   type StartGoogleConnectResponse,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { EventBus } from "../bus.ts";
 import { ChatError } from "../chat.ts";
 import { redactSecretHint, type SecretStore } from "../secrets.ts";
@@ -42,7 +42,7 @@ export interface GoogleEndpoints {
 }
 
 /**
- * Google's endpoints, or a fake Google's when `base` is set (STAF_GOOGLE_API_BASE). The fake serves
+ * Google's endpoints, or a fake Google's when `base` is set (SKISHES_GOOGLE_API_BASE). The fake serves
  * every endpoint under one origin, with the same paths that Google uses.
  */
 export function googleEndpoints(base?: string | null): GoogleEndpoints {
@@ -101,8 +101,8 @@ export interface GoogleAccountOptions {
  * The Gmail and Calendar modules call Google through `fetchJson`, which checks that the person
  * granted that service.
  *
- * Keeps all credentials and OAuth tokens in Staf's host-only `SecretStore`
- * (`~/.staf/secrets.json`), never in agent workspaces or chat transcripts.
+ * Keeps all credentials and OAuth tokens in Skishes' host-only `SecretStore`
+ * (`~/.skishes/secrets.json`), never in agent workspaces or chat transcripts.
  */
 export class GoogleAccount {
   readonly endpoints: GoogleEndpoints;
@@ -240,7 +240,7 @@ export class GoogleAccount {
     if (!clientId || !clientSecret) {
       throw new ChatError(
         409,
-        "Save your Google OAuth Client ID and Client Secret first (in Settings → Integrations or through Staf's private secret card).",
+        "Save your Google OAuth Client ID and Client Secret first (in Settings → Integrations or through Skishes' private secret card).",
       );
     }
 
@@ -409,7 +409,7 @@ export class GoogleAccount {
       throw new ChatError(
         409,
         service === "gmail"
-          ? "Gmail is not connected yet. Connect your Gmail account once in Settings → Integrations (or ask Staf to help set up Gmail)."
+          ? "Gmail is not connected yet. Connect your Gmail account once in Settings → Integrations (or ask Skishes to help set up Gmail)."
           : `${name} is not connected yet. Add ${name} to your Google connection in Settings → Integrations.`,
       );
     }

@@ -1,4 +1,4 @@
-import type { Activity, AgentDelegation, AgentReplyDelivery, Message } from "@staf/protocol";
+import type { Activity, AgentDelegation, AgentReplyDelivery, Message } from "@skishes/protocol";
 
 /** Consecutive messages from one agent within this window share one name line. */
 const GROUP_WINDOW_MS = 5 * 60_000;
@@ -10,7 +10,7 @@ export interface DelegatedAnswer {
   messageId?: string;
   /** When the caller sent the message. The answer is the first one at or after this time. */
   sentAt: number;
-  /** "user" when Staf also posted the answer in the person's chat with the contacted agent. */
+  /** "user" when Skishes also posted the answer in the person's chat with the contacted agent. */
   deliver?: AgentReplyDelivery;
 }
 

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { compactionBudget, invokedSkillNames, isMcpToolEnabled, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@staf/protocol";
+import { compactionBudget, invokedSkillNames, isMcpToolEnabled, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
@@ -12,7 +12,7 @@ import type {
   ThreadSource,
   ThreadSummary,
   UpdateThreadRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, type Agents } from "./agents.ts";
 import { APP_SLUG, type Apps, versionNote } from "./apps.ts";
 import {
@@ -33,21 +33,21 @@ import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.
 import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
-import type { StafTools } from "./staf-tools.ts";
+import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta, type StoredThread } from "./store.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
-export const NO_SCHEDULED_REPORT = "STAF_NO_REPORT";
-export const NO_AGENT_REPLY = "STAF_NO_REPLY";
+export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
+export const NO_AGENT_REPLY = "SKISHES_NO_REPLY";
 export const MAX_DELEGATION_DEPTH = 2;
 /** How many messages a conversation page holds when the request names no limit. */
 export const MESSAGE_PAGE_SIZE = 50;
 /** The most messages that one page request may ask for. */
 export const MAX_MESSAGE_PAGE_SIZE = 200;
 
-const SCHEDULED_REPORT_HEADER = "[Staf scheduled task with optional reporting]";
+const SCHEDULED_REPORT_HEADER = "[Skishes scheduled task with optional reporting]";
 
 const SCHEDULED_REPORT_INSTRUCTIONS =
   `Apply these rules only to a scheduled turn marked ${SCHEDULED_REPORT_HEADER}. ` +
@@ -64,7 +64,7 @@ const REACTION_MEMORY_NOTE =
   "Reactions are a light signal of what the person values. Use your judgment: when reactions show a pattern, such as which reports they care about, you may save it to memory. One reaction alone rarely needs saving.";
 
 const REACTION_INSTRUCTIONS =
-  "You can react to the person's message with one emoji with Staf's react tool. " +
+  "You can react to the person's message with one emoji with Skishes' react tool. " +
   "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text.";
 
 /**
@@ -73,38 +73,38 @@ const REACTION_INSTRUCTIONS =
  * writes before a tool call is spoken right away, which tells the person that it is working.
  */
 const VOICE_CALL_NOTE =
-  "[Staf: the person is talking to you in a voice call. Staf reads your reply aloud, and they may not be looking at the screen. " +
+  "[Skishes: the person is talking to you in a voice call. Skishes reads your reply aloud, and they may not be looking at the screen. " +
   "Reply in plain spoken sentences, without Markdown, lists, tables, links, or code, unless they ask for them. " +
   "Keep it short and conversational, and ask at most one question at a time. Always answer in words, not only with a reaction. " +
   "Before you use a tool or start work that takes more than a few seconds, first write one short sentence that says what you are about to do, " +
   "such as \"Let me check the forecast.\" During long work, write a short progress sentence between steps.]";
 
 const MEMORY_REMINDER =
-  "\n\n[Staf memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you write your answer. Do not save facts that you found in search results or older threads.]";
+  "\n\n[Skishes memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you write your answer. Do not save facts that you found in search results or older threads.]";
 
 /** A save takes a moment, so in a call the agent saves without the spoken sentence that other tools get. */
 const VOICE_MEMORY_REMINDER =
-  "\n\n[Staf memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you answer. Do not save facts that you found in search results or older threads. A save is quick, so do not say that you are saving.]";
+  "\n\n[Skishes memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you answer. Do not save facts that you found in search results or older threads. A save is quick, so do not say that you are saving.]";
 
-/** The agent can react to a message from the person in the Staf app. */
+/** The agent can react to a message from the person in the Skishes app. */
 export function canReact(source: ThreadSource, trigger: RunTrigger): boolean {
   return trigger === "chat" && source !== "discord" && source !== "slack";
 }
 
 const AGENT_MESSAGE_INSTRUCTIONS =
-  `This message came from another Staf agent working for the same person. ` +
+  `This message came from another Skishes agent working for the same person. ` +
   `Answer directly and concisely with what that agent needs, using only your own knowledge, memory, workspace, and enabled tools. ` +
   `If no reply is warranted—for example, if the message is purely an FYI, a status update with nothing to act on, or you have nothing relevant to add—return exactly ${NO_AGENT_REPLY} as your final answer, with no extra text or formatting. ` +
   `Memory updates during an inter-agent turn are saved as proposals for the person to review, and approval-gated actions pause until the person approves them.`;
 
 /** The line that splits a reply for the person from the contacted agent's note to its caller. */
-export const AGENT_NOTE_MARKER = "STAF_NOTE_TO_AGENT";
+export const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
 
 const AGENT_MESSAGE_TO_USER_INSTRUCTIONS =
-  `Staf will post your message to the person in your own chat with them, as your message. ` +
+  `Skishes will post your message to the person in your own chat with them, as your message. ` +
   `Write it for the person: answer them directly, without addressing the other agent or saying that you are replying through it. ` +
   `Then write ${AGENT_NOTE_MARKER} on its own line, followed by a short note to the agent that asked, as a colleague would send after doing what was asked: that you sent it, and in a sentence or two what it covered or anything that agent should know. ` +
-  `Staf posts only the part before ${AGENT_NOTE_MARKER} to the person, and gives the asking agent only the note.`;
+  `Skishes posts only the part before ${AGENT_NOTE_MARKER} to the person, and gives the asking agent only the note.`;
 
 /**
  * Splits a reply that goes to the person into the message for them and the note to the agent
@@ -129,7 +129,7 @@ export function isQuietAgentReply(text: string): boolean {
 function appThreadInstructions(slug: string, name: string, records: boolean): string {
   return (
     `This conversation is about the person's page "${name}" at apps/${slug}/index.html in your workspace. ` +
-    "The person sees the page beside this chat, and it reloads after your turn. Edit that file in place (Staf saves a version after each turn)." +
+    "The person sees the page beside this chat, and it reloads after your turn. Edit that file in place (Skishes saves a version after each turn)." +
     (records
       ? ` To read or change the page's data, such as its cards or rows, use the app_records tools with app "${slug}" rather than editing the file. The open page updates at once.`
       : "")
@@ -170,10 +170,10 @@ const SAVE_INTERVAL_MS = 1000;
 
 export class ChatService {
   private readonly running = new Map<string, RunningTurn>();
-  /** Feeds whose summary Staf is writing now. */
+  /** Feeds whose summary Skishes is writing now. */
   private readonly compacting = new Map<string, Promise<Message>>();
   private readonly clearingFeeds = new Set<string>();
-  /** Aborts summaries that are still being written when Staf shuts down. */
+  /** Aborts summaries that are still being written when Skishes shuts down. */
   private readonly closing = new AbortController();
   /**
    * Text and steps of answers that are still streaming, which the store saves only now and then,
@@ -191,7 +191,7 @@ export class ChatService {
     private readonly harnessOverride: string | null = null,
     private readonly memory: MemoryBackend | null = null,
     private readonly requests: PendingRequestService | null = null,
-    private readonly getStafTools: (() => StafTools) | null = null,
+    private readonly getSkishesTools: (() => SkishesTools) | null = null,
     private readonly apps: Apps | null = null,
     private readonly log: HostLog | null = null,
     private readonly skills: SkillLibrary | null = null,
@@ -433,7 +433,7 @@ export class ChatService {
   private async deleteSessions(id: string): Promise<void> {
     for (const session of this.store.listSessions(id)) {
       const harness = this.harnesses.get(session.harness);
-      // A harness that Staf no longer has cannot be asked; its copy stays where it is.
+      // A harness that Skishes no longer has cannot be asked; its copy stays where it is.
       if (!harness) continue;
       try {
         await harness.deleteSession(session.sessionId);
@@ -441,7 +441,7 @@ export class ChatService {
         const reason = error instanceof Error ? error.message : String(error);
         throw new ChatError(
           502,
-          `Staf could not delete ${harness.label}'s copy of this conversation, so it kept the conversation. ${reason}`,
+          `Skishes could not delete ${harness.label}'s copy of this conversation, so it kept the conversation. ${reason}`,
         );
       }
     }
@@ -621,13 +621,13 @@ export class ChatService {
     if (this.harnesses.has(harness)) return;
     const known = [...this.harnesses.keys()].join(", ");
     const problem = agentId
-      ? `The agent "${agentId}" uses the provider "${harness}", which Staf does not have.`
-      : `Staf does not have the provider "${harness}".`;
+      ? `The agent "${agentId}" uses the provider "${harness}", which Skishes does not have.`
+      : `Skishes does not have the provider "${harness}".`;
     throw new ChatError(409, `${problem} Use one of: ${known}.`);
   }
 
   /**
-   * Compacts a feed now: Staf writes a summary, and the next message starts
+   * Compacts a feed now: Skishes writes a summary, and the next message starts
    * a new session from it. Resolves with the summary card.
    */
   async compact(id: string, personId = DEFAULT_PERSON_ID): Promise<Message> {
@@ -676,7 +676,7 @@ export class ChatService {
         }
       } catch (error) {
         if (this.closing.signal.aborted) throw error;
-        console.error(`Staf could not summarize thread ${threadId}:`, error);
+        console.error(`Skishes could not summarize thread ${threadId}:`, error);
       }
     }
     const card = this.postCard(thread.agentId, thread.personId, { kind: "summary" }, summary);
@@ -710,13 +710,13 @@ export class ChatService {
         this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, updated.personId);
       }
     } catch (error) {
-      if (!this.closing.signal.aborted) console.error(`Staf could not write a title for thread ${threadId}:`, error);
+      if (!this.closing.signal.aborted) console.error(`Skishes could not write a title for thread ${threadId}:`, error);
     }
   }
 
   /**
    * Starts the thread's next turn in a new session, with a fresh memory block. The old
-   * session's copy of the conversation is deleted, and Staf's messages stay.
+   * session's copy of the conversation is deleted, and Skishes' messages stay.
    */
   private rollover(threadId: string): void {
     const thread = this.store.getThread(threadId);
@@ -725,7 +725,7 @@ export class ChatService {
     this.store.updateThread(threadId, { memorySnapshot: null });
     if (thread.sessionId) {
       this.harnesses.get(thread.harness)?.deleteSession(thread.sessionId).catch((error: unknown) =>
-        console.error(`Staf could not delete session ${thread.sessionId}:`, error)
+        console.error(`Skishes could not delete session ${thread.sessionId}:`, error)
       );
     }
   }
@@ -772,7 +772,7 @@ export class ChatService {
     quiet: boolean;
     /** The copy of the reply in the person's feed with the target agent, when `deliver` is "user". */
     postedMessageId?: string;
-    /** Why Staf could not post the reply in the person's feed, when `deliver` is "user". */
+    /** Why Skishes could not post the reply in the person's feed, when `deliver` is "user". */
     postError?: string;
     status: "complete" | "failed" | "interrupted";
     error?: string;
@@ -854,7 +854,7 @@ export class ChatService {
         `Message from ${input.callerAgentName}: ${prompt}`,
       ).id;
     } catch (error) {
-      console.error(`Staf could not post an inter-agent feed card for ${target.id}:`, error);
+      console.error(`Skishes could not post an inter-agent feed card for ${target.id}:`, error);
     }
 
     const finalizeFeedCard = (
@@ -895,7 +895,7 @@ export class ChatService {
           );
         }
       } catch (error) {
-        console.error(`Staf could not update inter-agent feed card ${feedCardId}:`, error);
+        console.error(`Skishes could not update inter-agent feed card ${feedCardId}:`, error);
       }
     };
 
@@ -941,7 +941,7 @@ export class ChatService {
         postedMessageId = this.postDelegatedReply(target.id, input.personId, { ...finalMessage, text: message });
       } catch (error) {
         const postError = error instanceof Error ? error.message : String(error);
-        console.error(`Staf could not post ${target.id}'s reply in the person's feed:`, error);
+        console.error(`Skishes could not post ${target.id}'s reply in the person's feed:`, error);
         finalizeFeedCard({ status: "done", reply: message, quiet: false, completedAt });
         return { threadId, messageId: finalMessage.id, reply: message, quiet: false, postError, status: "complete" };
       }
@@ -1082,7 +1082,7 @@ export class ChatService {
     try {
       workspacePaths = deliverAttachments(this.attachmentsDir, pendingAttachments, agent.workspace);
     } catch {
-      throw new ChatError(409, "Staf could not copy the attachments into the workspace. The uploads are still pending.");
+      throw new ChatError(409, "Skishes could not copy the attachments into the workspace. The uploads are still pending.");
     }
     const trigger = options.trigger ?? "chat";
     let promptText = text;
@@ -1092,7 +1092,7 @@ export class ChatService {
       const files = pendingAttachments.map((item, i) =>
         `${workspacePaths[i]} (${item.mimeType}, ${formatBytes(item.sizeBytes)})`
       );
-      const note = `[Staf: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
+      const note = `[Skishes: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
       promptText = promptText ? `${note}\n\n${promptText}` : note;
     }
     if (options.voiceCallId) promptText = `${VOICE_CALL_NOTE}\n\n${promptText}`;
@@ -1108,7 +1108,7 @@ export class ChatService {
         })
         .join("; ");
       const memoryHint = this.memory && agent.tools.memory ? `. ${REACTION_MEMORY_NOTE}` : "";
-      promptText = `[Staf: since your last answer, the person reacted ${list}${memoryHint}]\n\n${promptText}`;
+      promptText = `[Skishes: since your last answer, the person reacted ${list}${memoryHint}]\n\n${promptText}`;
     }
 
     // Periodic memory reminder every N person messages in a chat thread. In a voice call, the
@@ -1269,7 +1269,7 @@ export class ChatService {
       access: agent.access,
       instructions: [
         chatInstructions(agent, new Date(sessionStartedAt), memorySnapshot ?? "", {
-          imageGenerationAvailable: this.getStafTools?.().isImageGenerationAvailable() ?? false,
+          imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
         }),
         ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent))] : []),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
@@ -1317,7 +1317,7 @@ export class ChatService {
         if (run?.resetSession) this.resetSession(threadId);
         if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
-        else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Staf could not compact thread ${threadId}:`, error));
+        else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
@@ -1369,7 +1369,7 @@ export class ChatService {
 
   /** Stops every running answer and waits for them to end. */
   async stopAll(): Promise<void> {
-    this.requests?.cancelAll("Staf is shutting down.");
+    this.requests?.cancelAll("Skishes is shutting down.");
     for (const run of this.running.values()) run.controller.abort();
     this.closing.abort();
     await this.idle();
@@ -1388,7 +1388,7 @@ export class ChatService {
     access: AgentAccess;
     instructions: string;
     reportDraft: boolean;
-    /** Whether the thread is the agent's feed, which Staf compacts when its context fills up. */
+    /** Whether the thread is the agent's feed, which Skishes compacts when its context fills up. */
     feed: boolean;
     compaction?: CompactionSettings;
     previousContextTokens?: number;
@@ -1481,7 +1481,7 @@ export class ChatService {
     };
     let outcome: TurnOutcome;
     try {
-      const stafTools = this.getStafTools?.().forTurn(run);
+      const skishesTools = this.getSkishesTools?.().forTurn(run);
       const contextCue =
         input.previousContextTokens !== undefined || input.compaction?.enabled
           ? {
@@ -1499,7 +1499,7 @@ export class ChatService {
             model: input.model,
             effort: input.effort,
             fast: input.fast,
-            ...(stafTools ? { stafTools } : {}),
+            ...(skishesTools ? { skishesTools } : {}),
             images: {
               ids: input.imageIds,
               file: (id: string) => {
@@ -1515,11 +1515,11 @@ export class ChatService {
             signal: input.signal,
             emit,
           })
-        : { status: "failed", error: `Staf has no harness named "${input.harnessId}".` };
+        : { status: "failed", error: `Skishes has no harness named "${input.harnessId}".` };
     } catch (error) {
       outcome = { status: "failed", error: error instanceof Error ? error.message : String(error) };
     } finally {
-      this.getStafTools?.().finishTurn(run);
+      this.getSkishesTools?.().finishTurn(run);
       this.requests?.cancelForThread(threadId, "The turn ended before this request was answered.");
     }
 
@@ -1635,7 +1635,7 @@ export function handoffInput(
   for (const message of newestFirst) {
     const body = message.text.trim();
     if (!body) continue;
-    const tag = message.role === "user" ? "person" : message.role === "card" ? "staf-update" : "assistant";
+    const tag = message.role === "user" ? "person" : message.role === "card" ? "skishes-update" : "assistant";
     const turn = `<${tag}>\n${body}\n</${tag}>`;
     if (length + turn.length > limit) {
       // The newest message always comes along, cut to fit, so the new session knows where things stand.
@@ -1649,8 +1649,8 @@ export function handoffInput(
     const summary = compacted.summary.trim();
     return [
       summary
-        ? "[Staf: this conversation continues in a new session. Here is Staf's summary of the earlier conversation, then the most recent messages, oldest first. Continue it naturally. You do not need to mention the new session.]"
-        : "[Staf: this conversation continues in a new session. Here are the most recent messages, oldest first. Continue it naturally. You do not need to mention the new session.]",
+        ? "[Skishes: this conversation continues in a new session. Here is Skishes' summary of the earlier conversation, then the most recent messages, oldest first. Continue it naturally. You do not need to mention the new session.]"
+        : "[Skishes: this conversation continues in a new session. Here are the most recent messages, oldest first. Continue it naturally. You do not need to mention the new session.]",
       ...(summary ? [`<summary>\n${summary}\n</summary>`] : []),
       ...(turns.length ? [`<conversation>\n${turns.join("\n")}\n</conversation>`] : []),
       "[The person's new message follows.]",
@@ -1659,7 +1659,7 @@ export function handoffInput(
   }
   if (turns.length === 0) return text;
   return [
-    "[Staf: this conversation started with another assistant. Here is what was said so far, oldest first. Continue it naturally. You do not need to mention the switch.]",
+    "[Skishes: this conversation started with another assistant. Here is what was said so far, oldest first. Continue it naturally. You do not need to mention the switch.]",
     `<conversation>\n${turns.join("\n")}\n</conversation>`,
     "[The person's new message follows.]",
     text,
@@ -1674,7 +1674,7 @@ const FEED_THREAD_LIMIT = 15;
 
 const SOURCE_NAMES: Record<ThreadSource, string> = {
   feed: "the feed",
-  chat: "Staf",
+  chat: "Skishes",
   schedule: "a scheduled task",
   agent: "another agent",
   discord: "Discord",
@@ -1696,7 +1696,7 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
   };
 
   const parts = [
-    "[Staf: this is your feed, your ongoing conversation with the person. Staf lists what happened since your last answer and the person's open threads with you. This is context from Staf, not the person's words.]",
+    "[Skishes: this is your feed, your ongoing conversation with the person. Skishes lists what happened since your last answer and the person's open threads with you. This is context from Skishes, not the person's words.]",
   ];
   const updates = cards.map((message) => {
     const card = message.card;
@@ -1750,12 +1750,12 @@ function clip(text: string): string {
 }
 
 /**
- * What an agent's feed turn reads about a message that Staf posted for it in this feed: the
+ * What an agent's feed turn reads about a message that Skishes posted for it in this feed: the
  * message itself, because the feed's session never saw it, and the agent's note to the caller.
  */
 function postedOutcome(store: Store, postedMessageId: string, callerName: string, note: string | null): string {
   const posted = store.getMessage(postedMessageId)?.text ?? "";
-  return `Staf posted your message to the person in this chat: ${clip(posted)}${note ? `\nYour note to ${callerName}: ${clip(note)}` : ""}`;
+  return `Skishes posted your message to the person in this chat: ${clip(posted)}${note ? `\nYour note to ${callerName}: ${clip(note)}` : ""}`;
 }
 
 /** The start of a text on one line, cut to at most `length` characters. */

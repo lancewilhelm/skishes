@@ -11,16 +11,16 @@ import {
 } from "./adapter.ts";
 
 const API = "https://discord.com/api/v10";
-/** The one Gateway intent that Staf needs. Discord sends a bot the text of its DMs without the privileged message content intent. */
+/** The one Gateway intent that Skishes needs. Discord sends a bot the text of its DMs without the privileged message content intent. */
 const DIRECT_MESSAGES = 1 << 12;
 /** Close codes after which reconnecting cannot help. */
 const FATAL_CLOSE: Record<number, string> = {
   4004: "Discord rejected the bot token. Copy it again from the Bot page in the Developer Portal.",
   4010: "Discord refused the connection (invalid shard).",
   4011: "Discord asked for sharding, which a personal bot should never need.",
-  4012: "Discord refused the Gateway version that Staf uses.",
-  4013: "Discord refused the intents that Staf asked for.",
-  4014: "Discord refused the intents that Staf asked for.",
+  4012: "Discord refused the Gateway version that Skishes uses.",
+  4013: "Discord refused the intents that Skishes asked for.",
+  4014: "Discord refused the intents that Skishes asked for.",
 };
 /** Close codes after which the session cannot be resumed. */
 const NEW_SESSION_CLOSE = new Set([4007, 4009]);
@@ -78,7 +78,7 @@ export class DiscordAdapter implements MessagingAdapter {
     this.clearTimers();
     const socket = this.socket;
     this.socket = null;
-    socket?.close(1000, "Staf stopped this bot.");
+    socket?.close(1000, "Skishes stopped this bot.");
   }
 
   async post(target: ReplyTarget, text: string): Promise<Posted> {
@@ -92,8 +92,8 @@ export class DiscordAdapter implements MessagingAdapter {
         {
           type: 1,
           components: [
-            { type: 2, style: 3, label: "Approve", custom_id: `staf:approve:${requestId}` },
-            { type: 2, style: 4, label: "Reject", custom_id: `staf:reject:${requestId}` },
+            { type: 2, style: 3, label: "Approve", custom_id: `skishes:approve:${requestId}` },
+            { type: 2, style: 4, label: "Reject", custom_id: `skishes:reject:${requestId}` },
           ],
         },
       ],
@@ -188,7 +188,7 @@ export class DiscordAdapter implements MessagingAdapter {
                     d: {
                       token: this.options.token,
                       intents: DIRECT_MESSAGES,
-                      properties: { os: process.platform, browser: "staf", device: "staf" },
+                      properties: { os: process.platform, browser: "skishes", device: "skishes" },
                     },
                   },
             ),
@@ -202,7 +202,7 @@ export class DiscordAdapter implements MessagingAdapter {
           socket.send(JSON.stringify({ op: 1, d: this.seq }));
           return;
         case 7:
-          socket.close(RESUMABLE_CLOSE, "Discord asked Staf to reconnect.");
+          socket.close(RESUMABLE_CLOSE, "Discord asked Skishes to reconnect.");
           return;
         case 9:
           if (!frame.d) {
@@ -232,7 +232,7 @@ export class DiscordAdapter implements MessagingAdapter {
         this.session = null;
         this.seq = null;
       }
-      this.retry(new Error("Lost the connection to Discord. Staf is reconnecting."));
+      this.retry(new Error("Lost the connection to Discord. Skishes is reconnecting."));
     };
   }
 
@@ -259,7 +259,7 @@ export class DiscordAdapter implements MessagingAdapter {
   }
 
   private onMessage(data: any): void {
-    // Staf answers in direct messages only, and never answers bots, itself included.
+    // Skishes answers in direct messages only, and never answers bots, itself included.
     if (data.guild_id || data.author?.bot || data.author?.id === this.botUserId) return;
     const channel = String(data.channel_id);
     const replyTo = data.message_reference?.message_id ? String(data.message_reference.message_id) : null;
@@ -295,7 +295,7 @@ export class DiscordAdapter implements MessagingAdapter {
       });
       return;
     }
-    const match = data.type === 3 ? /^staf:(approve|reject):(.+)$/.exec(String(data.data?.custom_id ?? "")) : null;
+    const match = data.type === 3 ? /^skishes:(approve|reject):(.+)$/.exec(String(data.data?.custom_id ?? "")) : null;
     if (!match) return;
     this.listener?.event({
       kind: "decision",
@@ -303,7 +303,7 @@ export class DiscordAdapter implements MessagingAdapter {
       userId,
       requestId: match[2]!,
       approve: match[1] === "approve",
-      // Acknowledge without changing the message. Staf edits the card when the request settles.
+      // Acknowledge without changing the message. Skishes edits the card when the request settles.
       acknowledge: () => callback({ type: 6 }),
     });
   }
@@ -321,7 +321,7 @@ export class DiscordAdapter implements MessagingAdapter {
         },
       ]);
     } catch (error) {
-      console.error(`Staf could not register Discord's /new command: ${error instanceof Error ? error.message : error}`);
+      console.error(`Skishes could not register Discord's /new command: ${error instanceof Error ? error.message : error}`);
     }
   }
 
@@ -332,7 +332,7 @@ export class DiscordAdapter implements MessagingAdapter {
       return;
     }
     this.listener?.state("connecting", {
-      error: error instanceof Error ? error.message : "Lost the connection to Discord. Staf is reconnecting.",
+      error: error instanceof Error ? error.message : "Lost the connection to Discord. Skishes is reconnecting.",
     });
     this.reconnect = setTimeout(() => void this.connect(), backoffMs(this.attempt));
     this.attempt += 1;
@@ -352,7 +352,7 @@ export class DiscordAdapter implements MessagingAdapter {
         headers: {
           authorization: `Bot ${this.options.token}`,
           "content-type": "application/json",
-          "user-agent": `DiscordBot (staf, ${VERSION})`,
+          "user-agent": `DiscordBot (skishes, ${VERSION})`,
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });

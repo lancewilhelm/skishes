@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { CLAUDE_QUIET_ENV } from "./harness/chatgpt/claude-subscription.ts";
 import { resolvePaths, resolvePort, resolvePublicUrl } from "./config.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
@@ -14,20 +14,20 @@ export async function doctor(): Promise<number> {
   const paths = resolvePaths(env);
   const port = resolvePort(env);
   const publicUrl = resolvePublicUrl(env);
-  const client = new StafClient(
+  const client = new SkishesClient(
     `http://127.0.0.1:${port}`,
     (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(3_000) }),
   );
 
-  const lines = [`Staf data: ${paths.home}`];
+  const lines = [`Skishes data: ${paths.home}`];
   if (supportedService) {
     const state = serviceState(options);
     lines.push(
       state.pid !== null
         ? `Service: running (PID ${state.pid})`
         : state.installed
-          ? "Service: installed but stopped. Check its log with `staf service status`."
-          : "Service: not installed. Run `staf service install` to start it at login.",
+          ? "Service: installed but stopped. Check its log with `skishes service status`."
+          : "Service: not installed. Run `skishes service install` to start it at login.",
     );
   }
   if (platform === "linux") {
@@ -43,9 +43,9 @@ export async function doctor(): Promise<number> {
   try {
     const health = await client.health();
     serverReady = true;
-    lines.push(`Host: Staf ${health.version} is responding on port ${port}.`);
+    lines.push(`Host: Skishes ${health.version} is responding on port ${port}.`);
   } catch {
-    lines.push(`Host: no response on port ${port}. Start Staf and check its log.`);
+    lines.push(`Host: no response on port ${port}. Start Skishes and check its log.`);
   }
   if (serverReady) {
     try {
@@ -59,11 +59,11 @@ export async function doctor(): Promise<number> {
   }
   lines.push(publicUrl
     ? `Public URL: ${publicUrl}`
-    : "Public URL: unset. Set STAF_PUBLIC_URL when serving Staf behind an HTTPS proxy.");
+    : "Public URL: unset. Set SKISHES_PUBLIC_URL when serving Skishes behind an HTTPS proxy.");
 
   lines.push(existsSync(paths.chatgptAuth)
     ? "ChatGPT: signed in"
-    : "ChatGPT: not signed in. Sign in under Settings → Providers or with `staf login chatgpt`.");
+    : "ChatGPT: not signed in. Sign in under Settings → Providers or with `skishes login chatgpt`.");
   // Claude Subscription is optional. It needs Claude Code on the PATH, signed in on this machine.
   const path = env.PATH || "/usr/bin:/bin";
   const claude = Bun.which("claude", { PATH: path });

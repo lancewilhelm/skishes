@@ -1,4 +1,4 @@
-import type { HarnessInfo, ModelInfo } from "@staf/protocol";
+import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
 
 export interface PillLabelInput {
   harnessId: string;

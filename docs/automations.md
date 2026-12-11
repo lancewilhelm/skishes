@@ -1,6 +1,6 @@
 # Automations, scripts, and integrations
 
-Staf lets you combine time-based schedules, lightweight workspace scripts, and opt-in
+Skishes lets you combine time-based schedules, lightweight workspace scripts, and opt-in
 integrations (Gmail and Google Calendar) so that each agent can check for updates quietly and
 post a report to the agent's feed only when something actually needs attention.
 
@@ -14,27 +14,27 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
 **Prompt**, or both:
 
 1. **Prompt only** (`script` empty, `prompt` set):
-   Staf runs the agent with that prompt and posts its report to the agent's feed by default. Use this
+   Skishes runs the agent with that prompt and posts its report to the agent's feed by default. Use this
    for scheduled briefings, weekly reviews, or work that checks whether there is anything to report.
 2. **Script only** (`script` set, `prompt` empty):
-   Staf runs the command inside the agent's workspace directory and records whether it
+   Skishes runs the command inside the agent's workspace directory and records whether it
    succeeded or failed. It does not call an AI model and posts nothing to the feed. Use
    this for housekeeping, backups, or data fetches that write files into the workspace.
 3. **Script-gated agent task** (`script` set, `prompt` set):
-   Staf runs the script first.
-   - If the script exits with code `0` and prints nothing to stdout, Staf records a quiet
+   Skishes runs the script first.
+   - If the script exits with code `0` and prints nothing to stdout, Skishes records a quiet
      success and stops. It spends zero AI tokens and posts nothing to the feed.
-   - If the script exits with code `0` and prints non-empty stdout, Staf saves the output
+   - If the script exits with code `0` and prints non-empty stdout, Skishes saves the output
      with the run's scheduled time first. Then it prepends the output to your prompt
      and wakes the agent to act on it. See
      [When a summary fails](#when-a-summary-fails).
-   - If the script exits with a non-zero code or times out (60 seconds), Staf records the
+   - If the script exits with a non-zero code or times out (60 seconds), Skishes records the
      error on the task card and does not wake the agent.
 
 You can create or edit any of these from an agent's **Scheduled tasks** tab, or ask the
 agent in chat to write a script into its workspace and schedule it for you.
 
-Each scheduled time runs once. Just before a run starts, Staf moves the task to its next
+Each scheduled time runs once. Just before a run starts, Skishes moves the task to its next
 time and reads the task as it is at that moment. So an edit, a pause, or a deletion that
 you make while another task is running applies to the next run, and two overlapping checks
 never start the same scheduled time twice. **Run now** is a separate action. It runs the
@@ -46,9 +46,9 @@ Turn on **Report only when needed** for a task with a prompt. Tell the agent wha
 deserves your attention. For example, ask it to summarize requests that need a reply
 or have a deadline, and to finish quietly when all the mail is routine.
 
-Staf holds the reply while the agent works. If the agent finishes quietly, the task
+Skishes holds the reply while the agent works. If the agent finishes quietly, the task
 card records a successful run without a feed card, push notification, or
-scheduled result in Slack or Discord. If the agent has a report, Staf posts the finished
+scheduled result in Slack or Discord. If the agent has a report, Skishes posts the finished
 reply to the agent's feed as a report card and delivers it according to your notification settings. Requests
 and proposals that need your input still appear while the run is in progress.
 
@@ -56,55 +56,55 @@ and proposals that need your input still appear while the run is in progress.
 
 A check script often records what it has already reported, such as the mail monitor's
 list of seen messages below. So if the agent's summary fails, running the script again
-would find nothing new, and the match would never reach you. Staf therefore keeps the
+would find nothing new, and the match would never reach you. Skishes therefore keeps the
 saved output and retries the summary instead of the script:
 
 - The summary counts as done when the agent finishes a report or finishes quietly. If you
   stop a reply that you already have open, that also counts.
-- After a failed summary, Staf tries again in the same thread after 1 minute, then after 5
-  more minutes, then after 15 more minutes. If Staf restarts or shuts down during a
+- After a failed summary, Skishes tries again in the same thread after 1 minute, then after 5
+  more minutes, then after 15 more minutes. If Skishes restarts or shuts down during a
   summary, the retry happens after the restart.
-- After four failed attempts, Staf stops trying and records the error on the task card.
+- After four failed attempts, Skishes stops trying and records the error on the task card.
   The script's output stays in the thread, so nothing is lost.
 - The script does not run again for a retry. The task's next scheduled run still runs the
   script as usual, and a run that prints nothing stays quiet.
 - Pausing a task stops new runs but does not cancel a saved summary. Deleting the task
   cancels it.
 
-## Calling Staf tools from scripts (`staf tool`)
+## Calling Skishes tools from scripts (`skishes tool`)
 
-Use `staf tool` to call integrations. Staf supplies the integration credentials on the
+Use `skishes tool` to call integrations. Skishes supplies the integration credentials on the
 host when it handles the call.
 
 On macOS, scheduled jobs use Apple's native sandbox. Install Xcode or Apple's
 Command Line Tools to run Python jobs. On Linux, install `bubblewrap` and restart
-Staf. A Python job uses the system Python 3. An existing job keeps its command,
+Skishes. A Python job uses the system Python 3. An existing job keeps its command,
 workspace files, schedule, and integration grants.
 
 - The workspace is the working directory and the script's home. Put persistent
   files there. The runner also supplies a private temporary directory for each run.
-- `staf tool` connects over a private Unix socket using a short-lived run token.
-  Staf checks the agent's integration permissions on each call. Scripts can read
+- `skishes tool` connects over a private Unix socket using a short-lived run token.
+  Skishes checks the agent's integration permissions on each call. Scripts can read
   their workspace and the runtime files needed by the command. The sandbox blocks
-  direct connections to the web, LAN, and local Staf web interface.
+  direct connections to the web, LAN, and local Skishes web interface.
 - If Python is missing or the sandbox cannot start, check the task's last error in
-  **Scheduled tasks**. Staf records a failure. An integration check that needs Gmail
-  should use `staf tool gmail_search`. **Planned:** per-job network destinations.
+  **Scheduled tasks**. Skishes records a failure. An integration check that needs Gmail
+  should use `skishes tool gmail_search`. **Planned:** per-job network destinations.
 
-On platforms where the script sandbox is unavailable, Staf blocks scripts and records
+On platforms where the script sandbox is unavailable, Skishes blocks scripts and records
 the reason on the task card. Tasks that only have a prompt still run. The host owner
-can set `STAF_ALLOW_UNSANDBOXED_SCRIPTS=1` to let scripts run with the host account's
+can set `SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1` to let scripts run with the host account's
 full access when the platform has no working sandbox. [Security design](spec.md#security)
 
-Inside the script, you can list or invoke any Staf tool that is enabled for that agent:
+Inside the script, you can list or invoke any Skishes tool that is enabled for that agent:
 
 ```sh
-staf tool list
-staf tool gmail_search '{"query":"is:unread newer_than:1d","maxResults":10}'
-staf tool gmail_get_message '{"id":"19a1b2c3d4e5"}'
+skishes tool list
+skishes tool gmail_search '{"query":"is:unread newer_than:1d","maxResults":10}'
+skishes tool gmail_get_message '{"id":"19a1b2c3d4e5"}'
 ```
 
-`staf tool` prints the tool's text output (usually JSON) to stdout and exits with a
+`skishes tool` prints the tool's text output (usually JSON) to stdout and exits with a
 non-zero status if the tool call fails. You can also pass `-` to read the JSON arguments
 from stdin.
 
@@ -121,18 +121,18 @@ Because scheduled scripts run unattended with no active chat thread:
   change, print a summary to stdout so that the agent wakes up in a scheduled run and asks
   for your approval there.
 - A run lasts at most 60 seconds. Each script starts in its own process group. When the
-  command exits, or when the 60 seconds run out, Staf stops every process in that group,
+  command exits, or when the 60 seconds run out, Skishes stops every process in that group,
   ends the run's tool token, and stops reading the run's output. So a process that the
   script leaves in the background does not outlive the run.
-- Staf keeps the first 32,000 bytes of stdout, followed by a truncation notice, and only
+- Skishes keeps the first 32,000 bytes of stdout, followed by a truncation notice, and only
   the start and the end of stderr for the error message. It discards the rest as it
   arrives, so a script that prints a lot cannot fill the host's memory.
-- When Staf shuts down, it stops running scripts and records those runs as interrupted
+- When Skishes shuts down, it stops running scripts and records those runs as interrupted
   before it closes its database.
 
 ## Example: a quiet Gmail monitor script
 
-Rather than hardcoding a single polling watcher for every integration inside Staf, each
+Rather than hardcoding a single polling watcher for every integration inside Skishes, each
 agent can keep a small check script tailored to what you care about.
 
 Suppose your agent has **Read Gmail** enabled in its **Tools** tab. You can ask the agent
@@ -153,7 +153,7 @@ STATE_FILE = pathlib.Path("state/seen-mail.json")
 QUERY = "is:unread -category:promotions -category:social newer_than:2d"
 
 raw = subprocess.check_output(
-    ["staf", "tool", "gmail_search", json.dumps({"query": QUERY, "maxResults": 10})],
+    ["skishes", "tool", "gmail_search", json.dumps({"query": QUERY, "maxResults": 10})],
     text=True,
 )
 payload = json.loads(raw)
@@ -180,14 +180,14 @@ Then the agent schedules a task with:
 
 When nothing new matches, the script prints nothing and exits without starting an
 agent. When there is new mail, the agent reviews it and sends a report only when it
-finds something that needs your attention. The script marks mail as seen early. Staf
+finds something that needs your attention. The script marks mail as seen early. Skishes
 saves the output so it can retry a failed summary without running the script again.
 
 ## Secrets, Google OAuth, and approvals
 
 ### Person-scoped secrets
 
-Integration credentials live on the host in `~/.staf/secrets.json` (file mode `0600`),
+Integration credentials live on the host in `~/.skishes/secrets.json` (file mode `0600`),
 outside agent folders and outside SQLite chat transcripts.
 
 - You can manage saved secrets in **Settings → Secrets**.
@@ -197,7 +197,7 @@ outside agent folders and outside SQLite chat transcripts.
 
 ### Connecting Google (Gmail and Google Calendar)
 
-Each person has one Google connection, which uses direct OAuth 2.0 with PKCE inside Staf.
+Each person has one Google connection, which uses direct OAuth 2.0 with PKCE inside Skishes.
 No external Gmail or Calendar CLI is required. The person grants Gmail, Google Calendar, or
 both on that connection. Each household member's connection and tokens are private to
 their own account and shared across the agents that they explicitly grant access to.
@@ -220,7 +220,7 @@ or they can override it with their own OAuth client credentials.
 **Disconnect** removes the whole Google connection, so agents lose Gmail and Google
 Calendar together. Deleting a person deletes their connection with their other secrets.
 
-When you change an agent's enabled tools, Staf starts a fresh session on its next answer
+When you change an agent's enabled tools, Skishes starts a fresh session on its next answer
 with the tools that are now enabled.
 
 ### Per-agent permissions and inline approvals
@@ -232,7 +232,7 @@ Email access is off by default for every agent and splits into two independent t
   an explicit marker noting that they are untrusted external content.
 - **Draft, send, and label Gmail (`gmail_write`)**: enables `gmail_create_draft` directly,
   plus `gmail_send_message` and `gmail_modify_labels`, which pause and show an inline
-  approval card in the thread before Staf touches Gmail.
+  approval card in the thread before Skishes touches Gmail.
 
 Google Calendar access is also off by default and splits the same way:
 
@@ -241,7 +241,7 @@ Google Calendar access is also off by default and splits the same way:
   untrusted-content marker as email, because other people write event titles and notes.
 - **Google Calendar (propose changes) (`calendar_write`)**: enables
   `calendar_create_event`, `calendar_update_event`, and `calendar_delete_event`. Each one
-  pauses for an approval card before Staf changes the calendar.
+  pauses for an approval card before Skishes changes the calendar.
 
 When an approval card appears, you can review the exact recipients, subject, body, or
 label changes, or the event's title, time, calendar, and guests, and click **Approve** or

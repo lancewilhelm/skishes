@@ -1,10 +1,10 @@
-import type { ThreadSource } from "@staf/protocol";
+import type { ThreadSource } from "@skishes/protocol";
 
 /** The most characters of a thread's title. */
 export const TITLE_LENGTH = 60;
 /** The most characters of each message that the title model reads. */
 const TITLE_INPUT_LENGTH = 2_000;
-/** How long Staf waits for a title before it keeps the one that it has. */
+/** How long Skishes waits for a title before it keeps the one that it has. */
 export const TITLE_TIMEOUT_MS = 30_000;
 
 export const TITLE_INSTRUCTIONS = `Write a title for the conversation below, in 2 to 6 words, in the conversation's language.

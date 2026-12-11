@@ -1,4 +1,4 @@
-# Builds Staf for macOS and Linux and publishes a signed release.
+# Builds Skishes for macOS and Linux and publishes a signed release.
 #
 # - A push to main publishes a dev build to the rolling "dev" prerelease and replaces its files.
 #   A push that changes only docs does not.
@@ -6,7 +6,7 @@
 #   release v0.2.0. Creating the release creates its tag, after the build and signature pass.
 #
 # Each release carries the four builds, manifest.json, and manifest.json.sig. The signature uses
-# the private key in the STAF_RELEASE_SIGNING_KEY secret (see scripts/release-key.sh).
+# the private key in the SKISHES_RELEASE_SIGNING_KEY secret (see scripts/release-key.sh).
 name: Release
 
 on:
@@ -76,15 +76,15 @@ jobs:
 
       - name: Build
         env:
-          STAF_CHANNEL: ${{ env.CHANNEL }}
-          STAF_VERSION: ${{ env.STABLE_VERSION }}
-          STAF_BUILD_NUMBER: ${{ github.run_number }}
-          STAF_COMMIT: ${{ github.sha }}
+          SKISHES_CHANNEL: ${{ env.CHANNEL }}
+          SKISHES_VERSION: ${{ env.STABLE_VERSION }}
+          SKISHES_BUILD_NUMBER: ${{ github.run_number }}
+          SKISHES_COMMIT: ${{ github.sha }}
         run: bun scripts/build.ts --all --outdir dist
 
       - name: Sign the manifest
         env:
-          STAF_RELEASE_SIGNING_KEY: ${{ secrets.STAF_RELEASE_SIGNING_KEY }}
+          SKISHES_RELEASE_SIGNING_KEY: ${{ secrets.SKISHES_RELEASE_SIGNING_KEY }}
         run: bun scripts/release-manifest.ts dist
 
       - name: Publish the dev build
@@ -92,13 +92,13 @@ jobs:
         run: |
           version=$(jq -r .version dist/manifest.json)
           gh release delete dev --cleanup-tag --yes || true
-          gh release create dev dist/staf-* dist/manifest.json dist/manifest.json.sig \
+          gh release create dev dist/skishes-* dist/manifest.json dist/manifest.json.sig \
             --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "Dev build $version" \
-            --notes "Staf $version, built from $GITHUB_SHA. Hosts on the dev channel install it from Settings → Updates."
+            --notes "Skishes $version, built from $GITHUB_SHA. Hosts on the dev channel install it from Settings → Updates."
 
       - name: Publish the stable release
         if: env.CHANNEL == 'stable'
         run: |
-          gh release create "v$STABLE_VERSION" dist/staf-* dist/manifest.json dist/manifest.json.sig \
-            --latest --target "$GITHUB_SHA" --title "Staf $STABLE_VERSION" --generate-notes
+          gh release create "v$STABLE_VERSION" dist/skishes-* dist/manifest.json dist/manifest.json.sig \
+            --latest --target "$GITHUB_SHA" --title "Skishes $STABLE_VERSION" --generate-notes

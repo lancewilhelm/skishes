@@ -1,4 +1,4 @@
-import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@skishes/protocol";
 import { type AgentRow, isListedThread, previewText } from "./sidebar.ts";
 import { viewFromPath } from "./view.ts";
 
@@ -39,18 +39,18 @@ export type AppOrigin = "apps" | "search";
 
 /** Navigation metadata stored on a browser history entry opened from a phone root surface. */
 export interface MobileHistoryState {
-  stafFromRoot?: boolean;
-  stafAppOrigin?: AppOrigin;
+  skishesFromRoot?: boolean;
+  skishesAppOrigin?: AppOrigin;
 }
 
-/** Reads Staf's mobile navigation metadata from `history.state`, ignoring unrelated fields. */
+/** Reads Skishes' mobile navigation metadata from `history.state`, ignoring unrelated fields. */
 export function readMobileHistoryState(value: unknown): MobileHistoryState {
   if (!value || typeof value !== "object") return {};
   const record = value as Record<string, unknown>;
   const result: MobileHistoryState = {};
-  if (record.stafFromRoot === true) result.stafFromRoot = true;
-  if (record.stafAppOrigin === "apps" || record.stafAppOrigin === "search") {
-    result.stafAppOrigin = record.stafAppOrigin;
+  if (record.skishesFromRoot === true) result.skishesFromRoot = true;
+  if (record.skishesAppOrigin === "apps" || record.skishesAppOrigin === "search") {
+    result.skishesAppOrigin = record.skishesAppOrigin;
   }
   return result;
 }

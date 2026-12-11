@@ -11,12 +11,12 @@ import type {
   UpdateSettings,
   UpdateSettingsPatch,
   UpdateStatus,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { compareVersions, parseManifest, type ReleaseManifest, verifySignature } from "./release.ts";
 import type { Store } from "./store.ts";
 
 /** Where releases live. Hosts read the manifests through GitHub's download links, which need no token. */
-export const DEFAULT_RELEASE_BASE = "https://github.com/lancewilhelm/staf/releases";
+export const DEFAULT_RELEASE_BASE = "https://github.com/lancewilhelm/skishes/releases";
 
 const MINUTE = 60_000;
 const DEFAULT_INTERVALS = { stable: 60 * MINUTE, dev: 15 * MINUTE, retry: 5 * MINUTE };
@@ -36,7 +36,7 @@ export class UpdateError extends Error {
 
 export interface UpdaterOptions {
   store: Store;
-  /** STAF_HOME. Downloads go to updates/ and database backups to backups/. */
+  /** SKISHES_HOME. Downloads go to updates/ and database backups to backups/. */
   home: string;
   build: BuildInfo;
   /** The PEM public key that manifests must be signed with, or null when this build has none. */
@@ -47,9 +47,9 @@ export interface UpdaterOptions {
   target?: string;
   /** The binary that an update replaces. */
   execPath?: string;
-  /** The service manager that restarts Staf (STAF_SERVICE), or null when Staf does not run as a service. */
+  /** The service manager that restarts Skishes (SKISHES_SERVICE), or null when Skishes does not run as a service. */
   service: string | null;
-  /** STAF_DISABLE_UPDATES turns the updater off completely. */
+  /** SKISHES_DISABLE_UPDATES turns the updater off completely. */
   disabled: boolean;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Stops the host so that the service manager starts the new binary. */
@@ -96,7 +96,7 @@ export class Updater {
     if (this.options.build.channel === "source") {
       return "This host runs from source, so it never updates itself. Pull the new code and restart it instead.";
     }
-    if (this.options.disabled) return "Updates are turned off on this host, because STAF_DISABLE_UPDATES is set.";
+    if (this.options.disabled) return "Updates are turned off on this host, because SKISHES_DISABLE_UPDATES is set.";
     if (!this.options.publicKey) return "This build has no release key, so it cannot check for updates.";
     return null;
   }
@@ -106,14 +106,14 @@ export class Updater {
     const disabled = this.disabledReason();
     if (disabled) return disabled;
     if (!this.options.service) {
-      return "Staf can install updates only when it runs as a service. Run `staf service install` once, then try again.";
+      return "Skishes can install updates only when it runs as a service. Run `skishes service install` once, then try again.";
     }
     const folder = dirname(this.execPath);
     try {
       accessSync(folder, constants.W_OK);
       accessSync(this.execPath, constants.W_OK);
     } catch {
-      return `Staf cannot replace ${this.execPath}. Make that file and the folder ${folder} writable by the account that runs Staf.`;
+      return `Skishes cannot replace ${this.execPath}. Make that file and the folder ${folder} writable by the account that runs Skishes.`;
     }
     return null;
   }
@@ -247,7 +247,7 @@ export class Updater {
   private get(url: string, headers: Record<string, string> = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
     const { version, channel } = this.options.build;
     return this.fetchImpl(url, {
-      headers: { "user-agent": `staf/${version} (${channel})`, ...headers },
+      headers: { "user-agent": `skishes/${version} (${channel})`, ...headers },
       redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -260,7 +260,7 @@ export class Updater {
     try {
       res = await this.get(url, cached ? { "if-none-match": cached.etag } : {});
     } catch {
-      throw new UpdateError(`Staf could not reach ${new URL(url).host}. Check this host's internet connection, then try again.`);
+      throw new UpdateError(`Skishes could not reach ${new URL(url).host}. Check this host's internet connection, then try again.`);
     }
     if (res.status === 304 && cached) return cached.manifest;
     if (!res.ok) {
@@ -275,13 +275,13 @@ export class Updater {
     if (!sig?.ok) throw new UpdateError(`The ${channel} channel's release has no signature. Try again later.`);
     if (!verifySignature(bytes, await sig.text(), this.options.publicKey!)) {
       throw new UpdateError(
-        "The release's signature does not match Staf's release key, so Staf did not use it. Try again later, and report it if it keeps happening.",
+        "The release's signature does not match Skishes' release key, so Skishes did not use it. Try again later, and report it if it keeps happening.",
       );
     }
     const manifest = parseManifest(bytes);
-    if (!manifest) throw new UpdateError("The release uses a manifest format that this build does not know. Update Staf by hand.");
+    if (!manifest) throw new UpdateError("The release uses a manifest format that this build does not know. Update Skishes by hand.");
     if (manifest.channel !== channel) {
-      throw new UpdateError(`The ${channel} channel offered a ${manifest.channel} build, so Staf did not use it.`);
+      throw new UpdateError(`The ${channel} channel offered a ${manifest.channel} build, so Skishes did not use it.`);
     }
     const etag = res.headers.get("etag");
     if (etag) this.cache.set(channel, { etag, manifest });
@@ -326,7 +326,7 @@ export class Updater {
       if (manifest.schemaVersion < onDisk) {
         throw new UpdateError(
           `${manifest.version} reads database schema ${manifest.schemaVersion}, but this database is already at schema ${onDisk}. ` +
-            "Staf does not install a build that cannot read the database.",
+            "Skishes does not install a build that cannot read the database.",
         );
       }
       const asset = manifest.assets[this.target];
@@ -344,10 +344,10 @@ export class Updater {
       this.progress = { phase: "backing-up", version, error: null };
       const backups = join(this.options.home, "backups", `before-${manifest.version}`);
       mkdirSync(backups, { recursive: true, mode: 0o700 });
-      const partial = join(backups, "staf.db.partial");
+      const partial = join(backups, "skishes.db.partial");
       rmSync(partial, { force: true });
       this.options.store.backupTo(partial);
-      renameSync(partial, join(backups, "staf.db"));
+      renameSync(partial, join(backups, "skishes.db"));
 
       this.progress = { phase: "verifying", version, error: null };
       copyFileSync(download, staged);
@@ -362,7 +362,7 @@ export class Updater {
         reported.schemaVersion !== manifest.schemaVersion
       ) {
         throw new UpdateError(
-          `The downloaded build reports ${reported ? reported.version : "nothing"}, not ${manifest.version}, so Staf did not install it.`,
+          `The downloaded build reports ${reported ? reported.version : "nothing"}, not ${manifest.version}, so Skishes did not install it.`,
         );
       }
 
@@ -387,7 +387,7 @@ export class Updater {
     const partial = `${path}.partial`;
     const res = await this.get(url, {}, DOWNLOAD_TIMEOUT_MS).catch(() => null);
     if (!res?.ok || !res.body) {
-      throw new UpdateError(`Staf could not download the update${res ? ` (HTTP ${res.status})` : ""}. Try again later.`);
+      throw new UpdateError(`Skishes could not download the update${res ? ` (HTTP ${res.status})` : ""}. Try again later.`);
     }
     const hash = createHash("sha256");
     let size = 0;
@@ -404,7 +404,7 @@ export class Updater {
     }
     if (size !== asset.size || hash.digest("hex") !== asset.sha256) {
       rmSync(partial, { force: true });
-      throw new UpdateError("The download's size or checksum does not match the signed release, so Staf did not use it. Try again.");
+      throw new UpdateError("The download's size or checksum does not match the signed release, so Skishes did not use it. Try again.");
     }
     renameSync(partial, path);
   }
@@ -418,7 +418,7 @@ async function matches(path: string, asset: { size: number; sha256: string }): P
   return createHash("sha256").update(new Uint8Array(await file.arrayBuffer())).digest("hex") === asset.sha256;
 }
 
-/** What a binary reports with `staf version --json`, or null when it does not answer. */
+/** What a binary reports with `skishes version --json`, or null when it does not answer. */
 function readBuild(binary: string): BuildInfo | null {
   try {
     const proc = Bun.spawnSync([binary, "version", "--json"], { stdout: "pipe", stderr: "pipe", timeout: 30_000 });
@@ -431,7 +431,7 @@ function readBuild(binary: string): BuildInfo | null {
 
 function errorText(error: unknown): string {
   if (error instanceof UpdateError) return error.message;
-  return `Staf could not finish: ${error instanceof Error ? error.message : String(error)}`;
+  return `Skishes could not finish: ${error instanceof Error ? error.message : String(error)}`;
 }
 
 /**
@@ -451,9 +451,9 @@ export function rollback(input: {
   const previous = join(folder, `${name}.previous`);
   if (!existsSync(previous)) throw new UpdateError(`There is no ${previous} to roll back to.`);
   const target = readBuild(previous);
-  if (!target) throw new UpdateError(`${previous} does not run, so Staf cannot roll back to it.`);
+  if (!target) throw new UpdateError(`${previous} does not run, so Skishes cannot roll back to it.`);
 
-  const dbPath = join(input.home, "staf.db");
+  const dbPath = join(input.home, "skishes.db");
   if (existsSync(dbPath)) {
     const db = new Database(dbPath, { readonly: true });
     const onDisk = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
@@ -462,7 +462,7 @@ export function rollback(input: {
       const backup = input.build ? join(input.home, "backups", `before-${input.build.version}`) : join(input.home, "backups");
       throw new UpdateError(
         `${target.version} reads database schema ${target.schemaVersion}, but the database is at schema ${onDisk}. ` +
-          `To go back, stop Staf, replace ${dbPath} with the copy in ${backup}, delete staf.db-wal and staf.db-shm, ` +
+          `To go back, stop Skishes, replace ${dbPath} with the copy in ${backup}, delete skishes.db-wal and skishes.db-shm, ` +
           "and then run this command again. Changes made since the update are lost.",
       );
     }
@@ -472,5 +472,5 @@ export function rollback(input: {
   copyFileSync(input.execPath, replaced);
   renameSync(previous, input.execPath);
   renameSync(replaced, previous);
-  return `Rolled back to Staf ${target.version}. The build that it replaced is now ${previous}.\n${input.restart()}`;
+  return `Rolled back to Skishes ${target.version}. The build that it replaced is now ${previous}.\n${input.restart()}`;
 }

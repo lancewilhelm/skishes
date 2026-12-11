@@ -5,7 +5,7 @@ import {
   type AgentSummary,
   type MemoryBlock,
   type MemoryEntry,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import {
   addMemory,

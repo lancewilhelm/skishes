@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { SecretSource, SecretSummary } from "@staf/protocol";
+import type { SecretSource, SecretSummary } from "@skishes/protocol";
 
 const DEFAULT_PERSON_ID = "default";
 const SECRET_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/;
@@ -58,7 +58,7 @@ export function redactSecretHint(value: string): string {
 /**
  * Person-scoped host secret store.
  *
- * Persists credentials in `~/.staf/secrets.json` (mode 0600), strictly outside agent
+ * Persists credentials in `~/.skishes/secrets.json` (mode 0600), strictly outside agent
  * workspaces and SQLite message transcripts. Also manages short-lived, single-use
  * in-memory `secretRef` tokens for secrets collected without a permanent storage key.
  */
@@ -172,8 +172,8 @@ export class SecretStore {
   }
 
   /**
-   * Stores a one-time secret in memory only and returns an opaque `staf_sec_...` reference.
-   * The reference can be redeemed once by a host-side Staf tool in the same thread before expiry.
+   * Stores a one-time secret in memory only and returns an opaque `skishes_sec_...` reference.
+   * The reference can be redeemed once by a host-side Skishes tool in the same thread before expiry.
    */
   issueEphemeralRef(
     input: { threadId: string; label: string; value: string },
@@ -185,7 +185,7 @@ export class SecretStore {
     crypto.getRandomValues(bytes);
     let hex = "";
     for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
-    const ref = `staf_sec_${hex}`;
+    const ref = `skishes_sec_${hex}`;
     this.ephemeral.set(ref, {
       ref,
       personId,
@@ -236,7 +236,7 @@ export class SecretStore {
     } catch {
       // Fall through to throw a clear host error rather than silently wiping secrets.
     }
-    throw new SecretError(500, "Staf could not read its local secrets file.");
+    throw new SecretError(500, "Skishes could not read its local secrets file.");
   }
 
   private writeFile(data: SecretsFile): void {

@@ -25,7 +25,7 @@ const PROFILE = `
 (allow network-outbound (remote unix-socket (path-literal (param "SOCKET"))))
 `;
 
-/** Where a script on macOS finds commands, after the run folder's `staf`. */
+/** Where a script on macOS finds commands, after the run folder's `skishes`. */
 export const MAC_SCRIPT_PATH = [
   "/Applications/Xcode.app/Contents/Developer/usr/bin",
   "/Library/Developer/CommandLineTools/usr/bin",
@@ -47,9 +47,9 @@ export function macSandboxCommand(paths: ConfinedPaths, script: string): string[
 }
 
 /**
- * The profile for an agent's own commands in Staf's agent loop. Commands may read system
+ * The profile for an agent's own commands in Skishes' agent loop. Commands may read system
  * folders, Homebrew, and /etc, and may read and write their workspace, home folder, granted
- * folders, and the turn's temporary folder. The host user's files and Staf's data are
+ * folders, and the turn's temporary folder. The host user's files and Skishes' data are
  * absent. Network is a separate block, added only when the agent's network is on.
  */
 const SHELL_PROFILE = `

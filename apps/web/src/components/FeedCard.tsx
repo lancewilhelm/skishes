@@ -1,4 +1,4 @@
-import type { Message, MessageCard, MessagingPlatform } from "@staf/protocol";
+import type { Message, MessageCard, MessagingPlatform } from "@skishes/protocol";
 import { useMemo, useState } from "react";
 import { useLongPress } from "../hooks.ts";
 import { renderMarkdown } from "../markdown.ts";
@@ -9,7 +9,7 @@ import { MessageActions } from "./MessageActions.tsx";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
-/** An update that Staf posted into an agent's feed. */
+/** An update that Skishes posted into an agent's feed. */
 export function FeedCard({
   message,
   card,

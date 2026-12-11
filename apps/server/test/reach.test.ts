@@ -18,9 +18,9 @@ const tempDirs: string[] = [];
 const apps: App[] = [];
 
 function makeTempPaths() {
-  const home = mkdtempSync(join(tmpdir(), "staf-reach-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-reach-"));
   tempDirs.push(home);
-  return resolvePaths({ STAF_HOME: home });
+  return resolvePaths({ SKISHES_HOME: home });
 }
 
 function startReachApp(options: {
@@ -72,23 +72,23 @@ describe("Slice 6a: remote access configuration helpers", () => {
     expect(isLoopbackHost("mac-mini.tail12345.ts.net")).toBe(false);
   });
 
-  test("resolves STAF_HOST, STAF_PUBLIC_URL, and STAF_ALLOWED_HOSTS", () => {
+  test("resolves SKISHES_HOST, SKISHES_PUBLIC_URL, and SKISHES_ALLOWED_HOSTS", () => {
     expect(resolveHost({})).toBe("127.0.0.1");
-    expect(resolveHost({ STAF_HOST: " 0.0.0.0 " })).toBe("0.0.0.0");
+    expect(resolveHost({ SKISHES_HOST: " 0.0.0.0 " })).toBe("0.0.0.0");
 
     expect(resolvePublicUrl({})).toBeNull();
-    expect(resolvePublicUrl({ STAF_PUBLIC_URL: "https://mac-mini.tail12345.ts.net/" })).toBe(
+    expect(resolvePublicUrl({ SKISHES_PUBLIC_URL: "https://mac-mini.tail12345.ts.net/" })).toBe(
       "https://mac-mini.tail12345.ts.net",
     );
-    expect(() => resolvePublicUrl({ STAF_PUBLIC_URL: "ftp://example.com" })).toThrow("http:// or https://");
-    expect(() => resolvePublicUrl({ STAF_PUBLIC_URL: "not a url" })).toThrow("STAF_PUBLIC_URL");
+    expect(() => resolvePublicUrl({ SKISHES_PUBLIC_URL: "ftp://example.com" })).toThrow("http:// or https://");
+    expect(() => resolvePublicUrl({ SKISHES_PUBLIC_URL: "not a url" })).toThrow("SKISHES_PUBLIC_URL");
 
     expect(
       resolveAllowedHosts({
-        STAF_PUBLIC_URL: "https://mac-mini.tail12345.ts.net",
-        STAF_ALLOWED_HOSTS: "staf.home.arpa:443, mac-mini.tail12345.ts.net",
+        SKISHES_PUBLIC_URL: "https://mac-mini.tail12345.ts.net",
+        SKISHES_ALLOWED_HOSTS: "skishes.home.arpa:443, mac-mini.tail12345.ts.net",
       }),
-    ).toEqual(["staf.home.arpa", "mac-mini.tail12345.ts.net"]);
+    ).toEqual(["skishes.home.arpa", "mac-mini.tail12345.ts.net"]);
   });
 });
 
@@ -107,7 +107,7 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     const localApp = startReachApp({ paths, hostname: "127.0.0.1" });
     const setPw = await fetch(`${localApp.url.origin}/api/auth/me`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-staf-client": "test" },
+      headers: { "content-type": "application/json", "x-skishes-client": "test" },
       body: JSON.stringify({ newPassword: "owner-strong-password" }),
     });
     expect(setPw.status).toBe(200);
@@ -156,7 +156,7 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     // Owner sets password locally.
     const setPw = await fetch(`${app.url.origin}/api/auth/me`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-staf-client": "test" },
+      headers: { "content-type": "application/json", "x-skishes-client": "test" },
       body: JSON.stringify({ newPassword: "owner-strong-password" }),
     });
     expect(setPw.status).toBe(200);
@@ -191,13 +191,13 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
         origin: "https://mac-mini.tail12345.ts.net",
         "x-forwarded-proto": "https",
         "content-type": "application/json",
-        "x-staf-client": "web",
+        "x-skishes-client": "web",
       },
       body: JSON.stringify({ username: "owner", password: "owner-strong-password" }),
     });
     expect(loginRes.status).toBe(200);
     const setCookie = loginRes.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staf_session=");
+    expect(setCookie).toContain("skishes_session=");
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).toContain("Secure");
     const cookiePair = setCookie.split(";")[0]!;
@@ -212,12 +212,12 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     });
     expect(authedThreads.status).toBe(200);
 
-    // Creating an invite locally still uses STAF_PUBLIC_URL so the link works on another device.
+    // Creating an invite locally still uses SKISHES_PUBLIC_URL so the link works on another device.
     const createMember = await fetch(`${app.url.origin}/api/people`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-staf-client": "web",
+        "x-skishes-client": "web",
         cookie: cookiePair,
       },
       body: JSON.stringify({ name: "Alex", username: "alex" }),
@@ -235,7 +235,7 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     // Enable password so requests pass the password guard and test host/origin checks.
     const setPw = await fetch(`${app.url.origin}/api/auth/me`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-staf-client": "test" },
+      headers: { "content-type": "application/json", "x-skishes-client": "test" },
       body: JSON.stringify({ newPassword: "owner-strong-password" }),
     });
     const cookiePair = (setPw.headers.get("set-cookie") ?? "").split(";")[0]!;
@@ -256,7 +256,7 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
         host: "mac-mini.tail12345.ts.net",
         origin: "https://evil.example.com",
         "x-forwarded-proto": "https",
-        "x-staf-client": "web",
+        "x-skishes-client": "web",
         "content-type": "application/json",
         cookie: cookiePair,
       },
@@ -280,7 +280,7 @@ describe("Slice 6a: installable PWA endpoints", () => {
       start_url: string;
       icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
     };
-    expect(manifest.name).toBe("Staf");
+    expect(manifest.name).toBe("Skishes");
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/");
     expect(manifest.icons.some((i) => i.sizes === "192x192" && i.type === "image/png")).toBe(true);

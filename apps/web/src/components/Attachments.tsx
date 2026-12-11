@@ -1,4 +1,4 @@
-import type { Attachment } from "@staf/protocol";
+import type { Attachment } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { keepAsApp } from "../store.ts";
 import { Icon } from "./Icon.tsx";
@@ -88,11 +88,11 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
     const onMessage = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow) return;
       const data = event.data as { type?: unknown; height?: unknown; inside?: unknown } | null;
-      if (data?.type === "staf:widget-pointer" && typeof data.inside === "boolean") {
+      if (data?.type === "skishes:widget-pointer" && typeof data.inside === "boolean") {
         setPointerInside(data.inside);
         return;
       }
-      if (data?.type !== "staf:widget-height" || typeof data.height !== "number" || !Number.isFinite(data.height)) return;
+      if (data?.type !== "skishes:widget-height" || typeof data.height !== "number" || !Number.isFinite(data.height)) return;
       setHeight(Math.min(WIDGET_HEIGHT.max, Math.max(WIDGET_HEIGHT.min, Math.ceil(data.height))));
     };
     window.addEventListener("message", onMessage);
@@ -100,7 +100,7 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
   }, []);
 
   // The frame does not always report that the pointer left, so any pointer movement over
-  // Staf's page outside this widget also means that the pointer is no longer on it.
+  // Skishes' page outside this widget also means that the pointer is no longer on it.
   useEffect(() => {
     if (!pointerInside) return;
     const onPointerOver = (event: PointerEvent) => {

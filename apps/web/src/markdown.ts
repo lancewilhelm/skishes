@@ -22,7 +22,7 @@ const NO_IMAGES: ReadonlySet<string> = new Set();
  *
  * Opening a reply must not contact another host, because a request reveals the reader's
  * network address and when they read it. An external image becomes a button that loads it,
- * unless its URL is in `loadedImages`. Images that Staf serves itself load as usual. Other
+ * unless its URL is in `loadedImages`. Images that Skishes serves itself load as usual. Other
  * passive resources (styles, `srcset`, media, and `background`) are removed.
  */
 export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> = NO_IMAGES): string {
@@ -33,7 +33,7 @@ type ReplyBlock =
   | { kind: "markdown"; html: string }
   | { kind: "page"; agentId: string; slug: string; fallback: string };
 
-/** A paragraph that contains only a Staf page link can be displayed as a card. */
+/** A paragraph that contains only a Skishes page link can be displayed as a card. */
 export function renderReply(text: string, loadedImages: ReadonlySet<string>, complete: boolean): ReplyBlock[] {
   const body = markdownBody(text, loadedImages);
   if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
@@ -106,7 +106,7 @@ function imagePlaceholder(img: Element, url: string, host: string): HTMLElement 
   return button;
 }
 
-/** The host that the browser would contact for this URL, or null when Staf serves it or no host is involved. */
+/** The host that the browser would contact for this URL, or null when Skishes serves it or no host is involved. */
 function externalHost(url: string): string | null {
   let parsed: URL;
   try {

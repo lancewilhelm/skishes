@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
@@ -18,14 +18,14 @@ afterEach(async () => {
 function start() {
   const fake = new FakeHarness();
   const app = createTestApp({
-    paths: resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-titles-")) }),
+    paths: resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-titles-")) }),
     hostname: "127.0.0.1",
     port: 0,
     harnessOverride: "fake",
     harnesses: [fake],
   });
   apps.push(app);
-  return { app, fake, client: new StafClient(app.url.href.replace(/\/$/, "")) };
+  return { app, fake, client: new SkishesClient(app.url.href.replace(/\/$/, "")) };
 }
 
 /** Sends the first message of a new thread and waits for its answer and its title. */

@@ -1,12 +1,12 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import type { Activity } from "@staf/protocol";
+import type { Activity } from "@skishes/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
-import { describeStafTool, firstLine, hostOf, truncate } from "../activities.ts";
+import { describeSkishesTool, firstLine, hostOf, truncate } from "../activities.ts";
 
-// The tools of Staf's agent loop. The names and arguments follow Hermes Agent's core tools,
+// The tools of Skishes' agent loop. The names and arguments follow Hermes Agent's core tools,
 // so that models see what they already know. Commands run in the agent's sandbox. File
-// tools run in Staf's process, inside the same folders.
+// tools run in Skishes' process, inside the same folders.
 
 const DEFAULT_TIMEOUT_S = 180;
 const MAX_TIMEOUT_S = 600;
@@ -47,7 +47,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         command: { type: "string" },
-        timeout: { type: "integer", description: `Seconds before Staf stops the command (default ${DEFAULT_TIMEOUT_S}, most ${MAX_TIMEOUT_S}).`, minimum: 1 },
+        timeout: { type: "integer", description: `Seconds before Skishes stops the command (default ${DEFAULT_TIMEOUT_S}, most ${MAX_TIMEOUT_S}).`, minimum: 1 },
         workdir: { type: "string", description: "Working directory for this command, inside the folders that you can use." },
       },
       required: ["command"],
@@ -177,7 +177,7 @@ export function describeCall(
       };
     }
     default:
-      return describeStafTool(name, args, phase) ?? { kind: "tool", title: running ? `Using ${name}` : `Used ${name}` };
+      return describeSkishesTool(name, args, phase) ?? { kind: "tool", title: running ? `Using ${name}` : `Used ${name}` };
   }
 }
 
@@ -219,7 +219,7 @@ async function terminal(args: Record<string, unknown>, context: ToolContext): Pr
   const workdir = typeof args.workdir === "string" && args.workdir ? resolvePath(context, args.workdir, "read") : undefined;
   const result = await context.shell.run(command, { ...(workdir ? { cwd: workdir } : {}), timeoutMs: seconds * 1000, signal: context.signal });
   const status = result.timedOut
-    ? `Staf stopped the command after ${seconds} seconds.`
+    ? `Skishes stopped the command after ${seconds} seconds.`
     : result.exitCode === null
       ? "The command did not run to the end."
       : `Exit code ${result.exitCode}`;

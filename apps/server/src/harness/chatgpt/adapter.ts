@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@staf/protocol";
+import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
 import {
@@ -24,8 +24,8 @@ import { imageReference, inputWithImages, stripImageReferences } from "./images.
 import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 
-// Staf's own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
-// API at ChatGPT's Codex endpoint, with `store: false`, so Staf keeps the whole history.
+// Skishes' own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
+// API at ChatGPT's Codex endpoint, with `store: false`, so Skishes keeps the whole history.
 const BASE_URL = "https://chatgpt.com/backend-api/codex";
 /** Where Codex reads the plan's usage for a ChatGPT sign-in. */
 const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
@@ -102,7 +102,7 @@ export class ProviderHttpError extends Error {
   }
 }
 
-/** Where the loop keeps each session's items. Staf's database implements it. */
+/** Where the loop keeps each session's items. Skishes' database implements it. */
 export interface LoopHistory {
   loopItems(sessionId: string): unknown[];
   appendLoopItems(sessionId: string, items: unknown[], options?: { replace?: boolean }): void;
@@ -189,13 +189,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const base: HarnessInfo = {
       id: this.id,
       label: this.label,
-      program: "Staf's own agent loop",
-      signIn: "staf",
+      program: "Skishes' own agent loop",
+      signIn: "skishes",
       note: "Uses your ChatGPT plan.",
       ready: true,
     };
     if (!auth.signedIn()) {
-      return { ...base, ready: false, signedIn: false, detail: "Not signed in. Sign in under Settings → Providers, or run `staf login chatgpt`." };
+      return { ...base, ready: false, signedIn: false, detail: "Not signed in. Sign in under Settings → Providers, or run `skishes login chatgpt`." };
     }
     const account = auth.account();
     return { ...base, signedIn: true, ...(account ? { account } : {}) };
@@ -323,7 +323,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         return cue;
       };
       if (resumed && request.contextCue?.previousTokens !== undefined) {
-        const initialCue = nextContextCue(request.contextCue.previousTokens, request.stafTools?.list() ?? []);
+        const initialCue = nextContextCue(request.contextCue.previousTokens, request.skishesTools?.list() ?? []);
         if (initialCue) {
           const firstContent = turn[0]?.content;
           if (Array.isArray(firstContent)) firstContent.push({ type: "input_text", text: initialCue });
@@ -351,8 +351,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       let emptyReplies = 0;
       for (let round = 1; ; round++) {
         request.signal.throwIfAborted();
-        if (round > maxRounds) throw new Error(`Staf stopped the turn after ${maxRounds} rounds.`);
-        const stafTools = request.stafTools?.list() ?? [];
+        if (round > maxRounds) throw new Error(`Skishes stopped the turn after ${maxRounds} rounds.`);
+        const skishesTools = request.skishesTools?.list() ?? [];
         let inputItems = [...saved, ...turn];
         const modelRequest: ModelRequest = {
           model: target.model,
@@ -367,7 +367,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           tools: [
             ...TOOLS,
             ...(this.options.web ? EXA_TOOLS : []),
-            ...stafTools.map(({ name, description, inputSchema }) => ({
+            ...skishesTools.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
               description,
@@ -482,7 +482,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                         ? "\n\nContinue answering the person's latest request based on this summary."
                         : "";
                       const summaryItem = userTextItem(
-                        `[Staf: earlier turns in this conversation were compacted after reaching the model's context limit.]\n\n${summaryText}${summarySuffix}`,
+                        `[Skishes: earlier turns in this conversation were compacted after reaching the model's context limit.]\n\n${summaryText}${summarySuffix}`,
                       );
                       const compactedTurn: Item[] = [
                         ...(split.prefix as Item[]),
@@ -563,7 +563,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             "read_file",
             "search_files",
             ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
-            ...stafTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
+            ...skishesTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
           ]);
           const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
           if (callOutcome.reacted) reactedThisTurn = true;
@@ -580,7 +580,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         if (response.calls.length > 0) {
           const notes = [
             roundLimitWarning(round, maxRounds),
-            compactedThisRound ? null : nextContextCue(contextTokens, stafTools),
+            compactedThisRound ? null : nextContextCue(contextTokens, skishesTools),
           ].filter((note): note is string => Boolean(note));
           if (notes.length > 0) turn.push(userTextItem(notes.join("\n")));
           continue;
@@ -599,17 +599,17 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           continuingText = response.truncated === "text";
           const prompt =
             response.truncated === "tool_call"
-              ? "[Staf: your previous response reached the output length limit before finishing its tool call, so nothing was run. Retry using smaller writes or patches.]"
-              : "[Staf: your previous response reached the output length limit. Continue directly from where you stopped without repeating earlier text.]";
+              ? "[Skishes: your previous response reached the output length limit before finishing its tool call, so nothing was run. Retry using smaller writes or patches.]"
+              : "[Skishes: your previous response reached the output length limit. Continue directly from where you stopped without repeating earlier text.]";
           const notes = [
             prompt,
             roundLimitWarning(round, maxRounds),
-            !compactedThisRound && response.truncated === "tool_call" ? nextContextCue(contextTokens, stafTools) : null,
+            !compactedThisRound && response.truncated === "tool_call" ? nextContextCue(contextTokens, skishesTools) : null,
           ].filter((note): note is string => Boolean(note));
           turn.push(userTextItem(notes.join("\n")));
           continue;
         }
-        // The last request shows how full the model's context is, which decides when Staf compacts.
+        // The last request shows how full the model's context is, which decides when Skishes compacts.
         if (report.usage && contextTokens !== undefined) {
           report.usage = { ...report.usage, contextTokens, ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}) };
         }
@@ -632,7 +632,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   }
 
   /**
-   * Sends one request with no tools and returns the answer's text. Staf uses it for its own
+   * Sends one request with no tools and returns the answer's text. Skishes uses it for its own
    * work, such as summarizing a feed before it compacts. Nothing is saved to a session.
    */
   async complete(input: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string> {
@@ -658,7 +658,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return answer.text.trim();
   }
 
-  /** The model that a request uses, and what Staf knows about it from the provider. */
+  /** The model that a request uses, and what Skishes knows about it from the provider. */
   private async target(requested: string | null, signal: AbortSignal): Promise<Target> {
     const api = this.options.provider;
     const subscription = this.options.subscription;
@@ -786,8 +786,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         headers: {
           authorization: `Bearer ${credentials.accessToken}`,
           // OpenAI asks other harnesses to name themselves instead of posing as Codex.
-          originator: "staf",
-          "user-agent": `Staf/${VERSION}`,
+          originator: "skishes",
+          "user-agent": `Skishes/${VERSION}`,
           ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
           ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
           ...(options.sessionId ? { session_id: options.sessionId } : {}),
@@ -986,11 +986,11 @@ async function streamResponse(
 function roundLimitWarning(round: number, maxRounds: number): string | null {
   const remaining = maxRounds - round;
   if (remaining === 1) {
-    return "[Staf: 1 round remaining in this turn. Do not call more tools; write your final reply now.]";
+    return "[Skishes: 1 round remaining in this turn. Do not call more tools; write your final reply now.]";
   }
   const earlyWarning = Math.min(5, maxRounds - 1);
   if (remaining > 1 && remaining === earlyWarning) {
-    return `[Staf: ${remaining} rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]`;
+    return `[Skishes: ${remaining} rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]`;
   }
   return null;
 }
@@ -1025,16 +1025,16 @@ export function contextFullnessCue(input: {
       ? " Save any important durable facts or preferences with the memory tool before older turns are compacted."
       : "";
     if (window !== undefined) {
-      return `[Staf: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(window)} tokens (compacts at ${formatTokenCount(budget)}).${memoryHint}]`;
+      return `[Skishes: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(window)} tokens (compacts at ${formatTokenCount(budget)}).${memoryHint}]`;
     }
-    return `[Staf: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(budget)} tokens before compaction.${memoryHint}]`;
+    return `[Skishes: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(budget)} tokens before compaction.${memoryHint}]`;
   }
   if (window === undefined) return null;
   if (contextTokens < Math.floor(window * 0.75)) return null;
   const memoryHint = hasMemoryTool
     ? " Save any important durable facts with the memory tool while space remains."
     : "";
-  return `[Staf: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(window)} tokens.${memoryHint}]`;
+  return `[Skishes: context ${formatTokenCount(contextTokens)} / ${formatTokenCount(window)} tokens.${memoryHint}]`;
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
@@ -1042,7 +1042,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
   const args = parseArguments(call.arguments);
   const parsedArgs = typeof args === "string" ? {} : args;
   const shown = showsAsStep(call.name);
-  const prepared = typeof args === "string" ? null : request.stafTools?.prepareActivity?.(call.name, args) ?? null;
+  const prepared = typeof args === "string" ? null : request.skishesTools?.prepareActivity?.(call.name, args) ?? null;
   const step: Activity = {
     id: call.call_id,
     ...describeCall(call.name, parsedArgs, "running"),
@@ -1053,7 +1053,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
   if (shown) request.emit({ type: "activity", activity: step });
   const result = typeof args === "string"
     ? { output: `Error: ${args}`, detail: args, failed: true }
-    : await executeTool(call.name, args, context, request.stafTools, web);
+    : await executeTool(call.name, args, context, request.skishesTools, web);
   if (shown) {
     const finishedDelegation = result.activity?.delegation;
     const delegation = finishedDelegation ? { ...step.delegation, ...finishedDelegation } : step.delegation;
@@ -1083,7 +1083,7 @@ async function executeTool(
   name: string,
   args: Record<string, unknown>,
   context: ToolContext,
-  stafTools: TurnRequest["stafTools"],
+  skishesTools: TurnRequest["skishesTools"],
   web: ExaWeb | undefined,
 ): Promise<ToolResult & { activity?: Partial<Activity> }> {
   if (web && isExaTool(name)) {
@@ -1094,8 +1094,8 @@ async function executeTool(
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
-  if (!stafTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
-  const result = await stafTools.call(name, args);
+  if (!skishesTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
+  const result = await skishesTools.call(name, args);
   return result.kind === "success"
     ? { output: JSON.stringify(result.data), failed: false, ...(result.activity ? { activity: result.activity } : {}) }
     : { output: `Error: ${result.message}`, failed: true, ...(result.activity ? { activity: result.activity } : {}) };
@@ -1153,7 +1153,7 @@ function environment(folders: ShellPaths, fullAccess: boolean): string {
     `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
     ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
     ...(folders.readable.length ? [`- Folders that you may read but not change: ${folders.readable.join(", ")}`] : []),
-    `- Network: ${fullAccess ? "full host access" : folders.network ? "public HTTP and HTTPS through Staf's proxy" : "off"}.`,
+    `- Network: ${fullAccess ? "full host access" : folders.network ? "public HTTP and HTTPS through Skishes' proxy" : "off"}.`,
     "- The temporary folder ($TMPDIR) and any processes end with this turn.",
     fullAccess
       ? "- Commands have the host user's full access. File tools are scoped to the workspace, home folder, and granted folders."

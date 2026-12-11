@@ -4,7 +4,7 @@
  * stays at the top left while the body turns, so the shading and the highlight bar stay put
  * and the body moves under them. See solid.ts for the geometry, and docs/avatars.md.
  */
-import type { AvatarColor, AvatarShape } from "@staf/protocol";
+import type { AvatarColor, AvatarShape } from "@skishes/protocol";
 import type { Geometry } from "./engine.ts";
 import { bubbleTones } from "./palette.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, type Point, rotation, type Rotation, roundedRect, sidePath, type Solid, solidExtent } from "./solid.ts";

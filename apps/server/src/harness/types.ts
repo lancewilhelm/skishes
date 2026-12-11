@@ -1,6 +1,6 @@
-import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, ProviderUsage, SessionAction, TokenUsage } from "@staf/protocol";
+import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, ProviderUsage, SessionAction, TokenUsage } from "@skishes/protocol";
 import type { AgentAccess } from "../agents.ts";
-import type { StafTools } from "../staf-tools.ts";
+import type { SkishesTools } from "../skishes-tools.ts";
 
 /** Harness-reported timing, model, and usage metadata captured during a turn. */
 export interface TurnUsageReport {
@@ -12,7 +12,7 @@ export interface TurnUsageReport {
   costUsd?: number;
   usage?: TokenUsage;
   lastModelRequest?: LastModelRequestStats;
-  /** Raw provider payload stored only in Staf's SQLite database for future analytics. */
+  /** Raw provider payload stored only in Skishes' SQLite database for future analytics. */
   providerMeta?: Record<string, unknown>;
 }
 
@@ -41,7 +41,7 @@ export interface TurnRequest {
   cwd: string;
   /** What the agent may reach: network and extra writable folders. */
   access: AgentAccess;
-  /** Staf's instructions for this run, added to the harness's own. */
+  /** Skishes' instructions for this run, added to the harness's own. */
   instructions: string;
   /** Model to request, or null for the harness default. */
   model: string | null;
@@ -52,9 +52,9 @@ export interface TurnRequest {
   effort: string | null;
   /** Whether to use fast mode. Adapters ignore it when the model has none. */
   fast: boolean;
-  /** In-process Staf tools scoped to this turn. */
-  stafTools?: Omit<ReturnType<StafTools["forTurn"]>, "prepareActivity"> & {
-    prepareActivity?: ReturnType<StafTools["forTurn"]>["prepareActivity"];
+  /** In-process Skishes tools scoped to this turn. */
+  skishesTools?: Omit<ReturnType<SkishesTools["forTurn"]>, "prepareActivity"> & {
+    prepareActivity?: ReturnType<SkishesTools["forTurn"]>["prepareActivity"];
   };
   /** Image uploads in this message and a lookup scoped to this conversation. */
   images?: {
@@ -98,13 +98,13 @@ export interface HarnessAdapter {
   /** Runs one turn. The promise settles when the turn ends; it never rejects. */
   runTurn(request: TurnRequest): Promise<TurnOutcome>;
   /**
-   * Sends one request with no tools and returns the answer's text, without a session. Staf
+   * Sends one request with no tools and returns the answer's text, without a session. Skishes
    * uses it to summarize a feed when it compacts.
    */
   complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
   /** How much of a subscription plan's allowance is used. Absent, or null, for providers that bill by the token. */
   usage?(options?: { fresh?: boolean }): Promise<ProviderUsage | null>;
-  /** Starts a sign-in that Staf keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
+  /** Starts a sign-in that Skishes keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
   startLogin?(): Promise<LoginStart>;
   /** Whether this adapter accepts normalized LoopItem[] history via TurnRequest.seedHistory. */
   readonly acceptsSeedHistory?: boolean;

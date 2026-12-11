@@ -7,10 +7,10 @@ import { ChatGptAuth } from "../../apps/server/src/harness/chatgpt/auth.ts";
 import { ClaudeSubscription } from "../../apps/server/src/harness/chatgpt/claude-subscription.ts";
 import { createApp } from "../../apps/server/src/app.ts";
 import { resolvePaths } from "../../apps/server/src/config.ts";
-import { verificationAuthDir } from "./staf.ts";
+import { verificationAuthDir } from "./skishes.ts";
 
-const home = mkdtempSync(join(tmpdir(), "staf-quota-"));
-const app = createApp({ paths: resolvePaths({ STAF_HOME: home }), hostname: "127.0.0.1", port: 0 });
+const home = mkdtempSync(join(tmpdir(), "skishes-quota-"));
+const app = createApp({ paths: resolvePaths({ SKISHES_HOME: home }), hostname: "127.0.0.1", port: 0 });
 const show = (name: string, usage: Awaited<ReturnType<ChatGptLoopAdapter["usage"]>>) => {
   if (!usage) return console.log(`${name}: no usage reported`);
   for (const w of usage.windows) {

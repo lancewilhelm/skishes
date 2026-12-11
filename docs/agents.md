@@ -1,21 +1,21 @@
 # Agents
 
 An agent is a folder with instructions, settings, and a workspace. Every conversation
-belongs to one agent. Staf makes no agent by itself: the first time a person opens the
+belongs to one agent. Skishes makes no agent by itself: the first time a person opens the
 web app with no agents, a short walkthrough makes their first one from a name and a line
 about what it should help with.
 
 ## Where agents live
 
 ```
-~/.staf/people/<person-id>/agents/<agent-id>/
-├─ agent.json      settings (outside the sandbox; edited in Staf or via `update_my_profile`)
-├─ AGENTS.md       instructions (outside the sandbox; edited in Staf or via `update_my_profile`)
+~/.skishes/people/<person-id>/agents/<agent-id>/
+├─ agent.json      settings (outside the sandbox; edited in Skishes or via `update_my_profile`)
+├─ AGENTS.md       instructions (outside the sandbox; edited in Skishes or via `update_my_profile`)
 ├─ avatar.png      the agent's picture, when its avatar is one (or .jpg, .webp, .gif)
 ├─ workspace/      the agent's working folder
 └─ home/           the agent's home folder
 
-~/.staf/people/<person-id>/skills/<name>/
+~/.skishes/people/<person-id>/skills/<name>/
 └─ SKILL.md        one of the person's skills, with any scripts and notes beside it
 ```
 
@@ -30,9 +30,9 @@ stay there between conversations.
 **The home folder** is the
 agent's `$HOME` and `~/`, so packages that the agent installs, such as a Python virtual
 environment or `pip install --user` packages, stay there between conversations. The
-agent's commands cannot see your own home folder or Staf's data.
+agent's commands cannot see your own home folder or Skishes' data.
 
-When you send attachments, Staf puts the files together in a new
+When you send attachments, Skishes puts the files together in a new
 `workspace/attachments-<id>/` folder and gives the agent their paths. If a
 copy fails, you can retry with the same uploads. On a separately mounted
 workspace, the files appear directly in the workspace with an `upload-` prefix.
@@ -44,9 +44,9 @@ below the table.
 **Widgets.** Ask an agent for something interactive, such as a chart, a filterable
 table, or a calculator. The agent writes one self-contained HTML file and attaches it
 with `attach_file`, and the web app shows the page inside the reply. The page runs in a
-sandbox. It cannot load anything from the network, read your Staf session, or call
-Staf's API, so it uses only the data that the agent wrote into it. The page sits on the
-reply with no border, in Staf's colors. Point at it to show buttons that open it in a new
+sandbox. It cannot load anything from the network, read your Skishes session, or call
+Skishes' API, so it uses only the data that the agent wrote into it. The page sits on the
+reply with no border, in Skishes' colors. Point at it to show buttons that open it in a new
 tab or download the file. The CLI and messaging apps show the reply text instead.
 
 **Reactions.** Point at an answer or a scheduled report card, or press and hold it on a
@@ -63,11 +63,11 @@ On your phone, open **All pages** to see pages across agents. Select a thumbnail
 the page, or ask your agent to share the page in chat and select its preview card.
 
 Open the menu beside a page in **Pages** to **Rename** or **Delete** it. Rename changes the
-name in Staf and keeps the link, records, and version history. Confirm Delete to remove the
-page and its saved records and versions. Staf keeps the chat and source file in the agent's
+name in Skishes and keeps the link, records, and version history. Confirm Delete to remove the
+page and its saved records and versions. Skishes keeps the chat and source file in the agent's
 workspace. To use the source again, ask the agent to create a page in a new folder.
 
-Ask the agent for changes. The open page reloads when its turn ends. Staf saves a version
+Ask the agent for changes. The open page reloads when its turn ends. Skishes saves a version
 after each change. **History** lists those versions. You can open an old version and
 restore it. A restore saves a new version, so you can undo it too.
 
@@ -75,11 +75,11 @@ Three buttons in the header work on an open page:
 
 - **Chat** opens the page's conversation with the agent. The thread also shows under **Threads**.
 - **Source** opens the HTML for editing. **Save** creates a version under your name.
-  If the agent changed the page while you were editing, Staf keeps your text so that you
+  If the agent changed the page while you were editing, Skishes keeps your text so that you
   can copy it and reopen the source.
 - **History** lists the versions.
 
-**Page data.** A page keeps its data, such as a Kanban board's cards, in records that Staf
+**Page data.** A page keeps its data, such as a Kanban board's cards, in records that Skishes
 stores rather than in the page. The page loads and saves them as you use it, and the agent
 reads and changes the same records with its **Page data** tools. You can drag a card and
 then ask the agent "what's in Doing?", or ask it to move a card, and the open board updates
@@ -90,7 +90,7 @@ read its data but not change it.
 A widget in a reply has a **Keep as app** button. It copies the page into a new app on
 that agent and opens it.
 
-**`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Staf's
+**`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Skishes'
 file tools and command sandbox prevent direct file edits to these files so that an agent
 cannot corrupt its JSON settings or add host folders to `writableFolders`. When an agent
 has the **Edit own profile** (`self_profile`) tool enabled, it can read and update its
@@ -103,22 +103,22 @@ defaults shown.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `name` | `"Staf"` | The name shown for the agent. |
-| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile, and `"style": "bubble"` for the bubble style), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Staf writes a random bot when the field is missing, and ignores a broken one. |
-| `voice` | `"alba"` | The voice that reads the agent's replies in a local voice call, such as `"george"`. The **Voice** section of the agent's settings lists every voice. Staf uses Alba when the field is missing or names a voice that it does not offer. |
+| `name` | `"Skishes"` | The name shown for the agent. |
+| `avatar` | a random bot | How the agent looks: `{ "kind": "bot", "shape": "egg", "color": "aurora" }` (add `"mouth": true` for a smile, and `"style": "bubble"` for the bubble style), `{ "kind": "letters", "text": "MP", "color": "#3f7cf0" }`, or `{ "kind": "image", "version": <n> }` after an upload. See [avatars.md](avatars.md) for the shapes and colors. Skishes writes a random bot when the field is missing, and ignores a broken one. |
+| `voice` | `"alba"` | The voice that reads the agent's replies in a local voice call, such as `"george"`. The **Voice** section of the agent's settings lists every voice. Skishes uses Alba when the field is missing or names a voice that it does not offer. |
 | `harness` | `"chatgpt"` | The default model provider for new conversations. See below. |
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"claude-sonnet-5-5"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
-| `memory` | `{ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Staf reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. Editable in the agent panel's **Memory** tab or with `staf memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Staf tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Staf app with one emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers` and `message_agent`, which let an agent message your other agents directly (supporting quiet `STAF_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_create_task`, `fleet_update_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
+| `memory` | `{ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 }` | Character limits for the agent's **About you** (`profile`) and **Agent notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. Editable in the agent panel's **Memory** tab or with `skishes memory limits`. |
+| `tools` | `{}` | Per-agent overrides for built-in Skishes tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Skishes app with one emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers` and `message_agent`, which let an agent message your other agents directly (supporting quiet `SKISHES_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_create_task`, `fleet_update_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. |
 
-An agent can use `react` when replying to you in the Staf app. The tool returns an error
+An agent can use `react` when replying to you in the Skishes app. The tool returns an error
 during scheduled runs, inter-agent turns, and Discord or Slack conversations.
 
-If `agent.json` has a problem, Staf refuses to start a conversation with that agent and
+If `agent.json` has a problem, Skishes refuses to start a conversation with that agent and
 says what is wrong.
 
 ### Clear an agent's feed
@@ -131,18 +131,18 @@ a fresh conversation. You can still open earlier scheduled runs from the **Threa
 
 | `harness` | Provider | Set it up |
 |---|---|---|
-| `chatgpt` | ChatGPT | **Settings → Providers** or `staf login chatgpt` |
+| `chatgpt` | ChatGPT | **Settings → Providers** or `skishes login chatgpt` |
 | `claude-subscription` | Claude Subscription | `claude auth login` on the host |
 | `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
 | `local` | OpenAI-compatible local model | **Settings → Providers** |
 
-The **Tools** tab controls what Staf can use on this agent's behalf. When a tool needs
-approval or private input, Staf shows a card in the conversation and waits for you.
+The **Tools** tab controls what Skishes can use on this agent's behalf. When a tool needs
+approval or private input, Skishes shows a card in the conversation and waits for you.
 
-**Claude Subscription** requires Claude Code 2.1.337 or newer on the Staf host. Run
-`claude auth login` as the user who runs Staf, then check **Settings → Providers**.
+**Claude Subscription** requires Claude Code 2.1.337 or newer on the Skishes host. Run
+`claude auth login` as the user who runs Skishes, then check **Settings → Providers**.
 Pick **Claude Subscription** once it shows **Ready**. Claude Code uses your plan, and
-Staf runs the tools and keeps the conversation history. Any extra usage that you enable
+Skishes runs the tools and keeps the conversation history. Any extra usage that you enable
 is billed according to your Claude plan.
 
 The model picker shows ready providers and the one that the conversation already uses.
@@ -152,13 +152,13 @@ If you upgraded from a release with Codex, Claude Code, or Antigravity, see
 The signed-in host owner can set up **OpenAI API**, **Anthropic API**, **OpenRouter**,
 and **Local model** under **Settings → Providers**. Open **Other providers** to find a
 provider that needs setup. For a local model, enter the OpenAI-compatible server URL
-as seen from the Staf host, such as `http://127.0.0.1:11434/v1` for Ollama on that host.
+as seen from the Skishes host, such as `http://127.0.0.1:11434/v1` for Ollama on that host.
 You can enter a default model ID when the server does not list models. Enable tool
 calls for a local server only when its models support them. The local provider sends
-text to the server. Staf saves API keys on the host and uses them only for provider
+text to the server. Skishes saves API keys on the host and uses them only for provider
 requests.
 
-Staf uses Exa to search the web and read public pages. Staf sends the search
+Skishes uses Exa to search the web and read public pages. Skishes sends the search
 queries and page URLs to Exa. The tools work even when the agent's command sandbox is
 offline. The free service works without a key. To use your Exa plan's limits, save an
 API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
@@ -176,22 +176,22 @@ image edits, the agent passes local image paths from its workspace (such as uplo
 attachments or earlier generated images).
 
 When the conversation nears the model's context limit, **ChatGPT** can condense
-the context that it receives. Staf keeps the full conversation visible.
+the context that it receives. Skishes keeps the full conversation visible.
 
-Staf applies the same scope to commands and files for each provider. Tools can use the
+Skishes applies the same scope to commands and files for each provider. Tools can use the
 agent's workspace, home, and the writable folders that you grant. The agent's command
 networking setting controls whether sandboxed commands reach the network.
 
 ### Writable folders
 
-A folder in `writableFolders` must exist, and it cannot be Staf's data folder, a folder
+A folder in `writableFolders` must exist, and it cannot be Skishes' data folder, a folder
 inside it, or a folder that contains it. Use this for an agent that maintains files
 somewhere else, such as a builder agent that edits a project:
 
 ```json
 {
   "name": "Builder",
-  "writableFolders": ["~/projects/Staf"]
+  "writableFolders": ["~/projects/Skishes"]
 }
 ```
 
@@ -255,12 +255,12 @@ You can also ask an agent in chat to connect Google Calendar. It calls
 | Permission | Tools | What happens |
 |---|---|---|
 | **Read** (`calendar_read`) | `calendar_list_calendars`, `calendar_list_events`, `calendar_get_event` | Lists calendars, lists events in a time range (the next 7 days by default) with an optional text search, and reads one event. Event text comes back marked as untrusted, because other people write event titles and notes. |
-| **Propose changes** (`calendar_write`) | `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` | Shows an approval card with the event's title, its time in plain words, the calendar, and the guests. Staf changes the calendar only after you click **Approve**. |
+| **Propose changes** (`calendar_write`) | `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` | Shows an approval card with the event's title, its time in plain words, the calendar, and the guests. Skishes changes the calendar only after you click **Approve**. |
 
 Google emails an event's guests only when the agent asks to notify them and the approval
-card says **Notify guests: Yes**. Otherwise Staf tells Google not to send updates.
+card says **Notify guests: Yes**. Otherwise Skishes tells Google not to send updates.
 
-A scheduled task's script can read the calendar with `staf tool calendar_list_events`
+A scheduled task's script can read the calendar with `skishes tool calendar_list_events`
 when its agent has **Read**. Scripts cannot propose changes, because nobody is there to
 approve them. Disconnecting Google in **Settings → Integrations** stops Calendar and Gmail
 for every agent.
@@ -271,16 +271,16 @@ MCP servers provide tools that your agents can use to work with other services.
 The host owner turns on **Enable MCP for this host** in **Settings → Integrations**
 and turns on **MCP access** for your account in **Settings → People**.
 
-To connect, ask your agent in Staf chat. For example, say “Connect my issue tracker
+To connect, ask your agent in Skishes chat. For example, say “Connect my issue tracker
 at this MCP URL so you can search tickets.” Confirm the address in the setup card.
-Enter a bearer token in its private field if the server requires one. Staf tests
+Enter a bearer token in its private field if the server requires one. Skishes tests
 the connection and lists the tools that the server offers. You can also connect,
 refresh, or disconnect a server in **Settings → Integrations**.
 
 Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
-grant in chat. Staf asks you to approve each call. Setup and tool calls work in direct
-Staf chats. The first release supports public HTTPS servers that use Streamable HTTP,
-either without authentication or with a bearer token. Staf stores the token with
+grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
+Skishes chats. The first release supports public HTTPS servers that use Streamable HTTP,
+either without authentication or with a bearer token. Skishes stores the token with
 your account in its local secret store. A full-access agent runs as the host's OS
 user, which can read that store.
 
@@ -296,9 +296,9 @@ it in a direct message. Nothing is connected by default. Each bot is an app that
 by hand, and it belongs to one person and one agent. Open the agent's settings and
 choose **Connections** to see each app and its status. Expand a card to set up or manage
 the connection. Open **How to create the Discord bot** or **How to create the Slack app**
-to see the setup steps in Staf.
+to see the setup steps in Skishes.
 
-Staf opens its own connections to Discord and Slack, so the host needs no public address,
+Skishes opens its own connections to Discord and Slack, so the host needs no public address,
 port forwarding, or webhook.
 
 ### Set up a Discord bot
@@ -306,14 +306,14 @@ port forwarding, or webhook.
 1. Open the [Discord Developer Portal](https://discord.com/developers/applications), click
    **New Application**, and name it after the agent.
 2. On the **Bot** page, click **Reset Token** and copy the token. Leave **Presence Intent**,
-   **Server Members Intent**, and **Message Content Intent** off. Staf asks only for the
+   **Server Members Intent**, and **Message Content Intent** off. Skishes asks only for the
    `DIRECT_MESSAGES` Gateway intent, and Discord sends a bot the text of its direct messages
    without the privileged Message Content intent.
 3. On the **Installation** page, keep **Guild Install** with the scopes `bot` and
    `applications.commands`. The bot needs no server permissions. Open the install link and
    add the bot to a server that you are in. A private server of your own works. Discord
    lets you message a bot only when you share a server with it.
-4. In Staf, expand **Discord**, paste the token, and click **Connect Discord**.
+4. In Skishes, expand **Discord**, paste the token, and click **Connect Discord**.
 5. In Discord, open the bot from the server's member list, click **Message**, and send it the
    one-time code that the card shows, such as `link-ab3cd4ef5g`.
 
@@ -334,38 +334,38 @@ port forwarding, or webhook.
    commands and messages from the messages tab**.
 7. Click **Install App**, install it to the workspace, and copy the **Bot User OAuth Token**.
    It starts with `xoxb-`.
-8. In Staf, expand **Slack**, paste both tokens, and click **Connect Slack**.
+8. In Skishes, expand **Slack**, paste both tokens, and click **Connect Slack**.
 9. In Slack, open the app under **Apps** and send it the one-time code that the card shows.
 
 ### Who can talk to the bot
 
 A bot answers only the account that sent it the link code. Until then, it answers nobody.
-It ignores messages and button presses from anyone else, and Staf's log records the other
+It ignores messages and button presses from anyone else, and Skishes' log records the other
 person's user ID but never what they wrote. **Link another account** forgets the linked
 account and shows a new code.
 
-Staf keeps the tokens in `~/.staf/secrets.json`, under your own person, and never in the
+Skishes keeps the tokens in `~/.skishes/secrets.json`, under your own person, and never in the
 database. **Replace tokens** saves new ones, and **Disconnect** removes the connection and
 its tokens. Turning a bot off keeps its settings and closes its connection. Deleting the
 agent or removing the person disconnects their bots too.
 
 ### Conversations
 
-- **Slack:** a new direct message starts a new Staf thread, and the answer arrives in that
-  message's Slack thread. A reply in the Slack thread continues the same Staf thread.
-- **Discord:** direct messages have no threads. A plain message continues the latest Staf
+- **Slack:** a new direct message starts a new Skishes thread, and the answer arrives in that
+  message's Slack thread. A reply in the Slack thread continues the same Skishes thread.
+- **Discord:** direct messages have no threads. A plain message continues the latest Skishes
   thread in that direct message. Type `/new` to start a fresh one. Reply to an earlier answer
   to continue that answer's thread.
 - Threads that start in a bot appear in the web app like any other thread, with a small
-  chat mark, so you can read the steps or continue them in Staf.
-- The answer appears as one message that Staf edits while the agent works, at most every
+  chat mark, so you can read the steps or continue them in Skishes.
+- The answer appears as one message that Skishes edits while the agent works, at most every
   1.5 seconds, which stays inside Discord's and Slack's rate limits. The last edit adds a
   short step line, such as "Searched the web · 4 steps". An answer that is longer than
   Discord's 2,000 characters, or about 3,900 on Slack, continues in more messages.
-- Images and files that you send become attachments in the Staf thread, and the agent can
+- Images and files that you send become attachments in the Skishes thread, and the agent can
   read them. Files must be 25 MB or smaller.
 - While the agent is still answering, a new message in the same conversation gets a note to
-  wait. Staf does not queue it.
+  wait. Skishes does not queue it.
 - **Planned:** files that the agent sends with `attach_file` appear in the web app only. They
   do not reach Discord or Slack yet.
 - Reactions are not mirrored. The agent cannot react in a bot conversation, and a reaction
@@ -380,7 +380,7 @@ in the web app. Answering in either place settles both, and the bot's card chang
 so.
 
 **Send scheduled task results to Discord** (or Slack) also sends each of the agent's finished
-scheduled tasks to the bot's direct message. It is off by default, because Staf stays quiet
+scheduled tasks to the bot's direct message. It is off by default, because Skishes stays quiet
 until you ask. On Discord, reply to the result to continue its thread. On Slack, reply in its
 thread.
 
@@ -389,15 +389,15 @@ thread.
 Click **New agent** (`+`) at the top of the sidebar to create an agent. To edit an agent,
 select it in the sidebar, then click or tap its name or avatar in the header. The
 **Profile** section lets you change the agent's name, default provider, model, reasoning
-level, fast mode, and instructions. Staf names the folder after the agent, for example
+level, fast mode, and instructions. Skishes names the folder after the agent, for example
 `morning-paper` for "Morning Paper".
 
 To start every new agent on the same model, open **Settings → Agents** and pick a
 **Default model**, with its reasoning level and fast mode. The **New agent** window starts
 with it, and you can still change it there. Agents that you already made keep their own
-model. **Let Staf choose** clears the default, and Staf then picks the first ready
+model. **Let Skishes choose** clears the default, and Skishes then picks the first ready
 provider, preferring ChatGPT. If the provider in your default is not ready, new agents
-use Staf's choice until it is.
+use Skishes' choice until it is.
 
 Click or tap the avatar beside **Name** to open the avatar editor. See
 [Choosing a look](avatars.md#choosing-a-look) for the available options.
@@ -407,10 +407,10 @@ When you turn on **Local voice calls** in **Settings → Labs**, the agent's set
 select one. Each agent keeps its own voice, and a change applies even during a call.
 
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
-Staf to use the switch. Changes apply when you save the profile and start the next answer.
+Skishes to use the switch. Changes apply when you save the profile and start the next answer.
 New agents have networking on by default. Web search works with command networking off.
 
-For Staf's own agent loop, sandboxed commands use the proxy for HTTP and HTTPS. The
+For Skishes' own agent loop, sandboxed commands use the proxy for HTTP and HTTPS. The
 proxy allows public destinations. A host owner can [grant access to a specific
 private service or grant full command access](deployment.md#command-network-access).
 
@@ -419,16 +419,16 @@ The host owner can set `network` and `writableFolders` in `agent.json`.
 You can also create an agent by hand:
 
 ```sh
-mkdir -p ~/.staf/people/default/agents/travel
-echo '{ "name": "Travel", "harness": "chatgpt" }' > ~/.staf/people/default/agents/travel/agent.json
-echo "You help plan trips. Prefer refundable options." > ~/.staf/people/default/agents/travel/AGENTS.md
-staf ask --agent travel "Find a hotel in Lisbon for December 12."
+mkdir -p ~/.skishes/people/default/agents/travel
+echo '{ "name": "Travel", "harness": "chatgpt" }' > ~/.skishes/people/default/agents/travel/agent.json
+echo "You help plan trips. Prefer refundable options." > ~/.skishes/people/default/agents/travel/AGENTS.md
+skishes ask --agent travel "Find a hotel in Lisbon for December 12."
 ```
 
-Staf creates the `workspace/` folder the first time the agent runs. Changes to
-`agent.json` and `AGENTS.md` apply to the next message; you do not need to restart Staf.
+Skishes creates the `workspace/` folder the first time the agent runs. Changes to
+`agent.json` and `AGENTS.md` apply to the next message; you do not need to restart Skishes.
 
-**Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.staf/trash/agents/`.
+**Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.skishes/trash/agents/`.
 Any agent can be deleted. Deleting a person's last agent opens the first-run walkthrough
 again.
 
@@ -467,7 +467,7 @@ menu button in the top-left corner to reach the same sidebar.
   review them without opening the thread.
 - **Collapse the sidebar** with the button at the top left. Select an avatar to switch
   agents. Choose **Expand sidebar** to see previews and reach the account menu.
-  Staf remembers the layout in this browser.
+  Skishes remembers the layout in this browser.
 - **Read the feed.** The feed is a chat with the agent. It also shows a card for each
   scheduled report, and a one-line notice when you start a new thread from Discord or Slack.
   The notice links to that thread.
@@ -479,10 +479,10 @@ menu button in the top-left corner to reach the same sidebar.
   agent's avatar and name appear in line with your text, and they stay in your message
   after you send it. To remove the mention, put the cursor just after it and press
   Backspace. Press Escape to close the picker.
-- **Keep a long feed going.** When the feed reaches its context budget, Staf writes a
+- **Keep a long feed going.** When the feed reaches its context budget, Skishes writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
-  message stays in the feed. The host owner can change when Staf compacts the feed in
+  message stays in the feed. The host owner can change when Skishes compacts the feed in
   **Settings → Conversations**.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread with where each one started: your open conversations, then
@@ -502,7 +502,7 @@ menu button in the top-left corner to reach the same sidebar.
   conversation stays in the same place in the list.
 - **Get better thread titles.** A thread is named after the start of its first message. To
   get short titles instead, such as "Weekly grocery list", the host owner picks a small,
-  fast model under **Settings → Conversations → Thread titles**. Staf then asks that model for
+  fast model under **Settings → Conversations → Thread titles**. Skishes then asks that model for
   a title after each thread's first answer. A title that you edit stays.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
 
@@ -521,7 +521,7 @@ reported a cache read or write, and started less than five minutes ago. The dot
 is orange-red when there is no recent evidence of a warm cache.
 The panel shows the latest model request's token counts and cache hit rate when the
 provider reports the data. It also shows the size of each part of the request body
-before Staf formats it for the provider. Body sizes exclude image file contents.
+before Skishes formats it for the provider. Body sizes exclude image file contents.
 
 A new thread starts with the provider, model, and level that were last picked for the agent
 in this browser, or with the agent's defaults before anything is picked. Fast mode does
@@ -532,24 +532,24 @@ During a conversation:
 
 - **Another model, level, or fast setting on the same provider** applies from the next
   message.
-- **Another provider** starts a new session on that provider. Staf passes it the earlier
+- **Another provider** starts a new session on that provider. Skishes passes it the earlier
   questions and answers as text, but not the details of earlier steps, such as command
   output. A divider in the conversation marks the switch.
 
-In the terminal, `staf ask` and `staf chat` take `--harness`, `--model`, `--effort`, and
+In the terminal, `skishes ask` and `skishes chat` take `--harness`, `--model`, `--effort`, and
 `--fast` or `--no-fast`:
 
 ```sh
-staf ask --harness claude-subscription --model claude-haiku-5-5 "Summarize today's weather in Lisbon."
-staf ask --harness claude-subscription --model claude-sonnet-5-5 "List the files in my workspace."
-staf ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
+skishes ask --harness claude-subscription --model claude-haiku-5-5 "Summarize today's weather in Lisbon."
+skishes ask --harness claude-subscription --model claude-sonnet-5-5 "List the files in my workspace."
+skishes ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
 ```
 
 The model picker lists the models from each provider and their available settings.
 Claude Subscription lists each model by its number, with Sonnet 5.5 as the default:
 Fable 5.2, Opus 5.5, 5, 4.8, 4.7, and 4.6, Sonnet 5.5, 5, and 4.6, and Haiku 5.5 and 4.5.
-Claude Code has no command that lists the models of a plan, so Staf keeps this list by
-hand. The Fable models need usage credits on the Claude account. Staf reads an older
+Claude Code has no command that lists the models of a plan, so Skishes keeps this list by
+hand. The Fable models need usage credits on the Claude account. Skishes reads an older
 choice of Claude Code's `opus`, `sonnet`, or `haiku` alias as Opus 5.5, Sonnet 5.5, or
 Haiku 5.5.
 
@@ -564,7 +564,7 @@ Haiku 5.5.
 
 The Anthropic API also turns on adaptive thinking for each model that accepts it, so that
 the level controls how much the model thinks. Claude Sonnet 4.6 and Opus 4.6, 4.7, and 4.8 think only
-when Staf asks for it.
+when Skishes asks for it.
 
 ### Fast mode costs more
 
@@ -576,7 +576,7 @@ when Staf asks for it.
 Claude Subscription has no fast mode, because Claude Code turns it off when another
 program runs it.
 
-Fast mode is off unless an agent or a conversation turns it on. Staf shows what it costs
+Fast mode is off unless an agent or a conversation turns it on. Skishes shows what it costs
 next to the switch.
 
 ### Plan usage
@@ -594,7 +594,7 @@ Appearance**. It changes every usage bar on that device. Each bar then fills wit
 remains, and the line moves to the share of the window that remains, so a bar that stops
 short of its line is ahead of pace.
 
-Staf reads usage from the provider when a view shows it and keeps the reading for a
+Skishes reads usage from the provider when a view shows it and keeps the reading for a
 minute. A turn spends part of the plan, so the next view reads it again. The refresh
 button in Settings reads it at once. Providers that bill by the token show no usage.
 
@@ -602,7 +602,7 @@ button in Settings reads it at once. Providers that bill by the token show no us
 
 A skill is a saved method for a kind of task, such as planning a week of dinners or
 writing the monthly budget summary. Skills use the open Agent Skills format, so a skill
-written for Claude Code, Codex, Hermes, or OpenClaw works in Staf as it is.
+written for Claude Code, Codex, Hermes, or OpenClaw works in Skishes as it is.
 
 Each skill is a folder with a `SKILL.md` file:
 
@@ -620,7 +620,7 @@ description: Plans the week's dinners around what is in the pantry. Use when som
 
 The folder can also hold scripts and notes that the instructions point to.
 
-**Your skills belong to you.** They live in `~/.staf/people/<person-id>/skills/`, and
+**Your skills belong to you.** They live in `~/.skishes/people/<person-id>/skills/`, and
 another person in the household never sees them. Turn each skill on for the agents that
 should use it.
 
@@ -631,15 +631,15 @@ ClawHub, or paste a link:
 - a skill's page on skills.sh or ClawHub, or `@owner/slug` for ClawHub
 - a site that lists skills at `/.well-known/skills/`, or any https link to a `SKILL.md`
 
-When a link holds several skills, pick one. Staf downloads the skill, scans it, and shows
+When a link holds several skills, pick one. Skishes downloads the skill, scans it, and shows
 you its files, the scan, and its `SKILL.md` before it saves anything. Read it, then press
 **Install**. The scan looks for known risky patterns, such as a command that sends your
 keys to another computer or text that tells the agent to hide something from you. If it
 finds one, the button says **Install anyway**. A clean scan does not prove that a skill
 is safe, so install skills from authors that you trust.
 
-Staf remembers where each installed skill came from and shows it under the skill. Press
-**Update** (the arrows) to fetch it again. Staf shows you the new copy and its scan, or
+Skishes remembers where each installed skill came from and shows it under the skill. Press
+**Update** (the arrows) to fetch it again. Skishes shows you the new copy and its scan, or
 tells you that nothing changed. Updating replaces your copy, including any edits.
 
 **Add your own skill** with **New skill** to write one, **Import a folder** to add a
@@ -658,7 +658,7 @@ out as a skill, or to fix a skill, and it does so. A skill that an agent creates
 for it, and it can edit only skills that are on for it. Agents never change skills on their
 own: when a skill misled one, it tells you and offers a fix. Scheduled runs cannot change
 skills. Each change shows as a step in the answer. Agents
-cannot delete skills. Delete one in Settings, which moves it to Staf's trash folder.
+cannot delete skills. Delete one in Settings, which moves it to Skishes' trash folder.
 
 Two optional lines in the frontmatter change who can start a skill:
 
@@ -668,8 +668,8 @@ Two optional lines in the frontmatter change who can start a skill:
 
 To turn skills off for an agent entirely, turn off **Skills** in its **Tools**.
 
-## What Staf adds to the instructions
+## What Skishes adds to the instructions
 
-Each run gets Staf's own short guidance first (answer first, use Markdown, the current
+Each run gets Skishes' own short guidance first (answer first, use Markdown, the current
 date and time zone), then the agent's `AGENTS.md`. When the agent's **Skills** tool is on,
 the list of its skills follows, with each one's name and description.

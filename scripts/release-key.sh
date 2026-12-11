@@ -1,8 +1,8 @@
 #!/bin/sh
-# Creates the Ed25519 key pair that signs Staf's release manifests, once.
+# Creates the Ed25519 key pair that signs Skishes' release manifests, once.
 #
 # It writes the public key into apps/server/src/release-key.ts, which you then commit, and
-# stores the private key in the GitHub Actions secret STAF_RELEASE_SIGNING_KEY with
+# stores the private key in the GitHub Actions secret SKISHES_RELEASE_SIGNING_KEY with
 # `gh secret set`. The private key exists on this machine only in a temporary folder that
 # the script deletes.
 #
@@ -12,7 +12,7 @@ set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
-secret=STAF_RELEASE_SIGNING_KEY
+secret=SKISHES_RELEASE_SIGNING_KEY
 keyfile=apps/server/src/release-key.ts
 
 for tool in gh bun; do
@@ -32,11 +32,11 @@ umask 077
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 
-STAF_KEY_DIR="$dir" bun -e '
+SKISHES_KEY_DIR="$dir" bun -e '
 const { generateKeyPairSync } = require("node:crypto");
 const { writeFileSync } = require("node:fs");
 const pair = generateKeyPairSync("ed25519");
-const dir = process.env.STAF_KEY_DIR;
+const dir = process.env.SKISHES_KEY_DIR;
 writeFileSync(`${dir}/private.pem`, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
 writeFileSync(`${dir}/public.pem`, pair.publicKey.export({ type: "spki", format: "pem" }));
 '
@@ -44,7 +44,7 @@ writeFileSync(`${dir}/public.pem`, pair.publicKey.export({ type: "spki", format:
 gh secret set "$secret" < "$dir/private.pem"
 
 {
-  printf '%s\n' "// The Ed25519 public key that signs Staf's release manifests. \`scripts/release-key.sh\` writes it."
+  printf '%s\n' "// The Ed25519 public key that signs Skishes' release manifests. \`scripts/release-key.sh\` writes it."
   printf '%s\n' "// Until a key is set, a host cannot check for updates."
   printf '%s' 'export const RELEASE_PUBLIC_KEY: string | null = `'
   cat "$dir/public.pem"

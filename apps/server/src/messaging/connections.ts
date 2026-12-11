@@ -7,7 +7,7 @@ import {
   type PendingRequest,
   summarizeSteps,
   type UpdateConnectionRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { Agents } from "../agents.ts";
 import { MAX_ATTACHMENT_BYTES } from "../attachments.ts";
 import type { EventBus } from "../bus.ts";
@@ -58,7 +58,7 @@ interface Card {
 
 /**
  * Runs each person's Discord and Slack bots. It keeps one socket per enabled connection,
- * turns a linked person's direct messages into turns in Staf threads, streams the answers
+ * turns a linked person's direct messages into turns in Skishes threads, streams the answers
  * back, posts approval cards, and delivers scheduled task results when the person asked for it.
  */
 export class ConnectionService {
@@ -250,7 +250,7 @@ export class ConnectionService {
     this.running.set(connection.id, run);
     if (!botToken || (connection.platform === "slack" && !appToken)) {
       run.state = "error";
-      run.error = "The bot's token is missing from Staf's secrets. Remove this connection and connect the bot again.";
+      run.error = "The bot's token is missing from Skishes' secrets. Remove this connection and connect the bot again.";
       return;
     }
     adapter.start({
@@ -260,7 +260,7 @@ export class ConnectionService {
           .then(() => this.handle(connection.id, adapter, event))
           .catch((error: unknown) => {
             console.error(
-              `Staf could not handle a ${PLATFORM_NAMES[connection.platform]} event on connection ${connection.id}: ${error instanceof Error ? error.message : error}`,
+              `Skishes could not handle a ${PLATFORM_NAMES[connection.platform]} event on connection ${connection.id}: ${error instanceof Error ? error.message : error}`,
             );
           });
       },
@@ -375,7 +375,7 @@ export class ConnectionService {
         }
       }
       if (skipped.length) {
-        await adapter.post(event.reply, `Staf could not take ${skipped.join(", ")}. Files must be 25 MB or smaller.`);
+        await adapter.post(event.reply, `Skishes could not take ${skipped.join(", ")}. Files must be 25 MB or smaller.`);
       }
       if (!event.text.trim() && attachmentIds.length === 0) return;
 
@@ -413,7 +413,7 @@ export class ConnectionService {
         `New ${PLATFORM_NAMES[connection.platform]} conversation: ${title}`,
       );
     } catch (error) {
-      console.error(`Staf could not post a feed notice for thread ${threadId}:`, error);
+      console.error(`Skishes could not post a feed notice for thread ${threadId}:`, error);
     }
   }
 
@@ -439,7 +439,7 @@ export class ConnectionService {
         await delivery.finish(`**${thread.title}**\n\n${finalText(message, adapter)}`);
       } catch (error) {
         console.error(
-          `Staf could not deliver a scheduled result to ${PLATFORM_NAMES[connection.platform]}: ${error instanceof Error ? error.message : error}`,
+          `Skishes could not deliver a scheduled result to ${PLATFORM_NAMES[connection.platform]}: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
@@ -461,10 +461,10 @@ export class ConnectionService {
           placeholder.message =
             request.kind === "approval"
               ? await adapter.postApproval(turn.target, approvalText(request), request.id)
-              : await adapter.post(turn.target, `**${request.title}** needs a private answer. Open this thread in Staf to answer it.`);
+              : await adapter.post(turn.target, `**${request.title}** needs a private answer. Open this thread in Skishes to answer it.`);
         } catch (error) {
           this.cards.delete(request.id);
-          console.error(`Staf could not post an approval card: ${error instanceof Error ? error.message : error}`);
+          console.error(`Skishes could not post an approval card: ${error instanceof Error ? error.message : error}`);
           continue;
         }
         // The request may have been answered while the card was on its way.

@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@staf/protocol";
+import type { AgentSummary } from "@skishes/protocol";
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useDismiss, useNow } from "../hooks.ts";
 import {
@@ -37,7 +37,7 @@ const APPS: HomeSurface = { kind: "apps" };
 type OpenApp = (agentId: string, slug: string) => void;
 
 /**
- * Staf on a phone. The roster, All pages, and Search share the root address, and each of an
+ * Skishes on a phone. The roster, All pages, and Search share the root address, and each of an
  * agent's pages has its own, so the browser's back gesture moves between them.
  */
 export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNode }) {
@@ -59,19 +59,19 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
     openAgent(
       agentId,
       { kind: "app", slug },
-      { historyState: { stafFromRoot: true, stafAppOrigin: home.kind === "search" ? "search" : "apps" } },
+      { historyState: { skishesFromRoot: true, skishesAppOrigin: home.kind === "search" ? "search" : "apps" } },
     );
   };
 
   if (initialMobileSurface(path).kind === "agent") {
-    const origin = historyState.stafAppOrigin;
+    const origin = historyState.skishesAppOrigin;
     const appReturn: AppReturn | null = origin
       ? {
           label: origin === "search" ? "Back to search" : "Back to all pages",
           go: () =>
             returnToHome(
               origin === "search" ? (home.kind === "search" ? home : { kind: "search", query: "" }) : APPS,
-              Boolean(historyState.stafFromRoot),
+              Boolean(historyState.skishesFromRoot),
             ),
         }
       : null;
@@ -80,7 +80,7 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
         notices={notices}
         page={page}
         attention={rosterAttentionCount(rows, currentAgentId)}
-        onRoster={() => returnToHome(ROSTER, Boolean(historyState.stafFromRoot))}
+        onRoster={() => returnToHome(ROSTER, Boolean(historyState.skishesFromRoot))}
         appReturn={appReturn}
       />
     );
@@ -199,7 +199,7 @@ function RosterItem({ row, now }: { row: RosterRow; now: number }) {
     <button
       type="button"
       className="roster-row"
-      onClick={() => openAgent(agent.id, { kind: "feed" }, { historyState: { stafFromRoot: true } })}
+      onClick={() => openAgent(agent.id, { kind: "feed" }, { historyState: { skishesFromRoot: true } })}
     >
       <span className="roster-avatar">
         <AgentAvatar agent={agent} size={46} />
@@ -311,7 +311,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
             lead={<AgentAvatar agent={row.agent} size={32} />}
             title={<Highlight text={row.agent.name} query={needle} />}
             meta={<Highlight text={row.preview} query={needle} />}
-            onClick={() => openAgent(row.agent.id, { kind: "feed" }, { historyState: { stafFromRoot: true } })}
+            onClick={() => openAgent(row.agent.id, { kind: "feed" }, { historyState: { skishesFromRoot: true } })}
           />
         ))}
       </ResultSection>
@@ -325,7 +325,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
               lead={agent && <AgentAvatar agent={agent} size={24} />}
               title={<Highlight text={thread.title} query={needle} />}
               meta={agent ? `${agent.name} · ${state}` : state}
-              onClick={() => openThread(thread.id, { historyState: { stafFromRoot: true } })}
+              onClick={() => openThread(thread.id, { historyState: { skishesFromRoot: true } })}
             />
           );
         })}
@@ -341,7 +341,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
               title={<Highlight text={snippet} query={needle} />}
               meta={`${author} · ${where} · ${formatThreadAge(message.createdAt, now)}`}
               quote
-              onClick={thread ? () => openThread(thread.id, { historyState: { stafFromRoot: true } }) : undefined}
+              onClick={thread ? () => openThread(thread.id, { historyState: { skishesFromRoot: true } }) : undefined}
             />
           );
         })}
@@ -414,7 +414,7 @@ function AccountMenu() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useDismiss(open, root, () => setOpen(false));
-  const name = auth?.person?.name ?? "Staf";
+  const name = auth?.person?.name ?? "Skishes";
 
   const choose = (action: () => void) => () => {
     setOpen(false);

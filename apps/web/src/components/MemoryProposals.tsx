@@ -1,4 +1,4 @@
-import { memoryBlockLabel, type MemoryEntry } from "@staf/protocol";
+import { memoryBlockLabel, type MemoryEntry } from "@skishes/protocol";
 import { useState } from "react";
 import { approveMemoryProposal, rejectMemoryProposal } from "../store.ts";
 import { Icon } from "./Icon.tsx";

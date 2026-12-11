@@ -1,4 +1,4 @@
-import type { Activity, Message, PendingRequest, StreamEvent, ThreadSummary } from "@staf/protocol";
+import type { Activity, Message, PendingRequest, StreamEvent, ThreadSummary } from "@skishes/protocol";
 import type { AvatarState } from "./engine.ts";
 
 /** What a thread's latest reply is doing, from the live events. */

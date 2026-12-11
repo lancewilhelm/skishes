@@ -1,10 +1,10 @@
-import type { HarnessInfo, ModelInfo } from "@staf/protocol";
+import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
 
 /**
- * A harness that answers without a model. Tests use it, and `STAF_HARNESS=fake`
+ * A harness that answers without a model. Tests use it, and `SKISHES_HARNESS=fake`
  * uses it for offline work on the web app. A message that ends with `fake react <emoji>`
- * gets only that reaction, or the react tool's error as text when Staf refuses it. One that
+ * gets only that reaction, or the react tool's error as text when Skishes refuses it. One that
  * ends with `fake message_agent {...}` calls message_agent with those arguments, and one that
  * ends with `fake memory {...}` calls the memory tool with those arguments.
  */
@@ -12,7 +12,7 @@ export class FakeHarness implements HarnessAdapter {
   readonly id: string;
   readonly label: string;
   readonly requests: TurnRequest[] = [];
-  /** Sessions that Staf asked this harness to delete. */
+  /** Sessions that Skishes asked this harness to delete. */
   readonly deleted: string[] = [];
   /** The requests that `complete` received, such as summaries. */
   readonly completions: Array<{ model: string | null; instructions: string; input: string }> = [];
@@ -59,43 +59,43 @@ export class FakeHarness implements HarnessAdapter {
     if (!request.sessionId) request.emit({ type: "session", sessionId });
 
     const reaction = /fake react (\S+)\s*$/u.exec(request.input)?.[1];
-    if (reaction && request.stafTools) {
-      const result = await request.stafTools.call("react", { emoji: reaction });
+    if (reaction && request.skishesTools) {
+      const result = await request.skishesTools.call("react", { emoji: reaction });
       if (result.kind !== "success") request.emit({ type: "text", text: result.message });
       return { status: "completed" };
     }
 
     const mcp = /(?:^|\n)fake mcp (\S+) (\{[^\n]*\})\s*$/u.exec(request.input);
-    if (mcp && request.stafTools) {
+    if (mcp && request.skishesTools) {
       const [, name, raw] = mcp;
       if (name === "mcp_connect" || name === "mcp_grant_tools" || name?.startsWith("mcp_remote_")) {
-        const result = await request.stafTools.call(name, JSON.parse(raw!));
+        const result = await request.skishesTools.call(name, JSON.parse(raw!));
         request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
         return { status: "completed" };
       }
     }
 
     const memory = /(?:^|\n)fake memory (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
-    if (memory && request.stafTools) {
-      const result = await request.stafTools.call("memory", JSON.parse(memory));
+    if (memory && request.skishesTools) {
+      const result = await request.skishesTools.call("memory", JSON.parse(memory));
       request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
       return { status: "completed" };
     }
 
     // Like the loop's tool calls, a message to another agent shows as a step while it runs.
     const delegate = /(?:^|\n)fake message_agent (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
-    if (delegate && request.stafTools) {
+    if (delegate && request.skishesTools) {
       const args = JSON.parse(delegate) as Record<string, unknown>;
       const step = {
         id: "message-agent-1",
         kind: "agent" as const,
         title: "Messaging another agent",
-        ...(request.stafTools.prepareActivity?.("message_agent", args) ?? {}),
+        ...(request.skishesTools.prepareActivity?.("message_agent", args) ?? {}),
         status: "running" as const,
         startedAt: Date.now(),
       };
       request.emit({ type: "activity", activity: step });
-      const result = await request.stafTools.call("message_agent", args);
+      const result = await request.skishesTools.call("message_agent", args);
       const finished = result.activity?.delegation;
       request.emit({
         type: "activity",
@@ -116,15 +116,15 @@ export class FakeHarness implements HarnessAdapter {
     }
 
     const computerUrl = /fake computer (https?:\/\/\S+)\s*$/u.exec(request.input)?.[1];
-    if (computerUrl && request.stafTools) {
-      if (!request.stafTools.list().some((tool) => tool.name === "computer")) {
+    if (computerUrl && request.skishesTools) {
+      if (!request.skishesTools.list().some((tool) => tool.name === "computer")) {
         request.emit({ type: "text", text: "This agent’s computer is unavailable." });
         return { status: "completed" };
       }
       const activity = { id: "computer-1", kind: "tool" as const, title: "Using the computer", startedAt: Date.now() };
       request.emit({ type: "activity", activity: { ...activity, status: "running" } });
-      const opened = await request.stafTools.call("computer", { action: "open", url: computerUrl });
-      const result = opened.kind === "success" ? await request.stafTools.call("computer", { action: "inspect" }) : opened;
+      const opened = await request.skishesTools.call("computer", { action: "open", url: computerUrl });
+      const result = opened.kind === "success" ? await request.skishesTools.call("computer", { action: "inspect" }) : opened;
       const succeeded = result.kind === "success";
       request.emit({ type: "activity", activity: { ...activity, status: succeeded ? "done" : "failed", completedAt: Date.now() } });
       request.emit({ type: "text", text: succeeded ? JSON.stringify(result.data) : result.message });
@@ -159,7 +159,7 @@ export class FakeHarness implements HarnessAdapter {
     if (this.options.fail) return { status: "failed", error: this.options.fail };
 
     // An agent whose answer goes to the person ends it with a note to the agent that asked.
-    const note = request.instructions.includes("STAF_NOTE_TO_AGENT") ? "\n\nSTAF_NOTE_TO_AGENT\nSent the person my answer." : "";
+    const note = request.instructions.includes("SKISHES_NOTE_TO_AGENT") ? "\n\nSKISHES_NOTE_TO_AGENT\nSent the person my answer." : "";
     const answer = `You said: **${request.input}**${note}`;
     const words = answer.split(/(?<= )/);
     for (const word of words) {
@@ -190,7 +190,7 @@ export class FakeHarness implements HarnessAdapter {
             instructions: Buffer.byteLength(JSON.stringify(request.instructions)),
             turnInput: Buffer.byteLength(JSON.stringify(request.input)),
             conversation: priorContext,
-            tools: Buffer.byteLength(JSON.stringify(request.stafTools?.list() ?? [])),
+            tools: Buffer.byteLength(JSON.stringify(request.skishesTools?.list() ?? [])),
           },
         },
         providerMeta: { fake: true },

@@ -7,13 +7,13 @@
 // The same probes then go to new threads, which get the saved memory blocks and can search.
 //
 // In a chat thread, the memory block is frozen when the thread starts, so a fact saved during
-// the thread reaches it only through the conversation itself. In a feed, Staf compacts the
+// the thread reaches it only through the conversation itself. In a feed, Skishes compacts the
 // conversation when it passes its budget and starts a new session from a summary, the recent
 // messages, and a fresh copy of memory.
 
 import { existsSync } from "node:fs";
-import type { Bench, TurnResult } from "./staf.ts";
-import { createAgent, judgeYes, newThreadTurn, retryRateLimit, backoffMs, sendAndWait } from "./staf.ts";
+import type { Bench, TurnResult } from "./skishes.ts";
+import { createAgent, judgeYes, newThreadTurn, retryRateLimit, backoffMs, sendAndWait } from "./skishes.ts";
 import type { LmeQuestion } from "./longmemeval.ts";
 
 const OPENING = [

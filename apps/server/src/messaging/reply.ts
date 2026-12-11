@@ -60,7 +60,7 @@ export class LiveReply {
   private enqueue(parts: string[]): void {
     this.lastSync = Date.now();
     this.chain = this.chain.then(() => this.sync(parts)).catch((error: unknown) => {
-      console.error(`Staf could not update a bot reply: ${error instanceof Error ? error.message : error}`);
+      console.error(`Skishes could not update a bot reply: ${error instanceof Error ? error.message : error}`);
     });
   }
 

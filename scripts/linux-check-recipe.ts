@@ -1,29 +1,29 @@
-// Run on Linux with Bun and Python 3: bun scripts/linux-check-recipe.ts /path/to/staf
+// Run on Linux with Bun and Python 3: bun scripts/linux-check-recipe.ts /path/to/skishes
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { StafClient } from "../packages/protocol/src/index.ts";
+import { SkishesClient } from "../packages/protocol/src/index.ts";
 
 const [binary] = process.argv.slice(2);
 if (!binary || process.platform !== "linux") {
-  throw new Error("Run this on Linux: bun scripts/linux-check-recipe.ts /path/to/staf");
+  throw new Error("Run this on Linux: bun scripts/linux-check-recipe.ts /path/to/skishes");
 }
 
-const root = mkdtempSync(join(homedir(), ".staf-linux-check-"));
-const stafHome = join(root, "data");
+const root = mkdtempSync(join(homedir(), ".skishes-linux-check-"));
+const skishesHome = join(root, "data");
 const privateFile = join(root, "private", "fixture");
-const workspace = join(stafHome, "people/default/agents/default/workspace");
+const workspace = join(skishesHome, "people/default/agents/default/workspace");
 const allocation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
 const port = allocation.port;
 await allocation.stop();
-const client = new StafClient(`http://127.0.0.1:${port}`);
+const client = new SkishesClient(`http://127.0.0.1:${port}`);
 
 try {
   mkdirSync(join(root, "private"), { mode: 0o700 });
   writeFileSync(privateFile, "synthetic private data\n", { mode: 0o600 });
   await withHost(process.env.PATH ?? "/usr/bin:/bin", async () => {
     writeFileSync(join(workspace, "check.py"), `import json, os, socket, subprocess
-for name in [${JSON.stringify(privateFile)}, ${JSON.stringify(join(stafHome, "staf.db"))}]:
+for name in [${JSON.stringify(privateFile)}, ${JSON.stringify(join(skishesHome, "skishes.db"))}]:
     try:
         with open(name) as stream:
             stream.read()
@@ -41,7 +41,7 @@ with open("state.txt", "w") as stream:
     stream.write("ok")
 with open(os.path.join(os.environ["TMPDIR"], "scratch"), "w") as stream:
     stream.write("ok")
-assert json.loads(subprocess.check_output(["staf", "tool", "list"]))
+assert json.loads(subprocess.check_output(["skishes", "tool", "list"]))
 print("Linux sandbox fixture passed")
 `);
     const run = await runTask("Sandbox check", "python3 check.py", "Summarize the report.");
@@ -70,7 +70,7 @@ print("Linux sandbox fixture passed")
       !run.task.lastRunError?.includes("the bwrap command is not installed") ||
       existsSync(join(workspace, "unexpected"))
     ) {
-      throw new Error("Staf did not refuse a script when bubblewrap was missing.");
+      throw new Error("Skishes did not refuse a script when bubblewrap was missing.");
     }
     console.log("Script refusal without bubblewrap passed.");
   });
@@ -91,7 +91,7 @@ async function runTask(name: string, script: string, prompt?: string) {
 async function withHost(path: string, check: () => Promise<void>) {
   const host = Bun.spawn([resolve(binary), "serve"], {
     env: {
-      PATH: path, HOME: homedir(), STAF_HOME: stafHome, STAF_PORT: String(port), STAF_HARNESS: "fake",
+      PATH: path, HOME: homedir(), SKISHES_HOME: skishesHome, SKISHES_PORT: String(port), SKISHES_HARNESS: "fake",
     },
     stdout: "ignore",
     stderr: "inherit",

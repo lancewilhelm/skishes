@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Store } from "../../apps/server/src/store.ts";
 import type { LmeQuestion } from "./longmemeval.ts";
 
-const dataset = join(process.env.HOME ?? "", ".cache/staf-memory-bench/longmemeval/longmemeval_s_cleaned.json");
+const dataset = join(process.env.HOME ?? "", ".cache/skishes-memory-bench/longmemeval/longmemeval_s_cleaned.json");
 const questions = new Map((JSON.parse(readFileSync(dataset, "utf8")) as LmeQuestion[]).map((q) => [q.question_id, q]));
 const SEARCH = "Searched past conversations: ";
 
@@ -22,7 +22,7 @@ interface Row {
 }
 
 for (const dir of process.argv.slice(2)) {
-  const store = new Store(join(dir, "home", "staf.db"));
+  const store = new Store(join(dir, "home", "skishes.db"));
   const rows = readFileSync(join(dir, "results.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Row);
   const counts = { found: 0, partly: 0, missed: 0, noSearch: 0 };
   const lines: string[] = [];

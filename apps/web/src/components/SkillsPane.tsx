@@ -1,4 +1,4 @@
-import type { AgentSummary, SkillChoice, SkillPreview, SkillPreviewResult, SkillSearchResponse, SkillSource, SkillSummary } from "@staf/protocol";
+import type { AgentSummary, SkillChoice, SkillPreview, SkillPreviewResult, SkillSearchResponse, SkillSource, SkillSummary } from "@skishes/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   deleteSkill,
@@ -173,7 +173,7 @@ export function SkillsPane() {
         </label>
         <p className="field-note">
           Paste a GitHub repository or folder, a skills.sh or ClawHub page, a site with <code>/.well-known/skills/</code>, or a
-          link to a <code>SKILL.md</code> file. Staf scans each skill and shows it to you before it installs anything.
+          link to a <code>SKILL.md</code> file. Skishes scans each skill and shows it to you before it installs anything.
         </p>
         {findError && <p className="field-note error">{findError}</p>}
       </form>
@@ -399,7 +399,7 @@ function PreviewCard({ preview, busy, onInstall, onCancel }: { preview: SkillPre
         <pre>{preview.content}</pre>
       </details>
       {preview.existing && !preview.unchanged && (
-        <p className="field-note">You already have a skill named {preview.name}. Installing replaces it, including any changes to it, and moves the current copy to Staf's trash folder.</p>
+        <p className="field-note">You already have a skill named {preview.name}. Installing replaces it, including any changes to it, and moves the current copy to Skishes' trash folder.</p>
       )}
       {preview.unchanged && <p className="field-note">This is the same as the copy that you have installed.</p>}
       <div className="proposal-actions">

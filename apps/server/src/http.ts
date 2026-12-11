@@ -13,7 +13,7 @@ import {
   CONFETTI_INTENSITY,
   isConfettiIntensity,
   isMemoryBlock,
-  isStafToolId,
+  isSkishesToolId,
   isReaction,
   isReleaseChannel,
   isPalette,
@@ -27,14 +27,14 @@ import {
   type CreateScheduledTaskRequest,
   type HarnessInfo,
   type HealthInfo,
-  type StafToolId,
+  type SkishesToolId,
   type StreamEvent,
   type UpdateMemoryRequest,
   type UpdatePreferencesRequest,
   type UpdateScheduledTaskRequest,
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { HTMLBundle, Server } from "bun";
 import {
   type Agent,
@@ -123,19 +123,19 @@ const WIDGET_CSP =
   "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 /**
- * Staf's colors as `--staf-*` variables, plus defaults that let a page sit on the reply
+ * Skishes' colors as `--skishes-*` variables, plus defaults that let a page sit on the reply
  * without a frame of its own. `:where` gives the rules no specificity, so the page's own
  * styles always win. `color-scheme` keeps the frame transparent in both themes, and inside
- * the frame `prefers-color-scheme` follows Staf's theme. Keep the values in step with
+ * the frame `prefers-color-scheme` follows Skishes' theme. Keep the values in step with
  * `apps/web/src/styles.css`.
  */
 const WIDGET_THEME_STYLE =
   "<style>:where(:root){color-scheme:light dark;" +
-  "--staf-bg:#f7f7f5;--staf-surface:#fff;--staf-text:#1b1b1a;--staf-muted:#6d6d69;--staf-line:#e2e2de;--staf-accent:#1b1b1a;--staf-link:#2457c5;" +
-  "--staf-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Inter,system-ui,sans-serif;" +
-  "color:var(--staf-text);font-family:var(--staf-font)}" +
+  "--skishes-bg:#f7f7f5;--skishes-surface:#fff;--skishes-text:#1b1b1a;--skishes-muted:#6d6d69;--skishes-line:#e2e2de;--skishes-accent:#1b1b1a;--skishes-link:#2457c5;" +
+  "--skishes-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Inter,system-ui,sans-serif;" +
+  "color:var(--skishes-text);font-family:var(--skishes-font)}" +
   "@media (prefers-color-scheme:dark){:where(:root){" +
-  "--staf-bg:#101010;--staf-surface:#1a1a1a;--staf-text:#ececea;--staf-muted:#a3a39f;--staf-line:#2c2c2b;--staf-accent:#ececea;--staf-link:#8ab4ff}}</style>";
+  "--skishes-bg:#101010;--skishes-surface:#1a1a1a;--skishes-text:#ececea;--skishes-muted:#a3a39f;--skishes-line:#2c2c2b;--skishes-accent:#ececea;--skishes-link:#8ab4ff}}</style>";
 /**
  * Reports the page height to the frame that embeds it, so the frame fits its content, and
  * reports when the pointer enters or leaves the page. Browsers that run the frame in its
@@ -144,9 +144,9 @@ const WIDGET_THEME_STYLE =
  */
 const WIDGET_SCRIPT =
   "<script>(()=>{const root=document.documentElement;" +
-  "const post=()=>parent.postMessage({type:\"staf:widget-height\",height:Math.ceil(root.getBoundingClientRect().height)},\"*\");" +
+  "const post=()=>parent.postMessage({type:\"skishes:widget-height\",height:Math.ceil(root.getBoundingClientRect().height)},\"*\");" +
   "addEventListener(\"load\",post);new ResizeObserver(post).observe(root);" +
-  "let inside=false;const point=(next)=>{if(next===inside)return;inside=next;parent.postMessage({type:\"staf:widget-pointer\",inside},\"*\");};" +
+  "let inside=false;const point=(next)=>{if(next===inside)return;inside=next;parent.postMessage({type:\"skishes:widget-pointer\",inside},\"*\");};" +
   "document.addEventListener(\"mouseover\",()=>point(true));" +
   "document.addEventListener(\"mouseout\",(e)=>{if(!e.relatedTarget)point(false);});})();</script>";
 
@@ -159,7 +159,7 @@ const LEADING_DOCTYPE = /^(?:\uFEFF?(?:\s|<!--(?:(?!-->)[\s\S])*-->)*<!doctype[^
 const BRIDGE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 
 /**
- * `window.staf.records` for an app's page that the web app loaded with `?bridge=<token>`.
+ * `window.skishes.records` for an app's page that the web app loaded with `?bridge=<token>`.
  * The bridge sends the token to the web app with one end of a new message channel, and every
  * call, answer, and change notice then uses that channel. The web app makes a new token for
  * each load and accepts it once, so a page that the frame goes to next cannot reach the
@@ -173,14 +173,14 @@ function appBridgeScript(req: Request): string {
     `<script>(()=>{const token=${JSON.stringify(token)};let next=0,port=null;const pending=new Map(),listeners=new Set();` +
     "if(token&&parent!==window){const channel=new MessageChannel();port=channel.port1;" +
     "port.onmessage=(event)=>{const m=event.data;if(!m||typeof m!==\"object\")return;" +
-    "if(m.type===\"staf:records-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
+    "if(m.type===\"skishes:records-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
     "if(m.ok)p.resolve(m.result);else p.reject(new Error(String(m.error)));}" +
-    "else if(m.type===\"staf:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}};" +
-    "parent.postMessage({type:\"staf:bridge\",token},\"*\",[channel.port2]);}" +
+    "else if(m.type===\"skishes:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}};" +
+    "parent.postMessage({type:\"skishes:bridge\",token},\"*\",[channel.port2]);}" +
     "const call=(op,collection,id,data)=>new Promise((resolve,reject)=>{" +
-    "if(!port)return reject(new Error(\"Open this page in Staf to use its data.\"));" +
-    "const requestId=++next;port.postMessage({type:\"staf:records\",requestId,op,collection,id,data});pending.set(requestId,{resolve,reject});});" +
-    "window.staf={records:{list:(collection)=>call(\"list\",collection)," +
+    "if(!port)return reject(new Error(\"Open this page in Skishes to use its data.\"));" +
+    "const requestId=++next;port.postMessage({type:\"skishes:records\",requestId,op,collection,id,data});pending.set(requestId,{resolve,reject});});" +
+    "window.skishes={records:{list:(collection)=>call(\"list\",collection)," +
     "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
     "delete:(collection,id)=>call(\"delete\",collection,id).then(()=>{})," +
     "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};})();</script>"
@@ -211,7 +211,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }
       if (error instanceof SyntaxError) return json({ error: "The request body is not valid JSON." }, 400);
       console.error(error);
-      return json({ error: "Something went wrong in Staf." }, 500);
+      return json({ error: "Something went wrong in Skishes." }, 500);
     }
   };
 
@@ -231,7 +231,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       return handleErrors(() => {
         const ctx = options.auth.authenticate(req);
         if (!ctx) return json({ error: "Sign in to continue." }, 401);
-        const expected = req.headers.get("x-staf-session");
+        const expected = req.headers.get("x-skishes-session");
         if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         return handler(req, server, ctx);
       });
@@ -312,7 +312,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/computer/frame": {
       GET: api((req, _server, ctx) => {
-        if (!req.headers.has("x-staf-client")) throw new ComputerError(403, "Open the viewer in Staf.");
+        if (!req.headers.has("x-skishes-client")) throw new ComputerError(403, "Open the viewer in Skishes.");
         return options.computers.frame(ownAgent(req.params.id!, ctx), req.signal);
       }),
     },
@@ -381,7 +381,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/auth/logout": {
       POST: publicApi((req) => {
         const ctx = options.auth.authenticate(req);
-        const expected = req.headers.get("x-staf-session");
+        const expected = req.headers.get("x-skishes-session");
         if (ctx && expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         if (ctx?.sessionId) options.auth.logout(ctx.sessionId);
         return new Response(null, {
@@ -1014,7 +1014,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           const granted = names.length > 0 ? names.join(" and ") : "Google";
           return oauthHtmlPage(
             "Google connected",
-            `${granted}${who} ${names.length > 1 ? "are" : "is"} now connected to Staf. You can close this tab and return to Staf.`,
+            `${granted}${who} ${names.length > 1 ? "are" : "is"} now connected to Skishes. You can close this tab and return to Skishes.`,
             true,
           );
         } catch (error) {
@@ -1046,7 +1046,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/harnesses/:id/models": {
       GET: api(async (req) => {
         const harness = options.harnesses.get(req.params.id!);
-        if (!harness) throw new ChatError(404, `Staf has no harness named "${req.params.id}".`);
+        if (!harness) throw new ChatError(404, `Skishes has no harness named "${req.params.id}".`);
         try {
           return json(await harness.listModels());
         } catch (error) {
@@ -1058,7 +1058,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/harnesses/:id/usage": {
       GET: api(async (req, _server, ctx) => {
         const harness = options.harnesses.get(req.params.id!);
-        if (!harness) throw new ChatError(404, `Staf has no harness named "${req.params.id}".`);
+        if (!harness) throw new ChatError(404, `Skishes has no harness named "${req.params.id}".`);
         const fresh = new URL(req.url).searchParams.get("fresh") === "1";
         try {
           const usage = (await harness.usage?.({ fresh })) ?? null;
@@ -1079,7 +1079,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         }
         const harness = options.harnesses.get(req.params.id!);
         if (!harness?.startLogin) {
-          throw new ChatError(400, "This provider uses this computer's sign-in, not one that Staf keeps.");
+          throw new ChatError(400, "This provider uses this computer's sign-in, not one that Skishes keeps.");
         }
         return json(await harness.startLogin());
       }),
@@ -1198,11 +1198,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/mcp": {
       POST: publicApi(async (req, server) => {
-        if (!options.mcp) throw new ChatError(404, "The Staf MCP server is not enabled.");
+        if (!options.mcp) throw new ChatError(404, "The Skishes MCP server is not enabled.");
         server.timeout(req, 0);
         const auth = req.headers.get("authorization") ?? "";
         const match = /^Bearer\s+(.+)$/i.exec(auth);
-        if (!match) return json({ error: "Missing Staf run token." }, 401);
+        if (!match) return json({ error: "Missing Skishes run token." }, 401);
         const body = await readJson(req);
         try {
           const reply = await options.mcp.handleMessage(match[1]!.trim(), body);
@@ -1342,7 +1342,7 @@ async function fileResponse(
 /**
  * Serves HTML as a sandboxed widget page, in an opaque origin with no network. An app's page
  * also gets its `bridge` script right after its doctype, before its own scripts, so that they
- * can use `window.staf` at once. No referrer leaves the page, so the address of the page,
+ * can use `window.skishes` at once. No referrer leaves the page, so the address of the page,
  * with its bridge token, never reaches the next page that the frame shows.
  */
 function widgetResponse(html: string, name: string, bridge = ""): Response {
@@ -1393,7 +1393,7 @@ function appVersionParams(params: Record<string, string>): { slug: string; versi
 /**
  * Rejects requests that could come from a web page on another site or an untrusted proxy:
  * a Host / X-Forwarded-Host header outside the allowed list (DNS rebinding), remote access
- * before the host owner sets a password, and state-changing requests without Staf's client
+ * before the host owner sets a password, and state-changing requests without Skishes' client
  * header or from a cross-site Origin (CSRF).
  */
 function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService): Response | null {
@@ -1402,26 +1402,26 @@ function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService
   if (!hostname || !allowedHosts.has(hostname)) {
     const message =
       allowedHosts.size === LOCAL_HOSTS.size
-        ? "Staf only accepts local connections."
-        : "This host address is not in Staf's allowed hosts list.";
+        ? "Skishes only accepts local connections."
+        : "This host address is not in Skishes' allowed hosts list.";
     return json({ error: message }, 403);
   }
   const rawForwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   if (rawForwardedHost) {
     const forwardedHostname = normalizeHostEntry(rawForwardedHost);
     if (!forwardedHostname || !allowedHosts.has(forwardedHostname)) {
-      return json({ error: "This host address is not in Staf's allowed hosts list." }, 403);
+      return json({ error: "This host address is not in Skishes' allowed hosts list." }, 403);
     }
   }
   if (!isLocalRequest(req) && !auth.isAuthRequired()) {
     return json(
-      { error: "Set a password in Settings -> Account from this computer before using Staf remotely." },
+      { error: "Set a password in Settings -> Account from this computer before using Skishes remotely." },
       403,
     );
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
-    if (!req.headers.has("x-staf-client")) {
-      return json({ error: "Missing the x-staf-client header." }, 403);
+    if (!req.headers.has("x-skishes-client")) {
+      return json({ error: "Missing the x-skishes-client header." }, 403);
     }
     const origin = req.headers.get("origin")?.trim();
     if (origin) {
@@ -1537,13 +1537,13 @@ function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
   return patch;
 }
 
-function readToolsPatch(raw: unknown): Partial<Record<StafToolId, boolean>> {
+function readToolsPatch(raw: unknown): Partial<Record<SkishesToolId, boolean>> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new ChatError(400, "Tools must be an object mapping tool IDs to true or false.");
   }
-  const patch: Partial<Record<StafToolId, boolean>> = {};
+  const patch: Partial<Record<SkishesToolId, boolean>> = {};
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isStafToolId(key)) throw new ChatError(400, `Unknown Staf tool "${key}".`);
+    if (!isSkishesToolId(key)) throw new ChatError(400, `Unknown Skishes tool "${key}".`);
     if (typeof val !== "boolean") throw new ChatError(400, `Tool "${key}" must be true or false.`);
     patch[key] = val;
   }
@@ -1915,7 +1915,7 @@ function oauthHtmlPage(title: string, message: string, ok: boolean): Response {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(title)} · Staf</title>
+  <title>${escapeHtml(title)} · Skishes</title>
   <style>
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #141413; color: #f2f1ec; display: grid; place-items: center; min-height: 100vh; padding: 24px; }
     main { max-width: 460px; width: 100%; padding: 24px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.12); background: #1c1c1a; }
@@ -1928,7 +1928,7 @@ function oauthHtmlPage(title: string, message: string, ok: boolean): Response {
   <main>
     <h1>${escapeHtml(title)}</h1>
     <p>${escapeHtml(message)}</p>
-    <a href="/">Return to Staf</a>
+    <a href="/">Return to Skishes</a>
   </main>
 </body>
 </html>`;

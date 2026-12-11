@@ -1,4 +1,4 @@
-import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape } from "@staf/protocol";
+import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape } from "@skishes/protocol";
 import { useEffect, useRef } from "react";
 import { type AvatarState, BotAvatar } from "../avatar/engine.ts";
 import { agentMood } from "../avatar/mood.ts";

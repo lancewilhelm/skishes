@@ -13,12 +13,12 @@ const missing = () => ({ ok: false as const, reason: "the bwrap command is not i
 
 test("macOS always runs scheduled scripts in its own sandbox", () => {
   expect(resolveScriptRunner("darwin", {}, missing)).toEqual({ kind: "mac-sandbox" });
-  expect(resolveScriptRunner("darwin", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, missing)).toEqual({ kind: "mac-sandbox" });
+  expect(resolveScriptRunner("darwin", { SKISHES_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, missing)).toEqual({ kind: "mac-sandbox" });
 });
 
 test("Linux confines scheduled scripts with bubblewrap when it works, even with the opt-in", () => {
   expect(resolveScriptRunner("linux", {}, working)).toEqual({ kind: "bubblewrap", bwrap: "/usr/bin/bwrap" });
-  expect(resolveScriptRunner("linux", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, working)).toEqual({
+  expect(resolveScriptRunner("linux", { SKISHES_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, working)).toEqual({
     kind: "bubblewrap",
     bwrap: "/usr/bin/bwrap",
   });
@@ -31,25 +31,25 @@ test("Linux without a working bubblewrap refuses scripts and says how to install
   expect(reason).toContain("the bwrap command is not installed");
   expect(reason).toContain("sudo pacman -S bubblewrap");
   expect(reason).toContain("sudo apt install bubblewrap");
-  expect(reason).toContain("STAF_ALLOW_UNSANDBOXED_SCRIPTS=1");
-  expect(resolveScriptRunner("linux", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "true" }, missing).kind).toBe("refused");
-  expect(resolveScriptRunner("linux", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, missing)).toEqual({ kind: "unsandboxed" });
+  expect(reason).toContain("SKISHES_ALLOW_UNSANDBOXED_SCRIPTS=1");
+  expect(resolveScriptRunner("linux", { SKISHES_ALLOW_UNSANDBOXED_SCRIPTS: "true" }, missing).kind).toBe("refused");
+  expect(resolveScriptRunner("linux", { SKISHES_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, missing)).toEqual({ kind: "unsandboxed" });
 });
 
 test("other systems run scheduled scripts only when the owner opts in", () => {
   expect(resolveScriptRunner("freebsd", {}, working).kind).toBe("refused");
-  expect(resolveScriptRunner("freebsd", { STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, working)).toEqual({ kind: "unsandboxed" });
+  expect(resolveScriptRunner("freebsd", { SKISHES_ALLOW_UNSANDBOXED_SCRIPTS: "1" }, working)).toEqual({ kind: "unsandboxed" });
 });
 
 test("an agent's Linux sandbox exposes the proxy and keeps its own network namespace", () => {
-  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/staf-turn-1", writable: ["/media/photos"], readable: ["/s/skills"], network: false };
+  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/skishes-turn-1", writable: ["/media/photos"], readable: ["/s/skills"], network: false };
   const offline = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls");
   const pairs = (flag: string) => offline.flatMap((value, index) => (value === flag ? [`${offline[index + 1]} -> ${offline[index + 2]}`] : []));
 
   expect(pairs("--ro-bind")).toContain("/s/skills -> /s/skills");
 
   expect(pairs("--bind")).toEqual([
-    "/tmp/staf-turn-1 -> /tmp",
+    "/tmp/skishes-turn-1 -> /tmp",
     "/s/agents/a/workspace -> /s/agents/a/workspace",
     "/s/agents/a/home -> /s/agents/a/home",
     "/media/photos -> /media/photos",
@@ -58,7 +58,7 @@ test("an agent's Linux sandbox exposes the proxy and keeps its own network names
   expect(offline).not.toContain("--share-net");
   expect(offline.slice(-4)).toEqual(["--", "/bin/sh", "-c", "ls"]);
   const online = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls", {
-    dir: "/tmp/staf-proxy-test", runtime: "/usr/bin/bun", relay: ["/usr/bin/bun", "relay.js"],
+    dir: "/tmp/skishes-proxy-test", runtime: "/usr/bin/bun", relay: ["/usr/bin/bun", "relay.js"],
   });
   expect(online).not.toContain("--share-net");
   expect(online.slice(-4)).toEqual(["--", "/usr/bin/bun", "relay.js", "ls"]);
@@ -92,7 +92,7 @@ const runner = resolveScriptRunner();
 test.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")(
   "a local service stays offline in the sandbox and works with an explicit full access grant",
   async () => {
-    const root = mkdtempSync(join(tmpdir(), "staf-egress-test-"));
+    const root = mkdtempSync(join(tmpdir(), "skishes-egress-test-"));
     const workspace = join(root, "workspace");
     const home = join(root, "home");
     mkdirSync(workspace);

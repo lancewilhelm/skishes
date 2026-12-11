@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
-// Benchmarks Staf's memory with real model calls. See docs/memory-benchmarks.md.
+// Benchmarks Skishes' memory with real model calls. See docs/memory-benchmarks.md.
 //
-//   bun scripts/memory-bench/run.ts lme --system staf --per-type 10 --label s1
+//   bun scripts/memory-bench/run.ts lme --system skishes --per-type 10 --label s1
 //   bun scripts/memory-bench/run.ts lme --system none --per-type 10 --label s0
 //   bun scripts/memory-bench/run.ts write --label w0
 //   bun scripts/memory-bench/run.ts models
 //
-// Each run starts Staf on a new data folder inside its results folder.
+// Each run starts Skishes on a new data folder inside its results folder.
 
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,16 +15,16 @@ import { parseArgs } from "node:util";
 import { judgePrompt, type LmeQuestion, type LmeResult, runQuestion, sample, SYSTEMS } from "./longmemeval.ts";
 import { runProfile, summarizeProfile } from "./profile.ts";
 import { regradeLong, runLongThread, summarizeLong, type LongResult } from "./long-thread.ts";
-import { judgeYes, listModels, pct, pool, startBench } from "./staf.ts";
+import { judgeYes, listModels, pct, pool, startBench } from "./skishes.ts";
 import { gradeWrite, NEGATIVE_KINDS, runWriteSuite, SETS, WRITE_VARIANTS, type WriteResult } from "./write.ts";
 
-const CACHE = join(homedir(), ".cache", "staf-memory-bench");
+const CACHE = join(homedir(), ".cache", "skishes-memory-bench");
 const LME_URL = "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    system: { type: "string", default: "staf" },
+    system: { type: "string", default: "skishes" },
     "per-type": { type: "string", default: "10" },
     only: { type: "string" },
     types: { type: "string" },

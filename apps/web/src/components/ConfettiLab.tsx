@@ -1,4 +1,4 @@
-import { CONFETTI_INTENSITY } from "@staf/protocol";
+import { CONFETTI_INTENSITY } from "@skishes/protocol";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { celebrate, popTick, SNAP_CURVE, SNAP_MS } from "../celebrate.ts";
 import { COLORS } from "../confetti.ts";

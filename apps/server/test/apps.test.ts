@@ -4,13 +4,13 @@ import { Database } from "bun:sqlite";
 import { removeMcpSchema } from "./fixtures/mcp-migration.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_APP_NAME_LENGTH, StafClient, type AppRecord, type StreamEvent } from "@staf/protocol";
+import { MAX_APP_NAME_LENGTH, SkishesClient, type AppRecord, type StreamEvent } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
-import { callTool } from "./fixtures/staf-tools.ts";
+import { callTool } from "./fixtures/skishes-tools.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 
 const running: App[] = [];
@@ -19,14 +19,14 @@ afterEach(async () => {
   await Promise.all(running.splice(0).map((app) => app.stop()));
 });
 
-function start(home = mkdtempSync(join(tmpdir(), "staf-apps-"))) {
-  const paths = resolvePaths({ STAF_HOME: home });
+function start(home = mkdtempSync(join(tmpdir(), "skishes-apps-"))) {
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const harness = new FakeHarness();
   const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
   running.push(app);
   const url = app.url.href.replace(/\/$/, "");
   const workspace = join(paths.people, "default", "agents", "default", "workspace");
-  return { app, url, workspace, harness, client: new StafClient(url) };
+  return { app, url, workspace, harness, client: new SkishesClient(url) };
 }
 
 function writeApp(workspace: string, slug: string, html: string): string {
@@ -37,14 +37,14 @@ function writeApp(workspace: string, slug: string, html: string): string {
   return path;
 }
 
-async function turn(app: App, client: StafClient, text: string): Promise<void> {
+async function turn(app: App, client: SkishesClient, text: string): Promise<void> {
   const feed = await client.getFeed("default");
   await client.sendMessage(feed.thread.id, text);
   await app.chat.idle();
 }
 
 /** Runs `action` and waits for the first event of `type` that it causes. */
-async function eventAfter(client: StafClient, type: StreamEvent["type"], action: () => Promise<unknown>): Promise<StreamEvent> {
+async function eventAfter(client: SkishesClient, type: StreamEvent["type"], action: () => Promise<unknown>): Promise<StreamEvent> {
   const controller = new AbortController();
   const stream = client.events(controller.signal)[Symbol.asyncIterator]();
   await stream.next();
@@ -68,7 +68,7 @@ function expectSandboxed(res: Response) {
   expect(csp).not.toContain("allow-same-origin");
 }
 
-/** An app's page as Staf serves it: its doctype first, and the rest of the page after Staf's bridge. */
+/** An app's page as Skishes serves it: its doctype first, and the rest of the page after Skishes' bridge. */
 function expectServed(text: string, page: string) {
   const doctype = "<!doctype html>";
   expect(text).toStartWith(doctype);
@@ -76,8 +76,8 @@ function expectServed(text: string, page: string) {
 }
 
 /**
- * Writes `html` to an app's page, as the agent would, in the middle of Staf's next snapshot,
- * after Staf has read the page. Returns whether the write happened.
+ * Writes `html` to an app's page, as the agent would, in the middle of Skishes' next snapshot,
+ * after Skishes has read the page. Returns whether the write happened.
  */
 function writeDuringNextSnapshot(app: App, path: string, html: string): () => boolean {
   const store = app.store;
@@ -93,7 +93,7 @@ function writeDuringNextSnapshot(app: App, path: string, html: string): () => bo
 }
 
 interface BridgePage {
-  staf: {
+  skishes: {
     records: {
       list(collection: string): Promise<unknown>;
       put(collection: string, data: unknown, id?: string): Promise<unknown>;
@@ -107,7 +107,7 @@ interface BridgePage {
 }
 
 /**
- * Runs the first script of a served app page, which is Staf's bridge, with a stand-in for its
+ * Runs the first script of a served app page, which is Skishes' bridge, with a stand-in for its
  * window and its parent. Without `inFrame`, the page is its own parent, as in a tab of its own.
  */
 function runBridge(html: string, { inFrame = true } = {}): BridgePage {
@@ -123,7 +123,7 @@ function runBridge(html: string, { inFrame = true } = {}): BridgePage {
     : page;
   new Function("window", "self", "parent", "addEventListener", script)(page, page, parent, addEventListener);
   return {
-    staf: page.staf as BridgePage["staf"],
+    skishes: page.skishes as BridgePage["skishes"],
     posted,
     forge: (data) => {
       for (const listener of listeners) listener({ data, source: parent, origin: "null" });
@@ -229,7 +229,7 @@ describe("personal apps", () => {
     await expect(client.listAppVersions("default", "empty")).rejects.toMatchObject({ status: 404 });
   });
 
-  test("a named pipe or a page over 5 MB is not an app, and Staf does not wait on the pipe", async () => {
+  test("a named pipe or a page over 5 MB is not an app, and Skishes does not wait on the pipe", async () => {
     const { client, workspace } = start();
     writeApp(workspace, "board", BOARD);
     writeApp(workspace, "huge", `<title>Huge</title>${"x".repeat(5 * 1024 * 1024)}`);
@@ -345,7 +345,7 @@ describe("personal apps", () => {
 });
 
 /** A reply in a new thread with the default agent, with `html` attached to it as `name`. */
-async function replyWithPage(app: App, client: StafClient, html: string, name: string, type = "text/html") {
+async function replyWithPage(app: App, client: SkishesClient, html: string, name: string, type = "text/html") {
   const thread = await client.createThread({ agentId: "default" });
   await client.sendMessage(thread.id, "Make me a chart");
   await app.chat.idle();
@@ -365,7 +365,7 @@ describe("editing apps", () => {
     await app.chat.idle();
     const appInstructions = harness.requests.at(-1)!.instructions;
     expect(appInstructions).toContain('the person\'s page "Monthly budget" at apps/budget/index.html');
-    expect(appInstructions).toContain('await staf.records.list("cards")');
+    expect(appInstructions).toContain('await skishes.records.list("cards")');
 
     const plain = await client.createThread({ agentId: "default" });
     expect(plain.app).toBeNull();
@@ -376,7 +376,7 @@ describe("editing apps", () => {
     expect(plainInstructions).toContain("lowercase letters, digits, and hyphens");
     expect(plainInstructions).toContain("prefers-color-scheme");
     expect(plainInstructions).toContain("[Page name](/a/default/pages/<slug>)");
-    expect(plainInstructions).toContain('await staf.records.list("cards")');
+    expect(plainInstructions).toContain('await skishes.records.list("cards")');
     expect(plainInstructions).toContain("createdAt, updatedAt");
   });
 
@@ -483,7 +483,7 @@ describe("editing apps", () => {
     await expect(client.getAppSource("default", "tasks")).rejects.toMatchObject({ status: 404 });
     const bad = await fetch(`${url}/api/agents/default/apps/budget/source`, {
       method: "PUT",
-      headers: { "x-staf-client": "1", "content-type": "application/json" },
+      headers: { "x-skishes-client": "1", "content-type": "application/json" },
       body: JSON.stringify({ html: BUDGET_2 }),
     });
     expect(bad.status).toBe(400);
@@ -557,7 +557,7 @@ describe("editing apps", () => {
   });
 
   test("an existing database gains the app column, and its threads are about no app", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    const path = join(mkdtempSync(join(tmpdir(), "skishes-migrate-")), "skishes.db");
     const before = new Store(path);
     const thread = before.createThread({ title: "Old", agentId: "default", harness: "fake", model: null, effort: null, fast: false });
     before.close();
@@ -582,8 +582,8 @@ describe("editing apps", () => {
 
 describe("managing apps", () => {
   test("an older app keeps its page, versions, and records when renamed", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-migrate-"));
-    const path = resolvePaths({ STAF_HOME: home }).db;
+    const home = mkdtempSync(join(tmpdir(), "skishes-migrate-"));
+    const path = resolvePaths({ SKISHES_HOME: home }).db;
     const before = new Store(path);
     const key = { personId: "default", agentId: "default", slug: "budget" };
     const sha256 = Bun.CryptoHasher.hash("sha256", BUDGET_1, "hex");
@@ -630,7 +630,7 @@ describe("managing apps", () => {
     for (const name of [" ", "x".repeat(MAX_APP_NAME_LENGTH + 1), 7]) {
       const response = await fetch(`${url}/api/agents/default/apps/budget`, {
         method: "PATCH",
-        headers: { "content-type": "application/json", "x-staf-client": "test" },
+        headers: { "content-type": "application/json", "x-skishes-client": "test" },
         body: JSON.stringify({ name }),
       });
       expect(response.status).toBe(400);
@@ -722,7 +722,7 @@ describe("app data", () => {
     expect(await client.listAppRecords("default", "board", "cards")).toEqual([]);
   });
 
-  test("Staf refuses a bad collection, ID, or data, and records of an app that does not exist", async () => {
+  test("Skishes refuses a bad collection, ID, or data, and records of an app that does not exist", async () => {
     const { client, workspace } = start();
     writeApp(workspace, "board", BOARD);
     const put = (collection: string, data: unknown, id?: string) =>
@@ -825,7 +825,7 @@ describe("app data", () => {
     writeApp(workspace, "board", BOARD);
     await turn(app, client, "Make me a board");
     const request = harness.requests.at(-1)!;
-    expect(request.instructions).toContain("staf.records");
+    expect(request.instructions).toContain("skishes.records");
 
     const putEvent = await eventAfter(client, "app.records.changed", () =>
       callTool(request, "app_records_put", {
@@ -886,15 +886,15 @@ describe("app data", () => {
     expect(app.store.listAppRecordCollections(alexBoard)).toEqual([]);
   });
 
-  test("an app's page and its versions get window.staf before their own scripts", async () => {
+  test("an app's page and its versions get window.skishes before their own scripts", async () => {
     const { app, client, workspace } = start();
     writeApp(workspace, "board", BOARD);
     await turn(app, client, "Make me a board");
     for (const url of [client.appUrl("default", "board"), client.appUrl("default", "board", 1)]) {
       const html = await (await fetch(url)).text();
       expect(html).toStartWith("<!doctype html><script>");
-      expect(html.indexOf("window.staf=")).toBeGreaterThan(0);
-      expect(html.indexOf("window.staf=")).toBeLessThan(html.indexOf("<title>Board"));
+      expect(html.indexOf("window.skishes=")).toBeGreaterThan(0);
+      expect(html.indexOf("window.skishes=")).toBeLessThan(html.indexOf("<title>Board"));
     }
   });
 
@@ -906,21 +906,21 @@ describe("app data", () => {
 
     for (const url of [client.appUrl("default", "board"), client.appUrl("default", "board", 1)]) {
       const page = runBridge(await (await fetch(`${url}?bridge=${token}`)).text());
-      expect(page.posted).toEqual([{ message: { type: "staf:bridge", token }, targetOrigin: "*", ports: [expect.any(MessagePort)] }]);
+      expect(page.posted).toEqual([{ message: { type: "skishes:bridge", token }, targetOrigin: "*", ports: [expect.any(MessagePort)] }]);
       const web = page.posted[0]!.ports[0]!;
-      const change = new Promise((resolve) => page.staf.records.onChange(resolve));
+      const change = new Promise((resolve) => page.skishes.records.onChange(resolve));
 
-      const listed = page.staf.records.list("cards");
-      page.forge({ type: "staf:records-result", requestId: 1, ok: true, result: "forged" });
-      page.forge({ type: "staf:records-changed", collection: "forged" });
+      const listed = page.skishes.records.list("cards");
+      page.forge({ type: "skishes:records-result", requestId: 1, ok: true, result: "forged" });
+      page.forge({ type: "skishes:records-changed", collection: "forged" });
       const calls: unknown[] = [];
       web.onmessage = (event) => {
         calls.push(event.data);
-        web.postMessage({ type: "staf:records-result", requestId: event.data.requestId, ok: true, result: [{ id: "taxes" }] });
+        web.postMessage({ type: "skishes:records-result", requestId: event.data.requestId, ok: true, result: [{ id: "taxes" }] });
       };
       expect(await listed).toEqual([{ id: "taxes" }]);
-      expect(calls).toMatchObject([{ type: "staf:records", requestId: 1, op: "list", collection: "cards" }]);
-      web.postMessage({ type: "staf:records-changed", collection: "cards" });
+      expect(calls).toMatchObject([{ type: "skishes:records", requestId: 1, op: "list", collection: "cards" }]);
+      web.postMessage({ type: "skishes:records-changed", collection: "cards" });
       expect(await change).toBe("cards");
       expect(page.posted).toHaveLength(1);
       web.close();
@@ -937,11 +937,11 @@ describe("app data", () => {
       const html = await (await fetch(url + query)).text();
       expect(html).not.toContain("abcdefghijklmnop");
       const page = runBridge(html);
-      await expect(page.staf.records.list("cards")).rejects.toThrow("Open this page in Staf to use its data.");
+      await expect(page.skishes.records.list("cards")).rejects.toThrow("Open this page in Skishes to use its data.");
       expect(page.posted).toEqual([]);
     }
     const alone = runBridge(await (await fetch(`${url}?bridge=Abc_def-0123456789xyzXYZ01234567`)).text(), { inFrame: false });
-    await expect(alone.staf.records.put("cards", { title: "x" })).rejects.toThrow("Open this page in Staf to use its data.");
+    await expect(alone.skishes.records.put("cards", { title: "x" })).rejects.toThrow("Open this page in Skishes to use its data.");
   });
 
   test("the bridge goes after a doctype that follows whitespace and comments, and first in a page without one", async () => {
@@ -956,13 +956,13 @@ describe("app data", () => {
       writeApp(workspace, "board", head + rest);
       const html = await (await fetch(client.appUrl("default", "board"))).text();
       expect(html.startsWith(`${head}<script>`)).toBe(true);
-      expect(html.indexOf("window.staf=")).toBeLessThan(html.indexOf("<title>Board"));
+      expect(html.indexOf("window.skishes=")).toBeLessThan(html.indexOf("<title>Board"));
       expect(html).toContain(rest);
     }
   });
 
   test("an existing database gains the records table", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "staf-migrate-")), "staf.db");
+    const path = join(mkdtempSync(join(tmpdir(), "skishes-migrate-")), "skishes.db");
     new Store(path).close();
     const v25 = new Database(path);
     v25.run("DROP TABLE app_records");

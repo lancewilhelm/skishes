@@ -6,5 +6,5 @@ import { resolveScriptRunner } from "../../src/script-runner.ts";
  */
 export const TEST_SCRIPT_RUNNER = resolveScriptRunner(process.platform, {
   ...process.env,
-  STAF_ALLOW_UNSANDBOXED_SCRIPTS: "1",
+  SKISHES_ALLOW_UNSANDBOXED_SCRIPTS: "1",
 });

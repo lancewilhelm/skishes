@@ -1,4 +1,4 @@
-import { parseTimeOfDay, type TaskSchedule } from "@staf/protocol";
+import { parseTimeOfDay, type TaskSchedule } from "@skishes/protocol";
 import { ChatError } from "./chat.ts";
 
 export const MIN_INTERVAL_MINUTES = 5;

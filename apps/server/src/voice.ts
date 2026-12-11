@@ -1,11 +1,11 @@
 import captureSource from "../../web/src/voice-capture.worklet.js" with { type: "text" };
-import { DEFAULT_SPEECH_VOICE, isLocalSpeechVoice, type UserPreferences } from "@staf/protocol";
+import { DEFAULT_SPEECH_VOICE, isLocalSpeechVoice, type UserPreferences } from "@skishes/protocol";
 import { ChatError } from "./chat.ts";
 import type { SpeechWorker } from "./speech-setup.ts";
 
 type Operation = "health" | "transcribe" | "speak";
 const NO_STORE = { "cache-control": "no-store" };
-const WORKER_MISSING = "The local speech process is unavailable. Start it on the Staf host.";
+const WORKER_MISSING = "The local speech process is unavailable. Start it on the Skishes host.";
 const MAX_AUDIO_BYTES = 20 * 16_000 * 2;
 const MAX_SPEECH_BYTES = 3_000;
 
@@ -44,8 +44,8 @@ export async function localVoice(
     response = await fetch(`${endpoint.url}/${operation}`, {
       method: operation === "health" ? "GET" : "POST",
       headers: {
-        "x-staf-voice-worker": endpoint.token,
-        ...(operation === "speak" ? { "x-staf-speech-voice": voice } : {}),
+        "x-skishes-voice-worker": endpoint.token,
+        ...(operation === "speak" ? { "x-skishes-speech-voice": voice } : {}),
       },
       body,
       redirect: "error",

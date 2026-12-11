@@ -8,7 +8,7 @@ const window = { id: "five_hour", label: "5-hour", usedPercent: 40, windowMinute
 
 test("the pace mark sits at the share of the window that has passed", () => {
   expect(elapsedShare(window, now)).toBeCloseTo(0.4);
-  // Without a reset time or a window length, Staf cannot place the mark.
+  // Without a reset time or a window length, Skishes cannot place the mark.
   expect(elapsedShare({ ...window, resetsAt: undefined }, now)).toBeNull();
   expect(elapsedShare({ ...window, windowMinutes: undefined }, now)).toBeNull();
 });

@@ -80,19 +80,19 @@ import type { GoogleServiceId } from "./tools.ts";
 import type { LocalSpeechVoice } from "./preferences.ts";
 import type { InstallSkillRequest, SaveSkillRequest, SkillDetail, SkillPreviewResult, SkillSearchResponse, SkillSummary } from "./skills.ts";
 
-export class StafApiError extends Error {
+export class SkishesApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
   ) {
     super(message);
-    this.name = "StafApiError";
+    this.name = "SkishesApiError";
   }
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export class StafClient {
+export class SkishesClient {
   private readonly fetchImpl: FetchLike;
   private authToken: string | null;
 
@@ -190,12 +190,12 @@ export class StafClient {
   }
 
   async agentComputerFrame(agentId: string, signal: AbortSignal): Promise<Blob> {
-    const headers: Record<string, string> = { "x-staf-client": "1" };
+    const headers: Record<string, string> = { "x-skishes-client": "1" };
     if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
     const response = await this.fetchImpl(this.baseUrl + `/api/agents/${encodeURIComponent(agentId)}/computer/frame`, {
       headers, cache: "no-store", signal,
     });
-    if (!response.ok) throw new StafApiError(response.status, "The agent’s computer is unavailable.");
+    if (!response.ok) throw new SkishesApiError(response.status, "The agent’s computer is unavailable.");
     return response.blob();
   }
 
@@ -264,7 +264,7 @@ export class StafClient {
     const response = await this.voiceRequest("/api/voice/transcribe", signal, { data: audio, type: "application/octet-stream" });
     const result: unknown = await response.json();
     if (!result || typeof result !== "object" || !("text" in result) || typeof result.text !== "string") {
-      throw new StafApiError(502, "Staf did not return a transcript.");
+      throw new SkishesApiError(502, "Skishes did not return a transcript.");
     }
     return result.text;
   }
@@ -281,7 +281,7 @@ export class StafClient {
     signal: AbortSignal,
     body?: { data: ArrayBuffer | string; type: string },
   ): Promise<Response> {
-    const headers: Record<string, string> = { "x-staf-client": "1" };
+    const headers: Record<string, string> = { "x-skishes-client": "1" };
     if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
     if (body) headers["content-type"] = body.type;
     const response = await this.fetchImpl(this.baseUrl + path, {
@@ -296,7 +296,7 @@ export class StafClient {
       const detail = error && typeof error === "object" && "error" in error && typeof error.error === "string"
         ? error.error
         : "Local voice is unavailable.";
-      throw new StafApiError(response.status, detail);
+      throw new SkishesApiError(response.status, detail);
     }
     return response;
   }
@@ -399,14 +399,14 @@ export class StafClient {
     const res = await this.fetchImpl(`${this.baseUrl}/api/skills/import`, {
       method: "POST",
       headers: {
-        "x-staf-client": "1",
+        "x-skishes-client": "1",
         ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
       },
       body: form,
     });
     if (!res.ok) {
       const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
     }
     return (await res.json()) as SkillPreviewResult;
   }
@@ -508,7 +508,7 @@ export class StafClient {
     return this.request("GET", recordPath(agentId, slug, collection));
   }
 
-  /** Writes a whole record. Without an ID, Staf makes a new record with its own ID. */
+  /** Writes a whole record. Without an ID, Skishes makes a new record with its own ID. */
   putAppRecord(agentId: string, slug: string, collection: string, input: PutAppRecordRequest, id?: string): Promise<AppRecord> {
     return id === undefined
       ? this.request("POST", recordPath(agentId, slug, collection), input)
@@ -631,7 +631,7 @@ export class StafClient {
   }
 
   /**
-   * Compacts the feed now: Staf writes a summary, and the next message starts a fresh session
+   * Compacts the feed now: Skishes writes a summary, and the next message starts a fresh session
    * from it. Resolves with the summary card when it is posted.
    */
   compactThread(id: string): Promise<Message> {
@@ -701,14 +701,14 @@ export class StafClient {
     const res = await this.fetchImpl(this.baseUrl + path, {
       method: "POST",
       headers: {
-        "x-staf-client": "1",
+        "x-skishes-client": "1",
         ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
       },
       body: form,
     });
     if (!res.ok) {
       const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
     }
     return (await res.json()) as Attachment;
   }
@@ -720,14 +720,14 @@ export class StafClient {
     const res = await this.fetchImpl(`${this.baseUrl}/api/agents/${encodeURIComponent(agentId)}/avatar`, {
       method: "POST",
       headers: {
-        "x-staf-client": "1",
+        "x-skishes-client": "1",
         ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
       },
       body: form,
     });
     if (!res.ok) {
       const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
     }
     return (await res.json()) as AgentSummary;
   }
@@ -773,13 +773,13 @@ export class StafClient {
     const res = await this.fetchImpl(this.baseUrl + "/api/events", {
       headers: {
         accept: "text/event-stream",
-        ...(expectedSession ? { "x-staf-session": expectedSession } : {}),
+        ...(expectedSession ? { "x-skishes-session": expectedSession } : {}),
         ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
       },
       signal,
     });
     if (!res.ok || !res.body) {
-      throw new StafApiError(res.status, `Could not open the event stream (${res.status}).`);
+      throw new SkishesApiError(res.status, `Could not open the event stream (${res.status}).`);
     }
     const reader = res.body.getReader();
     const parser = new SseParser();
@@ -797,7 +797,7 @@ export class StafClient {
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { "x-staf-client": "1" };
+    const headers: Record<string, string> = { "x-skishes-client": "1" };
     if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
     if (body !== undefined) headers["content-type"] = "application/json";
     const res = await this.fetchImpl(this.baseUrl + path, {
@@ -807,7 +807,7 @@ export class StafClient {
     });
     if (!res.ok) {
       const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new StafApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;

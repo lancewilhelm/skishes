@@ -10,7 +10,7 @@
 # url = "https://download.pytorch.org/whl/cpu"
 # explicit = true
 # ///
-"""Optional localhost speech process for Staf Labs."""
+"""Optional localhost speech process for Skishes Labs."""
 
 import argparse
 from hmac import compare_digest
@@ -154,7 +154,7 @@ def check_models(speech):
 def serve(port, speech, token, ready_file):
     class Request(BaseHTTPRequestHandler):
         def allowed(self):
-            supplied = self.headers.get("X-Staf-Voice-Worker", "").encode("latin-1")
+            supplied = self.headers.get("X-Skishes-Voice-Worker", "").encode("latin-1")
             if compare_digest(supplied, token) and "Origin" not in self.headers:
                 return True
             self.send_error(403)
@@ -171,7 +171,7 @@ def serve(port, speech, token, ready_file):
         def do_POST(self):
             if not self.allowed():
                 return
-            voice = self.headers.get("X-Staf-Speech-Voice", "alba")
+            voice = self.headers.get("X-Skishes-Speech-Voice", "alba")
             if self.path == "/transcribe":
                 media_type, limit = "application/json", 20 * SAMPLE_RATE * 2
             elif self.path == "/speak":
@@ -217,7 +217,7 @@ def stop_when_parent_exits():
 
 
 def main():
-    default_cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "staf-voice"
+    default_cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "skishes-voice"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=default_cache)
     parser.add_argument("--port", type=int, default=8763)
@@ -233,7 +233,7 @@ def main():
         check_models(Speech(args.models, args.device))
         print(f"Local speech passed the check with {args.device.upper()} playback.", flush=True)
     else:
-        token = os.environ["STAF_SPEECH_TOKEN"].encode() if args.ready_file else b"1"
+        token = os.environ["SKISHES_SPEECH_TOKEN"].encode() if args.ready_file else b"1"
         if args.ready_file:
             Thread(target=stop_when_parent_exits, daemon=True).start()
         serve(args.port, Speech(args.models, args.device), token, args.ready_file)

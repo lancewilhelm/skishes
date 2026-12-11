@@ -11,7 +11,7 @@ import {
   type MemoryProposalAction,
   type MemorySource,
   type UpdateMemoryRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
@@ -77,7 +77,7 @@ export interface MemoryToolInput {
 }
 
 /**
- * Clean interface for Staf's memory backend so that a future memory engine can replace v1.
+ * Clean interface for Skishes' memory backend so that a future memory engine can replace v1.
  */
 export interface MemoryBackend {
   getSnapshot(agentId: string, personId?: string): AgentMemorySnapshot;
@@ -163,7 +163,7 @@ export class MemoryService implements MemoryBackend {
     const renderSection = (title: string, entries: MemoryEntry[], used: number, limit: number): string => {
       const lines = entries.map((entry) =>
         entry.flaggedReason
-          ? "- [Withheld by Staf: this memory entry was flagged for possible prompt injection.]"
+          ? "- [Withheld by Skishes: this memory entry was flagged for possible prompt injection.]"
           : `- ${entry.text}`,
       );
       return `### ${title} (${used}/${limit} chars)\n${lines.join("\n")}`;
@@ -294,7 +294,7 @@ export class MemoryService implements MemoryBackend {
   }
 
   /**
-   * Executes one call to Staf's `memory` MCP tool.
+   * Executes one call to Skishes' `memory` MCP tool.
    * Trust is enforced strictly from `run.trigger`: scheduled runs can only create proposals,
    * never modify active memory directly.
    */
@@ -326,7 +326,7 @@ export class MemoryService implements MemoryBackend {
       text = normalizeMemoryText(input.text ?? "");
       const flagged = scanMemoryText(text);
       if (flagged) {
-        throw new ChatError(400, `Staf refused to save this memory entry: ${flagged}`);
+        throw new ChatError(400, `Skishes refused to save this memory entry: ${flagged}`);
       }
     }
 

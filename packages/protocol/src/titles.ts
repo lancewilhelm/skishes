@@ -1,5 +1,5 @@
 // Thread titles. A new thread is named after the start of its first message. When the host
-// owner picks a title model, Staf asks that model for a short title after the first answer.
+// owner picks a title model, Skishes asks that model for a short title after the first answer.
 
 /** The host owner's title settings, under Settings → Conversations. */
 export interface TitleSettings {

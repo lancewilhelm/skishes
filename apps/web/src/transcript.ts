@@ -1,4 +1,4 @@
-import type { MessagePage } from "@staf/protocol";
+import type { MessagePage } from "@skishes/protocol";
 
 /**
  * Joins a conversation's newest page from the host onto the messages that this tab has loaded.

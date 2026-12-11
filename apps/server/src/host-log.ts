@@ -1,15 +1,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { format } from "node:util";
-import { HOST_LOG_LIMIT, type HostLogEntry, type HostLogLevel, type HostLogQuery } from "@staf/protocol";
+import { HOST_LOG_LIMIT, type HostLogEntry, type HostLogLevel, type HostLogQuery } from "@skishes/protocol";
 
-/** The file size at which Staf starts a new log file and keeps one older file. */
+/** The file size at which Skishes starts a new log file and keeps one older file. */
 const ROTATE_BYTES = 1_000_000;
 const MAX_MESSAGE = 4_000;
 const MAX_CONTEXT_VALUE = 500;
 
 /**
- * Keeps the host log in `logs/host.jsonl` under STAF_HOME, one JSON entry per line. The log
+ * Keeps the host log in `logs/host.jsonl` under SKISHES_HOME, one JSON entry per line. The log
  * stays on the host: only the owner reads it, through Settings → Logs.
  */
 export class HostLog {

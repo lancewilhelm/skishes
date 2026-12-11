@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
 import { readComputerAction, type ComputerAction } from "./actions.ts";
 
-const CONTROL = "/run/staf-computer";
-const PROFILE = "/home/staf/chromium";
+const CONTROL = "/run/skishes-computer";
+const PROFILE = "/home/skishes/chromium";
 const DISPLAY = ":99";
 const PORT_FILE = `${PROFILE}/DevToolsActivePort`;
 const PROXY_PORT = 3128;
@@ -44,7 +44,7 @@ async function cdp(
 const INTERACTIVE_ELEMENTS = String.raw`
   const controls = () => [...document.querySelectorAll('a[href], button, input:not([type=file]):not([type=password]), textarea, [role=button]')]
     .filter(element => element.getClientRects().length && !element.disabled).slice(0, 60);
-  const lastInspection = Symbol.for('staf.computer.inspection');
+  const lastInspection = Symbol.for('skishes.computer.inspection');
   const label = (element) => (element.getAttribute('aria-label') || element.labels?.[0]?.innerText ||
     element.innerText || element.getAttribute('placeholder') || element.getAttribute('title') || element.name || '').trim().slice(0, 160);
 `;
@@ -110,7 +110,7 @@ export async function runComputerWorker(args: string[]): Promise<number> {
   const relay = await startCommandRelay(`${CONTROL}/proxy.sock`, PROXY_PORT);
   mkdirSync(PROFILE, { recursive: true, mode: 0o700 });
   mkdirSync("/tmp/.X11-unix", { mode: 0o1777 });
-  mkdirSync("/tmp/staf-runtime", { mode: 0o700 });
+  mkdirSync("/tmp/skishes-runtime", { mode: 0o700 });
   rmSync(PORT_FILE, { force: true });
   const display = Bun.spawn([xvfb, DISPLAY, "-screen", "0", "1280x800x24", "-nolisten", "tcp"], {
     stdin: "ignore", stdout: "ignore", stderr: "inherit",
@@ -126,7 +126,7 @@ export async function runComputerWorker(args: string[]): Promise<number> {
       "--window-size=1280,800", "--disable-quic", `--proxy-server=http://127.0.0.1:${PROXY_PORT}`,
       "--proxy-bypass-list=<-loopback>", "about:blank",
     ], {
-      env: { ...process.env, DISPLAY, XDG_RUNTIME_DIR: "/tmp/staf-runtime" },
+      env: { ...process.env, DISPLAY, XDG_RUNTIME_DIR: "/tmp/skishes-runtime" },
       stdin: "ignore", stdout: "ignore", stderr: "inherit",
     });
     const portFile = await waitFor(() => Bun.file(PORT_FILE).text(), () => browser?.exitCode !== null);

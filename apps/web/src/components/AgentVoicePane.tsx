@@ -1,4 +1,4 @@
-import { LOCAL_SPEECH_VOICES, type AgentSummary, type LocalSpeechVoice } from "@staf/protocol";
+import { LOCAL_SPEECH_VOICES, type AgentSummary, type LocalSpeechVoice } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { api, openSettings, saveAgentVoice } from "../store.ts";
 import { Icon } from "./Icon.tsx";
@@ -42,7 +42,7 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
       if (active.current === session) stop();
     };
     try {
-      const sample = `Hi, I'm ${agent.name}. This is how I'll sound in your Staf calls.`;
+      const sample = `Hi, I'm ${agent.name}. This is how I'll sound in your Skishes calls.`;
       const clip = await api.synthesizeVoice(sample, voice, session.signal);
       if (session.signal.aborted) return;
       url = URL.createObjectURL(new Blob([clip], { type: "audio/wav" }));

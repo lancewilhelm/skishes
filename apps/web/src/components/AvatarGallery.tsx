@@ -1,4 +1,4 @@
-import { AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "@staf/protocol";
+import { AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, type AvatarState, type BotAvatar, SHAPES, STATE_INFO } from "../avatar/engine.ts";
 import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avatar/palette.ts";
@@ -13,7 +13,7 @@ interface Look {
 }
 
 const SAMPLES: (Look & { name: string })[] = [
-  { name: "Staf", shape: "block", color: "ink", mouth: false, bubble: false },
+  { name: "Skish", shape: "block", color: "ink", mouth: false, bubble: false },
   { name: "Mail", shape: "capsule", color: "blue", mouth: false, bubble: true },
   { name: "Kitchen", shape: "egg", color: "amber", mouth: true, bubble: false },
   { name: "Money", shape: "coin", color: "green", mouth: false, bubble: true },
@@ -45,7 +45,7 @@ export function AvatarGallery() {
   const look = looks[selected]!;
 
   useEffect(() => {
-    document.title = "Avatars · Staf";
+    document.title = "Avatars · Skishes";
     return () => window.clearTimeout(timer.current);
   }, []);
 

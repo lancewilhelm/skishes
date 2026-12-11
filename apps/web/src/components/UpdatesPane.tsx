@@ -1,4 +1,4 @@
-import type { ReleaseChannel } from "@staf/protocol";
+import type { ReleaseChannel } from "@skishes/protocol";
 import { useEffect } from "react";
 import {
   checkForUpdates,

@@ -1,4 +1,4 @@
-import type { AgentArtifact, AgentSummary, WorkspaceFile } from "@staf/protocol";
+import type { AgentArtifact, AgentSummary, WorkspaceFile } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import {
   closeAgentPanel,
@@ -141,7 +141,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
       ) : (
         <>
           <p className="tasks-intro">
-            Files kept in <code>~/.staf/agents/{agent.id}/workspace/</code> across runs (outputs, state, notes, and
+            Files kept in <code>~/.skishes/agents/{agent.id}/workspace/</code> across runs (outputs, state, notes, and
             scripts).
           </p>
           {data?.workspaceTruncated && (
@@ -257,7 +257,7 @@ function WorkspaceFileCard({ agentId, file }: { agentId: string; file: Workspace
   const remove = async () => {
     const ok = await confirmAction({
       title: `Delete "${file.path}"?`,
-      body: "Staf deletes the file from this agent's workspace.",
+      body: "Skishes deletes the file from this agent's workspace.",
       confirmLabel: "Delete",
       danger: true,
     });

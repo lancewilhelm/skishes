@@ -1,6 +1,6 @@
 // Helpers that every harness adapter uses to describe steps and to shape the answer.
 
-import type { Activity } from "@staf/protocol";
+import type { Activity } from "@skishes/protocol";
 import type { HarnessEvent } from "./types.ts";
 
 const MAX_DETAIL = 4000;
@@ -114,8 +114,8 @@ function cleanReasoningTitle(raw: string): string | null {
   return cleaned ? firstLine(cleaned) : null;
 }
 
-/** Returns a plain-English step title for a built-in Staf tool call, or null if unknown. */
-export function describeStafTool(
+/** Returns a plain-English step title for a built-in Skishes tool call, or null if unknown. */
+export function describeSkishesTool(
   toolName: string,
   input: Record<string, unknown> = {},
   phase: "running" | "done" = "done",

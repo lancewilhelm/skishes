@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type HarnessInfo, type ModelInfo, type StreamEvent } from "@staf/protocol";
+import { SkishesClient, type HarnessInfo, type ModelInfo, type StreamEvent } from "@skishes/protocol";
 import type { App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
@@ -87,7 +87,7 @@ class GateHarness implements HarnessAdapter {
 }
 
 async function callTool(request: TurnRequest, name: string, args: Record<string, unknown> = {}) {
-  const result = await request.stafTools!.call(name, args);
+  const result = await request.skishesTools!.call(name, args);
   return {
     isError: result.kind !== "success",
     text: result.kind === "success" ? JSON.stringify(result.data) : result.message,
@@ -133,7 +133,7 @@ describe("ChatGptImageGen unit tests", () => {
   });
 
   test("posts to images/generations with OAuth, account, and residency headers and parses response", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "staf-imggen-"));
+    const dir = mkdtempSync(join(tmpdir(), "skishes-imggen-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const authFile = join(dir, "auth", "chatgpt.json");
     mkdirSync(join(dir, "auth"), { recursive: true });
@@ -178,7 +178,7 @@ describe("ChatGptImageGen unit tests", () => {
     expect(seen[0]!.url).toBe("https://chatgpt.com/backend-api/codex/images/generations");
     expect(seen[0]!.method).toBe("POST");
     expect(seen[0]!.headers.get("authorization")).toMatch(/^Bearer /);
-    expect(seen[0]!.headers.get("originator")).toBe("staf");
+    expect(seen[0]!.headers.get("originator")).toBe("skishes");
     expect(seen[0]!.headers.get("ChatGPT-Account-ID")).toBe("acct-img-1");
     expect(seen[0]!.headers.get("x-openai-internal-codex-residency")).toBe("us-east");
     expect(seen[0]!.headers.get("x-codex-image-turn-id")).toBeTruthy();
@@ -200,7 +200,7 @@ describe("ChatGptImageGen unit tests", () => {
   });
 
   test("posts to images/edits with source images and retries once on HTTP 401 after refreshing token", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "staf-imggen-edit-"));
+    const dir = mkdtempSync(join(tmpdir(), "skishes-imggen-edit-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const authFile = join(dir, "auth", "chatgpt.json");
     mkdirSync(join(dir, "auth"), { recursive: true });
@@ -257,7 +257,7 @@ describe("ChatGptImageGen unit tests", () => {
   });
 
   test("surfaces rate limit and server error messages cleanly", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "staf-imggen-err-"));
+    const dir = mkdtempSync(join(tmpdir(), "skishes-imggen-err-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const authFile = join(dir, "auth", "chatgpt.json");
     mkdirSync(join(dir, "auth"), { recursive: true });
@@ -274,13 +274,13 @@ describe("ChatGptImageGen unit tests", () => {
   });
 });
 
-describe("StafTools image_generate integration", () => {
+describe("SkishesTools image_generate integration", () => {
   function startApp(options: {
     signedIn: boolean;
     chatgptImageFetch?: typeof fetch;
-  }): { app: App; client: StafClient; url: string; harness: GateHarness; home: string } {
-    const home = mkdtempSync(join(tmpdir(), "staf-imggen-app-"));
-    const paths = resolvePaths({ STAF_HOME: home });
+  }): { app: App; client: SkishesClient; url: string; harness: GateHarness; home: string } {
+    const home = mkdtempSync(join(tmpdir(), "skishes-imggen-app-"));
+    const paths = resolvePaths({ SKISHES_HOME: home });
     if (options.signedIn) {
       mkdirSync(join(home, "auth"), { recursive: true });
       writeFileSync(
@@ -306,7 +306,7 @@ describe("StafTools image_generate integration", () => {
       rmSync(home, { recursive: true, force: true });
     });
     const url = app.url.href.replace(/\/$/, "");
-    return { app, client: new StafClient(url), url, harness, home };
+    return { app, client: new SkishesClient(url), url, harness, home };
   }
 
   test("omits image_generate when ChatGPT is not signed in and returns a clear error if called", async () => {
@@ -316,7 +316,7 @@ describe("StafTools image_generate integration", () => {
     await client.sendMessage(thread.id, "Draw a lighthouse");
     const req = await started;
     try {
-      const names = req.stafTools!.list().map((tool) => tool.name);
+      const names = req.skishesTools!.list().map((tool) => tool.name);
       expect(names).not.toContain("image_generate");
       expect(req.instructions).not.toContain("image_generate");
 
@@ -380,7 +380,7 @@ describe("StafTools image_generate integration", () => {
     const req = await started;
     let firstPath = "";
     try {
-      const names = req.stafTools!.list().map((tool) => tool.name);
+      const names = req.skishesTools!.list().map((tool) => tool.name);
       expect(names).toContain("image_generate");
       expect(req.instructions).toContain("image_generate");
 
@@ -471,7 +471,7 @@ describe("StafTools image_generate integration", () => {
     await client.sendMessage(thread.id, "Try again");
     const req2 = await started2;
     try {
-      expect(req2.stafTools!.list().map((tool) => tool.name)).not.toContain("image_generate");
+      expect(req2.skishesTools!.list().map((tool) => tool.name)).not.toContain("image_generate");
       expect(req2.instructions).not.toContain("image_generate");
       const blocked = await callTool(req2, "image_generate", { prompt: "Blocked" });
       expect(blocked.isError).toBe(true);
@@ -490,7 +490,7 @@ describe("StafTools image_generate integration", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-staf-client": "test",
+          "x-skishes-client": "test",
           authorization: `Bearer ${scriptRun.token}`,
         },
         body: JSON.stringify({

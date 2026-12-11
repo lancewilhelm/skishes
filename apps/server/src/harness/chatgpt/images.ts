@@ -2,12 +2,12 @@ import type { TurnRequest } from "../types.ts";
 
 const MAX_IMAGES = 8;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-const REMOVED_IMAGE_NOTE = "[Staf: an attached image was removed because the model rejected it.]";
+const REMOVED_IMAGE_NOTE = "[Skishes: an attached image was removed because the model rejected it.]";
 
-type ImageReference = { type: "staf_image"; attachmentId: string };
+type ImageReference = { type: "skishes_image"; attachmentId: string };
 
 export function imageReference(attachmentId: string): ImageReference {
-  return { type: "staf_image", attachmentId };
+  return { type: "skishes_image", attachmentId };
 }
 
 export function stripImageReferences<T>(items: readonly T[]): { items: T[]; removed: number } {
@@ -66,7 +66,7 @@ function isUserMessage(value: unknown): value is { role: "user"; content: unknow
 }
 
 function isImageReference(value: unknown): value is ImageReference {
-  return value !== null && typeof value === "object" && "type" in value && value.type === "staf_image"
+  return value !== null && typeof value === "object" && "type" in value && value.type === "skishes_image"
     && "attachmentId" in value && typeof value.attachmentId === "string";
 }
 

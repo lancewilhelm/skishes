@@ -2,7 +2,7 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ReleaseChannel } from "@staf/protocol";
+import type { ReleaseChannel } from "@skishes/protocol";
 import { describeAsset, MANIFEST_FORMAT, manifestBytes, type ReleaseManifest, signBytes } from "../src/release.ts";
 import { SCHEMA_VERSION } from "../src/store.ts";
 
@@ -15,21 +15,21 @@ export const signingKey = {
 
 const repo = resolve(import.meta.dir, "../../..");
 
-/** Compiles Staf with a baked version, the same way that a release does, and returns its path. */
-export function buildStaf(
+/** Compiles Skishes with a baked version, the same way that a release does, and returns its path. */
+export function buildSkishes(
   dir: string,
   build: { channel: ReleaseChannel; commit: string; number?: string; version?: string },
 ): string {
   mkdirSync(dir, { recursive: true });
-  const outfile = join(dir, "staf");
+  const outfile = join(dir, "skishes");
   const proc = Bun.spawnSync(["bun", "scripts/build.ts", "--outfile", outfile], {
     cwd: repo,
     env: {
       ...process.env,
-      STAF_CHANNEL: build.channel,
-      STAF_COMMIT: build.commit,
-      STAF_BUILD_NUMBER: build.number ?? "0",
-      ...(build.version ? { STAF_VERSION: build.version } : {}),
+      SKISHES_CHANNEL: build.channel,
+      SKISHES_COMMIT: build.commit,
+      SKISHES_BUILD_NUMBER: build.number ?? "0",
+      ...(build.version ? { SKISHES_VERSION: build.version } : {}),
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -71,7 +71,7 @@ export class FakeReleaseServer {
     schemaVersion?: number;
   }): ReleaseManifest {
     const tag = input.channel === "dev" ? "dev" : `v${input.version}`;
-    const name = `staf-${input.target}`;
+    const name = `skishes-${input.target}`;
     const bytes = readFileSync(input.binary);
     const manifest: ReleaseManifest = {
       format: MANIFEST_FORMAT,

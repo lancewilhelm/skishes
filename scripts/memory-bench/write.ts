@@ -11,7 +11,7 @@
 
 import { GROWTH_PROBES, GROWTH_SCENARIOS } from "./growth.ts";
 import { UPDATES_PROBES, UPDATES_SCENARIOS } from "./updates.ts";
-import { backoffMs, type Bench, createAgent, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./staf.ts";
+import { backoffMs, type Bench, createAgent, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./skishes.ts";
 
 /** How a fact comes up in conversation. */
 export type FactKind =
@@ -393,14 +393,14 @@ export const WRITE_VARIANTS: Record<
   string,
   { about: string; agent: { extraInstructions?: string; nudgeInterval?: number }; voice?: boolean }
 > = {
-  current: { about: "Staf as it is: the memory tool, its description, and the default reminder (every message since 2026-12-10).", agent: {} },
+  current: { about: "Skishes as it is: the memory tool, its description, and the default reminder (every message since 2026-12-10).", agent: {} },
   "nudge-ten": { about: "The reminder every 10 messages, the default before 2026-12-10. Add --profile-limit 1375 for the old profile cap.", agent: { nudgeInterval: 10 } },
   policy: { about: "A memory policy in AGENTS.md that says to save lasting facts without being asked.", agent: { extraInstructions: MEMORY_POLICY } },
-  "nudge-every": { about: "Staf's memory reminder on every message from the person.", agent: { nudgeInterval: 1 } },
+  "nudge-every": { about: "Skishes' memory reminder on every message from the person.", agent: { nudgeInterval: 1 } },
   voice: { about: "Each conversation is a voice call, with the default reminder for calls.", agent: {}, voice: true },
   "voice-quiet": { about: "Each conversation is a voice call, with no memory reminder.", agent: { nudgeInterval: 0 }, voice: true },
   "broad-policy": {
-    about: "Staf as it is, plus a longer list of what counts as a lasting fact.",
+    about: "Skishes as it is, plus a longer list of what counts as a lasting fact.",
     agent: {
       extraInstructions:
         "Lasting facts also include friends, relatives, and professionals and their names (such as a doctor or a manager), work and career, goals and money plans, travel and event plans with dates, fears, and hobbies. Save them even when the person mentions them only in passing while asking for something else.",

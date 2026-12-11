@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS, MEMORY_GUIDANCE } from "../src/agents.ts";
 
 function setup() {
-  const home = mkdtempSync(join(tmpdir(), "staf-agents-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-agents-"));
   const peopleRoot = join(home, "people");
   const root = join(peopleRoot, "default", "agents");
   mkdirSync(root, { recursive: true });
@@ -62,17 +62,17 @@ describe("Agents", () => {
     expect(agents.get("router")!.model).toBe("haiku");
   });
 
-  test("accepts existing folders outside Staf's data and expands ~", () => {
+  test("accepts existing folders outside Skishes' data and expands ~", () => {
     const { agents, write } = setup();
-    const notes = mkdtempSync(join(tmpdir(), "staf-notes-"));
+    const notes = mkdtempSync(join(tmpdir(), "skishes-notes-"));
     write("builder", { writableFolders: [notes] });
     expect(agents.get("builder")!.access.writableFolders).toEqual([realpathSync(notes)]);
 
     symlinkSync(join(agents.personAgentsRoot(), "builder"), join(notes, "alias"));
     write("alias", { writableFolders: [join(notes, "alias")] });
-    expect(() => agents.get("alias")).toThrow("overlaps Staf's data folder");
+    expect(() => agents.get("alias")).toThrow("overlaps Skishes' data folder");
 
-    // The test's Staf home is in the temp folder, not under the home folder.
+    // The test's Skishes home is in the temp folder, not under the home folder.
     write("tilde", { writableFolders: ["~/"] });
     expect(agents.get("tilde")!.access.writableFolders).toEqual([homedir()]);
   });
@@ -80,7 +80,7 @@ describe("Agents", () => {
   test("requires the workspace to be a directory in the agent folder", () => {
     const { agents, write, root } = setup();
     write("linked", {});
-    symlinkSync(mkdtempSync(join(tmpdir(), "staf-other-")), join(root, "linked", "workspace"));
+    symlinkSync(mkdtempSync(join(tmpdir(), "skishes-other-")), join(root, "linked", "workspace"));
     expect(() => agents.get("linked")).toThrow("symbolic link");
   });
 
@@ -91,10 +91,10 @@ describe("Agents", () => {
       [[], "JSON object"],
       [{ network: "yes" }, '"network" must be true or false'],
       [{ writableFolders: ["relative/path"] }, "absolute paths"],
-      [{ writableFolders: ["/"] }, "overlaps Staf's data folder"],
-      [{ writableFolders: [home] }, "overlaps Staf's data folder"],
-      [{ writableFolders: [join(home, "agents")] }, "overlaps Staf's data folder"],
-      [{ writableFolders: [join(home, "..")] }, "overlaps Staf's data folder"],
+      [{ writableFolders: ["/"] }, "overlaps Skishes' data folder"],
+      [{ writableFolders: [home] }, "overlaps Skishes' data folder"],
+      [{ writableFolders: [join(home, "agents")] }, "overlaps Skishes' data folder"],
+      [{ writableFolders: [join(home, "..")] }, "overlaps Skishes' data folder"],
       [{ writableFolders: ["/definitely/not/here"] }, "not an existing folder"],
     ];
     cases.forEach(([settings, message], index) => {
@@ -118,7 +118,7 @@ describe("Agents", () => {
     const text1 = chatInstructions(agent, time1, memory);
     const text2 = chatInstructions(agent, time2, memory);
     const prefix = text1.slice(0, text1.lastIndexOf("\n\n") + 2);
-    expect(prefix).toContain("running inside Staf");
+    expect(prefix).toContain("running inside Skishes");
     expect(prefix).toEndWith(`Speak like a pirate.\n\n${memory}\n\n`);
     expect(text2).toStartWith(prefix);
     expect(text1.slice(prefix.length)).toStartWith("The conversation started on ");
@@ -135,9 +135,9 @@ describe("Agents", () => {
     expect(text).toContain("gmail_setup_status");
     expect(text).toContain("lowercase letters, digits, and hyphens");
     expect(text).toContain("prefers-color-scheme");
-    expect(text).toContain("window.staf.records");
+    expect(text).toContain("window.skishes.records");
     expect(text).toContain("createdAt, updatedAt");
-    expect(text).not.toContain("--staf-text");
+    expect(text).not.toContain("--skishes-text");
     expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
     expect(text.length).toBeLessThan(3_200);
   });

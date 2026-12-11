@@ -47,7 +47,7 @@ import {
   type UpdatePreferencesRequest,
   type UpdateSettings,
   type UserPreferences,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 
 export const SCHEMA_VERSION = 35;
 
@@ -317,13 +317,13 @@ export interface StoredScheduledTask extends ScheduledTask {
  */
 export type ScheduledBatchStatus = "pending" | "delivered" | "failed";
 
-/** What one run's check script found, saved before Staf asks the agent for a summary. */
+/** What one run's check script found, saved before Skishes asks the agent for a summary. */
 export interface ScheduledBatch {
   id: string;
   taskId: string;
   /** The scheduled time of the run that found it, or the time of a Run now. */
   occurrenceAt: number;
-  /** The message that Staf sends to the agent: the script output and the task's prompt. */
+  /** The message that Skishes sends to the agent: the script output and the task's prompt. */
   message: string;
   status: ScheduledBatchStatus;
   /** Summary attempts so far. */
@@ -496,7 +496,7 @@ export class Store {
   /**
    * Records which agent wrote each message that another agent sent, so that the web app can
    * show that agent's avatar on it. Older messages take the caller from the feed card that
-   * Staf posted for the message: the card names the answer, and the message comes just before it.
+   * Skishes posted for the message: the card names the answer, and the message comes just before it.
    */
   private migrateToV35(): void {
     this.db.transaction(() => {
@@ -521,7 +521,7 @@ export class Store {
   }
 
   /**
-   * Records when the person first wrote in a thread that Staf started for them, such as a
+   * Records when the person first wrote in a thread that Skishes started for them, such as a
    * scheduled run, so that the Threads tab can list it with their conversations.
    */
   private migrateToV34(): void {
@@ -533,7 +533,7 @@ export class Store {
   }
 
   /**
-   * Marks an answer that Staf copied into a feed from a delegated thread, so that it does not
+   * Marks an answer that Skishes copied into a feed from a delegated thread, so that it does not
    * count as a turn of the feed's own session.
    */
   private migrateToV33(): void {
@@ -546,7 +546,7 @@ export class Store {
 
   /**
    * Moves Claude Subscription choices from Claude Code's aliases to the models that they pointed to,
-   * now that Staf lists each model by its number.
+   * now that Skishes lists each model by its number.
    */
   private migrateToV32(): void {
     this.db.transaction(() => {
@@ -706,7 +706,7 @@ export class Store {
 
   private migrateToV20(): void {
     this.db.transaction(() => {
-      // The model-facing history of each session in Staf's own agent loop, one row per item.
+      // The model-facing history of each session in Skishes' own agent loop, one row per item.
       this.db.run(`
         CREATE TABLE loop_items (
           session_id TEXT NOT NULL,
@@ -759,7 +759,7 @@ export class Store {
           updated_at INTEGER NOT NULL,
           UNIQUE (person_id, agent_id, platform)
         )`);
-      // A Discord message, a Discord DM channel, or a Slack thread, and the Staf thread it continues.
+      // A Discord message, a Discord DM channel, or a Slack thread, and the Skishes thread it continues.
       this.db.run(`
         CREATE TABLE connection_conversations (
           connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
@@ -1138,7 +1138,7 @@ export class Store {
     const changed = this.db
       .query(
         `UPDATE messages SET status = 'interrupted', completed_at = $now,
-           error = COALESCE(error, 'Staf restarted before this answer finished.')
+           error = COALESCE(error, 'Skishes restarted before this answer finished.')
          WHERE status = 'streaming'`,
       )
       .run({ now });
@@ -1146,14 +1146,14 @@ export class Store {
     this.db
       .query(
         `UPDATE scheduled_tasks SET last_run_status = 'interrupted',
-           last_run_error = COALESCE(last_run_error, 'Staf restarted before this run finished.')
+           last_run_error = COALESCE(last_run_error, 'Skishes restarted before this run finished.')
          WHERE last_run_status = 'running'`,
       )
       .run();
     this.db
       .query(
         `UPDATE pending_requests SET status = 'cancelled', resolved_at = $now,
-           resolution_note = COALESCE(resolution_note, 'Staf restarted before this request was answered.')
+           resolution_note = COALESCE(resolution_note, 'Skishes restarted before this request was answered.')
          WHERE status = 'pending'`,
       )
       .run({ now });
@@ -1167,7 +1167,7 @@ export class Store {
     for (const row of runningAgentCards) {
       const card = parseMessageCard(row.card);
       if (card?.kind !== "agent-message") continue;
-      const error = "Staf restarted before this answer finished.";
+      const error = "Skishes restarted before this answer finished.";
       const updatedCard: MessageCard = { ...card, status: "failed", error, completedAt: now };
       this.updateMessage(row.id, {
         card: updatedCard,
@@ -1409,7 +1409,7 @@ export class Store {
     return row?.created_at ?? null;
   }
 
-  /** The saved items of a session in Staf's own loop, oldest first. Empty when the session is unknown. */
+  /** The saved items of a session in Skishes' own loop, oldest first. Empty when the session is unknown. */
   loopItems(sessionId: string): unknown[] {
     return (
       this.db.query("SELECT item FROM loop_items WHERE session_id = $sessionId ORDER BY seq").all({ sessionId }) as Array<{ item: string }>
@@ -1743,7 +1743,7 @@ export class Store {
 
   /**
    * A thread's cards that came after its last completed answer, oldest first. An answer that
-   * Staf copied in from a delegated thread does not count, because the feed's session never saw
+   * Skishes copied in from a delegated thread does not count, because the feed's session never saw
    * it, and the card that it belongs to tells the agent about it.
    */
   listCardsSinceLastAnswer(threadId: string): Message[] {
@@ -2904,7 +2904,7 @@ export class Store {
       .run({ from, to, at });
   }
 
-  /** The schema version of the database file, which a newer Staf may have raised past SCHEMA_VERSION. */
+  /** The schema version of the database file, which a newer Skishes may have raised past SCHEMA_VERSION. */
   schemaVersionOnDisk(): number {
     return (this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   }
@@ -3184,7 +3184,7 @@ export class Store {
     return this.db.query("DELETE FROM connections WHERE id = $id").run({ id }).changes > 0;
   }
 
-  /** The Staf thread that a conversation key continues, if the thread still exists. */
+  /** The Skishes thread that a conversation key continues, if the thread still exists. */
   findConversation(connectionId: string, key: string): string | null {
     const row = this.db
       .query(

@@ -1,16 +1,16 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { LoginStart } from "@staf/protocol";
+import type { LoginStart } from "@skishes/protocol";
 
 // ChatGPT sign-in as Codex and Hermes Agent do it: OpenAI's device-code flow with Codex's
-// public OAuth client. Staf keeps its own tokens and never reads Codex's.
+// public OAuth client. Skishes keeps its own tokens and never reads Codex's.
 const ISSUER = "https://auth.openai.com";
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 /** Refresh an access token this long before it expires. */
 const REFRESH_SKEW_MS = 120_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 
-/** What Staf saves after a sign-in. The file is the only copy, so a CLI sign-in reaches a running host. */
+/** What Skishes saves after a sign-in. The file is the only copy, so a CLI sign-in reaches a running host. */
 interface SavedTokens {
   access_token: string;
   refresh_token: string;
@@ -34,7 +34,7 @@ export interface Credentials {
 export class ChatGptAuthError extends Error {}
 
 export interface ChatGptAuthOptions {
-  /** The tokens file, ~/.staf/auth/chatgpt.json. */
+  /** The tokens file, ~/.skishes/auth/chatgpt.json. */
   file: string;
   fetch?: typeof fetch;
   /** Seconds between polls while a person signs in. Tests set it to 0. */
@@ -81,7 +81,7 @@ export class ChatGptAuth {
   /** A current access token, refreshed first when it is about to expire. */
   async credentials(): Promise<Credentials> {
     const tokens = this.read();
-    if (!tokens) throw new ChatGptAuthError("Not signed in to ChatGPT. Sign in under Settings → Providers, or run `staf login chatgpt`.");
+    if (!tokens) throw new ChatGptAuthError("Not signed in to ChatGPT. Sign in under Settings → Providers, or run `skishes login chatgpt`.");
     const expires = claims(tokens.access_token).exp;
     if (typeof expires === "number" && expires * 1000 - REFRESH_SKEW_MS > this.now()) return toCredentials(tokens);
     return this.refresh();
@@ -108,7 +108,7 @@ export class ChatGptAuth {
     });
     if (!res.ok) {
       const reason = res.status === 429 ? "OpenAI is limiting requests. Try again in a minute." : "Sign in to ChatGPT again under Settings → Providers.";
-      throw new ChatGptAuthError(`ChatGPT refused to refresh Staf's sign-in (HTTP ${res.status}). ${reason}`);
+      throw new ChatGptAuthError(`ChatGPT refused to refresh Skishes' sign-in (HTTP ${res.status}). ${reason}`);
     }
     const next = (await res.json()) as Partial<SavedTokens>;
     if (!next.access_token) throw new ChatGptAuthError("ChatGPT's token refresh returned no access token.");
@@ -178,7 +178,7 @@ export class ChatGptAuth {
   }
 }
 
-/** The claims of a JWT, without checking its signature. Staf only reads its own tokens. */
+/** The claims of a JWT, without checking its signature. Skishes only reads its own tokens. */
 function claims(token: string): Record<string, unknown> {
   try {
     return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;

@@ -45,9 +45,9 @@ import {
   type SkillSummary,
   type SetSecretRequest,
   type LocalSpeechVoice,
-  type StafToolId,
-  StafApiError,
-  StafClient,
+  type SkishesToolId,
+  SkishesApiError,
+  SkishesClient,
   type StreamEvent,
   type SubscribePushRequest,
   type TestPushResponse,
@@ -58,7 +58,7 @@ import {
   type UpdateSettingsPatch,
   type UpdateStatus,
   type UserPreferences,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
@@ -198,8 +198,8 @@ export type SettingsView =
   | { section: "logs" }
   | { section: "account" };
 
-const REOPEN_SETTINGS_KEY = "staf.reopenSettings";
-const ONBOARDING_KEY = "staf.onboarding";
+const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";
+const ONBOARDING_KEY = "skishes.onboarding";
 
 /** Opens this settings section once after the next page load, such as after an update restarts the host. */
 export function reopenSettingsAfterReload(section: "updates"): void {
@@ -226,14 +226,14 @@ export type AgentPanelView =
   | { mode: "create" }
   | { mode: "edit"; agentId: string; section: AgentPanelSection };
 
-export const api = new StafClient(location.origin, (input, init) => {
+export const api = new SkishesClient(location.origin, (input, init) => {
   const headers = new Headers(init?.headers);
   const scope = state.auth?.streamScope;
-  if (scope && !headers.has("x-staf-session")) headers.set("x-staf-session", scope);
+  if (scope && !headers.has("x-skishes-session")) headers.set("x-skishes-session", scope);
   return fetch(input, { ...init, headers });
 });
 
-const LAST_CHOICE_KEY = "staf.lastChoice";
+const LAST_CHOICE_KEY = "skishes.lastChoice";
 
 /** The provider, model, and level last picked for each agent in this browser. */
 type LastChoices = Record<string, Omit<Choice, "fast">>;
@@ -458,7 +458,7 @@ function setOnboarding(onboarding: State["onboarding"]): void {
 /** The agent that this browser last opened, or "" until the agent list names one. */
 function readSavedAgent(): string {
   try {
-    return localStorage.getItem("staf.agent") ?? "";
+    return localStorage.getItem("skishes.agent") ?? "";
   } catch {
     return "";
   }
@@ -466,8 +466,8 @@ function readSavedAgent(): string {
 
 function rememberAgent(agentId: string): void {
   try {
-    if (agentId) localStorage.setItem("staf.agent", agentId);
-    else localStorage.removeItem("staf.agent");
+    if (agentId) localStorage.setItem("skishes.agent", agentId);
+    else localStorage.removeItem("skishes.agent");
   } catch {
     // The choice still applies until the page reloads.
   }
@@ -482,7 +482,7 @@ function upsertThread(threads: ThreadSummary[], thread: ThreadSummary): ThreadSu
 }
 
 function report(error: unknown): void {
-  if (error instanceof StafApiError && error.status === 401) {
+  if (error instanceof SkishesApiError && error.status === 401) {
     void handleUnauthorized();
     return;
   }
@@ -867,7 +867,7 @@ function reloadMcp(): void {
 }
 
 function mcpErrorMessage(error: unknown): string {
-  if (error instanceof StafApiError && error.status === 401) report(error);
+  if (error instanceof SkishesApiError && error.status === 401) report(error);
   return errorMessage(error);
 }
 
@@ -1015,7 +1015,7 @@ export function searchSkillRegistries(query: string): Promise<SkillSearchRespons
 export async function deleteSkill(name: string): Promise<boolean> {
   const confirmed = await confirmAction({
     title: `Delete the skill ${name}?`,
-    body: "Staf turns it off for every agent and moves its folder to the trash folder on the host.",
+    body: "Skishes turns it off for every agent and moves its folder to the trash folder on the host.",
     confirmLabel: "Delete",
     danger: true,
   });
@@ -1277,7 +1277,7 @@ export async function uploadAgentAvatar(agentId: string, image: Blob): Promise<s
     await loadAgents();
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : "Staf could not save the picture.";
+    return error instanceof Error ? error.message : "Skishes could not save the picture.";
   }
 }
 
@@ -1338,7 +1338,7 @@ export async function clearAgentFeed(agentId: string): Promise<void> {
   try {
     await api.clearFeed(agentId);
   } catch (error) {
-    if (error instanceof StafApiError && error.status === 401) report(error);
+    if (error instanceof SkishesApiError && error.status === 401) report(error);
     throw error;
   }
   if (state.connection !== "open" && state.feeds[agentId]) await loadFeed(agentId);
@@ -1528,7 +1528,7 @@ export async function saveAgentMemorySettings(
 
 export async function saveAgentTools(
   agentId: string,
-  tools: Partial<Record<StafToolId, boolean>>,
+  tools: Partial<Record<SkishesToolId, boolean>>,
 ): Promise<boolean> {
   try {
     await api.updateAgent(agentId, { tools });
@@ -1624,7 +1624,7 @@ export async function getAppSource(agentId: string, slug: string): Promise<AppSo
 }
 
 /**
- * Saves the person's edit of an app's page. Returns false if Staf refused it, such as when
+ * Saves the person's edit of an app's page. Returns false if Skishes refused it, such as when
  * the agent changed the page after `baseVersion`, and shows why.
  */
 /** Saves an app's source. Returns null on success, or the message to show in the editor. */
@@ -1633,7 +1633,7 @@ export async function saveAppSource(agentId: string, slug: string, html: string,
     storeApp(await api.saveAppSource(agentId, slug, { html, baseVersion }));
     return null;
   } catch (error) {
-    if (error instanceof StafApiError && error.status === 401) {
+    if (error instanceof SkishesApiError && error.status === 401) {
       report(error);
       return "Sign in again to save.";
     }
@@ -2167,7 +2167,7 @@ export async function loadAuthStatus(): Promise<AuthStatus | null> {
   } catch (error) {
     set({
       connection: "offline",
-      bootError: error instanceof Error ? error.message : "Could not reach Staf.",
+      bootError: error instanceof Error ? error.message : "Could not reach Skishes.",
     });
     return null;
   }
@@ -2487,7 +2487,7 @@ function reportPresenceNow(threadId: string | null, keepalive = false): void {
     void fetch(`${location.origin}/api/push/presence`, {
       method: "POST",
       keepalive: true,
-      headers: { "content-type": "application/json", "x-staf-client": "1" },
+      headers: { "content-type": "application/json", "x-skishes-client": "1" },
       body: JSON.stringify({ clientId: TAB_CLIENT_ID, threadId }),
     }).catch(() => {});
     return;

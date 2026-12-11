@@ -1,9 +1,9 @@
-import { callTool } from "./fixtures/staf-tools.ts";
+import { callTool } from "./fixtures/skishes-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type StreamEvent } from "@staf/protocol";
+import { SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -67,8 +67,8 @@ class GateHarness implements HarnessAdapter {
 }
 
 function startWith(harnesses: HarnessAdapter[], options: { allowedHosts?: string[] } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "staf-sec-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-sec-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
@@ -78,12 +78,12 @@ function startWith(harnesses: HarnessAdapter[], options: { allowedHosts?: string
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, url, client: new StafClient(url) };
+  return { app, paths, url, client: new SkishesClient(url) };
 }
 
 describe("SecretStore", () => {
   test("persists secrets with 0600 permissions, redacts hints, and supports one-use ephemeral refs", () => {
-    const dir = mkdtempSync(join(tmpdir(), "staf-secretstore-"));
+    const dir = mkdtempSync(join(tmpdir(), "skishes-secretstore-"));
     const file = join(dir, "secrets.json");
     const store = new SecretStore(file);
 
@@ -109,7 +109,7 @@ describe("SecretStore", () => {
       label: "Temp token",
       value: "ephemeral-secret-abc",
     });
-    expect(ref.startsWith("staf_sec_")).toBe(true);
+    expect(ref.startsWith("skishes_sec_")).toBe(true);
     expect(store.redeemEphemeralRef(ref, "t-other")).toBeNull();
     expect(store.redeemEphemeralRef(ref, "t-1")).toBe("ephemeral-secret-abc");
     expect(store.redeemEphemeralRef(ref, "t-1")).toBeNull();
@@ -144,7 +144,7 @@ describe("Private secret requests and native approvals", () => {
     // The tool call waits until the person submits the private card.
     const secretCallPromise = callTool(turn, "request_secret", {
       title: "Gmail OAuth credentials",
-      reason: "Staf needs your Google Cloud OAuth client ID and secret to connect Gmail.",
+      reason: "Skishes needs your Google Cloud OAuth client ID and secret to connect Gmail.",
       url: "https://console.cloud.google.com/apis/credentials",
       fields: [
         {
@@ -177,7 +177,7 @@ describe("Private secret requests and native approvals", () => {
     expect(pendingReq.kind).toBe("secret");
     expect(pendingReq.status).toBe("pending");
 
-    // Submit the private card values directly to Staf's host.
+    // Submit the private card values directly to Skishes' host.
     const submitted = await client.submitSecretRequest(pendingReq.id, {
       values: {
         client_id: "test-oauth-client-id-1234567890",
@@ -198,7 +198,7 @@ describe("Private secret requests and native approvals", () => {
     expect(parsed.savedKeys).toEqual(["gmail.client_id", "gmail.client_secret"]);
     expect(parsed.fields.client_secret.savedKey).toBe("gmail.client_secret");
     expect(parsed.fields.client_secret.hint).toBe("••••4321");
-    expect(parsed.fields.one_time_code.secretRef).toMatch(/^staf_sec_/);
+    expect(parsed.fields.one_time_code.secretRef).toMatch(/^skishes_sec_/);
 
     // Host secret store has the real values, while API & list_secrets expose only metadata.
     expect(app.secrets.getValue("gmail.client_secret")).toBe("test-private-gmail-secret-4321");
@@ -361,7 +361,7 @@ describe("Private secret requests and native approvals", () => {
 
     const setPassword = await fetch(`${url}/api/auth/me`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-staf-client": "test" },
+      headers: { "content-type": "application/json", "x-skishes-client": "test" },
       body: JSON.stringify({ newPassword: "owner-test-password" }),
     });
     expect(setPassword.status).toBe(200);
@@ -380,10 +380,10 @@ describe("Private secret requests and native approvals", () => {
 
 describe("requests travel with their page of messages", () => {
   test("the newest page leaves out answered requests from older pages, and an older page brings them", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-request-pages-"));
-    const app = createTestApp({ paths: resolvePaths({ STAF_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake" });
+    const home = mkdtempSync(join(tmpdir(), "skishes-request-pages-"));
+    const app = createTestApp({ paths: resolvePaths({ SKISHES_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake" });
     apps.push(app);
-    const client = new StafClient(app.url.href.replace(/\/$/, ""));
+    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
     const thread = await client.createThread();
     const add = (text: string) => app.store.addMessage({ threadId: thread.id, role: "assistant", text, status: "complete" });
     const request = (id: string, messageId: string | null) => app.store.createPendingRequest({

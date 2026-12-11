@@ -2,7 +2,7 @@ import { ComputerService } from "./computers/service.ts";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
-import { MODEL_PROVIDER_IDS } from "@staf/protocol";
+import { MODEL_PROVIDER_IDS } from "@skishes/protocol";
 import { Agents, migrateLegacyAgentsLayout, migrateMemoryDefaults } from "./agents.ts";
 import { Apps } from "./apps.ts";
 import { SkillInstaller } from "./skill-install.ts";
@@ -47,7 +47,7 @@ import { SecretStore } from "./secrets.ts";
 import { SpeechWorker } from "./speech-setup.ts";
 import { BUILD, RELEASE_KEY } from "./build.ts";
 import { SERVICE_ENV } from "./service.ts";
-import { StafTools } from "./staf-tools.ts";
+import { SkishesTools } from "./skishes-tools.ts";
 import { DEFAULT_PERSON_ID, Store } from "./store.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
 import { HostLog } from "./host-log.ts";
@@ -90,7 +90,7 @@ export interface AppOptions {
   pushTimeoutMs?: number;
   /** How long a scheduled script may run. Tests shorten it. */
   scriptTimeoutMs?: number;
-  /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and STAF_ALLOW_UNSANDBOXED_SCRIPTS allow. */
+  /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and SKISHES_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
   /** Replaces parts of the updater, such as its build, release server, and restart. Tests and checks set them. */
   updates?: Partial<Omit<UpdaterOptions, "store" | "home">>;
@@ -158,7 +158,7 @@ export function createApp(options: AppOptions): App {
   const publicUrl =
     options.publicUrl !== undefined
       ? options.publicUrl
-        ? resolvePublicUrl({ STAF_PUBLIC_URL: options.publicUrl })
+        ? resolvePublicUrl({ SKISHES_PUBLIC_URL: options.publicUrl })
         : null
       : resolvePublicUrl(process.env);
   const allowedHostSet = new Set<string>(resolveAllowedHosts(process.env));
@@ -194,13 +194,13 @@ export function createApp(options: AppOptions): App {
         ...loopOptions,
         provider: new ApiModelProvider(id, providerSettings),
       })),
-      // STAF_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
+      // SKISHES_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
       ...(options.harnessOverride === "fake"
-        ? [new FakeHarness({ delayMs: 40, ...(process.env.STAF_FAKE_FAIL ? { fail: process.env.STAF_FAKE_FAIL } : {}) })]
+        ? [new FakeHarness({ delayMs: 40, ...(process.env.SKISHES_FAKE_FAIL ? { fail: process.env.SKISHES_FAKE_FAIL } : {}) })]
         : []),
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
-  // New agents use ChatGPT, or the first provider when Staf runs on test fakes.
+  // New agents use ChatGPT, or the first provider when Skishes runs on test fakes.
   const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
   moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
   agents.assignMissingAvatars();
@@ -243,7 +243,7 @@ export function createApp(options: AppOptions): App {
     options.harnessOverride ?? null,
     memory,
     requests,
-    () => stafTools,
+    () => skishesTools,
     apps,
     log,
     skills,
@@ -252,7 +252,7 @@ export function createApp(options: AppOptions): App {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
     runTokens,
     getServerUrl: () => serverUrl,
-    stafHome: paths.home,
+    skishesHome: paths.home,
     ...(options.scriptRunner ? { scriptRunner: options.scriptRunner } : {}),
     ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
@@ -282,11 +282,11 @@ export function createApp(options: AppOptions): App {
   if (!isLoopbackHost(options.hostname) && !auth.isAuthRequired()) {
     store.close();
     throw new Error(
-      `Refusing to listen on ${options.hostname} without a password. Start Staf locally on 127.0.0.1 first, set a password in Settings -> Account, and then restart with STAF_HOST=${options.hostname}.`,
+      `Refusing to listen on ${options.hostname} without a password. Start Skishes locally on 127.0.0.1 first, set a password in Settings -> Account, and then restart with SKISHES_HOST=${options.hostname}.`,
     );
   }
 
-  const stafTools = new StafTools({
+  const skishesTools = new SkishesTools({
     store,
     agents,
     apps,
@@ -305,16 +305,16 @@ export function createApp(options: AppOptions): App {
     mcpConnections,
     skills,
   });
-  const mcp = new McpServer(runTokens, stafTools);
+  const mcp = new McpServer(runTokens, skishesTools);
   const updater = new Updater({
     store,
     home: paths.home,
     build: BUILD,
     publicKey: RELEASE_KEY,
-    baseUrl: process.env.STAF_UPDATE_BASE,
+    baseUrl: process.env.SKISHES_UPDATE_BASE,
     service: process.env[SERVICE_ENV] || null,
-    disabled: process.env.STAF_DISABLE_UPDATES === "1",
-    // SIGTERM runs the same shutdown as a person stopping Staf. The short wait lets the
+    disabled: process.env.SKISHES_DISABLE_UPDATES === "1",
+    // SIGTERM runs the same shutdown as a person stopping Skishes. The short wait lets the
     // web app read the "restarting" step first.
     restart: () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 500),
     // Only the host owner (the default person) sees updates.
@@ -386,7 +386,7 @@ export function createApp(options: AppOptions): App {
       updater.stop();
       push.stop();
       connections.stop();
-      requests.cancelAll("Staf is shutting down.");
+      requests.cancelAll("Skishes is shutting down.");
       // Stop the scheduler first, so that no tick starts a summary after the turns stop.
       await scheduler.stop();
       await chat.stopAll();

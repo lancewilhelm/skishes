@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ComputerSetup } from "@staf/protocol";
+import type { ComputerSetup } from "@skishes/protocol";
 
 const SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
 const packagePlans = {
@@ -57,7 +57,7 @@ export class ComputerInstaller {
         state: "unsupported",
         reason: process.platform === "linux"
           ? "Package installation from Labs is available on Debian and Arch Linux. Install Chromium, Xvfb, and bubblewrap on this host to use an existing runtime."
-          : "Agent computers run on a Linux Staf host.",
+          : "Agent computers run on a Linux Skishes host.",
       };
     }
     return this.failure
@@ -83,7 +83,7 @@ export async function installComputerPackages(interactive: boolean): Promise<voi
   if (!plan) throw new Error("Install Chromium, Xvfb, and bubblewrap on a supported Linux host.");
   const root = process.getuid?.() === 0;
   const sudo = root ? [] : ["/usr/bin/sudo", ...(interactive ? [] : ["-n"]), "--"];
-  const privilegeError = "Package installation needs administrator access on the Staf host. Run staf computer install there to authorize it.";
+  const privilegeError = "Package installation needs administrator access on the Skishes host. Run skishes computer install there to authorize it.";
 
   for (const command of plan.commands(plan.packages)) {
     let proc;
@@ -109,5 +109,5 @@ export async function installComputerPackages(interactive: boolean): Promise<voi
     const detail = stderr.trim().split("\n").slice(-4).join(" ").slice(0, 700);
     throw new Error(`The host package manager exited with code ${code}.${detail ? ` ${detail}` : ""}`);
   }
-  if (!computerPrograms()) throw new Error("Package installation finished. Staf still cannot find Chromium, Xvfb, or bubblewrap.");
+  if (!computerPrograms()) throw new Error("Package installation finished. Skishes still cannot find Chromium, Xvfb, or bubblewrap.");
 }

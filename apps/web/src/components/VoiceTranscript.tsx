@@ -1,4 +1,4 @@
-import type { Message } from "@staf/protocol";
+import type { Message } from "@skishes/protocol";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatElapsedVerbose } from "../sidebar.ts";
 import { api } from "../store.ts";
@@ -17,7 +17,7 @@ export function useVoiceTranscript(threadId: string, callId: string, messages: r
     void api.getVoiceTranscript(threadId, callId).then((result) => {
       if (!closed) setStored(result);
     }, () => {
-      if (!closed) setError("Staf could not load the full transcript.");
+      if (!closed) setError("Skishes could not load the full transcript.");
     });
     return () => { closed = true; };
   }, [threadId, callId, open, hasMessages]);

@@ -14,49 +14,49 @@ import { service } from "./service.ts";
 const HELP = `${versionText()}: a personal agent host
 
 Usage:
-  staf serve                 Run the host and the web app
-  staf service [install|uninstall|status]
+  skishes serve                 Run the host and the web app
+  skishes service [install|uninstall|status]
                              Keep the host running with launchd (macOS) or systemd (Linux)
-  staf update [status|check|apply|rollback] [--channel dev|stable]
+  skishes update [status|check|apply|rollback] [--channel dev|stable]
                              Check for a new build, install it and restart, or go back to
                              the previous build (the host owner turns updates on in Settings)
-  staf doctor                Check the service, remote access, providers, and script sandbox
-  staf computer install      Install the optional agent computer packages on a Linux host
-  staf ask "question"        Ask one question and print the answer
+  skishes doctor                Check the service, remote access, providers, and script sandbox
+  skishes computer install      Install the optional agent computer packages on a Linux host
+  skishes ask "question"        Ask one question and print the answer
                              --agent <id>     pick an agent
-                             --harness <id>   choose a provider shown by staf status
+                             --harness <id>   choose a provider shown by skishes status
                              --model <id>     use another model
                              --effort <level> reasoning level, such as low or high
                              --fast, --no-fast  turn fast mode on or off (it costs more)
                              --thread <id>    continue a conversation
-  staf chat [thread-id]      Chat in the terminal (takes the same options, except --thread)
-  staf threads               List conversations
-  staf memory [list|add|...] View and edit an agent's saved memory and proposals
-  staf status                Show whether the host and providers are ready
-  staf auth [whoami|login|logout]  Sign the CLI in or out when household sign-in is enabled
-  staf login chatgpt         Sign Staf's agent loop in to ChatGPT
-  staf tool <name> [json]    Call an enabled Staf tool (used by scheduled workspace scripts)
+  skishes chat [thread-id]      Chat in the terminal (takes the same options, except --thread)
+  skishes threads               List conversations
+  skishes memory [list|add|...] View and edit an agent's saved memory and proposals
+  skishes status                Show whether the host and providers are ready
+  skishes auth [whoami|login|logout]  Sign the CLI in or out when household sign-in is enabled
+  skishes login chatgpt         Sign Skishes' agent loop in to ChatGPT
+  skishes tool <name> [json]    Call an enabled Skishes tool (used by scheduled workspace scripts)
 
 Environment:
-  STAF_HOME           Data folder (default ~/.staf)
-  STAF_HOST           Listen address (default 127.0.0.1; non-loopback requires a password)
-  STAF_PORT           Port for the host (default 4280)
-  STAF_PUBLIC_URL     External HTTPS address (for example https://mac.tail123.ts.net)
-  STAF_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy
-  STAF_URL            Address that CLI commands use to reach the host
-  STAF_HARNESS        Run every thread on one provider, for example "fake" for offline work
-  STAF_ALLOW_UNSANDBOXED_SCRIPTS
+  SKISHES_HOME           Data folder (default ~/.skishes)
+  SKISHES_HOST           Listen address (default 127.0.0.1; non-loopback requires a password)
+  SKISHES_PORT           Port for the host (default 4280)
+  SKISHES_PUBLIC_URL     External HTTPS address (for example https://mac.tail123.ts.net)
+  SKISHES_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy
+  SKISHES_URL            Address that CLI commands use to reach the host
+  SKISHES_HARNESS        Run every thread on one provider, for example "fake" for offline work
+  SKISHES_ALLOW_UNSANDBOXED_SCRIPTS
                       Set to 1 to run scheduled scripts with your user account's access
                       when the platform has no working script sandbox
-  STAF_GOOGLE_API_BASE
+  SKISHES_GOOGLE_API_BASE
                       Send Google sign-in and API calls to this address instead of Google,
                       for testing against a fake Google server
-  STAF_DISABLE_UPDATES
+  SKISHES_DISABLE_UPDATES
                       Set to 1 to turn the updater off, even when checks are on in Settings
-  STAF_VOICE_PORT     Optional port of the local speech process on 127.0.0.1
-  STAF_UPDATE_BASE    Read releases from this address instead of GitHub, for testing
+  SKISHES_VOICE_PORT     Optional port of the local speech process on 127.0.0.1
+  SKISHES_UPDATE_BASE    Read releases from this address instead of GitHub, for testing
                       against a fake release server
-  STAF_DISCORD_API_BASE, STAF_SLACK_API_BASE
+  SKISHES_DISCORD_API_BASE, SKISHES_SLACK_API_BASE
                       Send Discord or Slack bot traffic to this address instead, for testing
                       against a fake Discord or Slack server
 `;
@@ -68,17 +68,17 @@ async function serve(): Promise<number> {
     paths,
     hostname: resolveHost(),
     port: resolvePort(),
-    harnessOverride: process.env.STAF_HARNESS ?? null,
-    googleApiBase: process.env.STAF_GOOGLE_API_BASE ?? null,
-    exaTestEndpoint: process.env.STAF_EXA_TEST_ENDPOINT || undefined,
-    discordApiBase: process.env.STAF_DISCORD_API_BASE ?? null,
-    slackApiBase: process.env.STAF_SLACK_API_BASE ?? null,
+    harnessOverride: process.env.SKISHES_HARNESS ?? null,
+    googleApiBase: process.env.SKISHES_GOOGLE_API_BASE ?? null,
+    exaTestEndpoint: process.env.SKISHES_EXA_TEST_ENDPOINT || undefined,
+    discordApiBase: process.env.SKISHES_DISCORD_API_BASE ?? null,
+    slackApiBase: process.env.SKISHES_SLACK_API_BASE ?? null,
     web,
     development: process.env.NODE_ENV !== "production",
   });
   captureConsole(app.log);
   app.log.record("info", "host", `${versionText()} started at ${app.url}`);
-  process.stdout.write(`Staf is running at ${app.url}\n`);
+  process.stdout.write(`Skishes is running at ${app.url}\n`);
   if (app.publicUrl) {
     process.stdout.write(`Public URL: ${app.publicUrl}\n`);
   }
@@ -93,8 +93,8 @@ async function serve(): Promise<number> {
   const shutdown = async () => {
     if (stopping) process.exit(1);
     stopping = true;
-    process.stdout.write("Stopping Staf…\n");
-    app.log.record("info", "host", "Staf is stopping.");
+    process.stdout.write("Stopping Skishes…\n");
+    app.log.record("info", "host", "Skishes is stopping.");
     await app.stop();
     process.exit(0);
   };
@@ -109,7 +109,7 @@ async function main(argv: string[]): Promise<number> {
     case "__computer-worker":
       return (await import("./computers/worker.ts")).runComputerWorker(args);
     case "computer":
-      if (args.length !== 1 || args[0] !== "install") throw new Error("Run staf computer install on the Linux host.");
+      if (args.length !== 1 || args[0] !== "install") throw new Error("Run skishes computer install on the Linux host.");
       await (await import("./computers/install.ts")).installComputerPackages(true);
       process.stdout.write("Agent computer packages are installed.\n");
       return 0;

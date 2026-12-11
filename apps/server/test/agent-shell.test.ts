@@ -9,7 +9,7 @@ import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 const CONFINED = TEST_SCRIPT_RUNNER.kind === "mac-sandbox" || TEST_SCRIPT_RUNNER.kind === "bubblewrap";
 
 function makeFolders() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "staf-shell-test-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "skishes-shell-test-")));
   const workspace = join(root, "workspace");
   const home = join(root, "home");
   mkdirSync(workspace);
@@ -123,7 +123,7 @@ describe("AgentShell output spilling and tempMount access", () => {
 
   test.if(CONFINED)("preserves multibyte UTF-8 across head boundaries and cannot be tricked by pre-created symlinks", async () => {
     const { root, workspace, home } = makeFolders();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "staf-spill-target-")));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "skishes-spill-target-")));
     const victim = join(outside, "victim.txt");
     writeFileSync(victim, "untouched");
     const shell = new AgentShell(
@@ -183,7 +183,7 @@ describe("AgentShell output spilling and tempMount access", () => {
 
   test("maps /tmp to tempDir when tempMount is set and blocks traversal and symlink escapes", async () => {
     const { root, workspace, home } = makeFolders();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "staf-outside-")));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "skishes-outside-")));
     const shell = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [], network: false });
     try {
       const folders = shell.paths();

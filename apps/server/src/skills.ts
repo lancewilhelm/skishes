@@ -1,19 +1,19 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
-import type { SkillDetail, SkillSource, SkillSummary } from "@staf/protocol";
+import type { SkillDetail, SkillSource, SkillSummary } from "@skishes/protocol";
 
 // A skill is a folder with a SKILL.md file, in the Agent Skills format (agentskills.io):
 // YAML frontmatter with a name and a description, then Markdown instructions. The folder
 // can also hold scripts, references, and assets. Each person has one library, in
-// ~/.staf/people/<person-id>/skills/<name>/, and turns skills on for each agent. The library's
+// ~/.skishes/people/<person-id>/skills/<name>/, and turns skills on for each agent. The library's
 // .sources.json records where installed skills came from.
 
 export const SKILL_FILE = "SKILL.md";
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const NAME_LENGTH = 64;
 const DESCRIPTION_LENGTH = 1024;
-/** The largest SKILL.md that Staf saves. A loaded skill stays in the context for the rest of the conversation. */
+/** The largest SKILL.md that Skishes saves. A loaded skill stays in the context for the rest of the conversation. */
 export const SKILL_TEXT_LENGTH = 100_000;
 const FILE_BYTES = 1024 * 1024;
 /** The most that one skill's files may hold in all. */
@@ -114,7 +114,7 @@ export interface SkillUpload {
 export class SkillLibrary {
   constructor(private readonly peopleRoot: string, private readonly trashRoot: string) {}
 
-  /** The person's skills folder. Staf makes it on first use, so that sandboxes can mount it. */
+  /** The person's skills folder. Skishes makes it on first use, so that sandboxes can mount it. */
   dir(personId: string): string {
     const dir = join(this.peopleRoot, personId, "skills");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -231,7 +231,7 @@ export class SkillLibrary {
     return this.get(personId, name)!;
   }
 
-  /** Moves a skill's folder to Staf's trash folder. */
+  /** Moves a skill's folder to Skishes' trash folder. */
   remove(personId: string, name: string): void {
     const folder = this.existing(personId, name);
     const trash = join(this.trashRoot, "skills");
@@ -477,7 +477,7 @@ export function skillsInstructions(skills: readonly SkillSummary[]): string {
   return [...guidance, "<available_skills>", ...lines, "</available_skills>", ...note].join("\n");
 }
 
-/** The text that Staf adds before a message that invokes skills, with each skill's instructions. */
+/** The text that Skishes adds before a message that invokes skills, with each skill's instructions. */
 export function invokedSkillsNote(skills: readonly SkillDetail[], folderOf: (name: string) => string): string {
   const blocks = skills.map((skill) => {
     const files = skill.files.length
@@ -486,5 +486,5 @@ export function invokedSkillsNote(skills: readonly SkillDetail[], folderOf: (nam
     return `<skill name="${skill.name}" folder="${folderOf(skill.name)}">\n${skill.content.trim()}\n</skill>${files}`;
   });
   const names = skills.map((skill) => `"${skill.name}"`).join(", ");
-  return `[Staf: the person invoked the skill${skills.length === 1 ? "" : "s"} ${names} in this message. Follow ${skills.length === 1 ? "it" : "them"} for this request. ${skills.length === 1 ? "Its instructions are" : "Their instructions are"} below, so you do not need to load ${skills.length === 1 ? "it" : "them"} again.]\n\n${blocks.join("\n\n")}`;
+  return `[Skishes: the person invoked the skill${skills.length === 1 ? "" : "s"} ${names} in this message. Follow ${skills.length === 1 ? "it" : "them"} for this request. ${skills.length === 1 ? "Its instructions are" : "Their instructions are"} below, so you do not need to load ${skills.length === 1 ? "it" : "them"} again.]\n\n${blocks.join("\n\n")}`;
 }

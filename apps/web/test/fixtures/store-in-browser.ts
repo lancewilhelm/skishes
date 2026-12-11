@@ -8,7 +8,7 @@
 //   slow and holds older data. While they wait, the stream reconnects and says "ready" again.
 // - mcp-signout: the owner session changes while previous MCP requests are still in flight.
 
-import { DEFAULT_PREFERENCES } from "@staf/protocol";
+import { DEFAULT_PREFERENCES } from "@skishes/protocol";
 
 const scenario = process.argv[2] ?? "startup";
 const SLOW_MS = 150;
@@ -16,7 +16,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const storage = new Map<string, string>();
 Object.assign(globalThis, {
-  location: { origin: "http://staf.test", pathname: "/t/t1", search: "", replace() {} },
+  location: { origin: "http://skishes.test", pathname: "/t/t1", search: "", replace() {} },
   history: { pushState() {}, replaceState() {} },
   localStorage: {
     getItem: (key: string) => storage.get(key) ?? null,

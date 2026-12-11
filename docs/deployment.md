@@ -1,60 +1,60 @@
-# Running Staf
+# Running Skishes
 
-This guide covers where Staf keeps its files, how to run it, and how to keep it running
+This guide covers where Skishes keeps its files, how to run it, and how to keep it running
 as a service. Sections marked **Planned** describe work that is not built yet.
 
 ## Where files live
 
-Staf keeps all of its data in one folder, `~/.staf` by default. Set `STAF_HOME` to use a
+Skishes keeps all of its data in one folder, `~/.skishes` by default. Set `SKISHES_HOME` to use a
 different folder, for example on a server's data disk.
 
 | Path | Contents | Written by |
 |---|---|---|
-| `staf.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, preferences, and Discord and Slack connections (SQLite) | Staf |
-| `secrets.json` | Person-scoped credentials, OAuth tokens, and Discord and Slack bot tokens (mode `0600`) | Staf |
-| `cli-session.json` | Saved CLI bearer token when sign-in is enabled (mode `0600`) | Staf CLI |
-| `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Staf |
-| `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Staf |
-| `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions | You and Staf |
+| `skishes.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, preferences, and Discord and Slack connections (SQLite) | Skishes |
+| `secrets.json` | Person-scoped credentials, OAuth tokens, and Discord and Slack bot tokens (mode `0600`) | Skishes |
+| `cli-session.json` | Saved CLI bearer token when sign-in is enabled (mode `0600`) | Skishes CLI |
+| `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Skishes |
+| `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Skishes |
+| `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions | You and Skishes |
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
-| `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Staf's own loop, where packages that it installs stay | The agent |
-| `logs/staf.log` | Output of the host when it runs as a service (`staf service install`) | Staf |
-| `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Staf keeps about the last 2 MB. | Staf |
-| `speech/` | Installed local speech models, Python environment, and setup log | Staf |
-| `updates/` | A downloaded update while Staf installs it | Staf |
-| `backups/before-<version>/staf.db` | A copy of the database made just before updating to that version | Staf |
-| `bin/staf` | Executable shim placed on `PATH` during scheduled workspace script runs | Staf |
-| `auth/chatgpt.json` | The ChatGPT sign-in of Staf's own agent loop (mode `0600`) | Staf |
-| `auth/providers.json` | API keys and settings for Staf's model providers (mode `0600`) | Staf |
-| `people/<person-id>/command-access.json` | Optional grants for commands in Staf's own loop | You |
-| `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Staf |
+| `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Skishes' own loop, where packages that it installs stay | The agent |
+| `logs/skishes.log` | Output of the host when it runs as a service (`skishes service install`) | Skishes |
+| `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Skishes keeps about the last 2 MB. | Skishes |
+| `speech/` | Installed local speech models, Python environment, and setup log | Skishes |
+| `updates/` | A downloaded update while Skishes installs it | Skishes |
+| `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version | Skishes |
+| `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
+| `auth/chatgpt.json` | The ChatGPT sign-in of Skishes' own agent loop (mode `0600`) | Skishes |
+| `auth/providers.json` | API keys and settings for Skishes' model providers (mode `0600`) | Skishes |
+| `people/<person-id>/command-access.json` | Optional grants for commands in Skishes' own loop | You |
+| `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Skishes |
 
-Staf keeps model context in `staf.db` and deletes it when you delete its conversation.
+Skishes keeps model context in `skishes.db` and deletes it when you delete its conversation.
 
 ### Upgrading from the old runtimes
 
-At startup, Staf moves saved Codex and Antigravity assignments to **ChatGPT**,
+At startup, Skishes moves saved Codex and Antigravity assignments to **ChatGPT**,
 and old Claude Code assignments to **Claude Subscription**. The change applies to agents,
 feeds, threads, and scheduled tasks. The new provider starts with its own model settings.
-Staf keeps visible conversation history, files, and schedules. A migrated conversation
-gives its next answer the recent messages that Staf saved.
+Skishes keeps visible conversation history, files, and schedules. A migrated conversation
+gives its next answer the recent messages that Skishes saved.
 
 Before updating, open **Settings → Providers** and check that the provider you need is
 ready. Sign in to **ChatGPT** separately from your old Codex sign-in. **Claude
 Subscription** uses Claude Code 2.1.337 or newer, signed in under the account running
-Staf. If a replacement needs setup after the upgrade, connect it or choose another ready
+Skishes. If a replacement needs setup after the upgrade, connect it or choose another ready
 provider in the conversation or task.
 
 The upgrade leaves old transcripts in `harness/codex/`, `harness/antigravity/`, and
 `~/.claude/projects/`. Treat these folders like private backups. To be able to revert
-provider assignments in agent files as well as the database, back up the whole Staf
+provider assignments in agent files as well as the database, back up the whole Skishes
 data folder before installing the upgrade.
 
 ### Backups
 
-Stop Staf, then copy the whole `STAF_HOME` folder. That captures conversations, agents,
+Stop Skishes, then copy the whole `SKISHES_HOME` folder. That captures conversations, agents,
 workspaces, and integration credentials. To restore on the same machine, copy it back
-before starting Staf. When moving to a new machine, leave out legacy `harness/` data,
+before starting Skishes. When moving to a new machine, leave out legacy `harness/` data,
 `bin/`, `speech/`, and `cli-session.json`. Sign in to the providers again on the
 destination. Keep the source host stopped so that both copies do not run the same
 scheduled tasks.
@@ -62,16 +62,16 @@ scheduled tasks.
 ## Running on your Mac today
 
 ```sh
-./dist/staf serve
+./dist/skishes serve
 ```
 
-Sign Staf in to ChatGPT under **Settings → Providers** in the web app, or with
-`./dist/staf login chatgpt`. Follow the device-code instructions in your browser.
+Sign Skishes in to ChatGPT under **Settings → Providers** in the web app, or with
+`./dist/skishes login chatgpt`. Follow the device-code instructions in your browser.
 
-Staf listens on `http://127.0.0.1:4280`. While only the host owner exists with no
+Skishes listens on `http://127.0.0.1:4280`. While only the host owner exists with no
 password set, loopback requests sign in automatically. Once you set a password in
-**Settings → Account** or add another household member in **Settings → People**, Staf
-requires sign-in for both the web app and the CLI (`staf auth login`). It stops when you
+**Settings → Account** or add another household member in **Settings → People**, Skishes
+requires sign-in for both the web app and the CLI (`skishes auth login`). It stops when you
 close the terminal. To keep it running, see [An always-on server](#an-always-on-server).
 
 Sign out on a shared computer to end that browser session in all of its tabs.
@@ -82,95 +82,95 @@ that account’s previous sessions.
 
 ## An always-on server
 
-Scheduled tasks run only while the host runs. Run Staf as a service so that it starts at
+Scheduled tasks run only while the host runs. Run Skishes as a service so that it starts at
 login and restarts after a crash.
 
-ChatGPT and API providers connect directly from Staf. Install Claude Code on the host
+ChatGPT and API providers connect directly from Skishes. Install Claude Code on the host
 if you want to use Claude Subscription.
 
 ### Mac (a Mac mini, or your Mac)
 
 ```sh
-./dist/staf service install     # start now, at every login, and after a crash
-./dist/staf service status      # installed, running, and the process ID
-./dist/staf service uninstall   # stop it and remove the launchd file
+./dist/skishes service install     # start now, at every login, and after a crash
+./dist/skishes service status      # installed, running, and the process ID
+./dist/skishes service uninstall   # stop it and remove the launchd file
 ```
 
-`staf service install` writes a launchd agent to
-`~/Library/LaunchAgents/dev.staf.host.plist` and loads it. The agent runs `staf serve`
+`skishes service install` writes a launchd agent to
+`~/Library/LaunchAgents/dev.skishes.host.plist` and loads it. The agent runs `skishes serve`
 with these settings:
 
-- **Program.** It runs the same Staf that you ran `install` with. For `dist/staf`, that is
+- **Program.** It runs the same Skishes that you ran `install` with. For `dist/skishes`, that is
   the binary's full path. From source (`bun apps/server/src/main.ts service install`), it
   is Bun with that checkout's `main.ts`, so the service keeps using that checkout. If you
   move or rebuild the binary somewhere else, run `install` again.
-- **Environment.** It copies `STAF_HOME`, `STAF_HOST`, `STAF_PORT`, `STAF_PUBLIC_URL`,
-  `STAF_ALLOWED_HOSTS`, `STAF_ALLOW_UNSANDBOXED_SCRIPTS`, `STAF_DISABLE_UPDATES`, and
-  `STAF_UPDATE_BASE` from your terminal when they are set. To change one, set it and run
-  `install` again. It also sets `STAF_SERVICE=launchd`, which tells Staf that launchd starts
+- **Environment.** It copies `SKISHES_HOME`, `SKISHES_HOST`, `SKISHES_PORT`, `SKISHES_PUBLIC_URL`,
+  `SKISHES_ALLOWED_HOSTS`, `SKISHES_ALLOW_UNSANDBOXED_SCRIPTS`, `SKISHES_DISABLE_UPDATES`, and
+  `SKISHES_UPDATE_BASE` from your terminal when they are set. To change one, set it and run
+  `install` again. It also sets `SKISHES_SERVICE=launchd`, which tells Skishes that launchd starts
   it again after an update.
 - **PATH.** launchd's own `PATH` cannot find tools in places such as `~/.local/bin` or
   Homebrew, so the agent gets your terminal's `PATH` plus the usual system folders.
-- **Restarts.** launchd starts Staf again when it stops for any reason. launchd waits at
+- **Restarts.** launchd starts Skishes again when it stops for any reason. launchd waits at
   least 10 seconds between starts.
-- **Log.** Output goes to `logs/staf.log` in `STAF_HOME`. The file grows until you delete
+- **Log.** Output goes to `logs/skishes.log` in `SKISHES_HOME`. The file grows until you delete
   or truncate it.
 
 Running `install` again replaces the file and restarts the service, so it is safe to
-repeat. Do not also run `staf serve` in a terminal on the same port while the service is
+repeat. Do not also run `skishes serve` in a terminal on the same port while the service is
 running.
 
 A launchd agent runs only while the host owner is signed in to the Mac. On a Mac mini
 that might restart on its own, such as after a power cut, turn on automatic login for
 that account.
 
-For testing, three variables change what `staf service` touches: `STAF_SERVICE_LABEL`
-(default `dev.staf.host`), `STAF_LAUNCH_AGENTS_DIR` (default `~/Library/LaunchAgents`),
-and `STAF_LAUNCHCTL` (default `/bin/launchctl`).
+For testing, three variables change what `skishes service` touches: `SKISHES_SERVICE_LABEL`
+(default `dev.skishes.host`), `SKISHES_LAUNCH_AGENTS_DIR` (default `~/Library/LaunchAgents`),
+and `SKISHES_LAUNCHCTL` (default `/bin/launchctl`).
 
 ### Linux (a home server or desktop)
 
 ```sh
-staf service install     # start now, at boot when lingering is on, and after a crash
-staf service status      # installed, running, the process ID, and lingering
-staf service uninstall   # stop it and remove the unit file
+skishes service install     # start now, at boot when lingering is on, and after a crash
+skishes service status      # installed, running, the process ID, and lingering
+skishes service uninstall   # stop it and remove the unit file
 ```
 
-`staf service install` writes a systemd user unit to `~/.config/systemd/user/staf.service`,
-then runs `systemctl --user daemon-reload`, `enable staf.service`, and
-`restart staf.service`. The unit runs `staf serve` with the same program, settings, and
-`PATH` rules as the Mac service above (with `STAF_SERVICE=systemd`), restarts it 5 seconds after it stops for any
-reason (`Restart=always`), and appends its output to `logs/staf.log` in `STAF_HOME`.
+`skishes service install` writes a systemd user unit to `~/.config/systemd/user/skishes.service`,
+then runs `systemctl --user daemon-reload`, `enable skishes.service`, and
+`restart skishes.service`. The unit runs `skishes serve` with the same program, settings, and
+`PATH` rules as the Mac service above (with `SKISHES_SERVICE=systemd`), restarts it 5 seconds after it stops for any
+reason (`Restart=always`), and appends its output to `logs/skishes.log` in `SKISHES_HOME`.
 Running `install` again rewrites the unit and restarts the service with the new settings.
 
 A user service stops when its owner logs out, unless lingering is on for that account.
-`staf service status` says whether it is. To turn it on, run
+`skishes service status` says whether it is. To turn it on, run
 `sudo loginctl enable-linger $USER` once.
 
-For testing, `STAF_SERVICE_LABEL` (default `staf`), `STAF_SYSTEMD_USER_DIR` (default
-`~/.config/systemd/user`), `STAF_SYSTEMCTL`, and `STAF_LOGINCTL` change what `staf service`
+For testing, `SKISHES_SERVICE_LABEL` (default `skishes`), `SKISHES_SYSTEMD_USER_DIR` (default
+`~/.config/systemd/user`), `SKISHES_SYSTEMCTL`, and `SKISHES_LOGINCTL` change what `skishes service`
 touches.
 
 #### Install on another machine over SSH
 
 1. On your build machine, run `bun install --frozen-lockfile` in the checkout.
 2. Run `scripts/deploy.sh user@host`. The script builds for the host's Linux
-   architecture and installs the binary in `~/.local/bin/staf`. It only copies the binary.
+   architecture and installs the binary in `~/.local/bin/skishes`. It only copies the binary.
 3. On the Linux host, install `bubblewrap` for sandboxed commands and
    [scheduled scripts](automations.md#safety-limits-for-script-runs).
-4. Run `~/.local/bin/staf service install` as the account that will run Staf. To reach
-   it through Tailscale, set `STAF_PUBLIC_URL` when you run the install command.
-5. Run `~/.local/bin/staf login chatgpt` to sign in to ChatGPT. Follow the sign-in instructions in your browser. For Claude Subscription,
+4. Run `~/.local/bin/skishes service install` as the account that will run Skishes. To reach
+   it through Tailscale, set `SKISHES_PUBLIC_URL` when you run the install command.
+5. Run `~/.local/bin/skishes login chatgpt` to sign in to ChatGPT. Follow the sign-in instructions in your browser. For Claude Subscription,
    install Claude Code 2.1.337 or newer and run `claude auth login` as the service account.
-6. Run `~/.local/bin/staf doctor` to check the running service, owner password,
-   configured URL, provider sign-in, and script sandbox. Open Staf and try a chat
+6. Run `~/.local/bin/skishes doctor` to check the running service, owner password,
+   configured URL, provider sign-in, and script sandbox. Open Skishes and try a chat
    with the provider you signed in to.
 
-To update, use [Updating Staf](#updating-staf). You can also run the deploy script again
-and then run `systemctl --user restart staf.service` on the host. A binary from the deploy
+To update, use [Updating Skishes](#updating-skishes). You can also run the deploy script again
+and then run `systemctl --user restart skishes.service` on the host. A binary from the deploy
 script is a local build, which counts as dev build 0, so either channel replaces it with
-its next build. To check the new process, run `staf doctor`. If you change the public URL,
-port, or other service settings, rerun `staf service install` with those settings.
+its next build. To check the new process, run `skishes doctor`. If you change the public URL,
+port, or other service settings, rerun `skishes service install` with those settings.
 
 #### Optional packages for agent computers
 
@@ -180,7 +180,7 @@ fonts, and certificate packages through the host's package manager. On Arch Linu
 run the regular system update first if the package database is missing or stale.
 
 If the host needs administrator approval, open a terminal on that Linux machine and
-run `staf computer install`. Back in Labs, choose **Check packages**. Each agent can
+run `skishes computer install`. Back in Labs, choose **Check packages**. Each agent can
 then have Computer enabled in its [Tools settings](agents.md#agent-computers).
 Turning Labs off stops the browser and keeps the agent grants, packages, and profiles
 for the next time you enable it. An installation that you already requested can finish.
@@ -188,24 +188,24 @@ The first run that uses the tool starts the browser.
 
 ### Unraid (Planned)
 
-- Run Staf in a Docker container. Map an appdata share, such as `/mnt/user/appdata/staf`,
-  to `/data` and set `STAF_HOME=/data` so that data survives updates.
-- Sign in to ChatGPT from the Unraid terminal with `docker exec -it staf staf login chatgpt`.
+- Run Skishes in a Docker container. Map an appdata share, such as `/mnt/user/appdata/skishes`,
+  to `/data` and set `SKISHES_HOME=/data` so that data survives updates.
+- Sign in to ChatGPT from the Unraid terminal with `docker exec -it skishes skishes login chatgpt`.
 - Verify that bubblewrap can sandbox commands inside the container before supporting Unraid.
 
 ## Local voice calls
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Staf
-host. Make sure that the Staf service can find `uv` on its `PATH`.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Skishes
+host. Make sure that the Skishes service can find `uv` on its `PATH`.
 
-1. Sign in to Staf as the host owner. Turn on **Local voice calls** in
+1. Sign in to Skishes as the host owner. Turn on **Local voice calls** in
    **Settings → Labs**, then select **Open voice settings**.
 2. In **Settings → Voice**, select **Install speech on this host**. Wait for
-   **Local speech is ready**. Staf downloads Python packages, the Parakeet and
+   **Local speech is ready**. Skishes downloads Python packages, the Parakeet and
    Pocket TTS models, and Pocket TTS's 21 English preset voices (about 130 MB).
    It then tests both models. If setup fails, check `speech/setup.log` in the
-   Staf data folder and select **Retry speech setup**.
-3. Open Staf on localhost or over HTTPS. Select an agent's name in the header and
+   Skishes data folder and select **Retry speech setup**.
+3. Open Skishes on localhost or over HTTPS. Select an agent's name in the header and
    open **Voice**. Play a sample of any voice and select the one that you want.
    Each agent has its own voice.
 4. Under **During a call**, choose **Speak to interrupt** or **Tap to interrupt**.
@@ -222,11 +222,11 @@ host. Make sure that the Staf service can find `uv` on its `PATH`.
    select **Open transcript** to read the call. From there, **Continue in chat**
    takes you to the message box.
 
-When an update to Staf changes the speech worker, such as adding voices, **Settings →
-Voice** asks the host owner to run setup again. Staf reuses the files that it already
+When an update to Skishes changes the speech worker, such as adding voices, **Settings →
+Voice** asks the host owner to run setup again. Skishes reuses the files that it already
 downloaded and fetches only what is new.
 
-Staf saves the installed models and environment under `speech/` in its data
+Skishes saves the installed models and environment under `speech/` in its data
 folder. It starts the worker when a call or sample needs it and reuses the files
 after a restart.
 
@@ -236,7 +236,7 @@ Pocket TTS. Transcription uses the CPU. Select **CPU** to switch playback back.
 
 ### Use a manually managed worker
 
-From a Staf source checkout on the host, run the worker with `uv`.
+From a Skishes source checkout on the host, run the worker with `uv`.
 
 ```sh
 uv run scripts/local-voice.py --download
@@ -247,25 +247,25 @@ The first command downloads NVIDIA's [Parakeet TDT
 v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) through the
 [sherpa-onnx export](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8)
 and [Pocket TTS](https://kyutai-labs.github.io/pocket-tts/). It saves the Parakeet
-models and voice presets under `~/.cache/staf-voice` or
-`$XDG_CACHE_HOME/staf-voice`. Pocket TTS stores its weights in the Hugging Face
+models and voice presets under `~/.cache/skishes-voice` or
+`$XDG_CACHE_HOME/skishes-voice`. Pocket TTS stores its weights in the Hugging Face
 cache during setup and reads them offline when serving calls.
 Keep the second command running while you use calls. It listens at
-`127.0.0.1:8763`. Start Staf with `STAF_VOICE_PORT=8763`. If Staf runs as a
-service, rerun `staf service install` with that environment variable and your
+`127.0.0.1:8763`. Start Skishes with `SKISHES_VOICE_PORT=8763`. If Skishes runs as a
+service, rerun `skishes service install` with that environment variable and your
 existing service settings. To use another port, pass the same number to
-`--port` and `STAF_VOICE_PORT`.
+`--port` and `SKISHES_VOICE_PORT`.
 
 ## Command network access
 
-Staf's own loop gives sandboxed commands public HTTP and HTTPS access through a proxy
+Skishes' own loop gives sandboxed commands public HTTP and HTTPS access through a proxy
 when **Internet for commands** is on. The proxy blocks private networks, loopback, and
-addresses assigned to the Staf host.
+addresses assigned to the Skishes host.
 Commands that use `HTTP_PROXY` or `HTTPS_PROXY`, such as curl and npm, can reach public
 destinations. Programs that require a direct connection need full command access.
 
 To allow an agent to reach a service on another machine in your home network, create
-`people/<person-id>/command-access.json` under `~/.staf`. Use `default` for the host
+`people/<person-id>/command-access.json` under `~/.skishes`. Use `default` for the host
 owner's agents. List each service with its private IP address and port. For example:
 
 ```json
@@ -278,16 +278,16 @@ The grant applies to that person's agents when **Internet for commands** is on. 
 with networking off runs in the offline sandbox.
 
 **Full command access gives the person's agents the same file and network access as
-the Staf service account.** Those commands can read or change the host's files and
-credentials, including Staf data. If you want to grant that access, set `"fullAccess": true`
+the Skishes service account.** Those commands can read or change the host's files and
+credentials, including Skishes data. If you want to grant that access, set `"fullAccess": true`
 in the person's `command-access.json`. The grant takes effect on the next turn. Existing
 shell commands keep the access under which they started.
 
-## Updating Staf
+## Updating Skishes
 
-Each copy of Staf knows its version, its channel, and the commit that it was built from.
-`staf --version` prints all three, for example
-`Staf 0.2.0-dev.57+1a2b3c4 (dev, commit 1a2b3c4d5e6f)`.
+Each copy of Skishes knows its version, its channel, and the commit that it was built from.
+`skishes --version` prints all three, for example
+`Skishes 0.2.0-dev.57+1a2b3c4 (dev, commit 1a2b3c4d5e6f)`.
 
 ### Channels
 
@@ -296,7 +296,7 @@ Each copy of Staf knows its version, its channel, and the commit that it was bui
   like `0.2.0-dev.<build number>+<short commit>`.
 
 A host offers the channel's current build whenever that build is not the one that it runs.
-If that build is older, such as after switching from Dev to Stable, Staf asks before it
+If that build is older, such as after switching from Dev to Stable, Skishes asks before it
 installs it. A host that runs from source (`bun run dev`) never checks or updates.
 
 Under the version, **Settings → Updates** links to the running build on GitHub: its
@@ -304,18 +304,18 @@ release notes for a stable build, or its commit for a dev build.
 
 ### Turning on checks
 
-Staf fetches nothing until the host owner asks. Open **Settings → Updates**, which only the
+Skishes fetches nothing until the host owner asks. Open **Settings → Updates**, which only the
 host owner sees, and do one of these:
 
 - Press **Check now** to check once.
-- Turn on **Check automatically**. Staf then checks about 10 seconds after it starts, and
+- Turn on **Check automatically**. Skishes then checks about 10 seconds after it starts, and
   every hour on Stable or every 15 minutes on Dev. After a failed check, it tries again
   after 5 minutes, then waits twice as long each time, up to the normal interval.
 
 A check downloads `manifest.json` and `manifest.json.sig` from the channel's GitHub release.
-The request carries only the user agent `staf/<version> (<channel>)` and the last `ETag`,
-and nothing about your household. Set `STAF_DISABLE_UPDATES=1` and rerun
-`staf service install` to turn the updater off completely.
+The request carries only the user agent `skishes/<version> (<channel>)` and the last `ETag`,
+and nothing about your household. Set `SKISHES_DISABLE_UPDATES=1` and rerun
+`skishes service install` to turn the updater off completely.
 
 ### Updating from the app
 
@@ -330,37 +330,37 @@ sidebar footer beside their profile name. Other people in the household never se
 - You can also open **Settings → Updates** to see the running version, when the host was
   last updated, the release notes link, and the **Update and restart** button.
 
-After you confirm the update in Staf's dialog, the sidebar icon spins with the current step
-in its tooltip, and Staf:
+After you confirm the update in Skishes' dialog, the sidebar icon spins with the current step
+in its tooltip, and Skishes:
 
 1. Reads the manifest again and checks its Ed25519 signature against the public key in the
    build. It refuses a build whose database schema is older than your database.
 2. Downloads the build for this system to `updates/` and checks its size and SHA-256.
-3. Copies `staf.db` to `backups/before-<version>/` while the host runs.
+3. Copies `skishes.db` to `backups/before-<version>/` while the host runs.
 4. Runs the new binary with `version --json` and checks that it reports the expected
    version, channel, and commit.
-5. Keeps the old binary as `staf.previous` next to it, renames the new one into place, and
+5. Keeps the old binary as `skishes.previous` next to it, renames the new one into place, and
    exits. launchd or systemd starts the new build.
 
 The page follows each step, waits for the host to come back, reloads, and shows "Updated to
 <version>" in **Settings → Updates** when that pane was open. Clicks during an install join
 the same install.
 
-Staf installs updates only when it runs under `staf service`, because it relies on the
+Skishes installs updates only when it runs under `skishes service`, because it relies on the
 service manager to start it again. Its binary and the binary's folder must be writable by
-the account that runs Staf. **A service installed before version 0.2.0 needs
-`staf service install` once more**, so that the service sets `STAF_SERVICE`.
+the account that runs Skishes. **A service installed before version 0.2.0 needs
+`skishes service install` once more**, so that the service sets `SKISHES_SERVICE`.
 
 ### Updating from the CLI
 
-Sign in as the host owner (`staf auth login`) if sign-in is on, then:
+Sign in as the host owner (`skishes auth login`) if sign-in is on, then:
 
 ```sh
-staf update status                 # this build, the channel, and the last check
-staf update check                  # check the channel now
-staf update check --channel dev    # switch to the dev channel and check it
-staf update apply                  # install the channel's build and wait for the restart
-staf update apply --allow-older    # install it even though it is older than this build
+skishes update status                 # this build, the channel, and the last check
+skishes update check                  # check the channel now
+skishes update check --channel dev    # switch to the dev channel and check it
+skishes update apply                  # install the channel's build and wait for the restart
+skishes update apply --allow-older    # install it even though it is older than this build
 ```
 
 `status`, `check`, and `apply` ask the running host, so they use the same updater as the
@@ -368,22 +368,22 @@ web app.
 
 ### Rolling back
 
-Run the installed binary, such as `~/.local/bin/staf update rollback`. It swaps
-`staf.previous` back into place, keeps the build that it replaced as the new
-`staf.previous`, and restarts the service. Running it again goes forward again.
+Run the installed binary, such as `~/.local/bin/skishes update rollback`. It swaps
+`skishes.previous` back into place, keeps the build that it replaced as the new
+`skishes.previous`, and restarts the service. Running it again goes forward again.
 
 Rollback refuses when the newer build migrated the database past what the previous build
-reads. It then names the backup to restore. To go back in that case, stop Staf
-(`staf service uninstall`, or `systemctl --user stop staf.service`), copy
-`backups/before-<version>/staf.db` over `staf.db`, delete `staf.db-wal` and `staf.db-shm`,
-run `staf update rollback`, and start the service again. Changes made after the update are
+reads. It then names the backup to restore. To go back in that case, stop Skishes
+(`skishes service uninstall`, or `systemctl --user stop skishes.service`), copy
+`backups/before-<version>/skishes.db` over `skishes.db`, delete `skishes.db-wal` and `skishes.db-shm`,
+run `skishes update rollback`, and start the service again. Changes made after the update are
 lost.
 
 ### Cutting a stable release
 
 Releases come from the **Release** workflow in GitHub Actions
 (`.github/workflows/release.yml`). It signs each manifest with the private key in the
-Actions secret `STAF_RELEASE_SIGNING_KEY`. `scripts/release-key.sh` creates that key once
+Actions secret `SKISHES_RELEASE_SIGNING_KEY`. `scripts/release-key.sh` creates that key once
 and writes its public key into `apps/server/src/release-key.ts`.
 
 1. On `main`, set `version` in `apps/server/package.json` to the release version, such as
@@ -395,64 +395,64 @@ and writes its public key into `apps/server/src/release-key.ts`.
 4. Set `apps/server/package.json` to the next version, such as `0.3.0`, and push, so that
    later dev builds sort after the release.
 
-## Reaching Staf from other devices
+## Reaching Skishes from other devices
 
-By default, Staf listens only on `127.0.0.1` and accepts only local connections. Remote
+By default, Skishes listens only on `127.0.0.1` and accepts only local connections. Remote
 access requires a password on the host owner's account and an allowed external hostname:
 
 1. **Set a password locally first.** Open `http://127.0.0.1:4280` on the host machine and
-   set a password in **Settings → Account**. Staf refuses to bind a non-loopback
-   `STAF_HOST` until a password is set, and it rejects remote or proxied requests until a
+   set a password in **Settings → Account**. Skishes refuses to bind a non-loopback
+   `SKISHES_HOST` until a password is set, and it rejects remote or proxied requests until a
    password exists.
-2. **Serve Staf over HTTPS on a private network.** The recommended setup is
+2. **Serve Skishes over HTTPS on a private network.** The recommended setup is
    [Tailscale](https://tailscale.com) with `tailscale serve`, which gives your devices a
    private HTTPS address without opening any router ports.
 
 Before someone signs in, the host answers only a health check, the sign-in routes, and
-invite links. The health check at `/api/health` returns the Staf version and nothing about
-the AI providers. The provider status in Settings and in `staf status` needs sign-in, and
+invite links. The health check at `/api/health` returns the Skishes version and nothing about
+the AI providers. The provider status in Settings and in `skishes status` needs sign-in, and
 only the host owner sees which account a provider uses.
 
 ### Tailscale Serve (recommended)
 
-Keep Staf listening on `127.0.0.1`, pass your Tailscale HTTPS address in
-`STAF_PUBLIC_URL`, and let `tailscale serve` terminate HTTPS:
+Keep Skishes listening on `127.0.0.1`, pass your Tailscale HTTPS address in
+`SKISHES_PUBLIC_URL`, and let `tailscale serve` terminate HTTPS:
 
 ```sh
-# 1. Start Staf on loopback with your Tailscale HTTPS origin.
-STAF_PUBLIC_URL=https://your-machine.tail12345.ts.net ./dist/staf serve
+# 1. Start Skishes on loopback with your Tailscale HTTPS origin.
+SKISHES_PUBLIC_URL=https://your-machine.tail12345.ts.net ./dist/skishes serve
 
-# 2. Proxy Tailscale HTTPS traffic to Staf in the background.
+# 2. Proxy Tailscale HTTPS traffic to Skishes in the background.
 tailscale serve --bg 4280
 ```
 
-Setting `STAF_PUBLIC_URL` automatically adds that hostname to Staf's allowed `Host` list,
+Setting `SKISHES_PUBLIC_URL` automatically adds that hostname to Skishes' allowed `Host` list,
 and it makes household invite links created from `127.0.0.1` use your Tailscale HTTPS
 address so that family members can open them on their phones.
 
-If another app already uses Tailscale HTTPS on port 443, you can give Staf its own
+If another app already uses Tailscale HTTPS on port 443, you can give Skishes its own
 port. For example, use `tailscale serve --bg --https=4280 http://127.0.0.1:4280`
-and set `STAF_PUBLIC_URL=https://your-machine.tail12345.ts.net:4280`. Include the
+and set `SKISHES_PUBLIC_URL=https://your-machine.tail12345.ts.net:4280`. Include the
 port in the Google OAuth redirect URI if you connect Gmail or Calendar.
 
 If you use a separate reverse proxy on your home network (such as Caddy, Nginx, or
-Traefik), set `STAF_PUBLIC_URL` (and, if needed, a comma-separated `STAF_ALLOWED_HOSTS`
+Traefik), set `SKISHES_PUBLIC_URL` (and, if needed, a comma-separated `SKISHES_ALLOWED_HOSTS`
 list) and configure the proxy to forward `Host`, `X-Forwarded-Proto`, and
-`X-Forwarded-Host`. To bind Staf directly on a non-loopback interface instead of a local
-reverse proxy, set `STAF_HOST` after setting a password.
+`X-Forwarded-Host`. To bind Skishes directly on a non-loopback interface instead of a local
+reverse proxy, set `SKISHES_HOST` after setting a password.
 
 ### Install as a phone or desktop app (PWA)
 
 When opened over HTTPS (such as via Tailscale Serve):
 
-- **iPhone / iPad (Safari):** open Staf's HTTPS address, tap **Share**, and tap **Add to
+- **iPhone / iPad (Safari):** open Skishes' HTTPS address, tap **Share**, and tap **Add to
   Home Screen**.
-- **Android (Chrome):** open Staf's HTTPS address and choose **Install app** from the
+- **Android (Chrome):** open Skishes' HTTPS address and choose **Install app** from the
   browser menu.
-- **Desktop (Chrome / Edge / Safari):** install Staf from the browser's address bar or
+- **Desktop (Chrome / Edge / Safari):** install Skishes from the browser's address bar or
   **Add to Dock** menu.
 
-Staf bundles its manifest, service worker (`/sw.js`), and icons locally inside the binary
+Skishes bundles its manifest, service worker (`/sw.js`), and icons locally inside the binary
 with no third-party assets. The service worker never caches `/api/` responses or event
 streams; it shows a simple offline screen if the host is unreachable and handles incoming
 Web Push notifications. Attachments and workspace files tell the browser not to store
@@ -463,16 +463,16 @@ them, so the next person who signs in on a shared browser cannot open them from 
 Open **Settings → Notifications** on any device that is signed in over HTTPS (or
 `localhost`) to turn on alerts for that device:
 
-- On **iPhone and iPad**, install Staf to your Home Screen first (**Share → Add to Home
-  Screen**), open Staf from the Home Screen icon, and then enable notifications in
+- On **iPhone and iPad**, install Skishes to your Home Screen first (**Share → Add to Home
+  Screen**), open Skishes from the Home Screen icon, and then enable notifications in
   **Settings → Notifications**.
 - Choose which events notify you: **Approvals and secret requests** (on by default),
   **Scheduled runs** (on by default), and **Completed replies** (off by default).
-- Staf generates a local P-256 VAPID keypair once and stores it in `~/.staf/secrets.json`
+- Skishes generates a local P-256 VAPID keypair once and stores it in `~/.skishes/secrets.json`
   (mode `0600`). Notifications are encrypted end-to-end with RFC 8291 (`aes128gcm`) and
   sent directly from your host to each browser's standard push endpoint without any
   third-party relay or account.
-- Staf accepts only the push services of Chrome and other Chromium browsers
+- Skishes accepts only the push services of Chrome and other Chromium browsers
   (`fcm.googleapis.com`), Firefox (`push.services.mozilla.com`), Safari (`push.apple.com`),
   and Edge on Windows (`notify.windows.com`), over HTTPS on the standard port. It removes
   any other saved device the next time it sends, never follows a redirect from a push
@@ -485,7 +485,7 @@ Open **Settings → Notifications** on any device that is signed in over HTTPS (
 Point the CLI at your HTTPS address and sign in once:
 
 ```sh
-export STAF_URL=https://your-machine.tail12345.ts.net
-staf auth login
-staf status
+export SKISHES_URL=https://your-machine.tail12345.ts.net
+skishes auth login
+skishes status
 ```

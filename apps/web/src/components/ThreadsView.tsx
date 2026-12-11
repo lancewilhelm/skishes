@@ -1,4 +1,4 @@
-import type { ThreadSummary } from "@staf/protocol";
+import type { ThreadSummary } from "@skishes/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { useLongPress, useNow, usePhoneLayout } from "../hooks.ts";
 import {
@@ -24,7 +24,7 @@ import { ThreadActions } from "./ThreadActions.tsx";
  */
 export function ThreadsView() {
   const agentId = useStore((s) => s.view.agentId);
-  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Staf");
+  const name = useStore((s) => s.agents.find((agent) => agent.id === s.view.agentId)?.name ?? "Skishes");
   const threads = useStore((s) => s.threads);
   const tasks = useAgentTasks(agentId);
   const tasksLoaded = useStore((s) => agentId in s.tasks);

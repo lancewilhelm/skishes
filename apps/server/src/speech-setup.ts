@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { SpeechDevice, SpeechSetup, SpeechSetupState } from "@staf/protocol";
+import type { SpeechDevice, SpeechSetup, SpeechSetupState } from "@skishes/protocol";
 import script from "../../../scripts/local-voice.py" with { type: "text" };
 import lock from "../../../scripts/local-voice.py.lock" with { type: "text" };
 import cudaScript from "../../../scripts/local-voice-cuda.py" with { type: "text" };
@@ -15,7 +15,7 @@ const builds = {
 };
 const START_TIMEOUT_MS = 45_000;
 const INSTALL_TIMEOUT_MS = 30 * 60_000;
-const LOG_HINT = "See speech/setup.log in the Staf data folder.";
+const LOG_HINT = "See speech/setup.log in the Skishes data folder.";
 
 interface SpeechEndpoint {
   url: string;
@@ -34,7 +34,7 @@ type InstallStatus = Extract<SpeechSetupState, { state: "installing" | "failed" 
 export class SpeechWorker {
   private readonly directory: string;
   private readonly lifetime = new AbortController();
-  private readonly externalPort = process.env.STAF_VOICE_PORT;
+  private readonly externalPort = process.env.SKISHES_VOICE_PORT;
   private setup: InstallStatus | null = null;
   private installation: Promise<void> | null = null;
   private readonly workers = new Map<SpeechDevice, RunningSpeechWorker>();
@@ -47,25 +47,25 @@ export class SpeechWorker {
     if (this.externalPort) {
       const unavailable = (reason: string): SpeechSetup => ({ state: "unavailable", reason, activeDevice: null, cudaAvailable: false });
       const endpoint = this.externalEndpoint();
-      if (!endpoint) return unavailable("Set STAF_VOICE_PORT to a valid port on the Staf host.");
+      if (!endpoint) return unavailable("Set SKISHES_VOICE_PORT to a valid port on the Skishes host.");
       try {
         const health = await fetch(`${endpoint.url}/health`, {
-          headers: { "x-staf-voice-worker": endpoint.token },
+          headers: { "x-skishes-voice-worker": endpoint.token },
           redirect: "error",
           signal: AbortSignal.timeout(1_500),
         });
         if (health.status === 204) return { state: "ready", activeDevice: "external", cudaAvailable: false };
         await health.body?.cancel();
       } catch {
-        // The host owner manages this worker outside Staf.
+        // The host owner manages this worker outside Skishes.
       }
-      return unavailable("Start the speech worker configured on the Staf host.");
+      return unavailable("Start the speech worker configured on the Skishes host.");
     }
     const activeDevice = this.activeDevice();
     const cudaAvailable = this.hasCuda();
     const host = { activeDevice, cudaAvailable };
     if (this.setup?.state === "installing") return { ...host, ...this.setup };
-    if (!Bun.which("uv")) return { ...host, state: "unavailable", reason: "Install uv on the Staf host and reopen Labs." };
+    if (!Bun.which("uv")) return { ...host, state: "unavailable", reason: "Install uv on the Skishes host and reopen Labs." };
     if (activeDevice === "cuda" && !cudaAvailable) {
       return { ...host, state: "failed", target: "cuda", reason: "The NVIDIA GPU is unavailable. Choose CPU to switch playback." };
     }
@@ -83,7 +83,7 @@ export class SpeechWorker {
     this.installation = this.installModels(uv, device, download).catch(() => {
       const detail = this.setup?.state === "installing" && this.setup.step === "verify"
         ? "Speech failed its transcription and playback check."
-        : "Staf could not install the speech dependencies and models.";
+        : "Skishes could not install the speech dependencies and models.";
       this.setup = { state: "failed", target: device, reason: `${detail} ${LOG_HINT}` };
     }).finally(() => {
       this.installation = null;
@@ -92,10 +92,10 @@ export class SpeechWorker {
   }
 
   async endpoint(): Promise<SpeechEndpoint> {
-    if (this.lifetime.signal.aborted) throw new ChatError(503, "Staf is shutting down.");
+    if (this.lifetime.signal.aborted) throw new ChatError(503, "Skishes is shutting down.");
     if (this.externalPort) {
       const endpoint = this.externalEndpoint();
-      if (!endpoint) throw new ChatError(503, "Set STAF_VOICE_PORT to a valid port on the Staf host.");
+      if (!endpoint) throw new ChatError(503, "Set SKISHES_VOICE_PORT to a valid port on the Skishes host.");
       return endpoint;
     }
     const device = this.activeDevice();
@@ -105,7 +105,7 @@ export class SpeechWorker {
     const existing = this.workers.get(device);
     if (existing) return existing.endpoint;
     const uv = Bun.which("uv");
-    if (!uv) throw new ChatError(503, "Install uv on the Staf host to start local speech.");
+    if (!uv) throw new ChatError(503, "Install uv on the Skishes host to start local speech.");
 
     const readyPath = join(this.directory, `port-${randomUUID()}`);
     const token = randomUUID();
@@ -215,7 +215,7 @@ export class SpeechWorker {
           HF_HOME: join(this.directory, "huggingface"),
           UV_CACHE_DIR: join(this.directory, "uv-cache"),
           CUDA_VISIBLE_DEVICES: process.env.CUDA_VISIBLE_DEVICES,
-          ...(options.token ? { STAF_SPEECH_TOKEN: options.token } : {}),
+          ...(options.token ? { SKISHES_SPEECH_TOKEN: options.token } : {}),
         },
         stdin: options.token ? "pipe" : "ignore",
         stdout: log,
@@ -247,9 +247,9 @@ export class SpeechWorker {
 
   private startFailed(device: SpeechDevice): ChatError {
     if (!this.installation && this.activeDevice() === device) {
-      this.setup = { state: "failed", target: device, reason: `Staf could not start local speech. ${LOG_HINT}` };
+      this.setup = { state: "failed", target: device, reason: `Skishes could not start local speech. ${LOG_HINT}` };
     }
-    return new ChatError(503, "Staf could not start local speech. Open Settings → Voice to retry setup.");
+    return new ChatError(503, "Skishes could not start local speech. Open Settings → Voice to retry setup.");
   }
 }
 

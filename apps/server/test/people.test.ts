@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
+import { SkishesApiError, SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { resolvePaths, VERSION } from "../src/config.ts";
@@ -21,8 +21,8 @@ function startApp(options?: {
   harness?: FakeHarness;
   googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }) {
-  const home = options?.home ?? mkdtempSync(join(tmpdir(), "staf-people-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = options?.home ?? mkdtempSync(join(tmpdir(), "skishes-people-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const fake = options?.harness ?? new FakeHarness({ id: "codex", delayMs: 5 });
   const app = createTestApp({
     paths,
@@ -34,7 +34,7 @@ function startApp(options?: {
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, url, client: new StafClient(url) };
+  return { app, paths, url, client: new SkishesClient(url) };
 }
 
 describe("Slice 5: People, authentication, and strict per-person isolation", () => {
@@ -155,7 +155,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
 
     const health = await fetch(`${url}/api/health`);
     expect(await health.json()).toEqual({ version: VERSION });
-    await expect(new StafClient(url).listHarnesses()).rejects.toMatchObject({ status: 401 });
+    await expect(new SkishesClient(url).listHarnesses()).rejects.toMatchObject({ status: 401 });
     expect(probes).toBe(0);
 
     const gate = Promise.withResolvers<void>();
@@ -181,7 +181,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
 
     const passwords = ["alex-password-1", "alex-password-2"];
     const results = await Promise.allSettled(
-      passwords.map((password) => new StafClient(url).acceptInvite(reset.inviteToken, { password })),
+      passwords.map((password) => new SkishesClient(url).acceptInvite(reset.inviteToken, { password })),
     );
     expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     const lost = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
@@ -189,8 +189,8 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
 
     const winner = passwords[results.findIndex((r) => r.status === "fulfilled")]!;
     const loser = passwords.find((p) => p !== winner)!;
-    await expect(new StafClient(url).login({ username: "alex", password: loser })).rejects.toMatchObject({ status: 401 });
-    await new StafClient(url).login({ username: "alex", password: winner });
+    await expect(new SkishesClient(url).login({ username: "alex", password: loser })).rejects.toMatchObject({ status: 401 });
+    await new SkishesClient(url).login({ username: "alex", password: winner });
     expect((await oldDevice.authStatus()).authenticated).toBe(false);
   });
 
@@ -235,8 +235,8 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     }
   });
 
-  test("migrates legacy ~/.staf/agents/ to ~/.staf/people/default/agents/ on startup", async () => {
-    const home = mkdtempSync(join(tmpdir(), "staf-migrate-"));
+  test("migrates legacy ~/.skishes/agents/ to ~/.skishes/people/default/agents/ on startup", async () => {
+    const home = mkdtempSync(join(tmpdir(), "skishes-migrate-"));
     const legacyWorkspace = join(home, "agents", "morning-paper", "workspace");
     mkdirSync(legacyWorkspace, { recursive: true });
     writeFileSync(
@@ -257,7 +257,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
 
   test("enforces password auth, invite onboarding, full data & SSE isolation, and deletion", async () => {
     const { app, paths, url } = startApp();
-    const anon = new StafClient(url);
+    const anon = new SkishesClient(url);
     const ownerBrowser = browserClient(url);
     const alexBrowser = browserClient(url);
 
@@ -282,7 +282,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(updatedOwner.name).toBe("Lance");
     expect(updatedOwner.username).toBe("lance");
     expect(updatedOwner.hasPassword).toBe(true);
-    expect(ownerBrowser.cookies.has("staf_session")).toBe(true);
+    expect(ownerBrowser.cookies.has("skishes_session")).toBe(true);
 
     const anonStatus = await anon.authStatus();
     expect(anonStatus.authRequired).toBe(true);
@@ -304,7 +304,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
       password: "alex-secret-password",
     });
     expect(accepted.person.username).toBe("alex");
-    expect(alexBrowser.cookies.has("staf_session")).toBe(true);
+    expect(alexBrowser.cookies.has("skishes_session")).toBe(true);
     // A new person starts with no agents and makes their first one during onboarding.
     expect(await alexBrowser.client.listAgents()).toEqual([]);
     seedDefaultAgent(app, createdAlex.person.id);
@@ -314,7 +314,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     // CLI bearer token login works too.
     const cliLogin = await anon.login({ username: "alex", password: "alex-secret-password", mode: "cli" });
     expect(cliLogin.token).toBeTruthy();
-    const alexCli = new StafClient(url, undefined, { token: cliLogin.token! });
+    const alexCli = new SkishesClient(url, undefined, { token: cliLogin.token! });
     expect((await alexCli.authStatus()).person?.username).toBe("alex");
 
     // 4) Strict per-person isolation across threads, messages, memory, tasks, secrets, preferences, and SSE!
@@ -385,7 +385,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(reset.kind).toBe("reset");
     await alexBrowser.client.acceptInvite(reset.inviteToken, { password: "alex-new-password-2" });
     expect((await beforeReset.next()).done).toBe(true);
-    await expect(alexCli.listThreads()).rejects.toBeInstanceOf(StafApiError);
+    await expect(alexCli.listThreads()).rejects.toBeInstanceOf(SkishesApiError);
 
     // 6) Deleting Alex removes their data and disk folder while keeping Owner intact.
     const beforeDelete = alexBrowser.client.events();
@@ -400,7 +400,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect(replacement.person.id).not.toBe(createdAlex.person.id);
   });
 
-  test("shares owner Google OAuth client with household members while keeping Gmail tokens and staf tool strictly per-person", async () => {
+  test("shares owner Google OAuth client with household members while keeping Gmail tokens and skishes tool strictly per-person", async () => {
     const customFetch = async (input: string, init?: RequestInit): Promise<Response> => {
       if (input === "https://oauth2.googleapis.com/token") {
         const params = new URLSearchParams(typeof init?.body === "string" ? init.body : "");
@@ -492,13 +492,13 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     });
     expect((await owner.client.getIntegrations()).google.email).toBe("owner@example.com");
 
-    // Alex's scheduled workspace script calling `staf tool gmail_search` hits Alex's Gmail, NEVER Owner's!
+    // Alex's scheduled workspace script calling `skishes tool gmail_search` hits Alex's Gmail, NEVER Owner's!
     await alex.client.updateAgent("default", { tools: { gmail_read: true } });
     const alexWorkspace = join(paths.people, createdAlex.person.id, "agents", "default", "workspace");
     const scriptPath = join(alexWorkspace, "check.sh");
     writeFileSync(
       scriptPath,
-      `#!/bin/sh\nset -eu\nstaf tool gmail_search '{"query":"is:unread"}' > out.json\n`,
+      `#!/bin/sh\nset -eu\nskishes tool gmail_search '{"query":"is:unread"}' > out.json\n`,
       { mode: 0o755 },
     );
     chmodSync(scriptPath, 0o755);

@@ -1,5 +1,5 @@
 import { createHash, sign, verify } from "node:crypto";
-import type { ReleaseChannel } from "@staf/protocol";
+import type { ReleaseChannel } from "@skishes/protocol";
 
 /** The shape of manifest.json that this code writes and reads. A host refuses other formats. */
 export const MANIFEST_FORMAT = 1;

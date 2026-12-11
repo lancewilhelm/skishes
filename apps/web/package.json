@@ -1,10 +1,10 @@
 {
-  "name": "@staf/web",
+  "name": "@skishes/web",
   "version": "0.2.0",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@staf/protocol": "workspace:*",
+    "@skishes/protocol": "workspace:*",
     "dompurify": "3.5.0",
     "lucide-react": "1.88.0",
     "marked": "18.3.0",

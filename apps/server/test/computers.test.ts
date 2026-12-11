@@ -2,17 +2,17 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 
 test("a host opt-in does not install a computer or grant it to an agent", async () => {
-  const home = mkdtempSync(join(tmpdir(), "staf-computer-test-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-computer-test-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const options = { paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [new FakeHarness()] };
   let app = createTestApp(options);
-  const client = () => new StafClient(app.url.origin);
+  const client = () => new SkishesClient(app.url.origin);
   try {
     const before = await client().computerLab();
     expect(before.enabled).toBe(false);
@@ -40,13 +40,13 @@ test("a host opt-in does not install a computer or grant it to an agent", async 
 });
 
 test("only the host owner changes Labs, and agents are scoped to the signed-in person", async () => {
-  const home = mkdtempSync(join(tmpdir(), "staf-computer-access-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-computer-access-"));
   const app = createTestApp({
-    paths: resolvePaths({ STAF_HOME: home }),
+    paths: resolvePaths({ SKISHES_HOME: home }),
     hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [new FakeHarness()],
   });
-  const owner = new StafClient(app.url.origin);
-  const member = new StafClient(app.url.origin);
+  const owner = new SkishesClient(app.url.origin);
+  const member = new SkishesClient(app.url.origin);
   try {
     await owner.updateAccount({ newPassword: "owner-test-password" });
     owner.setToken((await owner.login({ username: "owner", password: "owner-test-password", mode: "cli" })).token!);

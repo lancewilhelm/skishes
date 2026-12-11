@@ -84,7 +84,7 @@ export function isVoiceInterruption(value: unknown): value is VoiceInterruption 
 }
 
 /**
- * Reads a saved font. Staf used to save `heroFont`, which set only the new-chat heading.
+ * Reads a saved font. Skishes used to save `heroFont`, which set only the new-chat heading.
  * Its default, Bricolage Grotesque, maps to the new default, and any other choice carries over.
  */
 export function readFontPreference(font: unknown, heroFont: unknown): FontPreference {
@@ -95,7 +95,7 @@ export function readFontPreference(font: unknown, heroFont: unknown): FontPrefer
 
 /**
  * Reads a saved model choice for new agents. Returns null for anything that is not one,
- * so that a damaged value falls back to Staf's own choice.
+ * so that a damaged value falls back to Skishes' own choice.
  */
 export function readNewAgentModel(value: unknown): NewAgentModel | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;

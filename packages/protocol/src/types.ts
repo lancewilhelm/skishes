@@ -1,10 +1,10 @@
-// Types shared by the Staf host, the web app, and the CLI.
+// Types shared by the Skishes host, the web app, and the CLI.
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
 import type { AgentAvatar } from "./avatar.ts";
 import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
-import type { GoogleServiceId, StafToolId } from "./tools.ts";
+import type { GoogleServiceId, SkishesToolId } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
 
@@ -12,7 +12,7 @@ export type ThreadStatus = "idle" | "running";
 export type MessagingPlatform = "discord" | "slack";
 
 /**
- * How a thread started: the agent's feed, a person's chat in Staf, a scheduled task run, or a
+ * How a thread started: the agent's feed, a person's chat in Skishes, a scheduled task run, or a
  * direct message to the agent's Discord or Slack bot. Each agent has one feed per person: its
  * ongoing conversation, which also collects report cards and notices about new bot threads.
  */
@@ -30,7 +30,7 @@ export interface ThreadSummary {
   effort: string | null;
   /** Whether answers use the harness's faster, more expensive mode. */
   fast: boolean;
-  /** Whether this thread started in Staf, from a scheduled task, or from a bot's direct message. */
+  /** Whether this thread started in Skishes, from a scheduled task, or from a bot's direct message. */
   source: ThreadSource;
   /** The scheduled task that started this thread, if any. */
   taskId: string | null;
@@ -39,7 +39,7 @@ export interface ThreadSummary {
   /** Unix time in milliseconds when this thread was settled, or null while active. */
   settledAt: number | null;
   /**
-   * Unix time in milliseconds when the person first wrote in a thread that Staf started, such as
+   * Unix time in milliseconds when the person first wrote in a thread that Skishes started, such as
    * a scheduled run or a message from another agent. The Threads tab then lists it with the
    * person's conversations instead of in its group.
    */
@@ -63,13 +63,13 @@ export interface ThreadSummary {
   updatedAt: number;
 }
 
-/** "card" is an update that Staf posts into an agent's feed. It always has `card` set. */
+/** "card" is an update that Skishes posts into an agent's feed. It always has `card` set. */
 export type MessageRole = "user" | "assistant" | "card";
 
 /**
  * What a feed card is about. A report or a notice links to the thread that it describes. A
- * summary marks where Staf compacted the feed: its text is the summary that the next session
- * started from, or empty when Staf could not write one and the session started from the recent
+ * summary marks where Skishes compacted the feed: its text is the summary that the next session
+ * started from, or empty when Skishes could not write one and the session started from the recent
  * messages alone.
  */
 export type MessageCard =
@@ -99,13 +99,13 @@ export type MessageCard =
       callerAvatar?: AgentAvatar;
       /** The message that the calling agent sent. */
       prompt: string;
-      /** This agent's reply once finished, or null when it stayed quiet (STAF_NO_REPLY). */
+      /** This agent's reply once finished, or null when it stayed quiet (SKISHES_NO_REPLY). */
       reply?: string | null;
       /** True when this agent decided that no reply was needed. */
       quiet?: boolean;
-      /** "user" when Staf posts the reply to the person in this feed, not only to the caller. */
+      /** "user" when Skishes posts the reply to the person in this feed, not only to the caller. */
       deliver?: AgentReplyDelivery;
-      /** The copy of the reply that Staf posted in this feed, when `deliver` is "user". */
+      /** The copy of the reply that Skishes posted in this feed, when `deliver` is "user". */
       postedMessageId?: string;
       /** Error text when the delegated turn failed or was stopped. */
       error?: string;
@@ -150,9 +150,9 @@ export interface AgentDelegation {
   threadId?: string;
   /** The target agent's answer in the delegated thread, which holds its steps. */
   messageId?: string;
-  /** "user" when Staf also posted the reply in the person's feed with the target agent. */
+  /** "user" when Skishes also posted the reply in the person's feed with the target agent. */
   deliver?: AgentReplyDelivery;
-  /** The target agent's reply text, or null when it stayed quiet (STAF_NO_REPLY). */
+  /** The target agent's reply text, or null when it stayed quiet (SKISHES_NO_REPLY). */
   reply?: string | null;
   /** True when the target agent decided no reply was warranted. */
   quiet?: boolean;
@@ -237,7 +237,7 @@ export interface AppSource {
   version: number;
 }
 
-/** A source edit. Staf refuses it when the latest version is no longer `baseVersion`. */
+/** A source edit. Skishes refuses it when the latest version is no longer `baseVersion`. */
 export interface SaveAppSourceRequest {
   html: string;
   baseVersion: number;
@@ -246,7 +246,7 @@ export interface SaveAppSourceRequest {
 /** One saved version of an app's page. */
 export interface AppVersion {
   version: number;
-  /** "agent" when Staf saved the agent's change after a turn, "person" for the person's edit, restore, or kept widget. */
+  /** "agent" when Skishes saved the agent's change after a turn, "person" for the person's edit, restore, or kept widget. */
   author: "agent" | "person";
   /** The request that led to the version, or what the person did. */
   note: string;
@@ -264,7 +264,7 @@ export interface TokenUsage {
   contextWindow?: number;
   /**
    * How many tokens the model's context held at the end of the turn: the last request's input
-   * and output. Staf's own loop reports it, and Staf compacts the feed when it passes the budget.
+   * and output. Skishes' own loop reports it, and Skishes compacts the feed when it passes the budget.
    */
   contextTokens?: number;
 }
@@ -363,7 +363,7 @@ export interface ThreadDetail {
 
 export type SecretSource = "settings" | "request_secret" | "oauth";
 
-/** Safe metadata for one secret saved on the Staf host. Plaintext values are never returned. */
+/** Safe metadata for one secret saved on the Skishes host. Plaintext values are never returned. */
 export interface SecretSummary {
   key: string;
   label: string;
@@ -392,7 +392,7 @@ export interface SecretRequestField {
   optional?: boolean;
   /** True (default) masks the typed value like a password field. */
   secret: boolean;
-  /** When set, the submitted value is persisted under this person-scoped key in Staf's secret store. */
+  /** When set, the submitted value is persisted under this person-scoped key in Skishes' secret store. */
   saveAs?: string | null;
 }
 
@@ -423,7 +423,7 @@ export interface SecretPendingRequest extends PendingRequestBase {
   /** Optional HTTPS setup or sign-in link rendered as a button on the card. */
   url?: string | null;
   fields: SecretRequestField[];
-  /** Keys saved into Staf's secret store once submitted (never plaintext values). */
+  /** Keys saved into Skishes' secret store once submitted (never plaintext values). */
   savedKeys?: string[];
 }
 
@@ -505,7 +505,7 @@ export interface UpdateAccountRequest {
 export interface CreatePersonRequest {
   name: string;
   username: string;
-  /** Optional initial password; when omitted, Staf generates a one-time invite link. */
+  /** Optional initial password; when omitted, Skishes generates a one-time invite link. */
   password?: string;
 }
 
@@ -644,8 +644,8 @@ export interface AgentSummary {
   memory: AgentMemorySettings;
   /** Whether the person gave this agent access to a computer. Defaults to false. */
   computerEnabled?: boolean;
-  /** Resolved map of which built-in Staf MCP tools are enabled for this agent. */
-  tools: Record<StafToolId, boolean>;
+  /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
+  tools: Record<SkishesToolId, boolean>;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Extra writable folders, which the host owner edits in agent.json. */
@@ -669,7 +669,7 @@ export interface AgentInput {
   /** A bot or letters. A picture is set by uploading it. A new agent without one gets a random bot. */
   avatar?: AgentAvatar;
   memory?: Partial<AgentMemorySettings>;
-  tools?: Partial<Record<StafToolId, boolean>>;
+  tools?: Partial<Record<SkishesToolId, boolean>>;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** The names of the person's skills to turn on for this agent. */
@@ -687,11 +687,11 @@ export interface HarnessInfo {
   detail?: string;
   /** One line about how this harness differs from the others. */
   note?: string;
-  /** "staf" when Staf keeps its own sign-in, "machine" when the harness uses this computer's. */
-  signIn: "staf" | "machine" | "api";
-  /** Whether the harness is signed in, when Staf can tell. */
+  /** "skishes" when Skishes keeps its own sign-in, "machine" when the harness uses this computer's. */
+  signIn: "skishes" | "machine" | "api";
+  /** Whether the harness is signed in, when Skishes can tell. */
   signedIn?: boolean;
-  /** The signed-in account, such as an email address, when Staf can tell. Only the host owner sees it. */
+  /** The signed-in account, such as an email address, when Skishes can tell. Only the host owner sees it. */
   account?: string;
   /** Host-owned settings for API providers. The API never returns the key. */
   configuration?: ModelProviderConfiguration;
@@ -702,7 +702,7 @@ export interface HarnessInfo {
 export const MODEL_PROVIDER_IDS = ["openai", "anthropic", "openrouter", "local"] as const;
 export type ModelProviderId = (typeof MODEL_PROVIDER_IDS)[number];
 
-/** Provider IDs that replace an older Staf runtime. Saved assignments use these on upgrade. */
+/** Provider IDs that replace an older Skishes runtime. Saved assignments use these on upgrade. */
 export function retiredProviderReplacement(id: string): string | undefined {
   switch (id) {
     case "codex":
@@ -762,7 +762,7 @@ export interface ProviderUsage {
   /** The plan, such as "pro". Shown only to the host owner. */
   plan?: string;
   windows: UsageWindow[];
-  /** When Staf read the usage, in milliseconds since the epoch. */
+  /** When Skishes read the usage, in milliseconds since the epoch. */
   checkedAt: number;
 }
 
@@ -852,7 +852,7 @@ export interface UserPreferences {
   confettiIntensity: number;
   /**
    * The provider, model, reasoning level, and fast mode that the New agent window and the
-   * first-run walkthrough start with. Null lets Staf choose the first ready provider,
+   * first-run walkthrough start with. Null lets Skishes choose the first ready provider,
    * preferring ChatGPT, with its default model.
    */
   newAgentModel: NewAgentModel | null;
@@ -973,7 +973,7 @@ export interface PushSubscriptionSummary {
 }
 
 export interface PushStatus {
-  /** Base64url-encoded uncompressed P-256 VAPID public key generated by this Staf host. */
+  /** Base64url-encoded uncompressed P-256 VAPID public key generated by this Skishes host. */
   vapidPublicKey: string;
   preferences: PushPreferences;
   subscriptions: PushSubscriptionSummary[];
@@ -1063,7 +1063,7 @@ export interface ConnectionSummary {
   state: ConnectionState;
   /** Why the bot is offline, in plain words. */
   error: string | null;
-  /** The bot's name, once Staf has connected. */
+  /** The bot's name, once Skishes has connected. */
   botName: string | null;
   /** The one-time code that the person sends to the bot in a direct message to link their account. */
   linkCode: string | null;

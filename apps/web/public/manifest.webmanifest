@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Staf",
-  "short_name": "Staf",
+  "name": "Skishes",
+  "short_name": "Skishes",
   "description": "Your personal agent host.",
   "start_url": "/",
   "scope": "/",

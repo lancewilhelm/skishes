@@ -1,4 +1,4 @@
-import type { McpConnectionSummary } from "@staf/protocol";
+import type { McpConnectionSummary } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { confirmAction } from "../confirm.ts";
 import {
@@ -55,7 +55,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   async function remove(connection: McpConnectionSummary) {
     const confirmed = await confirmAction({
       title: `Disconnect ${connection.name}?`,
-      body: "Staf removes the saved connection and its tool grants.",
+      body: "Skishes removes the saved connection and its tool grants.",
       confirmLabel: "Disconnect",
       danger: true,
     });

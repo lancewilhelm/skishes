@@ -1,14 +1,14 @@
-import type { SkillChoice, SkillSearchResponse, SkillSearchResult, SkillSource } from "@staf/protocol";
+import type { SkillChoice, SkillSearchResponse, SkillSearchResult, SkillSource } from "@skishes/protocol";
 import { SKILL_FILE, SKILL_FILE_COUNT, SKILL_TOTAL_BYTES, SkillError, type SkillUpload } from "./skills.ts";
 import { readZip } from "./zip.ts";
 
 // Skill sources: GitHub, skills.sh, ClawHub, /.well-known/skills/ indexes, and plain SKILL.md
-// links. Staf reaches them only when a person asks it to search or install, with plain GET
+// links. Skishes reaches them only when a person asks it to search or install, with plain GET
 // requests that carry no cookies, keys, or anything about the household (see AGENTS.md).
 
 export type SkillFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Fetched files and their source, before Staf checks and scans them. */
+/** Fetched files and their source, before Skishes checks and scans them. */
 export interface FetchedSkill {
   files: SkillUpload[];
   source: Omit<SkillSource, "hash" | "installedAt">;
@@ -32,7 +32,7 @@ const PART = /^[A-Za-z0-9_.-]+$/;
 const CLAWHUB = "https://clawhub.ai";
 const CLAWHUB_SKIP = ["_meta.json", "skill-card.md"];
 
-/** Reads a source that a person typed or picked. Throws SkillError when Staf cannot tell what it is. */
+/** Reads a source that a person typed or picked. Throws SkillError when Skishes cannot tell what it is. */
 export function parseSkillSource(input: string): Parsed {
   const text = input.trim();
   const clawhub = /^(?:clawhub:)?@([A-Za-z0-9][\w.-]*)\/([A-Za-z0-9][\w.-]*)$/i.exec(text) ?? /^clawhub:()([A-Za-z0-9][\w.-]*)$/i.exec(text);
@@ -53,7 +53,7 @@ function parseUrl(text: string): Parsed {
   } catch {
     throw new SkillError(`"${text}" is not a valid address.`);
   }
-  if (url.protocol !== "https:") throw new SkillError("Staf installs skills only from https:// addresses.");
+  if (url.protocol !== "https:") throw new SkillError("Skishes installs skills only from https:// addresses.");
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   if (host === "github.com" && parts.length >= 2) {
@@ -103,7 +103,7 @@ export class SkillSources {
 
   constructor(options: { fetch?: SkillFetch; userAgent?: string } = {}) {
     const base = options.fetch ?? ((url: string, init?: RequestInit) => fetch(url, init));
-    const userAgent = options.userAgent ?? "staf";
+    const userAgent = options.userAgent ?? "skishes";
     this.fetchImpl = (url, init) => base(url, { ...init, headers: { "user-agent": userAgent, ...init?.headers } });
   }
 
@@ -262,7 +262,7 @@ export class SkillSources {
     try {
       entries = readZip(archive, { maxFiles: SKILL_FILE_COUNT + CLAWHUB_SKIP.length, maxBytes: SKILL_TOTAL_BYTES });
     } catch (error) {
-      throw new SkillError(`Staf could not read ClawHub's download: ${message(error)}`, 502);
+      throw new SkillError(`Skishes could not read ClawHub's download: ${message(error)}`, 502);
     }
     const url = `${CLAWHUB}/${handle}/skills/${slug}`;
     return {
@@ -323,12 +323,12 @@ export class SkillSources {
   private async request(url: string, headers: Record<string, string> = {}): Promise<Response> {
     let current = url;
     for (let hop = 0; hop < 5; hop++) {
-      if (!current.startsWith("https://")) throw new SkillError("Staf installs skills only from https:// addresses.");
+      if (!current.startsWith("https://")) throw new SkillError("Skishes installs skills only from https:// addresses.");
       let res: Response;
       try {
         res = await this.fetchImpl(current, { method: "GET", headers, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
       } catch (error) {
-        throw new SkillError(`Staf could not reach ${new URL(current).host}: ${message(error)}`, 502);
+        throw new SkillError(`Skishes could not reach ${new URL(current).host}: ${message(error)}`, 502);
       }
       const location = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && location) {

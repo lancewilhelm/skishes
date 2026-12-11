@@ -1,4 +1,4 @@
-import type { AgentSummary, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { threadGroups } from "../sidebar.ts";
 import {
@@ -110,7 +110,7 @@ function MobileAgentHeader({
   callSlot?: (element: HTMLDivElement | null) => void;
 }) {
   const { agentId, page } = view;
-  const name = agent?.name ?? "Staf";
+  const name = agent?.name ?? "Skishes";
   const thread = useStore((s) => {
     const id = page.kind === "thread" ? page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;

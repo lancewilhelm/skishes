@@ -1,4 +1,4 @@
-import type { AgentSummary, Message, ThreadSource, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, Message, ThreadSource, ThreadSummary } from "@skishes/protocol";
 
 /** How many open threads the sidebar lists under the current agent. */
 export const SIDEBAR_THREAD_LIMIT = 8;
@@ -142,7 +142,7 @@ export interface CollapsedGroup {
   /** The task's ID, the sending agent's ID, or the name from the thread titles. */
   key: string;
   name: string;
-  /** The agent that sent a group of threads from another agent, when Staf recorded it. */
+  /** The agent that sent a group of threads from another agent, when Skishes recorded it. */
   agentId?: string;
   threads: ThreadSummary[];
 }
@@ -217,7 +217,7 @@ function runTaskName(title: string): string {
 
 const ORIGIN_LABELS: Record<ThreadSource, string> = {
   feed: "Feed",
-  chat: "Started in Staf",
+  chat: "Started in Skishes",
   discord: "Started on Discord",
   slack: "Started on Slack",
   schedule: "Scheduled run",

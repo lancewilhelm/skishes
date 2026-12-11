@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { MESSAGE_PAGE_SIZE } from "../src/chat.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -31,11 +31,11 @@ class HalfwayHarness extends FakeHarness {
 }
 
 function start(harness = new FakeHarness()) {
-  const home = mkdtempSync(join(tmpdir(), "staf-pages-"));
-  const app = createTestApp({ paths: resolvePaths({ STAF_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
+  const home = mkdtempSync(join(tmpdir(), "skishes-pages-"));
+  const app = createTestApp({ paths: resolvePaths({ SKISHES_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, harness, url, client: new StafClient(url) };
+  return { app, harness, url, client: new SkishesClient(url) };
 }
 
 /** Writes `count` finished messages into a thread, numbered from 1, oldest first. */

@@ -1,4 +1,4 @@
-import { randomAvatar, type AgentAvatar as Avatar, type AgentSummary } from "@staf/protocol";
+import { randomAvatar, type AgentAvatar as Avatar, type AgentSummary } from "@skishes/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   type AgentPanelSection,
@@ -262,7 +262,7 @@ function AgentProfileForm({
         threadCount > 0
           ? `Delete ${agent.name} and its ${threadCount} thread${threadCount === 1 ? "" : "s"}?`
           : `Delete ${agent.name}?`,
-      body: "Its workspace moves to Staf's trash folder.",
+      body: "Its workspace moves to Skishes' trash folder.",
       confirmLabel: "Delete",
       danger: true,
     });
@@ -288,7 +288,7 @@ function AgentProfileForm({
       await clearAgentFeed(agent.id);
       onFeedCleared();
     } catch (error) {
-      setClearError(error instanceof Error ? error.message : "Staf could not clear the feed.");
+      setClearError(error instanceof Error ? error.message : "Skishes could not clear the feed.");
     } finally {
       setBusy(false);
     }

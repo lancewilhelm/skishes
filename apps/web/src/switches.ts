@@ -1,4 +1,4 @@
-import type { Message } from "@staf/protocol";
+import type { Message } from "@skishes/protocol";
 
 /** The answer that a divider announces: it came from another harness or model than the answer before it. */
 export interface SwitchPoint {

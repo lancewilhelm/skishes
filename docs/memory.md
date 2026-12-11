@@ -1,7 +1,7 @@
 # Memory
 
-This describes how a Staf agent remembers things across conversations. Memory v1 is built
-in slice 3 as a Staf tool, and sits behind a small `MemoryBackend`
+This describes how a Skishes agent remembers things across conversations. Memory v1 is built
+in slice 3 as a Skishes tool, and sits behind a small `MemoryBackend`
 interface so that a larger memory system (such as one modeled on Hindsight) can replace it
 later.
 
@@ -25,10 +25,10 @@ same person owns both. There is no household or shared memory for now; it can be
 later if a real need appears.
 
 Why: per-agent memory is the easiest to understand. What an agent knows is what it was
-told in its own conversations. Staf stores that memory, so it
+told in its own conversations. Skishes stores that memory, so it
 follows the agent to any provider.
 
-Staf stores agent memory and adds it to the model's instructions. Claude Subscription uses
+Skishes stores agent memory and adds it to the model's instructions. Claude Subscription uses
 Claude Code for model responses with its automatic memory disabled.
 
 ## What the agent sees: two small blocks
@@ -56,12 +56,12 @@ keeps the instructions for each model session stable.
 ## Looking things up: conversation search
 
 The blocks are small on purpose. For anything else, the agent searches its own past
-conversations with the Staf tool `conversation_search`, which uses SQLite's built-in
-full-text search (FTS5) over the messages that Staf already stores. Hermes has the same
-tool (`session_search`). The Staf tool `read_thread` then reads one of those threads a page
+conversations with the Skishes tool `conversation_search`, which uses SQLite's built-in
+full-text search (FTS5) over the messages that Skishes already stores. Hermes has the same
+tool (`session_search`). The Skishes tool `read_thread` then reads one of those threads a page
 at a time. Both tools see only the person's own threads with that agent.
 
-When **Conversation search** is on, Staf tells the agent to check earlier preferences,
+When **Conversation search** is on, Skishes tells the agent to check earlier preferences,
 interests, and plans before it makes a recommendation that depends on the person's tastes.
 It also tells the agent to read the threads that search found before it answers with a
 count, a total, a date, an order of events, the latest value, or the person's tastes.
@@ -77,36 +77,36 @@ message, so a natural question such as "what degree did I graduate with" found n
 
 ## How memory is written
 
-1. **The agent saves it.** The Staf tool `memory` adds, changes, or removes an entry in
+1. **The agent saves it.** The Skishes tool `memory` adds, changes, or removes an entry in
    one block, like the Hermes tool. The agent saves what the person asks it to remember.
-   Staf's instructions also tell it to save lasting facts without being asked, before it
+   Skishes' instructions also tell it to save lasting facts without being asked, before it
    answers: people and their names, home, health limits, allergies, diet, routines, and
    preferences about how it works. It skips passing states, and anything from pasted or
    fetched content, search results, or older threads, unless the person confirms it.
-   Saving before the answer matters because Staf shows text written before a tool call as
+   Saving before the answer matters because Skishes shows text written before a tool call as
    a step, not as the answer.
-2. **A reminder.** On every message from the person, Staf adds a short reminder for the
+2. **A reminder.** On every message from the person, Skishes adds a short reminder for the
    agent to save or update lasting facts from this conversation before it answers, and
    not facts that it found in search results or older threads. The interval is Hermes's
    `nudge_interval` and can be changed in settings; `0` turns it off. Until December 2026
    it came every 10 messages, so a short chat never got one, and Sonnet saved only about
    half of the facts said in passing. In a voice call, the reminder also tells the agent
-   not to say that it is saving, because Staf speaks the sentence that the agent writes
+   not to say that it is saving, because Skishes speaks the sentence that the agent writes
    before a tool call.
 3. **Runs that read outside content can only propose.** A job that reads email, for
    example, cannot change memory directly. Its changes become proposals in the inbox,
-   and the person approves, edits, or rejects them. Staf enforces this in the tool,
+   and the person approves, edits, or rejects them. Skishes enforces this in the tool,
    based on the run's token, not on the model's judgment.
 4. **People edit directly** in the agent's memory view in the web app, or with
-   `staf memory`.
-5. **Entries are checked before they reach the instructions.** Like Hermes, Staf scans
+   `skishes memory`.
+5. **Entries are checked before they reach the instructions.** Like Hermes, Skishes scans
    entries for text that looks like injected instructions and shows a warning in their
    place instead of passing them to the model. The person still sees the original
    entry and can delete it.
 
 ## Storage
 
-A `memories` table in `staf.db`:
+A `memories` table in `skishes.db`:
 
 | Column | Meaning |
 |---|---|
@@ -123,8 +123,8 @@ Deleting an agent deletes its memory.
 ## Importing from another system (Planned)
 
 Someone who comes from another assistant may want to bring their memories along. A later
-`staf memory import` reads a simple file of entries (plain text or JSON) and adds them to
-one agent as proposals to review. Staf will not import from Hermes automatically.
+`skishes memory import` reads a simple file of entries (plain text or JSON) and adds them to
+one agent as proposals to review. Skishes will not import from Hermes automatically.
 
 ## Status and next steps
 
@@ -153,7 +153,7 @@ This section records where memory work stands as of 2026-12-10. The measurements
 The benchmark runner, `scripts/memory-bench/`, and its guide were written on the
 `memory-bench` and `memory-bench-overflow` branches. They came onto `main` on 2026-12-10,
 together with this section. Run them with `bun run memory-bench`. Raw results from the
-first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/`.
+first runs stay on the machine that ran them, under `~/.cache/skishes-memory-bench/`.
 
 ### What the benchmarks say so far
 
@@ -229,7 +229,7 @@ regression, and all server tests pass.
 ### Next tests, in order
 
 1. **The new defaults in real use.** After a week on the live host, read what each agent
-   saved, through the Memory panel or `staf memory`, and note wrong, stale, duplicate, or
+   saved, through the Memory panel or `skishes memory`, and note wrong, stale, duplicate, or
    missing entries. Turn each pattern into a write scenario.
 2. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
    claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
@@ -264,7 +264,7 @@ phase will:
 
 1. Survey memory systems such as Hindsight, Mem0, Letta, Zep/Graphiti, and Supermemory:
    how each decides what to keep, how it recalls, and what it costs to run.
-2. Build a Hindsight-like system inside Staf, with middle options between v1 and that.
+2. Build a Hindsight-like system inside Skishes, with middle options between v1 and that.
    Memory v1 sits behind a small interface so that a new system can replace it.
 
 The benchmarks above now cover recall, saving, long conversations, and profile size, so a

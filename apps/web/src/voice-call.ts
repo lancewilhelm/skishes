@@ -1,4 +1,4 @@
-import { DEFAULT_SPEECH_VOICE, type LocalSpeechVoice, type Message } from "@staf/protocol";
+import { DEFAULT_SPEECH_VOICE, type LocalSpeechVoice, type Message } from "@skishes/protocol";
 import { api, getState } from "./store.ts";
 import { openMicrophone, type Playback } from "./voice-microphone.ts";
 import { isEcho, isStopRequest, progressPhrase, ReplyReader, spokenText } from "./voice-speech.ts";
@@ -19,7 +19,7 @@ type SpokenReply = {
   playing: boolean;
   /** Whether the agent has said anything in this reply. */
   spoke: boolean;
-  /** How many progress updates Staf has spoken for this reply. */
+  /** How many progress updates Skishes has spoken for this reply. */
   updates: number;
 };
 
@@ -270,7 +270,7 @@ export class LocalVoiceCall {
       }
       return;
     }
-    // After the person stops a reply, Staf stays quiet until the agent finishes.
+    // After the person stops a reply, Skishes stays quiet until the agent finishes.
     if (reply.speech.signal.aborted || !getState().preferences.voiceProgress) return;
     const started = reply.spoke || reply.updates > 0;
     if (Date.now() - this.lastSoundAt < (started ? UPDATE_MS : FIRST_UPDATE_MS)) return;

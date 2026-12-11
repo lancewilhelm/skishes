@@ -112,7 +112,7 @@ export function useLongPress(onLongPress: () => void) {
       event.stopPropagation();
     },
     onContextMenu: (event: SyntheticEvent) => {
-      // Touch browsers open their own menu on a long press. Staf's menu replaces it.
+      // Touch browsers open their own menu on a long press. Skishes' menu replaces it.
       if (fired.current || timer.current !== null) event.preventDefault();
     },
   };

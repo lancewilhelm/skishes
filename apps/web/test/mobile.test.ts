@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@skishes/protocol";
 import {
   agentRunningThread,
   allAppsList,
@@ -262,13 +262,13 @@ describe("mobile push presence and history state", () => {
   test("reads only valid mobile navigation metadata from history.state", () => {
     expect(readMobileHistoryState(null)).toEqual({});
     expect(readMobileHistoryState("invalid")).toEqual({});
-    expect(readMobileHistoryState({ stafFromRoot: true, stafAppOrigin: "apps", extra: 1 })).toEqual({
-      stafFromRoot: true,
-      stafAppOrigin: "apps",
+    expect(readMobileHistoryState({ skishesFromRoot: true, skishesAppOrigin: "apps", extra: 1 })).toEqual({
+      skishesFromRoot: true,
+      skishesAppOrigin: "apps",
     });
-    expect(readMobileHistoryState({ stafFromRoot: "yes", stafAppOrigin: "search" })).toEqual({
-      stafAppOrigin: "search",
+    expect(readMobileHistoryState({ skishesFromRoot: "yes", skishesAppOrigin: "search" })).toEqual({
+      skishesAppOrigin: "search",
     });
-    expect(readMobileHistoryState({ stafAppOrigin: "other" })).toEqual({});
+    expect(readMobileHistoryState({ skishesAppOrigin: "other" })).toEqual({});
   });
 });

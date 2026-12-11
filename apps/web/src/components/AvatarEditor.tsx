@@ -7,7 +7,7 @@ import {
   type AgentSummary,
   type AvatarColor,
   type AvatarShape,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SHAPES } from "../avatar/engine.ts";
@@ -91,7 +91,7 @@ export function AvatarEditor({
       const error = await uploadAgentAvatar(agent.id, image);
       if (error) setUploadError(error);
     } catch {
-      setUploadError("Staf could not read that picture. Try a PNG or JPEG.");
+      setUploadError("Skishes could not read that picture. Try a PNG or JPEG.");
     } finally {
       setUploading(false);
     }
@@ -209,7 +209,7 @@ export function AvatarEditor({
             </button>
             <p className="field-note">
               {agent
-                ? "Staf crops it to a square and keeps it on this host. A picture stays still; bots move with what the agent is doing."
+                ? "Skishes crops it to a square and keeps it on this host. A picture stays still; bots move with what the agent is doing."
                 : "Make the agent first, then add a picture."}
             </p>
             {uploadError && <p className="field-note error">{uploadError}</p>}

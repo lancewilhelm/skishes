@@ -12,11 +12,11 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  StafClient,
-  STAF_TOOL_CATALOG,
+  SkishesClient,
+  SKISHES_TOOL_CATALOG,
   type AgentSummary,
   type Message,
-  type StafToolId,
+  type SkishesToolId,
 } from "../../packages/protocol/src/index.ts";
 import { streamAnswer } from "../../apps/server/src/cli/stream.ts";
 import { startFakes, type Fakes } from "./fakes.ts";
@@ -32,11 +32,11 @@ const ARMS = new Map([
 
 /**
  * Each tool set is the agent's tool switches. "household" is a new agent with Gmail and Google
- * Calendar turned on, as for a person who connected Google. "all" turns on every Staf tool.
+ * Calendar turned on, as for a person who connected Google. "all" turns on every Skishes tool.
  */
-export const TOOLSETS: Record<string, Partial<Record<StafToolId, boolean>>> = {
+export const TOOLSETS: Record<string, Partial<Record<SkishesToolId, boolean>>> = {
   household: { gmail_read: true, gmail_write: true, calendar_read: true, calendar_write: true },
-  all: Object.fromEntries(STAF_TOOL_CATALOG.map((tool) => [tool.id, true])),
+  all: Object.fromEntries(SKISHES_TOOL_CATALOG.map((tool) => [tool.id, true])),
 };
 
 interface Options {
@@ -94,7 +94,7 @@ function parseArgs(argv: string[]): Options | { report: string } {
     seed: pick("--seed", saved.seed, 1, Number),
     timeoutMs: pick("--timeout", saved.timeoutMs === undefined ? undefined : Number(saved.timeoutMs) / 1000, 300, Number) * 1000,
     out: resolve(resume ?? value("--out") ?? join("bench-results", stamp)),
-    auth: value("--auth") ?? join(homedir(), ".staf-verify", "auth"),
+    auth: value("--auth") ?? join(homedir(), ".skishes-verify", "auth"),
     fake: fake || saved.fake === true,
     keepHost: argv.includes("--keep-host"),
   };
@@ -123,7 +123,7 @@ async function main() {
     const host = await startHost({
       ...(options.fake ? { fake: true } : { auth: options.auth }),
       log: join(options.out, "host.log"),
-      env: { STAF_GOOGLE_API_BASE: fakes.url, STAF_EXA_TEST_ENDPOINT: fakes.exaEndpoint, STAF_DISABLE_UPDATES: "1" },
+      env: { SKISHES_GOOGLE_API_BASE: fakes.url, SKISHES_EXA_TEST_ENDPOINT: fakes.exaEndpoint, SKISHES_DISABLE_UPDATES: "1" },
     });
     try {
       await runBench(options, host, fakes);
@@ -140,7 +140,7 @@ async function main() {
 async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
   const resultsPath = join(options.out, "results.jsonl");
   const done = new Set(readResults(resultsPath).filter((result) => result.status === "ok").map(keyOf));
-  const api = new StafClient(host.url);
+  const api = new SkishesClient(host.url);
   await connectGoogle(api);
   const model = options.model ?? (options.fake ? null : await defaultModel(api, options.harness));
   const meta = {
@@ -173,7 +173,7 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
   const pending = shuffled(all, options.seed).filter((trial) => !done.has(keyOf({ ...trial, task: trial.task.id })));
   console.log(`Running ${pending.length} trials (${all.length - pending.length} already done) on ${options.harness} ${model ?? "(default model)"}. Results: ${options.out}`);
 
-  const db = new Database(join(host.home, "staf.db"), { readonly: true });
+  const db = new Database(join(host.home, "skishes.db"), { readonly: true });
   let finished = 0;
   const total = pending.length;
   let stopping = false;
@@ -201,7 +201,7 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
 }
 
 async function runTrial(
-  api: StafClient,
+  api: SkishesClient,
   host: BenchHost,
   db: Database,
   fakes: Fakes,
@@ -268,7 +268,7 @@ async function runTrial(
  * an email or adding a calendar event, are approved as soon as they appear, as a person would.
  * Secret requests are cancelled, because no task needs one.
  */
-async function converse(api: StafClient, agentId: string, text: string, timeoutMs: number): Promise<{ message: Message; threadId: string; approvals: number }> {
+async function converse(api: SkishesClient, agentId: string, text: string, timeoutMs: number): Promise<{ message: Message; threadId: string; approvals: number }> {
   const thread = await api.createThread({ agentId });
   const timeout = AbortSignal.timeout(timeoutMs);
   let approvals = 0;
@@ -318,16 +318,16 @@ async function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Connects the host's Google to the fake, through the same sign-in path that a person uses. */
-async function connectGoogle(api: StafClient): Promise<void> {
+async function connectGoogle(api: SkishesClient): Promise<void> {
   await api.saveGoogleCredentials({ clientId: "bench-client.apps.googleusercontent.com", clientSecret: "bench-secret" });
   const { url } = await api.startGoogleConnect(["gmail", "calendar"]);
   const consent = await fetch(url, { redirect: "manual" });
   const callback = consent.headers.get("location");
-  if (!callback) throw new Error("The fake Google did not send the sign-in back to Staf.");
+  if (!callback) throw new Error("The fake Google did not send the sign-in back to Skishes.");
   await fetch(callback, { redirect: "manual" });
   const status = (await api.getIntegrations()).google;
   if (!status.connected || !status.services.includes("calendar")) {
-    throw new Error(`Staf did not connect to the fake Google: ${JSON.stringify(status)}`);
+    throw new Error(`Skishes did not connect to the fake Google: ${JSON.stringify(status)}`);
   }
 }
 
@@ -339,7 +339,7 @@ function loopItems(db: Database, threadId: string): unknown[] {
   return rows.map((row) => JSON.parse(row.item) as unknown);
 }
 
-async function defaultModel(api: StafClient, harness: string): Promise<string | null> {
+async function defaultModel(api: SkishesClient, harness: string): Promise<string | null> {
   const models = await api.listModels(harness);
   return models.find((model) => model.isDefault)?.id ?? models[0]?.id ?? null;
 }

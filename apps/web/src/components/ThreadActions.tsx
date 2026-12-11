@@ -1,4 +1,4 @@
-import { MAX_THREAD_TITLE_LENGTH, type ThreadSummary } from "@staf/protocol";
+import { MAX_THREAD_TITLE_LENGTH, type ThreadSummary } from "@skishes/protocol";
 import { useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { deleteThread, renameThread, settleThread } from "../store.ts";
@@ -21,7 +21,7 @@ export function ThreadActions({
   const remove = async () => {
     const ok = await confirmAction({
       title: `Delete "${thread.title}"?`,
-      body: "Staf deletes the conversation and its attachments.",
+      body: "Skishes deletes the conversation and its attachments.",
       confirmLabel: "Delete",
       danger: true,
     });

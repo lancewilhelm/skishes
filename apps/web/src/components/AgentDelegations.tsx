@@ -1,4 +1,4 @@
-import { seededAvatar, type Activity, type AgentAvatar as Avatar, type Message, type MessageCard } from "@staf/protocol";
+import { seededAvatar, type Activity, type AgentAvatar as Avatar, type Message, type MessageCard } from "@skishes/protocol";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   type DelegatedAnswer,
@@ -130,7 +130,7 @@ export function AgentDelegations({ activities, threadId }: { activities: Activit
 
 /**
  * A centered line on a recipient agent's feed showing that another agent messaged it
- * (for example, "Message from [avatar] Staf · 11:29 PM"). Clicking it opens the same
+ * (for example, "Message from [avatar] Skishes · 11:29 PM"). Clicking it opens the same
  * agent chat modal between the calling agent and this agent.
  */
 export function ReceivedAgentMessage({

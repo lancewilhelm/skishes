@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 import { handoffInput } from "../src/chat.ts";
@@ -11,7 +11,7 @@ import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
-import { callTool, type ToolReply } from "./fixtures/staf-tools.ts";
+import { callTool, type ToolReply } from "./fixtures/skishes-tools.ts";
 
 const apps: App[] = [];
 
@@ -21,7 +21,7 @@ afterEach(async () => {
 
 type CallTool = (name: string, args: Record<string, unknown>) => Promise<ToolReply>;
 
-/** A fake model whose answer each test chooses, and which can call Staf tools during its turn. */
+/** A fake model whose answer each test chooses, and which can call Skishes tools during its turn. */
 class ModelHarness extends FakeHarness {
   answer: (request: TurnRequest) => string | Error = (request) => `Answered: ${request.input.slice(-40)}`;
   onTurn: ((callTool: CallTool) => Promise<void>) | null = null;
@@ -45,9 +45,9 @@ class ModelHarness extends FakeHarness {
 function start() {
   const model = new ModelHarness({ id: "fake" });
   const other = new ModelHarness({ id: "other" });
-  const home = mkdtempSync(join(tmpdir(), "staf-feed-"));
+  const home = mkdtempSync(join(tmpdir(), "skishes-feed-"));
   const app = createTestApp({
-    paths: resolvePaths({ STAF_HOME: home }),
+    paths: resolvePaths({ SKISHES_HOME: home }),
     hostname: "127.0.0.1",
     port: 0,
     harnessOverride: "fake",
@@ -56,7 +56,7 @@ function start() {
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, model, other, url, client: new StafClient(url) };
+  return { app, model, other, url, client: new SkishesClient(url) };
 }
 
 const schedule = { type: "interval", everyMinutes: 15 } as const;
@@ -259,7 +259,7 @@ describe("report cards", () => {
 
   test("a quiet run posts nothing", async () => {
     const ctx = start();
-    ctx.model.answer = () => "STAF_NO_REPORT";
+    ctx.model.answer = () => "SKISHES_NO_REPORT";
     const task = await ctx.client.createScheduledTask("default", {
       name: "Mail check", prompt: "Check the mail.", reporting: "when-needed", schedule,
     });
@@ -289,7 +289,7 @@ describe("report cards", () => {
     expect(ctx.model.requests).toHaveLength(4);
     const { messages } = await ctx.client.getFeed("default");
     expect(messages).toEqual([expect.objectContaining({ role: "card", card: expect.objectContaining({ outcome: "failed" }) })]);
-    expect(messages[0]!.text).toContain("Staf stopped trying after 4 attempts.");
+    expect(messages[0]!.text).toContain("Skishes stopped trying after 4 attempts.");
   });
 });
 
@@ -317,7 +317,7 @@ describe("feed turns", () => {
     expect(first.sessionId).toBeNull();
     expect(first.input).toContain(`Scheduled report: "Garage report" (thread ${runThread.id})`);
     expect(first.input).toContain("The garage door is open.");
-    expect(first.input).toContain(`"Plan the vegetable garden" (thread ${open.id}), started in Staf`);
+    expect(first.input).toContain(`"Plan the vegetable garden" (thread ${open.id}), started in Skishes`);
     expect(first.input).not.toContain("Book the dentist");
     expect(first.input).not.toContain(`(thread ${runThread.id}), started in`);
     expect(first.input).toContain("Use read_thread to read a thread's messages");
@@ -359,7 +359,7 @@ describe("feed turns", () => {
 
     const handoff = other.requests.at(-1)!;
     expect(handoff.sessionId).toBeNull();
-    expect(handoff.input).toContain("<staf-update>\nFirst report.\n</staf-update>");
+    expect(handoff.input).toContain("<skishes-update>\nFirst report.\n</skishes-update>");
     expect(handoff.input).toContain("<person>\nThanks\n</person>");
     expect(handoff.input.split("Second report.")).toHaveLength(2);
     expect(handoff.input.indexOf("Second report.")).toBeGreaterThan(handoff.input.indexOf("</conversation>"));
@@ -494,18 +494,18 @@ describe("compaction", () => {
     await app.chat.idle();
     const next = model.requests.at(-1)!;
     expect(next.sessionId).toBeNull();
-    expect(next.input).toStartWith("[Staf: this conversation continues in a new session. Here is Staf's summary");
+    expect(next.input).toStartWith("[Skishes: this conversation continues in a new session. Here is Skishes' summary");
     expect(next.input).toContain(`<summary>\n${card.text}\n</summary>`);
     expect(next.input).toContain("Plan the vegetable garden");
     // The recent messages fit in a quarter of the 4,000-token budget, so the long old note is left out.
     expect(next.input).not.toContain("An old note");
     // The summary card is not repeated as a feed update or as an earlier message.
-    expect(next.input).not.toContain("<staf-update>");
+    expect(next.input).not.toContain("<skishes-update>");
     expect(next.input).not.toContain("<updates>");
     expect(model.completions).toHaveLength(1);
   });
 
-  test("Staf leaves the feed alone while it is under budget or compaction is off, and never compacts a thread", async () => {
+  test("Skishes leaves the feed alone while it is under budget or compaction is off, and never compacts a thread", async () => {
     const { app, client, model } = start();
     await client.updateCompactionSettings({ fallbackTokens: 4_000 });
     const { thread: feed } = await client.getFeed("default");
@@ -561,7 +561,7 @@ describe("compaction", () => {
     await app.chat.idle();
     const next = model.requests.at(-1)!;
     expect(next.sessionId).toBeNull();
-    expect(next.input).toStartWith("[Staf: this conversation continues in a new session. Here are the most recent messages");
+    expect(next.input).toStartWith("[Skishes: this conversation continues in a new session. Here are the most recent messages");
     expect(next.input).not.toContain("<summary>");
     expect(next.input).toContain("Book the dentist");
   });
@@ -669,7 +669,7 @@ describe("compaction", () => {
 
     // The newest message always comes along, cut to fit, even when it alone is too long.
     const tight = handoffInput(newestFirst, "Next?", { summary: "", length: 200 });
-    expect(tight).toStartWith("[Staf: this conversation continues in a new session. Here are the most recent messages");
+    expect(tight).toStartWith("[Skishes: this conversation continues in a new session. Here are the most recent messages");
     expect(tight).not.toContain("<summary>");
     expect(tight).not.toContain("Older question");
     expect(tight).toContain(`<assistant>\n${"a".repeat(160)}… [cut]\n</assistant>`);

@@ -1,6 +1,6 @@
-# Working on Staf
+# Working on Skishes
 
-Staf is a personal agent host. Read [docs/spec.md](docs/spec.md) before you change
+Skishes is a personal agent host. Read [docs/spec.md](docs/spec.md) before you change
 behavior, and update it when a decision changes.
 
 ## Commands
@@ -10,7 +10,7 @@ bun install            # install dependencies
 bun run dev            # run the host with the web app on http://127.0.0.1:4280
 bun test               # run all tests
 bun run typecheck      # type-check every package
-bun run build          # compile the single binary to dist/staf (a local dev build 0)
+bun run build          # compile the single binary to dist/skishes (a local dev build 0)
 bun run demo           # run the web app on synthetic data at http://127.0.0.1:4290 (--reset to refill)
 ```
 
@@ -41,21 +41,21 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
   - **The update check** (`apps/server/src/updater.ts`). It stays off until the host owner
     turns on **Check automatically** or presses **Check now** in Settings → Updates. It
     sends only plain GET requests for public release files on GitHub, with the user agent
-    `staf/<version> (<channel>)` and an `If-None-Match` header. It sends no IDs, counts,
-    cookies, or anything else about the household. `STAF_DISABLE_UPDATES=1` turns it off
+    `skishes/<version> (<channel>)` and an `If-None-Match` header. It sends no IDs, counts,
+    cookies, or anything else about the household. `SKISHES_DISABLE_UPDATES=1` turns it off
     completely.
   - **Skill installs** (`apps/server/src/skill-sources.ts`). They run only when a person
     searches for a skill or reviews one to install it, in Settings → Skills. They send
     plain GET requests to GitHub, skills.sh, ClawHub, or the https address that the person
-    gave, with the user agent `staf` and no cookies, tokens, or IDs. The only text from the
+    gave, with the user agent `skishes` and no cookies, tokens, or IDs. The only text from the
     household that leaves the host is the search words or the address that the person
     typed. Every skill is scanned and shown to the person before it is installed.
 - The release workflow signs each `manifest.json` with Ed25519. Do not ship an updater path
   that skips the signature, size, or SHA-256 checks.
 - Use fakes or recorded provider responses in automated tests.
 - Build in slices, as described in the spec, and use each slice live before the next.
-- Prove behavior changes in the running app with the `verify-staf` skill
-  (`.claude/skills/verify-staf/`). Use its real mode when the
+- Prove behavior changes in the running app with the `verify-skishes` skill
+  (`.claude/skills/verify-skishes/`). Use its real mode when the
   change depends on provider behavior that the fake cannot exercise.
 
 ## Documentation
@@ -63,7 +63,7 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
 Docs are part of each change, not a later task:
 
 - `docs/spec.md`: the design. Update it when the design changes.
-- `docs/decisions.md`: add a dated entry, newest first, when a decision changes how Staf
+- `docs/decisions.md`: add a dated entry, newest first, when a decision changes how Skishes
   is built or used. Say what was decided and why.
 - `docs/open-questions.md`: concerns and questions that are not settled yet. When one
   is settled, record it in `docs/decisions.md` and delete it here.

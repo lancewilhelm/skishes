@@ -1,4 +1,4 @@
-import type { AgentSummary, ThreadSummary } from "@staf/protocol";
+import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ThreadOrigin } from "./Icon.tsx";

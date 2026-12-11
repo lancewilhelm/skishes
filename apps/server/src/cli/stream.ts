@@ -1,4 +1,4 @@
-import type { Activity, Message, StafClient, StreamEvent } from "@staf/protocol";
+import type { Activity, Message, SkishesClient, StreamEvent } from "@skishes/protocol";
 
 export interface AnswerOutput {
   text(chunk: string): void;
@@ -10,7 +10,7 @@ export interface AnswerOutput {
  * assistant message. Aborting `signal` asks the host to stop the answer.
  */
 export async function streamAnswer(
-  client: StafClient,
+  client: SkishesClient,
   threadId: string,
   text: string,
   out: AnswerOutput,
@@ -20,7 +20,7 @@ export async function streamAnswer(
   const events = client.events(connection.signal)[Symbol.asyncIterator]();
   const next = async (): Promise<StreamEvent> => {
     const result = await events.next();
-    if (result.done) throw new Error("Lost the connection to Staf.");
+    if (result.done) throw new Error("Lost the connection to Skishes.");
     return result.value;
   };
 

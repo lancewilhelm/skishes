@@ -1,14 +1,14 @@
-// LongMemEval-S (https://github.com/xiaowu0162/LongMemEval, MIT) through Staf.
+// LongMemEval-S (https://github.com/xiaowu0162/LongMemEval, MIT) through Skishes.
 //
 // Each question gets its own agent. Its ~50 history sessions are saved as that agent's earlier
-// threads, with their original dates, the way they would sit in staf.db after real use. No
+// threads, with their original dates, the way they would sit in skishes.db after real use. No
 // model call writes memory during loading, so the "About you" and "Agent notes" blocks stay
 // empty and the agent can only recall through conversation_search and read_thread. The
 // question is then asked in a new chat thread, and the answer is graded with LongMemEval's
 // own judge prompts.
 
-import type { StafToolId } from "../../packages/protocol/src/index.ts";
-import { type Bench, createAgent, judgeYes, newThreadTurn } from "./staf.ts";
+import type { SkishesToolId } from "../../packages/protocol/src/index.ts";
+import { type Bench, createAgent, judgeYes, newThreadTurn } from "./skishes.ts";
 
 export interface LmeTurn {
   role: "user" | "assistant";
@@ -29,41 +29,41 @@ export interface LmeQuestion {
 }
 
 export interface LmeSystem {
-  tools: StafToolId[];
+  tools: SkishesToolId[];
   about: string;
   /** Added to the agent's AGENTS.md. */
   extraInstructions?: string;
   /**
    * Searches past conversations with the question before the turn and puts this many hits
-   * at the start of the message, the way an automatic recall step in Staf would.
+   * at the start of the message, the way an automatic recall step in Skishes would.
    */
   recall?: number;
 }
 
 export const SYSTEMS: Record<string, LmeSystem> = {
   none: { tools: [], about: "No memory tools and no access to earlier threads." },
-  staf: { tools: ["memory", "conversation_search"], about: "Staf's memory tool, conversation_search, and read_thread." },
-  "staf-nudge": {
+  skishes: { tools: ["memory", "conversation_search"], about: "Skishes' memory tool, conversation_search, and read_thread." },
+  "skishes-nudge": {
     tools: ["memory", "conversation_search"],
-    about: "staf, plus an instruction to search for the person's tastes before recommending anything.",
+    about: "skishes, plus an instruction to search for the person's tastes before recommending anything.",
     extraInstructions:
       "Before you recommend, suggest, or advise anything that depends on the person's tastes, search past conversations for their related preferences, interests, and earlier plans, and build the answer on what you find.",
   },
-  "staf-broad": {
+  "skishes-broad": {
     tools: ["memory", "conversation_search"],
-    about: "staf, plus an instruction to search more than once, with different words, before personalized advice.",
+    about: "skishes, plus an instruction to search more than once, with different words, before personalized advice.",
     extraInstructions:
       "When you search past conversations for the person's tastes, run two or three searches with different words: the topic itself, related things they own or use, and earlier plans or problems. Read the most relevant thread before you answer, and mention the specific details you found.",
   },
-  "staf-read": {
+  "skishes-read": {
     tools: ["memory", "conversation_search"],
-    about: "staf, plus an instruction to read the threads that search found, and to keep searching for counts.",
+    about: "skishes, plus an instruction to read the threads that search found, and to keep searching for counts.",
     extraInstructions:
       "When an answer depends on details from past conversations, such as a count, a total, a date, an order of events, the most recent value, or the person's tastes, read the threads that conversation_search found with read_thread before you answer. For a count or a total, search again with other words until no new items turn up, and list each item with its date.",
   },
-  "staf-recall": {
+  "skishes-recall": {
     tools: ["memory", "conversation_search"],
-    about: "staf, plus the top 5 conversation_search hits for the question at the start of the message.",
+    about: "skishes, plus the top 5 conversation_search hits for the question at the start of the message.",
     recall: 5,
   },
 };
@@ -73,7 +73,7 @@ function recallBlock(bench: Bench, agentId: string, question: string, limit: num
   const hits = bench.app.store.searchMessages(agentId, question, { limit });
   if (hits.length === 0) return "";
   const lines = hits.map((hit) => `- ${new Date(hit.createdAt).toISOString().slice(0, 10)}, "${hit.threadTitle}" (${hit.role}): ${hit.snippet}`);
-  return `[Staf: earlier messages that may be relevant. Use conversation_search or read_thread for more.]\n${lines.join("\n")}\n\n`;
+  return `[Skishes: earlier messages that may be relevant. Use conversation_search or read_thread for more.]\n${lines.join("\n")}\n\n`;
 }
 
 /** Picks `perType` questions of each type, the same ones on every run. */
@@ -132,7 +132,7 @@ export function loadHistory(bench: Bench, agentId: string, q: LmeQuestion): void
   })();
 }
 
-/** A thread title as Staf makes one: the start of the first message. */
+/** A thread title as Skishes makes one: the start of the first message. */
 function title(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > 60 ? `${flat.slice(0, 59)}…` : flat;

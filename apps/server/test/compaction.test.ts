@@ -82,7 +82,7 @@ describe("compaction helpers", () => {
         role: "user",
         content: [
           { type: "input_text", text: "Check the huge log." },
-          { type: "staf_image", attachmentId: "att-1" },
+          { type: "skishes_image", attachmentId: "att-1" },
         ],
       },
       { type: "reasoning", id: "r1", encrypted_content: "opaque-secret-blob", summary: [] },
@@ -166,7 +166,7 @@ describe("compaction helpers", () => {
         role: "user",
         content: [
           { type: "input_text", text: "Hello" },
-          { type: "staf_image", attachmentId: "att-1" },
+          { type: "skishes_image", attachmentId: "att-1" },
         ],
       },
     ]);

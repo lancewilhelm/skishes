@@ -2,7 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import {
@@ -14,14 +14,14 @@ import {
 } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import { describeCall } from "../src/harness/chatgpt/tools.ts";
-import { describeStafTool, reasoningTitle } from "../src/harness/activities.ts";
+import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
 const CONFINED = TEST_SCRIPT_RUNNER.kind === "mac-sandbox" || TEST_SCRIPT_RUNNER.kind === "bubblewrap";
 
-/** A JWT with the claims that Staf reads. The signature is never checked. */
+/** A JWT with the claims that Skishes reads. The signature is never checked. */
 function jwt(claims: Record<string, unknown>): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${part({ alg: "none" })}.${part(claims)}.sig`;
@@ -62,7 +62,7 @@ function setup(
   },
   options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void> } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "staf-chatgpt-"));
+  const dir = mkdtempSync(join(tmpdir(), "skishes-chatgpt-"));
   const file = join(dir, "auth", "chatgpt.json");
   if (tokens) {
     mkdirSync(join(dir, "auth"));
@@ -70,7 +70,7 @@ function setup(
   }
   const openai = fakeOpenAi(handlers);
   const auth = new ChatGptAuth({ file, fetch: openai.fetch, pollIntervalSeconds: 0 });
-  const store = new Store(join(dir, "staf.db"));
+  const store = new Store(join(dir, "skishes.db"));
   const adapter = new ChatGptLoopAdapter({
     auth,
     history: store,
@@ -81,9 +81,9 @@ function setup(
   return { adapter, auth, store, file, dir, calls: openai.calls };
 }
 
-/** A new agent folder with its workspace, as Staf lays it out. */
+/** A new agent folder with its workspace, as Skishes lays it out. */
 function agentWorkspace(): string {
-  const workspace = join(realpathSync(mkdtempSync(join(tmpdir(), "staf-agent-"))), "workspace");
+  const workspace = join(realpathSync(mkdtempSync(join(tmpdir(), "skishes-agent-"))), "workspace");
   mkdirSync(workspace);
   return workspace;
 }
@@ -160,7 +160,7 @@ describe("ChatGPT sign-in", () => {
   });
 });
 
-describe("Staf's agent loop on ChatGPT", () => {
+describe("Skishes' agent loop on ChatGPT", () => {
   test("replays a compacted window without dropping a call whose result still needs it", async () => {
     const checkpoint = { type: "compaction", id: "cmp_1", encrypted_content: "encrypted-window" };
     const betweenCallAndResult = { ...checkpoint, id: "cmp_2" };
@@ -212,9 +212,9 @@ describe("Staf's agent loop on ChatGPT", () => {
     const { adapter, store, dir, calls } = setup({
       "/backend-api/codex/responses": () => sse(answer("I see the image.")),
     });
-    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new StafClient(app.url.href);
+    const client = new SkishesClient(app.url.href);
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
     try {
       const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
@@ -265,7 +265,7 @@ describe("Staf's agent loop on ChatGPT", () => {
     expect(steps.at(-1)).toMatchObject({ id: "rs_1", kind: "reasoning", status: "done", detail: "Checked the pantry." });
 
     const request = calls[0]!;
-    expect(request.headers.get("originator")).toBe("staf");
+    expect(request.headers.get("originator")).toBe("skishes");
     expect(request.headers.get("ChatGPT-Account-ID")).toBe("acct-1");
     expect(request.body).toMatchObject({ model: "gpt-test", store: false, stream: true });
     expect(request.body.instructions).toStartWith("Be brief.\n\n# Your computer");
@@ -434,7 +434,7 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
   return { outcome, events, outputs, request, requests };
 }
 
-describe("Staf's agent loop tools", () => {
+describe("Skishes' agent loop tools", () => {
   test("runs independent reads concurrently and waits for a write before the next read", async () => {
     const { adapter, calls } = setup({
       "/backend-api/codex/responses": (_body, sequence) => sse(sequence === 1 ? [
@@ -451,7 +451,7 @@ describe("Staf's agent loop tools", () => {
     const writeStarted = Promise.withResolvers<void>();
     const releaseWrite = Promise.withResolvers<void>();
     const { request } = turn({
-      stafTools: {
+      skishesTools: {
         run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
         list: () => [
           { ...schema, name: "fixture_read", annotations: { readOnlyHint: true } },
@@ -501,10 +501,10 @@ describe("Staf's agent loop tools", () => {
         return sse(answer("Connection checked."));
       },
     });
-    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new StafClient(app.url.href);
-    const testSecret = "staf-native-secret-should-stay-private-9876";
+    const client = new SkishesClient(app.url.href);
+    const testSecret = "skishes-native-secret-should-stay-private-9876";
     try {
       await client.updateAgent("default", { tools: { conversation_search: false } });
       const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
@@ -582,7 +582,7 @@ describe("Staf's agent loop tools", () => {
   test("a reaction is not a step, and the text before it stays in the answer", async () => {
     const reacted: unknown[] = [];
     const { outputs, events } = await runTools([["react", { emoji: "👍" }]], {
-      stafTools: {
+      skishesTools: {
         run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
         list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
         call: async (_name, args) => {
@@ -631,7 +631,7 @@ describe("Staf's agent loop tools", () => {
     const workspace = agentWorkspace();
     // File tools interpret /tmp as the turn's temporary folder under bubblewrap.
     const outsideBase = TEST_SCRIPT_RUNNER.kind === "bubblewrap" ? "/var/tmp" : tmpdir();
-    const outside = mkdtempSync(join(outsideBase, "staf-outside-"));
+    const outside = mkdtempSync(join(outsideBase, "skishes-outside-"));
     try {
       writeFileSync(join(outside, "secret.txt"), "hunter2");
       symlinkSync(outside, join(workspace, "door"));
@@ -659,7 +659,7 @@ describe("Staf's agent loop tools", () => {
 
   test.if(CONFINED)("runs commands in the sandbox, which cannot read the host's other files", async () => {
     const workspace = agentWorkspace();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "staf-outside-")));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "skishes-outside-")));
     writeFileSync(join(outside, "secret.txt"), "hunter2");
     const { outputs, events } = await runTools(
       [
@@ -754,9 +754,9 @@ describe("Staf's agent loop tools", () => {
     const { adapter, store, dir, calls } = setup({
       "/backend-api/codex/responses": (_body, call) => sse(answer(call === 1 ? "First reply." : call === 2 ? "Recovered reply." : "Third reply.")),
     });
-    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new StafClient(app.url.href);
+    const client = new SkishesClient(app.url.href);
     const startLine = (instructions: string) => instructions.match(/The conversation started on .+\./)?.[0];
     try {
       setSystemTime(new Date("2026-06-15T10:00:00Z"));
@@ -793,7 +793,7 @@ describe("Staf's agent loop tools", () => {
   test("warns near the round limit so the model can finish cleanly, and fails if it exceeds maxRounds", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "note.txt"), "hello");
-    const dir = mkdtempSync(join(tmpdir(), "staf-rounds-"));
+    const dir = mkdtempSync(join(tmpdir(), "skishes-rounds-"));
     const authFile = join(dir, "auth", "chatgpt.json");
     mkdirSync(join(dir, "auth"));
     writeFileSync(authFile, JSON.stringify({
@@ -801,7 +801,7 @@ describe("Staf's agent loop tools", () => {
       refresh_token: "refresh-1",
       id_token: jwt({ email: "sam@example.com" }),
     }));
-    const store = new Store(join(dir, "staf.db"));
+    const store = new Store(join(dir, "skishes.db"));
     try {
       const openai = fakeOpenAi({
         "/backend-api/codex/responses": (_body, call) =>
@@ -815,9 +815,9 @@ describe("Staf's agent loop tools", () => {
       expect(outcome.status).toBe("completed");
       expect(openai.calls).toHaveLength(7);
       expect(JSON.stringify(openai.calls[1]!.body.input)).not.toContain("rounds remaining");
-      expect(JSON.stringify(openai.calls[2]!.body.input)).toContain("[Staf: 5 rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]");
+      expect(JSON.stringify(openai.calls[2]!.body.input)).toContain("[Skishes: 5 rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]");
       expect(JSON.stringify(openai.calls[5]!.body.input)).not.toContain("1 round remaining");
-      expect(JSON.stringify(openai.calls[6]!.body.input)).toContain("[Staf: 1 round remaining in this turn. Do not call more tools; write your final reply now.]");
+      expect(JSON.stringify(openai.calls[6]!.body.input)).toContain("[Skishes: 1 round remaining in this turn. Do not call more tools; write your final reply now.]");
       const text = events.reduce((acc, event) => (event.type === "text.set" ? event.text : event.type === "text" ? acc + event.text : acc), "");
       expect(text).toBe("Wrapped up cleanly.");
 
@@ -828,7 +828,7 @@ describe("Staf's agent loop tools", () => {
       const capped = new ChatGptLoopAdapter({ auth: endlessAuth, history: store, fetch: endless.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 3 });
       expect(await capped.runTurn(turn({ cwd: workspace }).request)).toMatchObject({
         status: "failed",
-        error: "Staf stopped the turn after 3 rounds.",
+        error: "Skishes stopped the turn after 3 rounds.",
       });
       expect(endless.calls).toHaveLength(3);
 
@@ -963,12 +963,12 @@ describe("Staf's agent loop tools", () => {
     expect(describeCall("web_fetch", {}, "running")).toEqual({ kind: "search", title: "Reading a web page" });
     expect(describeCall("web_fetch", {}, "done")).toEqual({ kind: "search", title: "Read a web page" });
 
-    expect(describeStafTool("app_records_list", {}, "running")).toEqual({ kind: "tool", title: "Reading app data" });
-    expect(describeStafTool("app_records_list", {}, "done")).toEqual({ kind: "tool", title: "Read app data" });
-    expect(describeStafTool("app_records_put", {}, "running")).toEqual({ kind: "tool", title: "Updating app data" });
-    expect(describeStafTool("app_records_put", {}, "done")).toEqual({ kind: "tool", title: "Updated app data" });
-    expect(describeStafTool("app_records_delete", {}, "running")).toEqual({ kind: "tool", title: "Removing app data" });
-    expect(describeStafTool("app_records_delete", {}, "done")).toEqual({ kind: "tool", title: "Removed app data" });
+    expect(describeSkishesTool("app_records_list", {}, "running")).toEqual({ kind: "tool", title: "Reading app data" });
+    expect(describeSkishesTool("app_records_list", {}, "done")).toEqual({ kind: "tool", title: "Read app data" });
+    expect(describeSkishesTool("app_records_put", {}, "running")).toEqual({ kind: "tool", title: "Updating app data" });
+    expect(describeSkishesTool("app_records_put", {}, "done")).toEqual({ kind: "tool", title: "Updated app data" });
+    expect(describeSkishesTool("app_records_delete", {}, "running")).toEqual({ kind: "tool", title: "Removing app data" });
+    expect(describeSkishesTool("app_records_delete", {}, "done")).toEqual({ kind: "tool", title: "Removed app data" });
   });
 
   test("retries a burst rate limit from ChatGPT, and fails at once on the plan's usage limit", async () => {
@@ -1183,7 +1183,7 @@ describe("Staf's agent loop tools", () => {
     try {
       const reacted: unknown[] = [];
       const req = turn({
-        stafTools: {
+        skishesTools: {
           run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
           list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
           call: async (_name, args) => {
@@ -1220,9 +1220,9 @@ describe("Staf's agent loop tools", () => {
       undefined,
       { sleep: async () => {} },
     );
-    const paths = resolvePaths({ STAF_HOME: join(dir, "host") });
+    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
     const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new StafClient(app.url.href);
+    const client = new SkishesClient(app.url.href);
     try {
       const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
       const firstImage = await client.uploadAttachment(
@@ -1249,7 +1249,7 @@ describe("Staf's agent loop tools", () => {
 
       const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
       const persisted = JSON.stringify(store.loopItems(sessionId));
-      expect(persisted).not.toContain("staf_image");
+      expect(persisted).not.toContain("skishes_image");
       expect(persisted).toContain("First image.");
       expect(persisted).toContain("Saw image.");
       expect(persisted).toContain("Second image.");
@@ -1464,7 +1464,7 @@ describe("Staf's agent loop tools", () => {
     );
     try {
       const outcome = await failedReact.adapter.runTurn(turn({
-        stafTools: {
+        skishesTools: {
           run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
           list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
           call: async () => ({ kind: "error", message: "Reactions are not supported here." }),
@@ -1558,14 +1558,14 @@ describe("Staf's agent loop tools", () => {
         contextWindow: 200_000,
         hasMemoryTool: true,
       }),
-    ).toBe("[Staf: context 150k / 200k tokens. Save any important durable facts with the memory tool while space remains.]");
+    ).toBe("[Skishes: context 150k / 200k tokens. Save any important durable facts with the memory tool while space remains.]");
     expect(
       contextFullnessCue({
         contextTokens: 150_000,
         contextWindow: 200_000,
         hasMemoryTool: false,
       }),
-    ).toBe("[Staf: context 150k / 200k tokens.]");
+    ).toBe("[Skishes: context 150k / 200k tokens.]");
 
     const feedCompaction = { enabled: true, percent: 60, fallbackTokens: 100_000 };
     expect(
@@ -1583,7 +1583,7 @@ describe("Staf's agent loop tools", () => {
         compaction: feedCompaction,
         hasMemoryTool: true,
       }),
-    ).toBe("[Staf: context 96k / 200k tokens (compacts at 120k). Save any important durable facts or preferences with the memory tool before older turns are compacted.]");
+    ).toBe("[Skishes: context 96k / 200k tokens (compacts at 120k). Save any important durable facts or preferences with the memory tool before older turns are compacted.]");
     expect(
       contextFullnessCue({
         contextTokens: 80_000,
@@ -1591,7 +1591,7 @@ describe("Staf's agent loop tools", () => {
         compaction: feedCompaction,
         hasMemoryTool: false,
       }),
-    ).toBe("[Staf: context 80k / 100k tokens before compaction.]");
+    ).toBe("[Skishes: context 80k / 100k tokens before compaction.]");
     expect(
       contextFullnessCue({
         contextTokens: 90_000,
@@ -1606,7 +1606,7 @@ describe("Staf's agent loop tools", () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "a.txt"), "alpha");
     writeFileSync(join(workspace, "b.txt"), "beta");
-    const memoryStafTools: TurnRequest["stafTools"] = {
+    const memorySkishesTools: TurnRequest["skishesTools"] = {
       run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
       list: () => [{ name: "memory", description: "Save memory", inputSchema: { type: "object" } }],
       call: async () => ({ kind: "success", data: { ok: true } }),
@@ -1664,27 +1664,27 @@ describe("Staf's agent loop tools", () => {
     });
     try {
       const responseCalls = () => calls.filter((call) => call.path.includes("/responses"));
-      const first = turn({ cwd: workspace, stafTools: memoryStafTools });
+      const first = turn({ cwd: workspace, skishesTools: memorySkishesTools });
       expect((await adapter.runTurn(first.request)).status).toBe("completed");
       expect(responseCalls()).toHaveLength(3);
       expect(responseCalls()[1]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
       expect(responseCalls()[2]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
-      expect(JSON.stringify(responseCalls()[0]!.body.input)).not.toContain("[Staf: context");
-      expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("[Staf: context 152k / 200k tokens.");
+      expect(JSON.stringify(responseCalls()[0]!.body.input)).not.toContain("[Skishes: context");
+      expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("[Skishes: context 152k / 200k tokens.");
       expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("memory tool");
-      const cueMatches = JSON.stringify(responseCalls()[2]!.body.input).match(/\[Staf: context /g) ?? [];
+      const cueMatches = JSON.stringify(responseCalls()[2]!.body.input).match(/\[Skishes: context /g) ?? [];
       expect(cueMatches).toHaveLength(1);
 
       const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
       const resumed = turn({
         cwd: workspace,
         sessionId,
-        stafTools: memoryStafTools,
+        skishesTools: memorySkishesTools,
         contextCue: { previousTokens: 100_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
       });
       expect((await adapter.runTurn(resumed.request)).status).toBe("completed");
       expect(responseCalls()[3]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
-      expect(JSON.stringify(responseCalls()[3]!.body.input.at(-1))).toContain("[Staf: context 100k / 200k tokens (compacts at 120k).");
+      expect(JSON.stringify(responseCalls()[3]!.body.input.at(-1))).toContain("[Skishes: context 100k / 200k tokens (compacts at 120k).");
 
       const lost = turn({
         cwd: workspace,
@@ -1692,18 +1692,18 @@ describe("Staf's agent loop tools", () => {
         contextCue: { previousTokens: 180_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
       });
       expect((await adapter.runTurn(lost.request)).status).toBe("completed");
-      expect(JSON.stringify(responseCalls()[4]!.body.input)).not.toContain("[Staf: context");
+      expect(JSON.stringify(responseCalls()[4]!.body.input)).not.toContain("[Skishes: context");
 
-      const textCont = turn({ cwd: workspace, stafTools: memoryStafTools });
+      const textCont = turn({ cwd: workspace, skishesTools: memorySkishesTools });
       expect((await adapter.runTurn(textCont.request)).status).toBe("completed");
       expect(JSON.stringify(responseCalls()[6]!.body.input)).toContain("Continue directly from where you stopped");
-      expect(JSON.stringify(responseCalls()[6]!.body.input)).not.toContain("[Staf: context");
+      expect(JSON.stringify(responseCalls()[6]!.body.input)).not.toContain("[Skishes: context");
 
-      const compacted = turn({ cwd: workspace, stafTools: memoryStafTools });
+      const compacted = turn({ cwd: workspace, skishesTools: memorySkishesTools });
       expect((await adapter.runTurn(compacted.request)).status).toBe("completed");
-      expect(JSON.stringify(responseCalls()[8]!.body.input)).not.toContain("[Staf: context");
-      expect(JSON.stringify(responseCalls()[9]!.body.input)).not.toContain("[Staf: context");
-      expect(JSON.stringify(responseCalls()[10]!.body.input)).toContain("[Staf: context 161k / 200k tokens.");
+      expect(JSON.stringify(responseCalls()[8]!.body.input)).not.toContain("[Skishes: context");
+      expect(JSON.stringify(responseCalls()[9]!.body.input)).not.toContain("[Skishes: context");
+      expect(JSON.stringify(responseCalls()[10]!.body.input)).toContain("[Skishes: context 161k / 200k tokens.");
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

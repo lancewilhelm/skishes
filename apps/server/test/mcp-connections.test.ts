@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
@@ -10,15 +10,15 @@ import { createTestApp } from "./fixtures/test-app.ts";
 const setup = { name: "Account fixture", endpoint: MCP_FIXTURE_ENDPOINT };
 const password = "fixture-household-password";
 
-async function withFixture(run: (fixture: ReturnType<typeof serveMcpAccountFixture>, client: StafClient,
+async function withFixture(run: (fixture: ReturnType<typeof serveMcpAccountFixture>, client: SkishesClient,
   app: ReturnType<typeof createTestApp>, paths: ReturnType<typeof resolvePaths>) => Promise<void>,
   record?: Parameters<typeof serveMcpAccountFixture>[0]) {
-  const home = mkdtempSync(join(tmpdir(), "staf-mcp-integration-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-mcp-integration-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const fixture = serveMcpAccountFixture(record);
   const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", mcpTransport: fixture.transport });
   try {
-    await run(fixture, new StafClient(app.url.origin), app, paths);
+    await run(fixture, new SkishesClient(app.url.origin), app, paths);
   } finally {
     await app.stop();
     await fixture.close();
@@ -26,7 +26,7 @@ async function withFixture(run: (fixture: ReturnType<typeof serveMcpAccountFixtu
   }
 }
 
-async function pending(client: StafClient, threadId: string) {
+async function pending(client: SkishesClient, threadId: string) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const next = (await client.getThread(threadId)).pendingRequests?.find(({ status }) => status === "pending");
     if (next) return next;
@@ -35,7 +35,7 @@ async function pending(client: StafClient, threadId: string) {
   throw new Error("The agent did not open a card.");
 }
 
-function send(client: StafClient, thread: string, tool: string, args: Record<string, unknown> = {}) {
+function send(client: SkishesClient, thread: string, tool: string, args: Record<string, unknown> = {}) {
   return client.sendMessage(thread, `fake mcp ${tool} ${JSON.stringify(args)}`);
 }
 
@@ -44,7 +44,7 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
     await local.updateAccount({ newPassword: password });
     async function login(username: string) {
       const { token } = await local.login({ username, password, mode: "cli" });
-      return new StafClient(app.url.origin, undefined, { token });
+      return new SkishesClient(app.url.origin, undefined, { token });
     }
     const owner = await login("owner");
     const { person } = await owner.createPerson({ name: "Bob", username: "bob", password });

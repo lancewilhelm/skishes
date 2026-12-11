@@ -1,4 +1,4 @@
-import type { AppSummary } from "@staf/protocol";
+import type { AppSummary } from "@skishes/protocol";
 import { useLayoutEffect, useRef } from "react";
 import { api } from "../store.ts";
 

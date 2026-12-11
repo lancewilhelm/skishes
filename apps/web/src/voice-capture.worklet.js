@@ -18,4 +18,4 @@ class VoiceCapture extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("staf-voice-capture", VoiceCapture);
+registerProcessor("skishes-voice-capture", VoiceCapture);

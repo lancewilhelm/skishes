@@ -7,7 +7,7 @@ export function isReleaseChannel(value: unknown): value is ReleaseChannel {
   return value === "stable" || value === "dev";
 }
 
-/** Which copy of Staf is running. A host started from a checkout reports the "source" channel. */
+/** Which copy of Skishes is running. A host started from a checkout reports the "source" channel. */
 export interface BuildInfo {
   version: string;
   channel: ReleaseChannel | "source";
@@ -40,7 +40,7 @@ export type UpdatePhase = "checking" | "downloading" | "backing-up" | "verifying
 
 export interface UpdateProgress {
   phase: UpdatePhase;
-  /** The version being installed, once Staf has read the channel's manifest. */
+  /** The version being installed, once Skishes has read the channel's manifest. */
   version: string | null;
   /** What went wrong and what to do, when the phase is "failed". */
   error: string | null;

@@ -1,9 +1,9 @@
-import { callTool } from "./fixtures/staf-tools.ts";
+import { callTool } from "./fixtures/skishes-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient } from "@staf/protocol";
+import { SkishesClient } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -180,8 +180,8 @@ function createFakeGoogleFetch() {
 
 function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
   const harness = new GateHarness();
-  const home = mkdtempSync(join(tmpdir(), "staf-gmail-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-gmail-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
@@ -192,7 +192,7 @@ function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Re
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, harness, url, client: new StafClient(url) };
+  return { app, paths, harness, url, client: new SkishesClient(url) };
 }
 
 describe("Gmail integration (slice 4b)", () => {
@@ -427,7 +427,7 @@ describe("Gmail integration (slice 4b)", () => {
     await app.chat.idle();
   });
 
-  test("script-only and script-gated scheduled tasks use staf tool safely, revoke tokens, block write tools, and reset idle sessions on tool changes", async () => {
+  test("script-only and script-gated scheduled tasks use skishes tool safely, revoke tokens, block write tools, and reset idle sessions on tool changes", async () => {
     const fake = createFakeGoogleFetch();
     const { app, paths, harness, url, client } = startApp(fake.handler);
 
@@ -454,15 +454,15 @@ describe("Gmail integration (slice 4b)", () => {
     const scriptsDir = join(monitorWorkspace, "scripts");
     mkdirSync(scriptsDir, { recursive: true });
 
-    // 1) Script-only task calls `staf tool gmail_search` via the PATH shim and saves the output + token.
+    // 1) Script-only task calls `skishes tool gmail_search` via the PATH shim and saves the output + token.
     const fetchScript = join(scriptsDir, "fetch-mail.sh");
     writeFileSync(
       fetchScript,
       [
         "#!/bin/sh",
         "set -eu",
-        'printf "%s" "$STAF_RUN_TOKEN" > last-token.txt',
-        `staf tool gmail_search '{"query":"is:unread","maxResults":5}' > fetched.json`,
+        'printf "%s" "$SKISHES_RUN_TOKEN" > last-token.txt',
+        `skishes tool gmail_search '{"query":"is:unread","maxResults":5}' > fetched.json`,
       ].join("\n") + "\n",
       { mode: 0o755 },
     );
@@ -486,13 +486,13 @@ describe("Gmail integration (slice 4b)", () => {
 
     // Token used by the script must be revoked immediately after exit.
     const leakedToken = readFileSync(join(monitorWorkspace, "last-token.txt"), "utf8");
-    expect(leakedToken).toStartWith("staf_run_");
+    expect(leakedToken).toStartWith("skishes_run_");
     const postExit = await fetch(`${url}/api/mcp`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${leakedToken}`,
-        "x-staf-client": "staf-tool",
+        "x-skishes-client": "skishes-tool",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     });
@@ -506,7 +506,7 @@ describe("Gmail integration (slice 4b)", () => {
         "#!/bin/sh",
         "set -eu",
         'if [ -f trigger.flag ]; then',
-        `  staf tool gmail_search '{"query":"is:unread"}'`,
+        `  skishes tool gmail_search '{"query":"is:unread"}'`,
         "fi",
       ].join("\n") + "\n",
       { mode: 0o755 },
@@ -547,7 +547,7 @@ describe("Gmail integration (slice 4b)", () => {
       [
         "#!/bin/sh",
         "set -eu",
-        `staf tool gmail_send_message '{"to":"bob@example.com","subject":"Hi","body":"No"}'`,
+        `skishes tool gmail_send_message '{"to":"bob@example.com","subject":"Hi","body":"No"}'`,
       ].join("\n") + "\n",
       { mode: 0o755 },
     );

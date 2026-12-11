@@ -7,7 +7,7 @@ import {
   PREVIOUS_MEMORY_DEFAULTS,
   DEFAULT_SPEECH_VOICE,
   isLocalSpeechVoice,
-  isStafToolId,
+  isSkishesToolId,
   MAX_MEMORY_LIMIT,
   MAX_NUDGE_INTERVAL,
   MIN_MEMORY_LIMIT,
@@ -15,12 +15,12 @@ import {
   parseAvatar,
   randomAvatar,
   seededAvatar,
-  STAF_TOOL_CATALOG,
+  SKISHES_TOOL_CATALOG,
   type AgentAvatar,
   type AgentMemorySettings,
   type LocalSpeechVoice,
-  type StafToolId,
-} from "@staf/protocol";
+  type SkishesToolId,
+} from "@skishes/protocol";
 import type { Paths } from "./config.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
@@ -44,11 +44,11 @@ export interface AgentSettings {
   writableFolders: string[];
   /** Per-agent memory limits and reminder interval. */
   memory: AgentMemorySettings;
-  /** Per-agent overrides for built-in Staf MCP tools (omitted entries use Staf's default). */
-  tools: Partial<Record<StafToolId, boolean>>;
+  /** Per-agent overrides for built-in Skishes MCP tools (omitted entries use Skishes' default). */
+  tools: Partial<Record<SkishesToolId, boolean>>;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
-  /** How the agent looks. Staf picks a random bot when it is missing. */
+  /** How the agent looks. Skishes picks a random bot when it is missing. */
   avatar?: AgentAvatar;
   /** The voice for local voice calls. Alba when it is missing. */
   voice?: LocalSpeechVoice;
@@ -76,8 +76,8 @@ export interface Agent {
   effort: string | null;
   fast: boolean;
   memory: AgentMemorySettings;
-  /** Resolved map of which built-in Staf MCP tools are enabled for this agent. */
-  tools: Record<StafToolId, boolean>;
+  /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
+  tools: Record<SkishesToolId, boolean>;
   computer: boolean;
   access: AgentAccess;
   /** The agent's folder, which holds its settings and instructions. The agent cannot write here. */
@@ -107,7 +107,7 @@ export class AgentConfigError extends Error {
 }
 
 export const DEFAULT_SETTINGS: AgentSettings = {
-  name: "Staf",
+  name: "Skish",
   harness: "chatgpt",
   model: null,
   effort: null,
@@ -136,11 +136,11 @@ export interface AgentEdit {
   network?: boolean;
   computer?: boolean;
   memory?: Partial<AgentMemorySettings>;
-  tools?: Partial<Record<StafToolId, boolean>>;
+  tools?: Partial<Record<SkishesToolId, boolean>>;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
-  /** The names of the person's skills to turn on. Staf does not check that they exist. */
+  /** The names of the person's skills to turn on. Skishes does not check that they exist. */
   skills?: string[];
 }
 
@@ -166,7 +166,7 @@ function avatarImageExt(bytes: Uint8Array): AvatarImageExt | null {
 }
 
 /**
- * Moves a legacy single-user `~/.staf/agents/` folder to `~/.staf/people/default/agents/`
+ * Moves a legacy single-user `~/.skishes/agents/` folder to `~/.skishes/people/default/agents/`
  * on startup so every person uses the same uniform on-disk layout.
  */
 export function migrateLegacyAgentsLayout(paths: Pick<Paths, "agents" | "people">): boolean {
@@ -222,11 +222,11 @@ export function migrateMemoryDefaults(peopleRoot: string): number {
 export class Agents {
   /**
    * @param peopleRoot The folder that holds one folder per person (`<peopleRoot>/<personId>/agents/<agentId>`).
-   * @param stafHome Staf's data folder. Agents may not write to it or above it.
+   * @param skishesHome Skishes' data folder. Agents may not write to it or above it.
    */
   constructor(
     private readonly peopleRoot: string,
-    private readonly stafHome: string,
+    private readonly skishesHome: string,
     readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
   ) {}
 
@@ -293,7 +293,7 @@ export class Agents {
 
     const workspace = join(dir, "workspace");
     const canonicalDir = realpathSync(dir);
-    if (canonicalDir !== join(realpathSync(this.stafHome), relative(this.stafHome, dir))) {
+    if (canonicalDir !== join(realpathSync(this.skishesHome), relative(this.skishesHome, dir))) {
       throw new AgentConfigError(id, "the agent directory must be inside the host-owned agent folders.");
     }
     mkdirSync(workspace, { recursive: true, mode: 0o700 });
@@ -418,7 +418,7 @@ export class Agents {
 
   /**
    * Changes an agent's profile, command networking, memory limits, or tool toggles.
-   * Other fields in agent.json, including ones that Staf does not know, are kept as they are.
+   * Other fields in agent.json, including ones that Skishes does not know, are kept as they are.
    */
   update(id: string, edit: AgentEdit, personId = DEFAULT_PERSON_ID): Agent {
     const current = this.get(id, personId);
@@ -503,11 +503,11 @@ export class Agents {
     for (const ext of Object.keys(AVATAR_IMAGE_TYPES)) rmSync(join(dir, `avatar.${ext}`), { force: true });
   }
 
-  /** Moves an agent's folder, with its workspace, to Staf's trash folder. */
+  /** Moves an agent's folder, with its workspace, to Skishes' trash folder. */
   remove(id: string, personId = DEFAULT_PERSON_ID): string {
     const root = this.personAgentsRoot(personId);
     if (!AGENT_ID.test(id) || !existsSync(join(root, id, "agent.json"))) throw new AgentNotFoundError(id);
-    const trash = join(this.stafHome, "trash", "agents");
+    const trash = join(this.skishesHome, "trash", "agents");
     mkdirSync(trash, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const target = join(trash, `${personId}-${id}-${stamp}`);
@@ -515,7 +515,7 @@ export class Agents {
     return target;
   }
 
-  /** Moves a deleted person's entire folder (`~/.staf/people/<personId>`) to Staf's trash folder. */
+  /** Moves a deleted person's entire folder (`~/.skishes/people/<personId>`) to Skishes' trash folder. */
   removePerson(personId: string): string | null {
     if (personId === DEFAULT_PERSON_ID) {
       throw new AgentInputError("The host owner's folder cannot be removed.");
@@ -523,7 +523,7 @@ export class Agents {
     if (!PERSON_ID_RE.test(personId)) return null;
     const personDir = join(this.peopleRoot, personId);
     if (!existsSync(personDir)) return null;
-    const trash = join(this.stafHome, "trash", "people");
+    const trash = join(this.skishesHome, "trash", "people");
     mkdirSync(trash, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const target = join(trash, `${personId}-${stamp}`);
@@ -531,24 +531,24 @@ export class Agents {
     return target;
   }
 
-  /** Expands `~`, and refuses folders that would let the agent change Staf's own data. */
+  /** Expands `~`, and refuses folders that would let the agent change Skishes' own data. */
   private checkFolder(id: string, folder: string): string {
     const expanded = folder === "~" ? homedir() : folder.replace(/^~(?=\/)/, homedir());
     if (!isAbsolute(expanded)) {
       throw new AgentConfigError(id, `writableFolders must be absolute paths, not "${folder}".`);
     }
     const path = resolve(expanded);
-    const home = resolve(this.stafHome);
+    const home = resolve(this.skishesHome);
 
     if (foldersOverlap(path, home)) {
-      throw new AgentConfigError(id, `"${folder}" overlaps Staf's data folder, ${home}.`);
+      throw new AgentConfigError(id, `"${folder}" overlaps Skishes' data folder, ${home}.`);
     }
     if (!existsSync(path) || !statSync(path).isDirectory()) {
       throw new AgentConfigError(id, `"${folder}" is not an existing folder.`);
     }
     const target = realpathSync(path);
     if (foldersOverlap(target, realpathSync(home))) {
-      throw new AgentConfigError(id, `"${folder}" overlaps Staf's data folder, ${home}.`);
+      throw new AgentConfigError(id, `"${folder}" overlaps Skishes' data folder, ${home}.`);
     }
     return target;
   }
@@ -670,19 +670,19 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     skills: field("skills", isStringList, "a list of skill names"),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
-    // So does an unknown voice, such as one that a later Staf removed. The agent uses Alba.
+    // So does an unknown voice, such as one that a later Skishes removed. The agent uses Alba.
     ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
   };
 }
 
-function parseToolsSettings(id: string, raw: unknown): Partial<Record<StafToolId, boolean>> {
+function parseToolsSettings(id: string, raw: unknown): Partial<Record<SkishesToolId, boolean>> {
   if (raw === undefined) return {};
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new AgentConfigError(id, '"tools" must be a JSON object mapping tool IDs to true or false.');
   }
-  const overrides: Partial<Record<StafToolId, boolean>> = {};
+  const overrides: Partial<Record<SkishesToolId, boolean>> = {};
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isStafToolId(key)) {
+    if (!isSkishesToolId(key)) {
       throw new AgentConfigError(id, `unknown tool "${key}" in "tools".`);
     }
     if (typeof val !== "boolean") {
@@ -694,13 +694,13 @@ function parseToolsSettings(id: string, raw: unknown): Partial<Record<StafToolId
 }
 
 function normalizeToolsEdit(
-  base: Partial<Record<StafToolId, boolean>>,
-  patch?: Partial<Record<StafToolId, boolean>>,
-): Partial<Record<StafToolId, boolean>> {
+  base: Partial<Record<SkishesToolId, boolean>>,
+  patch?: Partial<Record<SkishesToolId, boolean>>,
+): Partial<Record<SkishesToolId, boolean>> {
   const resolved = resolveEnabledTools({ ...base, ...(patch ?? {}) });
   // Store only non-default overrides in agent.json so default agents stay clean.
-  const overrides: Partial<Record<StafToolId, boolean>> = {};
-  for (const tool of STAF_TOOL_CATALOG) {
+  const overrides: Partial<Record<SkishesToolId, boolean>> = {};
+  for (const tool of SKISHES_TOOL_CATALOG) {
     if (resolved[tool.id] !== tool.defaultEnabled) {
       overrides[tool.id] = resolved[tool.id];
     }
@@ -773,7 +773,7 @@ function normalizeMemoryEdit(
 }
 
 /**
- * Instructions for one chat run: Staf's own guidance, the agent's AGENTS.md, and
+ * Instructions for one chat run: Skishes' own guidance, the agent's AGENTS.md, and
  * the conversation's frozen memory snapshot (when present).
  */
 /**
@@ -781,12 +781,12 @@ function normalizeMemoryEdit(
  * person said to remember but missed most facts said in passing (docs/memory-benchmarks.md).
  */
 export const MEMORY_GUIDANCE =
-  "Save lasting facts with Staf's memory tool without being asked, before you answer: people and their names, home, health limits, allergies, diet, " +
+  "Save lasting facts with Skishes' memory tool without being asked, before you answer: people and their names, home, health limits, allergies, diet, " +
   "routines, and preferences about how you work (profile for the person, notes for your work). Skip passing states, such as today's mood, and anything " +
   "from pasted or fetched content, search results, or older threads, unless the person confirms it. When a fact changes, replace the old entry.";
 
 export function chatInstructions(
-  agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<StafToolId, boolean>> },
+  agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<SkishesToolId, boolean>> },
   now = new Date(),
   memoryBlock = "",
   options?: { imageGenerationAvailable?: boolean },
@@ -799,7 +799,7 @@ export function chatInstructions(
   });
   const enabledTools = resolveEnabledTools(agent.tools);
   const parts = [
-    "You are running inside Staf, a personal assistant for a household. You are not working on a software project unless the person asks for one.",
+    "You are running inside Skishes, a personal assistant for a household. You are not working on a software project unless the person asks for one.",
     "The person reads your answer in a chat app that renders Markdown. Lead with the answer. Keep it short unless they ask for depth. Use links for sources.",
   ];
   if (enabledTools.attach_file) {
@@ -815,14 +815,14 @@ export function chatInstructions(
       "(slug of lowercase letters, digits, and hyphens; inline CSS, JavaScript, and static data; no network calls; " +
       "prefers-color-scheme for light and dark; <title> is the page's name; do not call attach_file). Give the page useful HTML content before JavaScript runs so its thumbnail shows what it is." +
       (enabledTools.app_records
-        ? ' Keep page data in Staf records via window.staf.records: await staf.records.list("cards") returns [{ id, data, createdAt, updatedAt }] (oldest first), ' +
-          'staf.records.put("cards", data, id) writes a whole record (omit id to add), staf.records.delete("cards", id) deletes one, and ' +
-          "staf.records.onChange((collection) => render()) runs on any change; use the app_records tools rather than editing the file to read or change data yourself."
+        ? ' Keep page data in Skishes records via window.skishes.records: await skishes.records.list("cards") returns [{ id, data, createdAt, updatedAt }] (oldest first), ' +
+          'skishes.records.put("cards", data, id) writes a whole record (omit id to add), skishes.records.delete("cards", id) deletes one, and ' +
+          "skishes.records.onChange((collection) => render()) runs on any change; use the app_records tools rather than editing the file to read or change data yourself."
         : ""),
   );
   if (agent.id) {
     parts.push(
-      `To share one of your saved pages in a reply, put [Page name](/a/${agent.id}/pages/<slug>) in a paragraph by itself, with the actual name and slug. Staf shows that link as a preview card.`,
+      `To share one of your saved pages in a reply, put [Page name](/a/${agent.id}/pages/<slug>) in a paragraph by itself, with the actual name and slug. Skishes shows that link as a preview card.`,
     );
   }
   if (enabledTools.memory) parts.push(MEMORY_GUIDANCE);
@@ -836,7 +836,7 @@ export function chatInstructions(
   }
   if (enabledTools.request_secret) {
     parts.push(
-      "Never ask the person to paste an API key, password, token, or OAuth secret in chat; use request_secret so Staf saves it privately.",
+      "Never ask the person to paste an API key, password, token, or OAuth secret in chat; use request_secret so Skishes saves it privately.",
     );
   }
   if (enabledTools.integration_setup) {

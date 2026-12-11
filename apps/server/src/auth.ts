@@ -9,14 +9,14 @@ import type {
   PersonInviteInfo,
   PersonSummary,
   UpdateAccountRequest,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { isLoopbackHost } from "./config.ts";
 import type { SecretStore } from "./secrets.ts";
 import { DEFAULT_PERSON_ID, type Store, type StoredPerson } from "./store.ts";
 
-export const SESSION_COOKIE_NAME = "staf_session";
+export const SESSION_COOKIE_NAME = "skishes_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -454,7 +454,7 @@ function extractAuthToken(req: Request): string | null {
   if (bearer) {
     const value = bearer[1]!.trim();
     // MCP run tokens only authenticate /api/mcp, never user API routes.
-    if (value && !value.startsWith("staf_run_")) return value;
+    if (value && !value.startsWith("skishes_run_")) return value;
   }
 
   return sessionCookie(req);

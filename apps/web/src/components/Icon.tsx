@@ -1,4 +1,4 @@
-import type { ActivityKind, ThreadSource } from "@staf/protocol";
+import type { ActivityKind, ThreadSource } from "@skishes/protocol";
 import { type StatusDot, threadOriginLabel } from "../sidebar.ts";
 import {
   AlignLeft,
@@ -135,7 +135,7 @@ const ORIGIN_ICONS: Partial<Record<ThreadSource, IconName>> = {
   slack: "chat",
 };
 
-/** A small mark for a thread that did not start in Staf's own chat. */
+/** A small mark for a thread that did not start in Skishes' own chat. */
 export function ThreadOrigin({ source, size }: { source: ThreadSource; size: number }) {
   const icon = ORIGIN_ICONS[source];
   if (!icon) return null;

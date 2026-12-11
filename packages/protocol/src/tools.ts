@@ -1,5 +1,5 @@
-/** Built-in Staf tool capability IDs that can be enabled or restricted per agent. */
-export type StafToolId =
+/** Built-in Skishes tool capability IDs that can be enabled or restricted per agent. */
+export type SkishesToolId =
   | "attach_file"
   | "reactions"
   | "image_generation"
@@ -21,17 +21,17 @@ export type StafToolId =
 /** A Google service that a person can grant on their one Google connection. */
 export type GoogleServiceId = "gmail" | "calendar";
 
-/** The Google services that Staf can use, in the order that settings list them. */
+/** The Google services that Skishes can use, in the order that settings list them. */
 export const GOOGLE_SERVICES: readonly { id: GoogleServiceId; name: string }[] = [
   { id: "gmail", name: "Gmail" },
   { id: "calendar", name: "Google Calendar" },
 ];
 
-export interface StafToolDefinition {
-  id: StafToolId;
+export interface SkishesToolDefinition {
+  id: SkishesToolId;
   name: string;
   description: string;
-  /** The MCP tool names exposed on the Staf MCP server when this capability is enabled. */
+  /** The MCP tool names exposed on the Skishes MCP server when this capability is enabled. */
   mcpTools: readonly string[];
   /** Whether new agents have this capability enabled by default. */
   defaultEnabled: boolean;
@@ -39,8 +39,8 @@ export interface StafToolDefinition {
   integration?: GoogleServiceId;
 }
 
-/** Catalog of Staf tools for agent turns and scheduled scripts. */
-export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
+/** Catalog of Skishes tools for agent turns and scheduled scripts. */
+export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "attach_file",
     name: "Attach files",
@@ -52,7 +52,7 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     id: "reactions",
     name: "Reactions",
     description:
-      "React to your message with one emoji, such as 👍 for an acknowledgement, sometimes in place of a short reply. Reactions show only in the Staf app.",
+      "React to your message with one emoji, such as 👍 for an acknowledgement, sometimes in place of a short reply. Reactions show only in the Skishes app.",
     mcpTools: ["react"],
     defaultEnabled: true,
   },
@@ -109,7 +109,7 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
     id: "request_secret",
     name: "Request secrets",
     description:
-      "Show a private card to collect API keys or OAuth credentials straight into Staf's local secret store without putting them in chat.",
+      "Show a private card to collect API keys or OAuth credentials straight into Skishes' local secret store without putting them in chat.",
     mcpTools: ["request_secret", "list_secrets"],
     defaultEnabled: true,
   },
@@ -195,21 +195,21 @@ export const STAF_TOOL_CATALOG: readonly StafToolDefinition[] = [
   },
 ];
 
-const TOOL_IDS = new Set<string>(STAF_TOOL_CATALOG.map((tool) => tool.id));
-const MCP_NAME_TO_ID = new Map<string, StafToolId>(
-  STAF_TOOL_CATALOG.flatMap((tool) => tool.mcpTools.map((mcpName) => [mcpName, tool.id] as const)),
+const TOOL_IDS = new Set<string>(SKISHES_TOOL_CATALOG.map((tool) => tool.id));
+const MCP_NAME_TO_ID = new Map<string, SkishesToolId>(
+  SKISHES_TOOL_CATALOG.flatMap((tool) => tool.mcpTools.map((mcpName) => [mcpName, tool.id] as const)),
 );
 
-export function isStafToolId(value: unknown): value is StafToolId {
+export function isSkishesToolId(value: unknown): value is SkishesToolId {
   return typeof value === "string" && TOOL_IDS.has(value);
 }
 
-/** Resolves an agent's per-tool overrides against Staf's default tool catalog. */
+/** Resolves an agent's per-tool overrides against Skishes' default tool catalog. */
 export function resolveEnabledTools(
-  overrides?: Partial<Record<StafToolId, boolean>>,
-): Record<StafToolId, boolean> {
-  const result = {} as Record<StafToolId, boolean>;
-  for (const tool of STAF_TOOL_CATALOG) {
+  overrides?: Partial<Record<SkishesToolId, boolean>>,
+): Record<SkishesToolId, boolean> {
+  const result = {} as Record<SkishesToolId, boolean>;
+  for (const tool of SKISHES_TOOL_CATALOG) {
     result[tool.id] = overrides?.[tool.id] ?? tool.defaultEnabled;
   }
   return result;
@@ -218,11 +218,11 @@ export function resolveEnabledTools(
 /** Returns whether a specific MCP tool name is enabled given an agent's resolved tool map. */
 export function isMcpToolEnabled(
   mcpToolName: string,
-  tools: Partial<Record<StafToolId, boolean>>,
+  tools: Partial<Record<SkishesToolId, boolean>>,
 ): boolean {
   const id = MCP_NAME_TO_ID.get(mcpToolName);
   if (!id) return false;
-  const def = STAF_TOOL_CATALOG.find((t) => t.id === id)!;
+  const def = SKISHES_TOOL_CATALOG.find((t) => t.id === id)!;
   return tools[id] ?? def.defaultEnabled;
 }
 
@@ -256,8 +256,8 @@ export function builtInToolsForAgent(agent: { network: boolean; writableFolders:
       id: "shell",
       name: "Shell commands",
       description: agent.network
-        ? "Runs commands in Staf's sandbox with internet access. Packages that it installs stay in the agent's home folder."
-        : "Runs commands in Staf's sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
+        ? "Runs commands in Skishes' sandbox with internet access. Packages that it installs stay in the agent's home folder."
+        : "Runs commands in Skishes' sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
       names: ["terminal"],
       status: agent.network ? "enabled" : "limited",
       statusLabel: agent.network ? "Internet on" : "Offline only",

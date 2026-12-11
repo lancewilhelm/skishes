@@ -1,4 +1,4 @@
-import type { TokenUsage } from "@staf/protocol";
+import type { TokenUsage } from "@skishes/protocol";
 
 /** Model-facing history. ChatGPT stores its Responses items here without translation. */
 export type LoopItem = Record<string, unknown> & { type?: string };

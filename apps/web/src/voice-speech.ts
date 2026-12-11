@@ -1,4 +1,4 @@
-import type { Activity, ActivityKind, Message } from "@staf/protocol";
+import type { Activity, ActivityKind, Message } from "@skishes/protocol";
 
 const MAX_CHUNK = 360;
 

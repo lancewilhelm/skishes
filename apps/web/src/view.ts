@@ -64,7 +64,7 @@ export function viewFromPath(path: string, fallbackAgentId: string): View {
   return feedView(agentId);
 }
 
-/** Matches only links to saved pages on this Staf host, including links saved before the rename. */
+/** Matches only links to saved pages on this Skishes host, including links saved before the rename. */
 export function pageFromLink(href: string): { agentId: string; slug: string } | null {
   const match = /^\/a\/([a-z0-9][a-z0-9-]{0,62})\/(?:pages|apps)\/([a-z0-9][a-z0-9-]{0,39})$/.exec(href);
   if (!match) return null;

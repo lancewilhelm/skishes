@@ -7,7 +7,7 @@
 // tabs over a BroadcastChannel. When that tab closes, the lock passes to another tab, which
 // opens a new stream.
 
-import { StafApiError, type StafClient, type StreamEvent } from "@staf/protocol";
+import { SkishesApiError, type SkishesClient, type StreamEvent } from "@skishes/protocol";
 
 const RETRY_MS = 1500;
 
@@ -23,7 +23,7 @@ export interface EventHandlers {
   unauthorized?: () => void;
 }
 
-export function listenShared(api: StafClient, scope: string, on: EventHandlers): () => void {
+export function listenShared(api: SkishesClient, scope: string, on: EventHandlers): () => void {
   const controller = new AbortController();
   const { signal } = controller;
   const shared = typeof BroadcastChannel !== "undefined" && "locks" in navigator;
@@ -31,7 +31,7 @@ export function listenShared(api: StafClient, scope: string, on: EventHandlers):
     void stream(api, scope, on, () => {}, signal);
     return () => controller.abort();
   }
-  const channelName = `staf-events:${scope}`;
+  const channelName = `skishes-events:${scope}`;
   const channel = new BroadcastChannel(channelName);
   channel.onmessage = (message: MessageEvent<Relay>) => {
     if (signal.aborted) return;
@@ -59,7 +59,7 @@ export function listenShared(api: StafClient, scope: string, on: EventHandlers):
 
 /** Keeps one event stream open, and reconnects after a short wait when it drops, until aborted. */
 async function stream(
-  api: StafClient,
+  api: SkishesClient,
   scope: string,
   on: EventHandlers,
   relay: (data: Relay) => void,
@@ -74,7 +74,7 @@ async function stream(
       }
     } catch (error) {
       if (signal.aborted) return;
-      if (error instanceof StafApiError && error.status === 401) {
+      if (error instanceof SkishesApiError && error.status === 401) {
         relay({ kind: "unauthorized" });
         on.unauthorized?.();
         return;

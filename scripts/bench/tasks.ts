@@ -1,14 +1,14 @@
 // The tasks of the tool mode benchmark. Each one is an everyday request to a household agent,
-// with a check that reads what Staf saved, not what the agent says it did.
+// with a check that reads what Skishes saved, not what the agent says it did.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentSummary, Message, ScheduledTask, StafClient } from "../../packages/protocol/src/index.ts";
+import type { AgentSummary, Message, ScheduledTask, SkishesClient } from "../../packages/protocol/src/index.ts";
 import type { Fakes } from "./fakes.ts";
 import type { ToolUse } from "./metrics.ts";
 
 export interface TaskContext {
-  api: StafClient;
+  api: SkishesClient;
   agent: AgentSummary;
   /** The agent's workspace on the host. */
   workspace: string;

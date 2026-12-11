@@ -29,7 +29,7 @@ const PNGS = [
   { file: "icon-maskable-512.png", size: 512, scale: 0.66, background: "#101010" },
 ];
 
-const work = mkdtempSync(join(tmpdir(), "staf-icons-"));
+const work = mkdtempSync(join(tmpdir(), "skishes-icons-"));
 try {
   for (const png of PNGS) {
     const icon = Math.round(png.size * png.scale);

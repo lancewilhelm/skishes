@@ -1,4 +1,4 @@
-import type { InstallSkillRequest, SkillDetail, SkillPreview, SkillPreviewResult, SkillScan, SkillSearchResponse, SkillSource } from "@staf/protocol";
+import type { InstallSkillRequest, SkillDetail, SkillPreview, SkillPreviewResult, SkillScan, SkillSearchResponse, SkillSource } from "@skishes/protocol";
 import { scanSkill } from "./skill-scan.ts";
 import type { SkillSources } from "./skill-sources.ts";
 import { type PreparedSkill, prepareSkill, SKILL_FILE, SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";

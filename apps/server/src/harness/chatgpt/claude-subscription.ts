@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessInfo, ModelInfo, ProviderUsage, UsageWindow } from "@staf/protocol";
+import type { HarnessInfo, ModelInfo, ProviderUsage, UsageWindow } from "@skishes/protocol";
 import { lines } from "../rpc.ts";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
@@ -19,7 +19,7 @@ const NO_XHIGH = ["low", "medium", "high", "max"];
 
 /**
  * The models that a Claude plan can use through Claude Code, newest first in each family. Claude Code
- * has no command that lists them, so Staf keeps this list by hand. Each entry gives the levels that
+ * has no command that lists them, so Skishes keeps this list by hand. Each entry gives the levels that
  * Claude Code passes on as `output_config.effort`, and the level that it sends when none is picked.
  * Haiku 4.5 has no levels: Claude Code gives it a thinking budget instead. No model has a fast mode,
  * because Claude Code turns fast mode off in print mode. The Fable models need usage credits on the
@@ -41,7 +41,7 @@ const CLAUDE_MODELS: ModelInfo[] = [
 const DEFAULT_MODEL = "claude-sonnet-5-5";
 
 /**
- * Claude Code's aliases, which Staf offered before it listed each model. Saved choices of an alias
+ * Claude Code's aliases, which Skishes offered before it listed each model. Saved choices of an alias
  * move to the model that the alias pointed to at the time.
  */
 const CLAUDE_ALIASES: Record<string, string> = {
@@ -57,12 +57,12 @@ export function claudeModelId(model: string): string {
 
 const MIN_VERSION = "2.1.337";
 const USAGE_TIMEOUT_MS = 15_000;
-/** How much of Claude Code's own error text Staf shows. */
+/** How much of Claude Code's own error text Skishes shows. */
 const MAX_DETAIL = 500;
-const LOGIN_HINT = "Run claude auth login on the host as the user running Staf.";
+const LOGIN_HINT = "Run claude auth login on the host as the user running Skishes.";
 const CLEAN_ENV = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "CLAUDE_CONFIG_DIR"];
 
-/** Uses the official Claude Code binary as a model client, with history and tools owned by Staf. */
+/** Uses the official Claude Code binary as a model client, with history and tools owned by Skishes. */
 export class ClaudeSubscription {
   readonly id = "claude-subscription";
   readonly label = "Claude Subscription";
@@ -84,11 +84,11 @@ export class ClaudeSubscription {
       label: this.label,
       program: "Claude Code",
       signIn: "machine",
-      note: `Uses your Claude plan. Requires Claude Code ${MIN_VERSION} or newer on the Staf host.`,
+      note: `Uses your Claude plan. Requires Claude Code ${MIN_VERSION} or newer on the Skishes host.`,
       ready: false,
     };
     const command = this.command ?? (Bun.which("claude") ? ["claude"] : undefined);
-    if (!command) return { ...base, detail: "Install Claude Code on the Staf host." };
+    if (!command) return { ...base, detail: "Install Claude Code on the Skishes host." };
     try {
       const options = { env: claudeEnvironment(), stderr: "ignore" as const, signal: AbortSignal.timeout(5_000) };
       const version = Bun.spawn([...command, "--version"], options);
@@ -102,7 +102,7 @@ export class ClaudeSubscription {
         "apiProvider" in status && status.apiProvider === "firstParty");
       return signedIn ? { ...base, ready: true, signedIn } : { ...base, signedIn: false, detail: LOGIN_HINT };
     } catch {
-      return { ...base, detail: `Staf could not check Claude Code. ${LOGIN_HINT}` };
+      return { ...base, detail: `Skishes could not check Claude Code. ${LOGIN_HINT}` };
     }
   }
 
@@ -111,7 +111,7 @@ export class ClaudeSubscription {
    * the Agent SDK sends. Claude Code reads it from the Claude account and runs no model.
    */
   async usage(): Promise<ProviderUsage | null> {
-    const root = mkdtempSync(join(tmpdir(), "staf-claude-usage-"));
+    const root = mkdtempSync(join(tmpdir(), "skishes-claude-usage-"));
     const proc = Bun.spawn([
       ...(this.command ?? ["claude"]), "-p",
       "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -148,12 +148,12 @@ export class ClaudeSubscription {
 
   async respond(input: ModelRequest, options: ModelSettings, signal: AbortSignal, callbacks: ModelCallbacks): Promise<ModelRound> {
     signal.throwIfAborted();
-    const root = mkdtempSync(join(tmpdir(), "staf-claude-subscription-"));
+    const root = mkdtempSync(join(tmpdir(), "skishes-claude-subscription-"));
     const settings = join(root, "settings.json");
     const system = join(root, "system.md");
     try {
       const { messages, tools } = encodeAnthropic(input);
-      // Replay Staf's history in the request so that Claude receives the original tool calls and results.
+      // Replay Skishes' history in the request so that Claude receives the original tool calls and results.
       // Keep the CLI's account, endpoint, and authentication intact.
       writeFileSync(settings, JSON.stringify({
         fastMode: false,
@@ -172,7 +172,7 @@ export class ClaudeSubscription {
         cwd: root,
         stdin: new Blob([JSON.stringify({
           type: "user", text_not_typed: true,
-          message: { role: "user", content: "Continue the supplied Staf conversation." },
+          message: { role: "user", content: "Continue the supplied Skishes conversation." },
         }) + "\n"]),
         stdout: "pipe",
         stderr: "ignore",
@@ -184,7 +184,7 @@ export class ClaudeSubscription {
         const round = await readAnthropicRound(claudeEvents(proc.stdout), { ...callbacks, item: (item) => items.push(item) });
         signal.throwIfAborted();
         if (round.calls.some((call) => !input.allowTools || !input.tools.some((tool) => tool.name === call.name))) {
-          throw new Error("Claude requested a tool that Staf did not offer.");
+          throw new Error("Claude requested a tool that Skishes did not offer.");
         }
         for (const item of items) callbacks.item(item);
         return round;

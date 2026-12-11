@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_PREFERENCES, FONT_PREFERENCES, PALETTES, readFontPreference, type UserPreferences } from "@staf/protocol";
+import { DEFAULT_PREFERENCES, FONT_PREFERENCES, PALETTES, readFontPreference, type UserPreferences } from "@skishes/protocol";
 import { legacyPreferencesToMigrate, parseThemePreference } from "../src/theme.ts";
 
 const DEFAULTS: UserPreferences = { ...DEFAULT_PREFERENCES };
@@ -22,7 +22,7 @@ describe("preferences helpers", () => {
     expect(readFontPreference(null, null)).toBe("sans");
   });
 
-  test("readFontPreference carries over a heading font that an older Staf saved", () => {
+  test("readFontPreference carries over a heading font that an older Skishes saved", () => {
     expect(readFontPreference(null, "fraunces")).toBe("fraunces");
     expect(readFontPreference(undefined, "paper-mono")).toBe("paper-mono");
     // Bricolage Grotesque was the heading default, so it becomes the new default.

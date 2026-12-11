@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 function home(): string {
-  const dir = mkdtempSync(join(tmpdir(), "staf-host-log-"));
+  const dir = mkdtempSync(join(tmpdir(), "skishes-host-log-"));
   homes.push(dir);
   return dir;
 }
@@ -49,7 +49,7 @@ test("console capture copies host output into the log and restores the console",
   console.log = console.warn = console.error = () => {};
   const restore = captureConsole(log);
   try {
-    console.error("Staf could not post a card:", new Error("Card missing"));
+    console.error("Skishes could not post a card:", new Error("Card missing"));
     console.warn("Slow provider: %d ms", 900);
   } finally {
     restore();
@@ -58,11 +58,11 @@ test("console capture copies host output into the log and restores the console",
   const [warning, error] = log.list();
   expect(warning).toMatchObject({ level: "warn", source: "host", message: "Slow provider: 900 ms" });
   expect(error).toMatchObject({ level: "error", source: "host" });
-  expect(error!.message).toContain("Staf could not post a card: Error: Card missing");
+  expect(error!.message).toContain("Skishes could not post a card: Error: Card missing");
 });
 
 test("a failed answer is logged with its context, and only the owner can read the log", async () => {
-  const paths = resolvePaths({ STAF_HOME: home() });
+  const paths = resolvePaths({ SKISHES_HOME: home() });
   const app = createTestApp({
     paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake",
     harnesses: [new FakeHarness({ fail: "Claude Code rejected the request: API Error: 400" })],

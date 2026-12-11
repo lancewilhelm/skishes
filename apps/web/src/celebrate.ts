@@ -1,4 +1,4 @@
-import { CONFETTI_INTENSITY, type UserPreferences } from "@staf/protocol";
+import { CONFETTI_INTENSITY, type UserPreferences } from "@skishes/protocol";
 import { createConfetti, type Confetti } from "./confetti.ts";
 
 /** The tray's kick when it throws: a spring that lands a little past and comes back. */

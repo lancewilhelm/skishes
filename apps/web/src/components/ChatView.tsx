@@ -1,4 +1,4 @@
-import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@staf/protocol";
+import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
 import { usePhoneLayout } from "../hooks.ts";
@@ -39,7 +39,7 @@ export function ChatView() {
   const threadId = useStore(openConversation);
   const empty = useStore((s) => !threadId || !s.messages[threadId]?.length);
   const agents = useStore((s) => s.agents);
-  const name = agents.find((agent) => agent.id === agentId)?.name ?? "Staf";
+  const name = agents.find((agent) => agent.id === agentId)?.name ?? "Skishes";
   const isFeed = page === "feed";
   const emptyFeed = isFeed && empty;
   const isPhone = usePhoneLayout();
@@ -235,7 +235,7 @@ export function Conversation({
               return [
                 message === call.at(-1) && callId !== activeCallId && (
                   <VoiceTranscriptCard key={`call:${callId}`} threadId={message.threadId} callId={callId} messages={call}
-                    agentName={agent?.name ?? "Staf"}
+                    agentName={agent?.name ?? "Skishes"}
                     onContinue={() => dock.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()} />
                 ),
                 requests.length + proposals.length > 0 && (

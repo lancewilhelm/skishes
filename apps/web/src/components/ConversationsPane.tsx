@@ -5,7 +5,7 @@ import {
   type CompactionSettingsPatch,
   type TitleSettings,
   type TitleSettingsPatch,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, loadHarnesses, loadModels, useHarnesses, useStore } from "../store.ts";
 import { Switch } from "./ConnectionsPane.tsx";
@@ -55,7 +55,7 @@ export function ConversationsPane() {
       <div className="secrets-intro">
         <h3>Conversations</h3>
         <p className="field-note">
-          When a feed reaches its context budget, Staf can write a summary. The next reply uses that summary and the
+          When a feed reaches its context budget, Skishes can write a summary. The next reply uses that summary and the
           most recent messages. Every message stays in the feed. The model picker shows the last reply's context
           usage when the provider reports it.
         </p>
@@ -78,7 +78,7 @@ export function ConversationsPane() {
             onChange={(on) => void save({ enabled: on })}
           >
             <strong>Compact long feeds</strong>
-            <span className="field-note">Staf checks after each answer. Threads are not compacted.</span>
+            <span className="field-note">Skishes checks after each answer. Threads are not compacted.</span>
           </Switch>
 
           <form className="compaction-form" onSubmit={submit}>
@@ -97,7 +97,7 @@ export function ConversationsPane() {
               />
             </label>
             <label className="field">
-              <span>Tokens to compact at when Staf does not know the window</span>
+              <span>Tokens to compact at when Skishes does not know the window</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -111,7 +111,7 @@ export function ConversationsPane() {
               />
             </label>
             <p className="field-note">
-              Staf uses the window when the provider reports it, as ChatGPT and OpenRouter do. Otherwise it uses the
+              Skishes uses the window when the provider reports it, as ChatGPT and OpenRouter do. Otherwise it uses the
               tokens. Set them below the smallest window among your models.
             </p>
             <div className="compaction-actions">
@@ -167,7 +167,7 @@ function ThreadTitles() {
     <section className="title-settings" aria-labelledby="title-settings-heading">
       <h4 id="title-settings-heading">Thread titles</h4>
       <p className="field-note">
-        Without a title model, Staf names each thread after the start of its first message. With one, Staf asks it for a
+        Without a title model, Skishes names each thread after the start of its first message. With one, Skishes asks it for a
         short title after the first answer. It sends the first message and the start of the answer to that provider.
         Scheduled runs keep their task names, and a title that you edit stays.
       </p>

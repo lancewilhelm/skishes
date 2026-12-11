@@ -1,4 +1,4 @@
-import type { PendingRequest, SecretPendingRequest } from "@staf/protocol";
+import type { PendingRequest, SecretPendingRequest } from "@skishes/protocol";
 import { useState, type FormEvent } from "react";
 import {
   approvePendingRequest,
@@ -139,10 +139,10 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
             <span className="secret-field-dest">
               {field.saveAs ? (
                 <>
-                  Saves to Staf secret store as <code>{field.saveAs}</code>
+                  Saves to Skishes secret store as <code>{field.saveAs}</code>
                 </>
               ) : isMcpConnect ? (
-                "Staf saves the token for this connection after testing the server."
+                "Skishes saves the token for this connection after testing the server."
               ) : (
                 "One-time use only — not saved permanently"
               )}
@@ -154,7 +154,7 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
       <p className="secret-privacy-note">
         <Icon name="lock" size={12} />
         <span>
-          Values go directly to Staf on your machine and are never added to chat messages or sent to the AI model.
+          Values go directly to Skishes on your machine and are never added to chat messages or sent to the AI model.
         </span>
       </p>
 

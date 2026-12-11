@@ -4,24 +4,24 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { CliError } from "./cli/commands.ts";
 import { resolvePaths } from "./config.ts";
 
-/** Settings that `staf serve` reads, copied into the service when they are set. */
+/** Settings that `skishes serve` reads, copied into the service when they are set. */
 const PASSED_ENV = [
-  "STAF_HOME",
-  "STAF_HOST",
-  "STAF_PORT",
-  "STAF_PUBLIC_URL",
-  "STAF_ALLOWED_HOSTS",
-  "STAF_ALLOW_UNSANDBOXED_SCRIPTS",
-  "STAF_DISABLE_UPDATES",
-  "STAF_UPDATE_BASE",
-  "STAF_VOICE_PORT",
+  "SKISHES_HOME",
+  "SKISHES_HOST",
+  "SKISHES_PORT",
+  "SKISHES_PUBLIC_URL",
+  "SKISHES_ALLOWED_HOSTS",
+  "SKISHES_ALLOW_UNSANDBOXED_SCRIPTS",
+  "SKISHES_DISABLE_UPDATES",
+  "SKISHES_UPDATE_BASE",
+  "SKISHES_VOICE_PORT",
 ] as const;
 
 /**
  * Set in the service's environment to the service manager's name. The updater installs an
  * update only under a service, because it exits and relies on the manager to start it again.
  */
-export const SERVICE_ENV = "STAF_SERVICE";
+export const SERVICE_ENV = "SKISHES_SERVICE";
 
 export interface CommandResult {
   code: number;
@@ -40,7 +40,7 @@ export interface ServiceOptions {
   label: string;
   /** The folder that holds the service file: ~/Library/LaunchAgents or ~/.config/systemd/user. */
   serviceDir: string;
-  /** The command that runs Staf, without the `serve` argument. */
+  /** The command that runs Skishes, without the `serve` argument. */
   program: string[];
   /** The environment that the install command runs in. */
   env: Record<string, string | undefined>;
@@ -61,15 +61,15 @@ export function serviceOptions(
     platform,
     uid: process.getuid?.() ?? 0,
     user: env.USER || userInfo().username,
-    label: env.STAF_SERVICE_LABEL || (mac ? "dev.staf.host" : "staf"),
+    label: env.SKISHES_SERVICE_LABEL || (mac ? "dev.skishes.host" : "skishes"),
     serviceDir: mac
-      ? env.STAF_LAUNCH_AGENTS_DIR || join(homedir(), "Library", "LaunchAgents")
-      : env.STAF_SYSTEMD_USER_DIR || join(configHome, "systemd", "user"),
-    program: stafProgram(),
+      ? env.SKISHES_LAUNCH_AGENTS_DIR || join(homedir(), "Library", "LaunchAgents")
+      : env.SKISHES_SYSTEMD_USER_DIR || join(configHome, "systemd", "user"),
+    program: skishesProgram(),
     env,
-    launchctl: runner(env.STAF_LAUNCHCTL || "/bin/launchctl"),
-    systemctl: runner(env.STAF_SYSTEMCTL || "systemctl"),
-    loginctl: runner(env.STAF_LOGINCTL || "loginctl"),
+    launchctl: runner(env.SKISHES_LAUNCHCTL || "/bin/launchctl"),
+    systemctl: runner(env.SKISHES_SYSTEMCTL || "systemctl"),
+    loginctl: runner(env.SKISHES_LOGINCTL || "loginctl"),
   };
 }
 
@@ -84,22 +84,22 @@ function runner(command: string): Command {
   };
 }
 
-/** The compiled binary when Staf runs as `dist/staf`, or Bun and this checkout's entry point. */
-export function stafProgram(): string[] {
+/** The compiled binary when Skishes runs as `dist/skishes`, or Bun and this checkout's entry point. */
+export function skishesProgram(): string[] {
   const compiled = Bun.main.startsWith("/$bunfs/");
   return compiled ? [process.execPath] : [process.execPath, join(import.meta.dir, "main.ts")];
 }
 
 export function logPath(options: ServiceOptions): string {
-  return join(resolve(resolvePaths(options.env).home), "logs", "staf.log");
+  return join(resolve(resolvePaths(options.env).home), "logs", "skishes.log");
 }
 
-/** The environment that the service's `staf serve` runs with. */
+/** The environment that the service's `skishes serve` runs with. */
 export function serviceEnvironment(options: ServiceOptions): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of PASSED_ENV) {
     const value = options.env[name];
-    if (value) env[name] = name === "STAF_HOME" ? resolve(value) : value;
+    if (value) env[name] = name === "SKISHES_HOME" ? resolve(value) : value;
   }
   env[SERVICE_ENV] = options.platform === "darwin" ? "launchd" : "systemd";
   // Service managers start with a short PATH that misses tools in places such as ~/.local/bin.
@@ -146,8 +146,8 @@ function serviceManager(options: ServiceOptions): ServiceManager {
   if (options.platform === "darwin") return launchd(options);
   if (options.platform === "linux") return systemd(options);
   throw new CliError(
-    "`staf service` works on macOS (launchd) and Linux (systemd user services). On other systems, run " +
-      "`staf serve` with your own service manager.",
+    "`skishes service` works on macOS (launchd) and Linux (systemd user services). On other systems, run " +
+      "`skishes serve` with your own service manager.",
   );
 }
 
@@ -181,7 +181,7 @@ export function installService(options: ServiceOptions): string {
   manager.load();
 
   return [
-    `Installed the Staf service "${options.label}". It starts at login and restarts if it stops.`,
+    `Installed the Skishes service "${options.label}". It starts at login and restarts if it stops.`,
     `Service file: ${manager.file}`,
     `Log: ${log}`,
     ...manager.notes(),
@@ -193,27 +193,27 @@ export function restartService(options: ServiceOptions): string {
   const manager = serviceManager(options);
   const state = manager.state();
   if (!state.installed || !state.loaded) {
-    throw new CliError(`The Staf service "${options.label}" is not running. Start it with \`staf service install\`.`);
+    throw new CliError(`The Skishes service "${options.label}" is not running. Start it with \`skishes service install\`.`);
   }
   manager.restart();
-  return `Restarted the Staf service "${options.label}".`;
+  return `Restarted the Skishes service "${options.label}".`;
 }
 
 /** Stops the service and deletes its file. */
 export function uninstallService(options: ServiceOptions): string {
   const manager = serviceManager(options);
   const before = manager.state();
-  if (!before.installed && !before.loaded) return `The Staf service "${options.label}" is not installed.`;
+  if (!before.installed && !before.loaded) return `The Skishes service "${options.label}" is not installed.`;
   manager.unload();
   rmSync(manager.file, { force: true });
-  return `Removed the Staf service "${options.label}".`;
+  return `Removed the Skishes service "${options.label}".`;
 }
 
 export function serviceStatus(options: ServiceOptions): string {
   const manager = serviceManager(options);
   const state = manager.state();
   if (!state.installed && !state.loaded) {
-    return [`The Staf service "${options.label}" is not installed. Run \`staf service install\`.`, ...manager.notes()].join(
+    return [`The Skishes service "${options.label}" is not installed. Run \`skishes service install\`.`, ...manager.notes()].join(
       "\n",
     );
   }
@@ -246,7 +246,7 @@ function launchd(options: ServiceOptions): ServiceManager {
       if (loaded().code !== 0) return;
       Bun.sleepSync(100);
     }
-    throw new CliError(`launchd did not stop the Staf service "${options.label}". Try again in a moment.`);
+    throw new CliError(`launchd did not stop the Skishes service "${options.label}". Try again in a moment.`);
   };
 
   return {
@@ -409,7 +409,7 @@ function systemdUnit(options: ServiceOptions): string {
     ([name, value]) => `Environment=${quoteSystemd(`${name}=${value}`)}`,
   );
   return `[Unit]
-Description=Staf personal agent host
+Description=Skishes personal agent host
 
 [Service]
 ExecStart=${exec}

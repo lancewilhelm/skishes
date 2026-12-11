@@ -1,4 +1,4 @@
-import type { NewAgentModel } from "@staf/protocol";
+import type { NewAgentModel } from "@skishes/protocol";
 import { useState, type FormEvent } from "react";
 import { newAgentChoice, providerChoices } from "../providers.ts";
 import {
@@ -43,7 +43,7 @@ export function Onboarding() {
       <div className="auth-card onboarding-card">
         <div className="auth-brand">
           <SkishIcon size={64} />
-          <h1>{name ? `Welcome, ${name}` : "Welcome to Staf"}</h1>
+          <h1>{name ? `Welcome, ${name}` : "Welcome to Skishes"}</h1>
           <p className="field-note">A few steps set up your first agent. Everything here stays private to you.</p>
         </div>
 
@@ -102,7 +102,7 @@ function ProviderStep({ isOwner }: { isOwner: boolean }) {
       ) : (
         <>
           <p className="field-note">
-            Agents need a model to answer, and none is connected yet. Ask the person who runs Staf to connect one under
+            Agents need a model to answer, and none is connected yet. Ask the person who runs Skishes to connect one under
             Settings → Providers.
           </p>
           <button type="button" className="button auth-submit" disabled={checking} onClick={() => void check()}>
@@ -141,7 +141,7 @@ function AgentStep({ choice }: { choice: NewAgentModel }) {
     <form className="onboarding-step auth-form" onSubmit={(e) => void submit(e)}>
       <h2>Make your first agent</h2>
       <p className="field-note">
-        An agent is someone you talk to in Staf. You can make more later, each with its own job.
+        An agent is someone you talk to in Skishes. You can make more later, each with its own job.
       </p>
       <label className="field">
         <span>Name</span>

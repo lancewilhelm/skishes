@@ -1,5 +1,5 @@
-// A fake Discord for tests and verify-staf: the Gateway over a WebSocket and the few REST routes
-// that Staf calls. It speaks to one bot, keeps everything in memory, and never reaches Discord.
+// A fake Discord for tests and verify-skishes: the Gateway over a WebSocket and the few REST routes
+// that Skishes calls. It speaks to one bot, keeps everything in memory, and never reaches Discord.
 // Run it on its own with `bun fake-discord.ts --port <n> --token <bot token>`.
 import type { Server, ServerWebSocket } from "bun";
 
@@ -11,7 +11,7 @@ export interface FakeDiscordMessage {
   components: unknown[];
   message_reference?: { message_id: string; channel_id: string };
   attachments: Array<{ id: string; filename: string; content_type: string; size: number; url: string }>;
-  /** Every content that this message had, oldest first. Bot messages grow as Staf edits them. */
+  /** Every content that this message had, oldest first. Bot messages grow as Skishes edits them. */
   history: string[];
 }
 
@@ -32,7 +32,7 @@ const DIRECT_MESSAGES = 1 << 12;
 export class FakeDiscord {
   readonly botId = "900000000000000001";
   readonly applicationId = "900000000000000002";
-  readonly botName = "Staf Test Bot";
+  readonly botName = "Skishes Test Bot";
   /** Every message in every DM, in order. */
   readonly messages: FakeDiscordMessage[] = [];
   /** Slash commands that the bot registered. */
@@ -72,7 +72,7 @@ export class FakeDiscord {
     });
   }
 
-  /** The REST base URL, for STAF_DISCORD_API_BASE. */
+  /** The REST base URL, for SKISHES_DISCORD_API_BASE. */
   get apiBase(): string {
     return `http://127.0.0.1:${this.server.port}/api/v10`;
   }
@@ -351,7 +351,7 @@ export class FakeDiscord {
     return Response.json({ message: "404: Not Found", code: 0 }, { status: 404 });
   }
 
-  /** A small HTTP control surface for verify-staf, which drives the fake from the shell. */
+  /** A small HTTP control surface for verify-skishes, which drives the fake from the shell. */
   private async control(action: string, req: Request): Promise<Response> {
     const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as any) : {};
     switch (action) {
@@ -387,5 +387,5 @@ if (import.meta.main) {
     return index >= 0 ? args[index + 1] : undefined;
   };
   const fake = new FakeDiscord({ token: read("token") ?? "fake-discord-token", port: Number(read("port") ?? 0) });
-  process.stdout.write(`Fake Discord is ready. STAF_DISCORD_API_BASE=${fake.apiBase}\n`);
+  process.stdout.write(`Fake Discord is ready. SKISHES_DISCORD_API_BASE=${fake.apiBase}\n`);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, PendingRequest, ThreadSummary } from "@staf/protocol";
+import type { Message, PendingRequest, ThreadSummary } from "@skishes/protocol";
 import {
   agentMood,
   ASLEEP_AFTER_MS,
@@ -21,7 +21,7 @@ function thread(patch: Partial<ThreadSummary> = {}): ThreadSummary {
     model: null,
     effort: null,
     fast: false,
-    source: "staf",
+    source: "skishes",
     taskId: null,
     app: null,
     settledAt: null,

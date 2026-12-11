@@ -1,4 +1,4 @@
-import type { ConnectionState } from "@staf/protocol";
+import type { ConnectionState } from "@skishes/protocol";
 
 /** Where a bot posts: a channel, and for Slack a thread in it, or for Discord a message to reply to. */
 export interface ReplyTarget {
@@ -15,7 +15,7 @@ export interface MessageRef {
 }
 
 export interface Posted extends MessageRef {
-  /** Conversation keys that lead back to this post's Staf thread when the person replies to it. */
+  /** Conversation keys that lead back to this post's Skishes thread when the person replies to it. */
   keys: string[];
   /** Where a long answer's next part goes. */
   next: ReplyTarget;
@@ -30,7 +30,7 @@ export interface InboundFile {
 
 /**
  * What a person did in a bot conversation, the same for every platform. Every event has the
- * platform's own ID for it, which Staf records so that a redelivery is handled once.
+ * platform's own ID for it, which Skishes records so that a redelivery is handled once.
  */
 export type InboundEvent =
   | {
@@ -39,7 +39,7 @@ export type InboundEvent =
       userId: string;
       text: string;
       files: InboundFile[];
-      /** Conversation keys to try, in order, for the Staf thread that this message continues. */
+      /** Conversation keys to try, in order, for the Skishes thread that this message continues. */
       continues: string[];
       /** Keys that lead to this message's thread from now on. */
       binds: string[];

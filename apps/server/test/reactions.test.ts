@@ -3,14 +3,14 @@ import { createECDH, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafApiError, StafClient, type StreamEvent } from "@staf/protocol";
+import { SkishesApiError, SkishesClient, type StreamEvent } from "@skishes/protocol";
 import type { App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { removeMcpSchema } from "./fixtures/mcp-migration.ts";
-import { callTool, type ToolReply } from "./fixtures/staf-tools.ts";
+import { callTool, type ToolReply } from "./fixtures/skishes-tools.ts";
 import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
 
 const subscriber = createECDH("prime256v1");
@@ -28,7 +28,7 @@ afterEach(async () => {
 
 function startHost(options: { harness?: HarnessAdapter; pushFetch?: (url: string) => void } = {}) {
   const harness = options.harness ?? new FakeHarness();
-  const paths = resolvePaths({ STAF_HOME: mkdtempSync(join(tmpdir(), "staf-reactions-")) });
+  const paths = resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-reactions-")) });
   const pushFetch = options.pushFetch;
   const app = createTestApp({
     paths,
@@ -39,7 +39,7 @@ function startHost(options: { harness?: HarnessAdapter; pushFetch?: (url: string
     ...(pushFetch ? { pushFetch: async (url: string) => (pushFetch(url), new Response(null, { status: 201 })) } : {}),
   });
   apps.push(app);
-  return { app, client: new StafClient(app.url.origin) };
+  return { app, client: new SkishesClient(app.url.origin) };
 }
 
 /** A harness whose turns call the react tool with each emoji in `reactions`, and say nothing. */
@@ -65,7 +65,7 @@ class ReactingHarness implements HarnessAdapter {
 }
 
 /** Sends a message, waits for the answer, and returns the thread's messages. */
-async function exchange(app: App, client: StafClient, threadId: string, text: string) {
+async function exchange(app: App, client: SkishesClient, threadId: string, text: string) {
   await client.sendMessage(threadId, text);
   await app.chat.idle();
   return (await client.getThread(threadId)).messages;
@@ -76,13 +76,13 @@ async function statusOf(promise: Promise<unknown>): Promise<number> {
     await promise;
     return 200;
   } catch (error) {
-    if (error instanceof StafApiError) return error.status;
+    if (error instanceof SkishesApiError) return error.status;
     throw error;
   }
 }
 
 /** Collects the host's live events until `stop` is called. */
-function listen(client: StafClient) {
+function listen(client: SkishesClient) {
   const events: StreamEvent[] = [];
   const controller = new AbortController();
   const done = (async () => {
@@ -101,7 +101,7 @@ function listen(client: StafClient) {
   };
 }
 
-function openStore(path = join(mkdtempSync(join(tmpdir(), "staf-reactions-")), "staf.db")): Store {
+function openStore(path = join(mkdtempSync(join(tmpdir(), "skishes-reactions-")), "skishes.db")): Store {
   const store = new Store(path);
   stores.push(store);
   return store;
@@ -138,7 +138,7 @@ describe("Stored reactions", () => {
   });
 
   test("the migration to version 28 keeps existing messages and lets them take reactions", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "staf-reactions-")), "staf.db");
+    const path = join(mkdtempSync(join(tmpdir(), "skishes-reactions-")), "skishes.db");
     const before = new Store(path);
     const { answer } = threadWithAnswer(before);
     before.db.run("ALTER TABLE messages DROP COLUMN reaction");
@@ -191,7 +191,7 @@ describe("The person's reactions", () => {
     owner.setToken((await owner.login({ username: "owner", password: "owner-strong-password", mode: "cli" })).token!);
     const sam = await owner.createPerson({ name: "Sam", username: "sam", password: "sam-strong-password" });
     seedDefaultAgent(app, sam.person.id);
-    const samClient = new StafClient(app.url.origin);
+    const samClient = new SkishesClient(app.url.origin);
     samClient.setToken((await samClient.login({ username: "sam", password: "sam-strong-password", mode: "cli" })).token!);
 
     const thread = await owner.createThread();
@@ -210,7 +210,7 @@ describe("The person's reactions", () => {
 
     await exchange(app, client, thread.id, "Another one?");
     expect(harness.requests[1]!.input).toStartWith(
-      '[Staf: since your last answer, the person reacted 😂 to your message: "You said: **Suggest a film**". Reactions are a light signal',
+      '[Skishes: since your last answer, the person reacted 😂 to your message: "You said: **Suggest a film**". Reactions are a light signal',
     );
     expect(harness.requests[1]!.input).toEndWith("One reaction alone rarely needs saving.]\n\nAnother one?");
 
@@ -277,14 +277,14 @@ describe("The agent's reactions", () => {
       const thread = app.chat.createThread("default", { source });
       app.chat.send(thread.id, "Thanks");
       await app.chat.idle();
-      expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Staf app") });
+      expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Skishes app") });
       expect(app.store.listMessages(thread.id)[0]!.reaction).toBeUndefined();
       expect(harness.instructions.at(-1)).not.toContain("react tool");
     }
     const thread = app.chat.createThread("default", { source: "schedule" });
     app.chat.send(thread.id, "Check the weather", [], { trigger: "schedule" });
     await app.chat.idle();
-    expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Staf app") });
+    expect(harness.replies.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("only in the Skishes app") });
     expect(app.store.listMessages(thread.id)[0]!.reaction).toBeUndefined();
     expect(harness.instructions.at(-1)).not.toContain("react tool");
   });

@@ -1,4 +1,4 @@
-import type { AgentSummary, Message } from "@staf/protocol";
+import type { AgentSummary, Message } from "@skishes/protocol";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LocalVoiceCall, type CallStatus } from "../voice-call.ts";
@@ -55,7 +55,7 @@ export function VoiceCall({ threadId, agent, messages, running, onReviewRequest,
   function start() {
     if (active.current) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setDisplay({ kind: "error", message: "Open Staf over HTTPS or on localhost to use the microphone." });
+      setDisplay({ kind: "error", message: "Open Skishes over HTTPS or on localhost to use the microphone." });
       return;
     }
     if (!("AudioWorkletNode" in window)) {

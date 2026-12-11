@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Message } from "@staf/protocol";
+import type { Message } from "@skishes/protocol";
 import { mergeNewest } from "../src/transcript.ts";
 
 function message(n: number, text = `Message ${n}`): Message {

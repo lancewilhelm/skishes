@@ -10,13 +10,13 @@ import {
   type AppSource,
   type AppSummary,
   type AppVersion,
-} from "@staf/protocol";
+} from "@skishes/protocol";
 import type { Agent } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import type { AppDisposition, AppKey, LatestAppVersion, Store } from "./store.ts";
 
 export const APP_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
-/** Staf skips a page larger than this, so that one runaway file cannot fill `staf.db`. */
+/** Skishes skips a page larger than this, so that one runaway file cannot fill `skishes.db`. */
 const MAX_APP_BYTES = 5 * 1024 * 1024;
 const MAX_NOTE_LENGTH = 80;
 const MAX_RECORD_BYTES = 64 * 1024;
@@ -27,7 +27,7 @@ const AGENT_CHANGED = "The agent changed this page while you were editing. Copy 
 
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
-/** A request that Staf refuses, with the HTTP status that says why. */
+/** A request that Skishes refuses, with the HTTP status that says why. */
 export class AppError extends Error {
   constructor(
     readonly status: 400 | 404 | 409,
@@ -125,7 +125,7 @@ function readAppFiles(workspace: string, settings: ReadonlyMap<string, AppDispos
 }
 
 /**
- * An agent's personal apps. The pages live in its workspace. Staf keeps names, deleted
+ * An agent's personal apps. The pages live in its workspace. Skishes keeps names, deleted
  * slugs, versions, and records in its database.
  */
 export class Apps {
@@ -214,7 +214,7 @@ export class Apps {
   }
 
   /**
-   * Saves the person's edit of an app's page as a new version. Staf refuses the edit when
+   * Saves the person's edit of an app's page as a new version. Skishes refuses the edit when
    * the latest version is no longer the one that the edit started from, so that the agent's
    * change is not lost.
    */
@@ -228,7 +228,7 @@ export class Apps {
 
   /**
    * Makes a new app from a widget: an HTML page that the agent attached to a reply. The
-   * slug comes from the page's `<title>` or its file name. Staf skips deleted slugs and
+   * slug comes from the page's `<title>` or its file name. Skishes skips deleted slugs and
    * slugs with existing history, records, or a custom name.
    */
   keep(agent: AppAgent, file: { name: string; mimeType: string; bytes: Uint8Array }): AppSummary {
@@ -275,7 +275,7 @@ export class Apps {
 
   /**
    * Writes a whole record, from the app's page or from its agent. Without an ID, the record
-   * is new and Staf makes its ID. Clients hear which collection changed.
+   * is new and Skishes makes its ID. Clients hear which collection changed.
    */
   putRecord(agent: AppAgent, slug: string, collection: unknown, id: unknown, data: unknown): AppRecord {
     const app = this.appKey(agent, slug);
@@ -331,7 +331,7 @@ export class Apps {
   /**
    * Replaces the app's page through a temporary file, and saves it as the person's version.
    * `seen` is the sha256 of the page that the caller last read, or null when there was none.
-   * When the page changed since then, Staf saves the change as the agent's version first, so
+   * When the page changed since then, Skishes saves the change as the agent's version first, so
    * that it is never lost, and then either refuses the write or goes on with it.
    */
   private write(

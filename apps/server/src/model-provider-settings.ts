@@ -1,4 +1,4 @@
-import { MODEL_PROVIDER_IDS, type ModelProviderConfiguration, type ModelProviderId } from "@staf/protocol";
+import { MODEL_PROVIDER_IDS, type ModelProviderConfiguration, type ModelProviderId } from "@skishes/protocol";
 import { SecretStore } from "./secrets.ts";
 
 export interface StoredModelProvider {

@@ -1,7 +1,7 @@
 // The app icon: a glossy bubble "S" in a white sticker border, drawn from a shared palette.
 // Each palette also sets the accent in styles.css and an avatar glow in avatar/palette.ts.
 
-import { DEFAULT_PALETTE, isPalette, PALETTES, type Palette } from "@staf/protocol";
+import { DEFAULT_PALETTE, isPalette, PALETTES, type Palette } from "@skishes/protocol";
 
 export interface IconColors {
   /** The body's top-left color. */

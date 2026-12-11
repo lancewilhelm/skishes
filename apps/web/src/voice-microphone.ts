@@ -31,7 +31,7 @@ export async function openMicrophone({
   signal.addEventListener("abort", () => tracks.forEach((track) => track.stop()), { once: true });
 
   const source = context.createMediaStreamSource(stream);
-  const capture = new AudioWorkletNode(context, "staf-voice-capture");
+  const capture = new AudioWorkletNode(context, "skishes-voice-capture");
   const silent = context.createGain();
   silent.gain.value = 0;
   source.connect(capture).connect(silent).connect(context.destination);
@@ -105,10 +105,10 @@ async function requestMicrophone(signal: AbortSignal): Promise<MediaStream> {
     switch (error.name) {
       case "NotAllowedError":
       case "SecurityError":
-        throw new Error("Allow microphone access for Staf in your browser, then try again.");
+        throw new Error("Allow microphone access for Skishes in your browser, then try again.");
       case "NotFoundError":
       case "OverconstrainedError":
-        throw new Error("This browser could not find a microphone. Select a connected microphone or open Staf in Chrome.");
+        throw new Error("This browser could not find a microphone. Select a connected microphone or open Skishes in Chrome.");
       case "NotReadableError":
       case "AbortError":
         throw new Error("This browser could not start the microphone. Reconnect it or choose a different input, then try again.");

@@ -7,12 +7,12 @@ export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4280;
 
 export interface Paths {
-  /** Root of all Staf data, usually ~/.staf. */
+  /** Root of all Skishes data, usually ~/.skishes. */
   home: string;
   db: string;
-  /** Legacy single-user agents folder (~/.staf/agents), migrated to people/default/agents on startup. */
+  /** Legacy single-user agents folder (~/.skishes/agents), migrated to people/default/agents on startup. */
   agents: string;
-  /** Per-person folders (~/.staf/people/<personId>/agents/<agentId>/). */
+  /** Per-person folders (~/.skishes/people/<personId>/agents/<agentId>/). */
   people: string;
   /** Stored message attachments, grouped by thread ID. */
   attachments: string;
@@ -20,15 +20,15 @@ export interface Paths {
   secrets: string;
   /** Saved CLI authentication token (mode 0600) when sign-in is enabled. */
   cliSession: string;
-  /** Staf's own ChatGPT sign-in for its agent loop (mode 0600). */
+  /** Skishes' own ChatGPT sign-in for its agent loop (mode 0600). */
   chatgptAuth: string;
 }
 
 export function resolvePaths(env: Record<string, string | undefined> = process.env): Paths {
-  const home = env.STAF_HOME ?? join(homedir(), ".staf");
+  const home = env.SKISHES_HOME ?? join(homedir(), ".skishes");
   return {
     home,
-    db: join(home, "staf.db"),
+    db: join(home, "skishes.db"),
     agents: join(home, "agents"),
     people: join(home, "people"),
     attachments: join(home, "attachments"),
@@ -39,11 +39,11 @@ export function resolvePaths(env: Record<string, string | undefined> = process.e
 }
 
 export function resolvePort(env: Record<string, string | undefined> = process.env): number {
-  const raw = env.STAF_PORT;
+  const raw = env.SKISHES_PORT;
   if (!raw) return DEFAULT_PORT;
   const port = Number(raw);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new Error(`STAF_PORT must be a port number, not "${raw}".`);
+    throw new Error(`SKISHES_PORT must be a port number, not "${raw}".`);
   }
   return port;
 }
@@ -90,30 +90,30 @@ export function isLoopbackHost(raw: string): boolean {
 
 /** The bind address that the host listens on (default 127.0.0.1). */
 export function resolveHost(env: Record<string, string | undefined> = process.env): string {
-  const raw = env.STAF_HOST?.trim();
+  const raw = env.SKISHES_HOST?.trim();
   return raw || DEFAULT_HOST;
 }
 
 /** Optional public origin (such as https://mac-mini.tail12345.ts.net) for invite links and remote setup. */
 export function resolvePublicUrl(env: Record<string, string | undefined> = process.env): string | null {
-  const raw = env.STAF_PUBLIC_URL?.trim();
+  const raw = env.SKISHES_PUBLIC_URL?.trim();
   if (!raw) return null;
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    throw new Error(`STAF_PUBLIC_URL must be a full http:// or https:// address, not "${raw}".`);
+    throw new Error(`SKISHES_PUBLIC_URL must be a full http:// or https:// address, not "${raw}".`);
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`STAF_PUBLIC_URL must start with http:// or https://, not "${raw}".`);
+    throw new Error(`SKISHES_PUBLIC_URL must start with http:// or https://, not "${raw}".`);
   }
   return parsed.origin;
 }
 
-/** Additional allowed Host header hostnames from STAF_ALLOWED_HOSTS and STAF_PUBLIC_URL. */
+/** Additional allowed Host header hostnames from SKISHES_ALLOWED_HOSTS and SKISHES_PUBLIC_URL. */
 export function resolveAllowedHosts(env: Record<string, string | undefined> = process.env): string[] {
   const hosts = new Set<string>();
-  for (const part of (env.STAF_ALLOWED_HOSTS ?? "").split(",")) {
+  for (const part of (env.SKISHES_ALLOWED_HOSTS ?? "").split(",")) {
     const normalized = normalizeHostEntry(part);
     if (normalized) hosts.add(normalized);
   }
@@ -127,5 +127,5 @@ export function resolveAllowedHosts(env: Record<string, string | undefined> = pr
 
 /** The address that CLI commands use to reach the running host. */
 export function resolveServerUrl(env: Record<string, string | undefined> = process.env): string {
-  return env.STAF_URL ?? `http://${DEFAULT_HOST}:${resolvePort(env)}`;
+  return env.SKISHES_URL ?? `http://${DEFAULT_HOST}:${resolvePort(env)}`;
 }

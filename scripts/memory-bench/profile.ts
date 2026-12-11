@@ -10,8 +10,8 @@
 // shuffled order, then asks each probe in a new thread. Answers are graded by matching
 // patterns, with no model.
 
-import type { Bench } from "./staf.ts";
-import { createAgent, newThreadTurn } from "./staf.ts";
+import type { Bench } from "./skishes.ts";
+import { createAgent, newThreadTurn } from "./skishes.ts";
 
 interface Probe {
   id: string;

@@ -1,9 +1,9 @@
-import { callTool, toolNames } from "./fixtures/staf-tools.ts";
+import { callTool, toolNames } from "./fixtures/skishes-tools.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StafClient, type GoogleServiceId } from "@staf/protocol";
+import { SkishesClient, type GoogleServiceId } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { createTestApp } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
@@ -177,8 +177,8 @@ function createFakeGoogle() {
 
 function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
   const harness = new GateHarness();
-  const home = mkdtempSync(join(tmpdir(), "staf-calendar-"));
-  const paths = resolvePaths({ STAF_HOME: home });
+  const home = mkdtempSync(join(tmpdir(), "skishes-calendar-"));
+  const paths = resolvePaths({ SKISHES_HOME: home });
   const app = createTestApp({
     paths,
     hostname: "127.0.0.1",
@@ -189,10 +189,10 @@ function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Re
   });
   apps.push(app);
   const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, harness, url, client: new StafClient(url) };
+  return { app, paths, harness, url, client: new SkishesClient(url) };
 }
 
-async function connectGoogle(url: string, client: StafClient, services: GoogleServiceId[]): Promise<URL> {
+async function connectGoogle(url: string, client: SkishesClient, services: GoogleServiceId[]): Promise<URL> {
   const started = await client.startGoogleConnect(services);
   const authUrl = new URL(started.url);
   const state = authUrl.searchParams.get("state")!;
@@ -201,7 +201,7 @@ async function connectGoogle(url: string, client: StafClient, services: GoogleSe
   return authUrl;
 }
 
-async function pendingApproval(client: StafClient, threadId: string) {
+async function pendingApproval(client: SkishesClient, threadId: string) {
   for (let i = 0; i < 100; i++) {
     const pending = (await client.getThread(threadId)).pendingRequests?.find((r) => r.status === "pending");
     if (pending) return pending;
@@ -210,7 +210,7 @@ async function pendingApproval(client: StafClient, threadId: string) {
   throw new Error("No approval appeared.");
 }
 
-async function startTurn(app: App, harness: GateHarness, client: StafClient, agentId = "default") {
+async function startTurn(app: App, harness: GateHarness, client: SkishesClient, agentId = "default") {
   const thread = await client.createThread({ agentId });
   const turn = harness.nextTurn();
   await client.sendMessage(thread.id, "Check my calendar");
@@ -483,7 +483,7 @@ describe("Google Calendar (slice 7)", () => {
     };
     const readTask = await client.createScheduledTask("default", {
       name: "Calendar snapshot",
-      script: script("read.sh", `staf tool calendar_list_events '{}' > events.json`),
+      script: script("read.sh", `skishes tool calendar_list_events '{}' > events.json`),
       schedule: { type: "interval", everyMinutes: 15 },
     });
 
@@ -503,7 +503,7 @@ describe("Google Calendar (slice 7)", () => {
       name: "Calendar write",
       script: script(
         "write.sh",
-        `staf tool calendar_create_event '{"title":"x","start":"2026-12-08T12:00:00Z","end":"2026-12-08T13:00:00Z"}'`,
+        `skishes tool calendar_create_event '{"title":"x","start":"2026-12-08T12:00:00Z","end":"2026-12-08T13:00:00Z"}'`,
       ),
       schedule: { type: "interval", everyMinutes: 15 },
     });

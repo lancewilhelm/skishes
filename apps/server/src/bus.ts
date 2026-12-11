@@ -1,4 +1,4 @@
-import type { StreamEvent } from "@staf/protocol";
+import type { StreamEvent } from "@skishes/protocol";
 
 type Listener = (event: StreamEvent) => void;
 type GlobalListener = (event: StreamEvent, personId: string | null) => void;

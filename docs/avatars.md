@@ -11,7 +11,7 @@ request titles, and when the agent is typing. An avatar is one of three kinds:
   is doing, so a person can tell at a glance which agents are busy, which need them, and
   which are quiet.
 - **Letters**: one or two characters on a color, such as `MP`.
-- **Picture**: an image that the person uploads. Staf crops it to a square, shrinks it to
+- **Picture**: an image that the person uploads. Skishes crops it to a square, shrinks it to
   256 pixels in the browser, and keeps it on the host.
 
 Letters and pictures stay still. Only bots animate.
@@ -26,7 +26,7 @@ right away, so it works only after you create the agent.
 
 A new agent gets a random bot with no mouth, which prefers a shape and a color that the person's other
 agents don't use yet. Agents made before avatars existed, and agents whose `agent.json`
-was written by hand without one, get a random bot when Staf starts.
+was written by hand without one, get a random bot when Skishes starts.
 
 ### Shapes
 
@@ -163,7 +163,7 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 
 ## The gallery
 
-Open `/avatars` on any Staf host to review every state, action, shape, and color with the
+Open `/avatars` on any Skishes host to review every state, action, shape, and color with the
 same engine as the app. It needs no sign-in and shows no household data. Change the
 clips, states, shapes, or colors in `engine.ts` and `palette.ts`, and the gallery shows
 the result.

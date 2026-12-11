@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ConnectMcpInput, McpConnectionSummary, McpGrant, McpSettings, McpToolSummary } from "@staf/protocol";
+import type { ConnectMcpInput, McpConnectionSummary, McpGrant, McpSettings, McpToolSummary } from "@skishes/protocol";
 import type { EventBus } from "../bus.ts";
 import type { SecretStore } from "../secrets.ts";
 import { DEFAULT_PERSON_ID, type Store } from "../store.ts";
