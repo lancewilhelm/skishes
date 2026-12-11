@@ -829,7 +829,9 @@ export function chatInstructions(
   if (enabledTools.conversation_search) {
     parts.push(
       "Use conversation_search to find earlier chats and read_thread to read them. " +
-      "Before you recommend, suggest, or advise anything that depends on the person's tastes, search past conversations for their related preferences, interests, and earlier plans, and build the answer on what you find.",
+      "Before you recommend, suggest, or advise anything that depends on the person's tastes, search past conversations for their related preferences, interests, and earlier plans, and build the answer on what you find. " +
+      "When an answer depends on details from past conversations, such as a count, a total, a date, an order of events, the most recent value, or the person's tastes, read the threads that conversation_search found with read_thread before you answer. " +
+      "For a count or a total, search again with other words until no new items turn up, and list each item with its date.",
     );
   }
   if (enabledTools.request_secret) {

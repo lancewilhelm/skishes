@@ -63,6 +63,11 @@ at a time. Both tools see only the person's own threads with that agent.
 
 When **Conversation search** is on, Staf tells the agent to check earlier preferences,
 interests, and plans before it makes a recommendation that depends on the person's tastes.
+It also tells the agent to read the threads that search found before it answers with a
+count, a total, a date, an order of events, the latest value, or the person's tastes.
+For a count or a total, the agent searches again with other words until no new items turn
+up, and lists each item with its date. Each search result shows only a short snippet
+around the match, so without reading the thread the agent often left out a detail.
 
 A message matches when it has any of the query's words, and BM25 ranks messages that have
 more of them first. Common words such as "what" and "my" are left out unless the query has
@@ -138,6 +143,10 @@ This section records where memory work stands as of 2026-12-10. The measurements
   facts now survive compaction at both 20% and the default 60%.
 - An instruction to search past conversations before advice that depends on the person's
   tastes (2026-12-09). It raised GPT's preference score from about 20 to 25 of 30.
+- An instruction to read the threads that search found before answering with details,
+  and to keep searching for counts (2026-12-10). On the 15 questions that had failed
+  recently, Sonnet went from 15 to 20 of 30 answers and GPT from 19 to 21. On the mixed
+  set of 60, both models averaged 54.5, against 52.5 for Sonnet and 53 for GPT before.
 
 ### Benchmark tooling
 
@@ -175,6 +184,17 @@ first runs stay on the machine that ran them, under `~/.cache/staf-memory-bench/
   searches reached the conversation that held the answer, often the exact message. The
   agent then left out a detail, did not read the thread, or counted 4 of 5 items. Keyword
   search can still miss a paraphrase: "live city" did not find "back home to Pittsburgh".
+  In one updates run, Sonnet had not saved the home city, and that search could not find
+  it, so it could not say where to look for a dentist.
+- Reading the thread fixes more than longer search results do. Giving each result up to
+  1,200 characters of its message did not help: Sonnet then almost stopped reading
+  threads, from about one per question to 0.1, and scored the same as before. Telling the
+  agent to read the threads helped both models, mostly on questions that span several
+  conversations. It costs more input per question, about 18% more for Sonnet and 70% more
+  for GPT, and takes about the same time.
+- The drop on the updates set was noise. Sonnet scored 6, 9, and 7 of 9 in three runs with
+  the new defaults, and Opus agreed each time. Its usual misses are a drink suggestion that
+  allows half-caf for someone who quit caffeine, and the dentist city above.
 - One grader is not enough. GPT's grader failed several correct Sonnet answers per run,
   so model comparisons now use a second grader (Opus) and a read of the disagreements.
 
@@ -200,6 +220,11 @@ regression, and all server tests pass.
   is saving.
 - The reminder covers only facts from this conversation, not facts from search results or
   older threads.
+- Agents read the threads that search found before they answer with details, and keep
+  searching for counts. This passed a 15-question check and two runs of the mixed set on
+  each model, and was checked on a real ChatGPT host: asked how many kitchen things were
+  fixed, the agent read all three threads, searched again, and listed each repair with its
+  date.
 
 ### Next tests, in order
 
@@ -209,13 +234,9 @@ regression, and all server tests pass.
 2. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
    claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
    expensive test, so it was skipped on 2026-12-10.
-3. **Using what search finds.** Most wrong answers came after a search that found the
-   right conversation. Compare telling the agent to read the matching thread before it
-   answers with returning more of the conversation around each hit, on the mixed set and
-   the 30 preference questions.
-4. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
+3. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
    review the cases where they disagree.
-5. **Rules and procedures.** Add probes, like those in the
+4. **Rules and procedures.** Add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
    whether the agent applies a stated rule and follows a demonstrated procedure.
 
@@ -226,7 +247,8 @@ These ideas come from the results above. Each one needs a benchmark run before i
 - **Search that matches meaning.** Add embeddings beside the full-text index, as Bridge
   does, or let the agent search with several phrasings. On the LongMemEval samples, search
   missed the answer outright in only 2 of 23 wrong answers, so this waits until real
-  histories, which are much longer, show misses. Asking for two or three searches gained
+  histories, which are much longer, show misses. The dentist miss in the updates set is the
+  first case where it would have helped. Asking for two or three searches gained
   only one or two questions on Sonnet and cost 27% more input.
 - **Dates on recalled facts.** Show the date of each search hit and of each memory entry,
   so that the agent can prefer the newest value.

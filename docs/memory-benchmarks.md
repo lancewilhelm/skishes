@@ -102,13 +102,15 @@ the first message in its thread.
 | `none` | No memory and no conversation search, as a floor |
 | `staf` | Staf as it is: `memory`, `conversation_search`, and `read_thread` |
 | `staf-nudge` | `staf`, plus an instruction to search for the person's tastes before recommending anything |
+| `staf-read` | `staf`, plus an instruction to read the threads that search found and to keep searching for counts |
 | `staf-recall` | `staf`, plus the top 5 `conversation_search` hits for the question at the start of the message |
 | `staf-broad` | `staf`, plus an instruction to run two or three searches with different words and read the best thread |
 
 Since 2026-12-09, Staf's built-in instructions contain the `staf-nudge` instruction whenever
 conversation search is on. On current code, `staf` already includes it, and `staf-nudge`
 adds the same sentence a second time. Results from before that date compare `staf` without
-the instruction to `staf-nudge` with it.
+the instruction to `staf-nudge` with it. In the same way, `staf` includes the `staf-read`
+instruction since 2026-12-10, so results from before then compare `staf` to `staf-read`.
 
 Every system also has the provider's usual tools. An agent may call web search for public
 information. The results record tool steps.
@@ -737,6 +739,50 @@ the right conversation, often the exact message, and the agent left out a detail
 read the thread, or counted 4 of 5 kitchen repairs. Better search, such as the embeddings
 that Bridge adds to keyword search, would change few of these answers. LongMemEval-S gives
 each question only about 50 conversations, so a real history may show more misses.
+
+### 2026-12-10 (night): reading what search finds
+
+The 15 questions that were wrong in at least one of the six mixed-set runs above were run
+again with four setups, twice each on each model, and graded by Opus:
+
+- `staf`: search as it was. Each hit shows a snippet of about 24 words.
+- Longer results: each hit also carries up to 1,200 characters of its message, around the
+  match. This was a temporary code switch for the test and was not kept.
+- `staf-read`: the instruction to read the threads that search found before answering with
+  details, and to keep searching for counts.
+- Both together.
+
+| Setup | GPT, two runs | Sonnet, two runs | Thread reads per question (GPT, Sonnet) |
+|---|---|---|---|
+| `staf` | 10, 9 | 7, 8 | 1.0, 1.0 |
+| Longer results | 9, 10 | 8, 7 | 0.4, 0.1 |
+| `staf-read` | 10, 11 | 10, 10 | 2.3, 1.3 |
+| Both | 11, 12 | 9, 6 | 2.4, 0.2 |
+
+With longer results, Sonnet stopped reading threads and answered from the excerpts, and it
+missed details as often as before. With `staf-read`, the gains came from questions that
+span several conversations: counting health devices, listing concerts in order, and
+counting kitchen repairs. The phone-battery and old-sneakers questions stayed wrong in
+every setup.
+
+`staf-read` then ran twice on the whole mixed set of 60, graded by Opus:
+
+| Model | Before (`staf`, two runs) | `staf-read` (two runs) | Input tokens per question |
+|---|---|---|---|
+| gpt-6.1-terra, medium | 53, 53 | 53, 56 | 11,800 → 19,900 |
+| Sonnet | 54, 51 | 56, 53 | 17,800 → 20,900 |
+
+No question type dropped by more than one answer. Both models gained on multi-session
+questions, and Sonnet's preference score rose from 13 to 16 of 20. Turn times stayed at 7
+to 8 seconds. The instruction is now part of Staf's built-in instructions.
+
+### 2026-12-10 (night): the updates set again on Sonnet
+
+Two more runs of `write --set updates` on Sonnet with the new defaults scored 9 of 9 and 7
+of 9, and Opus agreed with both. With the earlier 6 of 9, the drop from 8 looks like noise.
+The misses that came back were the afternoon drink, where Sonnet offered half-caf to
+someone who quit caffeine, and the dentist city. In that run, Sonnet had not saved the home
+city, and its search for "live city Brightline Health office" could not find "Pittsburgh".
 
 ### Tests that would help choose a memory design
 

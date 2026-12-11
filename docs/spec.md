@@ -924,7 +924,9 @@ Inbox and the two sidebar modes.
     own threads with that agent, and the **Conversation search** setting in the agent's
     **Tools** tab turns both on or off. When conversation search is on, Staf tells the
     agent to look up past preferences before it gives advice that depends on the
-    person's tastes.
+    person's tastes. It also tells the agent to read the threads that search found before
+    it answers with details such as a count, a date, or the latest value, and to keep
+    searching for a count until no new items turn up.
 - **Existing threads** stay threads under their agent, and each feed starts empty. The
   Inbox and Thread list preference is retired.
 - **Compaction.** Staf keeps a feed going as it approaches the model's context limit.

@@ -139,13 +139,19 @@ describe("Agents", () => {
     expect(text).toContain("createdAt, updatedAt");
     expect(text).not.toContain("--staf-text");
     expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
-    expect(text.length).toBeLessThan(2_800);
+    expect(text.length).toBeLessThan(3_200);
   });
 
-  test("asks the agent to check preferences only when conversation search is on", () => {
-    const guidance = "search past conversations for their related preferences, interests, and earlier plans";
-    expect(chatInstructions({ instructions: "" })).toContain(guidance);
-    expect(chatInstructions({ instructions: "", tools: { conversation_search: false } })).not.toContain(guidance);
+  test("asks the agent to check preferences and read what search found only when conversation search is on", () => {
+    const guidance = [
+      "search past conversations for their related preferences, interests, and earlier plans",
+      "read the threads that conversation_search found with read_thread before you answer",
+      "For a count or a total, search again with other words until no new items turn up",
+    ];
+    for (const line of guidance) {
+      expect(chatInstructions({ instructions: "" })).toContain(line);
+      expect(chatInstructions({ instructions: "", tools: { conversation_search: false } })).not.toContain(line);
+    }
   });
 
   test("tells the agent to save lasting facts only when the memory tool is on", () => {

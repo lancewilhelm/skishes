@@ -55,6 +55,12 @@ export const SYSTEMS: Record<string, LmeSystem> = {
     extraInstructions:
       "When you search past conversations for the person's tastes, run two or three searches with different words: the topic itself, related things they own or use, and earlier plans or problems. Read the most relevant thread before you answer, and mention the specific details you found.",
   },
+  "staf-read": {
+    tools: ["memory", "conversation_search"],
+    about: "staf, plus an instruction to read the threads that search found, and to keep searching for counts.",
+    extraInstructions:
+      "When an answer depends on details from past conversations, such as a count, a total, a date, an order of events, the most recent value, or the person's tastes, read the threads that conversation_search found with read_thread before you answer. For a count or a total, search again with other words until no new items turn up, and list each item with its date.",
+  },
   "staf-recall": {
     tools: ["memory", "conversation_search"],
     about: "staf, plus the top 5 conversation_search hits for the question at the start of the message.",

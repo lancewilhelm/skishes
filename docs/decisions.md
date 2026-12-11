@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Staf is built or used. Newest first.
 
+## 2026-12-10. Agents read the threads that search found before they answer with details
+
+When conversation search is on, Staf's built-in instructions now tell the agent to read the
+threads that `conversation_search` found before it answers with a count, a total, a date,
+an order of events, the latest value, or the person's tastes. For a count or a total, the
+agent searches again with other words until no new items turn up, and lists each item
+with its date.
+
+- **Why reading, and not longer search results.** In 21 of 23 wrong LongMemEval answers,
+  search had already reached the right conversation, but each hit shows only a short
+  snippet. Giving each hit up to 1,200 characters did not help: Sonnet then almost stopped
+  reading threads. The instruction to read raised both models on the 15 hardest questions
+  (Sonnet from 15 to 20 of 30 answers, GPT from 19 to 21) and on the mixed set of 60 (both
+  to an average of 54.5, from 52.5 and 53).
+- **Cost.** Reading threads adds input: about 18% per question for Sonnet and 70% for GPT on
+  the mixed set. Turn times stayed about the same. The always-on instructions grew by about
+  400 characters, to about 3,150.
+- **Search by meaning still waits.** Keyword search missed the answer in only 2 of 23 wrong
+  answers, so embeddings are not worth their cost yet. Real histories are longer, so the
+  live host will show whether misses grow.
+
 ## 2026-12-10. Make the bubble "S" the app icon, with shared color palettes
 
 The app icon is now a glossy bubble "S" in a white sticker border, drawn as an SVG from
