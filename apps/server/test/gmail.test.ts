@@ -2,7 +2,7 @@ import { callTool } from "./fixtures/skishes-tools.ts";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GateHarness, testHosts } from "./fixtures/test-app.ts";
+import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
 const { start } = testHosts();
@@ -193,10 +193,7 @@ describe("Gmail integration (slice 4b)", () => {
     // Second agent opts in to gmail_read and immediately uses the same person-scoped Gmail connection!
     const reader = await client.createAgent({
       name: "Briefing Reader",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { gmail_read: true },
     });
@@ -365,10 +362,7 @@ describe("Gmail integration (slice 4b)", () => {
     // Create an agent with Gmail read + write enabled.
     const monitor = await client.createAgent({
       name: "Inbox Monitor",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { gmail_read: true, gmail_write: true },
     });
@@ -490,10 +484,7 @@ describe("Gmail integration (slice 4b)", () => {
     // 4) Updating tools on an agent resets saved sessionId on idle threads so the next turn gets the updated tool list.
     const briefing = await client.createAgent({
       name: "Morning Intel",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
     });
     const tBrief = await client.createThread({ agentId: briefing.id });

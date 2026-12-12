@@ -3,14 +3,31 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { GateHarness, testHosts } from "./fixtures/test-app.ts";
+import { SkishesClient } from "@skishes/protocol";
+import { CODEX, GateHarness, listen, testHosts } from "./fixtures/test-app.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { isQuietAgentReply, NO_AGENT_REPLY, splitAgentNote } from "../src/chat.ts";
 import { buildFtsQuery, Store } from "../src/store.ts";
 import { callTool, toolNames } from "./fixtures/skishes-tools.ts";
 
 const { start } = testHosts();
+
+/** Calls a Skishes tool over /api/mcp with a script run's token, as a scheduled script does. */
+function mcpCaller(url: string, token: string) {
+  return async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await fetch(`${url}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-skishes-client": "test",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+  };
+}
 
 describe("Native Skishes tools", () => {
   test("attaches workspace files to the active answer and blocks paths outside the workspace", async () => {
@@ -33,20 +50,7 @@ describe("Native Skishes tools", () => {
     symlinkSync(join(paths.people, "default", "agents", "default", "AGENTS.md"), join(workspace, "escape-link.md"));
 
     // Listen for live SSE attachment events while the turn runs.
-    const events: StreamEvent[] = [];
-    const sseStop = new AbortController();
-    const iter = client.events(sseStop.signal)[Symbol.asyncIterator]();
-    expect((await iter.next()).value).toEqual({ type: "ready" });
-    const updates = (async () => {
-      try {
-        for await (const event of { [Symbol.asyncIterator]: () => iter }) {
-          events.push(event);
-          if (event.type === "message.completed") break;
-        }
-      } catch (error) {
-        if (!sseStop.signal.aborted) throw error;
-      }
-    })();
+    const { events, stop: sseStop, done: updates } = await listen(client, (event) => event.type === "message.completed");
 
     const turnStarted = harness.nextTurn();
     const sent = await client.sendMessage(thread.id, "Make a briefing PDF");
@@ -122,10 +126,7 @@ describe("Native Skishes tools", () => {
     // Create an agent with scheduled_tasks and memory disabled.
     const locked = await client.createAgent({
       name: "Locked",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { scheduled_tasks: false, memory: false },
     });
@@ -209,10 +210,7 @@ describe("Native scheduled task tools", () => {
 
     const helper = await client.createAgent({
       name: "Helper",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
     });
     const helperTask = await client.createScheduledTask(helper.id, {
@@ -289,10 +287,7 @@ describe("Native conversation_search and FTS5", () => {
 
     const other = await client.createAgent({
       name: "Other",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
     });
 
@@ -300,10 +295,7 @@ describe("Native conversation_search and FTS5", () => {
     const tDefault = app.store.createThread({
       title: "Lisbon planning",
       agentId: "default",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
     });
     app.store.addMessage({
       threadId: tDefault.id,
@@ -321,10 +313,7 @@ describe("Native conversation_search and FTS5", () => {
     const tOther = app.store.createThread({
       title: "Private other agent",
       agentId: other.id,
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
     });
     app.store.addMessage({
       threadId: tOther.id,
@@ -436,20 +425,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     initialRaw.customNote = "keep-me";
     writeFileSync(settingsPath, JSON.stringify(initialRaw, null, 2) + "\n");
 
-    const events: StreamEvent[] = [];
-    const sseStop = new AbortController();
-    const iter = client.events(sseStop.signal)[Symbol.asyncIterator]();
-    expect((await iter.next()).value).toEqual({ type: "ready" });
-    const listening = (async () => {
-      try {
-        for await (const event of { [Symbol.asyncIterator]: () => iter }) {
-          events.push(event);
-          if (event.type === "agents.changed") break;
-        }
-      } catch (error) {
-        if (!sseStop.signal.aborted) throw error;
-      }
-    })();
+    const { events, stop: sseStop, done: listening } = await listen(client, (event) => event.type === "agents.changed");
 
     const thread = await client.createThread({ agentId: "default" });
     const req = await codex.send(client, thread.id, "Update your profile");
@@ -613,24 +589,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
 
     // Background script: get_my_profile works, update_my_profile is blocked.
     const scriptRun = app.runTokens.beginScriptRun({ agentId: "default", taskId: task.id });
-    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-      const res = await fetch(`${url}/api/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-skishes-client": "test",
-          authorization: `Bearer ${scriptRun.token}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
-        }),
-      });
-      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-    };
+    const callMcp = mcpCaller(url, scriptRun.token);
     const readRes = await callMcp("get_my_profile");
     expect(readRes.isError).toBe(false);
     expect(JSON.parse(readRes.text).profile.name).toBe("Tuned Agent");
@@ -671,10 +630,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     app.agents.create(
       {
         name: "Alice Secret",
-        harness: "codex",
-        model: null,
-        effort: null,
-        fast: false,
+        ...CODEX,
         instructions: "Top secret Alice instructions.",
       },
       alice.person.id,
@@ -693,10 +649,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     // Create a builder agent with manage_agents explicitly granted.
     const builder = await client.createAgent({
       name: "Dr. Eggbot",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "Design tight agents.",
       tools: { manage_agents: true },
     });
@@ -714,20 +667,10 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     codex.release();
     await app.chat.idle();
 
-    const events: StreamEvent[] = [];
-    const sseStop = new AbortController();
-    const iter = client.events(sseStop.signal)[Symbol.asyncIterator]();
-    expect((await iter.next()).value).toEqual({ type: "ready" });
-    const listening = (async () => {
-      try {
-        for await (const event of { [Symbol.asyncIterator]: () => iter }) {
-          events.push(event);
-          if (events.filter((e) => e.type === "agents.changed").length >= 2) break;
-        }
-      } catch (error) {
-        if (!sseStop.signal.aborted) throw error;
-      }
-    })();
+    const { events, stop: sseStop, done: listening } = await listen(
+      client,
+      (_, events) => events.filter((e) => e.type === "agents.changed").length >= 2,
+    );
 
     const builderThread = await client.createThread({ agentId: builder.id });
     const req = await codex.send(client, builderThread.id, "Build a travel agent and tune Skishes");
@@ -848,10 +791,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
 
     const builder = await client.createAgent({
       name: "Builder",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { manage_agents: true },
     });
@@ -910,24 +850,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
 
     // Background script: list_agents and get_agent work, create_agent and update_agent are blocked.
     const scriptRun = app.runTokens.beginScriptRun({ agentId: builder.id, taskId: task.id });
-    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-      const res = await fetch(`${url}/api/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-skishes-client": "test",
-          authorization: `Bearer ${scriptRun.token}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
-        }),
-      });
-      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-    };
+    const callMcp = mcpCaller(url, scriptRun.token);
     expect((await callMcp("list_agents")).isError).toBe(false);
     expect((await callMcp("get_agent", { agentId: "approved-bot" })).isError).toBe(false);
     expect((await callMcp("create_agent", { name: "From Script" })).isError).toBe(true);
@@ -950,10 +873,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     app.agents.create(
       {
         name: "Alice Bot",
-        harness: "codex",
-        model: null,
-        effort: null,
-        fast: false,
+        ...CODEX,
         instructions: "Alice private bot.",
       },
       alice.person.id,
@@ -969,10 +889,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
       personId: alice.person.id,
       title: "Alice Private Chat",
       agentId: "alice-bot",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
     });
     app.store.addMessage({
       threadId: aliceThread.id,
@@ -984,19 +901,13 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     // Owner's fleet: a Dr. Eggbot auditor + a noisy Scout worker agent.
     const eggbot = await client.createAgent({
       name: "Dr. Eggbot",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "Audit and tune the staff.",
       tools: { manage_agents: true },
     });
     const scout = await client.createAgent({
       name: "News Scout",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "Check news.",
     });
 
@@ -1240,19 +1151,13 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
 
     const eggbot = await client.createAgent({
       name: "Dr. Eggbot",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { manage_agents: true },
     });
     const worker = await client.createAgent({
       name: "Worker",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
     });
     const auditTask = await client.createScheduledTask(eggbot.id, {
@@ -1308,24 +1213,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
 
     // Background script: all read-only fleet tools work; fleet task writes are blocked.
     const scriptRun = app.runTokens.beginScriptRun({ agentId: eggbot.id, taskId: auditTask.id });
-    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-      const res = await fetch(`${url}/api/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-skishes-client": "test",
-          authorization: `Bearer ${scriptRun.token}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
-        }),
-      });
-      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-    };
+    const callMcp = mcpCaller(url, scriptRun.token);
     expect((await callMcp("fleet_list_tasks")).isError).toBe(false);
     expect((await callMcp("fleet_list_threads")).isError).toBe(false);
     expect((await callMcp("fleet_usage_summary")).isError).toBe(false);
@@ -1409,44 +1297,29 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
 
     const director = await client.createAgent({
       name: "Director",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "# Director\n\nCoordinates your specialist agents.",
     });
     const maya = await client.createAgent({
       name: "Dr. Maya Reyes",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "# Health\n\nTracks health routines and medical reminders.",
       avatar: { kind: "bot", shape: "capsule", color: "blue" },
     });
     const nora = await client.createAgent({
       name: "Nora Quinn",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "# Intel\n\nWatches weather and local briefings.",
       avatar: { kind: "bot", shape: "egg", color: "coral" },
     });
     const relay = await client.createAgent({
       name: "Relay",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "Hops to another agent.",
     });
     const leaf = await client.createAgent({
       name: "Leaf",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "Final specialist.",
     });
 
@@ -1803,19 +1676,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       schedule: { type: "daily", timeOfDay: "09:00" },
     });
     const scriptRun = app.runTokens.beginScriptRun({ agentId: director.id, taskId: task.id });
-    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-      const res = await fetch(`${url}/api/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-skishes-client": "test",
-          authorization: `Bearer ${scriptRun.token}`,
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      });
-      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-    };
+    const callMcp = mcpCaller(url, scriptRun.token);
     expect((await callMcp("list_coworkers")).isError).toBe(false);
     expect((await callMcp("message_agent", { agentId: nora.id, message: "hi" })).isError).toBe(true);
     scriptRun.end();

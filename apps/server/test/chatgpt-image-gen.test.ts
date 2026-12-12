@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type StreamEvent } from "@skishes/protocol";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import {
   ChatGptImageGen,
@@ -12,7 +11,7 @@ import {
   sniffRasterImageFormat,
 } from "../src/harness/chatgpt/image-gen.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { GateHarness, testHosts } from "./fixtures/test-app.ts";
+import { GateHarness, listen, testHosts } from "./fixtures/test-app.ts";
 
 /** Minimal valid PNG (16x8 IHDR header) for deterministic tests. */
 function fakePngBytes(width = 16, height = 8): Uint8Array {
@@ -258,20 +257,7 @@ describe("SkishesTools image_generate integration", () => {
     mkdirSync(join(agent.workspace, "existing-dir"), { recursive: true });
 
     const thread = await client.createThread({ agentId: "default" });
-    const events: StreamEvent[] = [];
-    const sseStop = new AbortController();
-    const iter = client.events(sseStop.signal)[Symbol.asyncIterator]();
-    expect((await iter.next()).value).toEqual({ type: "ready" });
-    const updates = (async () => {
-      try {
-        for await (const event of { [Symbol.asyncIterator]: () => iter }) {
-          events.push(event);
-          if (event.type === "message.completed") break;
-        }
-      } catch (error) {
-        if (!sseStop.signal.aborted) throw error;
-      }
-    })();
+    const { events, stop: sseStop, done: updates } = await listen(client, (event) => event.type === "message.completed");
 
     const started = harness.nextTurn();
     const sent = await client.sendMessage(thread.id, "Make a cozy red panda painting");

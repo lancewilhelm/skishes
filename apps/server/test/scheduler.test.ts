@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { testHosts } from "./fixtures/test-app.ts";
+import { collect, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
@@ -248,22 +248,6 @@ describe("script limits", () => {
     store.close();
   }, 15_000);
 });
-
-async function collect(client: SkishesClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
-  const events: StreamEvent[] = [];
-  const controller = new AbortController();
-  const iterator = client.events(controller.signal)[Symbol.asyncIterator]();
-  expect((await iterator.next()).value).toEqual({ type: "ready" });
-  await action();
-  for (;;) {
-    const { value, done } = await iterator.next();
-    if (done) break;
-    events.push(value);
-    if (until(value)) break;
-  }
-  controller.abort();
-  return events;
-}
 
 class ReportingHarness extends FakeHarness {
   constructor(private readonly reply: (request: TurnRequest) => string | Promise<string>) {

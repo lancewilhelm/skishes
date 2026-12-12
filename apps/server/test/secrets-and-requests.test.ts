@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type StreamEvent } from "@skishes/protocol";
-import { GateHarness, testHosts } from "./fixtures/test-app.ts";
+import { collect, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { SecretStore } from "../src/secrets.ts";
 import { Store } from "../src/store.ts";
 
@@ -320,18 +320,7 @@ describe("requests travel with their page of messages", () => {
     expect(earlier.pendingRequests?.map((r) => r.id)).toEqual(["old-approved", "old-pending"]);
 
     // An answer to an old request reaches the web app with the request itself.
-    const events: StreamEvent[] = [];
-    const controller = new AbortController();
-    const stream = client.events(controller.signal)[Symbol.asyncIterator]();
-    expect((await stream.next()).value).toEqual({ type: "ready" });
-    await client.approvePendingRequest("old-pending");
-    for (;;) {
-      const { value, done } = await stream.next();
-      if (done) break;
-      events.push(value);
-      if (value.type === "requests.changed") break;
-    }
-    controller.abort();
+    const events = await collect(client, (event) => event.type === "requests.changed", () => client.approvePendingRequest("old-pending"));
     expect(events.find((event) => event.type === "requests.changed")).toMatchObject({
       threadId: thread.id,
       requests: [{ id: "old-pending", status: "approved", messageId: old.id }],

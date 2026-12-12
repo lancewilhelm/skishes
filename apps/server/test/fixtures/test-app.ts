@@ -1,8 +1,8 @@
-import { afterEach } from "bun:test";
+import { afterEach, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
+import { SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { createApp, type App, type AppOptions } from "../../src/app.ts";
 import { resolvePaths } from "../../src/config.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../../src/harness/types.ts";
@@ -28,6 +28,9 @@ export function seedDefaultAgent(app: App, personId = "default"): void {
     "default",
   );
 }
+
+/** The model choice of most test agents and threads: the "codex" harness with its defaults. */
+export const CODEX = { harness: "codex", model: null, effort: null, fast: false } as const;
 
 /** Starts a host for a test, with the host owner's "default" agent already there. */
 export function createTestApp(options: AppOptions): App {
@@ -129,4 +132,43 @@ export class GateHarness implements HarnessAdapter {
     request.emit({ type: "text", text: "Done." });
     return { status: "completed" };
   }
+}
+
+/** Runs `action` and collects the events that follow, until `until` returns true. */
+export async function collect(client: SkishesClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
+  const events: StreamEvent[] = [];
+  const controller = new AbortController();
+  const iterator = client.events(controller.signal)[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toEqual({ type: "ready" });
+  await action();
+  for (;;) {
+    const { value, done } = await iterator.next();
+    if (done) break;
+    events.push(value);
+    if (until(value)) break;
+  }
+  controller.abort();
+  return events;
+}
+
+/**
+ * Collects events in the background until `until` returns true or the test aborts `stop`.
+ * `done` settles when collecting ends.
+ */
+export async function listen(client: SkishesClient, until: (event: StreamEvent, events: StreamEvent[]) => boolean) {
+  const events: StreamEvent[] = [];
+  const stop = new AbortController();
+  const iterator = client.events(stop.signal)[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toEqual({ type: "ready" });
+  const done = (async () => {
+    try {
+      for await (const event of { [Symbol.asyncIterator]: () => iterator }) {
+        events.push(event);
+        if (until(event, events)) break;
+      }
+    } catch (error) {
+      if (!stop.signal.aborted) throw error;
+    }
+  })();
+  return { events, stop, done };
 }

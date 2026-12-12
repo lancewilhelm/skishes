@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.ts";
-import { GateHarness, testHosts } from "./fixtures/test-app.ts";
+import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { blockCharCount, scanMemoryText } from "../src/memory.ts";
 
@@ -32,10 +32,7 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
     const { client, app } = start(new GateHarness("codex", "ChatGPT", false));
     const travel = await client.createAgent({
       name: "Travel",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       memory: { notesLimit: 250, profileLimit: 200, nudgeInterval: 2 },
     });

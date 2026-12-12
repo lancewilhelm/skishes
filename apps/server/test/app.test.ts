@@ -3,8 +3,8 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_THREAD_TITLE_LENGTH, PALETTES, SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { testHosts } from "./fixtures/test-app.ts";
+import { MAX_THREAD_TITLE_LENGTH, PALETTES, SkishesClient } from "@skishes/protocol";
+import { collect, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { streamAnswer } from "../src/cli/stream.ts";
 import { Store } from "../src/store.ts";
@@ -13,23 +13,6 @@ const { apps, start: startHost } = testHosts();
 
 function start(harness = new FakeHarness()) {
   return { harness, ...startHost({ harnessOverride: "fake", harnesses: [harness] }) };
-}
-
-/** Collects events until `until` returns true. */
-async function collect(client: SkishesClient, until: (event: StreamEvent) => boolean, action: () => Promise<unknown>) {
-  const events: StreamEvent[] = [];
-  const controller = new AbortController();
-  const iterator = client.events(controller.signal)[Symbol.asyncIterator]();
-  expect((await iterator.next()).value).toEqual({ type: "ready" });
-  await action();
-  for (;;) {
-    const { value, done } = await iterator.next();
-    if (done) break;
-    events.push(value);
-    if (until(value)) break;
-  }
-  controller.abort();
-  return events;
 }
 
 describe("chat over HTTP", () => {
