@@ -3535,32 +3535,6 @@ export class Store {
       return person;
     })();
   }
-
-  getPluginState<T = unknown>(key: string): T | null {
-    const row = this.db
-      .query("SELECT value FROM plugin_state WHERE key = $key")
-      .get({ key }) as { value: string } | null;
-    if (!row) return null;
-    try {
-      return JSON.parse(row.value) as T;
-    } catch {
-      return null;
-    }
-  }
-
-  setPluginState(key: string, value: unknown, now = Date.now()): void {
-    this.db
-      .query(
-        `INSERT INTO plugin_state (key, value, updated_at)
-         VALUES ($key, $value, $updatedAt)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run({ key, value: JSON.stringify(value), updatedAt: now });
-  }
-
-  deletePluginState(key: string): void {
-    this.db.query("DELETE FROM plugin_state WHERE key = $key").run({ key });
-  }
 }
 
 function normalizePreferences(value: unknown): UserPreferences {
