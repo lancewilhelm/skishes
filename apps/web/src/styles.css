@@ -347,7 +347,8 @@ textarea:focus-visible {
   background: var(--hover);
 }
 
-.agent-row.active {
+.agent-row.active,
+.sidebar.collapsed .agent-row.current {
   background: var(--active);
 }
 
@@ -366,10 +367,6 @@ textarea:focus-visible {
   min-height: 48px;
   padding: 4px;
   border-radius: inherit;
-}
-
-.sidebar.collapsed .agent-row.current {
-  background: var(--active);
 }
 
 .agent-row-body {
@@ -1181,7 +1178,8 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-.feed-card.failed .feed-card-head {
+.feed-card.failed .feed-card-head,
+.feed-card.failed .feed-card-title {
   color: inherit;
 }
 
@@ -1196,10 +1194,6 @@ textarea:focus-visible {
   white-space: nowrap;
   font-weight: 550;
   color: var(--text);
-}
-
-.feed-card.failed .feed-card-title {
-  color: inherit;
 }
 
 .feed-card-time {
@@ -3865,10 +3859,7 @@ button.link {
   font-weight: 600;
 }
 
-.appearance-pane .appearance-heading {
-  margin-top: 22px;
-}
-
+.appearance-pane .appearance-heading,
 .appearance-pane > .field-note {
   margin-top: 22px;
 }
@@ -5411,12 +5402,7 @@ button.link {
   font-size: 14px;
 }
 
-.integration-agents {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
+.integration-agents,
 .integration-agents-list {
   display: flex;
   flex-direction: column;
@@ -7627,17 +7613,14 @@ button.link {
     display: none;
   }
 
-  .app.phone .mobile-agent .notices:not(:empty) + .chat > .messages {
+  .app.phone .mobile-agent .notices:not(:empty) + .chat > .messages,
+  .app.phone .mobile-agent .notices:not(:empty) + .chat.empty,
+  .app.phone .mobile-agent .notices:not(:empty) + .app-view {
     padding-top: 8px;
   }
 
   .app.phone .mobile-agent .notices:not(:empty) + .chat > .threads-toolbar {
     margin-top: 6px;
-  }
-
-  .app.phone .mobile-agent .notices:not(:empty) + .chat.empty,
-  .app.phone .mobile-agent .notices:not(:empty) + .app-view {
-    padding-top: 8px;
   }
 
   /* Each page leaves room for the header, and conversations scroll beneath it. */
