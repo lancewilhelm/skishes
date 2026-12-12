@@ -8,10 +8,8 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   closeAgentPanel,
-  effortName,
   loadAgentTasks,
   loadModels,
-  modelName,
   openThread,
   removeScheduledTask,
   runScheduledTaskNow,
@@ -22,7 +20,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { ModelPickerFooter, ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
+import { ModelPickerFooter, ModelPickerPanel, type ModelPickerValue, modelSummary } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 
 const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
@@ -336,19 +334,7 @@ function TaskForm({
     if (result) onClose();
   };
 
-  const info = harnesses.find((h) => h.id === harness);
-  const list = models[harness];
-  const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
-  const resolvedModel =
-    modelName(models, harness, model) ?? (defaultModel ? `Default · ${defaultModel.name}` : "Provider's default");
-  const pickerSummary = [
-    info?.label ?? harness,
-    resolvedModel,
-    effort ? effortName(effort) : null,
-    fast ? "Fast" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const pickerSummary = modelSummary(harnesses, models, { harness, model, effort, fast });
 
   const canSubmit = !busy && name.trim().length > 0 && (hasPrompt || hasScript) && buildSchedule() !== null;
 
