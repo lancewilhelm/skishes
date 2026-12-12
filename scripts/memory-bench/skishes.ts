@@ -240,3 +240,8 @@ export async function pool<T, R>(items: T[], limit: number, fn: (item: T, index:
 export function pct(n: number, d: number): string {
   return d === 0 ? "–" : `${((100 * n) / d).toFixed(1)}%`;
 }
+
+/** A stable 32-bit hash, for orders that look random but repeat from run to run. */
+export function hash(text: string): number {
+  return Number(BigInt.asUintN(32, Bun.hash.xxHash64(text)));
+}

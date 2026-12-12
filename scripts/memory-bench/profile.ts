@@ -11,7 +11,7 @@
 // patterns, with no model.
 
 import type { Bench } from "./skishes.ts";
-import { createAgent, newThreadTurn } from "./skishes.ts";
+import { createAgent, hash, newThreadTurn } from "./skishes.ts";
 
 interface Probe {
   id: string;
@@ -168,10 +168,6 @@ function capitalize(text: string): string {
 
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function hash(text: string): number {
-  return Number(BigInt.asUintN(32, Bun.hash.xxHash64(text)));
 }
 
 /** The facts saved for a run of `size`: every probed fact, plus the first unprobed ones in a fixed order, shuffled together. */
