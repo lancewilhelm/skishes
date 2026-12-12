@@ -58,6 +58,7 @@ import type {
   StartGoogleConnectResponse,
   StreamEvent,
   SubmitSecretRequestInput,
+  AnswerQuestionsInput,
   SubscribePushRequest,
   TestPushResponse,
   ThreadDetail,
@@ -534,6 +535,10 @@ export class SkishesClient {
 
   submitSecretRequest(id: string, input: SubmitSecretRequestInput): Promise<PendingRequest> {
     return this.request("POST", `/api/requests/${encodeURIComponent(id)}/submit`, input);
+  }
+
+  answerQuestions(id: string, input: AnswerQuestionsInput): Promise<PendingRequest> {
+    return this.request("POST", `/api/requests/${encodeURIComponent(id)}/answer`, input);
   }
 
   cancelPendingRequest(id: string, input?: PendingRequestDecisionInput): Promise<PendingRequest> {

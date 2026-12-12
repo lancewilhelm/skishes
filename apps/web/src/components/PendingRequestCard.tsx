@@ -1,4 +1,4 @@
-import type { PendingRequest, SecretPendingRequest } from "@skishes/protocol";
+import type { PendingRequest, QuestionPendingRequest, SecretPendingRequest } from "@skishes/protocol";
 import { useState, type FormEvent } from "react";
 import {
   approvePendingRequest,
@@ -6,9 +6,15 @@ import {
   rejectPendingRequest,
   submitSecretRequest,
 } from "../store.ts";
+import { answerText } from "../question-dock.ts";
 import { Icon } from "./Icon.tsx";
 
 export function PendingRequestCard({ request }: { request: PendingRequest }) {
+  if (request.kind === "question") {
+    // A pending question docks on the message box, so the conversation shows only the answers.
+    if (request.status === "pending") return null;
+    return request.status === "submitted" ? <QuestionRecord request={request} /> : <ResolvedRequestBanner request={request} />;
+  }
   if (request.status !== "pending") {
     return <ResolvedRequestBanner request={request} />;
   }
@@ -171,8 +177,34 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
   );
 }
 
+/** The person's answers to a question request, kept in the conversation on their side. */
+function QuestionRecord({ request }: { request: QuestionPendingRequest }) {
+  const count = request.questions.length;
+  return (
+    <div className="question-record">
+      <div className="question-record-bubble">
+        <span className="question-record-tag">
+          <Icon name="chat" size={12} />
+          {count === 1 ? "Answered a question" : `Answered ${count} questions`}
+        </span>
+        <dl>
+          {request.questions.map((question) => {
+            const text = answerText(question, request.answers?.[question.id]);
+            return (
+              <div key={question.id} className="question-record-row">
+                <dt title={question.question}>{question.header}</dt>
+                <dd className={text === null ? "skipped" : undefined}>{text ?? "Skipped"}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      </div>
+    </div>
+  );
+}
+
 function ResolvedRequestBanner({ request }: { request: PendingRequest }) {
-  const icon = request.kind === "secret" ? "lock" : "shield";
+  const icon = request.kind === "secret" ? "lock" : request.kind === "question" ? "chat" : "shield";
   let label = "";
   let tone = "neutral";
 

@@ -1,3 +1,4 @@
+import type { QuestionPendingRequest } from "@skishes/protocol";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import {
@@ -23,11 +24,13 @@ import {
 } from "../composer-mentions.ts";
 import { celebrateThanks } from "../celebrate.ts";
 import { usePhoneLayout } from "../hooks.ts";
-import { getState, openSettings, setComposing, useStore } from "../store.ts";
+import { advance, buildAnswers, canAdvance, type DockState, goTo, initialDock, toggleOption } from "../question-dock.ts";
+import { answerQuestions, getState, openSettings, setComposing, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
 import { Icon } from "./Icon.tsx";
+import { QuestionDock } from "./QuestionDock.tsx";
 
 interface Props {
   agentId: string | null;
@@ -38,6 +41,8 @@ interface Props {
   onStop: () => void;
   /** Shown beside the send button, such as the model picker on a phone. */
   accessory?: ReactNode;
+  /** A pending question from the agent. It docks on top, and what the person types answers it. */
+  question?: QuestionPendingRequest | null;
 }
 
 interface Draft {
@@ -51,12 +56,28 @@ interface Draft {
  */
 const drafts = new Map<string, Draft>();
 
+/** Answers in progress for each docked question request, so that a remount keeps them. */
+const dockStates = new Map<string, DockState>();
+
 type MentionPicker = { query: MentionQuery; activeId: string | null };
 
 type PickerOption = { id: string; agent: MentionAgent; skill?: undefined } | { id: string; skill: MentionSkill; agent?: undefined };
 
-export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory }: Props) {
+export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory, question = null }: Props) {
   const isPhone = usePhoneLayout();
+  // Each piece of dock state names its request, so a new question starts fresh in the same render.
+  const [dockEntry, setDockEntry] = useState<{ id: string; state: DockState } | null>(null);
+  const [minimizedId, setMinimizedId] = useState<string | null>(null);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const dock = !question
+    ? null
+    : dockEntry?.id === question.id
+      ? dockEntry.state
+      : (dockStates.get(question.id) ?? initialDock(question.questions));
+  const asking = question !== null && dock !== null;
+  const dockMinimized = asking && minimizedId === question.id;
+  const sendingAnswers = asking && sendingId === question.id;
+  const setDockMinimized = (minimized: boolean) => setMinimizedId(minimized && question ? question.id : null);
   const draftKey = useStore((s) => {
     const { agentId: viewAgentId, page } = s.view;
     if (page.kind === "thread") return `thread:${page.threadId}`;
@@ -110,6 +131,36 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
     setPicker(null);
   }, [draftKey]);
 
+  const updateDock = (next: DockState) => {
+    if (!question) return;
+    dockStates.set(question.id, next);
+    setDockEntry({ id: question.id, state: next });
+  };
+
+  const clearEditor = () => {
+    drafts.delete(draftKey);
+    editorRef.current?.updateState(createComposerState());
+    setText("");
+    setPicker(null);
+  };
+
+  /** Finishes the current question with the typed words or the chosen options, or skips it. */
+  const answerStep = (skip = false) => {
+    if (!question || !dock || !asking || sendingAnswers) return;
+    const typed = skip ? "" : (editorRef.current?.state.doc.textContent ?? "").trim();
+    if (!skip && !typed && !canAdvance(dock, question.questions)) return;
+    const { state, done } = advance(dock, question.questions.length, { typed, skip });
+    if (typed) clearEditor();
+    updateDock(state);
+    if (!done) return;
+    const request = question;
+    setSendingId(request.id);
+    void answerQuestions(request, buildAnswers(request.questions, state)).then((ok) => {
+      if (ok) dockStates.delete(request.id);
+      else setSendingId(null);
+    });
+  };
+
   useLayoutEffect(() => {
     activeOption.current?.scrollIntoView({ block: "nearest" });
   }, [active?.id, picker?.query]);
@@ -145,6 +196,10 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
+    if (asking) {
+      answerStep();
+      return;
+    }
     const editor = editorRef.current;
     const value = (editor?.state.doc.textContent ?? "").trim();
     if ((!value && files.length === 0) || running) return;
@@ -161,6 +216,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
     if (edited) {
       setText(state.doc.textContent);
       saveDraft(state, currentFiles.current);
+      if (state.doc.textContent !== "") setDockMinimized(false);
     }
     const query = composing ? null : queryAt(state);
     setPicker((current) => {
@@ -205,6 +261,22 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
         return true;
       }
     }
+    if (asking && !openPicker && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && dock && question) {
+      const empty = (editorRef.current?.state.doc.textContent ?? "") === "";
+      if (empty && /^[1-9]$/.test(event.key)) {
+        setDockMinimized(false);
+        updateDock(toggleOption(dock, question.questions, Number(event.key) - 1));
+        return true;
+      }
+      if (empty && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        updateDock(goTo(dock, dock.step + (event.key === "ArrowLeft" ? -1 : 1), question.questions.length));
+        return true;
+      }
+      if (event.key === "Escape") {
+        answerStep(true);
+        return true;
+      }
+    }
     if (event.key !== "Enter" || event.shiftKey) return false;
     if (event.altKey || event.ctrlKey || event.metaKey) submit();
     else onEnter();
@@ -229,11 +301,12 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   };
 
   const canSend = text.trim().length > 0 || files.length > 0;
+  const canAnswer = asking && !sendingAnswers && (text.trim().length > 0 || canAdvance(dock, question.questions));
 
   return (
     <form
       ref={form}
-      className={`composer${dragging ? " dragging" : ""}`}
+      className={`composer${dragging ? " dragging" : ""}${asking ? " asking" : ""}`}
       onSubmit={submit}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
@@ -289,6 +362,21 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
           )}
         </div>
       )}
+      {asking && (
+        <QuestionDock
+          request={question}
+          state={dock}
+          typing={text.trim() !== ""}
+          minimized={dockMinimized}
+          sending={sendingAnswers}
+          phone={isPhone}
+          onPick={(option) => updateDock(toggleOption(dock, question.questions, option))}
+          onGo={(step) => updateDock(goTo(dock, step, question.questions.length))}
+          onSkip={() => answerStep(true)}
+          onNext={() => answerStep()}
+          onMinimize={setDockMinimized}
+        />
+      )}
       {files.length > 0 && (
         <div className="composer-files" aria-label="Attached files">
           {files.map((file, index) => (
@@ -325,7 +413,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
           type="button"
           className="composer-attach"
           onClick={() => fileInput.current?.click()}
-          disabled={running}
+          disabled={running || asking}
           aria-label="Attach files"
           title="Attach files"
         >
@@ -333,7 +421,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
         </button>
         <ComposerEditor
           editorRef={editorRef}
-          placeholder={placeholder}
+          placeholder={asking ? "Type your own answer…" : placeholder}
           empty={text.length === 0}
           onEdit={onEdit}
           onKeyDown={onKeyDown}
@@ -344,7 +432,11 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
           activeOptionId={active ? optionId(active.id) : undefined}
         />
         {accessory && <div className="composer-accessory">{accessory}</div>}
-        {running ? (
+        {asking ? (
+          <button type="submit" className="composer-button" disabled={!canAnswer} aria-label="Answer the question">
+            <Icon name="send" size={18} />
+          </button>
+        ) : running ? (
           <button type="button" className="composer-button stop" onClick={onStop} aria-label="Stop the answer">
             <Icon name="stop" size={16} />
           </button>

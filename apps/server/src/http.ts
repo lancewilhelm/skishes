@@ -862,6 +862,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(options.requests.submitSecrets(req.params.id!, values, ctx.person.id));
       }),
     },
+    "/api/requests/:id/answer": {
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        return json(options.requests.answerQuestions(req.params.id!, body.answers, ctx.person.id));
+      }),
+    },
     "/api/requests/:id/cancel": { POST: answerRequest("cancel") },
     "/api/integrations": {
       GET: api((req, _server, ctx) => json({ google: options.google.getStatus(requestOrigin(req), ctx.person.id) })),

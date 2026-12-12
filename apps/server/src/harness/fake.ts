@@ -5,8 +5,9 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
  * A harness that answers without a model. Tests use it, and `SKISHES_HARNESS=fake`
  * uses it for offline work on the web app. A message that ends with `fake react <emoji>`
  * gets only that reaction, or the react tool's error as text when Skishes refuses it. One that
- * ends with `fake message_agent {...}` calls message_agent with those arguments, and one that
- * ends with `fake memory {...}` calls the memory tool with those arguments.
+ * ends with `fake message_agent {...}` calls message_agent with those arguments, one that
+ * ends with `fake memory {...}` calls the memory tool with those arguments, and one that ends
+ * with `fake ask_questions {...}` asks the person those questions and answers with the result.
  */
 export class FakeHarness implements HarnessAdapter {
   readonly id: string;
@@ -73,6 +74,21 @@ export class FakeHarness implements HarnessAdapter {
     if (direct && request.skishesTools) {
       const result = await request.skishesTools.call(direct[0], JSON.parse(direct[1]));
       request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
+      return { status: "completed" };
+    }
+
+    // Questions show as a step while the turn waits for the person's answers.
+    const questions = /(?:^|\n)fake ask_questions (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
+    if (questions && request.skishesTools) {
+      const step = { id: "ask-questions-1", kind: "tool" as const, title: "Waiting for your answers", startedAt: Date.now() };
+      request.emit({ type: "activity", activity: { ...step, status: "running" } });
+      const result = await request.skishesTools.call("ask_questions", JSON.parse(questions));
+      const succeeded = result.kind === "success";
+      request.emit({
+        type: "activity",
+        activity: { ...step, title: "Asked you questions", status: succeeded ? "done" : "failed", completedAt: Date.now() },
+      });
+      request.emit({ type: "text", text: succeeded ? JSON.stringify(result.data) : result.message });
       return { status: "completed" };
     }
 

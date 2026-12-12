@@ -1,6 +1,8 @@
 import type {
   ApprovalDetailRow,
   PendingRequest,
+  QuestionAnswer,
+  QuestionItem,
   SecretRequestField,
 } from "@skishes/protocol";
 import type { EventBus } from "./bus.ts";
@@ -23,12 +25,37 @@ interface SecretRequestOutcome {
   reason?: string;
 }
 
+/** One answered question, as the asking tool call receives it. */
+export interface QuestionResult {
+  header: string;
+  question: string;
+  /** The labels of the options that the person chose. */
+  chosen: string[];
+  /** The person's own words, when they typed an answer instead of choosing. */
+  text?: string;
+  skipped: boolean;
+}
+
+interface QuestionOutcome {
+  status: "answered" | "cancelled";
+  answers?: QuestionResult[];
+  reason?: string;
+}
+
 interface ActiveWaiter {
-  kind: "approval" | "secret";
+  kind: PendingRequest["kind"];
   resolve: (value: unknown) => void;
 }
 
 const MAX_FIELDS = 8;
+const MAX_QUESTIONS = 4;
+const MIN_OPTIONS = 2;
+const MAX_OPTIONS = 6;
+const MAX_HEADER = 24;
+const MAX_QUESTION = 300;
+const MAX_LABEL = 80;
+const MAX_DESCRIPTION = 160;
+const MAX_ANSWER_TEXT = 2000;
 const FIELD_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 /**
@@ -214,6 +241,73 @@ export class PendingRequestService {
     });
   }
 
+  /**
+   * Shows one to four questions above the person's message box and pauses until they send
+   * their answers, or until the turn stops. Only an interactive chat can ask, and only the
+   * agent that the person is talking to, so a contacted agent or a scheduled run cannot.
+   */
+  requestQuestions(run: RunContext, input: { questions: unknown }): Promise<QuestionOutcome> {
+    run.signal?.throwIfAborted();
+    if (run.trigger !== "chat") {
+      throw new ChatError(403, "Questions can only be asked during an interactive chat, not during a scheduled run.");
+    }
+    if ((run.surfaceThreadId ?? run.threadId) !== run.threadId) {
+      throw new ChatError(403, "Only the agent that the person is talking to can ask them questions. Reply to the agent that messaged you instead.");
+    }
+    const questions = readQuestions(input.questions);
+    const title = questions.length === 1 ? questions[0]!.question : `${questions.length} questions`;
+
+    const id = crypto.randomUUID();
+    const created = this.store.createPendingRequest({
+      id,
+      personId: run.personId,
+      kind: "question",
+      threadId: run.threadId,
+      messageId: run.messageId,
+      agentId: run.agentId,
+      toolName: "ask_questions",
+      title,
+      payload: { questions },
+    });
+    this.store.publishReport(run.threadId);
+    this.publishChange(run.personId, run.threadId, run.agentId, [created]);
+    this.onCreated?.(publicPendingRequest(created), run.personId);
+
+    return new Promise<QuestionOutcome>((resolve) => {
+      const onAbort = () => {
+        if (!this.waiters.has(id)) return;
+        const cancelled = this.store.resolvePendingRequest(id, { status: "cancelled", resolutionNote: "The turn was stopped." });
+        this.finishWaiter(id, { status: "cancelled", reason: "The turn was stopped." } satisfies QuestionOutcome);
+        this.publishChange(run.personId, run.threadId, run.agentId, cancelled ? [cancelled] : []);
+      };
+      if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
+      this.waiters.set(id, {
+        kind: "question",
+        resolve: (value: unknown) => {
+          if (run.signal) run.signal.removeEventListener("abort", onAbort);
+          resolve(value as QuestionOutcome);
+        },
+      });
+    });
+  }
+
+  /** Records the person's answers to a question request and resumes the waiting tool call. */
+  answerQuestions(id: string, raw: unknown, personId = DEFAULT_PERSON_ID): PendingRequest {
+    const req = this.requirePending(id, "question", personId);
+    if (req.kind !== "question") throw new ChatError(400, "That request is not a question.");
+    const answers = readAnswers(req.questions, raw);
+    const updated = this.store.resolvePendingRequest(id, {
+      status: "submitted",
+      payload: { questions: req.questions, answers },
+    })!;
+    this.finishWaiter(id, {
+      status: "answered",
+      answers: req.questions.map((question) => questionResult(question, answers[question.id]!)),
+    } satisfies QuestionOutcome);
+    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
+    return publicPendingRequest(updated);
+  }
+
   /** Approves a pending approval request and resumes the waiting tool call. */
   approve(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
     return this.decide(id, "approved", note, personId);
@@ -315,7 +409,7 @@ export class PendingRequestService {
     return publicPendingRequest(updated);
   }
 
-  /** Cancels a pending approval or secret request by ID. */
+  /** Cancels a pending approval, secret request, or question by ID. */
   cancel(id: string, reason = "Cancelled by the person.", personId = DEFAULT_PERSON_ID): PendingRequest {
     const req = this.store.getPendingRequest(id);
     if (!req || req.personId !== personId) throw new ChatError(404, "That pending request does not exist.");
@@ -366,16 +460,11 @@ export class PendingRequestService {
     }
   }
 
-  private requirePending(id: string, expectedKind: "approval" | "secret", personId: string): StoredPendingRequest {
+  private requirePending(id: string, expectedKind: PendingRequest["kind"], personId: string): StoredPendingRequest {
     const req = this.store.getPendingRequest(id);
     if (!req || req.personId !== personId) throw new ChatError(404, "That request does not exist.");
     if (req.kind !== expectedKind) {
-      throw new ChatError(
-        400,
-        expectedKind === "approval"
-          ? "That request is a secret request, not an approval."
-          : "That request is an approval, not a secret request.",
-      );
+      throw new ChatError(400, `That request is ${KIND_NAMES[req.kind]}, not ${KIND_NAMES[expectedKind]}.`);
     }
     if (req.status !== "pending") {
       throw new ChatError(409, "That request has already been answered.");
@@ -390,9 +479,11 @@ export class PendingRequestService {
     waiter.resolve(result);
   }
 
-  private resolveCancelledWaiter(id: string, kind: "approval" | "secret", reason: string): void {
+  private resolveCancelledWaiter(id: string, kind: PendingRequest["kind"], reason: string): void {
     if (kind === "approval") {
       this.finishWaiter(id, { decision: "cancelled", note: reason } satisfies ApprovalDecision);
+    } else if (kind === "question") {
+      this.finishWaiter(id, { status: "cancelled", reason } satisfies QuestionOutcome);
     } else {
       this.finishWaiter(id, { status: "cancelled", reason } satisfies SecretRequestOutcome);
     }
@@ -405,6 +496,96 @@ export class PendingRequestService {
       this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
     }
   }
+}
+
+const KIND_NAMES: Record<PendingRequest["kind"], string> = {
+  approval: "an approval",
+  secret: "a secret request",
+  question: "a question",
+};
+
+/** Checks the questions that an agent wants to ask and gives each one an ID. */
+export function readQuestions(raw: unknown): QuestionItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new ChatError(400, "Ask at least one question.");
+  if (raw.length > MAX_QUESTIONS) throw new ChatError(400, `Ask at most ${MAX_QUESTIONS} questions at a time.`);
+  return raw.map((item, index): QuestionItem => {
+    const at = `Question ${index + 1}`;
+    if (typeof item !== "object" || item === null) throw new ChatError(400, `${at} must be an object.`);
+    const entry = item as Record<string, unknown>;
+    const question = boundedText(entry.question, MAX_QUESTION, `${at} needs question text`);
+    const header = boundedText(entry.header, MAX_HEADER, `${at} needs a short header, such as "Time"`);
+    if (!Array.isArray(entry.options) || entry.options.length < MIN_OPTIONS || entry.options.length > MAX_OPTIONS) {
+      throw new ChatError(400, `${at} needs ${MIN_OPTIONS} to ${MAX_OPTIONS} options. The person can always type their own answer.`);
+    }
+    const labels = new Set<string>();
+    const options = entry.options.map((option, optionIndex) => {
+      const where = `${at}, option ${optionIndex + 1}`;
+      if (typeof option !== "object" || option === null) throw new ChatError(400, `${where} must be an object.`);
+      const fields = option as Record<string, unknown>;
+      const label = boundedText(fields.label, MAX_LABEL, `${where} needs a label`);
+      if (labels.has(label.toLowerCase())) throw new ChatError(400, `${at} has two options labeled "${label}".`);
+      labels.add(label.toLowerCase());
+      const description = typeof fields.description === "string" && fields.description.trim()
+        ? boundedText(fields.description, MAX_DESCRIPTION, `${where} needs a description`)
+        : undefined;
+      return description ? { label, description } : { label };
+    });
+    return { id: `q${index + 1}`, header, question, multiSelect: entry.multiSelect === true, options };
+  });
+}
+
+/** Checks the person's answers against the questions. A missing answer counts as skipped. */
+function readAnswers(questions: QuestionItem[], raw: unknown): Record<string, QuestionAnswer> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ChatError(400, "Include an answers object keyed by question ID.");
+  }
+  const given = raw as Record<string, unknown>;
+  for (const key of Object.keys(given)) {
+    if (!questions.some((question) => question.id === key)) throw new ChatError(400, `Unknown question "${key}".`);
+  }
+  const answers: Record<string, QuestionAnswer> = {};
+  for (const question of questions) {
+    const entry = given[question.id];
+    if (entry === undefined || entry === null) {
+      answers[question.id] = { selected: [], text: null };
+      continue;
+    }
+    if (typeof entry !== "object" || Array.isArray(entry)) throw new ChatError(400, `The answer to "${question.header}" must be an object.`);
+    const { selected: rawSelected, text: rawText } = entry as Record<string, unknown>;
+    if (rawText !== undefined && rawText !== null && typeof rawText !== "string") {
+      throw new ChatError(400, `The answer to "${question.header}" must have text as a string.`);
+    }
+    const text = typeof rawText === "string" && rawText.trim() ? rawText.trim() : null;
+    if (text && text.length > MAX_ANSWER_TEXT) throw new ChatError(400, `Keep the answer to "${question.header}" under ${MAX_ANSWER_TEXT} characters.`);
+    const list = rawSelected === undefined ? [] : rawSelected;
+    if (!Array.isArray(list) || list.some((n) => !Number.isInteger(n) || n < 0 || n >= question.options.length)) {
+      throw new ChatError(400, `The answer to "${question.header}" chose an option that does not exist.`);
+    }
+    const selected = text ? [] : [...new Set(list as number[])].sort((a, b) => a - b);
+    if (!question.multiSelect && selected.length > 1) {
+      throw new ChatError(400, `Choose only one option for "${question.header}".`);
+    }
+    answers[question.id] = { selected, text };
+  }
+  return answers;
+}
+
+function questionResult(question: QuestionItem, answer: QuestionAnswer): QuestionResult {
+  const chosen = answer.selected.map((index) => question.options[index]!.label);
+  return {
+    header: question.header,
+    question: question.question,
+    chosen,
+    ...(answer.text ? { text: answer.text } : {}),
+    skipped: chosen.length === 0 && !answer.text,
+  };
+}
+
+function boundedText(raw: unknown, max: number, missing: string): string {
+  const text = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
+  if (!text) throw new ChatError(400, `${missing}.`);
+  if (text.length > max) throw new ChatError(400, `${missing} of at most ${max} characters.`);
+  return text;
 }
 
 function publicPendingRequest(req: StoredPendingRequest): PendingRequest {

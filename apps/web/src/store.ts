@@ -44,6 +44,7 @@ import {
   type SetSecretRequest,
   type LocalSpeechVoice,
   type SkishesToolId,
+  type QuestionAnswer,
   SkishesApiError,
   SkishesClient,
   type StreamEvent,
@@ -1036,6 +1037,10 @@ export function rejectPendingRequest(req: PendingRequest, note?: string): Promis
 
 export function submitSecretRequest(req: PendingRequest, values: Record<string, string>): Promise<boolean> {
   return answerRequest(() => api.submitSecretRequest(req.id, { values }));
+}
+
+export function answerQuestions(req: PendingRequest, answers: Record<string, QuestionAnswer>): Promise<boolean> {
+  return answerRequest(() => api.answerQuestions(req.id, { answers }));
 }
 
 export function cancelPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {

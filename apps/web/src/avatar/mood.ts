@@ -41,6 +41,13 @@ export function describeComposerStatus(input: {
 
   const startedAt = latestAnswer.createdAt;
   const pending = pendingRequests.findLast((request) => request.status === "pending");
+  if (pending?.kind === "question") {
+    return {
+      state: "blocked",
+      label: pending.questions.length === 1 ? "Waiting for your answer" : "Waiting for your answers",
+      startedAt,
+    };
+  }
   if (pendingCount > 0 || pending) {
     const title = pending?.title?.trim();
     return {
