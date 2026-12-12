@@ -1,17 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { SkishesClient, SkishesApiError } from "@skishes/protocol";
-import type { App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { SkishesApiError } from "@skishes/protocol";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { scanSkill } from "../src/skill-scan.ts";
 import { parseSkillSource, type SkillFetch, SkillSources } from "../src/skill-sources.ts";
 import { SkillError } from "../src/skills.ts";
 import { readZip } from "../src/zip.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
 const skillText = (name: string, description = `Plans ${name}.`, body = "1. Do the thing.") =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${body}\n`;
@@ -273,19 +270,12 @@ describe("Skill scan", () => {
   });
 });
 
-const apps: App[] = [];
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const { start } = testHosts();
 
 describe("Installing skills", () => {
   test("a person previews, installs, and updates a skill, and Skishes records where it came from", async () => {
     const net = fakeInternet();
-    const home = mkdtempSync(join(tmpdir(), "skishes-skill-install-"));
-    const paths = resolvePaths({ SKISHES_HOME: home });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new FakeHarness()], skillFetch: net.fetch });
-    apps.push(app);
-    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
+    const { paths, client } = start({ harnesses: [new FakeHarness()], skillFetch: net.fetch });
 
     const listed = await client.previewSkillInstall("home/kitchen");
     expect(listed.kind).toBe("choices");
@@ -344,10 +334,7 @@ describe("Installing skills", () => {
   });
 
   test("a preview belongs to the person who asked for it", async () => {
-    const home = mkdtempSync(join(tmpdir(), "skishes-skill-install-"));
-    const paths = resolvePaths({ SKISHES_HOME: home });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new FakeHarness()], skillFetch: fakeInternet().fetch });
-    apps.push(app);
+    const { app } = start({ harnesses: [new FakeHarness()], skillFetch: fakeInternet().fetch });
     const preview = await app.skillInstaller.previewSource("default", "https://example.org/notes/SKILL.md");
     if (preview.kind !== "preview") throw new Error("expected a preview");
     expect(() => app.skillInstaller.install("someone-else", { id: preview.preview.id })).toThrow("expired");

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { removeMcpSchema } from "./fixtures/mcp-migration.ts";
@@ -11,22 +11,14 @@ import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 
-const running: App[] = [];
+const hosts = testHosts();
 
-afterEach(async () => {
-  await Promise.all(running.splice(0).map((app) => app.stop()));
-});
-
-function start(home = mkdtempSync(join(tmpdir(), "skishes-apps-"))) {
-  const paths = resolvePaths({ SKISHES_HOME: home });
+function start(home?: string) {
   const harness = new FakeHarness();
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
-  running.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  const workspace = join(paths.people, "default", "agents", "default", "workspace");
-  return { app, url, workspace, harness, client: new SkishesClient(url) };
+  const host = hosts.start({ harnessOverride: "fake", harnesses: [harness] }, home);
+  return { ...host, harness, workspace: join(host.paths.people, "default", "agents", "default", "workspace") };
 }
 
 function writeApp(workspace: string, slug: string, html: string): string {

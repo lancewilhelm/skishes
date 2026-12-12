@@ -1,12 +1,10 @@
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { computeNextRunAt, validateSchedule } from "../src/schedule.ts";
@@ -14,32 +12,17 @@ import type { ScriptRunner } from "../src/script-runner.ts";
 import { TEST_SCRIPT_RUNNER as SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 
-const apps: App[] = [];
+const { apps, start, tempHome } = testHosts();
 const CONFINED = SCRIPT_RUNNER.kind === "mac-sandbox" || SCRIPT_RUNNER.kind === "bubblewrap";
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
 
 function startSchedulerApp(
   { codex = new FakeHarness({ id: "codex" }), ...options }:
     { codex?: FakeHarness; scriptTimeoutMs?: number; scriptRunner?: ScriptRunner } = {},
 ) {
   const claude = new FakeHarness({ id: "claude" });
-  const home = mkdtempSync(join(tmpdir(), "skishes-sched-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
-    harnesses: [codex, claude],
-    scriptRunner: SCRIPT_RUNNER,
-    ...options,
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  const workspace = join(paths.people, "default", "agents", "default", "workspace");
-  return { app, paths, workspace, codex, claude, client: new SkishesClient(url), url };
+  const host = start({ harnesses: [codex, claude], scriptRunner: SCRIPT_RUNNER, ...options });
+  const workspace = join(host.paths.people, "default", "agents", "default", "workspace");
+  return { ...host, workspace, codex, claude };
 }
 
 
@@ -426,11 +409,8 @@ describe("saved batches", () => {
   const countLines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").length : 0);
 
   function startHost(home: string, harness: FakeHarness) {
-    const paths = resolvePaths({ SKISHES_HOME: home });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness], scriptRunner: SCRIPT_RUNNER });
-    apps.push(app);
-    const runs = join(paths.people, "default", "agents", "default", "workspace", "runs.log");
-    return { app, runs, client: new SkishesClient(app.url.href.replace(/\/$/, "")) };
+    const host = start({ harnesses: [harness], scriptRunner: SCRIPT_RUNNER }, home);
+    return { ...host, runs: join(host.paths.people, "default", "agents", "default", "workspace", "runs.log") };
   }
 
   async function restart(host: ReturnType<typeof startHost>, home: string, harness: FakeHarness) {
@@ -440,7 +420,7 @@ describe("saved batches", () => {
   }
 
   test("a match reaches the Inbox once after a failed summary and a restart", async () => {
-    const home = mkdtempSync(join(tmpdir(), "skishes-batch-"));
+    const home = tempHome();
     const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
     let host = startHost(home, failing);
     const task = await host.client.createScheduledTask("default", {
@@ -477,7 +457,7 @@ describe("saved batches", () => {
   });
 
   test("a summary that keeps failing gets four attempts in one thread, and the script runs once", async () => {
-    const home = mkdtempSync(join(tmpdir(), "skishes-batch-"));
+    const home = tempHome();
     const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
     const host = startHost(home, failing);
     const runAt = Date.now() + 60_000;
@@ -502,7 +482,7 @@ describe("saved batches", () => {
   });
 
   test("a private summary retries the saved output after restart and can finish quietly", async () => {
-    const home = mkdtempSync(join(tmpdir(), "skishes-batch-"));
+    const home = tempHome();
     const failure = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
     let host = startHost(home, failure);
     const task = await host.client.createScheduledTask("default", {

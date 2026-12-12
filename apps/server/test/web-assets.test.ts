@@ -1,17 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HTMLBundle } from "bun";
-import { type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const hosts = testHosts();
 
 const page = `<!doctype html><html><head><script type="module" src="/chunk-abc123.js"></script></head></html>`;
 const script = `console.log(${JSON.stringify("Skishes ".repeat(2000))});`;
@@ -33,10 +27,7 @@ function builtBundle(): HTMLBundle {
 }
 
 function start() {
-  const paths = resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-app-")) });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", web: builtBundle() });
-  apps.push(app);
-  return app.url.href.replace(/\/$/, "");
+  return hosts.start({ harnessOverride: "fake", web: builtBundle() }).url;
 }
 
 const browser = { "accept-encoding": "gzip, deflate, br, zstd" };

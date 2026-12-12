@@ -5,13 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SkishesApiError, SkishesClient, type StreamEvent } from "@skishes/protocol";
 import type { App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { removeMcpSchema } from "./fixtures/mcp-migration.ts";
 import { callTool, type ToolReply } from "./fixtures/skishes-tools.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 
 const subscriber = createECDH("prime256v1");
 subscriber.generateKeys();
@@ -19,27 +18,20 @@ const PUSH_KEY = subscriber.getPublicKey().toString("base64url");
 const PUSH_AUTH = randomBytes(16).toString("base64url");
 
 const stores: Store[] = [];
-const apps: App[] = [];
+const hosts = testHosts();
 
-afterEach(async () => {
+afterEach(() => {
   for (const store of stores.splice(0)) store.close();
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
 });
 
 function startHost(options: { harness?: HarnessAdapter; pushFetch?: (url: string) => void } = {}) {
   const harness = options.harness ?? new FakeHarness();
-  const paths = resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-reactions-")) });
   const pushFetch = options.pushFetch;
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
+  return hosts.start({
     harnesses: [harness],
     harnessOverride: harness.id,
     ...(pushFetch ? { pushFetch: async (url: string) => (pushFetch(url), new Response(null, { status: 201 })) } : {}),
   });
-  apps.push(app);
-  return { app, client: new SkishesClient(app.url.origin) };
 }
 
 /** A harness whose turns call the react tool with each emoji in `reactions`, and say nothing. */
