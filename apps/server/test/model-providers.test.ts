@@ -26,6 +26,21 @@ function tempStore() {
   return { root, store, workspace, settings: new ModelProviderSettings(join(root, "auth", "providers.json")) };
 }
 
+/** A turn request without a session, a model choice, or network access, with `overrides` on top. */
+function turnRequest(overrides: Partial<TurnRequest> & Pick<TurnRequest, "input" | "cwd">): TurnRequest {
+  return {
+    sessionId: null,
+    instructions: "Be brief.",
+    model: null,
+    effort: null,
+    fast: false,
+    access: { network: false, writableFolders: [] },
+    signal: new AbortController().signal,
+    emit: () => {},
+    ...overrides,
+  };
+}
+
 function events(lines: unknown[]) {
   return new Response(lines.map((line) => `data: ${typeof line === "string" ? line : JSON.stringify(line)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
@@ -68,10 +83,9 @@ test.each([
   expect(await loop.status()).toMatchObject({ id, ready: true, configuration: { hasKey: true } });
   expect(await loop.listModels()).toEqual([{ name: "fixture", id: "fixture", isDefault: true }]);
   const output: HarnessEvent[] = [];
-  const turn: TurnRequest = {
-    sessionId: null, input: "Hello", cwd: workspace, instructions: "Answer briefly.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: (event) => output.push(event),
-  };
+  const turn: TurnRequest = turnRequest({
+    input: "Hello", cwd: workspace, instructions: "Answer briefly.", emit: (event) => output.push(event),
+  });
   expect(await loop.runTurn(turn)).toMatchObject({ status: "completed", report: { resolvedModel: "fixture" } });
   expect(output).toContainEqual({ type: "text", text: "Ready." });
   const session = output.find((event) => event.type === "session");
@@ -97,10 +111,7 @@ test("a provider's model list gives the context window, and complete() sends one
     ]);
   }) as typeof fetch);
   const loop = new ChatGptLoopAdapter({ provider, history: store });
-  const outcome = await loop.runTurn({
-    sessionId: null, input: "Hello", cwd: workspace, instructions: "Answer briefly.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
-  });
+  const outcome = await loop.runTurn(turnRequest({ input: "Hello", cwd: workspace, instructions: "Answer briefly." }));
   expect(outcome).toMatchObject({ status: "completed", report: { usage: { contextTokens: 126, contextWindow: 8_000 } } });
 
   const signal = new AbortController().signal;
@@ -139,10 +150,14 @@ test("Claude Subscription runs Skishes' file tool and replays the result in Clau
     const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription(claudeFixture) });
     expect(await loop.status()).toMatchObject({ id: "claude-subscription", ready: true, signedIn: true });
     const output: HarnessEvent[] = [];
-    const turn = (effort: string | null, fast = false, model: string | null = null): TurnRequest => ({
-      sessionId: null, input: "What is in sample.txt?", cwd, instructions: "Answer briefly.", model,
-      effort, fast, access: { network: false, writableFolders: [] },
-      signal: new AbortController().signal, emit: (event) => output.push(event),
+    const turn = (effort: string | null, fast = false, model: string | null = null): TurnRequest => turnRequest({
+      input: "What is in sample.txt?",
+      cwd,
+      instructions: "Answer briefly.",
+      model,
+      effort,
+      fast,
+      emit: (event) => output.push(event),
     });
     expect(await loop.runTurn(turn(null))).toMatchObject({ status: "completed", report: { resolvedModel: "claude-fixture" } });
     expect(output).toContainEqual({ type: "text", text: "fixture result" });
@@ -180,10 +195,7 @@ test("Claude Subscription runs Skishes' file tool and replays the result in Clau
 test("Claude Subscription shows the reason that Claude Code gives for a rejected request", async () => {
   const { store, workspace: cwd } = tempStore();
   const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription([...claudeFixture, "api-error"]) });
-  const outcome = await loop.runTurn({
-    sessionId: null, input: "Hi", cwd, instructions: "Answer briefly.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
-  });
+  const outcome = await loop.runTurn(turnRequest({ input: "Hi", cwd, instructions: "Answer briefly." }));
   expect(outcome).toMatchObject({
     status: "failed",
     error: "Claude Code rejected the request: API Error: 400 messages: text content blocks must be non-empty",
@@ -249,10 +261,7 @@ test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 6
     return wireAnswer("anthropic")();
   }) as typeof fetch);
   const loop = new ChatGptLoopAdapter({ provider, history: store });
-  const baseTurn = (model: string | null): TurnRequest => ({
-    sessionId: null, input: "Hi", cwd: workspace, instructions: "Be brief.", model, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
-  });
+  const baseTurn = (model: string | null): TurnRequest => turnRequest({ input: "Hi", cwd: workspace, model });
 
   await loop.runTurn(baseTurn("claude-default"));
   await loop.runTurn(baseTurn("claude-medium"));
@@ -313,9 +322,8 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
     { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
   ]);
 
-  const turn = (model: string, effort: string | null, fast: boolean): TurnRequest => ({
-    sessionId: null, input: "Hi", cwd: workspace, instructions: "Be brief.", model, effort, fast,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
+  const turn = (model: string, effort: string | null, fast: boolean): TurnRequest => turnRequest({
+    input: "Hi", cwd: workspace, model, effort, fast,
   });
   await loop.runTurn(turn("claude-opus-5-5", "xhigh", true));
   await loop.runTurn(turn("claude-opus-4-6", "xhigh", true));
@@ -356,10 +364,7 @@ test("OpenRouter marks Anthropic models with cache_control while non-Anthropic a
 
   const orLoop = new ChatGptLoopAdapter({ provider: openrouter, history: store });
   const localLoop = new ChatGptLoopAdapter({ provider: local, history: store });
-  const turn = (model: string): TurnRequest => ({
-    sessionId: null, input: "Hello", cwd: workspace, instructions: "Be brief.", model, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
-  });
+  const turn = (model: string): TurnRequest => turnRequest({ input: "Hello", cwd: workspace, model });
 
   await orLoop.runTurn(turn("anthropic/claude-sonnet-4.6"));
   await orLoop.runTurn(turn("openai/gpt-5"));
@@ -423,10 +428,9 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
 
   const loop = new ChatGptLoopAdapter({ provider, history: store });
   const output: HarnessEvent[] = [];
-  const outcome = await loop.runTurn({
-    sessionId: null, input: "Write the file.", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: (event) => output.push(event),
-  });
+  const outcome = await loop.runTurn(turnRequest({
+    input: "Write the file.", cwd: workspace, emit: (event) => output.push(event),
+  }));
   expect(outcome.status).toBe("completed");
   expect(existsSync(join(workspace, "big.txt"))).toBe(false);
   expect(existsSync(join(workspace, "small.txt"))).toBe(true);
@@ -447,10 +451,9 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
   }) as typeof fetch);
   const cappedLoop = new ChatGptLoopAdapter({ provider: cappedProvider, history: store });
   const cappedEvents: HarnessEvent[] = [];
-  const cappedOutcome = await cappedLoop.runTurn({
-    sessionId: null, input: "Write forever.", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: (event) => cappedEvents.push(event),
-  });
+  const cappedOutcome = await cappedLoop.runTurn(turnRequest({
+    input: "Write forever.", cwd: workspace, emit: (event) => cappedEvents.push(event),
+  }));
   expect(cappedOutcome).toMatchObject({
     status: "failed",
     error: expect.stringContaining("output limit"),
@@ -469,10 +472,7 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
     ], "max_tokens");
   }) as typeof fetch);
   const toolCutLoop = new ChatGptLoopAdapter({ provider: toolCutProvider, history: store });
-  expect(await toolCutLoop.runTurn({
-    sessionId: null, input: "Write too much.", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
-  })).toMatchObject({
+  expect(await toolCutLoop.runTurn(turnRequest({ input: "Write too much.", cwd: workspace }))).toMatchObject({
     status: "failed",
     error: expect.stringContaining("output limit"),
   });
@@ -513,10 +513,7 @@ test("OpenRouter Chat Completions continues on finish_reason length for both too
 
   const loop = new ChatGptLoopAdapter({ provider, history: store });
   const output: HarnessEvent[] = [];
-  const outcome = await loop.runTurn({
-    sessionId: null, input: "Do the work.", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: (event) => output.push(event),
-  });
+  const outcome = await loop.runTurn(turnRequest({ input: "Do the work.", cwd: workspace, emit: (event) => output.push(event) }));
   expect(outcome.status).toBe("completed");
   expect(existsSync(join(workspace, "bad.txt"))).toBe(false);
   expect(JSON.stringify(bodies[1]!.messages)).toContain("before finishing its tool call, so nothing was run");
@@ -779,18 +776,7 @@ test("Anthropic and OpenRouter encode mid-turn context cues after tool results w
   }) as typeof fetch);
 
   const anthLoop = new ChatGptLoopAdapter({ provider: anthropic, history: store });
-  const outcome = await anthLoop.runTurn({
-    sessionId: null,
-    input: "Read note.txt",
-    cwd: workspace,
-    instructions: "Be brief.",
-    model: null,
-    effort: null,
-    fast: false,
-    access: { network: false, writableFolders: [] },
-    signal: new AbortController().signal,
-    emit: () => {},
-  });
+  const outcome = await anthLoop.runTurn(turnRequest({ input: "Read note.txt", cwd: workspace }));
   expect(outcome.status).toBe("completed");
   expect(anthBodies).toHaveLength(2);
   expect(anthBodies[1]!.system).toBe(anthBodies[0]!.system);
@@ -822,18 +808,7 @@ test("Anthropic and OpenRouter encode mid-turn context cues after tool results w
   }) as typeof fetch);
 
   const orLoop = new ChatGptLoopAdapter({ provider: openrouter, history: store });
-  const orOutcome = await orLoop.runTurn({
-    sessionId: null,
-    input: "Read note.txt",
-    cwd: workspace,
-    instructions: "Be brief.",
-    model: null,
-    effort: null,
-    fast: false,
-    access: { network: false, writableFolders: [] },
-    signal: new AbortController().signal,
-    emit: () => {},
-  });
+  const orOutcome = await orLoop.runTurn(turnRequest({ input: "Read note.txt", cwd: workspace }));
   expect(orOutcome.status).toBe("completed");
   expect(orBodies).toHaveLength(2);
   const orSys0 = (orBodies[0]!.messages as Array<Record<string, unknown>>)[0];
@@ -1016,18 +991,7 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
   const big = "stream overflow history ".repeat(600);
   expect(
     (
-      await orLoop.runTurn({
-        sessionId: null,
-        input: `Turn 1: ${big}`,
-        cwd: workspace,
-        instructions: "Be brief.",
-        model: null,
-        effort: null,
-        fast: false,
-        access: { network: false, writableFolders: [] },
-        signal: new AbortController().signal,
-        emit: (event) => t1Events.push(event),
-      })
+      await orLoop.runTurn(turnRequest({ input: `Turn 1: ${big}`, cwd: workspace, emit: (event) => t1Events.push(event) }))
     ).status,
   ).toBe("completed");
   const sid = (t1Events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
@@ -1134,18 +1098,7 @@ test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing ea
   const huge = "verbose context ".repeat(700);
   expect(
     (
-      await loop.runTurn({
-        sessionId: null,
-        input: `Turn 1: ${huge}`,
-        cwd: workspace,
-        instructions: "Be brief.",
-        model: null,
-        effort: null,
-        fast: false,
-        access: { network: false, writableFolders: [] },
-        signal: new AbortController().signal,
-        emit: (event) => turn1Events.push(event),
-      })
+      await loop.runTurn(turnRequest({ input: `Turn 1: ${huge}`, cwd: workspace, emit: (event) => turn1Events.push(event) }))
     ).status,
   ).toBe("completed");
   const sessionId = (turn1Events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
