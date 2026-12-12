@@ -79,7 +79,7 @@ export function previewText(text: string): string {
     .trim();
 }
 
-function newestFirst(threads: ThreadSummary[]): ThreadSummary[] {
+export function newestFirst(threads: ThreadSummary[]): ThreadSummary[] {
   return [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -240,29 +240,24 @@ export function threadTimeLabel(thread: ThreadSummary, now: number): string {
   return formatThreadAge(thread.updatedAt, now);
 }
 
+const DAY_UNITS = [["d", 86_400], ["h", 3_600], ["m", 60]] as const;
+const AGE_UNITS = [["mo", 30 * 86_400], ["w", 7 * 86_400], ...DAY_UNITS] as const;
+
+/** A count of the largest unit that fits in `seconds`, such as "3m", or null under the smallest unit. */
+function largestUnit(seconds: number, units: readonly (readonly [string, number])[]): string | null {
+  const unit = units.find(([, size]) => seconds >= size);
+  return unit ? `${Math.floor(seconds / unit[1])}${unit[0]}` : null;
+}
+
 /** Compact elapsed time for a thread that is actively working, such as "24s", "3m", or "1h". */
 export function formatWorkingDuration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  return largestUnit(seconds, DAY_UNITS) ?? `${seconds}s`;
 }
 
 /** Compact waiting age for an idle thread, such as "now", "4m", "2h", or "3d". */
 export function formatThreadAge(timestamp: number, now = Date.now()): string {
-  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
-  if (seconds < 60) return "now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-  if (days < 30) return `${Math.floor(days / 7)}w`;
-  return `${Math.floor(days / 30)}mo`;
+  return largestUnit(Math.max(0, Math.floor((now - timestamp) / 1000)), AGE_UNITS) ?? "now";
 }
 
 /** Readable duration for in-thread progress and completed step summaries, such as "18s" or "2m 14s". */

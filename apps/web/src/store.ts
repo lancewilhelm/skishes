@@ -63,6 +63,7 @@ import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts
 import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest } from "./transcript.ts";
+import { newestFirst } from "./sidebar.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
 import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
 import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
@@ -494,12 +495,8 @@ function rememberAgent(agentId: string): void {
   }
 }
 
-function sortThreads(threads: ThreadSummary[]): ThreadSummary[] {
-  return [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
-}
-
 function upsertThread(threads: ThreadSummary[], thread: ThreadSummary): ThreadSummary[] {
-  return sortThreads([thread, ...threads.filter((item) => item.id !== thread.id)]);
+  return newestFirst([thread, ...threads.filter((item) => item.id !== thread.id)]);
 }
 
 function report(error: unknown): void {
@@ -648,7 +645,7 @@ async function loadThreads(): Promise<void> {
     const listed = new Set(threads.map((thread) => thread.id));
     const feeds = new Set(Object.values(current.feeds));
     const kept = current.threads.filter((thread) => feeds.has(thread.id) && !listed.has(thread.id));
-    return { threads: sortThreads([...threads, ...kept]) };
+    return { threads: newestFirst([...threads, ...kept]) };
   });
 }
 
