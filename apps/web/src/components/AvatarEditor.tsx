@@ -1,6 +1,7 @@
 import {
   AVATAR_GLOWS,
   AVATAR_SHAPES,
+  AVATAR_STYLES,
   AVATAR_SOLIDS,
   cleanLetters,
   customGlowColors,
@@ -10,6 +11,7 @@ import {
   type AgentSummary,
   type AvatarColor,
   type AvatarShape,
+  type AvatarStyle,
   type CustomGlow,
 } from "@skishes/protocol";
 import { useId, useRef, useState } from "react";
@@ -30,10 +32,10 @@ function withMouth(bot: Bot, mouth: boolean): Bot {
   return mouth ? { ...rest, mouth: true } : rest;
 }
 
-/** A bot in the flat or the bubble style. The style is left out when flat, so saved avatars compare equal. */
-function withStyle(bot: Bot, bubble: boolean): Bot {
+/** The style is left out when flat, so saved avatars compare equal. */
+function withStyle(bot: Bot, botStyle: AvatarStyle): Bot {
   const { style: _, ...rest } = bot;
-  return bubble ? { ...rest, style: "bubble" } : rest;
+  return botStyle === "flat" ? rest : { ...rest, style: botStyle };
 }
 
 /**
@@ -135,7 +137,7 @@ export function AvatarEditor({
                   let next = randomAvatar([...others, value]);
                   if (next.kind === "bot" && next.shape === value.shape && next.color === value.color) next = randomAvatar([...others, value, next]);
                   // Shuffle changes the shape and color, and keeps the mouth and style choices.
-                  if (next.kind === "bot") choose(withStyle(withMouth(next, value.mouth === true), value.style === "bubble"));
+                  if (next.kind === "bot") choose(withStyle(withMouth(next, value.mouth === true), value.style ?? "flat"));
                 }}
                 title="Pick another look at random"
               >
@@ -144,17 +146,17 @@ export function AvatarEditor({
               </button>
             </div>
             <div className="avatar-shapes" role="radiogroup" aria-label="Style">
-              {[false, true].map((bubble) => (
+              {AVATAR_STYLES.map((botStyle) => (
                 <button
-                  key={String(bubble)}
+                  key={botStyle}
                   type="button"
                   role="radio"
-                  aria-checked={(value.style === "bubble") === bubble}
-                  className={`avatar-shape${(value.style === "bubble") === bubble ? " selected" : ""}`}
-                  onClick={() => choose(withStyle(value, bubble))}
+                  aria-checked={(value.style ?? "flat") === botStyle}
+                  className={`avatar-shape${(value.style ?? "flat") === botStyle ? " selected" : ""}`}
+                  onClick={() => choose(withStyle(value, botStyle))}
                 >
-                  <BotFigure shape={value.shape} color={value.color} bubble={bubble} size={22} still />
-                  {bubble ? "Bubble" : "Flat"}
+                  <BotFigure shape={value.shape} color={value.color} botStyle={botStyle} size={22} still />
+                  {botStyle[0]!.toUpperCase() + botStyle.slice(1)}
                 </button>
               ))}
             </div>

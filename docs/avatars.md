@@ -45,7 +45,7 @@ was written by hand without one, get a random bot when Skishes starts.
 
 ### Style
 
-A bot is drawn in one of two styles. Both play the same states and motions.
+All three styles support every shape, state, and action.
 
 - **Flat** (the default): one color with cutout eyes. The body's outline widens or narrows
   as it turns, as the table above describes.
@@ -57,7 +57,11 @@ A bot is drawn in one of two styles. Both play the same states and motions.
   and a dot beside the bar. Bots under 64 pixels leave both out and draw a thicker bar.
   The Coin also has a raised ring on its face.
 
-In a bubble bot, **Thinking** shrinks the body into the middle one of three drops.
+- **Gummy**: a jelly body with a short white shine and a pale lower rim. It turns like
+  Bubble and jiggles as it settles after a hop. Reduced motion disables the extra jiggle.
+  Try **Gummy** and **Bounce** at `/avatars` to see the difference.
+
+In Bubble and Gummy, **Thinking** shrinks the body into the middle one of three drops.
 
 ### Mouth
 
@@ -158,7 +162,7 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   the custom glow format, validation, and the random pick. Its glows are the palettes in
   `packages/protocol/src/palette.ts`, whose colors are in `apps/web/src/brand.ts`. The server and the web app share it.
 - The server stores the avatar in `agent.json` as `avatar` (a bot with a smile has
-  `"mouth": true`, and a bubble bot has `"style": "bubble"`), and a picture as
+  `"mouth": true`, and a 3D bot has `"style": "bubble"` or `"style": "gummy"`), and a picture as
   `avatar.png`, `avatar.jpg`, `avatar.webp`, or `avatar.gif` beside it. The agent cannot
   write either. `POST /api/agents/:id/avatar` uploads a picture (up to 512 KB, checked by
   its first bytes), and `GET /api/agents/:id/avatar?v=<version>` serves it.
@@ -173,15 +177,17 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 - The body's outline clips the eyes and the glow, so neither can leave the body. Each
   shape's view box is sized from the farthest that any state or action carries it, so no
   pose is cut off. A test checks both.
-- `apps/web/src/avatar/bubble.ts` draws the bubble style from the same poses, still with
+- `apps/web/src/avatar/bubble.ts` draws Bubble and Gummy from the same poses, still with
   SVG and no dependencies, filters, or WebGL. `apps/web/src/avatar/solid.ts` holds its
   geometry. A body is its outline with depth and a rounded edge, stored as a stack of flat
   slices from back to front. A flat slice of a turned body projects to the same path under
   one transform, so the slices together make the true silhouette at any angle. One more
   polygon fills the body's side, where the slices alone would leave gaps. Round shapes are
   ellipsoids, whose outline is always an ellipse. The silhouette is a clip path, and the
-  shading, the highlight, and the face are painted inside it. Each frame sets about 30
-  transforms for a bubble bot and rebuilds two short paths.
+  shading, the highlight, and the face are painted inside it. When the body turns, Bubble updates about 30
+  transforms and rebuilds two short paths. Gummy reuses the last outline until the turn
+  exceeds one degree for a small avatar or 0.12 degrees for a large one. The eyes, mouth,
+  and squash still update on every frame.
 - `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
   derives the state and label for the composer status row.
 

@@ -55,7 +55,9 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "ink", mouth: "yes" })).toBeNull();
   });
 
-  test("keeps a bot's style only when it is bubble", () => {
+  test("keeps both 3D styles and omits the flat default", () => {
+    const gummy = { kind: "bot", shape: "clover", color: "blue", style: "gummy", mouth: true };
+    expect(parseAvatar(gummy)).toEqual(gummy);
     expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "bubble" })).toEqual({ kind: "bot", shape: "drop", color: "blue", style: "bubble" });
     expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "flat" })).toEqual({ kind: "bot", shape: "drop", color: "blue" });
     expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "glass" })).toBeNull();

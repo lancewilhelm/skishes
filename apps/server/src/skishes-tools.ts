@@ -238,7 +238,7 @@ const PROFILE_FIELD_PROPERTIES = {
   avatar: {
     type: "object",
     description:
-      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }. A color can also be a custom glow, "glow:#rrggbb:#rrggbb", which runs from its top-left color to its bottom-right one, with an optional middle color as "glow:#rrggbb:#rrggbb:#rrggbb". A bot can add "mouth": true for a smile and "style": "bubble" for a glossy solid body.',
+      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }. A color can also be a custom glow, "glow:#rrggbb:#rrggbb", which runs from its top-left color to its bottom-right one, with an optional middle color as "glow:#rrggbb:#rrggbb:#rrggbb". A bot can add "mouth": true for a smile and "style": "bubble" for a glossy solid body or "style": "gummy" for a jelly body.',
   },
 } as const;
 
@@ -3181,7 +3181,7 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
     const parsed = parseAvatar(args.avatar);
     if (!parsed) {
       throw new ToolInputError(
-        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true or "style": "bubble") or { "kind": "letters", text, color }.',
+        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true and an optional "style" of "bubble" or "gummy") or { "kind": "letters", text, color }.',
       );
     }
     if (parsed.kind === "image") {

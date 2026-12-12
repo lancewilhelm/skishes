@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_SHAPES, PALETTES } from "@skishes/protocol";
 import { bubblePoseReach, everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
-import { bubbleTones } from "../src/avatar/palette.ts";
+import { bubbleTones, gummyTones } from "../src/avatar/palette.ts";
 import { PALETTE_COLORS } from "../src/brand.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, inset, resample, rotation, roundedRect, sidePath, solidExtent } from "../src/avatar/solid.ts";
 
@@ -22,9 +22,32 @@ describe("bot avatar engine", () => {
     const poses = everyPose();
     for (const shape of AVATAR_SHAPES) {
       for (const compact of [true, false]) {
-        const half = -Number(viewBoxFor(shape, compact, true).split(" ")[0]);
+        const half = -Number(viewBoxFor(shape, compact, "bubble").split(" ")[0]);
         const worst = Math.max(...poses.map((pose) => bubblePoseReach(shape, pose, compact)));
         expect({ shape, compact, fits: worst <= half }).toEqual({ shape, compact, fits: true });
+      }
+    }
+  });
+
+  test("gummy preserves glow stops and gives solid colors a lighter rim", () => {
+    expect(gummyTones("glow:#ff0000:#224466:#00ff00").face).toEqual(["#ff0000", "#224466", "#00ff00"]);
+    expect(gummyTones("ink").rim).toContain("var(--text)");
+    for (const color of ["mint", "#000000", "#ffffff"] as const) {
+      const tones = gummyTones(color);
+      for (const value of [...tones.face, tones.rim, tones.eye]) expect(value).toMatch(/^#[0-9a-f]{6}$/);
+      expect(tones.rim).not.toBe(tones.face[2]);
+    }
+  });
+
+  test("gummy fits both extremes of its spring for every shape and pose", () => {
+    const poses = everyPose();
+    for (const shape of AVATAR_SHAPES) {
+      for (const compact of [true, false]) {
+        const half = -Number(viewBoxFor(shape, compact, "gummy").split(" ")[0]);
+        for (const stretch of [-0.06, 0.06]) {
+          const worst = Math.max(...poses.map((pose) => bubblePoseReach(shape, pose, compact, stretch * (compact ? 0.3 : 1))));
+          expect(worst).toBeLessThanOrEqual(half);
+        }
       }
     }
   });

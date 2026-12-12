@@ -25,15 +25,16 @@ export type AvatarPaletteColor = (typeof AVATAR_SOLIDS)[number] | (typeof AVATAR
 export type AvatarColor = AvatarPaletteColor | `#${string}` | CustomGlow;
 export type CustomGlow = `glow:${string}`;
 
-/** How a bot is drawn. Flat is the default. Bubble is a glossy solid that turns in three dimensions. */
-export const AVATAR_STYLES = ["flat", "bubble"] as const;
+/** How a bot is drawn. Flat is the default. */
+export const AVATAR_STYLES = ["flat", "bubble", "gummy"] as const;
+export type AvatarStyle = (typeof AVATAR_STYLES)[number];
 
 export type AgentAvatar =
   /**
    * `mouth` adds a smile below the eyes. It is left out when false. `style` is left out
    * for the flat style.
    */
-  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: "bubble" }
+  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: Exclude<AvatarStyle, "flat"> }
   | { kind: "letters"; text: string; color: AvatarColor }
   /** `version` changes with each upload, so the picture's URL changes with it. */
   | { kind: "image"; version: number };
@@ -89,7 +90,7 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
         shape: v.shape as AvatarShape,
         color,
         ...(v.mouth ? { mouth: true as const } : {}),
-        ...(v.style === "bubble" ? { style: "bubble" as const } : {}),
+        ...(v.style === "bubble" || v.style === "gummy" ? { style: v.style } : {}),
       };
     }
     case "letters": {

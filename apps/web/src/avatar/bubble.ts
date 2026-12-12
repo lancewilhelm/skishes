@@ -1,12 +1,12 @@
 /**
- * The bubble style: a bot drawn as a glossy solid that turns in three dimensions. The motion
+ * Bubble and Gummy: a bot drawn as a glossy solid that turns in three dimensions. The motion
  * engine in engine.ts works out the pose for each frame, and this file draws it. The light
  * stays at the top left while the body turns, so the shading and the highlight bar stay put
  * and the body moves under them. See solid.ts for the geometry, and docs/avatars.md.
  */
 import type { AvatarColor, AvatarShape } from "@skishes/protocol";
 import type { Geometry } from "./engine.ts";
-import { bubbleTones } from "./palette.ts";
+import { bubbleTones, gummyTones } from "./palette.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, type Point, rotation, type Rotation, roundedRect, sidePath, type Solid, solidExtent } from "./solid.ts";
 
 interface Spec {
@@ -147,6 +147,8 @@ interface EyeNodes {
 /** One bubble-style bot's drawing. The engine makes a new one when the shape, color, or mouth changes. */
 export class BubbleBody {
   private readonly spec: Spec;
+  private lastTurn: BubbleFrame | undefined;
+  private readonly turnThreshold: number;
   private readonly solid: Solid | null;
   private readonly bottom: number;
   private readonly size: number;
@@ -168,9 +170,19 @@ export class BubbleBody {
   private readonly xs: Float32Array;
   private readonly ys: Float32Array;
 
-  constructor(svg: SVGSVGElement, id: string, shape: AvatarShape, private readonly g: Geometry, color: AvatarColor, options: { compact: boolean; mouth: boolean }) {
-    const tones = bubbleTones(color);
+  constructor(svg: SVGSVGElement, id: string, shape: AvatarShape, private readonly g: Geometry, color: AvatarColor, options: { compact: boolean; mouth: boolean; gummy: boolean }) {
+    const { gummy } = options;
+    // A degree moves the edge of a 36 px bot by at most a third of a pixel.
+    // Keep the face and squash continuous even when reusing the outline.
+    this.turnThreshold = gummy ? (options.compact ? 1 : 0.12) : 0;
+    const tones = gummy ? gummyTones(color) : bubbleTones(color);
     this.spec = SPECS[shape];
+    if (gummy) {
+      // Shorten the reflection around its middle, keeping it on the same lobe as the dot.
+      const [from, to, inset, x, y] = this.spec.bar;
+      const trim = (to - from) * 0.24;
+      this.spec = { ...this.spec, bar: [from + trim, to - trim, inset - 0.06, x, y], dot: from - 5 };
+    }
     this.solid = solidFor(shape, g);
     const w = g.type === "prism" ? g.w : g.rx * 2;
     const h = g.type === "prism" ? g.h : g.ry * 2;
@@ -182,23 +194,23 @@ export class BubbleBody {
 
     const defs = el("defs", {}, svg);
     const gradient = (name: string, stops: string[]) => {
-      const node = el("linearGradient", { id: `${id}${name}`, gradientUnits: "userSpaceOnUse", x1: -0.34 * this.size, y1: -0.5 * this.size, x2: 0.34 * this.size, y2: 0.5 * this.size }, defs);
+      const node = el("linearGradient", { id: `${id}${name}`, gradientUnits: "userSpaceOnUse", x1: (gummy ? -0.08 : -0.34) * this.size, y1: -0.5 * this.size, x2: (gummy ? 0.08 : 0.34) * this.size, y2: 0.5 * this.size }, defs);
       // Colors go in `style`, because a tone can be a `color-mix()` of a theme variable.
       stops.forEach((stop, i) => el("stop", { offset: i / (stops.length - 1), style: `stop-color:${stop}` }, node));
     };
     gradient("face", tones.face);
-    gradient("edge", tones.edge);
+    if (!gummy) gradient("edge", tones.edge);
     // The silhouette: every slice, the side fill, and the two drops of a morph.
     const outline = el("clipPath", { id: `${id}clip` }, defs);
-    const capClip = el("clipPath", { id: `${id}cap` }, defs);
+    const capClip = gummy ? null : el("clipPath", { id: `${id}cap` }, defs);
     if (this.solid) {
       for (const slice of this.solid.slices) this.slices.push(el("path", { d: slice.d }, outline));
       this.side = el("path", { d: "M0 0" }, outline);
-      this.cap = el("path", { d: this.solid.cap.d }, capClip);
+      if (capClip) this.cap = el("path", { d: this.solid.cap.d }, capClip);
     } else {
       this.ball = el("ellipse", {}, outline);
     }
-    for (const clip of this.solid ? [outline, capClip] : [outline]) {
+    for (const clip of this.solid && capClip ? [outline, capClip] : [outline]) {
       this.drops.push(el("circle", {}, clip), el("circle", {}, clip));
     }
 
@@ -214,11 +226,26 @@ export class BubbleBody {
     const big = { x: -300, y: -300, width: 600, height: 600 };
     const clipped = `url(#${id}clip)`;
     el("rect", { ...big, style: `fill:${tones.rim}` }, el("g", { "clip-path": clipped }, this.squash));
-    const body = el("g", { "clip-path": clipped, transform: RIM_SHIFT }, el("g", { "clip-path": clipped }, this.squash));
-    el("rect", { ...big, fill: `url(#${id}edge)` }, body);
-    // The face is lit. The rounded edge around it keeps the edge shading: light above, dark below.
-    const lit = this.solid ? el("g", { "clip-path": `url(#${id}cap)` }, body) : el("g", { "clip-path": clipped, transform: ROUND_LIT_SHIFT }, body);
-    el("rect", { ...big, fill: `url(#${id}face)` }, lit);
+    const body = el("g", { "clip-path": clipped, transform: gummy ? "translate(-3 -7)" : RIM_SHIFT }, el("g", { "clip-path": clipped }, this.squash));
+    if (gummy) {
+      // A single wash spans the face and sides, without a hard bevel at the cap.
+      el("rect", { ...big, fill: `url(#${id}face)` }, body);
+      const light = el("radialGradient", { id: `${id}soft` }, defs);
+      el("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": 0.32 }, light);
+      el("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": 0 }, light);
+      if (shape === "clover") {
+        for (const x of [-29, 29]) for (const y of [-27, 27]) {
+          el("circle", { cx: x, cy: y, r: 36, fill: `url(#${id}soft)` }, body);
+        }
+      } else {
+        el("ellipse", { cx: 0, cy: -h * 0.18, rx: w * 0.54, ry: h * 0.58, fill: `url(#${id}soft)` }, body);
+      }
+    } else {
+      el("rect", { ...big, fill: `url(#${id}edge)` }, body);
+      // The face is lit. The rounded edge around it keeps the edge shading: light above, dark below.
+      const lit = this.solid ? el("g", { "clip-path": `url(#${id}cap)` }, body) : el("g", { "clip-path": clipped, transform: ROUND_LIT_SHIFT }, body);
+      el("rect", { ...big, fill: `url(#${id}face)` }, lit);
+    }
     if (this.spec.ring) {
       this.ring = el("g", { fill: "none", "stroke-width": 4.6 }, body);
       const radius = (w / 2) * 0.72;
@@ -228,17 +255,18 @@ export class BubbleBody {
     // At small sizes the bar is thicker and the dot is left out, so the highlight still reads.
     const width = options.compact ? 9.5 : 7.4;
     this.highlight = el("g", { fill: "#fff", stroke: "#fff", opacity: 0.94 }, body);
+    if (gummy) this.highlight.setAttribute("transform", "translate(3 7)");
     this.bar = el("path", { fill: "none", "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }, this.highlight);
     this.dot = options.compact ? null : el("circle", { r: width * 0.52, stroke: "none" }, this.highlight);
 
-    const faceWrap = el("g", {}, body);
+    const faceWrap = gummy ? el("g", { "clip-path": clipped }, this.squash) : el("g", {}, body);
     this.eyes = ([-1, 1] as const).map((side) => {
       const group = el("g", {}, faceWrap);
       const lidClip = el("clipPath", { id: `${id}lid${side}` }, defs);
       const lid = el("rect", { x: -40, width: 80, height: 80 }, lidClip);
       const inner = el("g", { "clip-path": `url(#${id}lid${side})`, fill: "none", "stroke-linecap": "round" }, group);
       // A pale copy just below each eye makes it look set into the body.
-      const lip = el("path", { style: `stroke:${tones.rim}`, opacity: 0.6, transform: "translate(0 2.4)" }, inner);
+      const lip = el("path", { style: `stroke:${tones.rim}`, opacity: gummy ? 0.3 : 0.6, transform: "translate(0 2.4)" }, inner);
       const path = el("path", { style: `stroke:${tones.eye}` }, inner);
       return { side, group, inner, path, lip, lid };
     });
@@ -249,8 +277,7 @@ export class BubbleBody {
   }
 
   render(f: BubbleFrame): void {
-    const { g, spec, solid } = this;
-    const m = f.morph;
+    const m = f.morph < 0.0001 ? 0 : f.morph;
     const shown = clamp(1 - m * 1.8);
     // In a morph the body shrinks to the middle drop.
     const q = 1 + (DROP_SIZE / this.size - 1) * m;
@@ -266,6 +293,37 @@ export class BubbleBody {
       this.shadow.setAttribute("transform", `scale(${near.toFixed(3)} 1)`);
       this.shadow.setAttribute("opacity", (near * f.opacity).toFixed(3));
     }
+    // Breathing, blinking and speech can change the face or squash without turning the solid.
+    const last = this.lastTurn;
+    if (!last || m > 0 || Math.abs(last.yaw - f.yaw) > this.turnThreshold ||
+        Math.abs(last.pitch - f.pitch) > this.turnThreshold || Math.abs(last.roll - f.roll) > this.turnThreshold) {
+      this.project(f, r, q, oy, shown);
+      this.lastTurn = m > 0 ? undefined : f;
+    }
+
+    const face = f.face;
+    const top = Math.min(face[1]!, face[3]!, face[5]!) - face[6]! / 2;
+    const low = Math.max(face[1]!, face[3]!, face[5]!) + face[6]! / 2;
+    for (const eye of this.eyes) {
+      const k = -eye.side;
+      const d = `M${face[0]! * k} ${face[1]} Q${face[2]! * k} ${face[3]} ${face[4]! * k} ${face[5]}`;
+      eye.path.setAttribute("d", d);
+      eye.lip.setAttribute("d", d);
+      eye.path.setAttribute("stroke-width", String(face[6]));
+      eye.lip.setAttribute("stroke-width", String(face[6]));
+      eye.inner.setAttribute("transform", `scale(1 ${1 - 0.9 * f.blink})`);
+      eye.lid.setAttribute("y", String(top + clamp(f.lids) * (low - top)));
+      this.place(eye.group, r, eye.side, -f.eyeLift, q, oy, shown);
+    }
+    if (this.mouthGroup && this.mouthPath && f.mouth) {
+      this.mouthPath.setAttribute("d", f.mouth.d);
+      this.place(this.mouthGroup, r, 0, f.mouth.down, q, oy, shown);
+    }
+  }
+
+  private project(f: BubbleFrame, r: Rotation, q: number, oy: number, shown: number): void {
+    const { solid, spec, g } = this;
+    const m = f.morph < 0.0001 ? 0 : f.morph;
     this.drops.forEach((drop, i) => {
       const right = i % 2 === 1;
       drop.setAttribute("cx", String((right ? 1 : -1) * DROP_SPREAD * m));
@@ -285,7 +343,7 @@ export class BubbleBody {
       // Whichever face points at the viewer is the lit one.
       const cz = solid.cap.z * front;
       const tx = q * r.r02 * cz, ty = q * r.r12 * cz + oy;
-      this.cap!.setAttribute("transform", matrix(q * r.r00, q * r.r10, q * r.r01, q * r.r11, tx, ty));
+      this.cap?.setAttribute("transform", matrix(q * r.r00, q * r.r10, q * r.r01, q * r.r11, tx, ty));
       // Nearly edge-on, the face is a sliver, so its highlight and ring fade out.
       const edgeOn = clamp((Math.abs(r.r22) - 0.12) * 5);
       barFade *= edgeOn;
@@ -327,25 +385,6 @@ export class BubbleBody {
       this.dot?.setAttribute("cy", found.dot[1].toFixed(2));
     } else {
       this.highlight.setAttribute("display", "none");
-    }
-
-    const face = f.face;
-    const top = Math.min(face[1]!, face[3]!, face[5]!) - face[6]! / 2;
-    const low = Math.max(face[1]!, face[3]!, face[5]!) + face[6]! / 2;
-    for (const eye of this.eyes) {
-      const k = -eye.side;
-      const d = `M${face[0]! * k} ${face[1]} Q${face[2]! * k} ${face[3]} ${face[4]! * k} ${face[5]}`;
-      eye.path.setAttribute("d", d);
-      eye.lip.setAttribute("d", d);
-      eye.path.setAttribute("stroke-width", String(face[6]));
-      eye.lip.setAttribute("stroke-width", String(face[6]));
-      eye.inner.setAttribute("transform", `scale(1 ${1 - 0.9 * f.blink})`);
-      eye.lid.setAttribute("y", String(top + clamp(f.lids) * (low - top)));
-      this.place(eye.group, r, eye.side, -f.eyeLift, q, oy, shown);
-    }
-    if (this.mouthGroup && this.mouthPath && f.mouth) {
-      this.mouthPath.setAttribute("d", f.mouth.d);
-      this.place(this.mouthGroup, r, 0, f.mouth.down, q, oy, shown);
     }
   }
 
