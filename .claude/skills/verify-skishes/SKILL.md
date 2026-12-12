@@ -38,7 +38,9 @@ $V up [run-id]
   is only `fake message_agent {"agentId":"<id>","message":"<text>"}` (add `"deliver":"user"`
   as needed) calls `message_agent` with those arguments and shows the call as a step. A message
   that ends with `fake memory {"action":"add","block":"notes","text":"<text>"}` calls the memory
-  tool with those arguments. Skishes adds a memory reminder after the person's message by
+  tool with those arguments. A message that is only `fake ask_questions {"questions":[...]}`
+  docks those questions on the message box and answers with the tool's result once you send
+  your answers. Skishes adds a memory reminder after the person's message by
   default, which hides these commands from the fake, so first turn it off with
   `$V cli memory limits --agent <id> --nudge 0`.
 - The agent `Skish` (id `default`) for the host owner, written before the host starts, and the

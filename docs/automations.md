@@ -115,7 +115,7 @@ Because scheduled scripts run unattended with no active chat thread:
 - A script can only call tools that are enabled for its own agent in the agent's **Tools**
   tab (for example, `gmail_read` must be enabled before a script can call `gmail_search`).
 - Interactive or side-effecting tools that require a chat thread or human approval are
-  blocked during script runs: `attach_file`, `request_secret`, `gmail_send_message`,
+  blocked during script runs: `attach_file`, `request_secret`, `ask_questions`, `gmail_send_message`,
   `gmail_modify_labels`, `calendar_create_event`, `calendar_update_event`, and
   `calendar_delete_event`. If a script detects something that needs a reply, a label, or a calendar
   change, print a summary to stdout so that the agent wakes up in a scheduled run and asks

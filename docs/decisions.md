@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-12. Agents ask questions in a dock on the message box
+
+An agent can call `ask_questions` to ask the person one to four questions, each with two to
+six choices, and wait for the answers before it goes on. The questions dock on top of the
+message box, one at a time, with a progress bar. The person chooses with a click or a number
+key, types their own answer in the message box, or skips a question, and sends every answer at
+once with no review step. The conversation keeps the answers in one bubble on the person's
+side, in the reply between the steps before the question and what the agent did with the
+answers, so the conversation reads in order. The dock uses the page's accent, so it follows the
+open agent's avatar when **Match the Skish's avatar** is on. We compared a card in the conversation, a dock, reply chips, and side-by-side previews,
+and chose the dock with several questions: it is hard to miss, works on a phone, and gives
+typing one clear meaning.
+
+Only an interactive chat, the feed included, can ask. The turn waits until the person answers,
+so the feed pauses too. Scheduled runs and agents that another agent contacted cannot ask,
+because nobody is there to answer. The amber dot on the agent and the thread, and the status
+row above the message box, show that the agent is waiting. Discord and Slack list the
+questions and send the person to the web app to answer them.
+
 ## 2026-12-11. Let the accent follow the open agent's avatar
 
 **Settings → Appearance → Match the Skish's avatar** is a synced switch, off by default,

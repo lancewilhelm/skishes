@@ -549,6 +549,48 @@ const SKISHES_TOOLS = [
     inputSchema: objectSchema([], {}),
   },
   {
+    name: "ask_questions",
+    description:
+      "Ask the person one to four short questions, each with two to six choices, and wait for their answers before you go on. " +
+      "The questions appear above their message box, one at a time. The person can choose options, type their own answer, or skip a question. " +
+      "Use it when you cannot continue well without the person's decision, such as which option to book or which draft to send, and ask everything that you need in one call. " +
+      "Do not use it for yes-or-no permission to act; tools that need approval ask for it themselves. Interactive chats only.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: objectSchema(["questions"], {
+      questions: {
+        type: "array",
+        minItems: 1,
+        maxItems: 4,
+        description: "The questions, in the order that the person should answer them.",
+        items: objectSchema(["header", "question", "options"], {
+          header: {
+            type: "string",
+            maxLength: 24,
+            description: 'A topic of one to three words, such as "Restaurant" or "Time".',
+          },
+          question: {
+            type: "string",
+            description: 'The full question, ending with a question mark, such as "Which restaurant should I book?"',
+          },
+          multiSelect: {
+            type: "boolean",
+            description: "True when the person may choose more than one option. Defaults to false.",
+          },
+          options: {
+            type: "array",
+            minItems: 2,
+            maxItems: 6,
+            description: 'The choices. Do not add an "Other" choice: the person can always type their own answer.',
+            items: objectSchema(["label"], {
+              label: { type: "string", description: "A short choice, one to five words." },
+              description: { type: "string", description: "Optional. One short line about what this choice means or costs." },
+            }),
+          },
+        }),
+      },
+    }),
+  },
+  {
     name: "app_records_list",
     description:
       "Read the data of one of your pages. Without a collection, lists the page's collections and how many records each holds. With one, returns up to 200 of its records, oldest first, with the total and the next offset when there are more.",
@@ -1127,6 +1169,7 @@ export class SkishesTools {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_grant_tools") && !mcpAvailable) return false;
+      if (name === "ask_questions" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
       return true;
     });
     if (scope.threadId && !isScriptRun({ threadId: scope.threadId }) && this.deps.computers?.canUse(agent)) {
@@ -1193,6 +1236,8 @@ export class SkishesTools {
           return success({ deleted: true });
         case "request_secret":
           return success(await this.handleRequestSecret(run, args));
+        case "ask_questions":
+          return success({ ...(await this.deps.requests.requestQuestions(run, { questions: args.questions })) });
         case "list_secrets":
           return success({ secrets: this.deps.secrets.listSummaries(run.personId) });
         case "gmail_setup_status":
@@ -2879,6 +2924,7 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "attach_file",
   "image_generate",
   "request_secret",
+  "ask_questions",
   "update_my_profile",
   "message_agent",
   "create_agent",

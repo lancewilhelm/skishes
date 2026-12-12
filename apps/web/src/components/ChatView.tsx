@@ -1,4 +1,4 @@
-import type { AgentSummary, MemoryEntry, Message, PendingRequest } from "@skishes/protocol";
+import type { AgentSummary, MemoryEntry, Message, PendingRequest, QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
 import { usePhoneLayout } from "../hooks.ts";
@@ -140,6 +140,7 @@ export function Conversation({
   const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const listHeight = useRef(0);
   const shown = useRef<{ threadId: string | null; firstId: string | undefined; scrollHeight: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -151,6 +152,22 @@ export function Conversation({
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [threadId, messages, pendingRequests, showStatus, activeCallId]);
+
+  // The dock and the list change height without a new message, such as when questions dock on
+  // the composer, move to the next one, or a phone's keyboard opens, so a reader at the bottom
+  // stays there.
+  useEffect(() => {
+    const el = scroller.current;
+    const docked = dock.current;
+    if (!el || !docked || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+      listHeight.current = el.clientHeight;
+    });
+    observer.observe(docked);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [threadId]);
 
   // When older messages arrive above the reader, move down by their height so the view stays put.
   const firstId = messages[0]?.id;
@@ -174,7 +191,14 @@ export function Conversation({
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // A scroll that comes with a new list height is the browser moving the view, not the
+    // reader, so it keeps a reader at the bottom there instead of letting go.
+    if (el.clientHeight !== listHeight.current) {
+      listHeight.current = el.clientHeight;
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    } else {
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    }
     if (threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
   };
 
@@ -196,9 +220,14 @@ export function Conversation({
     }
   }
 
+  // A pending question docks on the message box instead of sitting in the conversation.
+  const question = pendingRequests.find(
+    (request): request is QuestionPendingRequest => request.kind === "question" && request.status === "pending",
+  ) ?? null;
   const requestsByMessage = new Map<string, PendingRequest[]>();
   const trailingRequests: PendingRequest[] = [];
   for (const request of pendingRequests) {
+    if (request === question) continue;
     if (request.messageId && messageIds.has(request.messageId)) {
       const list = requestsByMessage.get(request.messageId) ?? [];
       list.push(request);
@@ -282,6 +311,10 @@ export function Conversation({
         <VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
           running={running} onReviewRequest={pendingRequests.some((r) => r.status === "pending") ? () => {
             requestAnimationFrame(() => {
+              if (question) {
+                dock.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+                return;
+              }
               const request = scroller.current?.querySelector(".request-approval, .request-secret");
               request?.scrollIntoView({ block: "center" });
               request?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
@@ -306,6 +339,7 @@ export function Conversation({
             onSend={onSend}
             onStop={onStop}
             accessory={isPhone && modelPicker ? <ChatPill direction="up" /> : undefined}
+            question={question}
           />
           <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
         </div>

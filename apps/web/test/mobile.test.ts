@@ -69,6 +69,7 @@ describe("running threads", () => {
   test("a running thread shows its title, and a running feed says Working", () => {
     expect(runningLabel(makeThread({ id: "t", title: "Hold tickets" }))).toBe("Hold tickets");
     expect(runningLabel(makeThread({ id: "f", title: "Rio", source: "feed" }))).toBe("Working…");
+    expect(runningLabel(makeThread({ id: "f", title: "Rio", source: "feed", pendingRequests: 1 }))).toBe("Waiting for you");
   });
 
   test("roster rows keep the sidebar row and add the running thread", () => {

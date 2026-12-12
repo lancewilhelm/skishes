@@ -122,6 +122,7 @@ const FIXED_TITLES: Record<string, readonly [StepKind, string, string]> = {
   app_records_put: ["tool", "Updating app data", "Updated app data"],
   app_records_delete: ["tool", "Removing app data", "Removed app data"],
   list_secrets: ["tool", "Checking saved secrets", "Checked saved secrets"],
+  ask_questions: ["tool", "Waiting for your answers", "Asked you questions"],
   gmail_setup_status: ["tool", "Checking Gmail connection", "Checked Gmail connection"],
   gmail_start_connect: ["tool", "Preparing Gmail sign-in link", "Prepared Gmail sign-in link"],
   get_my_profile: ["tool", "Checking own profile", "Checked own profile"],

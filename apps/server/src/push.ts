@@ -309,11 +309,16 @@ export class PushService {
     });
   }
 
-  /** Sends a push alert when an agent creates an interactive approval or secret request. */
+  /** Sends a push alert when an agent creates an approval, a secret request, or a question. */
   async notifyPendingRequest(personId: string, request: PendingRequest): Promise<void> {
-    const title = request.kind === "secret" ? "Secret requested" : "Approval needed";
-    const detail = request.kind === "secret" ? request.reason : request.summary;
-    const body = truncate(request.title || detail || "An agent is waiting for your response.");
+    const agentName = this.options.agents.get(request.agentId, personId)?.name ?? "Skishes";
+    const title =
+      request.kind === "secret" ? "Secret requested" : request.kind === "question" ? `${agentName} has ${request.questions.length === 1 ? "a question" : "questions"}` : "Approval needed";
+    const detail =
+      request.kind === "secret" ? request.reason : request.kind === "question" ? request.questions[0]?.question : request.summary;
+    const body = truncate(
+      (request.kind === "question" ? detail : request.title || detail) || "An agent is waiting for your response.",
+    );
     await this.notify(personId, "approval", {
       title,
       body,
