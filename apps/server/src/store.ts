@@ -1814,51 +1814,8 @@ export class Store {
     rawQuery: string,
     options: { limit?: number; excludeThreadId?: string; personId?: string } = {},
   ): ConversationSearchHit[] {
-    const ftsQuery = buildFtsQuery(rawQuery);
-    if (!ftsQuery) return [];
-    const limit = Math.max(1, Math.min(25, options.limit ?? 10));
-    const excludeThreadId = options.excludeThreadId ?? null;
-    const personId = options.personId ?? DEFAULT_PERSON_ID;
-    const rows = this.db
-      .query(
-        `SELECT
-           m.id AS message_id,
-           m.thread_id,
-           t.title AS thread_title,
-           t.source AS thread_source,
-           m.role,
-           snippet(messages_fts, 0, '[', ']', '…', 24) AS snippet,
-           m.created_at
-         FROM messages_fts
-         JOIN messages m ON m.rowid = messages_fts.rowid
-         JOIN threads t ON t.id = m.thread_id
-         WHERE messages_fts MATCH $ftsQuery
-           AND t.person_id = $personId
-           AND t.agent_id = $agentId
-           AND t.report_draft = 0
-           AND m.status != 'streaming'
-           AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
-         ORDER BY bm25(messages_fts), m.created_at DESC
-         LIMIT $limit`,
-      )
-      .all({ ftsQuery, personId, agentId, excludeThreadId, limit }) as Array<{
-      message_id: string;
-      thread_id: string;
-      thread_title: string;
-      thread_source: ThreadSource;
-      role: MessageRole;
-      snippet: string;
-      created_at: number;
-    }>;
-    return rows.map((row) => ({
-      threadId: row.thread_id,
-      threadTitle: row.thread_title,
-      threadSource: toThreadSource(row.thread_source),
-      messageId: row.message_id,
-      role: row.role,
-      snippet: row.snippet,
-      createdAt: row.created_at,
-    }));
+    const hits = this.searchMessagesForPerson(options.personId ?? DEFAULT_PERSON_ID, rawQuery, { ...options, agentId });
+    return hits.map(({ agentId: _agentId, ...hit }) => hit);
   }
 
   /** Searches past messages across one person's agents (or one named agent) with SQLite FTS5. */
@@ -2810,7 +2767,7 @@ export class Store {
 
   /** Whether a one-time host step, such as a settings migration, already ran. */
   hostStepDone(key: string): boolean {
-    return this.db.query("SELECT 1 FROM host_settings WHERE key = $key").get({ key: `step:${key}` }) !== null;
+    return this.hostSetting(`step:${key}`) !== null;
   }
 
   markHostStepDone(key: string): void {
@@ -2820,56 +2777,53 @@ export class Store {
     ).run({ key: `step:${key}`, now: Date.now() });
   }
 
+  private hostSetting(key: string): string | null {
+    const row = this.db.query("SELECT value FROM host_settings WHERE key = $key").get({ key }) as { value: string } | null;
+    return row?.value ?? null;
+  }
+
+  private saveHostSetting(key: string, value: unknown): void {
+    this.db.query(
+      `INSERT INTO host_settings (key, value, updated_at) VALUES ($key, $value, $now)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    ).run({ key, value: JSON.stringify(value), now: Date.now() });
+  }
+
+  /** The saved settings over their defaults, or the defaults when none were saved or they do not parse. */
+  private hostSettings<T>(key: string, defaults: T): T {
+    const value = this.hostSetting(key);
+    if (value === null) return { ...defaults };
+    try {
+      return { ...defaults, ...(JSON.parse(value) as Partial<T>) };
+    } catch {
+      return { ...defaults };
+    }
+  }
+
   computersEnabled(): boolean {
-    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'agent_computers'").get() as { value: string } | null;
-    return row?.value === "true";
+    return this.hostSetting("agent_computers") === "true";
   }
 
   saveComputersEnabled(enabled: boolean): void {
-    this.db.query(
-      `INSERT INTO host_settings (key, value, updated_at) VALUES ('agent_computers', $value, $now)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ).run({ value: JSON.stringify(enabled), now: Date.now() });
+    this.saveHostSetting("agent_computers", enabled);
   }
 
   /** The owner's compaction settings, or the defaults when the owner never saved any. */
   getCompactionSettings(): CompactionSettings {
-    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'compaction'").get() as { value: string } | null;
-    if (!row) return { ...DEFAULT_COMPACTION_SETTINGS };
-    try {
-      return { ...DEFAULT_COMPACTION_SETTINGS, ...(JSON.parse(row.value) as Partial<CompactionSettings>) };
-    } catch {
-      return { ...DEFAULT_COMPACTION_SETTINGS };
-    }
+    return this.hostSettings("compaction", DEFAULT_COMPACTION_SETTINGS);
   }
 
   saveCompactionSettings(settings: CompactionSettings): void {
-    this.db
-      .query(
-        `INSERT INTO host_settings (key, value, updated_at) VALUES ('compaction', $value, $now)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run({ value: JSON.stringify(settings), now: Date.now() });
+    this.saveHostSetting("compaction", settings);
   }
 
   /** The owner's title settings, or the defaults (no title model) when the owner never saved any. */
   getTitleSettings(): TitleSettings {
-    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'titles'").get() as { value: string } | null;
-    if (!row) return { ...DEFAULT_TITLE_SETTINGS };
-    try {
-      return { ...DEFAULT_TITLE_SETTINGS, ...(JSON.parse(row.value) as Partial<TitleSettings>) };
-    } catch {
-      return { ...DEFAULT_TITLE_SETTINGS };
-    }
+    return this.hostSettings("titles", DEFAULT_TITLE_SETTINGS);
   }
 
   saveTitleSettings(settings: TitleSettings): void {
-    this.db
-      .query(
-        `INSERT INTO host_settings (key, value, updated_at) VALUES ('titles', $value, $now)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run({ value: JSON.stringify(settings), now: Date.now() });
+    this.saveHostSetting("titles", settings);
   }
 
   /** The update settings, or the defaults (the given channel, checks off) when the owner never saved any. */
