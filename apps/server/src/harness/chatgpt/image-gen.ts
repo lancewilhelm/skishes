@@ -39,7 +39,6 @@ interface ChatGptImageGenOptions {
   auth: ChatGptAuth;
   baseUrl?: string;
   fetch?: typeof fetch;
-  timeoutMs?: number;
 }
 
 interface GenerateImageInput {
@@ -141,12 +140,10 @@ export function pngPixelSize(bytes: Uint8Array): string | null {
 export class ChatGptImageGen {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
-  private readonly timeoutMs: number;
 
   constructor(private readonly options: ChatGptImageGenOptions) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? fetch;
-    this.timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   }
 
   /** Whether the host has a signed-in ChatGPT subscription available for image generation. */
@@ -245,7 +242,7 @@ export class ChatGptImageGen {
   /** Sends one request, refreshing the token once if ChatGPT answers HTTP 401. */
   private async call(endpoint: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
     signal?.throwIfAborted();
-    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {
       return await sendSignedIn(this.options.auth, this.fetchImpl, `${this.baseUrl}${endpoint}`, {
@@ -257,7 +254,7 @@ export class ChatGptImageGen {
       if (signal?.aborted) throw error;
       if (error instanceof ChatGptAuthError) throw new ChatGptImageGenError(error.message);
       if (timeout.aborted) {
-        throw new ChatGptImageGenError(`ChatGPT image generation timed out after ${Math.round(this.timeoutMs / 1000)} seconds.`);
+        throw new ChatGptImageGenError(`ChatGPT image generation timed out after ${Math.round(TIMEOUT_MS / 1000)} seconds.`);
       }
       throw new ChatGptImageGenError(
         `ChatGPT image generation request failed: ${error instanceof Error ? error.message : String(error)}`,
