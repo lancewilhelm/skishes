@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-11. Serve the built web app with compression and caching
+
+The compiled binary now serves the web app's built files itself, instead of passing the
+HTML bundle to Bun. Bun's route for a bundle sends only an ETag. It sets no
+`Cache-Control` and never compresses, and Bun 1.4.5 has no setting to change either. The
+bundle that `bun build --compile` embeds lists its files, so the host serves each file at
+the same path as before. Dev mode still passes the bundle to Bun, so hot reloading works as
+it did.
+
+- **Why.** A first load sent 1,027 KiB of HTML, CSS, and JavaScript. Gzipped, it is 301 KiB.
+  Without `Cache-Control`, a browser could keep the script and the stylesheet only by
+  guessing, and their names change with every build anyway.
+- **Gzip only.** Gzip at level 9 takes about 15 ms for the script and works in every
+  browser. Brotli at its best setting made the script 15% smaller but took more than a
+  second, and browsers ask for it only over HTTPS or on localhost. It is not worth a
+  second encoding yet.
+- **Compressed once.** Each file is gzipped on its first request and kept in memory,
+  because the embedded files never change while the host runs.
+
 ## 2026-12-10. Rename Staf to Skishes
 
 Staf is now called Skishes, and each agent is a Skish. The command, the data folder

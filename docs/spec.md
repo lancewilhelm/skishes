@@ -99,6 +99,22 @@ skishes/
 └─ apps/mobile         (later) Expo app that reuses packages/protocol
 ```
 
+### Serving the web app
+
+In dev mode (`bun run dev`), the host hands the web app's HTML bundle to Bun, which builds it
+on each request and reloads the page when the code changes. The compiled binary embeds the
+built files, and the host serves them itself (`apps/server/src/web-assets.ts`):
+
+- The page answers every path that no other route takes. It is sent with
+  `Cache-Control: no-cache`, so the browser checks its ETag on each load and picks up a new
+  build at once.
+- The script, the stylesheet, the manifest, and the icons have a content hash in their
+  names. They are sent with `Cache-Control: public, max-age=31536000, immutable`, so a
+  browser that has them makes no request for them again. A new build gives them new names.
+- Text files are gzipped when the browser accepts gzip. The host compresses each file once,
+  on its first request, and keeps the result in memory. Images are sent as they are.
+- API responses and private files keep their own headers.
+
 ### Data on disk
 
 ```
