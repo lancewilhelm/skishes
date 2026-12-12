@@ -157,21 +157,13 @@ export function createApp(options: AppOptions): App {
         : null
       : resolvePublicUrl(process.env);
   const allowedHostSet = new Set<string>(resolveAllowedHosts(process.env));
-  for (const host of options.allowedHosts ?? []) {
+  for (const host of [...(options.allowedHosts ?? []), ...(publicUrl ? [publicUrl] : [])]) {
     const normalized = normalizeHostEntry(host);
     if (normalized) allowedHostSet.add(normalized);
   }
-  if (publicUrl) {
-    const publicHost = normalizeHostEntry(publicUrl);
-    if (publicHost) allowedHostSet.add(publicHost);
-  }
   const normalizedBindHost = normalizeHostEntry(options.hostname);
-  if (
-    normalizedBindHost &&
-    !isLoopbackHost(normalizedBindHost) &&
-    normalizedBindHost !== "0.0.0.0" &&
-    normalizedBindHost !== "[::]"
-  ) {
+  const wildcardBind = normalizedBindHost === "0.0.0.0" || normalizedBindHost === "[::]";
+  if (normalizedBindHost && !isLoopbackHost(normalizedBindHost) && !wildcardBind) {
     allowedHostSet.add(normalizedBindHost);
   }
   const allowedHosts = [...allowedHostSet];
@@ -352,10 +344,7 @@ export function createApp(options: AppOptions): App {
     web: options.web,
     development: options.development,
   });
-  serverUrl =
-    normalizedBindHost === "0.0.0.0" || normalizedBindHost === "[::]"
-      ? `http://127.0.0.1:${server.port}`
-      : server.url.origin;
+  serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
   return {
     url: server.url,
     publicUrl,

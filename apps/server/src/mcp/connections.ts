@@ -141,13 +141,8 @@ export class McpConnections {
   }
 
   grants(personId: string, agentId: string): McpGrant[] {
-    const grants = new Map<string, string[]>();
-    for (const row of this.grantRows(personId, agentId)) {
-      const tools = grants.get(row.connection_id) ?? [];
-      tools.push(row.tool_name);
-      grants.set(row.connection_id, tools);
-    }
-    return [...grants].map(([connectionId, tools]) => ({ connectionId, tools }));
+    const grants = Map.groupBy(this.grantRows(personId, agentId), (row) => row.connection_id);
+    return [...grants].map(([connectionId, rows]) => ({ connectionId, tools: rows.map((row) => row.tool_name) }));
   }
 
   setGrants(personId: string, agentId: string, id: string, names: string[]): McpGrant[] {
