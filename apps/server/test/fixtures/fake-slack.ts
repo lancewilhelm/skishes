@@ -32,8 +32,6 @@ export class FakeSlack extends FakeService {
   readonly botName = "skishes-test-bot";
   readonly messages: FakeSlackMessage[] = [];
   readonly calls: string[] = [];
-  /** Envelope IDs that the app acknowledged. */
-  readonly acked = new Set<string>();
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
   private readonly envelopes: Envelope[] = [];
   private readonly server: Server<undefined>;
@@ -53,11 +51,7 @@ export class FakeSlack extends FakeService {
           ws.send(JSON.stringify({ type: "hello", num_connections: this.sockets.size, connection_info: { app_id: "AFAKE" } }));
           this.changed();
         },
-        message: (_ws, raw) => {
-          const frame = JSON.parse(String(raw)) as { envelope_id?: string };
-          if (frame.envelope_id) this.acked.add(frame.envelope_id);
-          this.changed();
-        },
+        message: () => this.changed(),
         close: (ws) => {
           this.sockets.delete(ws);
           this.changed();
@@ -143,11 +137,6 @@ export class FakeSlack extends FakeService {
     if (!earlier) return;
     const retry = { ...earlier, retry_attempt: (earlier.retry_attempt ?? 0) + 1, retry_reason: "timeout" };
     for (const ws of this.sockets) ws.send(JSON.stringify(retry));
-  }
-
-  /** Asks the app to reconnect, as Slack does every few hours. */
-  requestRefresh(): void {
-    for (const ws of this.sockets) ws.send(JSON.stringify({ type: "disconnect", reason: "refresh_requested" }));
   }
 
   /** Bot messages in a channel, oldest first. */

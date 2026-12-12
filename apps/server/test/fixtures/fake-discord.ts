@@ -41,8 +41,6 @@ export class FakeDiscord extends FakeService {
   readonly interactionResponses = new Map<string, unknown>();
   /** Every REST call, as "METHOD /path". */
   readonly calls: string[] = [];
-  /** Identify payloads, to check intents. */
-  readonly identifies: Array<{ intents: number }> = [];
   resumes = 0;
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
   private readonly server: Server<SocketData>;
@@ -206,7 +204,6 @@ export class FakeDiscord extends FakeService {
         ws.close(4014, "Disallowed intent(s).");
         return;
       }
-      this.identifies.push({ intents: frame.d.intents });
       const session: Session = { id: `session-${this.id()}`, seq: 0, sent: [], socket: ws };
       // One bot has one session, as with a single shard.
       this.sessions.clear();
