@@ -66,9 +66,6 @@ export class Scheduler {
   /** Ticks and Run now calls in progress. Shutdown waits for them before SQLite closes. */
   private readonly work = new Set<Promise<void>>();
   private readonly stopping = new AbortController();
-  private readonly runTokens: RunTokenStore | null;
-  private readonly getServerUrl: (() => string | null) | null;
-  private readonly skishesHome: string | null;
   private readonly scriptTimeoutMs: number;
   private readonly scriptRunner: ScriptRunner;
 
@@ -80,9 +77,6 @@ export class Scheduler {
     private readonly harnessOverride: string | null = null,
     private readonly scriptOptions: SchedulerScriptOptions = {},
   ) {
-    this.runTokens = scriptOptions.runTokens ?? null;
-    this.getServerUrl = scriptOptions.getServerUrl ?? null;
-    this.skishesHome = scriptOptions.skishesHome ?? null;
     this.scriptTimeoutMs = scriptOptions.scriptTimeoutMs ?? SCRIPT_TIMEOUT_MS;
     this.scriptRunner = scriptOptions.scriptRunner ?? resolveScriptRunner();
   }
@@ -141,8 +135,7 @@ export class Scheduler {
   }
 
   listTasks(agentId: string, personId = DEFAULT_PERSON_ID): ScheduledTask[] {
-    this.requireAgent(agentId, personId);
-    return this.store.listScheduledTasks(agentId, personId).map(publicScheduledTask);
+    return this.listTasksForPerson(personId, agentId);
   }
 
   /** Lists all scheduled tasks belonging to one person, optionally filtered to one agent. */
@@ -151,21 +144,12 @@ export class Scheduler {
     return this.store.listScheduledTasks(agentId, personId).map(publicScheduledTask);
   }
 
-  /** Validates createTask input without writing anything to disk. */
+  /** Validates createTask input without writing anything to disk, and returns the task's fields. */
   validateCreateTask(
     agentId: string,
     input: CreateScheduledTaskRequest,
     now = Date.now(),
     personId = DEFAULT_PERSON_ID,
-  ): void {
-    this.prepareCreateTask(agentId, input, now, personId);
-  }
-
-  private prepareCreateTask(
-    agentId: string,
-    input: CreateScheduledTaskRequest,
-    now: number,
-    personId: string,
   ) {
     const agent = this.requireAgent(agentId, personId);
     const name = readTaskName(input.name);
@@ -196,41 +180,18 @@ export class Scheduler {
     now = Date.now(),
     personId = DEFAULT_PERSON_ID,
   ): ScheduledTask {
-    const prepared = this.prepareCreateTask(agentId, input, now, personId);
-    const task = this.store.createScheduledTask({
-      personId,
-      agentId: prepared.agent.id,
-      name: prepared.name,
-      prompt: prepared.prompt,
-      script: prepared.script,
-      schedule: prepared.schedule,
-      enabled: prepared.enabled,
-      harness: prepared.harness,
-      model: prepared.model,
-      effort: prepared.effort,
-      fast: prepared.fast,
-      reporting: input.reporting,
-      nextRunAt: prepared.nextRunAt,
-    });
-    this.bus.publish({ type: "tasks.changed", agentId: prepared.agent.id }, personId);
+    const { agent, ...fields } = this.validateCreateTask(agentId, input, now, personId);
+    const task = this.store.createScheduledTask({ personId, agentId: agent.id, ...fields, reporting: input.reporting });
+    this.bus.publish({ type: "tasks.changed", agentId: agent.id }, personId);
     return publicScheduledTask(task);
   }
 
-  /** Validates updateTask input without writing anything to disk. */
+  /** Validates updateTask input without writing anything to disk, and returns the task's new fields. */
   validateUpdateTask(
     id: string,
     input: UpdateScheduledTaskRequest,
     now = Date.now(),
     personId = DEFAULT_PERSON_ID,
-  ): void {
-    this.prepareUpdateTask(id, input, now, personId);
-  }
-
-  private prepareUpdateTask(
-    id: string,
-    input: UpdateScheduledTaskRequest,
-    now: number,
-    personId: string,
   ) {
     const current = this.store.getScheduledTask(id);
     if (!current || current.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
@@ -270,21 +231,9 @@ export class Scheduler {
     now = Date.now(),
     personId = DEFAULT_PERSON_ID,
   ): ScheduledTask {
-    const prepared = this.prepareUpdateTask(id, input, now, personId);
-    const updated = this.store.updateScheduledTask(id, {
-      name: prepared.name,
-      prompt: prepared.prompt,
-      script: prepared.script,
-      schedule: prepared.schedule,
-      enabled: prepared.enabled,
-      harness: prepared.harness,
-      model: prepared.model,
-      effort: prepared.effort,
-      fast: prepared.fast,
-      reporting: input.reporting,
-      nextRunAt: prepared.nextRunAt,
-    })!;
-    this.bus.publish({ type: "tasks.changed", agentId: updated.agentId }, prepared.current.personId);
+    const { current, ...fields } = this.validateUpdateTask(id, input, now, personId);
+    const updated = this.store.updateScheduledTask(id, { ...fields, reporting: input.reporting })!;
+    this.bus.publish({ type: "tasks.changed", agentId: updated.agentId }, current.personId);
     return publicScheduledTask(updated);
   }
 
@@ -378,6 +327,7 @@ export class Scheduler {
       this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
       return updated;
     };
+    const noThread = (stored: StoredScheduledTask) => ({ task: publicScheduledTask(stored), thread: null });
 
     this.activeRuns.add(task.id);
     // From here on, every exit clears the active run, unless a watcher takes it over.
@@ -399,17 +349,16 @@ export class Scheduler {
         const last = draft && threadId ? this.store.listMessages(threadId).at(-1) : undefined;
         if (threadId && last?.role === "assistant" && last.status === "complete") {
           this.finishRun(task, threadId, last, start.batch);
-          return { task: publicScheduledTask(this.store.getScheduledTask(task.id)!), thread: null };
+          return noThread(this.store.getScheduledTask(task.id)!);
         }
         if (start.batch.attempts >= MAX_SUMMARY_ATTEMPTS) {
           // Skishes stopped during the last attempt, so this batch has no attempts left.
           if (threadId) {
             this.finishRun(task, threadId, null, start.batch);
-            return { task: publicScheduledTask(this.store.getScheduledTask(task.id)!), thread: null };
+            return noThread(this.store.getScheduledTask(task.id)!);
           }
           this.store.updateScheduledBatch(start.batch.id, { status: "failed", nextAttemptAt: null }, now);
-          const failed = record({ lastRunStatus: "failed", lastRunError: gaveUp(start.batch.lastError) })!;
-          return { task: publicScheduledTask(failed), thread: null };
+          return noThread(record({ lastRunStatus: "failed", lastRunError: gaveUp(start.batch.lastError) })!);
         }
         batch = beginAttempt(start.batch);
       }
@@ -421,16 +370,14 @@ export class Scheduler {
         record({ lastRunAt: now, lastRunThreadId: null, lastRunStatus: "running", lastRunError: null });
         const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
         if (outcome.status !== "complete") {
-          const ended = record({ lastRunStatus: outcome.status, lastRunError: outcome.error })!;
-          return { task: publicScheduledTask(ended), thread: null };
+          return noThread(record({ lastRunStatus: outcome.status, lastRunError: outcome.error })!);
         }
         const scriptOutput = outcome.stdout.trim();
 
         // Script-only task OR script-gated task whose check script exited quietly with no output:
         // finish cleanly with zero AI calls and zero Inbox clutter.
         if (!task.prompt || !scriptOutput) {
-          const completed = record({ lastRunStatus: "complete", lastRunError: null })!;
-          return { task: publicScheduledTask(completed), thread: null };
+          return noThread(record({ lastRunStatus: "complete", lastRunError: null })!);
         }
         // Save what the script found before asking for a summary. The script may already have
         // marked it as seen, so a failed summary must not lose it.
@@ -441,8 +388,7 @@ export class Scheduler {
           now,
         });
         if (this.stopping.signal.aborted) {
-          const interrupted = record({ lastRunStatus: "interrupted", lastRunError: SHUTTING_DOWN })!;
-          return { task: publicScheduledTask(interrupted), thread: null };
+          return noThread(record({ lastRunStatus: "interrupted", lastRunError: SHUTTING_DOWN })!);
         }
         batch = beginAttempt(saved);
       }
@@ -585,20 +531,20 @@ export class Scheduler {
     if (runner.kind === "refused") return { status: "failed", error: runner.reason };
     let tokenHandle: { token: string; end: () => void } | null = null;
     let confined: Awaited<ReturnType<typeof startConfinedScript>> | undefined;
+    const { runTokens, getServerUrl, skishesHome, handleScriptTool: handleMessage } = this.scriptOptions;
     try {
-      const serverUrl = this.getServerUrl?.() ?? null;
-      tokenHandle = this.runTokens && serverUrl ? this.runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
+      const serverUrl = getServerUrl?.() ?? null;
+      tokenHandle = runTokens && serverUrl ? runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
       if (runner.kind !== "unsandboxed") {
-        const handleMessage = this.scriptOptions.handleScriptTool;
-        if (!this.skishesHome || !tokenHandle || !handleMessage) {
+        if (!skishesHome || !tokenHandle || !handleMessage) {
           throw new Error("The script sandbox is unavailable.");
         }
         confined = await startConfinedScript(runner, {
-          workspace, skishesHome: this.skishesHome, personId, agentId, script,
+          workspace, skishesHome, personId, agentId, script,
           token: tokenHandle.token, handleMessage,
         });
       }
-      const binDir = !confined && this.skishesHome ? ensureSkishesBinShim(this.skishesHome) : null;
+      const binDir = !confined && skishesHome ? ensureSkishesBinShim(skishesHome) : null;
       const executablePath = process.env.PATH || "/usr/bin:/bin";
       const proc = Bun.spawn(confined?.command ?? ["/bin/sh", "-c", script], {
         cwd: workspace,
