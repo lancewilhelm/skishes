@@ -942,13 +942,7 @@ async function streamResponse(
           for (let index = turn.length - 1; index >= roundStart; index--) {
             if (turn[index]?.type === "function_call") turn.splice(index, 1);
           }
-          let lastMessageIndex = -1;
-          for (let index = turn.length - 1; index >= roundStart; index--) {
-            if (turn[index]?.type === "message") {
-              lastMessageIndex = index;
-              break;
-            }
-          }
+          const lastMessageIndex = turn.findLastIndex((item, index) => index >= roundStart && item.type === "message");
           for (let index = turn.length - 1; index >= roundStart; index--) {
             if (turn[index]?.type === "reasoning" && index > lastMessageIndex) turn.splice(index, 1);
           }
@@ -1278,17 +1272,7 @@ export function classifyHttpFailure(
     return "compact_overflow";
   }
   if (error.code && NON_RETRYABLE_CODES.has(error.code)) return "fail";
-  if (
-    error.status === 408 ||
-    error.status === 409 ||
-    error.status === 500 ||
-    error.status === 502 ||
-    error.status === 503 ||
-    error.status === 504 ||
-    error.status === 529
-  ) {
-    return "retry";
-  }
+  if ([408, 409, 500, 502, 503, 504, 529].includes(error.status)) return "retry";
   if (error.status === 429) {
     if (isApiProvider) return /insufficient_quota|quota|billing|credit/i.test(error.body) ? "fail" : "retry";
     return isChatGptRateLimit(error.code, error.body) ? "retry" : "fail";
@@ -1522,7 +1506,7 @@ export function chatGptUsage(body: unknown, checkedAt: number): ProviderUsage | 
     windows.push({
       id: key === "primary_window" ? "primary" : "secondary",
       label: minutes ? windowLabel(minutes) : key === "primary_window" ? "Primary" : "Secondary",
-      usedPercent: clampPercent(window.used_percent),
+      usedPercent: Math.max(0, Math.min(100, window.used_percent)),
       ...(typeof window.reset_at === "number" && window.reset_at > 0 ? { resetsAt: window.reset_at * 1000 } : {}),
       ...(minutes ? { windowMinutes: minutes } : {}),
     });
@@ -1540,8 +1524,4 @@ function windowLabel(minutes: number): string {
   if (days >= 1 && Number.isInteger(days)) return `${days}-day`;
   const hours = Math.round(minutes / 60);
   return hours >= 1 ? `${hours}-hour` : `${minutes}-minute`;
-}
-
-function clampPercent(value: number): number {
-  return Math.max(0, Math.min(100, value));
 }
