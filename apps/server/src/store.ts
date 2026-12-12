@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import {
   DEFAULT_COMPACTION_SETTINGS,
@@ -141,14 +141,16 @@ export interface StoredMessageMeta extends MessageStats {
 const NOT_SUMMARY = "(card IS NULL OR json_extract(card, '$.kind') != 'summary')";
 /** The most characters of a thread's latest message that a summary carries, for the sidebar preview. */
 const LAST_MESSAGE_LENGTH = 200;
-/** The columns that every thread summary adds to `threads`, for a query that names the table `t`. */
 const LATEST_MESSAGE = `FROM messages m WHERE m.thread_id = t.id AND m.text != '' AND ${NOT_SUMMARY} ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`;
-const THREAD_EXTRAS = `(SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+/** Selects thread summaries from `threads`, named `t`: every column, and the columns that every summary adds. */
+const THREAD_SELECT = `SELECT t.*,
+  (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
   (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
   (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text,
   CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
-    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id`;
+    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id
+  FROM threads t`;
 
 interface ThreadRow {
   id: string;
@@ -449,6 +451,17 @@ export class Store {
 
   close(): void {
     this.db.close();
+  }
+
+  /** Runs a query and maps each row that it returns. */
+  private all<Row, T>(sql: string, params: SQLQueryBindings, map: (row: Row) => T): T[] {
+    return (this.db.query(sql).all(params) as Row[]).map(map);
+  }
+
+  /** Runs a query and maps its first row, or returns null when it returns none. */
+  private one<Row, T>(sql: string, params: SQLQueryBindings, map: (row: Row) => T): T | null {
+    const row = this.db.query(sql).get(params) as Row | null;
+    return row ? map(row) : null;
   }
 
   private migrate(): void {
@@ -1244,10 +1257,11 @@ export class Store {
 
   /** The person's feed with an agent, if it exists. */
   findFeed(personId: string, agentId: string): StoredThread | null {
-    const row = this.db
-      .query("SELECT id FROM threads WHERE person_id = $personId AND agent_id = $agentId AND source = 'feed'")
-      .get({ personId, agentId }) as { id: string } | null;
-    return row ? this.getThread(row.id) : null;
+    return this.one(
+      "SELECT id FROM threads WHERE person_id = $personId AND agent_id = $agentId AND source = 'feed'",
+      { personId, agentId },
+      (row: { id: string }) => this.getThread(row.id),
+    );
   }
 
   /**
@@ -1273,46 +1287,32 @@ export class Store {
    * while it waits for them.
    */
   listOpenThreads(personId: string, agentId: string, limit: number): StoredThread[] {
-    const rows = this.db
-      .query(
-        `SELECT * FROM (
-           SELECT t.*,
-             ${THREAD_EXTRAS}
-           FROM threads t
-           WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
-             AND t.settled_at IS NULL AND t.source != 'feed'
-         )
-         WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
-         ORDER BY updated_at DESC
-         LIMIT $limit`,
-      )
-      .all({ personId, agentId, limit }) as ThreadRow[];
-    return rows.map(toThread);
+    return this.all(
+      `SELECT * FROM (
+         ${THREAD_SELECT}
+         WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
+           AND t.settled_at IS NULL AND t.source != 'feed'
+       )
+       WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
+       ORDER BY updated_at DESC
+       LIMIT $limit`,
+      { personId, agentId, limit },
+      toThread,
+    );
   }
 
   listThreads(personId = DEFAULT_PERSON_ID): StoredThread[] {
-    const rows = this.db
-      .query(
-        `SELECT t.*,
-           ${THREAD_EXTRAS}
-         FROM threads t
-         WHERE t.person_id = $personId AND t.report_draft = 0
-         ORDER BY t.updated_at DESC`,
-      )
-      .all({ personId }) as ThreadRow[];
-    return rows.map(toThread);
+    return this.all(
+      `${THREAD_SELECT}
+       WHERE t.person_id = $personId AND t.report_draft = 0
+       ORDER BY t.updated_at DESC`,
+      { personId },
+      toThread,
+    );
   }
 
   getThread(id: string): StoredThread | null {
-    const row = this.db
-      .query(
-        `SELECT t.*,
-           ${THREAD_EXTRAS}
-         FROM threads t
-         WHERE t.id = $id`,
-      )
-      .get({ id }) as ThreadRow | null;
-    return row ? toThread(row) : null;
+    return this.one(`${THREAD_SELECT} WHERE t.id = $id`, { id }, toThread);
   }
 
   /** Makes a draft available to the person once, including any pending decision. */
@@ -1457,19 +1457,15 @@ export class Store {
   }
 
   listThreadsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): StoredThread[] {
-    return (
-      this.db
-        .query("SELECT * FROM threads WHERE person_id = $personId AND agent_id = $agentId")
-        .all({ personId, agentId }) as ThreadRow[]
-    ).map(toThread);
+    return this.all(
+      "SELECT * FROM threads WHERE person_id = $personId AND agent_id = $agentId",
+      { personId, agentId },
+      toThread,
+    );
   }
 
   listThreadsForPerson(personId: string): StoredThread[] {
-    return (
-      this.db
-        .query("SELECT * FROM threads WHERE person_id = $personId")
-        .all({ personId }) as ThreadRow[]
-    ).map(toThread);
+    return this.all("SELECT * FROM threads WHERE person_id = $personId", { personId }, toThread);
   }
 
   deleteThread(id: string): boolean {
@@ -1599,27 +1595,29 @@ export class Store {
    * oldest answer first, with each answer's text.
    */
   reactionsSinceLastMessage(threadId: string): Array<{ reaction: string; text: string; card: MessageCard | null }> {
-    const rows = this.db
-      .query(
-        `SELECT reaction, text, card FROM messages
-         WHERE thread_id = $threadId AND role IN ('assistant', 'card') AND reaction IS NOT NULL
-           AND reacted_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
-         ORDER BY created_at, rowid`,
-      )
-      .all({ threadId }) as Array<{ reaction: string; text: string; card: string | null }>;
-    return rows.map((row) => ({ reaction: row.reaction, text: row.text, card: parseMessageCard(row.card) }));
+    return this.all(
+      `SELECT reaction, text, card FROM messages
+       WHERE thread_id = $threadId AND role IN ('assistant', 'card') AND reaction IS NOT NULL
+         AND reacted_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
+       ORDER BY created_at, rowid`,
+      { threadId },
+      (row: { reaction: string; text: string; card: string | null }) => ({
+        reaction: row.reaction,
+        text: row.text,
+        card: parseMessageCard(row.card),
+      }),
+    );
   }
 
   /** The person's newest message before a message in the same thread. */
   userMessageBefore(threadId: string, messageId: string): Message | null {
-    const row = this.db
-      .query(
-        `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'user'
-           AND rowid < (SELECT rowid FROM messages WHERE id = $messageId AND thread_id = $threadId)
-         ORDER BY rowid DESC LIMIT 1`,
-      )
-      .get({ threadId, messageId }) as MessageRow | null;
-    return row ? toMessage(row, []) : null;
+    return this.one(
+      `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'user'
+         AND rowid < (SELECT rowid FROM messages WHERE id = $messageId AND thread_id = $threadId)
+       ORDER BY rowid DESC LIMIT 1`,
+      { threadId, messageId },
+      (row: MessageRow) => toMessage(row, []),
+    );
   }
 
   /** Reads the full stored metadata (including raw provider usage) for one message. */
@@ -1642,21 +1640,16 @@ export class Store {
     const rows = this.db
       .query("SELECT * FROM messages WHERE thread_id = $threadId ORDER BY created_at, rowid")
       .all({ threadId }) as MessageRow[];
-    const byMessage = new Map<string, Attachment[]>();
-    for (const attachment of this.listAttachmentsForThread(threadId)) {
-      if (!attachment.messageId) continue;
-      const list = byMessage.get(attachment.messageId) ?? [];
-      list.push(publicAttachment(attachment));
-      byMessage.set(attachment.messageId, list);
-    }
+    const byMessage = attachmentsByMessage(this.listAttachmentsForThread(threadId));
     return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
   }
 
   listVoiceCallMessages(threadId: string, voiceCallId: string): Message[] {
-    const rows = this.db.query(
+    return this.all(
       `SELECT * FROM messages WHERE thread_id = $threadId AND voice_call_id = $voiceCallId ORDER BY created_at, rowid`,
-    ).all({ threadId, voiceCallId }) as MessageRow[];
-    return rows.map((row) => toMessage(row, this.listAttachmentsForMessage(row.id).map(publicAttachment)));
+      { threadId, voiceCallId },
+      (row: MessageRow) => toMessage(row, this.listAttachmentsForMessage(row.id).map(publicAttachment)),
+    );
   }
 
   /** Counts a thread's messages, and how many of them the person wrote. */
@@ -1709,13 +1702,12 @@ export class Store {
 
   /** The newest summary card in a thread, which marks its latest compaction. */
   latestSummary(threadId: string): Message | null {
-    const row = this.db
-      .query(
-        `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary'
-         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-      )
-      .get({ threadId }) as MessageRow | null;
-    return row ? toMessage(row, []) : null;
+    return this.one(
+      `SELECT * FROM messages WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary'
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      { threadId },
+      (row: MessageRow) => toMessage(row, []),
+    );
   }
 
   /**
@@ -1723,22 +1715,21 @@ export class Store {
    * card, oldest first: what the next summary has to cover. Leaves out other summary cards.
    */
   messagesSinceSummary(threadId: string): Array<Pick<Message, "role" | "text" | "createdAt" | "activities">> {
-    const rows = this.db
-      .query(
-        `SELECT role, text, activities, created_at FROM messages
-         WHERE thread_id = $threadId AND (text != '' OR (activities IS NOT NULL AND activities != '[]'))
-           AND status != 'streaming' AND ${NOT_SUMMARY}
-           AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
-                        WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary')
-         ORDER BY created_at, rowid`,
-      )
-      .all({ threadId }) as Array<{ role: MessageRole; text: string; activities: string | null; created_at: number }>;
-    return rows.map((row) => ({
-      role: row.role,
-      text: row.text,
-      createdAt: row.created_at,
-      activities: row.activities ? (JSON.parse(row.activities) as Activity[]) : [],
-    }));
+    return this.all(
+      `SELECT role, text, activities, created_at FROM messages
+       WHERE thread_id = $threadId AND (text != '' OR (activities IS NOT NULL AND activities != '[]'))
+         AND status != 'streaming' AND ${NOT_SUMMARY}
+         AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
+                      WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary')
+       ORDER BY created_at, rowid`,
+      { threadId },
+      (row: { role: MessageRole; text: string; activities: string | null; created_at: number }) => ({
+        role: row.role,
+        text: row.text,
+        createdAt: row.created_at,
+        activities: row.activities ? (JSON.parse(row.activities) as Activity[]) : [],
+      }),
+    );
   }
 
   /**
@@ -1747,17 +1738,16 @@ export class Store {
    * it, and the card that it belongs to tells the agent about it.
    */
   listCardsSinceLastAnswer(threadId: string): Message[] {
-    const rows = this.db
-      .query(
-        `SELECT * FROM messages
-         WHERE thread_id = $threadId AND role = 'card' AND ${NOT_SUMMARY}
-           AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
-                        WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete'
-                          AND posted_from IS NULL)
-         ORDER BY created_at, rowid`,
-      )
-      .all({ threadId }) as MessageRow[];
-    return rows.map((row) => toMessage(row, []));
+    return this.all(
+      `SELECT * FROM messages
+       WHERE thread_id = $threadId AND role = 'card' AND ${NOT_SUMMARY}
+         AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
+                      WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete'
+                        AND posted_from IS NULL)
+       ORDER BY created_at, rowid`,
+      { threadId },
+      (row: MessageRow) => toMessage(row, []),
+    );
   }
 
   /**
@@ -1799,12 +1789,7 @@ export class Store {
          ORDER BY created_at, rowid`,
       )
       .all({ ids: JSON.stringify(page.map((row) => row.id)) }) as AttachmentRow[];
-    const byMessage = new Map<string, Attachment[]>();
-    for (const row of attachments) {
-      const list = byMessage.get(row.message_id!) ?? [];
-      list.push(publicAttachment(toAttachment(row)));
-      byMessage.set(row.message_id!, list);
-    }
+    const byMessage = attachmentsByMessage(attachments.map(toAttachment));
     return { messages: page.map((row) => toMessage(row, byMessage.get(row.id) ?? [])), hasEarlier };
   }
 
@@ -1814,51 +1799,8 @@ export class Store {
     rawQuery: string,
     options: { limit?: number; excludeThreadId?: string; personId?: string } = {},
   ): ConversationSearchHit[] {
-    const ftsQuery = buildFtsQuery(rawQuery);
-    if (!ftsQuery) return [];
-    const limit = Math.max(1, Math.min(25, options.limit ?? 10));
-    const excludeThreadId = options.excludeThreadId ?? null;
-    const personId = options.personId ?? DEFAULT_PERSON_ID;
-    const rows = this.db
-      .query(
-        `SELECT
-           m.id AS message_id,
-           m.thread_id,
-           t.title AS thread_title,
-           t.source AS thread_source,
-           m.role,
-           snippet(messages_fts, 0, '[', ']', '…', 24) AS snippet,
-           m.created_at
-         FROM messages_fts
-         JOIN messages m ON m.rowid = messages_fts.rowid
-         JOIN threads t ON t.id = m.thread_id
-         WHERE messages_fts MATCH $ftsQuery
-           AND t.person_id = $personId
-           AND t.agent_id = $agentId
-           AND t.report_draft = 0
-           AND m.status != 'streaming'
-           AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
-         ORDER BY bm25(messages_fts), m.created_at DESC
-         LIMIT $limit`,
-      )
-      .all({ ftsQuery, personId, agentId, excludeThreadId, limit }) as Array<{
-      message_id: string;
-      thread_id: string;
-      thread_title: string;
-      thread_source: ThreadSource;
-      role: MessageRole;
-      snippet: string;
-      created_at: number;
-    }>;
-    return rows.map((row) => ({
-      threadId: row.thread_id,
-      threadTitle: row.thread_title,
-      threadSource: toThreadSource(row.thread_source),
-      messageId: row.message_id,
-      role: row.role,
-      snippet: row.snippet,
-      createdAt: row.created_at,
-    }));
+    const hits = this.searchMessagesForPerson(options.personId ?? DEFAULT_PERSON_ID, rawQuery, { ...options, agentId });
+    return hits.map(({ agentId: _agentId, ...hit }) => hit);
   }
 
   /** Searches past messages across one person's agents (or one named agent) with SQLite FTS5. */
@@ -1872,49 +1814,48 @@ export class Store {
     const limit = Math.max(1, Math.min(25, options.limit ?? 10));
     const agentId = options.agentId ?? null;
     const excludeThreadId = options.excludeThreadId ?? null;
-    const rows = this.db
-      .query(
-        `SELECT
-           t.agent_id,
-           m.id AS message_id,
-           m.thread_id,
-           t.title AS thread_title,
-           t.source AS thread_source,
-           m.role,
-           snippet(messages_fts, 0, '[', ']', '…', 24) AS snippet,
-           m.created_at
-         FROM messages_fts
-         JOIN messages m ON m.rowid = messages_fts.rowid
-         JOIN threads t ON t.id = m.thread_id
-         WHERE messages_fts MATCH $ftsQuery
-           AND t.person_id = $personId
-           AND ($agentId IS NULL OR t.agent_id = $agentId)
-           AND t.report_draft = 0
-           AND m.status != 'streaming'
-           AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
-         ORDER BY bm25(messages_fts), m.created_at DESC
-         LIMIT $limit`,
-      )
-      .all({ ftsQuery, personId, agentId, excludeThreadId, limit }) as Array<{
-      agent_id: string;
-      message_id: string;
-      thread_id: string;
-      thread_title: string;
-      thread_source: ThreadSource;
-      role: MessageRole;
-      snippet: string;
-      created_at: number;
-    }>;
-    return rows.map((row) => ({
-      agentId: row.agent_id,
-      threadId: row.thread_id,
-      threadTitle: row.thread_title,
-      threadSource: toThreadSource(row.thread_source),
-      messageId: row.message_id,
-      role: row.role,
-      snippet: row.snippet,
-      createdAt: row.created_at,
-    }));
+    return this.all(
+      `SELECT
+         t.agent_id,
+         m.id AS message_id,
+         m.thread_id,
+         t.title AS thread_title,
+         t.source AS thread_source,
+         m.role,
+         snippet(messages_fts, 0, '[', ']', '…', 24) AS snippet,
+         m.created_at
+       FROM messages_fts
+       JOIN messages m ON m.rowid = messages_fts.rowid
+       JOIN threads t ON t.id = m.thread_id
+       WHERE messages_fts MATCH $ftsQuery
+         AND t.person_id = $personId
+         AND ($agentId IS NULL OR t.agent_id = $agentId)
+         AND t.report_draft = 0
+         AND m.status != 'streaming'
+         AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
+       ORDER BY bm25(messages_fts), m.created_at DESC
+       LIMIT $limit`,
+      { ftsQuery, personId, agentId, excludeThreadId, limit },
+      (row: {
+        agent_id: string;
+        message_id: string;
+        thread_id: string;
+        thread_title: string;
+        thread_source: ThreadSource;
+        role: MessageRole;
+        snippet: string;
+        created_at: number;
+      }) => ({
+        agentId: row.agent_id,
+        threadId: row.thread_id,
+        threadTitle: row.thread_title,
+        threadSource: toThreadSource(row.thread_source),
+        messageId: row.message_id,
+        role: row.role,
+        snippet: row.snippet,
+        createdAt: row.created_at,
+      }),
+    );
   }
 
   /** Lists recent visible threads across one person's agents for fleet auditing. */
@@ -1926,52 +1867,51 @@ export class Store {
     const agentId = options.agentId ?? null;
     const source = options.source ?? null;
     const sinceMs = options.sinceMs ?? null;
-    const rows = this.db
-      .query(
-        `SELECT
-           t.id,
-           t.agent_id,
-           t.title,
-           t.source,
-           t.task_id,
-           t.settled_at,
-           t.status,
-           t.created_at,
-           t.updated_at,
-           (SELECT COUNT(*) FROM messages m WHERE m.thread_id = t.id AND ${NOT_SUMMARY}) AS message_count
-         FROM threads t
-         WHERE t.person_id = $personId
-           AND t.report_draft = 0
-           AND ($agentId IS NULL OR t.agent_id = $agentId)
-           AND ($source IS NULL OR t.source = $source)
-           AND ($sinceMs IS NULL OR t.updated_at >= $sinceMs)
-         ORDER BY t.updated_at DESC
-         LIMIT $limit`,
-      )
-      .all({ personId, agentId, source, sinceMs, limit }) as Array<{
-      id: string;
-      agent_id: string;
-      title: string;
-      source: ThreadSource;
-      task_id: string | null;
-      settled_at: number | null;
-      status: ThreadStatus;
-      created_at: number;
-      updated_at: number;
-      message_count: number;
-    }>;
-    return rows.map((row) => ({
-      id: row.id,
-      agentId: row.agent_id,
-      title: row.title,
-      source: toThreadSource(row.source),
-      taskId: row.task_id,
-      settled: row.settled_at !== null,
-      status: row.status,
-      messageCount: row.message_count,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    return this.all(
+      `SELECT
+         t.id,
+         t.agent_id,
+         t.title,
+         t.source,
+         t.task_id,
+         t.settled_at,
+         t.status,
+         t.created_at,
+         t.updated_at,
+         (SELECT COUNT(*) FROM messages m WHERE m.thread_id = t.id AND ${NOT_SUMMARY}) AS message_count
+       FROM threads t
+       WHERE t.person_id = $personId
+         AND t.report_draft = 0
+         AND ($agentId IS NULL OR t.agent_id = $agentId)
+         AND ($source IS NULL OR t.source = $source)
+         AND ($sinceMs IS NULL OR t.updated_at >= $sinceMs)
+       ORDER BY t.updated_at DESC
+       LIMIT $limit`,
+      { personId, agentId, source, sinceMs, limit },
+      (row: {
+        id: string;
+        agent_id: string;
+        title: string;
+        source: ThreadSource;
+        task_id: string | null;
+        settled_at: number | null;
+        status: ThreadStatus;
+        created_at: number;
+        updated_at: number;
+        message_count: number;
+      }) => ({
+        id: row.id,
+        agentId: row.agent_id,
+        title: row.title,
+        source: toThreadSource(row.source),
+        taskId: row.task_id,
+        settled: row.settled_at !== null,
+        status: row.status,
+        messageCount: row.message_count,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }),
+    );
   }
 
   /** Lists non-streaming assistant turns since a timestamp across one person's agents, including quiet scheduled runs. */
@@ -1980,56 +1920,55 @@ export class Store {
     sinceMs: number,
     agentId?: string,
   ): FleetAssistantTurnRow[] {
-    const rows = this.db
-      .query(
-        `SELECT
-           t.agent_id,
-           m.thread_id,
-           t.source,
-           t.task_id,
-           t.report_draft,
-           m.status,
-           m.harness,
-           m.model,
-           m.meta,
-           m.created_at
-         FROM messages m
-         JOIN threads t ON t.id = m.thread_id
-         WHERE t.person_id = $personId
-           AND m.role = 'assistant'
-           AND m.posted_from IS NULL
-           AND m.status != 'streaming'
-           AND m.created_at >= $sinceMs
-           AND ($agentId IS NULL OR t.agent_id = $agentId)
-         ORDER BY m.created_at DESC`,
-      )
-      .all({ personId, sinceMs, agentId: agentId ?? null }) as Array<{
-      agent_id: string;
-      thread_id: string;
-      source: ThreadSource;
-      task_id: string | null;
-      report_draft: number;
-      status: MessageStatus;
-      harness: string | null;
-      model: string | null;
-      meta: string | null;
-      created_at: number;
-    }>;
-    return rows.map((row) => {
-      const meta = parseMessageMeta(row.meta);
-      return {
-        agentId: row.agent_id,
-        threadId: row.thread_id,
-        source: toThreadSource(row.source),
-        taskId: row.task_id,
-        reportDraft: row.report_draft === 1,
-        status: row.status,
-        harness: row.harness,
-        model: row.model,
-        stats: meta ? publicMessageStats(meta) : null,
-        createdAt: row.created_at,
-      };
-    });
+    return this.all(
+      `SELECT
+         t.agent_id,
+         m.thread_id,
+         t.source,
+         t.task_id,
+         t.report_draft,
+         m.status,
+         m.harness,
+         m.model,
+         m.meta,
+         m.created_at
+       FROM messages m
+       JOIN threads t ON t.id = m.thread_id
+       WHERE t.person_id = $personId
+         AND m.role = 'assistant'
+         AND m.posted_from IS NULL
+         AND m.status != 'streaming'
+         AND m.created_at >= $sinceMs
+         AND ($agentId IS NULL OR t.agent_id = $agentId)
+       ORDER BY m.created_at DESC`,
+      { personId, sinceMs, agentId: agentId ?? null },
+      (row: {
+        agent_id: string;
+        thread_id: string;
+        source: ThreadSource;
+        task_id: string | null;
+        report_draft: number;
+        status: MessageStatus;
+        harness: string | null;
+        model: string | null;
+        meta: string | null;
+        created_at: number;
+      }) => {
+        const meta = parseMessageMeta(row.meta);
+        return {
+          agentId: row.agent_id,
+          threadId: row.thread_id,
+          source: toThreadSource(row.source),
+          taskId: row.task_id,
+          reportDraft: row.report_draft === 1,
+          status: row.status,
+          harness: row.harness,
+          model: row.model,
+          stats: meta ? publicMessageStats(meta) : null,
+          createdAt: row.created_at,
+        };
+      },
+    );
   }
 
   createAttachment(input: {
@@ -2041,23 +1980,7 @@ export class Store {
     sizeBytes: number;
     storagePath: string;
   }): StoredAttachment {
-    const createdAt = Date.now();
-    this.db
-      .query(
-        `INSERT INTO attachments (id, thread_id, message_id, name, mime_type, size_bytes, storage_path, created_at)
-         VALUES ($id, $threadId, $messageId, $name, $mimeType, $sizeBytes, $storagePath, $createdAt)`,
-      )
-      .run({
-        id: input.id,
-        threadId: input.threadId,
-        messageId: input.messageId,
-        name: input.name,
-        mimeType: input.mimeType,
-        sizeBytes: input.sizeBytes,
-        storagePath: input.storagePath,
-        createdAt,
-      });
-    return {
+    const attachment: StoredAttachment = {
       id: input.id,
       threadId: input.threadId,
       messageId: input.messageId,
@@ -2066,15 +1989,19 @@ export class Store {
       sizeBytes: input.sizeBytes,
       url: attachmentUrl(input.id),
       storagePath: input.storagePath,
-      createdAt,
+      createdAt: Date.now(),
     };
+    this.db
+      .query(
+        `INSERT INTO attachments (id, thread_id, message_id, name, mime_type, size_bytes, storage_path, created_at)
+         VALUES ($id, $threadId, $messageId, $name, $mimeType, $sizeBytes, $storagePath, $createdAt)`,
+      )
+      .run({ ...attachment });
+    return attachment;
   }
 
   getAttachment(id: string): StoredAttachment | null {
-    const row = this.db.query("SELECT * FROM attachments WHERE id = $id").get({ id }) as
-      | AttachmentRow
-      | null;
-    return row ? toAttachment(row) : null;
+    return this.one("SELECT * FROM attachments WHERE id = $id", { id }, toAttachment);
   }
 
   addUserMessage(
@@ -2101,35 +2028,36 @@ export class Store {
   }
 
   listAttachmentsForMessage(messageId: string): StoredAttachment[] {
-    const rows = this.db
-      .query("SELECT * FROM attachments WHERE message_id = $messageId ORDER BY created_at, rowid")
-      .all({ messageId }) as AttachmentRow[];
-    return rows.map(toAttachment);
+    return this.all(
+      "SELECT * FROM attachments WHERE message_id = $messageId ORDER BY created_at, rowid",
+      { messageId },
+      toAttachment,
+    );
   }
 
   listAttachmentsForThread(threadId: string): StoredAttachment[] {
-    const rows = this.db
-      .query("SELECT * FROM attachments WHERE thread_id = $threadId AND message_id IS NOT NULL ORDER BY created_at, rowid")
-      .all({ threadId }) as AttachmentRow[];
-    return rows.map(toAttachment);
+    return this.all(
+      "SELECT * FROM attachments WHERE thread_id = $threadId AND message_id IS NOT NULL ORDER BY created_at, rowid",
+      { threadId },
+      toAttachment,
+    );
   }
 
   /** Lists all files attached by one agent to its assistant replies, newest first. */
   listArtifactsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): AgentArtifact[] {
-    const rows = this.db
-      .query(
-        `SELECT a.*, t.title AS thread_title
-         FROM attachments a
-         JOIN messages m ON m.id = a.message_id
-         JOIN threads t ON t.id = a.thread_id
-         WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0 AND m.role = 'assistant'
-         ORDER BY a.created_at DESC, a.rowid DESC`,
-      )
-      .all({ personId, agentId }) as Array<AttachmentRow & { thread_title: string }>;
-    return rows.map((row) => ({
-      ...publicAttachment(toAttachment(row)),
-      threadTitle: row.thread_title,
-    }));
+    return this.all(
+      `SELECT a.*, t.title AS thread_title
+       FROM attachments a
+       JOIN messages m ON m.id = a.message_id
+       JOIN threads t ON t.id = a.thread_id
+       WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0 AND m.role = 'assistant'
+       ORDER BY a.created_at DESC, a.rowid DESC`,
+      { personId, agentId },
+      (row: AttachmentRow & { thread_title: string }) => ({
+        ...publicAttachment(toAttachment(row)),
+        threadTitle: row.thread_title,
+      }),
+    );
   }
 
   createScheduledTask(input: {
@@ -2181,63 +2109,35 @@ export class Store {
            $nextRunAt, NULL, NULL, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
-      .run({
-        id: task.id,
-        personId: task.personId,
-        agentId: task.agentId,
-        name: task.name,
-        prompt: task.prompt,
-        script: task.script,
-        schedule: JSON.stringify(task.schedule),
-        enabled: task.enabled ? 1 : 0,
-        harness: task.harness,
-        model: task.model,
-        effort: task.effort,
-        fast: task.fast ? 1 : 0,
-        reporting: task.reporting,
-        nextRunAt: task.nextRunAt,
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt,
-      });
+      .run({ ...task, schedule: JSON.stringify(task.schedule), enabled: task.enabled ? 1 : 0, fast: task.fast ? 1 : 0 });
     return task;
   }
 
   getScheduledTask(id: string): StoredScheduledTask | null {
-    const row = this.db.query("SELECT * FROM scheduled_tasks WHERE id = $id").get({ id }) as
-      | ScheduledTaskRow
-      | null;
-    return row ? toScheduledTask(row) : null;
+    return this.one("SELECT * FROM scheduled_tasks WHERE id = $id", { id }, toScheduledTask);
   }
 
   listScheduledTasks(agentId?: string, personId = DEFAULT_PERSON_ID): StoredScheduledTask[] {
-    const rows = agentId
-      ? (this.db
-          .query(
-            "SELECT * FROM scheduled_tasks WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, rowid",
-          )
-          .all({ personId, agentId }) as ScheduledTaskRow[])
-      : (this.db
-          .query("SELECT * FROM scheduled_tasks WHERE person_id = $personId ORDER BY created_at, rowid")
-          .all({ personId }) as ScheduledTaskRow[]);
-    return rows.map(toScheduledTask);
+    return this.all(
+      `SELECT * FROM scheduled_tasks WHERE person_id = $personId AND ($agentId IS NULL OR agent_id = $agentId)
+       ORDER BY created_at, rowid`,
+      { personId, agentId: agentId || null },
+      toScheduledTask,
+    );
   }
 
   listAllScheduledTasks(): StoredScheduledTask[] {
-    const rows = this.db
-      .query("SELECT * FROM scheduled_tasks ORDER BY created_at, rowid")
-      .all() as ScheduledTaskRow[];
-    return rows.map(toScheduledTask);
+    return this.all("SELECT * FROM scheduled_tasks ORDER BY created_at, rowid", {}, toScheduledTask);
   }
 
   listDueScheduledTasks(now: number): StoredScheduledTask[] {
-    const rows = this.db
-      .query(
-        `SELECT * FROM scheduled_tasks
-         WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= $now
-         ORDER BY next_run_at`,
-      )
-      .all({ now }) as ScheduledTaskRow[];
-    return rows.map(toScheduledTask);
+    return this.all(
+      `SELECT * FROM scheduled_tasks
+       WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= $now
+       ORDER BY next_run_at`,
+      { now },
+      toScheduledTask,
+    );
   }
 
   /**
@@ -2309,25 +2209,7 @@ export class Store {
            last_run_status = $lastRunStatus, last_run_error = $lastRunError, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({
-        id,
-        name: next.name,
-        prompt: next.prompt,
-        script: next.script,
-        schedule: JSON.stringify(next.schedule),
-        enabled: next.enabled ? 1 : 0,
-        harness: next.harness,
-        model: next.model,
-        effort: next.effort,
-        fast: next.fast ? 1 : 0,
-        reporting: next.reporting,
-        nextRunAt: next.nextRunAt,
-        lastRunAt: next.lastRunAt,
-        lastRunThreadId: next.lastRunThreadId,
-        lastRunStatus: next.lastRunStatus,
-        lastRunError: next.lastRunError,
-        updatedAt: next.updatedAt,
-      });
+      .run({ ...next, id, schedule: JSON.stringify(next.schedule), enabled: next.enabled ? 1 : 0, fast: next.fast ? 1 : 0 });
     return next;
   }
 
@@ -2358,41 +2240,31 @@ export class Store {
            $id, $taskId, $occurrenceAt, $message, $status, 0, $nextAttemptAt, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
-      .run({
-        id: batch.id,
-        taskId: batch.taskId,
-        occurrenceAt: batch.occurrenceAt,
-        message: batch.message,
-        status: batch.status,
-        nextAttemptAt: batch.nextAttemptAt,
-        createdAt: batch.createdAt,
-        updatedAt: batch.updatedAt,
-      });
+      .run({ ...batch });
     return batch;
   }
 
   getScheduledBatch(id: string): ScheduledBatch | null {
-    const row = this.db.query("SELECT * FROM scheduled_batches WHERE id = $id").get({ id }) as ScheduledBatchRow | null;
-    return row ? toScheduledBatch(row) : null;
+    return this.one("SELECT * FROM scheduled_batches WHERE id = $id", { id }, toScheduledBatch);
   }
 
   listScheduledBatches(taskId: string): ScheduledBatch[] {
-    const rows = this.db
-      .query("SELECT * FROM scheduled_batches WHERE task_id = $taskId ORDER BY occurrence_at")
-      .all({ taskId }) as ScheduledBatchRow[];
-    return rows.map(toScheduledBatch);
+    return this.all(
+      "SELECT * FROM scheduled_batches WHERE task_id = $taskId ORDER BY occurrence_at",
+      { taskId },
+      toScheduledBatch,
+    );
   }
 
   /** Pending batches whose next attempt is due, oldest first. */
   listDueScheduledBatches(now: number): ScheduledBatch[] {
-    const rows = this.db
-      .query(
-        `SELECT * FROM scheduled_batches
-         WHERE status = 'pending' AND next_attempt_at <= $now
-         ORDER BY next_attempt_at, occurrence_at`,
-      )
-      .all({ now }) as ScheduledBatchRow[];
-    return rows.map(toScheduledBatch);
+    return this.all(
+      `SELECT * FROM scheduled_batches
+       WHERE status = 'pending' AND next_attempt_at <= $now
+       ORDER BY next_attempt_at, occurrence_at`,
+      { now },
+      toScheduledBatch,
+    );
   }
 
   updateScheduledBatch(
@@ -2410,15 +2282,7 @@ export class Store {
            last_error = $lastError, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({
-        id,
-        status: next.status,
-        attempts: next.attempts,
-        nextAttemptAt: next.nextAttemptAt,
-        threadId: next.threadId,
-        lastError: next.lastError,
-        updatedAt: next.updatedAt,
-      });
+      .run({ ...next, id });
     return next;
   }
 
@@ -2455,12 +2319,9 @@ export class Store {
          )`,
       )
       .run({
+        ...input,
         id,
         personId,
-        agentId: input.agentId,
-        block: input.block,
-        text: input.text,
-        status: input.status,
         proposedAction: input.proposedAction ?? null,
         targetId: input.targetId ?? null,
         source: JSON.stringify(input.source),
@@ -2485,28 +2346,24 @@ export class Store {
   }
 
   getMemory(id: string): StoredMemoryEntry | null {
-    const row = this.db.query("SELECT * FROM memories WHERE id = $id").get({ id }) as MemoryRow | null;
-    return row ? toMemory(row) : null;
+    return this.one("SELECT * FROM memories WHERE id = $id", { id }, toMemory);
   }
 
   listMemories(agentId: string, status?: MemoryStatus, personId = DEFAULT_PERSON_ID): StoredMemoryEntry[] {
-    const rows = status
-      ? (this.db
-          .query(
-            "SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId AND status = $status ORDER BY created_at, rowid",
-          )
-          .all({ personId, agentId, status }) as MemoryRow[])
-      : (this.db
-          .query("SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, rowid")
-          .all({ personId, agentId }) as MemoryRow[]);
-    return rows.map(toMemory);
+    return this.all(
+      `SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId AND ($status IS NULL OR status = $status)
+       ORDER BY created_at, rowid`,
+      { personId, agentId, status: status || null },
+      toMemory,
+    );
   }
 
   listThreadProposals(threadId: string): StoredMemoryEntry[] {
-    const rows = this.db
-      .query("SELECT * FROM memories WHERE thread_id = $threadId AND status = 'proposed' ORDER BY created_at, rowid")
-      .all({ threadId }) as MemoryRow[];
-    return rows.map(toMemory);
+    return this.all(
+      "SELECT * FROM memories WHERE thread_id = $threadId AND status = 'proposed' ORDER BY created_at, rowid",
+      { threadId },
+      toMemory,
+    );
   }
 
   updateMemory(
@@ -2644,13 +2501,17 @@ export class Store {
 
   /** An app's versions, newest first. */
   listAppVersions(personId: string, agentId: string, slug: string): AppVersion[] {
-    const rows = this.db
-      .query(
-        `SELECT version, author, note, created_at FROM app_versions
-         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug ORDER BY version DESC`,
-      )
-      .all({ personId, agentId, slug }) as Array<{ version: number; author: AppVersion["author"]; note: string; created_at: number }>;
-    return rows.map((row) => ({ version: row.version, author: row.author, note: row.note, createdAt: row.created_at }));
+    return this.all(
+      `SELECT version, author, note, created_at FROM app_versions
+       WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug ORDER BY version DESC`,
+      { personId, agentId, slug },
+      (row: { version: number; author: AppVersion["author"]; note: string; created_at: number }) => ({
+        version: row.version,
+        author: row.author,
+        note: row.note,
+        createdAt: row.created_at,
+      }),
+    );
   }
 
   getAppVersionHtml(personId: string, agentId: string, slug: string, version: number): string | null {
@@ -2682,14 +2543,13 @@ export class Store {
 
   /** The records of one collection, oldest first: all of them, or one page. */
   listAppRecords(app: AppKey, collection: string, { offset = 0, limit = -1 } = {}): AppRecord[] {
-    const rows = this.db
-      .query(
-        `SELECT id, data, created_at, updated_at FROM app_records
-         WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection
-         ORDER BY created_at, rowid LIMIT $limit OFFSET $offset`,
-      )
-      .all({ ...app, collection, limit, offset }) as AppRecordRow[];
-    return rows.map(appRecord);
+    return this.all(
+      `SELECT id, data, created_at, updated_at FROM app_records
+       WHERE person_id = $personId AND agent_id = $agentId AND slug = $slug AND collection = $collection
+       ORDER BY created_at, rowid LIMIT $limit OFFSET $offset`,
+      { ...app, collection, limit, offset },
+      appRecord,
+    );
   }
 
   countAppRecords(app: AppKey, collection: string): number {
@@ -2810,7 +2670,7 @@ export class Store {
 
   /** Whether a one-time host step, such as a settings migration, already ran. */
   hostStepDone(key: string): boolean {
-    return this.db.query("SELECT 1 FROM host_settings WHERE key = $key").get({ key: `step:${key}` }) !== null;
+    return this.hostSetting(`step:${key}`) !== null;
   }
 
   markHostStepDone(key: string): void {
@@ -2820,56 +2680,53 @@ export class Store {
     ).run({ key: `step:${key}`, now: Date.now() });
   }
 
+  private hostSetting(key: string): string | null {
+    const row = this.db.query("SELECT value FROM host_settings WHERE key = $key").get({ key }) as { value: string } | null;
+    return row?.value ?? null;
+  }
+
+  private saveHostSetting(key: string, value: unknown): void {
+    this.db.query(
+      `INSERT INTO host_settings (key, value, updated_at) VALUES ($key, $value, $now)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    ).run({ key, value: JSON.stringify(value), now: Date.now() });
+  }
+
+  /** The saved settings over their defaults, or the defaults when none were saved or they do not parse. */
+  private hostSettings<T>(key: string, defaults: T): T {
+    const value = this.hostSetting(key);
+    if (value === null) return { ...defaults };
+    try {
+      return { ...defaults, ...(JSON.parse(value) as Partial<T>) };
+    } catch {
+      return { ...defaults };
+    }
+  }
+
   computersEnabled(): boolean {
-    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'agent_computers'").get() as { value: string } | null;
-    return row?.value === "true";
+    return this.hostSetting("agent_computers") === "true";
   }
 
   saveComputersEnabled(enabled: boolean): void {
-    this.db.query(
-      `INSERT INTO host_settings (key, value, updated_at) VALUES ('agent_computers', $value, $now)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ).run({ value: JSON.stringify(enabled), now: Date.now() });
+    this.saveHostSetting("agent_computers", enabled);
   }
 
   /** The owner's compaction settings, or the defaults when the owner never saved any. */
   getCompactionSettings(): CompactionSettings {
-    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'compaction'").get() as { value: string } | null;
-    if (!row) return { ...DEFAULT_COMPACTION_SETTINGS };
-    try {
-      return { ...DEFAULT_COMPACTION_SETTINGS, ...(JSON.parse(row.value) as Partial<CompactionSettings>) };
-    } catch {
-      return { ...DEFAULT_COMPACTION_SETTINGS };
-    }
+    return this.hostSettings("compaction", DEFAULT_COMPACTION_SETTINGS);
   }
 
   saveCompactionSettings(settings: CompactionSettings): void {
-    this.db
-      .query(
-        `INSERT INTO host_settings (key, value, updated_at) VALUES ('compaction', $value, $now)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run({ value: JSON.stringify(settings), now: Date.now() });
+    this.saveHostSetting("compaction", settings);
   }
 
   /** The owner's title settings, or the defaults (no title model) when the owner never saved any. */
   getTitleSettings(): TitleSettings {
-    const row = this.db.query("SELECT value FROM host_settings WHERE key = 'titles'").get() as { value: string } | null;
-    if (!row) return { ...DEFAULT_TITLE_SETTINGS };
-    try {
-      return { ...DEFAULT_TITLE_SETTINGS, ...(JSON.parse(row.value) as Partial<TitleSettings>) };
-    } catch {
-      return { ...DEFAULT_TITLE_SETTINGS };
-    }
+    return this.hostSettings("titles", DEFAULT_TITLE_SETTINGS);
   }
 
   saveTitleSettings(settings: TitleSettings): void {
-    this.db
-      .query(
-        `INSERT INTO host_settings (key, value, updated_at) VALUES ('titles', $value, $now)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run({ value: JSON.stringify(settings), now: Date.now() });
+    this.saveHostSetting("titles", settings);
   }
 
   /** The update settings, or the defaults (the given channel, checks off) when the owner never saved any. */
@@ -2892,10 +2749,11 @@ export class Store {
   }
 
   getLastAppliedUpdate(): { from: string; to: string; at: number } | null {
-    const row = this.db
-      .query("SELECT applied_from, applied_to, applied_at FROM update_settings WHERE id = 1 AND applied_to IS NOT NULL")
-      .get() as { applied_from: string; applied_to: string; applied_at: number } | null;
-    return row ? { from: row.applied_from, to: row.applied_to, at: row.applied_at } : null;
+    return this.one(
+      "SELECT applied_from, applied_to, applied_at FROM update_settings WHERE id = 1 AND applied_to IS NOT NULL",
+      {},
+      (row: { applied_from: string; applied_to: string; applied_at: number }) => ({ from: row.applied_from, to: row.applied_to, at: row.applied_at }),
+    );
   }
 
   recordAppliedUpdate(settings: UpdateSettings, from: string, to: string, at = Date.now()): void {
@@ -2934,26 +2792,12 @@ export class Store {
         `INSERT INTO pending_requests (id, person_id, kind, thread_id, message_id, agent_id, tool_name, title, payload, status, resolution_note, created_at, resolved_at)
          VALUES ($id, $personId, $kind, $threadId, $messageId, $agentId, $toolName, $title, $payload, 'pending', NULL, $createdAt, NULL)`,
       )
-      .run({
-        id: input.id,
-        personId,
-        kind: input.kind,
-        threadId: input.threadId,
-        messageId: input.messageId,
-        agentId: input.agentId,
-        toolName: input.toolName,
-        title: input.title,
-        payload: JSON.stringify(input.payload),
-        createdAt,
-      });
+      .run({ ...input, personId, payload: JSON.stringify(input.payload), createdAt });
     return this.getPendingRequest(input.id)!;
   }
 
   getPendingRequest(id: string): StoredPendingRequest | null {
-    const row = this.db
-      .query("SELECT * FROM pending_requests WHERE id = $id")
-      .get({ id }) as PendingRequestRow | null;
-    return row ? toPendingRequest(row) : null;
+    return this.one("SELECT * FROM pending_requests WHERE id = $id", { id }, toPendingRequest);
   }
 
   /**
@@ -2962,24 +2806,24 @@ export class Store {
    * that no message in the thread raised, such as one from a scheduled script.
    */
   listPendingRequestsForPage(threadId: string, messageIds: readonly string[], newest: boolean): StoredPendingRequest[] {
-    const rows = this.db
-      .query(
-        `SELECT * FROM pending_requests
-         WHERE thread_id = $threadId
-           AND (message_id IN (SELECT value FROM json_each($ids))
-             OR ($newest AND (status = 'pending' OR message_id IS NULL
-               OR message_id NOT IN (SELECT id FROM messages WHERE thread_id = $threadId))))
-         ORDER BY created_at ASC`,
-      )
-      .all({ threadId, ids: JSON.stringify(messageIds), newest: newest ? 1 : 0 }) as PendingRequestRow[];
-    return rows.map(toPendingRequest);
+    return this.all(
+      `SELECT * FROM pending_requests
+       WHERE thread_id = $threadId
+         AND (message_id IN (SELECT value FROM json_each($ids))
+           OR ($newest AND (status = 'pending' OR message_id IS NULL
+             OR message_id NOT IN (SELECT id FROM messages WHERE thread_id = $threadId))))
+       ORDER BY created_at ASC`,
+      { threadId, ids: JSON.stringify(messageIds), newest: newest ? 1 : 0 },
+      toPendingRequest,
+    );
   }
 
   listPendingRequestsForThread(threadId: string): StoredPendingRequest[] {
-    const rows = this.db
-      .query("SELECT * FROM pending_requests WHERE thread_id = $threadId ORDER BY created_at ASC")
-      .all({ threadId }) as PendingRequestRow[];
-    return rows.map(toPendingRequest);
+    return this.all(
+      "SELECT * FROM pending_requests WHERE thread_id = $threadId ORDER BY created_at ASC",
+      { threadId },
+      toPendingRequest,
+    );
   }
 
   resolvePendingRequest(
@@ -3016,10 +2860,11 @@ export class Store {
   // People, sessions, and invites
 
   listPeople(): StoredPerson[] {
-    const rows = this.db
-      .query("SELECT * FROM people ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, created_at ASC")
-      .all() as PersonRow[];
-    return rows.map(toPerson);
+    return this.all(
+      "SELECT * FROM people ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, created_at ASC",
+      {},
+      toPerson,
+    );
   }
 
   countPeople(): number {
@@ -3028,15 +2873,15 @@ export class Store {
   }
 
   getPerson(id: string): StoredPerson | null {
-    const row = this.db.query("SELECT * FROM people WHERE id = $id").get({ id }) as PersonRow | null;
-    return row ? toPerson(row) : null;
+    return this.one("SELECT * FROM people WHERE id = $id", { id }, toPerson);
   }
 
   getPersonByUsername(username: string): StoredPerson | null {
-    const row = this.db
-      .query("SELECT * FROM people WHERE username = $username COLLATE NOCASE")
-      .get({ username: username.trim() }) as PersonRow | null;
-    return row ? toPerson(row) : null;
+    return this.one(
+      "SELECT * FROM people WHERE username = $username COLLATE NOCASE",
+      { username: username.trim() },
+      toPerson,
+    );
   }
 
   createPerson(input: {
@@ -3052,15 +2897,7 @@ export class Store {
         `INSERT INTO people (id, username, name, role, password_hash, created_at, updated_at)
          VALUES ($id, $username, $name, $role, $passwordHash, $createdAt, $updatedAt)`,
       )
-      .run({
-        id: input.id,
-        username: input.username,
-        name: input.name,
-        role: input.role,
-        passwordHash: input.passwordHash ?? null,
-        createdAt: now,
-        updatedAt: now,
-      });
+      .run({ ...input, passwordHash: input.passwordHash ?? null, createdAt: now, updatedAt: now });
     return this.getPerson(input.id)!;
   }
 
@@ -3083,13 +2920,7 @@ export class Store {
         `UPDATE people SET username = $username, name = $name, password_hash = $passwordHash, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({
-        id,
-        username: nextUsername,
-        name: nextName,
-        passwordHash: nextHash,
-        updatedAt,
-      });
+      .run({ id, username: nextUsername, name: nextName, passwordHash: nextHash, updatedAt });
     return this.getPerson(id);
   }
 
@@ -3132,25 +2963,23 @@ export class Store {
         `INSERT INTO connections (id, person_id, agent_id, platform, enabled, linked_user_id, deliver_scheduled, created_at, updated_at)
          VALUES ($id, $personId, $agentId, $platform, 1, NULL, 0, $now, $now)`,
       )
-      .run({ id: connection.id, personId: input.personId, agentId: input.agentId, platform: input.platform, now });
+      .run({ ...connection, now });
     return connection;
   }
 
   getConnection(id: string): StoredConnection | null {
-    const row = this.db.query("SELECT * FROM connections WHERE id = $id").get({ id }) as ConnectionRow | null;
-    return row ? toConnection(row) : null;
+    return this.one("SELECT * FROM connections WHERE id = $id", { id }, toConnection);
   }
 
   /** Every connection, or one person's, or one agent's. */
   listConnections(filter: { personId?: string; agentId?: string } = {}): StoredConnection[] {
-    const rows = this.db
-      .query(
-        `SELECT * FROM connections
-         WHERE ($personId IS NULL OR person_id = $personId) AND ($agentId IS NULL OR agent_id = $agentId)
-         ORDER BY created_at`,
-      )
-      .all({ personId: filter.personId ?? null, agentId: filter.agentId ?? null }) as ConnectionRow[];
-    return rows.map(toConnection);
+    return this.all(
+      `SELECT * FROM connections
+       WHERE ($personId IS NULL OR person_id = $personId) AND ($agentId IS NULL OR agent_id = $agentId)
+       ORDER BY created_at`,
+      { personId: filter.personId ?? null, agentId: filter.agentId ?? null },
+      toConnection,
+    );
   }
 
   updateConnection(
@@ -3171,13 +3000,7 @@ export class Store {
         `UPDATE connections SET enabled = $enabled, linked_user_id = $linkedUserId,
            deliver_scheduled = $deliverScheduled, updated_at = $updatedAt WHERE id = $id`,
       )
-      .run({
-        id,
-        enabled: next.enabled ? 1 : 0,
-        linkedUserId: next.linkedUserId,
-        deliverScheduled: next.deliverScheduled ? 1 : 0,
-        updatedAt: next.updatedAt,
-      });
+      .run({ ...next, id, enabled: next.enabled ? 1 : 0, deliverScheduled: next.deliverScheduled ? 1 : 0 });
     return next;
   }
 
@@ -3230,33 +3053,14 @@ export class Store {
   }
 
   listPushSubscriptions(personId = DEFAULT_PERSON_ID): StoredPushSubscription[] {
-    const rows = this.db
-      .query(
-        `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
-         FROM push_subscriptions
-         WHERE person_id = $personId
-         ORDER BY created_at DESC`,
-      )
-      .all({ personId }) as Array<{
-      id: string;
-      person_id: string;
-      endpoint: string;
-      p256dh: string;
-      auth: string;
-      label: string | null;
-      created_at: number;
-      last_used_at: number | null;
-    }>;
-    return rows.map((row) => ({
-      id: row.id,
-      personId: row.person_id,
-      endpoint: row.endpoint,
-      p256dh: row.p256dh,
-      auth: row.auth,
-      label: row.label,
-      createdAt: row.created_at,
-      lastUsedAt: row.last_used_at,
-    }));
+    return this.all(
+      `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
+       FROM push_subscriptions
+       WHERE person_id = $personId
+       ORDER BY created_at DESC`,
+      { personId },
+      toPushSubscription,
+    );
   }
 
   upsertPushSubscription(input: {
@@ -3279,41 +3083,15 @@ export class Store {
            auth = excluded.auth,
            label = COALESCE(excluded.label, push_subscriptions.label)`,
       )
-      .run({
-        id: input.id,
-        personId: input.personId,
-        endpoint: input.endpoint,
-        p256dh: input.p256dh,
-        auth: input.auth,
-        label: input.label,
-        now,
-      });
+      .run({ ...input, now });
     const row = this.db
       .query(
         `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
          FROM push_subscriptions
          WHERE endpoint = $endpoint`,
       )
-      .get({ endpoint: input.endpoint }) as {
-      id: string;
-      person_id: string;
-      endpoint: string;
-      p256dh: string;
-      auth: string;
-      label: string | null;
-      created_at: number;
-      last_used_at: number | null;
-    };
-    return {
-      id: row.id,
-      personId: row.person_id,
-      endpoint: row.endpoint,
-      p256dh: row.p256dh,
-      auth: row.auth,
-      label: row.label,
-      createdAt: row.created_at,
-      lastUsedAt: row.last_used_at,
-    };
+      .get({ endpoint: input.endpoint }) as PushSubscriptionRow;
+    return toPushSubscription(row);
   }
 
   deletePushSubscription(personId: string, target: { id?: string; endpoint?: string }): boolean {
@@ -3391,22 +3169,7 @@ export class Store {
     now?: number;
   }): StoredAuthSession {
     const now = input.now ?? Date.now();
-    this.db
-      .query(
-        `INSERT INTO auth_sessions (id, person_id, token_hash, kind, label, created_at, last_used_at, expires_at)
-         VALUES ($id, $personId, $tokenHash, $kind, $label, $createdAt, $lastUsedAt, $expiresAt)`,
-      )
-      .run({
-        id: input.id,
-        personId: input.personId,
-        tokenHash: input.tokenHash,
-        kind: input.kind,
-        label: input.label ?? null,
-        createdAt: now,
-        lastUsedAt: now,
-        expiresAt: input.expiresAt,
-      });
-    return {
+    const session: StoredAuthSession = {
       id: input.id,
       personId: input.personId,
       tokenHash: input.tokenHash,
@@ -3416,13 +3179,17 @@ export class Store {
       lastUsedAt: now,
       expiresAt: input.expiresAt,
     };
+    this.db
+      .query(
+        `INSERT INTO auth_sessions (id, person_id, token_hash, kind, label, created_at, last_used_at, expires_at)
+         VALUES ($id, $personId, $tokenHash, $kind, $label, $createdAt, $lastUsedAt, $expiresAt)`,
+      )
+      .run({ ...session });
+    return session;
   }
 
   getAuthSessionByTokenHash(tokenHash: string): StoredAuthSession | null {
-    const row = this.db
-      .query("SELECT * FROM auth_sessions WHERE token_hash = $tokenHash")
-      .get({ tokenHash }) as AuthSessionRow | null;
-    return row ? toAuthSession(row) : null;
+    return this.one("SELECT * FROM auth_sessions WHERE token_hash = $tokenHash", { tokenHash }, toAuthSession);
   }
 
   authSessionExpiry(id: string): number | null {
@@ -3433,13 +3200,9 @@ export class Store {
   }
 
   touchAuthSession(id: string, now = Date.now(), expiresAt?: number): void {
-    if (expiresAt !== undefined) {
-      this.db
-        .query("UPDATE auth_sessions SET last_used_at = $now, expires_at = $expiresAt WHERE id = $id")
-        .run({ id, now, expiresAt });
-    } else {
-      this.db.query("UPDATE auth_sessions SET last_used_at = $now WHERE id = $id").run({ id, now });
-    }
+    this.db
+      .query("UPDATE auth_sessions SET last_used_at = $now, expires_at = COALESCE($expiresAt, expires_at) WHERE id = $id")
+      .run({ id, now, expiresAt: expiresAt ?? null });
   }
 
   deleteAuthSession(id: string): boolean {
@@ -3462,7 +3225,15 @@ export class Store {
     expiresAt: number;
     now?: number;
   }): StoredPersonInvite {
-    const now = input.now ?? Date.now();
+    const invite: StoredPersonInvite = {
+      id: input.id,
+      personId: input.personId,
+      tokenHash: input.tokenHash,
+      kind: input.kind,
+      createdAt: input.now ?? Date.now(),
+      expiresAt: input.expiresAt,
+      usedAt: null,
+    };
     this.db.transaction(() => {
       // Only one active invite/reset link per person at a time.
       this.db
@@ -3473,42 +3244,23 @@ export class Store {
           `INSERT INTO person_invites (id, person_id, token_hash, kind, created_at, expires_at, used_at)
            VALUES ($id, $personId, $tokenHash, $kind, $createdAt, $expiresAt, NULL)`,
         )
-        .run({
-          id: input.id,
-          personId: input.personId,
-          tokenHash: input.tokenHash,
-          kind: input.kind,
-          createdAt: now,
-          expiresAt: input.expiresAt,
-        });
+        .run({ ...invite });
     })();
-    return {
-      id: input.id,
-      personId: input.personId,
-      tokenHash: input.tokenHash,
-      kind: input.kind,
-      createdAt: now,
-      expiresAt: input.expiresAt,
-      usedAt: null,
-    };
+    return invite;
   }
 
   getPersonInviteByTokenHash(tokenHash: string): StoredPersonInvite | null {
-    const row = this.db
-      .query("SELECT * FROM person_invites WHERE token_hash = $tokenHash")
-      .get({ tokenHash }) as PersonInviteRow | null;
-    return row ? toPersonInvite(row) : null;
+    return this.one("SELECT * FROM person_invites WHERE token_hash = $tokenHash", { tokenHash }, toPersonInvite);
   }
 
   getActiveInviteForPerson(personId: string, now = Date.now()): StoredPersonInvite | null {
-    const row = this.db
-      .query(
-        `SELECT * FROM person_invites
-         WHERE person_id = $personId AND used_at IS NULL AND expires_at > $now
-         ORDER BY created_at DESC LIMIT 1`,
-      )
-      .get({ personId, now }) as PersonInviteRow | null;
-    return row ? toPersonInvite(row) : null;
+    return this.one(
+      `SELECT * FROM person_invites
+       WHERE person_id = $personId AND used_at IS NULL AND expires_at > $now
+       ORDER BY created_at DESC LIMIT 1`,
+      { personId, now },
+      toPersonInvite,
+    );
   }
 
   /**
@@ -3534,32 +3286,6 @@ export class Store {
       if (invite.kind === "reset") this.deleteAuthSessionsForPerson(invite.personId);
       return person;
     })();
-  }
-
-  getPluginState<T = unknown>(key: string): T | null {
-    const row = this.db
-      .query("SELECT value FROM plugin_state WHERE key = $key")
-      .get({ key }) as { value: string } | null;
-    if (!row) return null;
-    try {
-      return JSON.parse(row.value) as T;
-    } catch {
-      return null;
-    }
-  }
-
-  setPluginState(key: string, value: unknown, now = Date.now()): void {
-    this.db
-      .query(
-        `INSERT INTO plugin_state (key, value, updated_at)
-         VALUES ($key, $value, $updatedAt)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run({ key, value: JSON.stringify(value), updatedAt: now });
-  }
-
-  deletePluginState(key: string): void {
-    this.db.query("DELETE FROM plugin_state WHERE key = $key").run({ key });
   }
 }
 
@@ -3625,6 +3351,30 @@ function toThreadSource(source: string): ThreadSource {
   return source === "feed" || source === "schedule" || source === "agent" || source === "discord" || source === "slack"
     ? source
     : "chat";
+}
+
+interface PushSubscriptionRow {
+  id: string;
+  person_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string | null;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+function toPushSubscription(row: PushSubscriptionRow): StoredPushSubscription {
+  return {
+    id: row.id,
+    personId: row.person_id,
+    endpoint: row.endpoint,
+    p256dh: row.p256dh,
+    auth: row.auth,
+    label: row.label,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  };
 }
 
 interface ConnectionRow {
@@ -3860,6 +3610,18 @@ function toAttachment(row: AttachmentRow): StoredAttachment {
     storagePath: row.storage_path,
     createdAt: row.created_at,
   };
+}
+
+/** The public views of attachments, grouped by the message that each one belongs to. */
+function attachmentsByMessage(attachments: StoredAttachment[]): Map<string, Attachment[]> {
+  const byMessage = new Map<string, Attachment[]>();
+  for (const attachment of attachments) {
+    if (!attachment.messageId) continue;
+    const list = byMessage.get(attachment.messageId) ?? [];
+    list.push(publicAttachment(attachment));
+    byMessage.set(attachment.messageId, list);
+  }
+  return byMessage;
 }
 
 function toScheduledTask(row: ScheduledTaskRow): StoredScheduledTask {
