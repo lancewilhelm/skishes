@@ -157,15 +157,11 @@ export function inset(points: Point[], by: number): Point[] {
     const length = Math.hypot(tx, ty) || 1;
     const x = points[i]![0] - (sign * ty * by) / length;
     const y = points[i]![1] + (sign * tx * by) / length;
-    let keep = true;
-    for (let j = 0; j < n; j++) {
-      const dx = x - points[j]![0], dy = y - points[j]![1];
-      if (dx * dx + dy * dy < limit) {
-        keep = false;
-        break;
-      }
-    }
-    if (keep) out.push([x, y]);
+    const tooClose = points.some(([px, py]) => {
+      const dx = x - px, dy = y - py;
+      return dx * dx + dy * dy < limit;
+    });
+    if (!tooClose) out.push([x, y]);
   }
   return out;
 }
