@@ -2,11 +2,11 @@
  * The bot avatar's motion engine. A bot is a solid body (a shape with depth, or a round one)
  * with two stroked eyes. Its motion comes from clips: keyframes on rotation, position,
  * squash, scale, lids, and blink. A state plays a list of clips over a base pose. Actions
- * such as a nod play once on top. The flat style is drawn here, and the bubble style in
- * bubble.ts; both play the same states and clips. See docs/avatars.md, and the gallery at
+ * such as a nod play once on top. The flat style is drawn here, and the 3D styles in
+ * bubble.ts; all play the same states and clips. See docs/avatars.md, and the gallery at
  * /avatars.
  */
-import type { AvatarColor, AvatarShape } from "@skishes/protocol";
+import type { AvatarColor, AvatarShape, AvatarStyle } from "@skishes/protocol";
 import { BubbleBody, bubbleExtent, bubbleShadowReach, clamp, el } from "./bubble.ts";
 import { paintFor } from "./palette.ts";
 
@@ -260,12 +260,13 @@ export const SHAPES: Record<AvatarShape, Geometry & { label: string }> = {
  * action carries its outline, so no pose is ever cut off. Small avatars move less (see
  * `COMPACT_MOTION`), so they fill more of their box.
  */
-export function viewBoxFor(shape: AvatarShape, compact: boolean, bubble = false): string {
-  const key = `${shape}:${compact}:${bubble}`;
+export function viewBoxFor(shape: AvatarShape, compact: boolean, style: AvatarStyle = "flat"): string {
+  const key = `${shape}:${compact}:${style}`;
   let half = viewBoxes.get(key);
   if (half === undefined) {
     const poses = everyPose();
-    const reach = bubble ? bubblePoseReach : poseReach;
+    const bubble = style !== "flat";
+    const reach = style === "gummy" ? gummyPoseReach : bubble ? bubblePoseReach : poseReach;
     half = Math.ceil(Math.max(...poses.map((pose) => reach(shape, pose, compact)))) + 2;
     // A large bubble bot has a ground shadow below it.
     if (bubble && !compact) half = Math.max(half, Math.ceil(bubbleShadowReach(SHAPES[shape])));
@@ -444,8 +445,7 @@ interface BotOptions {
   mouth?: boolean;
   /** Whether the bot blinks on its own. */
   blinks?: boolean;
-  /** Draws the bot in the bubble style: a glossy solid that turns in three dimensions. */
-  bubble?: boolean;
+  botStyle?: AvatarStyle;
 }
 
 interface EyeNodes {
@@ -464,6 +464,8 @@ export class BotAvatar {
   private face: number[] = [...FACES.neutral];
   private morph = 0;
   private opacity = 1;
+  private jiggle = 0;
+  private velocity = 0;
   private drift = Math.random() * 6;
   private blinkTimer = 0;
   private secondBlink = 0;
@@ -484,7 +486,7 @@ export class BotAvatar {
   private mouthPath: SVGPathElement | null = null;
 
   constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
-    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, bubble: false, ...options };
+    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, botStyle: "flat", ...options };
     this.player = new Player(!options.follow);
     this.player.set("idle", performance.now());
     this.build();
@@ -499,9 +501,9 @@ export class BotAvatar {
   }
 
   /** Changes the shape, color, mouth, or style, keeping the current state. */
-  configure(shape: AvatarShape, color: AvatarColor, mouth = this.opts.mouth, bubble = this.opts.bubble): void {
-    if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth && bubble === this.opts.bubble) return;
-    this.opts = { ...this.opts, shape, color, mouth, bubble };
+  configure(shape: AvatarShape, color: AvatarColor, mouth = this.opts.mouth, botStyle = this.opts.botStyle): void {
+    if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth && botStyle === this.opts.botStyle) return;
+    this.opts = { ...this.opts, shape, color, mouth, botStyle };
     this.build();
     if (this.opts.still) this.draw(0, performance.now());
   }
@@ -544,10 +546,11 @@ export class BotAvatar {
     const paint = paintFor(this.opts.color);
     const id = (this.id = `bot${uid++}`);
     svg.replaceChildren();
-    svg.setAttribute("viewBox", viewBoxFor(this.opts.shape, this.opts.compact, this.opts.bubble));
+    svg.setAttribute("viewBox", viewBoxFor(this.opts.shape, this.opts.compact, this.opts.botStyle));
+    this.jiggle = this.velocity = 0;
     this.bubble = null;
-    if (this.opts.bubble) {
-      this.bubble = new BubbleBody(svg, id, this.opts.shape, geometry, this.opts.color, { compact: this.opts.compact, mouth: this.opts.mouth });
+    if (this.opts.botStyle !== "flat") {
+      this.bubble = new BubbleBody(svg, id, this.opts.shape, geometry, this.opts.color, { compact: this.opts.compact, mouth: this.opts.mouth, gummy: this.opts.botStyle === "gummy" });
       return;
     }
     const defs = el("defs", {}, svg);
@@ -650,6 +653,13 @@ export class BotAvatar {
     const dimTarget = still ? 1 : def.dim ?? 1;
     this.opacity += (dimTarget - this.opacity) * (still ? 1 : 1 - Math.exp(-dt * 4));
     this.drift += dt * (def.drift ?? 0.25);
+    if (this.opts.botStyle === "gummy" && !still && !reduceMotion) {
+      // Let the body settle after a hop. Limit the time step when a tab resumes.
+      const step = Math.min(dt, 1 / 30);
+      const target = Math.max(-0.12, Math.min(0.12, this.cur.dy / 225 + this.cur.sy * 0.35));
+      this.velocity = (this.velocity + (target - this.jiggle) * 330 * step) * Math.exp(-7 * step);
+      this.jiggle += step * this.velocity;
+    }
     this.render(now);
   }
 
@@ -666,6 +676,7 @@ export class BotAvatar {
     const sph = Math.sin(ph);
     const wave = (i: number) => Math.sin((now / 1000) * 5.5 - i * 1.15) * 7 * m;
     if (this.bubble) {
+      const jiggle = Math.max(-MAX_JIGGLE, Math.min(MAX_JIGGLE, this.jiggle)) * move;
       this.bubble.render({
         yaw: c.yaw,
         pitch: c.pitch,
@@ -673,8 +684,8 @@ export class BotAvatar {
         dx: c.dx * move,
         dy: c.dy * move,
         scale: 1 + c.sc * move,
-        sx: 1 + c.sx * move,
-        sy: 1 + c.sy * move,
+        sx: (1 + c.sx * move) * (1 - jiggle),
+        sy: (1 + c.sy * move) * (1 + jiggle),
         morph: m,
         opacity: this.opacity,
         wave: [wave(0), wave(1), wave(2)],
@@ -851,16 +862,24 @@ export function poseReach(shape: AvatarShape, pose: Pose, compact: boolean): num
 }
 
 /** How far a bubble-style shape reaches from the view box's center in one pose. It turns as a true solid. */
-export function bubblePoseReach(shape: AvatarShape, pose: Pose, compact: boolean): number {
+export function bubblePoseReach(shape: AvatarShape, pose: Pose, compact: boolean, jiggle = 0): number {
   const g = SHAPES[shape];
   const { move, tilt } = compact ? COMPACT_MOTION : FULL_MOTION;
   const extent = bubbleExtent(shape, g, pose.yaw ?? 0, pose.pitch ?? 0, (pose.roll ?? 0) * tilt);
   const bottom = g.type === "prism" ? g.h / 2 : g.ry;
   const scale = 1 + (pose.sc ?? 0) * move;
-  const squashY = 1 + (pose.sy ?? 0) * move;
-  const x = extent.x * (1 + (pose.sx ?? 0) * move) * scale + Math.abs((pose.dx ?? 0) * move);
+  const squashY = (1 + (pose.sy ?? 0) * move) * (1 + jiggle);
+  const x = extent.x * (1 - jiggle) * (1 + (pose.sx ?? 0) * move) * scale + Math.abs((pose.dx ?? 0) * move);
   const dy = (pose.dy ?? 0) * move;
   const up = (bottom + (extent.top - bottom) * squashY) * scale + dy;
   const down = (bottom + (extent.bottom - bottom) * squashY) * scale + dy;
   return Math.max(x, Math.abs(up), Math.abs(down));
+}
+
+const MAX_JIGGLE = 0.06;
+
+// Each extent is linear in the spring offset, so the two endpoints cover every frame.
+function gummyPoseReach(shape: AvatarShape, pose: Pose, compact: boolean): number {
+  const limit = MAX_JIGGLE * (compact ? COMPACT_MOTION : FULL_MOTION).move;
+  return Math.max(bubblePoseReach(shape, pose, compact, -limit), bubblePoseReach(shape, pose, compact, limit));
 }

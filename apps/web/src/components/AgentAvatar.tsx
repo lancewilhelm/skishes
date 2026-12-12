@@ -1,4 +1,4 @@
-import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape } from "@skishes/protocol";
+import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape, AvatarStyle } from "@skishes/protocol";
 import { useEffect, useRef } from "react";
 import { type AvatarState, BotAvatar } from "../avatar/engine.ts";
 import { agentMood } from "../avatar/mood.ts";
@@ -29,9 +29,9 @@ export function AgentAvatar({
   if (agent.avatar.kind !== "bot") return <StillAvatar agent={agent} avatar={agent.avatar} size={size} className={className} />;
   const { shape, color } = agent.avatar;
   const mouth = agent.avatar.mouth === true;
-  const bubble = agent.avatar.style === "bubble";
-  if (state) return <BotFigure shape={shape} color={color} mouth={mouth} bubble={bubble} size={size} state={state} follow={follow} className={className} />;
-  return <LiveBot agent={agent} shape={shape} color={color} mouth={mouth} bubble={bubble} size={size} follow={follow} className={className} />;
+  const botStyle = agent.avatar.style ?? "flat";
+  if (state) return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={state} follow={follow} className={className} />;
+  return <LiveBot agent={agent} shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} follow={follow} className={className} />;
 }
 
 function LiveBot({
@@ -39,7 +39,7 @@ function LiveBot({
   shape,
   color,
   mouth,
-  bubble,
+  botStyle,
   size,
   follow,
   className,
@@ -48,7 +48,7 @@ function LiveBot({
   shape: AvatarShape;
   color: AvatarColor;
   mouth: boolean;
-  bubble: boolean;
+  botStyle: AvatarStyle;
   size: number;
   follow: boolean;
   className: string | undefined;
@@ -59,7 +59,7 @@ function LiveBot({
   const mood = useStore((s) =>
     agentMood(agent.id, s.threads, s.avatarSignals, Math.max(now, Date.now()), { composing: s.composingTo === agent.id }),
   );
-  return <BotFigure shape={shape} color={color} mouth={mouth} bubble={bubble} size={size} state={mood} follow={follow} className={className} />;
+  return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={mood} follow={follow} className={className} />;
 }
 
 /** A bot in an `<svg>`. `onBot` gives the engine to callers that play actions on it. */
@@ -67,7 +67,7 @@ export function BotFigure({
   shape,
   color,
   mouth = false,
-  bubble = false,
+  botStyle = "flat",
   size,
   state = "idle",
   follow = false,
@@ -78,8 +78,8 @@ export function BotFigure({
   shape: AvatarShape;
   color: AvatarColor;
   mouth?: boolean;
-  /** Draws the bot in the bubble style. */
-  bubble?: boolean;
+  /** Draws the bot in the selected style. */
+  botStyle?: AvatarStyle;
   size: number;
   state?: AvatarState;
   follow?: boolean;
@@ -92,7 +92,7 @@ export function BotFigure({
   const compact = size < 64;
 
   useEffect(() => {
-    const created = new BotAvatar(svg.current!, { shape, color, mouth, bubble, compact, follow, still });
+    const created = new BotAvatar(svg.current!, { shape, color, mouth, botStyle, compact, follow, still });
     bot.current = created;
     onBot?.(created);
     return () => {
@@ -104,7 +104,7 @@ export function BotFigure({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact, follow, still]);
 
-  useEffect(() => bot.current?.configure(shape, color, mouth, bubble), [shape, color, mouth, bubble]);
+  useEffect(() => bot.current?.configure(shape, color, mouth, botStyle), [shape, color, mouth, botStyle]);
   useEffect(() => bot.current?.setState(state), [state]);
 
   return (

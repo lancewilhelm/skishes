@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-12. Add Gummy as an optional bot style
+
+Gummy uses the same SVG solids and animation loop as Bubble. A short shine, a pale rim,
+and a damped spring give it a jelly appearance without adding a rendering dependency.
+Reusing the outline during small movements reduces work in the sidebar. Flat stays the
+default so that existing avatars and new agents keep their familiar appearance.
+
 ## 2026-12-12. Let people make a custom glow on a color wheel
 
 The avatar editor has a custom glow swatch after the palette glows. It opens a color wheel,

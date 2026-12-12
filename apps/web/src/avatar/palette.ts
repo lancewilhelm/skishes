@@ -153,3 +153,22 @@ export function bubbleTones(color: AvatarColor): BubbleTones {
     eye,
   };
 }
+
+/** A gummy keeps the palette's middle color, with a lighter top and a cool translucent rim. */
+export function gummyTones(color: AvatarColor): BubbleTones {
+  const tones = bubbleTones(color);
+  const [top, middle] = tones.face;
+  const paint = paintFor(color);
+  const rim = mix(middle, "#ffffff", 0.55);
+  if (paint.kind === "glow" || color === "ink") return { ...tones, rim };
+  const [h, s, l] = toHsl(middle);
+  const saturation = Math.min(1, s * 1.65);
+  const hue = color === "mint" ? 175 : h;
+  const lightness = Math.max(0.35, Math.min(0.7, l));
+  return {
+    ...tones,
+    face: [top, fromHsl(hue, saturation, lightness), fromHsl((hue + 14) % 360, saturation, lightness * 0.77)],
+    rim: fromHsl((hue + 340) % 360, saturation, 0.77),
+    eye: fromHsl(h, s, 0.12),
+  };
+}

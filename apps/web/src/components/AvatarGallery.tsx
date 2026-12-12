@@ -1,4 +1,4 @@
-import { AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "@skishes/protocol";
+import { AVATAR_SHAPES, AVATAR_STYLES, type AvatarStyle, type AvatarColor, type AvatarShape } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, type AvatarState, type BotAvatar, SHAPES, STATE_INFO } from "../avatar/engine.ts";
 import { BotFigure } from "./AgentAvatar.tsx";
@@ -9,16 +9,16 @@ interface Look {
   shape: AvatarShape;
   color: AvatarColor;
   mouth: boolean;
-  bubble: boolean;
+  botStyle: AvatarStyle;
 }
 
 const SAMPLES: (Look & { name: string })[] = [
-  { name: "Skish", shape: "block", color: "ink", mouth: false, bubble: false },
-  { name: "Mail", shape: "capsule", color: "blue", mouth: false, bubble: true },
-  { name: "Kitchen", shape: "egg", color: "amber", mouth: true, bubble: false },
-  { name: "Money", shape: "coin", color: "green", mouth: false, bubble: true },
-  { name: "Kids", shape: "tower", color: "bubblegum", mouth: true, bubble: false },
-  { name: "Voice", shape: "drop", color: "aurora", mouth: false, bubble: true },
+  { name: "Skish", shape: "block", color: "ink", mouth: false, botStyle: "flat" },
+  { name: "Mail", shape: "capsule", color: "blue", mouth: false, botStyle: "bubble" },
+  { name: "Kitchen", shape: "egg", color: "amber", mouth: true, botStyle: "flat" },
+  { name: "Money", shape: "coin", color: "green", mouth: false, botStyle: "bubble" },
+  { name: "Kids", shape: "tower", color: "bubblegum", mouth: true, botStyle: "flat" },
+  { name: "Voice", shape: "drop", color: "aurora", mouth: false, botStyle: "bubble" },
 ];
 
 /** One made-up turn: the person asks, and the agent thinks, works, answers, and finishes. */
@@ -112,7 +112,7 @@ export function AvatarGallery() {
       </p>
 
       <section className="gallery-card gallery-editor">
-        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} bubble={look.bubble} size={220} state={state} follow track={track} />
+        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} botStyle={look.botStyle} size={220} state={state} follow track={track} />
         <div className="gallery-pick">
           <h2>Shape</h2>
           <div className="avatar-shapes">
@@ -125,10 +125,10 @@ export function AvatarGallery() {
           </div>
           <h2>Style</h2>
           <div className="avatar-shapes">
-            {[false, true].map((bubble) => (
-              <button key={String(bubble)} type="button" className={`avatar-shape${look.bubble === bubble ? " selected" : ""}`} onClick={() => restyle({ bubble })}>
-                <BotFigure shape={look.shape} color={look.color} bubble={bubble} size={22} still />
-                {bubble ? "Bubble" : "Flat"}
+            {AVATAR_STYLES.map((botStyle) => (
+              <button key={botStyle} type="button" className={`avatar-shape${look.botStyle === botStyle ? " selected" : ""}`} onClick={() => restyle({ botStyle })}>
+                <BotFigure shape={look.shape} color={look.color} botStyle={botStyle} size={22} still />
+                {botStyle[0]!.toUpperCase() + botStyle.slice(1)}
               </button>
             ))}
           </div>
@@ -153,7 +153,7 @@ export function AvatarGallery() {
         <div className="gallery-roster">
           {looks.map((item, i) => (
             <button key={item.name} type="button" className={`gallery-person${i === selected ? " on" : ""}`} onClick={() => setSelected(i)}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} bubble={item.bubble} size={48} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={48} state={state} track={track} />
               <span>{item.name}</span>
             </button>
           ))}
@@ -161,7 +161,7 @@ export function AvatarGallery() {
         <div className="gallery-sidebar">
           {looks.map((item) => (
             <span key={item.name}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} bubble={item.bubble} size={20} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={20} state={state} track={track} />
               {item.name}
             </span>
           ))}
@@ -200,7 +200,7 @@ function TrackedBot({
   shape: AvatarShape;
   color: AvatarColor;
   mouth: boolean;
-  bubble: boolean;
+  botStyle: AvatarStyle;
   size: number;
   state: AvatarState;
   follow?: boolean;
