@@ -863,36 +863,26 @@ export class ChatService {
     ) => {
       if (!feedCardId) return;
       try {
-        if (outcome.status === "done") {
-          const text = outcome.quiet
-            ? `Message from ${input.callerAgentName}: ${prompt}\n\nStayed quiet (no reply needed).`
-            : `Message from ${input.callerAgentName}: ${prompt}\n\nReply: ${outcome.reply ?? ""}`;
-          this.updateCard(
-            feedCardId,
-            input.personId,
-            {
-              ...baseCard,
-              status: "done",
-              reply: outcome.reply,
-              ...(outcome.quiet ? { quiet: true } : {}),
-              ...(outcome.postedMessageId ? { postedMessageId: outcome.postedMessageId } : {}),
-              completedAt: outcome.completedAt,
-            },
-            text,
-          );
-        } else {
-          this.updateCard(
-            feedCardId,
-            input.personId,
-            {
-              ...baseCard,
-              status: "failed",
-              error: outcome.error,
-              completedAt: outcome.completedAt,
-            },
-            `Message from ${input.callerAgentName}: ${prompt}\n\nCouldn't answer: ${outcome.error}`,
-          );
-        }
+        this.updateCard(
+          feedCardId,
+          input.personId,
+          outcome.status === "done"
+            ? {
+                ...baseCard,
+                status: "done",
+                reply: outcome.reply,
+                ...(outcome.quiet ? { quiet: true } : {}),
+                ...(outcome.postedMessageId ? { postedMessageId: outcome.postedMessageId } : {}),
+                completedAt: outcome.completedAt,
+              }
+            : { ...baseCard, status: "failed", error: outcome.error, completedAt: outcome.completedAt },
+          `Message from ${input.callerAgentName}: ${prompt}\n\n` +
+            (outcome.status === "failed"
+              ? `Couldn't answer: ${outcome.error}`
+              : outcome.quiet
+                ? "Stayed quiet (no reply needed)."
+                : `Reply: ${outcome.reply ?? ""}`),
+        );
       } catch (error) {
         console.error(`Skishes could not update inter-agent feed card ${feedCardId}:`, error);
       }
@@ -907,61 +897,42 @@ export class ChatService {
       throw error;
     }
 
-    const finalMessage = this.store.listMessages(threadId).find((m) => m.id === sent.assistantMessage.id);
-    if (!finalMessage) {
-      const error = "The contacted agent did not produce a result.";
-      finalizeFeedCard({ status: "failed", error, completedAt: Date.now() });
-      return {
-        threadId,
-        messageId: sent.assistantMessage.id,
-        reply: null,
-        quiet: false,
-        status: "failed",
-        error,
-      };
-    }
-    const completedAt = finalMessage.completedAt ?? Date.now();
+    const messageId = sent.assistantMessage.id;
+    const finalMessage = this.store.listMessages(threadId).find((m) => m.id === messageId);
+    const completedAt = finalMessage?.completedAt ?? Date.now();
+    const complete = (reply: string | null, quiet: boolean, extra: { postedMessageId?: string; postError?: string } = {}) => {
+      finalizeFeedCard({ status: "done", reply, quiet, postedMessageId: extra.postedMessageId, completedAt });
+      return { threadId, messageId, reply, quiet, ...extra, status: "complete" as const };
+    };
+    const fail = (status: "failed" | "interrupted", error: string) => {
+      finalizeFeedCard({ status: "failed", error, completedAt });
+      return { threadId, messageId, reply: null, quiet: false, status, error };
+    };
+    if (!finalMessage) return fail("failed", "The contacted agent did not produce a result.");
     if (finalMessage.status === "complete") {
       if (deliver !== "user") {
         const quiet = isQuietAgentReply(finalMessage.text);
-        const reply = quiet ? null : finalMessage.text;
-        finalizeFeedCard({ status: "done", reply, quiet, completedAt });
-        return { threadId, messageId: finalMessage.id, reply, quiet, status: "complete" };
+        return complete(quiet ? null : finalMessage.text, quiet);
       }
       // The message goes to the person, and the caller gets only the agent's note about it.
       const { message, note } = splitAgentNote(finalMessage.text);
-      const quiet = isQuietAgentReply(message);
-      if (quiet) {
-        finalizeFeedCard({ status: "done", reply: note, quiet: note === null, completedAt });
-        return { threadId, messageId: finalMessage.id, reply: note, quiet: note === null, status: "complete" };
-      }
-      let postedMessageId: string | undefined;
+      if (isQuietAgentReply(message)) return complete(note, note === null);
+      let postedMessageId: string;
       try {
         postedMessageId = this.postDelegatedReply(target.id, input.personId, { ...finalMessage, text: message });
       } catch (error) {
         const postError = error instanceof Error ? error.message : String(error);
         console.error(`Skishes could not post ${target.id}'s reply in the person's feed:`, error);
-        finalizeFeedCard({ status: "done", reply: message, quiet: false, completedAt });
-        return { threadId, messageId: finalMessage.id, reply: message, quiet: false, postError, status: "complete" };
+        return complete(message, false, { postError });
       }
       // The exchange between the agents keeps the note, as what this agent said to the caller.
       if (note !== null) {
         const updated = this.store.updateMessage(finalMessage.id, { text: note });
         if (updated) this.bus.publish({ type: "message.completed", message: updated, notify: false }, input.personId);
       }
-      finalizeFeedCard({ status: "done", reply: note, quiet: false, postedMessageId, completedAt });
-      return { threadId, messageId: finalMessage.id, reply: note, quiet: false, postedMessageId, status: "complete" };
+      return complete(note, false, { postedMessageId });
     }
-    const error = finalMessage.error ?? "The contacted agent stopped before finishing.";
-    finalizeFeedCard({ status: "failed", error, completedAt });
-    return {
-      threadId,
-      messageId: finalMessage.id,
-      reply: null,
-      quiet: false,
-      status: finalMessage.status === "interrupted" ? "interrupted" : "failed",
-      error,
-    };
+    return fail(finalMessage.status === "interrupted" ? "interrupted" : "failed", finalMessage.error ?? "The contacted agent stopped before finishing.");
   }
 
   /**
@@ -1287,10 +1258,12 @@ export class ChatService {
       taskId: thread.taskId,
       ...(options.delegation
         ? {
-            surfaceThreadId: options.delegation.surfaceThreadId,
-            surfaceMessageId: options.delegation.surfaceMessageId,
-            surfaceAgentId: options.delegation.surfaceAgentId,
-            delegationChain: options.delegation.delegationChain,
+            surface: {
+              surfaceThreadId: options.delegation.surfaceThreadId,
+              surfaceMessageId: options.delegation.surfaceMessageId,
+              surfaceAgentId: options.delegation.surfaceAgentId,
+              delegationChain: options.delegation.delegationChain,
+            },
           }
         : {}),
       appNote:
@@ -1393,10 +1366,7 @@ export class ChatService {
     fast: boolean;
     trigger: RunTrigger;
     taskId: string | null;
-    surfaceThreadId?: string;
-    surfaceMessageId?: string;
-    surfaceAgentId?: string;
-    delegationChain?: readonly string[];
+    surface?: Pick<RunContext, "surfaceThreadId" | "surfaceMessageId" | "surfaceAgentId" | "delegationChain">;
     /** The note on the app versions that this turn saves. */
     appNote: string;
     input: string;
@@ -1470,10 +1440,7 @@ export class ChatService {
       trigger: input.trigger,
       taskId: input.taskId,
       signal: input.signal,
-      ...(input.surfaceThreadId ? { surfaceThreadId: input.surfaceThreadId } : {}),
-      ...(input.surfaceMessageId ? { surfaceMessageId: input.surfaceMessageId } : {}),
-      ...(input.surfaceAgentId ? { surfaceAgentId: input.surfaceAgentId } : {}),
-      ...(input.delegationChain ? { delegationChain: input.delegationChain } : {}),
+      ...input.surface,
     };
     let outcome: TurnOutcome;
     try {
