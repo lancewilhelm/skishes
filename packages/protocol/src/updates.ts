@@ -1,8 +1,6 @@
 /** A stream of signed builds: "stable" releases that the owner cuts, or a "dev" build of each push to main. */
 export type ReleaseChannel = "stable" | "dev";
 
-export const RELEASE_CHANNELS: readonly ReleaseChannel[] = ["stable", "dev"];
-
 export function isReleaseChannel(value: unknown): value is ReleaseChannel {
   return value === "stable" || value === "dev";
 }

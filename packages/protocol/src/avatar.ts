@@ -22,7 +22,6 @@ export type AvatarColor = AvatarPaletteColor | `#${string}`;
 
 /** How a bot is drawn. Flat is the default. Bubble is a glossy solid that turns in three dimensions. */
 export const AVATAR_STYLES = ["flat", "bubble"] as const;
-export type AvatarStyle = (typeof AVATAR_STYLES)[number];
 
 export type AgentAvatar =
   /**
