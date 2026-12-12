@@ -64,6 +64,7 @@ import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest } from "./transcript.ts";
 import { newestFirst } from "./sidebar.ts";
+import { readStorage, writeStorage } from "./storage.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
 import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
 import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
@@ -206,21 +207,13 @@ const ONBOARDING_KEY = "skishes.onboarding";
 
 /** Opens this settings section once after the next page load, such as after an update restarts the host. */
 function reopenSettingsAfterReload(section: "updates"): void {
-  try {
-    sessionStorage.setItem(REOPEN_SETTINGS_KEY, section);
-  } catch {
-    // The page then opens without the settings window.
-  }
+  writeStorage("sessionStorage", REOPEN_SETTINGS_KEY, section);
 }
 
 function takeReopenedSettings(): SettingsView | null {
-  try {
-    const section = sessionStorage.getItem(REOPEN_SETTINGS_KEY);
-    sessionStorage.removeItem(REOPEN_SETTINGS_KEY);
-    return section === "updates" ? { section } : null;
-  } catch {
-    return null;
-  }
+  const section = readStorage("sessionStorage", REOPEN_SETTINGS_KEY);
+  writeStorage("sessionStorage", REOPEN_SETTINGS_KEY, null);
+  return section === "updates" ? { section } : null;
 }
 
 export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "voice" | "connections" | "artifacts";
@@ -272,12 +265,7 @@ function rememberChoice(agentId: string, choice: Choice | null): void {
 }
 
 function inviteFromSearch(search: string): string | null {
-  try {
-    const raw = new URLSearchParams(search).get("invite")?.trim() ?? "";
-    return raw || null;
-  } catch {
-    return null;
-  }
+  return new URLSearchParams(search).get("invite")?.trim() || null;
 }
 
 const initialPreferences = readCachedPreferences();
@@ -459,40 +447,22 @@ export function useStore<T>(select: (state: State) => T): T {
 
 /** The walkthrough's last step survives a reload in this tab, such as after a Google sign-in. */
 function readOnboarding(): State["onboarding"] {
-  try {
-    const agentId = sessionStorage.getItem(ONBOARDING_KEY);
-    return agentId ? { agentId } : null;
-  } catch {
-    return null;
-  }
+  const agentId = readStorage("sessionStorage", ONBOARDING_KEY);
+  return agentId ? { agentId } : null;
 }
 
 function setOnboarding(onboarding: State["onboarding"]): void {
-  try {
-    if (onboarding) sessionStorage.setItem(ONBOARDING_KEY, onboarding.agentId);
-    else sessionStorage.removeItem(ONBOARDING_KEY);
-  } catch {
-    // The step still shows until the page reloads.
-  }
+  writeStorage("sessionStorage", ONBOARDING_KEY, onboarding ? onboarding.agentId : null);
   set({ onboarding });
 }
 
 /** The agent that this browser last opened, or "" until the agent list names one. */
 function readSavedAgent(): string {
-  try {
-    return localStorage.getItem("skishes.agent") ?? "";
-  } catch {
-    return "";
-  }
+  return readStorage("localStorage", "skishes.agent") ?? "";
 }
 
 function rememberAgent(agentId: string): void {
-  try {
-    if (agentId) localStorage.setItem("skishes.agent", agentId);
-    else localStorage.removeItem("skishes.agent");
-  } catch {
-    // The choice still applies until the page reloads.
-  }
+  writeStorage("localStorage", "skishes.agent", agentId || null);
 }
 
 function upsertThread(threads: ThreadSummary[], thread: ThreadSummary): ThreadSummary[] {
