@@ -7,35 +7,9 @@ import {
   openThread,
   useAgentArtifacts,
 } from "../store.ts";
-import { downloadUrl, formatFileSize } from "./Attachments.tsx";
+import { FileCard } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 import { confirmAction } from "../confirm.ts";
-
-const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const INLINE_MIMES = new Set([
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "text/plain",
-  "text/markdown",
-  "text/csv",
-  "application/json",
-]);
-
-function typeLabel(mimeType: string, name: string): string {
-  if (mimeType === "application/pdf") return "PDF";
-  if (IMAGE_MIMES.has(mimeType)) return "Image";
-  if (mimeType === "text/markdown") return "Markdown";
-  if (mimeType === "text/html") return "HTML";
-  if (mimeType === "text/csv") return "CSV";
-  if (mimeType === "application/json") return "JSON";
-  if (mimeType === "text/plain") return "Text";
-  const dot = name.lastIndexOf(".");
-  if (dot > 0 && dot < name.length - 1) return name.slice(dot + 1).toUpperCase();
-  return "File";
-}
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString(undefined, {
@@ -171,84 +145,23 @@ function DeliveredArtifactCard({
   item: AgentArtifact;
   onOpenThread: (threadId: string) => void;
 }) {
-  const isPdf = item.mimeType === "application/pdf";
-  const isImage = IMAGE_MIMES.has(item.mimeType);
-  const canPreview = isPdf || isImage;
-  const canOpenInline = INLINE_MIMES.has(item.mimeType);
-  const [previewOpen, setPreviewOpen] = useState(false);
-
   return (
-    <article className="artifact-card">
-      <div className="attachment-row">
-        <span className="attachment-icon" aria-hidden="true">
-          <Icon name="file" size={18} />
-        </span>
-        <div className="attachment-info">
-          <span className="attachment-name" title={item.name}>
-            {item.name}
-          </span>
-          <span className="attachment-meta">
-            {typeLabel(item.mimeType, item.name)} · {formatFileSize(item.sizeBytes)} · {formatDate(item.createdAt)} ·{" "}
-            <button type="button" className="link artifact-thread-link" onClick={() => onOpenThread(item.threadId)}>
-              {item.threadTitle}
-            </button>
-          </span>
-        </div>
-        <div className="attachment-actions">
-          {canPreview && (
-            <button
-              type="button"
-              className="attachment-btn"
-              aria-expanded={previewOpen}
-              onClick={() => setPreviewOpen((v) => !v)}
-            >
-              {previewOpen ? "Hide" : "Preview"}
-            </button>
-          )}
-          {canOpenInline && (
-            <a
-              className="attachment-icon-link"
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Open ${item.name}`}
-              title="Open in new tab"
-            >
-              <Icon name="external" size={15} />
-            </a>
-          )}
-          <a
-            className="attachment-icon-link"
-            href={downloadUrl(item.url)}
-            download={item.name}
-            aria-label={`Download ${item.name}`}
-            title="Download"
-          >
-            <Icon name="download" size={15} />
-          </a>
-        </div>
-      </div>
-
-      {previewOpen && isPdf && (
-        <div className="attachment-preview">
-          <iframe className="attachment-pdf" src={item.url} title={item.name} />
-        </div>
-      )}
-      {previewOpen && isImage && (
-        <div className="attachment-preview artifact-image-preview">
-          <img src={item.url} alt={item.name} />
-        </div>
-      )}
-    </article>
+    <FileCard
+      article
+      file={item}
+      meta={
+        <>
+          {formatDate(item.createdAt)} ·{" "}
+          <button type="button" className="link artifact-thread-link" onClick={() => onOpenThread(item.threadId)}>
+            {item.threadTitle}
+          </button>
+        </>
+      }
+    />
   );
 }
 
 function WorkspaceFileCard({ agentId, file }: { agentId: string; file: WorkspaceFile }) {
-  const isPdf = file.mimeType === "application/pdf";
-  const isImage = IMAGE_MIMES.has(file.mimeType);
-  const canPreview = isPdf || isImage;
-  const canOpenInline = INLINE_MIMES.has(file.mimeType);
-  const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const slash = file.path.lastIndexOf("/");
@@ -268,75 +181,17 @@ function WorkspaceFileCard({ agentId, file }: { agentId: string; file: Workspace
   };
 
   return (
-    <article className="artifact-card">
-      <div className="attachment-row">
-        <span className="attachment-icon" aria-hidden="true">
-          <Icon name="file" size={18} />
-        </span>
-        <div className="attachment-info">
-          <span className="attachment-name" title={file.path}>
-            {folder && <span className="artifact-folder">{folder}</span>}
-            {file.name}
-          </span>
-          <span className="attachment-meta">
-            {typeLabel(file.mimeType, file.name)} · {formatFileSize(file.sizeBytes)} · {formatDate(file.modifiedAt)}
-          </span>
-        </div>
-        <div className="attachment-actions">
-          {canPreview && (
-            <button
-              type="button"
-              className="attachment-btn"
-              aria-expanded={previewOpen}
-              onClick={() => setPreviewOpen((v) => !v)}
-            >
-              {previewOpen ? "Hide" : "Preview"}
-            </button>
-          )}
-          {canOpenInline && (
-            <a
-              className="attachment-icon-link"
-              href={file.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Open ${file.path}`}
-              title="Open in new tab"
-            >
-              <Icon name="external" size={15} />
-            </a>
-          )}
-          <a
-            className="attachment-icon-link"
-            href={downloadUrl(file.url)}
-            download={file.name}
-            aria-label={`Download ${file.path}`}
-            title="Download"
-          >
-            <Icon name="download" size={15} />
-          </a>
-          <button
-            type="button"
-            className="attachment-icon-link"
-            disabled={busy}
-            aria-label={`Delete ${file.path}`}
-            title="Delete from workspace"
-            onClick={() => void remove()}
-          >
-            <Icon name="trash" size={15} />
-          </button>
-        </div>
-      </div>
-
-      {previewOpen && isPdf && (
-        <div className="attachment-preview">
-          <iframe className="attachment-pdf" src={file.url} title={file.path} />
-        </div>
-      )}
-      {previewOpen && isImage && (
-        <div className="attachment-preview artifact-image-preview">
-          <img src={file.url} alt={file.path} />
-        </div>
-      )}
-    </article>
+    <FileCard article file={file} label={file.path} folder={folder} meta={formatDate(file.modifiedAt)}>
+      <button
+        type="button"
+        className="attachment-icon-link"
+        disabled={busy}
+        aria-label={`Delete ${file.path}`}
+        title="Delete from workspace"
+        onClick={() => void remove()}
+      >
+        <Icon name="trash" size={15} />
+      </button>
+    </FileCard>
   );
 }

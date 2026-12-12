@@ -7,14 +7,12 @@ import {
   openAgentPanel,
   openConversation,
   openSettings,
-  showAppSource,
-  toggleAppPanel,
   useAuth,
   useStore,
 } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
-import { AppView } from "./AppView.tsx";
+import { AppPanelButtons, AppView } from "./AppView.tsx";
 import { PagesView } from "./PagesView.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
@@ -136,8 +134,6 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
     const slug = s.view.page.kind === "app" ? s.view.page.slug : null;
     return s.apps[s.view.agentId]?.find((app) => app.slug === slug)?.name ?? null;
   });
-  const appPanel = useStore((s) => s.appPanel);
-  const sourceOpen = useStore((s) => s.appSource);
   const localVoice = useStore((s) => s.preferences.localVoice);
   const { page } = view;
   const back = (
@@ -220,36 +216,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
           </button>
           <h1 className="view-head-title">{appName ?? "Page"}</h1>
           <div className="app-head-actions">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => toggleAppPanel("chat")}
-              aria-pressed={appPanel === "chat"}
-              aria-label="Chat"
-              title="Chat"
-            >
-              <Icon name="chat" size={16} />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => showAppSource(true)}
-              aria-pressed={sourceOpen}
-              aria-label="Source"
-              title="Source"
-            >
-              <Icon name="code" size={16} />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => toggleAppPanel("history")}
-              aria-pressed={appPanel === "history"}
-              aria-label="History"
-              title="History"
-            >
-              <Icon name="history" size={16} />
-            </button>
+            <AppPanelButtons iconSize={16} titles />
           </div>
         </>
       )}

@@ -5,7 +5,7 @@ import { renderMarkdown } from "../markdown.ts";
 import { openThread, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
-import { MessageActions } from "./MessageActions.tsx";
+import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
@@ -65,11 +65,7 @@ export function FeedCard({
             </div>
           )}
         </article>
-        {message.reaction && (
-          <span className="reaction-badge" role="img" aria-label={`You reacted ${message.reaction}`}>
-            {message.reaction}
-          </span>
-        )}
+        <ReactionBadge reaction={message.reaction} mine />
       </div>
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>

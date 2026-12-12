@@ -8,11 +8,8 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   closeAgentPanel,
-  effortName,
   loadAgentTasks,
   loadModels,
-  modelName,
-  openSettings,
   openThread,
   removeScheduledTask,
   runScheduledTaskNow,
@@ -23,7 +20,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
+import { ModelPickerFooter, ModelPickerPanel, type ModelPickerValue, modelSummary } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 
 const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
@@ -337,19 +334,7 @@ function TaskForm({
     if (result) onClose();
   };
 
-  const info = harnesses.find((h) => h.id === harness);
-  const list = models[harness];
-  const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
-  const resolvedModel =
-    modelName(models, harness, model) ?? (defaultModel ? `Default · ${defaultModel.name}` : "Provider's default");
-  const pickerSummary = [
-    info?.label ?? harness,
-    resolvedModel,
-    effort ? effortName(effort) : null,
-    fast ? "Fast" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const pickerSummary = modelSummary(harnesses, models, { harness, model, effort, fast });
 
   const canSubmit = !busy && name.trim().length > 0 && (hasPrompt || hasScript) && buildSchedule() !== null;
 
@@ -559,24 +544,7 @@ function TaskForm({
                     harnesses={harnesses}
                     models={models}
                     onChange={applyChoice}
-                    footer={
-                      <div className="menu-footer-row">
-                        <button
-                          type="button"
-                          className="menu-footer-link"
-                          onClick={() => {
-                            setPickerOpen(false);
-                            openSettings({ section: "providers" });
-                          }}
-                        >
-                          <Icon name="settings" size={14} />
-                          Provider settings
-                        </button>
-                        <button type="button" className="menu-footer-done" onClick={() => setPickerOpen(false)}>
-                          Done
-                        </button>
-                      </div>
-                    }
+                    footer={<ModelPickerFooter close={() => setPickerOpen(false)} />}
                   />
                 </div>
               )}

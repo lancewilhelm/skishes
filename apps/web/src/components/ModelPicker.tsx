@@ -176,17 +176,7 @@ export function ModelPickerField({
     };
   }, [open, value.harness]);
 
-  const info = harnesses.find((h) => h.id === value.harness);
   const list = models[value.harness];
-  const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
-  const resolvedModel =
-    modelName(models, value.harness, value.model) ?? (defaultModel ? `Default · ${defaultModel.name}` : "Provider's default");
-  const summary = [
-    info?.label ?? value.harness,
-    resolvedModel,
-    value.effort ? effortName(value.effort) : null,
-    value.fast ? "Fast" : null,
-  ].filter(Boolean);
 
   return (
     <>
@@ -198,7 +188,7 @@ export function ModelPickerField({
           aria-expanded={open}
           onClick={() => setOpen((was) => !was)}
         >
-          <span className="model-trigger-label">{summary.join(" · ")}</span>
+          <span className="model-trigger-label">{modelSummary(harnesses, models, value)}</span>
           <span className="model-trigger-chevron" aria-hidden="true">
             <Icon name="down" size={15} />
           </span>
@@ -214,24 +204,7 @@ export function ModelPickerField({
               harnesses={harnesses}
               models={models}
               onChange={onChange}
-              footer={
-                <div className="menu-footer-row">
-                  <button
-                    type="button"
-                    className="menu-footer-link"
-                    onClick={() => {
-                      setOpen(false);
-                      openSettings({ section: "providers" });
-                    }}
-                  >
-                    <Icon name="settings" size={14} />
-                    Provider settings
-                  </button>
-                  <button type="button" className="menu-footer-done" onClick={() => setOpen(false)}>
-                    Done
-                  </button>
-                </div>
-              }
+              footer={<ModelPickerFooter close={() => setOpen(false)} />}
             />
           </div>
         )}
@@ -239,6 +212,41 @@ export function ModelPickerField({
       {!open && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
       {!open && note && <p className="field-note model-note">{note}</p>}
     </>
+  );
+}
+
+/** The provider, the model or its default, and the level and Fast when they are set. */
+export function modelSummary(harnesses: HarnessInfo[], models: Record<string, ModelList>, value: ModelPickerValue): string {
+  const list = models[value.harness];
+  const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
+  return [
+    harnesses.find((h) => h.id === value.harness)?.label ?? value.harness,
+    modelName(models, value.harness, value.model) ?? (defaultModel ? `Default · ${defaultModel.name}` : "Provider's default"),
+    value.effort ? effortName(value.effort) : null,
+    value.fast ? "Fast" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function ModelPickerFooter({ close }: { close: () => void }) {
+  return (
+    <div className="menu-footer-row">
+      <button
+        type="button"
+        className="menu-footer-link"
+        onClick={() => {
+          close();
+          openSettings({ section: "providers" });
+        }}
+      >
+        <Icon name="settings" size={14} />
+        Provider settings
+      </button>
+      <button type="button" className="menu-footer-done" onClick={close}>
+        Done
+      </button>
+    </div>
   );
 }
 
