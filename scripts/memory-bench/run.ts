@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 import { judgePrompt, type LmeQuestion, type LmeResult, runQuestion, sample, SYSTEMS } from "./longmemeval.ts";
 import { runProfile, summarizeProfile } from "./profile.ts";
 import { regradeLong, runLongThread, summarizeLong, type LongResult } from "./long-thread.ts";
-import { judgeYes, listModels, pct, pool, startBench } from "./skishes.ts";
+import { type Bench, judgeYes, listModels, pct, pool, startBench } from "./skishes.ts";
 import { gradeWrite, NEGATIVE_KINDS, runWriteSuite, SETS, WRITE_VARIANTS, type WriteResult } from "./write.ts";
 
 const CACHE = join(homedir(), ".cache", "skishes-memory-bench");
@@ -74,72 +74,60 @@ if (suite === "models") {
   await bench.stop();
   process.exit(0);
 }
-if (suite === "regrade-write") {
-  // Grades a finished write run again, for example after a fact's claim changed.
+/** Grades a finished run in the results folder that follows the suite name, then exits. */
+const regrade = async (usage: string, grade: (bench: Bench, dir: string) => Promise<void>): Promise<never> => {
   const dir = positionals[1];
-  if (!dir) throw new Error("Usage: run.ts regrade-write <results folder>");
+  if (!dir) throw new Error(usage);
   const bench = await startBench(join(CACHE, "tmp", `${stamp}-${process.pid}`, "home"), judgeModel, "chatgpt", console.error, judgeProvider);
   try {
-    const saved = JSON.parse(await Bun.file(join(dir, "results.json")).text()) as WriteResult;
-    const meta = JSON.parse(await Bun.file(join(dir, "meta.json")).text()) as {
-      label: string;
-      model: string;
-      effort: string | null;
-      variant?: string;
-      set?: string;
-    };
-    const result = await gradeWrite(bench, saved, meta.set ?? "core");
-    writeFileSync(join(dir, "results.json"), JSON.stringify(result, null, 2));
-    const candidate = meta.effort ? `${meta.model} at ${meta.effort}` : `${meta.model} on Claude Subscription`;
-    const summary = summarizeWrite(result, meta.label, meta.variant ?? "current", meta.set ?? "core", candidate);
-    writeFileSync(join(dir, "summary.md"), summary);
-    console.log(summary);
+    await grade(bench, dir);
   } finally {
     await bench.stop();
   }
   process.exit(0);
-}
-if (suite === "regrade-lme") {
-  // Grades a finished LongMemEval run again with another grader, and lists where the two
-  // graders disagree. The original verdicts stay in results.jsonl.
-  const dir = positionals[1];
-  if (!dir) throw new Error("Usage: run.ts regrade-lme <results folder> [--judge-provider ...] [--judge-model ...]");
-  const bench = await startBench(join(CACHE, "tmp", `${stamp}-${process.pid}`, "home"), judgeModel, "chatgpt", console.error, judgeProvider);
-  try {
-    const rows = (await Bun.file(join(dir, "results.jsonl")).text()).trim().split("\n").map((line) => JSON.parse(line) as LmeResult);
-    const graded = await pool(rows, Number(values.concurrency), async (row) => {
-      if (row.status !== "complete") return { questionId: row.questionId, type: row.type, first: false, second: false, raw: "(no answer)" };
-      const verdict = await judgeYes(bench, judgePrompt(row.type, row.question, row.gold, row.answer, row.abstention));
-      return { questionId: row.questionId, type: row.type, first: row.correct, second: verdict.label, raw: verdict.raw };
-    });
-    const name = `${judgeProvider}-${judgeModel}`.replace(/[^a-z0-9.-]+/gi, "_");
-    writeFileSync(join(dir, `regrade-${name}.jsonl`), graded.map((g) => JSON.stringify(g)).join("\n") + "\n");
-    const count = (f: (g: (typeof graded)[number]) => boolean) => graded.filter(f).length;
-    console.log(`${dir}\n  first grader ${count((g) => g.first)} / ${graded.length}, ${judgeModel} ${count((g) => g.second)} / ${graded.length}, both ${count((g) => g.first && g.second)}, either ${count((g) => g.first || g.second)}`);
-    for (const g of graded.filter((g) => g.first !== g.second)) console.log(`  disagree ${g.questionId} [${g.type}]: first ${g.first ? "yes" : "no"}, ${judgeModel} ${g.second ? "yes" : "no"}`);
-  } finally {
-    await bench.stop();
-  }
-  process.exit(0);
-}
-if (suite === "regrade-long") {
-  // Grades a finished long-thread run again, for example after a rubric changed.
-  const dir = positionals[1];
-  if (!dir) throw new Error("Usage: run.ts regrade-long <results folder>");
-  const bench = await startBench(join(CACHE, "tmp", `${stamp}-${process.pid}`, "home"), judgeModel, "chatgpt", console.error, judgeProvider);
-  try {
-    const saved = JSON.parse(await Bun.file(join(dir, "results.json")).text()) as LongResult;
-    const meta = JSON.parse(await Bun.file(join(dir, "meta.json")).text()) as Parameters<typeof summarizeLong>[1] & { model: string; effort: string | null };
-    const result = await regradeLong(bench, saved);
-    writeFileSync(join(dir, "results.json"), JSON.stringify(result, null, 2));
-    const summary = summarizeLong(result, { ...meta, candidate: meta.effort ? `${meta.model} at ${meta.effort}` : `${meta.model} on Claude Subscription` });
-    writeFileSync(join(dir, "summary.md"), summary);
-    console.log(summary);
-  } finally {
-    await bench.stop();
-  }
-  process.exit(0);
-}
+};
+// Grades a finished write run again, for example after a fact's claim changed.
+if (suite === "regrade-write") await regrade("Usage: run.ts regrade-write <results folder>", async (bench, dir) => {
+  const saved = JSON.parse(await Bun.file(join(dir, "results.json")).text()) as WriteResult;
+  const meta = JSON.parse(await Bun.file(join(dir, "meta.json")).text()) as {
+    label: string;
+    model: string;
+    effort: string | null;
+    variant?: string;
+    set?: string;
+  };
+  const result = await gradeWrite(bench, saved, meta.set ?? "core");
+  writeFileSync(join(dir, "results.json"), JSON.stringify(result, null, 2));
+  const candidate = meta.effort ? `${meta.model} at ${meta.effort}` : `${meta.model} on Claude Subscription`;
+  const summary = summarizeWrite(result, meta.label, meta.variant ?? "current", meta.set ?? "core", candidate);
+  writeFileSync(join(dir, "summary.md"), summary);
+  console.log(summary);
+});
+// Grades a finished LongMemEval run again with another grader, and lists where the two
+// graders disagree. The original verdicts stay in results.jsonl.
+if (suite === "regrade-lme") await regrade("Usage: run.ts regrade-lme <results folder> [--judge-provider ...] [--judge-model ...]", async (bench, dir) => {
+  const rows = (await Bun.file(join(dir, "results.jsonl")).text()).trim().split("\n").map((line) => JSON.parse(line) as LmeResult);
+  const graded = await pool(rows, Number(values.concurrency), async (row) => {
+    if (row.status !== "complete") return { questionId: row.questionId, type: row.type, first: false, second: false, raw: "(no answer)" };
+    const verdict = await judgeYes(bench, judgePrompt(row.type, row.question, row.gold, row.answer, row.abstention));
+    return { questionId: row.questionId, type: row.type, first: row.correct, second: verdict.label, raw: verdict.raw };
+  });
+  const name = `${judgeProvider}-${judgeModel}`.replace(/[^a-z0-9.-]+/gi, "_");
+  writeFileSync(join(dir, `regrade-${name}.jsonl`), graded.map((g) => JSON.stringify(g)).join("\n") + "\n");
+  const count = (f: (g: (typeof graded)[number]) => boolean) => graded.filter(f).length;
+  console.log(`${dir}\n  first grader ${count((g) => g.first)} / ${graded.length}, ${judgeModel} ${count((g) => g.second)} / ${graded.length}, both ${count((g) => g.first && g.second)}, either ${count((g) => g.first || g.second)}`);
+  for (const g of graded.filter((g) => g.first !== g.second)) console.log(`  disagree ${g.questionId} [${g.type}]: first ${g.first ? "yes" : "no"}, ${judgeModel} ${g.second ? "yes" : "no"}`);
+});
+// Grades a finished long-thread run again, for example after a rubric changed.
+if (suite === "regrade-long") await regrade("Usage: run.ts regrade-long <results folder>", async (bench, dir) => {
+  const saved = JSON.parse(await Bun.file(join(dir, "results.json")).text()) as LongResult;
+  const meta = JSON.parse(await Bun.file(join(dir, "meta.json")).text()) as Parameters<typeof summarizeLong>[1] & { model: string; effort: string | null };
+  const result = await regradeLong(bench, saved);
+  writeFileSync(join(dir, "results.json"), JSON.stringify(result, null, 2));
+  const summary = summarizeLong(result, { ...meta, candidate: meta.effort ? `${meta.model} at ${meta.effort}` : `${meta.model} on Claude Subscription` });
+  writeFileSync(join(dir, "summary.md"), summary);
+  console.log(summary);
+});
 if (suite !== "lme" && suite !== "write" && suite !== "long" && suite !== "profile") {
   console.error("Usage: run.ts <lme|write|long|profile|models|regrade-write|regrade-long|regrade-lme> [options]; see docs/memory-benchmarks.md");
   process.exit(2);

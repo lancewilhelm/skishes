@@ -208,6 +208,14 @@ export async function judgeYes(bench: Bench, prompt: string): Promise<{ label: b
   return { label: raw.toLowerCase().includes("yes"), raw };
 }
 
+/** Asks the grader whether an answer to a person's question satisfies a rubric. */
+export function judgeRubric(bench: Bench, question: string, rubric: string, answer: string): Promise<{ label: boolean; raw: string }> {
+  return judgeYes(
+    bench,
+    `I will give you a question that a person asked their personal assistant, a rubric, and the assistant's response. Answer yes if the response satisfies the rubric. Otherwise, answer no.\n\nQuestion: ${question}\n\nRubric: ${rubric}\n\nResponse: ${answer}\n\nDoes the response satisfy the rubric? Answer yes or no only.`,
+  );
+}
+
 async function retryJudge(complete: () => Promise<string>, log: (line: string) => void): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -239,4 +247,9 @@ export async function pool<T, R>(items: T[], limit: number, fn: (item: T, index:
 
 export function pct(n: number, d: number): string {
   return d === 0 ? "–" : `${((100 * n) / d).toFixed(1)}%`;
+}
+
+/** A stable 32-bit hash, for orders that look random but repeat from run to run. */
+export function hash(text: string): number {
+  return Number(BigInt.asUintN(32, Bun.hash.xxHash64(text)));
 }
