@@ -71,7 +71,6 @@ export class PendingRequestService {
     run.signal?.throwIfAborted();
     const id = crypto.randomUUID();
     const surfaceThreadId = run.surfaceThreadId ?? run.threadId;
-    const surfaceMessageId = run.surfaceMessageId ?? run.messageId;
     const surfaceAgentId = run.surfaceAgentId ?? run.agentId;
     const delegated = surfaceThreadId !== run.threadId;
     const requesterLabel = run.agentName ?? run.agentId;
@@ -86,7 +85,7 @@ export class PendingRequestService {
       personId: run.personId,
       kind: "approval",
       threadId: surfaceThreadId,
-      messageId: surfaceMessageId,
+      messageId: run.surfaceMessageId ?? run.messageId,
       agentId: surfaceAgentId,
       toolName: input.toolName,
       title,

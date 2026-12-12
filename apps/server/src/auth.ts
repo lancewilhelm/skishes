@@ -66,8 +66,7 @@ export class AuthService {
    */
   isAuthRequired(): boolean {
     if (this.options.store.countPeople() > 1) return true;
-    const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
-    return Boolean(owner?.passwordHash);
+    return Boolean(this.options.store.getPerson(DEFAULT_PERSON_ID)?.passwordHash);
   }
 
   /** Resolves the authenticated person from a cookie or bearer token, or auto-authenticates in local single-user mode. */
