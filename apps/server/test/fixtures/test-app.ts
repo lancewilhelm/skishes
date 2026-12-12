@@ -37,20 +37,24 @@ export function createTestApp(options: AppOptions): App {
 }
 
 /**
- * Registers an `afterEach` in the calling test file that stops every host that `start` started,
- * and deletes every folder that `tempHome` made. `start` runs a host on a free port, in `home` or
- * in a new temporary folder.
+ * Registers an `afterEach` in the calling test file. After each test it stops every host that
+ * `start` started, then runs every cleanup that `defer` took, newest first. `tempHome` makes a
+ * folder that a cleanup deletes, and `start` runs a host on a free port, in `home` or in a new
+ * temporary folder.
  */
 export function testHosts() {
   const apps: App[] = [];
-  const homes: string[] = [];
+  const cleanups: Array<() => unknown> = [];
   afterEach(async () => {
     await Promise.all(apps.splice(0).map((app) => app.stop()));
-    for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
+  function defer(cleanup: () => unknown) {
+    cleanups.push(cleanup);
+  }
   function tempHome() {
     const home = mkdtempSync(join(tmpdir(), "skishes-test-"));
-    homes.push(home);
+    defer(() => rmSync(home, { recursive: true, force: true }));
     return home;
   }
   function start(options: Partial<AppOptions> = {}, home = tempHome()) {
@@ -60,7 +64,7 @@ export function testHosts() {
     const url = app.url.href.replace(/\/$/, "");
     return { app, home, paths, url, client: new SkishesClient(url) };
   }
-  return { apps, start, tempHome };
+  return { apps, defer, start, tempHome };
 }
 
 /**
