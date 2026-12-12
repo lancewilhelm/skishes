@@ -28,7 +28,7 @@ import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 const PERSON_ID_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Settings stored in an agent's agent.json. See docs/agents.md. */
-export interface AgentSettings {
+interface AgentSettings {
   name: string;
   /** The provider that answers for this agent, such as "chatgpt". */
   harness: string;
@@ -628,7 +628,7 @@ export class AgentInputError extends Error {
 }
 
 /** Turns a name into a folder name such as "morning-paper". */
-export function slug(name: string): string {
+function slug(name: string): string {
   const base = name
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")

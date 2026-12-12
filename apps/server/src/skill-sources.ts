@@ -9,14 +9,14 @@ import { readZip } from "./zip.ts";
 export type SkillFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Fetched files and their source, before Skishes checks and scans them. */
-export interface FetchedSkill {
+interface FetchedSkill {
   files: SkillUpload[];
   source: Omit<SkillSource, "hash" | "installedAt">;
   /** Paths to leave out, such as a registry's own metadata. */
   skip?: string[];
 }
 
-export type Resolved = { kind: "skill"; skill: FetchedSkill } | { kind: "choices"; choices: SkillChoice[] };
+type Resolved = { kind: "skill"; skill: FetchedSkill } | { kind: "choices"; choices: SkillChoice[] };
 
 type Parsed =
   | { kind: "github"; owner: string; repo: string; ref?: string; path?: string; skill?: string }

@@ -6,7 +6,7 @@ import type { HarnessEvent } from "./types.ts";
 const MAX_DETAIL = 4000;
 
 /** A step for text that the model wrote before it used a tool, such as "I'll check AP." */
-export function noteActivity(id: string, text: string): Activity {
+function noteActivity(id: string, text: string): Activity {
   const now = Date.now();
   const line = firstLine(text);
   const activity: Activity = {
@@ -73,7 +73,7 @@ export function firstLine(text: string): string {
   return line.length > 120 ? `${line.slice(0, 117)}…` : line;
 }
 
-export function basename(path: string): string {
+function basename(path: string): string {
   return path.split("/").pop() ?? path;
 }
 

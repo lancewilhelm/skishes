@@ -11,12 +11,12 @@ import { redactSecretHint, type SecretStore } from "../secrets.ts";
 import { DEFAULT_PERSON_ID } from "../store.ts";
 
 // The keys keep their Gmail names, because live installs already store secrets under them.
-export const GOOGLE_CLIENT_ID_KEY = "gmail.client_id";
-export const GOOGLE_CLIENT_SECRET_KEY = "gmail.client_secret";
-export const GOOGLE_TOKENS_KEY = "gmail.oauth_tokens";
+const GOOGLE_CLIENT_ID_KEY = "gmail.client_id";
+const GOOGLE_CLIENT_SECRET_KEY = "gmail.client_secret";
+const GOOGLE_TOKENS_KEY = "gmail.oauth_tokens";
 
 /** The OAuth scopes that each Google service needs. A service is granted when the token has all of them. */
-export const GOOGLE_SERVICE_SCOPES: Record<GoogleServiceId, readonly string[]> = {
+const GOOGLE_SERVICE_SCOPES: Record<GoogleServiceId, readonly string[]> = {
   gmail: ["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/gmail.send"],
   calendar: [
     "https://www.googleapis.com/auth/calendar.readonly",
@@ -24,7 +24,7 @@ export const GOOGLE_SERVICE_SCOPES: Record<GoogleServiceId, readonly string[]> =
   ],
 };
 
-export function grantedServices(scopes: readonly string[]): GoogleServiceId[] {
+function grantedServices(scopes: readonly string[]): GoogleServiceId[] {
   return GOOGLE_SERVICES.map((service) => service.id).filter((id) =>
     GOOGLE_SERVICE_SCOPES[id].every((scope) => scopes.includes(scope)),
   );
@@ -34,7 +34,7 @@ function serviceName(service: GoogleServiceId): string {
   return GOOGLE_SERVICES.find((item) => item.id === service)!.name;
 }
 
-export interface GoogleEndpoints {
+interface GoogleEndpoints {
   auth: string;
   token: string;
   /** The REST base URL of each service's API. */
@@ -86,9 +86,9 @@ interface PendingOAuthState {
   generation: number;
 }
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export interface GoogleAccountOptions {
+interface GoogleAccountOptions {
   secrets: SecretStore;
   bus: EventBus;
   getServerOrigin: () => string | null;

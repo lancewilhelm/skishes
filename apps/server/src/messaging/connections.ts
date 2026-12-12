@@ -23,7 +23,7 @@ import { SlackAdapter } from "./slack.ts";
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 const LINK_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
-export interface ConnectionServiceOptions {
+interface ConnectionServiceOptions {
   store: Store;
   secrets: SecretStore;
   agents: Agents;

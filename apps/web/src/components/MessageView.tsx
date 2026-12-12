@@ -1,5 +1,5 @@
 import { SKILL_COMMAND_PATTERN, seededAvatar, type MemoryEntry, type Message, type PendingRequest } from "@skishes/protocol";
-import { type MouseEvent, type ReactNode, memo, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, type ReactNode, memo, useMemo, useState } from "react";
 import { splitMentions } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";

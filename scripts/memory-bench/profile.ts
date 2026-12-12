@@ -113,7 +113,7 @@ const FILLER_JOBS = ["dental hygienist", "carpenter", "librarian", "pilot", "nur
  * The 520 facts. Every fourth core person's city and job, and the first five preferences and
  * schedules, are probed. The 400 generated facts are never probed.
  */
-export function factPool(): PoolFact[] {
+function factPool(): PoolFact[] {
   const facts: PoolFact[] = [];
   PEOPLE.forEach(([relation, name, city, job], i) => {
     const cityName = city.split(",")[0]!;
@@ -156,7 +156,7 @@ export function factPool(): PoolFact[] {
 }
 
 /** Every probe, in a fixed order: direct questions, then reverse ones, then applied ones. */
-export function probes(): Probe[] {
+function probes(): Probe[] {
   const all = factPool().flatMap((f) => f.probes ?? []);
   const rank = (p: Probe) => (p.id.startsWith("reverse-") ? 1 : p.id.startsWith("applied-") ? 2 : 0);
   return all.toSorted((a, b) => rank(a) - rank(b));
@@ -175,7 +175,7 @@ function hash(text: string): number {
 }
 
 /** The facts saved for a run of `size`: every probed fact, plus the first unprobed ones in a fixed order, shuffled together. */
-export function profileFor(size: number): PoolFact[] {
+function profileFor(size: number): PoolFact[] {
   const pool = factPool();
   const probed = pool.filter((f) => f.probes);
   // Core facts come before generated ones, so that a mid-size profile has realistic variety.
@@ -184,7 +184,7 @@ export function profileFor(size: number): PoolFact[] {
   return [...probed, ...others.slice(0, size - probed.length)].toSorted((a, b) => hash(`order:${a.id}`) - hash(`order:${b.id}`));
 }
 
-export interface ProfileResult {
+interface ProfileResult {
   size: number;
   profileCharacters: number;
   probes: Array<{ id: string; question: string; answer: string; status: string; correct: boolean; searches: number; memoryReads: number }>;

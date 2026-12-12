@@ -2,8 +2,8 @@ import { CONFETTI_INTENSITY, type UserPreferences } from "@skishes/protocol";
 import { createConfetti, type Confetti } from "./confetti.ts";
 
 /** The tray's kick when it throws: a spring that lands a little past and comes back. */
-export const POP_MS = 520;
-export const POP_CURVE = "cubic-bezier(.34, 1.56, .64, 1)";
+const POP_MS = 520;
+const POP_CURVE = "cubic-bezier(.34, 1.56, .64, 1)";
 /** How fast a letter of the level's name grows in. */
 export const SNAP_MS = 280;
 export const SNAP_CURVE = "cubic-bezier(.22, 1, .36, 1)";

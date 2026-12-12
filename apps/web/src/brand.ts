@@ -3,7 +3,7 @@
 
 import { DEFAULT_PALETTE, isPalette, PALETTES, type Palette } from "@skishes/protocol";
 
-export interface IconColors {
+interface IconColors {
   /** The body's top-left color. */
   a: string;
   /** The body's bottom-right color. */

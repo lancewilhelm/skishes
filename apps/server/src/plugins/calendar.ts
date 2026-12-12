@@ -9,14 +9,14 @@ const MAX_DESCRIPTION_CHARS = 4000;
 const DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** A time in Google's event shape: a date for all-day events, or a date-time with an offset. */
-export type EventTime = { date: string } | { dateTime: string; timeZone?: string };
+type EventTime = { date: string } | { dateTime: string; timeZone?: string };
 
 export interface EventWindow {
   start: EventTime;
   end: EventTime;
 }
 
-export interface CalendarInfo {
+interface CalendarInfo {
   id: string;
   name: string;
   primary: boolean;

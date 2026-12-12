@@ -4,7 +4,7 @@
 
 import { resolveServerUrl } from "../config.ts";
 
-export interface ToolCliArgs {
+interface ToolCliArgs {
   command: "list" | "call";
   toolName: string;
   rawArgs: string | null;
@@ -22,7 +22,7 @@ Environment:
   SKISHES_URL         Skishes host URL (default http://127.0.0.1:4280)
 `;
 
-export function parseToolCliArgs(
+function parseToolCliArgs(
   args: string[],
   env: Record<string, string | undefined> = process.env,
 ): ToolCliArgs {

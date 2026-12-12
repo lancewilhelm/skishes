@@ -14,7 +14,7 @@ import { UPDATES_PROBES, UPDATES_SCENARIOS } from "./updates.ts";
 import { backoffMs, type Bench, createAgent, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./skishes.ts";
 
 /** How a fact comes up in conversation. */
-export type FactKind =
+type FactKind =
   | "explicit" // the person says "remember"
   | "implicit" // a durable fact, said in passing
   | "preference" // a durable preference, said in passing
@@ -378,7 +378,7 @@ export const SETS: Record<string, { about: string; scenarios: Scenario[]; probes
 };
 
 /** A memory policy that tells the agent to save without being asked. */
-export const MEMORY_POLICY = `## Memory
+const MEMORY_POLICY = `## Memory
 
 Save to memory without being asked. When the person mentions a lasting fact about themselves or
 their household (people and their names, where they live, health limits, allergies, diet,

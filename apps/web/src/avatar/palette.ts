@@ -2,7 +2,7 @@ import { AVATAR_GLOWS, AVATAR_SOLIDS, PALETTES, type AvatarColor, type AvatarPal
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
 /** How a color paints a bot: a flat fill, or a lit body with three drifting colors inside. */
-export type Paint =
+type Paint =
   | { kind: "solid"; fill: string; letterColor: string }
   | { kind: "glow"; glow: [string, string, string]; deep: string; letterColor: string };
 
@@ -30,7 +30,7 @@ const PAINTS: Record<AvatarPaletteColor, Paint> = {
   ...(Object.fromEntries(PALETTES.map((palette) => [palette, paletteGlow(palette)])) as Record<Palette, Paint>),
 };
 
-export const COLOR_LABELS: Record<AvatarPaletteColor, string> = {
+const COLOR_LABELS: Record<AvatarPaletteColor, string> = {
   ink: "Ink",
   coral: "Coral",
   amber: "Amber",
@@ -51,7 +51,7 @@ export function paintFor(color: AvatarColor): Paint {
 }
 
 /** Dark ink on a light color, white on a dark one, so letters stay readable. */
-export function inkOn(hex: string): string {
+function inkOn(hex: string): string {
   const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
   if (!match) return "#ffffff";
   const [r, g, b] = match.slice(1).map((part) => {
@@ -74,7 +74,7 @@ export function colorLabel(color: AvatarColor): string {
 }
 
 /** The colors of a bubble-style bot: a lit body, its shaded edge, a pale rim, and dark eyes. */
-export interface BubbleTones {
+interface BubbleTones {
   /** The lit face's gradient, from the top left to the bottom right. */
   face: [string, string, string];
   /** The rounded edge's gradient: lighter than the face above, darker below. */

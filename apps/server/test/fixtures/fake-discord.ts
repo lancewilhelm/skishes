@@ -3,7 +3,7 @@
 // Run it on its own with `bun fake-discord.ts --port <n> --token <bot token>`.
 import type { Server, ServerWebSocket } from "bun";
 
-export interface FakeDiscordMessage {
+interface FakeDiscordMessage {
   id: string;
   channel_id: string;
   author: { id: string; username: string; bot?: boolean };

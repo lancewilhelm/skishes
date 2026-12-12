@@ -4,7 +4,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ThreadOrigin } from "./Icon.tsx";
 
 /** The agent that sent a thread from another agent, while that agent still exists. */
-export function useThreadSender(thread: Pick<ThreadSummary, "source" | "fromAgentId"> | undefined): AgentSummary | undefined {
+function useThreadSender(thread: Pick<ThreadSummary, "source" | "fromAgentId"> | undefined): AgentSummary | undefined {
   const senderId = thread?.source === "agent" ? thread.fromAgentId : undefined;
   return useStore((s) => (senderId ? s.agents.find((agent) => agent.id === senderId) : undefined));
 }

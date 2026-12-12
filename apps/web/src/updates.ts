@@ -8,7 +8,7 @@ export interface UpdateInstallState {
   step: UpdateInstallStep;
 }
 
-export type SidebarUpdateControl =
+type SidebarUpdateControl =
   | { kind: "hidden" }
   | { kind: "check"; icon: "refresh"; label: string; tooltip: string }
   | { kind: "checking"; icon: "spinner"; label: string; tooltip: string }

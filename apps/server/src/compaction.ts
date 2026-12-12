@@ -3,7 +3,7 @@ import type { Activity, Message } from "@skishes/protocol";
 /** How long Skishes waits for a summary before it compacts with the recent messages alone. */
 export const SUMMARY_TIMEOUT_MS = 3 * 60_000;
 /** The most characters of conversation that one summary request reads. */
-export const SUMMARY_INPUT_LENGTH = 200_000;
+const SUMMARY_INPUT_LENGTH = 200_000;
 /**
  * The most summary requests in one compaction. A longer stretch of conversation is summarized
  * oldest part first, each request folding its part into the summary so far. Past this many

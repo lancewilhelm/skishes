@@ -42,7 +42,7 @@ const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 const gaveUp = (error: string | null) =>
   `${error ?? "The summary failed."} Skishes stopped trying after ${MAX_SUMMARY_ATTEMPTS} attempts. The script output is in the thread.`;
 
-export interface SchedulerScriptOptions {
+interface SchedulerScriptOptions {
   handleScriptTool?: McpServer["handleMessage"];
   runTokens?: RunTokenStore | null;
   getServerUrl?: (() => string | null) | null;

@@ -7,7 +7,7 @@ import { DEFAULT_PERSON_ID } from "../store.ts";
 export type RunTrigger = "chat" | "schedule" | "agent";
 
 /** Prefix for thread IDs used by background script runs (no conversation thread open). */
-export const SCRIPT_THREAD_PREFIX = "script:";
+const SCRIPT_THREAD_PREFIX = "script:";
 
 export function isScriptRun(context: Pick<RunContext, "threadId">): boolean {
   return context.threadId.startsWith(SCRIPT_THREAD_PREFIX);

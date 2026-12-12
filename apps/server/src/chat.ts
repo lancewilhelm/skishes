@@ -98,7 +98,7 @@ const AGENT_MESSAGE_INSTRUCTIONS =
   `Memory updates during an inter-agent turn are saved as proposals for the person to review, and approval-gated actions pause until the person approves them.`;
 
 /** The line that splits a reply for the person from the contacted agent's note to its caller. */
-export const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
+const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
 /**
  * The markers' names before Staf became Skishes. A session's saved history can still hold
  * them, and a model may copy them from there, so Skishes reads both.

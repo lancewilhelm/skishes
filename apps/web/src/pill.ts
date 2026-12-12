@@ -1,6 +1,6 @@
 import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
 
-export interface PillLabelInput {
+interface PillLabelInput {
   harnessId: string;
   harness: Pick<HarnessInfo, "label"> | null;
   /** The resolved ModelInfo for the selected model (or the harness's default model when model is null). */

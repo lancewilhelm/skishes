@@ -23,7 +23,7 @@ export type AvatarState =
   | "error"
   | "asleep";
 
-export type AvatarAction = "blink" | "nod" | "bounce" | "spin" | "lookL" | "lookR";
+type AvatarAction = "blink" | "nod" | "bounce" | "spin" | "lookL" | "lookR";
 
 const P = ["yaw", "pitch", "roll", "dx", "dy", "sx", "sy", "sc", "lids", "bl"] as const;
 type Param = (typeof P)[number];
@@ -285,12 +285,6 @@ const COMPACT_MOTION = { move: 0.3, tilt: 0.5 };
 /** The farthest a bot turns toward the pointer, in degrees, before its state's `gaze` scales it. */
 const GAZE_TURN = { yaw: 60, pitch: 36 };
 
-/** The farthest any part of a shape reaches from its center, at rest. */
-export function maxExtent(shape: AvatarShape): number {
-  const g = SHAPES[shape];
-  return g.type === "prism" ? Math.max(g.w, g.h, Math.hypot(g.w, g.d)) / 2 : Math.max(g.rx, g.ry);
-}
-
 const reduceMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ease = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
@@ -302,7 +296,7 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
 const zero = (): Frame => ({ yaw: 0, pitch: 0, roll: 0, dx: 0, dy: 0, sx: 0, sy: 0, sc: 0, lids: 0, bl: 0 });
 
 /** Adds a clip's offsets at progress `u` (0 to 1) to `out`. */
-export function sampleClip(clip: Clip, u: number, out: Frame, gain = 1): void {
+function sampleClip(clip: Clip, u: number, out: Frame, gain = 1): void {
   const keys = clip.keys;
   let i = 0;
   while (i < keys.length - 2 && u > keys[i + 1]![0]) i++;
@@ -445,7 +439,7 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   return node;
 }
 
-export interface BotOptions {
+interface BotOptions {
   shape: AvatarShape;
   color: AvatarColor;
   /** Small avatars move less, so they can fill more of their box. */

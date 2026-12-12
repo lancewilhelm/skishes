@@ -17,7 +17,7 @@ import { isLoopbackHost } from "./config.ts";
 import type { SecretStore } from "./secrets.ts";
 import { DEFAULT_PERSON_ID, type Store, type StoredPerson } from "./store.ts";
 
-export const SESSION_COOKIE_NAME = "skishes_session";
+const SESSION_COOKIE_NAME = "skishes_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -42,7 +42,7 @@ export interface AuthContext {
   expiresAt: number;
 }
 
-export interface AuthServiceOptions {
+interface AuthServiceOptions {
   store: Store;
   agents: Agents;
   secrets: SecretStore;

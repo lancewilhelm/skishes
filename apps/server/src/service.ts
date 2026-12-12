@@ -24,7 +24,7 @@ const PASSED_ENV = [
  */
 export const SERVICE_ENV = "SKISHES_SERVICE";
 
-export interface CommandResult {
+interface CommandResult {
   code: number;
   stdout: string;
   stderr: string;
@@ -98,17 +98,17 @@ function runner(command: string): Command {
 }
 
 /** The compiled binary when Skishes runs as `dist/skishes`, or Bun and this checkout's entry point. */
-export function skishesProgram(): string[] {
+function skishesProgram(): string[] {
   const compiled = Bun.main.startsWith("/$bunfs/");
   return compiled ? [process.execPath] : [process.execPath, join(import.meta.dir, "main.ts")];
 }
 
-export function logPath(options: ServiceOptions): string {
+function logPath(options: ServiceOptions): string {
   return join(resolve(resolvePaths(options.env).home), "logs", "skishes.log");
 }
 
 /** The environment that the service's `skishes serve` runs with. */
-export function serviceEnvironment(options: ServiceOptions): Record<string, string> {
+function serviceEnvironment(options: ServiceOptions): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of PASSED_ENV) {
     const value = options.env[name];
@@ -129,7 +129,7 @@ export function serviceEnvironment(options: ServiceOptions): Record<string, stri
   return options.legacyNames ? withLegacyScriptEnv(env) : env;
 }
 
-export interface ServiceState {
+interface ServiceState {
   /** The service file exists. */
   installed: boolean;
   /** The service manager knows the service and keeps it running. */
@@ -162,15 +162,6 @@ function serviceManager(options: ServiceOptions): ServiceManager {
     "`skishes service` works on macOS (launchd) and Linux (systemd user services). On other systems, run " +
       "`skishes serve` with your own service manager.",
   );
-}
-
-/** The path of the service file that `install` writes on this platform. */
-export function serviceFile(options: ServiceOptions): string {
-  return serviceManager(options).file;
-}
-
-export function serviceFileContents(options: ServiceOptions): string {
-  return serviceManager(options).render();
 }
 
 export function serviceState(options: ServiceOptions): ServiceState {
@@ -275,7 +266,7 @@ export function serviceStatus(given: ServiceOptions): string {
   return lines.join("\n");
 }
 
-export function runningText(manager: string, state: ServiceState): string {
+function runningText(manager: string, state: ServiceState): string {
   if (!state.loaded) return `no (not loaded into ${manager})`;
   if (state.pid === null) return `no (loaded, waiting for ${manager} to restart it)`;
   return `yes, PID ${state.pid}`;

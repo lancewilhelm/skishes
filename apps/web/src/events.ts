@@ -13,7 +13,7 @@ const RETRY_MS = 1500;
 
 type Relay = { kind: "event"; event: StreamEvent } | { kind: "offline" } | { kind: "unauthorized" };
 
-export interface EventHandlers {
+interface EventHandlers {
   event: (event: StreamEvent) => void;
   /** The stream dropped. A "ready" event follows when it is back. */
   offline: () => void;

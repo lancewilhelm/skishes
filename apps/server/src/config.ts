@@ -1,11 +1,10 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { BUILD } from "./build.ts";
 import { defaultHome } from "./legacy.ts";
 
 export const VERSION = BUILD.version;
-export const DEFAULT_HOST = "127.0.0.1";
-export const DEFAULT_PORT = 4280;
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 4280;
 
 export interface Paths {
   /** Root of all Skishes data, usually ~/.skishes. */

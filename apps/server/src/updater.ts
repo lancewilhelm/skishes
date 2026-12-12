@@ -16,7 +16,7 @@ import { compareVersions, parseManifest, type ReleaseManifest, verifySignature }
 import type { Store } from "./store.ts";
 
 /** Where releases live. Hosts read the manifests through GitHub's download links, which need no token. */
-export const DEFAULT_RELEASE_BASE = "https://github.com/lancewilhelm/skishes/releases";
+const DEFAULT_RELEASE_BASE = "https://github.com/lancewilhelm/skishes/releases";
 
 const MINUTE = 60_000;
 const DEFAULT_INTERVALS = { stable: 60 * MINUTE, dev: 15 * MINUTE, retry: 5 * MINUTE };

@@ -53,7 +53,7 @@ const PROBES = [
 ];
 
 /** Long user messages from LongMemEval's histories, the same ones on every run. */
-export function fillerTexts(questions: LmeQuestion[], count: number, perMessage = 2): string[] {
+function fillerTexts(questions: LmeQuestion[], count: number, perMessage = 2): string[] {
   const pool: string[] = [];
   for (const q of questions) {
     for (const session of q.haystack_sessions) {

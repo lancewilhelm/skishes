@@ -16,7 +16,7 @@ export type ScriptRunner =
   | { kind: "unsandboxed" }
   | { kind: "refused"; reason: string };
 
-export type ConfinedRunner = Extract<ScriptRunner, { kind: "mac-sandbox" | "bubblewrap" }>;
+type ConfinedRunner = Extract<ScriptRunner, { kind: "mac-sandbox" | "bubblewrap" }>;
 
 const OPT_IN =
   "To run scripts with your user account's full access instead, start Skishes with " +

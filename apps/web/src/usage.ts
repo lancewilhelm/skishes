@@ -1,7 +1,7 @@
 import type { UsageWindow } from "@skishes/protocol";
 
 /** How a window's use compares with steady use over the same window. */
-export type Pace = "ahead" | "on" | "under";
+type Pace = "ahead" | "on" | "under";
 
 /** How much of the window has passed, from 0 to 1, or null when Skishes cannot tell. */
 export function elapsedShare(window: UsageWindow, now: number): number | null {
@@ -37,7 +37,7 @@ export type UsageView = "used" | "remaining";
 const VIEW_KEY = "skishes.usageView";
 const viewListeners = new Set<() => void>();
 
-export function readUsageView(): UsageView {
+function readUsageView(): UsageView {
   try {
     return localStorage.getItem(VIEW_KEY) === "remaining" ? "remaining" : "used";
   } catch {

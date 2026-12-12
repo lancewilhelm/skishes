@@ -55,7 +55,7 @@ function appName(html: string, slug: string): string {
  * A slug for a new app from its name: lowercase letters and digits, with a hyphen for each
  * run of anything else. A name with no letters or digits becomes "app".
  */
-export function appSlug(name: string): string {
+function appSlug(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
   return APP_SLUG.test(slug) ? slug : "app";
 }
