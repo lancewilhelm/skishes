@@ -10,6 +10,10 @@ describe("avatar accent", () => {
     expect(avatarAccent({ kind: "letters", text: "MP", color: "lagoon" })).toEqual({ palette: "lagoon" });
   });
 
+  test("a custom glow follows its top-left color", () => {
+    expect(avatarAccent(bot("glow:#3f7cf0:#ff5a8a"))).toEqual(solidAccent("#3f7cf0"));
+  });
+
   test("ink uses Mono, and a picture or a missing agent leaves the accent to the palette", () => {
     expect(avatarAccent(bot("ink"))).toEqual({ palette: "mono" });
     expect(avatarAccent({ kind: "image", version: 1 })).toBeNull();

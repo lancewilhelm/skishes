@@ -83,7 +83,24 @@ the state:
 Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and seven glows
 (Bubblegum, Lagoon, Marigold, Grape, Lime, Aurora, and Mono). A glow lights the body from
 the top left and drifts three colors inside it. Ink is dark in light mode and light in dark
-mode. The last swatch picks a custom solid color.
+mode. The swatch after the solids picks a custom solid color, and the swatch after the glows
+makes a custom glow.
+
+A custom glow starts from the color that the avatar had. The editor then shows a color wheel
+with a dot for each color. Hue runs around the wheel, and saturation runs out from the middle.
+
+- The big dot is the main color, at the top left of the glow. The other dot is the bottom
+  right. **Add a middle color** adds a third dot, which replaces the mix of the other two.
+- Drag a dot to change its color, or use the arrow keys (Shift for bigger steps). Tap a dot,
+  or press Enter, to pick an exact color with the browser's color picker.
+- **Close**, **Opposite**, and **Triad** keep the other dots at a set turn from the main one,
+  so they move when it moves. Pressing the chosen one again, or moving another dot, lets
+  each dot move on its own.
+- **Brightness** lightens or darkens every color together.
+
+The glow is saved as `glow:#top:#bottom`, or `glow:#top:#middle:#bottom` with a middle
+color. Its eyes and shading use a dark version of the top-left color, the way a palette
+glow uses its palette's shade.
 
 The glows are the shared palettes that also color the app icon and the accent (see the
 spec's [Interface](spec.md#interface) section). Each glow is made from its palette's two
@@ -94,7 +111,7 @@ is saved with the new name the next time it changes.
 
 With **Settings → Appearance → Match the Skish's avatar** on, the open agent's avatar color
 also sets the accent of the interface. `apps/web/src/accent.ts` turns the color into an
-accent for each theme.
+accent for each theme. A custom glow uses its top-left color.
 
 A flat bot's eyes and mouth always use the theme's page background, so changing the body
 color gives the face the same cutout look. Letters use a contrasting color for readability.
@@ -138,13 +155,16 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 ## How it is built
 
 - `packages/protocol/src/avatar.ts` defines the avatar type, the shapes and color names,
-  validation, and the random pick. Its glows are the palettes in
+  the custom glow format, validation, and the random pick. Its glows are the palettes in
   `packages/protocol/src/palette.ts`, whose colors are in `apps/web/src/brand.ts`. The server and the web app share it.
 - The server stores the avatar in `agent.json` as `avatar` (a bot with a smile has
   `"mouth": true`, and a bubble bot has `"style": "bubble"`), and a picture as
   `avatar.png`, `avatar.jpg`, `avatar.webp`, or `avatar.gif` beside it. The agent cannot
   write either. `POST /api/agents/:id/avatar` uploads a picture (up to 512 KB, checked by
   its first bytes), and `GET /api/agents/:id/avatar?v=<version>` serves it.
+- `apps/web/src/components/GlowField.tsx` is the custom glow's wheel. The wheel is a CSS
+  ring of hues under a gray center that fades out, which matches HSL exactly at one
+  lightness, so it needs no canvas.
 - `apps/web/src/avatar/engine.ts` draws bots with SVG and no dependencies. A bot is a solid
   body projected flat with two stroked eyes. Its motion comes from short clips of keyframes
   on six tracks: rotation, position, squash, scale, lids, and blink. A state plays a list

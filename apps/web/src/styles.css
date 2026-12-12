@@ -6671,6 +6671,97 @@ button.link {
   background: conic-gradient(#ff5f5f, #ffd36b, #7be07b, #5ab8ff, #b68cff, #ff7ac6, #ff5f5f);
 }
 
+.avatar-swatch-glow {
+  background:
+    radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.6), transparent 55%),
+    conic-gradient(from 200deg, #ff2fc0, #ff7a36, #ffd83a, #33d94c, #00b4ff, #3b3cf2, #9a2bff, #ff2fc0);
+}
+
+/* The custom glow's wheel. Each dot is a color, and the big one is the main color. */
+.glow-field {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.glow-wheel {
+  position: relative;
+  flex-shrink: 0;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  touch-action: none;
+}
+
+.glow-dot {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  touch-action: none;
+}
+
+.glow-dot:active {
+  cursor: grabbing;
+}
+
+.glow-dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.glow-dot.main {
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+}
+
+/* The native picker that a tap opens. It stays in the dot so the picker opens beside it. */
+.glow-dot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.glow-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.glow-chip {
+  padding: 4px 10px;
+}
+
+.glow-slider {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.glow-slider input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
 .avatar-swatch-custom input {
   position: absolute;
   inset: 0;
@@ -6709,6 +6800,15 @@ button.link {
 
   .avatar-editor-preview {
     width: 100%;
+  }
+
+  .glow-field {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .glow-side {
+    align-self: stretch;
   }
 }
 

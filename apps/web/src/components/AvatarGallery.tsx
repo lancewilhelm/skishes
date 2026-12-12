@@ -1,8 +1,8 @@
-import { AVATAR_GLOWS, AVATAR_SHAPES, AVATAR_SOLIDS, type AvatarColor, type AvatarShape } from "@skishes/protocol";
+import { AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, type AvatarState, type BotAvatar, SHAPES, STATE_INFO } from "../avatar/engine.ts";
-import { colorBackground, colorLabel } from "../avatar/palette.ts";
 import { BotFigure } from "./AgentAvatar.tsx";
+import { ColorPicker } from "./AvatarEditor.tsx";
 
 /** Sample agents for the roster. They are not real agents. */
 interface Look {
@@ -142,28 +142,8 @@ export function AvatarGallery() {
             ))}
           </div>
           <h2>Color</h2>
-          <div className="avatar-colors">
-            {[AVATAR_SOLIDS, AVATAR_GLOWS].map((row, i) => (
-              <div key={i} className="avatar-swatch-row">
-                {row.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    title={colorLabel(color)}
-                    aria-label={colorLabel(color)}
-                    className={`avatar-swatch${look.color === color ? " selected" : ""}`}
-                    style={{ background: colorBackground(color) }}
-                    onClick={() => restyle({ color })}
-                  />
-                ))}
-                {i === 1 && (
-                  <label className={`avatar-swatch avatar-swatch-custom${look.color.startsWith("#") ? " selected" : ""}`} title="Pick any color">
-                    <input type="color" aria-label="Pick any color" onChange={(event) => restyle({ color: event.target.value.toLowerCase() as AvatarColor })} />
-                  </label>
-                )}
-              </div>
-            ))}
-          </div>
+          {/* Keyed by sample, so a custom glow's wheel starts over when another sample is picked. */}
+          <ColorPicker key={selected} value={look.color} onPick={(color) => restyle({ color })} />
         </div>
       </section>
 

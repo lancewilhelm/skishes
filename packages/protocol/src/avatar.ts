@@ -17,8 +17,13 @@ export const AVATAR_SOLIDS = ["ink", "coral", "amber", "green", "mint", "blue", 
 export const AVATAR_GLOWS = PALETTES;
 export type AvatarPaletteColor = (typeof AVATAR_SOLIDS)[number] | (typeof AVATAR_GLOWS)[number];
 
-/** A palette color by name, or a custom solid color as `#rrggbb`. */
-export type AvatarColor = AvatarPaletteColor | `#${string}`;
+/**
+ * A palette color by name, a custom solid color as `#rrggbb`, or a custom glow as
+ * `glow:#rrggbb:#rrggbb`. A glow lists its top-left color, then its bottom-right one. A third
+ * color in the middle, as `glow:#top:#middle:#bottom`, replaces the mix of the other two.
+ */
+export type AvatarColor = AvatarPaletteColor | `#${string}` | CustomGlow;
+export type CustomGlow = `glow:${string}`;
 
 /** How a bot is drawn. Flat is the default. Bubble is a glossy solid that turns in three dimensions. */
 export const AVATAR_STYLES = ["flat", "bubble"] as const;
@@ -38,10 +43,24 @@ export const AVATAR_LETTERS_MAX = 2;
 export const AVATAR_IMAGE_MAX_BYTES = 512 * 1024;
 
 const HEX = /^#[0-9a-f]{6}$/;
+const CUSTOM_GLOW = /^glow(:#[0-9a-f]{6}){2,3}$/;
 const PALETTE = new Set<string>([...AVATAR_SOLIDS, ...AVATAR_GLOWS]);
 
 export function isAvatarColor(value: unknown): value is AvatarColor {
-  return typeof value === "string" && (PALETTE.has(value) || HEX.test(value));
+  return typeof value === "string" && (PALETTE.has(value) || HEX.test(value) || CUSTOM_GLOW.test(value));
+}
+
+/** A custom glow from its colors: top left, bottom right, and an optional middle. */
+export function customGlow(top: string, bottom: string, middle?: string): CustomGlow {
+  return `glow:${[top, ...(middle ? [middle] : []), bottom].map((hex) => hex.toLowerCase()).join(":")}`;
+}
+
+/** The colors of a custom glow, or null when the color is not one. */
+export function customGlowColors(color: AvatarColor): { top: string; bottom: string; middle?: string } | null {
+  if (!CUSTOM_GLOW.test(color)) return null;
+  const hexes = color.split(":").slice(1);
+  const top = hexes[0]!, bottom = hexes[hexes.length - 1]!;
+  return hexes.length === 3 ? { top, bottom, middle: hexes[1]! } : { top, bottom };
 }
 
 /** Reads a saved color, mapping a glow that an older build offered to the palette that replaced it. */
@@ -50,6 +69,7 @@ export function readAvatarColor(value: unknown): AvatarColor | null {
   return typeof value === "string" && Object.hasOwn(LEGACY_GLOWS, value) ? LEGACY_GLOWS[value]! : null;
 }
 
+/** Whether a color is one of the palette glows. A custom glow is not one. */
 export function isGlowColor(color: AvatarColor): boolean {
   return (AVATAR_GLOWS as readonly string[]).includes(color);
 }

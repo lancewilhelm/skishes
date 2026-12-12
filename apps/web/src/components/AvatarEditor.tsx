@@ -3,12 +3,14 @@ import {
   AVATAR_SHAPES,
   AVATAR_SOLIDS,
   cleanLetters,
+  customGlowColors,
   defaultLetters,
   randomAvatar,
   type AgentAvatar,
   type AgentSummary,
   type AvatarColor,
   type AvatarShape,
+  type CustomGlow,
 } from "@skishes/protocol";
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +18,7 @@ import { SHAPES } from "../avatar/engine.ts";
 import { colorBackground, colorLabel } from "../avatar/palette.ts";
 import { uploadAgentAvatar } from "../store.ts";
 import { AgentAvatar as AvatarPreview, BotFigure } from "./AgentAvatar.tsx";
+import { GlowField, seedGlow } from "./GlowField.tsx";
 import { Icon } from "./Icon.tsx";
 
 type Tab = "bot" | "letters" | "image";
@@ -275,8 +278,10 @@ function ShapeChip({ shape, selected, onPick }: { shape: AvatarShape; selected: 
   );
 }
 
-function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: AvatarColor) => void }) {
+/** The color swatches, with a custom solid color and a custom glow. The avatar gallery uses it too. */
+export function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: AvatarColor) => void }) {
   const custom = value.startsWith("#");
+  const glow = customGlowColors(value) ? (value as CustomGlow) : null;
   const swatch = (color: AvatarColor) => (
     <button
       key={color}
@@ -292,9 +297,8 @@ function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: Av
   );
   return (
     <div className="avatar-colors" role="radiogroup" aria-label="Color">
-      <div className="avatar-swatch-row">{AVATAR_SOLIDS.map(swatch)}</div>
       <div className="avatar-swatch-row">
-        {AVATAR_GLOWS.map(swatch)}
+        {AVATAR_SOLIDS.map(swatch)}
         <label
           className={`avatar-swatch avatar-swatch-custom${custom ? " selected" : ""}`}
           title="Pick any color"
@@ -309,6 +313,22 @@ function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: Av
           {!custom && <Icon name="plus" size={14} />}
         </label>
       </div>
+      <div className="avatar-swatch-row">
+        {AVATAR_GLOWS.map(swatch)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={glow !== null}
+          aria-label="Custom glow"
+          title="Make a custom glow"
+          className={`avatar-swatch avatar-swatch-glow${glow ? " selected" : ""}`}
+          style={glow ? { background: colorBackground(glow) } : undefined}
+          onClick={() => !glow && onPick(seedGlow(value))}
+        >
+          {!glow && <Icon name="spark" size={14} />}
+        </button>
+      </div>
+      {glow && <GlowField value={glow} onChange={onPick} />}
     </div>
   );
 }
