@@ -8,8 +8,18 @@ const TEXT_PREVIEW_MIMES = new Set(["text/plain", "text/markdown", "text/csv", "
 const INLINE_MIMES = new Set(["application/pdf", ...IMAGE_MIMES, ...TEXT_PREVIEW_MIMES]);
 const WIDGET_HEIGHT = { initial: 320, min: 80, max: 720 };
 
-export function downloadUrl(url: string): string {
-  return `${url}${url.includes("?") ? "&" : "?"}download=1`;
+function DownloadLink({ url, name, label = name, size }: { url: string; name: string; label?: string; size: number }) {
+  return (
+    <a
+      className="attachment-icon-link"
+      href={`${url}${url.includes("?") ? "&" : "?"}download=1`}
+      download={name}
+      aria-label={`Download ${label}`}
+      title="Download"
+    >
+      <Icon name="download" size={size} />
+    </a>
+  );
 }
 
 export function formatFileSize(bytes: number): string {
@@ -65,15 +75,7 @@ function ImageAttachment({ attachment }: { attachment: Attachment }) {
           {attachment.name}
         </span>
         <span className="attachment-size">{formatFileSize(attachment.sizeBytes)}</span>
-        <a
-          className="attachment-icon-link"
-          href={downloadUrl(attachment.url)}
-          download={attachment.name}
-          aria-label={`Download ${attachment.name}`}
-          title="Download"
-        >
-          <Icon name="download" size={14} />
-        </a>
+        <DownloadLink url={attachment.url} name={attachment.name} size={14} />
       </figcaption>
     </figure>
   );
@@ -133,15 +135,7 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
         >
           <Icon name="external" size={14} />
         </a>
-        <a
-          className="attachment-icon-link"
-          href={downloadUrl(attachment.url)}
-          download={attachment.name}
-          aria-label={`Download ${attachment.name}`}
-          title="Download"
-        >
-          <Icon name="download" size={14} />
-        </a>
+        <DownloadLink url={attachment.url} name={attachment.name} size={14} />
         <button
           type="button"
           className="attachment-icon-link"
@@ -219,15 +213,7 @@ export function FileCard({
               <Icon name="external" size={15} />
             </a>
           )}
-          <a
-            className="attachment-icon-link"
-            href={downloadUrl(file.url)}
-            download={file.name}
-            aria-label={`Download ${label}`}
-            title="Download"
-          >
-            <Icon name="download" size={15} />
-          </a>
+          <DownloadLink url={file.url} name={file.name} label={label} size={15} />
           {children}
         </div>
       </div>
