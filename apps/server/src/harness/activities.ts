@@ -81,10 +81,6 @@ export function truncate(text: string): string {
   return text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}\n…` : text;
 }
 
-export function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Whether a tool call shows as a step. A reaction shows on the person's message instead. */
 export function showsAsStep(toolName: string): boolean {
   return toolName !== "react";

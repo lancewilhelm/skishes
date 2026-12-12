@@ -12,7 +12,7 @@ import {
   summaryPartsFromLoopItems,
 } from "../../compaction.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
-import { AnswerText, describeError, reasoningTitle, showsAsStep } from "../activities.ts";
+import { AnswerText, reasoningTitle, showsAsStep } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
@@ -1072,7 +1072,7 @@ async function executeTool(
     try {
       return { output: await web.call(name, args, context.signal), failed: false };
     } catch (error) {
-      const detail = describeError(error);
+      const detail = error instanceof Error ? error.message : String(error);
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
