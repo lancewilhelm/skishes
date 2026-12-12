@@ -282,45 +282,55 @@ function inviteFromSearch(search: string): string | null {
 const initialPreferences = readCachedPreferences();
 const initialView = viewFromPath(location.pathname, readSavedAgent());
 
+/** The state of a session before anything loads, which signing out returns to. */
+function emptySession() {
+  return {
+    people: [],
+    updateStatus: null,
+    updateChecking: false,
+    updateSaving: false,
+    updateInstall: null,
+    updateError: null,
+    feeds: {},
+    threads: [],
+    messages: {},
+    earlier: {},
+    loadingEarlier: {},
+    proposals: {},
+    pendingRequests: {},
+    secrets: [],
+    skills: [],
+    integrations: null,
+    mcpSettings: null,
+    mcpSettingsError: null,
+    mcpGrants: {},
+    push: null,
+    harnesses: null,
+    agents: [],
+    agentsLoaded: false,
+    models: {},
+    usage: {},
+    tasks: {},
+    memories: {},
+    artifacts: {},
+    botConnections: {},
+    apps: {},
+    appPanel: null,
+    appSource: false,
+    agentPanel: null,
+    connection: "connecting",
+    error: null,
+  } satisfies Partial<State>;
+}
+
 let state: State = {
+  ...emptySession(),
   auth: null,
   bootError: null,
   inviteToken: inviteFromSearch(location.search),
-  people: [],
-  updateStatus: null,
-  updateChecking: false,
-  updateSaving: false,
-  updateInstall: null,
-  updateError: null,
   view: initialView,
-  feeds: {},
-  threads: [],
-  messages: {},
-  earlier: {},
-  loadingEarlier: {},
-  proposals: {},
-  pendingRequests: {},
-  secrets: [],
-  skills: [],
-  integrations: null,
-  mcpSettings: null,
-  mcpSettingsError: null,
-  mcpGrants: {},
-  push: null,
-  harnesses: null,
-  agents: [],
-  agentsLoaded: false,
   onboarding: readOnboarding(),
   draft: lastChoice(initialView.agentId),
-  models: {},
-  usage: {},
-  tasks: {},
-  memories: {},
-  artifacts: {},
-  botConnections: {},
-  apps: {},
-  appPanel: null,
-  appSource: false,
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
@@ -329,9 +339,6 @@ let state: State = {
     font: initialPreferences.font,
   },
   settings: takeReopenedSettings(),
-  agentPanel: null,
-  connection: "connecting",
-  error: null,
   avatarSignals: {},
   composingTo: null,
 };
@@ -503,6 +510,27 @@ function report(error: unknown): void {
   set({ error: error instanceof Error ? error.message : String(error) });
 }
 
+/** Runs an action and reports its error. Returns whether it worked. */
+async function attempt(action: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await action();
+    return true;
+  } catch (error) {
+    report(error);
+    return false;
+  }
+}
+
+/** Runs an action and reports its error. Returns its result, or null when it failed. */
+async function attemptOrNull<T>(action: () => Promise<T>): Promise<T | null> {
+  try {
+    return await action();
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
 // Navigation
 
 interface NavigateOptions {
@@ -592,9 +620,7 @@ function leaveThread(id: string): void {
 // The browser has already moved to the path, so it stays. A phone shows the roster at the
 // root, which needs the root to keep its own address.
 window.addEventListener("popstate", () => {
-  const view = viewFromPath(location.pathname, state.view.agentId);
-  showView(view, { keepPath: true });
-  loadView(view);
+  navigate(viewFromPath(location.pathname, state.view.agentId), { keepPath: true });
 });
 
 // Loading
@@ -681,7 +707,7 @@ function sortRequests(list: PendingRequest[]): PendingRequest[] {
 /** Loads a thread's messages, proposals, and requests. */
 export async function loadThread(id: string): Promise<void> {
   const newest = startLoad(`thread:${id}`);
-  try {
+  await attempt(async () => {
     const detail = await api.getThread(id);
     if (!newest()) return;
     set((current) => storeDetail(current, detail));
@@ -695,9 +721,7 @@ export async function loadThread(id: string): Promise<void> {
     } else if (agentId !== view.agentId) {
       showView({ agentId, page: view.page }, { replace: true });
     }
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 /**
@@ -819,7 +843,7 @@ export async function loadAllApps(): Promise<void> {
 /** Loads an agent's feed. The host creates the feed the first time that it is asked for. */
 async function loadFeed(agentId: string): Promise<void> {
   const newest = startLoad(`feed:${agentId}`);
-  try {
+  await attempt(async () => {
     const detail = await api.getFeed(agentId);
     if (!newest()) return;
     set((current) => ({
@@ -827,28 +851,19 @@ async function loadFeed(agentId: string): Promise<void> {
       feeds: { ...current.feeds, [agentId]: detail.thread.id },
       threads: upsertThread(current.threads, detail.thread),
     }));
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 export async function loadSecrets(): Promise<void> {
-  try {
-    const secrets = await api.listSecrets();
-    set({ secrets });
-  } catch (error) {
-    report(error);
-  }
+  await attempt(async () => set({ secrets: await api.listSecrets() }));
 }
 
 export async function loadIntegrations(): Promise<void> {
   const newest = startLoad("integrations");
-  try {
+  await attempt(async () => {
     const integrations = await api.getIntegrations();
     if (newest()) set({ integrations });
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 export async function loadMcpSettings(): Promise<void> {
@@ -920,16 +935,9 @@ export function saveMcpGrants(agentId: string, connectionId: string, tools: stri
   return changeMcp(() => api.setMcpGrants(agentId, connectionId, tools), () => loadMcpGrants(agentId));
 }
 
-export async function saveGoogleCredentials(input: SaveGoogleCredentialsRequest): Promise<boolean> {
+export function saveGoogleCredentials(input: SaveGoogleCredentialsRequest): Promise<boolean> {
   set({ error: null });
-  try {
-    const google = await api.saveGoogleCredentials(input);
-    set({ integrations: { google } });
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  return attempt(async () => set({ integrations: { google: await api.saveGoogleCredentials(input) } }));
 }
 
 /** Opens Google's consent page for these services. Google keeps the services granted before. */
@@ -949,48 +957,30 @@ export async function connectGoogle(services: GoogleServiceId[]): Promise<boolea
   }
 }
 
-export async function disconnectGoogle(clearCredentials = false): Promise<boolean> {
+export function disconnectGoogle(clearCredentials = false): Promise<boolean> {
   set({ error: null });
-  try {
-    const google = await api.disconnectGoogle(clearCredentials);
-    set({ integrations: { google } });
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  return attempt(async () => set({ integrations: { google: await api.disconnectGoogle(clearCredentials) } }));
 }
 
-export async function saveSecret(input: SetSecretRequest): Promise<boolean> {
+export function saveSecret(input: SetSecretRequest): Promise<boolean> {
   set({ error: null });
-  try {
+  return attempt(async () => {
     await api.setSecret(input);
     await loadSecrets();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 export async function loadSkills(): Promise<void> {
   const newest = startLoad("skills");
-  try {
+  await attempt(async () => {
     const skills = await api.listSkills();
     if (newest()) set({ skills });
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 /** Loads one skill with its SKILL.md text, for the editor. */
-export async function fetchSkill(name: string): Promise<SkillDetail | null> {
-  try {
-    return await api.getSkill(name);
-  } catch (error) {
-    report(error);
-    return null;
-  }
+export function fetchSkill(name: string): Promise<SkillDetail | null> {
+  return attemptOrNull(() => api.getSkill(name));
 }
 
 /** Makes a new skill, or saves a skill's SKILL.md, and returns it. Errors go to the caller, so the editor can show them. */
@@ -1034,14 +1024,10 @@ export async function deleteSkill(name: string): Promise<boolean> {
     danger: true,
   });
   if (!confirmed) return false;
-  try {
+  return attempt(async () => {
     await api.deleteSkill(name);
     await Promise.all([loadSkills(), loadAgents()]);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 /** Turns one skill on or off for one agent. */
@@ -1062,16 +1048,12 @@ export async function setAgentSkill(agentId: string, name: string, on: boolean):
   }
 }
 
-export async function deleteSecret(key: string): Promise<boolean> {
+export function deleteSecret(key: string): Promise<boolean> {
   set({ error: null });
-  try {
+  return attempt(async () => {
     await api.deleteSecret(key);
     await loadSecrets();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 /**
@@ -1088,48 +1070,26 @@ function storeRequest(request: PendingRequest): void {
   }));
 }
 
-export async function approvePendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+/** Sends one answer to a request and shows the request that the host returns. */
+function answerRequest(answer: () => Promise<PendingRequest>): Promise<boolean> {
   set({ error: null });
-  try {
-    storeRequest(await api.approvePendingRequest(req.id, note ? { note } : undefined));
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  return attempt(async () => storeRequest(await answer()));
 }
 
-export async function rejectPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
-  set({ error: null });
-  try {
-    storeRequest(await api.rejectPendingRequest(req.id, note ? { note } : undefined));
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+export function approvePendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+  return answerRequest(() => api.approvePendingRequest(req.id, note ? { note } : undefined));
 }
 
-export async function submitSecretRequest(req: PendingRequest, values: Record<string, string>): Promise<boolean> {
-  set({ error: null });
-  try {
-    storeRequest(await api.submitSecretRequest(req.id, { values }));
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+export function rejectPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+  return answerRequest(() => api.rejectPendingRequest(req.id, note ? { note } : undefined));
 }
 
-export async function cancelPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
-  set({ error: null });
-  try {
-    storeRequest(await api.cancelPendingRequest(req.id, note ? { note } : undefined));
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+export function submitSecretRequest(req: PendingRequest, values: Record<string, string>): Promise<boolean> {
+  return answerRequest(() => api.submitSecretRequest(req.id, { values }));
+}
+
+export function cancelPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
+  return answerRequest(() => api.cancelPendingRequest(req.id, note ? { note } : undefined));
 }
 
 export async function loadHarnesses(): Promise<void> {
@@ -1295,18 +1255,15 @@ export async function uploadAgentAvatar(agentId: string, image: Blob): Promise<s
   }
 }
 
-export async function saveAgent(id: string | null, input: AgentInput): Promise<AgentSummary | null> {
-  try {
+export function saveAgent(id: string | null, input: AgentInput): Promise<AgentSummary | null> {
+  return attemptOrNull(async () => {
     const agent = id ? await api.updateAgent(id, input) : await api.createAgent(input);
     // New defaults apply to the next new chat, ahead of the last choice in the pill.
     rememberChoice(agent.id, null);
     if (agent.id === state.view.agentId) set({ draft: {} });
     await loadAgents();
     return agent;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
 /**
@@ -1331,8 +1288,8 @@ export function finishOnboarding(): void {
   if (agentId && state.agents.some((agent) => agent.id === agentId)) navigate(feedView(agentId), { replace: true });
 }
 
-export async function removeAgent(id: string): Promise<boolean> {
-  try {
+export function removeAgent(id: string): Promise<boolean> {
+  return attempt(async () => {
     await api.deleteAgent(id);
     if (state.view.agentId === id) {
       // Open the next agent. With none left, the walkthrough shows once the list reloads.
@@ -1341,11 +1298,7 @@ export async function removeAgent(id: string): Promise<boolean> {
       else showView(feedView(""), { replace: true });
     }
     await loadAgents();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 export async function clearAgentFeed(agentId: string): Promise<void> {
@@ -1359,24 +1312,18 @@ export async function clearAgentFeed(agentId: string): Promise<void> {
 }
 
 export async function loadAgentConnections(agentId: string): Promise<void> {
-  try {
+  await attempt(async () => {
     const list = await api.listConnections(agentId);
     set((current) => ({ botConnections: { ...current.botConnections, [agentId]: list } }));
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 /** Runs one change to an agent's bots, then reloads them. Returns false if it failed. */
-async function changeConnection(agentId: string, change: () => Promise<unknown>): Promise<boolean> {
-  try {
+function changeConnection(agentId: string, change: () => Promise<unknown>): Promise<boolean> {
+  return attempt(async () => {
     await change();
     await loadAgentConnections(agentId);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 export function createConnection(agentId: string, input: CreateConnectionRequest): Promise<boolean> {
@@ -1399,189 +1346,134 @@ export function removeConnection(connection: ConnectionSummary): Promise<boolean
 }
 
 export async function loadAgentTasks(agentId: string): Promise<void> {
-  try {
+  await attempt(async () => {
     const list = await api.listScheduledTasks(agentId);
     set((current) => ({ tasks: { ...current.tasks, [agentId]: list } }));
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
-export async function saveScheduledTask(
+export function saveScheduledTask(
   agentId: string,
   taskId: string | null,
   input: CreateScheduledTaskRequest,
 ): Promise<ScheduledTask | null> {
-  try {
+  return attemptOrNull(async () => {
     const saved = taskId
       ? await api.updateScheduledTask(taskId, input)
       : await api.createScheduledTask(agentId, input);
     await loadAgentTasks(agentId);
     return saved;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
 export async function toggleScheduledTask(task: ScheduledTask): Promise<void> {
-  try {
+  await attempt(async () => {
     await api.updateScheduledTask(task.id, { enabled: !task.enabled });
     await loadAgentTasks(task.agentId);
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
-export async function removeScheduledTask(task: ScheduledTask): Promise<boolean> {
-  try {
+export function removeScheduledTask(task: ScheduledTask): Promise<boolean> {
+  return attempt(async () => {
     await api.deleteScheduledTask(task.id);
     await loadAgentTasks(task.agentId);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function runScheduledTaskNow(task: ScheduledTask): Promise<ThreadSummary | null> {
-  try {
+export function runScheduledTaskNow(task: ScheduledTask): Promise<ThreadSummary | null> {
+  return attemptOrNull(async () => {
     const result = await api.runScheduledTask(task.id);
     await loadAgentTasks(task.agentId);
     return result.thread;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
 export async function loadAgentMemory(agentId: string): Promise<void> {
-  try {
+  await attempt(async () => {
     const snapshot = await api.getAgentMemory(agentId);
     set((current) => ({ memories: { ...current.memories, [agentId]: snapshot } }));
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
-export async function addMemory(agentId: string, block: MemoryBlock, text: string): Promise<boolean> {
-  try {
+export function addMemory(agentId: string, block: MemoryBlock, text: string): Promise<boolean> {
+  return attempt(async () => {
     await api.createMemory(agentId, { block, text });
     await loadAgentMemory(agentId);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function editMemory(entry: MemoryEntry, text: string, block?: MemoryBlock): Promise<boolean> {
-  try {
+export function editMemory(entry: MemoryEntry, text: string, block?: MemoryBlock): Promise<boolean> {
+  return attempt(async () => {
     await api.updateMemory(entry.id, { text, ...(block ? { block } : {}) });
     await loadAgentMemory(entry.agentId);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function removeMemory(entry: MemoryEntry): Promise<boolean> {
-  try {
+export function removeMemory(entry: MemoryEntry): Promise<boolean> {
+  return attempt(async () => {
     await api.deleteMemory(entry.id);
     await loadAgentMemory(entry.agentId);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function approveMemoryProposal(
+/** Answers a memory proposal, then reloads the memory and the proposal's thread where they show. */
+function answerProposal(entry: MemoryEntry, answer: () => Promise<unknown>): Promise<boolean> {
+  return attempt(async () => {
+    await answer();
+    if (entry.agentId in state.memories) await loadAgentMemory(entry.agentId);
+    const tid = entry.source.kind === "schedule" || entry.source.kind === "thread" ? entry.source.threadId : null;
+    if (tid && (tid === openConversation(state) || tid in state.proposals)) await loadThread(tid);
+  });
+}
+
+export function approveMemoryProposal(
   entry: MemoryEntry,
   edit?: ApproveMemoryRequest,
 ): Promise<boolean> {
-  try {
-    await api.approveMemory(entry.id, edit);
-    if (entry.agentId in state.memories) await loadAgentMemory(entry.agentId);
-    const tid = entry.source.kind === "schedule" || entry.source.kind === "thread" ? entry.source.threadId : null;
-    if (tid && (tid === openConversation(state) || tid in state.proposals)) await loadThread(tid);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  return answerProposal(entry, () => api.approveMemory(entry.id, edit));
 }
 
-export async function rejectMemoryProposal(entry: MemoryEntry): Promise<boolean> {
-  try {
-    await api.rejectMemory(entry.id);
-    if (entry.agentId in state.memories) await loadAgentMemory(entry.agentId);
-    const tid = entry.source.kind === "schedule" || entry.source.kind === "thread" ? entry.source.threadId : null;
-    if (tid && (tid === openConversation(state) || tid in state.proposals)) await loadThread(tid);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+export function rejectMemoryProposal(entry: MemoryEntry): Promise<boolean> {
+  return answerProposal(entry, () => api.rejectMemory(entry.id));
 }
 
-export async function saveAgentMemorySettings(
+export function saveAgentMemorySettings(
   agentId: string,
   memory: Partial<AgentMemorySettings>,
 ): Promise<boolean> {
-  try {
+  return attempt(async () => {
     await api.updateAgent(agentId, { memory });
     await Promise.all([loadAgents(), loadAgentMemory(agentId)]);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function saveAgentTools(
+export function saveAgentTools(
   agentId: string,
   tools: Partial<Record<SkishesToolId, boolean>>,
 ): Promise<boolean> {
-  try {
+  return attempt(async () => {
     await api.updateAgent(agentId, { tools });
     await loadAgents();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function saveAgentVoice(agentId: string, voice: LocalSpeechVoice): Promise<boolean> {
-  try {
+export function saveAgentVoice(agentId: string, voice: LocalSpeechVoice): Promise<boolean> {
+  return attempt(async () => {
     await api.updateAgent(agentId, { voice });
     await loadAgents();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 export async function loadAgentArtifacts(agentId: string): Promise<void> {
-  try {
+  await attempt(async () => {
     const data = await api.getAgentArtifacts(agentId);
     set((current) => ({ artifacts: { ...current.artifacts, [agentId]: data } }));
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 /** An app's saved versions, newest first, or null if they could not load. */
-export async function listAppVersions(agentId: string, slug: string): Promise<AppVersion[] | null> {
-  try {
-    return await api.listAppVersions(agentId, slug);
-  } catch (error) {
-    report(error);
-    return null;
-  }
+export function listAppVersions(agentId: string, slug: string): Promise<AppVersion[] | null> {
+  return attemptOrNull(() => api.listAppVersions(agentId, slug));
 }
 
 /** Shows a panel beside the open app, or hides it when it already shows. */
@@ -1608,39 +1500,22 @@ export async function renameApp(agentId: string, slug: string, name: string): Pr
 }
 
 export async function deleteApp(agentId: string, slug: string): Promise<void> {
-  try {
+  await attempt(async () => {
     await api.deleteApp(agentId, slug);
     await loadApps(agentId);
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 /** Restores an app's saved version as its current page. Returns false if it failed. */
-export async function restoreAppVersion(agentId: string, slug: string, version: number): Promise<boolean> {
-  try {
-    storeApp(await api.restoreAppVersion(agentId, slug, version));
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+export function restoreAppVersion(agentId: string, slug: string, version: number): Promise<boolean> {
+  return attempt(async () => storeApp(await api.restoreAppVersion(agentId, slug, version)));
 }
 
 /** An app's page and its latest version, or null if they could not load. */
-export async function getAppSource(agentId: string, slug: string): Promise<AppSource | null> {
-  try {
-    return await api.getAppSource(agentId, slug);
-  } catch (error) {
-    report(error);
-    return null;
-  }
+export function getAppSource(agentId: string, slug: string): Promise<AppSource | null> {
+  return attemptOrNull(() => api.getAppSource(agentId, slug));
 }
 
-/**
- * Saves the person's edit of an app's page. Returns false if Skishes refused it, such as when
- * the agent changed the page after `baseVersion`, and shows why.
- */
 /** Saves an app's source. Returns null on success, or the message to show in the editor. */
 export async function saveAppSource(agentId: string, slug: string, html: string, baseVersion: number): Promise<string | null> {
   try {
@@ -1657,36 +1532,27 @@ export async function saveAppSource(agentId: string, slug: string, html: string,
 
 /** Makes an app from an HTML attachment on a reply, and opens it. */
 export async function keepAsApp(attachmentId: string): Promise<void> {
-  try {
+  await attempt(async () => {
     const app = await api.keepAttachmentAsApp(attachmentId);
     storeApp(app);
     openAgent(app.agentId, { kind: "app", slug: app.slug });
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
-export async function deleteAgentWorkspaceFile(agentId: string, path: string): Promise<boolean> {
-  try {
+export function deleteAgentWorkspaceFile(agentId: string, path: string): Promise<boolean> {
+  return attempt(async () => {
     await api.deleteWorkspaceFile(agentId, path);
     await loadAgentArtifacts(agentId);
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 /** Starts a provider sign-in and opens its page. A device-code sign-in returns the code to show. */
-export async function signIn(harness: string): Promise<LoginStart | null> {
-  try {
+export function signIn(harness: string): Promise<LoginStart | null> {
+  return attemptOrNull(async () => {
     const start = await api.startLogin(harness);
     window.open(start.url, "_blank", "noopener");
     return start;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
 /**
@@ -1745,7 +1611,7 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
 export async function sendMessage(text: string, files: File[] = []): Promise<void> {
   if (!text.trim() && files.length === 0) return;
   const { view } = state;
-  try {
+  await attempt(async () => {
     let id = openConversation(state);
     if (!id && view.page.kind === "feed") throw new Error("The feed has not loaded yet. Try again in a moment.");
     if (!id) {
@@ -1754,9 +1620,7 @@ export async function sendMessage(text: string, files: File[] = []): Promise<voi
       showView({ agentId: view.agentId, page: { kind: "thread", threadId: id } }, { replace: view.page.kind === "new-thread" });
     }
     await sendTo(id, text, files);
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 /** Sends a message in an app's thread. Without a thread, the message starts one about the app. */
@@ -1768,11 +1632,7 @@ export async function sendAppMessage(
   files: File[] = [],
 ): Promise<void> {
   if (!text.trim() && files.length === 0) return;
-  try {
-    await sendTo(threadId ?? (await createThread({ agentId, app: slug })).id, text, files);
-  } catch (error) {
-    report(error);
-  }
+  await attempt(async () => sendTo(threadId ?? (await createThread({ agentId, app: slug })).id, text, files));
 }
 
 /** Creates a thread and keeps its messages, so that the answer's events show as they arrive. */
@@ -1821,11 +1681,7 @@ export async function settleThread(id: string, settled: boolean): Promise<void> 
 /** Stops the answer in a thread: the open conversation unless another one is named. */
 export async function stopAnswer(threadId = openConversation(state)): Promise<void> {
   if (!threadId) return;
-  try {
-    await api.interrupt(threadId);
-  } catch (error) {
-    report(error);
-  }
+  await attempt(() => api.interrupt(threadId));
 }
 
 /** Sets the person's reaction on an answer at once, or removes it with null, and saves it. */
@@ -1841,20 +1697,16 @@ export async function reactToMessage(threadId: string, messageId: string, reacti
 }
 
 function setReaction(threadId: string, messageId: string, reaction: string | null): void {
-  set((current) => ({
-    messages: updateMessage(current.messages, threadId, messageId, ({ reaction: _old, ...message }) =>
-      reaction === null ? message : { ...message, reaction },
-    ),
-  }));
+  patchMessage(threadId, messageId, ({ reaction: _old, ...message }) =>
+    reaction === null ? message : { ...message, reaction },
+  );
 }
 
 export async function deleteThread(id: string): Promise<void> {
-  try {
+  await attempt(async () => {
     await api.deleteThread(id);
     leaveThread(id);
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
 export function dismissError(): void {
@@ -1863,19 +1715,21 @@ export function dismissError(): void {
 
 // Live events
 
-function updateMessage(
-  messages: Record<string, Message[]>,
-  threadId: string,
-  messageId: string,
-  update: (message: Message) => Message,
-): Record<string, Message[]> {
-  const list = messages[threadId];
-  if (!list) return messages;
-  const index = list.findIndex((message) => message.id === messageId);
-  if (index < 0) return messages;
-  const next = [...list];
-  next[index] = update(list[index]!);
-  return { ...messages, [threadId]: next };
+/** Changes one loaded message. A message that is not loaded stays unloaded. */
+function patchMessage(threadId: string, messageId: string, update: (message: Message) => Message): void {
+  set((current) => {
+    const list = current.messages[threadId];
+    const index = list ? list.findIndex((message) => message.id === messageId) : -1;
+    if (!list || index < 0) return { messages: current.messages };
+    const next = [...list];
+    next[index] = update(list[index]!);
+    return { messages: { ...current.messages, [threadId]: next } };
+  });
+}
+
+/** Whether the agent panel is open on this agent. */
+function panelOpenFor(agentId: string): boolean {
+  return state.agentPanel?.mode === "edit" && state.agentPanel.agentId === agentId;
 }
 
 function upsertActivity(activities: Activity[], activity: Activity): Activity[] {
@@ -1942,40 +1796,24 @@ function apply(event: StreamEvent): void {
       });
       return;
     case "message.delta":
-      set((current) => ({
-        messages: updateMessage(current.messages, event.threadId, event.messageId, (message) => ({
-          ...message,
-          text: message.text + event.text,
-        })),
-      }));
+      patchMessage(event.threadId, event.messageId, (message) => ({ ...message, text: message.text + event.text }));
       return;
     case "message.text":
-      set((current) => ({
-        messages: updateMessage(current.messages, event.threadId, event.messageId, (message) => ({
-          ...message,
-          text: event.text,
-        })),
-      }));
+      patchMessage(event.threadId, event.messageId, (message) => ({ ...message, text: event.text }));
       return;
     case "message.activity":
-      set((current) => ({
-        messages: updateMessage(current.messages, event.threadId, event.messageId, (message) => ({
-          ...message,
-          activities: upsertActivity(message.activities, event.activity),
-        })),
+      patchMessage(event.threadId, event.messageId, (message) => ({
+        ...message,
+        activities: upsertActivity(message.activities, event.activity),
       }));
       return;
     case "message.attachment": {
-      set((current) => ({
-        messages: updateMessage(current.messages, event.threadId, event.messageId, (message) => {
-          if (message.attachments.some((item) => item.id === event.attachment.id)) return message;
-          return { ...message, attachments: [...message.attachments, event.attachment] };
-        }),
-      }));
+      patchMessage(event.threadId, event.messageId, (message) => {
+        if (message.attachments.some((item) => item.id === event.attachment.id)) return message;
+        return { ...message, attachments: [...message.attachments, event.attachment] };
+      });
       const owner = state.threads.find((t) => t.id === event.threadId)?.agentId;
-      if (owner && (owner in state.artifacts || (state.agentPanel?.mode === "edit" && state.agentPanel.agentId === owner))) {
-        void loadAgentArtifacts(owner);
-      }
+      if (owner && (owner in state.artifacts || panelOpenFor(owner))) void loadAgentArtifacts(owner);
       return;
     }
     case "message.reaction":
@@ -2001,28 +1839,13 @@ function apply(event: StreamEvent): void {
       applyServerPreferences(event.preferences);
       return;
     case "connections.changed":
-      if (
-        event.agentId in state.botConnections ||
-        (state.agentPanel?.mode === "edit" && state.agentPanel.agentId === event.agentId)
-      ) {
-        void loadAgentConnections(event.agentId);
-      }
+      if (event.agentId in state.botConnections || panelOpenFor(event.agentId)) void loadAgentConnections(event.agentId);
       return;
     case "tasks.changed":
-      if (
-        event.agentId in state.tasks ||
-        (state.agentPanel?.mode === "edit" && state.agentPanel.agentId === event.agentId)
-      ) {
-        void loadAgentTasks(event.agentId);
-      }
+      if (event.agentId in state.tasks || panelOpenFor(event.agentId)) void loadAgentTasks(event.agentId);
       return;
     case "memories.changed":
-      if (
-        event.agentId in state.memories ||
-        (state.agentPanel?.mode === "edit" && state.agentPanel.agentId === event.agentId)
-      ) {
-        void loadAgentMemory(event.agentId);
-      }
+      if (event.agentId in state.memories || panelOpenFor(event.agentId)) void loadAgentMemory(event.agentId);
       if (event.threadId && (event.threadId === openConversation(state) || event.threadId in state.proposals)) {
         void loadThread(event.threadId);
       }
@@ -2066,14 +1889,7 @@ function apply(event: StreamEvent): void {
       }
       return;
     case "message.completed":
-      set((current) => ({
-        messages: updateMessage(
-          current.messages,
-          event.message.threadId,
-          event.message.id,
-          () => event.message,
-        ),
-      }));
+      patchMessage(event.message.threadId, event.message.id, () => event.message);
       return;
   }
 }
@@ -2113,45 +1929,11 @@ function showSignIn(): void {
   preferencesMigrated = false;
   setOnboarding(null);
   set({
+    ...emptySession(),
     auth: { authRequired: true, authenticated: false, ownerHasPassword: true, person: null, streamScope: null },
     view: feedView(""),
-    feeds: {},
-    threads: [],
-    messages: {},
-    earlier: {},
-    loadingEarlier: {},
-    proposals: {},
-    pendingRequests: {},
-    secrets: [],
-    skills: [],
-    integrations: null,
-    mcpSettings: null,
-    mcpSettingsError: null,
-    mcpGrants: {},
-    push: null,
-    harnesses: null,
-    agents: [],
-    agentsLoaded: false,
     draft: {},
-    models: {},
-  usage: {},
-    tasks: {},
-    memories: {},
-    artifacts: {},
-    botConnections: {},
-    apps: {},
-    appPanel: null,
-    appSource: false,
-    people: [],
-    updateStatus: null,
-    updateChecking: false,
-    updateSaving: false,
-    updateInstall: null,
-    updateError: null,
     settings: null,
-    agentPanel: null,
-    connection: "connecting",
-    error: null,
   });
 }
 
@@ -2284,30 +2066,25 @@ export async function loadUpdateStatus(options?: { reportError?: boolean }): Pro
   }
 }
 
-export async function checkForUpdates(): Promise<void> {
+/** Runs one update request while no other one runs, with `flag` set until it ends. */
+async function runUpdateRequest(flag: "updateChecking" | "updateSaving", request: () => Promise<UpdateStatus>): Promise<void> {
   if (state.updateChecking || state.updateSaving || state.updateInstall) return;
-  set({ updateChecking: true, updateError: null });
+  set({ [flag]: true, updateError: null });
   try {
-    const status = await api.checkForUpdates();
-    set({ updateStatus: status });
+    set({ updateStatus: await request() });
   } catch (err) {
     set({ updateError: errorMessage(err) });
   } finally {
-    set({ updateChecking: false });
+    set({ [flag]: false });
   }
 }
 
-export async function saveUpdateSettings(patch: UpdateSettingsPatch): Promise<void> {
-  if (state.updateChecking || state.updateSaving || state.updateInstall) return;
-  set({ updateSaving: true, updateError: null });
-  try {
-    const status = await api.updateUpdateSettings(patch);
-    set({ updateStatus: status });
-  } catch (err) {
-    set({ updateError: errorMessage(err) });
-  } finally {
-    set({ updateSaving: false });
-  }
+export function checkForUpdates(): Promise<void> {
+  return runUpdateRequest("updateChecking", () => api.checkForUpdates());
+}
+
+export function saveUpdateSettings(patch: UpdateSettingsPatch): Promise<void> {
+  return runUpdateRequest("updateSaving", () => api.updateUpdateSettings(patch));
 }
 
 export async function installAvailableUpdate(): Promise<void> {
@@ -2359,98 +2136,70 @@ export async function installAvailableUpdate(): Promise<void> {
 
 export async function loadPeople(): Promise<void> {
   const newest = startLoad("people");
-  try {
+  await attempt(async () => {
     const people = await api.listPeople();
     if (newest()) set({ people });
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
-export async function createHouseholdPerson(input: CreatePersonRequest): Promise<CreatePersonResponse | null> {
-  try {
+export function createHouseholdPerson(input: CreatePersonRequest): Promise<CreatePersonResponse | null> {
+  return attemptOrNull(async () => {
     const created = await api.createPerson(input);
     await loadPeople();
     return created;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
-export async function createInviteForPerson(personId: string): Promise<CreateInviteResponse | null> {
-  try {
+export function createInviteForPerson(personId: string): Promise<CreateInviteResponse | null> {
+  return attemptOrNull(async () => {
     const invite = await api.createPersonInvite(personId);
     await loadPeople();
     return invite;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
-export async function removeHouseholdPerson(personId: string): Promise<boolean> {
-  try {
+export function removeHouseholdPerson(personId: string): Promise<boolean> {
+  return attempt(async () => {
     await api.deletePerson(personId);
     await loadPeople();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function loadPushStatus(): Promise<PushStatus | null> {
-  try {
+export function loadPushStatus(): Promise<PushStatus | null> {
+  return attemptOrNull(async () => {
     const push = await api.pushStatus();
     set({ push });
     return push;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
-export async function subscribePushDevice(input: SubscribePushRequest): Promise<boolean> {
-  try {
+export function subscribePushDevice(input: SubscribePushRequest): Promise<boolean> {
+  return attempt(async () => {
     await api.subscribePush(input);
     await loadPushStatus();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
-export async function unsubscribePushDevice(target: { id?: string; endpoint?: string }): Promise<boolean> {
-  try {
+export function unsubscribePushDevice(target: { id?: string; endpoint?: string }): Promise<boolean> {
+  return attempt(async () => {
     await api.unsubscribePush(target);
     await loadPushStatus();
-    return true;
-  } catch (error) {
-    report(error);
-    return false;
-  }
+  });
 }
 
 export async function updatePushPreferences(patch: Partial<PushPreferences>): Promise<void> {
-  try {
+  await attempt(async () => {
     const preferences = await api.updatePushPreferences(patch);
     set((current) => (current.push ? { push: { ...current.push, preferences } } : {}));
-  } catch (error) {
-    report(error);
-  }
+  });
 }
 
-export async function sendTestPush(): Promise<TestPushResponse | null> {
-  try {
+export function sendTestPush(): Promise<TestPushResponse | null> {
+  return attemptOrNull(async () => {
     const result = await api.testPush();
     await loadPushStatus();
     return result;
-  } catch (error) {
-    report(error);
-    return null;
-  }
+  });
 }
 
 /**
