@@ -216,9 +216,7 @@ describe("SkishesTools image_generate integration", () => {
   test("omits image_generate when ChatGPT is not signed in and returns a clear error if called", async () => {
     const { app, client, harness } = startApp({ signedIn: false });
     const thread = await client.createThread({ agentId: "default" });
-    const started = harness.nextTurn();
-    await client.sendMessage(thread.id, "Draw a lighthouse");
-    const req = await started;
+    const req = await harness.send(client, thread.id, "Draw a lighthouse");
     const names = req.skishesTools!.list().map((tool) => tool.name);
     expect(names).not.toContain("image_generate");
     expect(req.instructions).not.toContain("image_generate");
@@ -364,9 +362,7 @@ describe("SkishesTools image_generate integration", () => {
 
     // 4. Disabling image_generation per agent removes the tool, omits instructions, and blocks calls.
     await client.updateAgent("default", { tools: { image_generation: false } });
-    const started2 = harness.nextTurn();
-    await client.sendMessage(thread.id, "Try again");
-    const req2 = await started2;
+    const req2 = await harness.send(client, thread.id, "Try again");
     expect(req2.skishesTools!.list().map((tool) => tool.name)).not.toContain("image_generate");
     expect(req2.instructions).not.toContain("image_generate");
     const blocked = await callTool(req2, "image_generate", { prompt: "Blocked" });

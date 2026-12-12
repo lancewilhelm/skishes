@@ -149,9 +149,7 @@ async function pendingApproval(client: SkishesClient, threadId: string) {
 
 async function startTurn(app: App, harness: GateHarness, client: SkishesClient, agentId = "default") {
   const thread = await client.createThread({ agentId });
-  const turn = harness.nextTurn();
-  await client.sendMessage(thread.id, "Check my calendar");
-  const request = await turn;
+  const request = await harness.send(client, thread.id, "Check my calendar");
   return {
     thread,
     request,

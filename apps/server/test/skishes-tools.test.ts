@@ -155,9 +155,7 @@ describe("Native Skishes tools", () => {
     ).rejects.toMatchObject({ status: 400 });
 
     const thread = await client.createThread({ agentId: locked.id });
-    const started = harness.nextTurn();
-    await client.sendMessage(thread.id, "Check my tools");
-    const req = await started;
+    const req = await harness.send(client, thread.id, "Check my tools");
     // Instructions omit disabled tools.
     expect(req.instructions).not.toContain("memory tool");
     expect(req.instructions).toContain("attach_file");
@@ -225,9 +223,7 @@ describe("Native scheduled task tools", () => {
 
     // Start a live turn on the default agent.
     const thread = await client.createThread({ agentId: "default" });
-    const started = codex.nextTurn();
-    await client.sendMessage(thread.id, "Manage my schedules");
-    const req = await started;
+    const req = await codex.send(client, thread.id, "Manage my schedules");
 
     // Cannot see helper's tasks.
     const initial = await callTool(req, "list_scheduled_tasks");
@@ -339,9 +335,7 @@ describe("Native conversation_search and FTS5", () => {
 
     // Start an active turn on default agent and run conversation_search.
     const currentThread = await client.createThread({ agentId: "default" });
-    const started = codex.nextTurn();
-    await client.sendMessage(currentThread.id, "Find my Alfama notes");
-    const req = await started;
+    const req = await codex.send(client, currentThread.id, "Find my Alfama notes");
 
     const hits = await callTool(req, "conversation_search", { query: "Alfama" });
     expect(hits.isError).toBe(false);
@@ -458,9 +452,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     })();
 
     const thread = await client.createThread({ agentId: "default" });
-    const started = codex.nextTurn();
-    await client.sendMessage(thread.id, "Update your profile");
-    const req = await started;
+    const req = await codex.send(client, thread.id, "Update your profile");
 
     expect(req.instructions).toContain("get_my_profile");
     const current = await callTool(req, "get_my_profile");
@@ -552,9 +544,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     );
 
     // Because tools changed during the turn, the session was reset and the next turn gets the new instructions & tools.
-    const nextTurn = codex.nextTurn();
-    await client.sendMessage(thread.id, "Check again");
-    const req2 = await nextTurn;
+    const req2 = await codex.send(client, thread.id, "Check again");
     expect(req2.sessionId).toBeNull();
     expect(req2.instructions).toContain("Design tight Skishes agents with clear anti-jobs.");
     expect(toolNames(req2)).not.toContain("memory");
@@ -653,9 +643,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     // Disabling self_profile removes the tools and blocks calls.
     await client.updateAgent("default", { tools: { self_profile: false } });
     const thread = await client.createThread({ agentId: "default" });
-    const next = codex.nextTurn();
-    await client.sendMessage(thread.id, "Try to edit yourself");
-    const lockedReq = await next;
+    const lockedReq = await codex.send(client, thread.id, "Try to edit yourself");
     expect(toolNames(lockedReq)).not.toContain("get_my_profile");
     expect(toolNames(lockedReq)).not.toContain("update_my_profile");
     expect(lockedReq.instructions).not.toContain("update_my_profile");
@@ -695,9 +683,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
 
     // Default agent does not have manage_agents enabled.
     const tDefault = await client.createThread({ agentId: "default" });
-    const s0 = codex.nextTurn();
-    await client.sendMessage(tDefault.id, "List agents");
-    const req0 = await s0;
+    const req0 = await codex.send(client, tDefault.id, "List agents");
     expect(toolNames(req0)).not.toContain("list_agents");
     expect(toolNames(req0)).not.toContain("create_agent");
     expect((await callTool(req0, "list_agents")).isError).toBe(true);
@@ -724,9 +710,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
 
     // Start a thread on default so we can verify update_agent resets its session when tools change.
     const targetThread = await client.createThread({ agentId: "default" });
-    const t1 = codex.nextTurn();
-    await client.sendMessage(targetThread.id, "Seed session");
-    await t1;
+    await codex.send(client, targetThread.id, "Seed session");
     codex.release();
     await app.chat.idle();
 
@@ -746,9 +730,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     })();
 
     const builderThread = await client.createThread({ agentId: builder.id });
-    const started = codex.nextTurn();
-    await client.sendMessage(builderThread.id, "Build a travel agent and tune Skishes");
-    const req = await started;
+    const req = await codex.send(client, builderThread.id, "Build a travel agent and tune Skishes");
 
     expect(req.instructions).toContain("create_agent");
     expect(toolNames(req)).toEqual(
@@ -852,9 +834,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     expect(app.agents.get("alice-secret", alice.person.id)!.name).toBe("Alice Secret");
 
     // Target agent's existing thread session was reset because its tools changed.
-    const t2 = codex.nextTurn();
-    await client.sendMessage(targetThread.id, "Verify reset");
-    const reqTarget = await t2;
+    const reqTarget = await codex.send(client, targetThread.id, "Verify reset");
     expect(reqTarget.sessionId).toBeNull();
     expect(reqTarget.instructions).toContain("Keep answers short.");
     expect(toolNames(reqTarget)).not.toContain("memory");
@@ -1129,9 +1109,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
 
     // Run a turn as Dr. Eggbot in interactive chat.
     const eggThread = await client.createThread({ agentId: eggbot.id });
-    const started = codex.nextTurn();
-    await client.sendMessage(eggThread.id, "Audit the fleet and tune News Scout's routines");
-    const req = await started;
+    const req = await codex.send(client, eggThread.id, "Audit the fleet and tune News Scout's routines");
 
     expect(req.instructions).toContain("fleet_usage_summary");
     expect(toolNames(req)).toEqual(

@@ -169,9 +169,7 @@ describe("Native memory tool and scheduled-run proposals", () => {
 
     // 1. Direct chat turn: agent can add, list, replace, and remove memories directly.
     const chatThread = await client.createThread({ agentId: "default" });
-    const chatTurn = harness.nextTurn();
-    await client.sendMessage(chatThread.id, "Remember my coffee order");
-    const chatReq = await chatTurn;
+    const chatReq = await harness.send(client, chatThread.id, "Remember my coffee order");
     const added = await callTool(chatReq, "memory", {
       action: "add",
       block: "profile",

@@ -66,9 +66,7 @@ describe("Private secret requests and native approvals", () => {
     })();
 
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Help me set up Gmail.");
-    const turn = await turnPromise;
+    const turn = await harness.send(client, thread.id, "Help me set up Gmail.");
 
     // The tool call waits until the person submits the private card.
     const secretCallPromise = callTool(turn, "request_secret", {
@@ -164,9 +162,7 @@ describe("Private secret requests and native approvals", () => {
 
     // 1. Non-HTTPS URL rejected during interactive chat.
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Test URL validation");
-    const turn = await turnPromise;
+    const turn = await harness.send(client, thread.id, "Test URL validation");
 
     const badUrl = await callTool(turn, "request_secret", {
       title: "Bad link",
@@ -207,32 +203,28 @@ describe("Private secret requests and native approvals", () => {
     const { app, paths, client } = start({ harnesses: [harness] });
 
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Send an email");
-    await turnPromise;
+    await harness.send(client, thread.id, "Send an email");
     const detail0 = await client.getThread(thread.id);
     const assistantId = detail0.messages.find((m) => m.role === "assistant")!.id;
+    const run = {
+      personId: "default",
+      agentId: "default",
+      threadId: thread.id,
+      messageId: assistantId,
+      trigger: "chat",
+      taskId: null,
+    } as const;
 
     // 1. Approve flow.
-    const approval1 = app.requests.requestApproval(
-      {
-        personId: "default",
-        agentId: "default",
-        threadId: thread.id,
-        messageId: assistantId,
-        trigger: "chat",
-        taskId: null,
-      },
-      {
-        toolName: "gmail_send_message",
-        title: "Send email",
-        summary: "Send an email via Gmail.",
-        details: [
-          { label: "To", value: "alex@example.com" },
-          { label: "Subject", value: "Dinner tonight" },
-        ],
-      },
-    );
+    const approval1 = app.requests.requestApproval(run, {
+      toolName: "gmail_send_message",
+      title: "Send email",
+      summary: "Send an email via Gmail.",
+      details: [
+        { label: "To", value: "alex@example.com" },
+        { label: "Subject", value: "Dinner tonight" },
+      ],
+    });
 
     const detail1 = await client.getThread(thread.id);
     expect(detail1.thread.pendingRequests).toBe(1);
@@ -241,21 +233,11 @@ describe("Private secret requests and native approvals", () => {
     expect(await approval1).toEqual({ decision: "approved", note: null });
 
     // 2. Interrupting the thread cancels any waiting approval immediately.
-    const approval2 = app.requests.requestApproval(
-      {
-        personId: "default",
-        agentId: "default",
-        threadId: thread.id,
-        messageId: assistantId,
-        trigger: "chat",
-        taskId: null,
-      },
-      {
-        toolName: "gmail_send_message",
-        title: "Send another email",
-        summary: "Will be interrupted.",
-      },
-    );
+    const approval2 = app.requests.requestApproval(run, {
+      toolName: "gmail_send_message",
+      title: "Send another email",
+      summary: "Will be interrupted.",
+    });
     await client.interrupt(thread.id);
     const decision2 = await approval2;
     expect(decision2.decision).toBe("cancelled");

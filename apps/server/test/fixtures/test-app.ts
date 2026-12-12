@@ -102,6 +102,13 @@ export class GateHarness implements HarnessAdapter {
     });
   }
 
+  /** Sends a message and returns the turn that it starts. */
+  async send(client: SkishesClient, ...message: Parameters<SkishesClient["sendMessage"]>): Promise<TurnRequest> {
+    const turn = this.nextTurn();
+    await client.sendMessage(...message);
+    return turn;
+  }
+
   release(): void {
     this.gate?.();
     this.gate = null;

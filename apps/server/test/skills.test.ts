@@ -151,9 +151,7 @@ describe("Skills in a conversation", () => {
     await client.updateAgent("default", { skills: ["meal-plan"] });
 
     const thread = await client.createThread();
-    let turn = harness.nextTurn();
-    await client.sendMessage(thread.id, "/meal-plan for Sunday, and /budget too");
-    let req = await turn;
+    let req = await harness.send(client, thread.id, "/meal-plan for Sunday, and /budget too");
     // Only the skill that is on for this agent loads, and only it is listed.
     expect(req.input).toContain('the person invoked the skill "meal-plan"');
     expect(req.input).toContain("1. Ask about guests.");
@@ -184,16 +182,14 @@ describe("Skills in a conversation", () => {
     // The new skill is on for the agent that made it, and shows in the next turn's list.
     expect((await client.listAgents()).find((agent) => agent.id === "default")!.skills).toEqual(["meal-plan", "pantry-check"]);
     expect(readFileSync(join(paths.people, "default", "skills", "pantry-check", "SKILL.md"), "utf8")).toContain("Count the eggs.");
-    turn = harness.nextTurn();
-    await client.sendMessage(thread.id, "What can you do?");
-    req = await turn;
+    req = await harness.send(client, thread.id, "What can you do?");
     expect(req.instructions).toContain("- pantry-check: Plans pantry-check.");
     expect(req.input).not.toContain("invoked the skill");
     harness.release();
     await app.chat.waitForThread(thread.id);
 
     // A scheduled run can read skills but cannot change them.
-    turn = harness.nextTurn();
+    const turn = harness.nextTurn();
     app.chat.send(thread.id, "Morning check", [], { trigger: "schedule" });
     req = await turn;
     expect((await callTool(req, "skill_view", { name: "pantry-check" })).isError).toBe(false);

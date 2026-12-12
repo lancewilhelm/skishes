@@ -173,9 +173,7 @@ describe("Gmail integration (slice 4b)", () => {
 
     // Default agent does NOT have gmail_read enabled yet.
     const tDefault = await client.createThread({ agentId: "default" });
-    const pDefault = harness.nextTurn();
-    await client.sendMessage(tDefault.id, "Check my mail");
-    const turnDefault = await pDefault;
+    const turnDefault = await harness.send(client, tDefault.id, "Check my mail");
 
     const blockedSearch = await callTool(turnDefault, "gmail_search", { query: "flight" });
     expect(blockedSearch.isError).toBe(true);
@@ -203,9 +201,7 @@ describe("Gmail integration (slice 4b)", () => {
       tools: { gmail_read: true },
     });
     const tReader = await client.createThread({ agentId: reader.id });
-    const pReader = harness.nextTurn();
-    await client.sendMessage(tReader.id, "Find my flight email");
-    const turnReader = await pReader;
+    const turnReader = await harness.send(client, tReader.id, "Find my flight email");
 
     const searchRes = await callTool(turnReader, "gmail_search", { query: "flight" });
     expect(searchRes.isError).toBe(false);
@@ -235,9 +231,7 @@ describe("Gmail integration (slice 4b)", () => {
     expect(disconnected.configured).toBe(true);
 
     const tAfterDisconnect = await client.createThread({ agentId: "default" });
-    const pAfterDisconnect = harness.nextTurn();
-    await client.sendMessage(tAfterDisconnect.id, "Check Google setup");
-    const turnAfterDisconnect = await pAfterDisconnect;
+    const turnAfterDisconnect = await harness.send(client, tAfterDisconnect.id, "Check Google setup");
     const savedCredsStatus = await callTool(turnAfterDisconnect, "gmail_setup_status");
     expect(savedCredsStatus.isError).toBe(false);
     expect(savedCredsStatus.data.setupNote).toContain("credentials are saved");
@@ -247,9 +241,7 @@ describe("Gmail integration (slice 4b)", () => {
 
     await client.disconnectGoogle(true);
     const tUnconfigured = await client.createThread({ agentId: "default" });
-    const pUnconfigured = harness.nextTurn();
-    await client.sendMessage(tUnconfigured.id, "Set up Google");
-    const turnUnconfigured = await pUnconfigured;
+    const turnUnconfigured = await harness.send(client, tUnconfigured.id, "Set up Google");
     const unconfiguredStatus = await callTool(turnUnconfigured, "gmail_setup_status");
     expect(unconfiguredStatus.isError).toBe(false);
     expect(unconfiguredStatus.data.setupNote).toContain("Google Cloud");
@@ -279,9 +271,7 @@ describe("Gmail integration (slice 4b)", () => {
     await client.updateAgent("default", { tools: { gmail_read: true, gmail_write: true } });
 
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Draft and send a reply");
-    const turn = await turnPromise;
+    const turn = await harness.send(client, thread.id, "Draft and send a reply");
 
     // 1. Draft creation runs without blocking approval.
     const draftRes = await callTool(turn, "gmail_create_draft", {
@@ -507,9 +497,7 @@ describe("Gmail integration (slice 4b)", () => {
       instructions: "",
     });
     const tBrief = await client.createThread({ agentId: briefing.id });
-    const briefTurnP = harness.nextTurn();
-    await client.sendMessage(tBrief.id, "Hello");
-    await briefTurnP;
+    await harness.send(client, tBrief.id, "Hello");
     harness.release();
     await app.chat.idle();
 
