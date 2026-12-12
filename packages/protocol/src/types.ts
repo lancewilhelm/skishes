@@ -618,10 +618,7 @@ export interface UpdateMemoryRequest {
   text?: string;
 }
 
-export interface ApproveMemoryRequest {
-  block?: MemoryBlock;
-  text?: string;
-}
+export type ApproveMemoryRequest = UpdateMemoryRequest;
 
 export interface AgentSummary {
   id: string;

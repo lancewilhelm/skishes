@@ -1,5 +1,7 @@
 import {
+  AVATAR_GLOWS,
   AVATAR_SHAPES,
+  AVATAR_SOLIDS,
   cleanLetters,
   defaultLetters,
   randomAvatar,
@@ -11,7 +13,7 @@ import {
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SHAPES } from "../avatar/engine.ts";
-import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avatar/palette.ts";
+import { colorBackground, colorLabel } from "../avatar/palette.ts";
 import { uploadAgentAvatar } from "../store.ts";
 import { AgentAvatar as AvatarPreview, BotFigure } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
@@ -290,9 +292,9 @@ function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: Av
   );
   return (
     <div className="avatar-colors" role="radiogroup" aria-label="Color">
-      <div className="avatar-swatch-row">{SOLID_COLORS.map(swatch)}</div>
+      <div className="avatar-swatch-row">{AVATAR_SOLIDS.map(swatch)}</div>
       <div className="avatar-swatch-row">
-        {GLOW_COLORS.map(swatch)}
+        {AVATAR_GLOWS.map(swatch)}
         <label
           className={`avatar-swatch avatar-swatch-custom${custom ? " selected" : ""}`}
           title="Pick any color"

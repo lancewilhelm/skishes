@@ -1,7 +1,7 @@
-import { AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "@skishes/protocol";
+import { AVATAR_GLOWS, AVATAR_SHAPES, AVATAR_SOLIDS, type AvatarColor, type AvatarShape } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, type AvatarState, type BotAvatar, SHAPES, STATE_INFO } from "../avatar/engine.ts";
-import { colorBackground, colorLabel, GLOW_COLORS, SOLID_COLORS } from "../avatar/palette.ts";
+import { colorBackground, colorLabel } from "../avatar/palette.ts";
 import { BotFigure } from "./AgentAvatar.tsx";
 
 /** Sample agents for the roster. They are not real agents. */
@@ -143,7 +143,7 @@ export function AvatarGallery() {
           </div>
           <h2>Color</h2>
           <div className="avatar-colors">
-            {[SOLID_COLORS, GLOW_COLORS].map((row, i) => (
+            {[AVATAR_SOLIDS, AVATAR_GLOWS].map((row, i) => (
               <div key={i} className="avatar-swatch-row">
                 {row.map((color) => (
                   <button

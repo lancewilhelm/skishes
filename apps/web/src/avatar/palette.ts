@@ -1,4 +1,4 @@
-import { AVATAR_GLOWS, AVATAR_SOLIDS, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
+import { PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
 /** How a color paints a bot: a flat fill, or a lit body with three drifting colors inside. */
@@ -42,8 +42,6 @@ const COLOR_LABELS: Record<AvatarPaletteColor, string> = {
   ...(Object.fromEntries(PALETTES.map((palette) => [palette, `${PALETTE_LABELS[palette]} glow`])) as Record<Palette, string>),
 };
 
-export const SOLID_COLORS = AVATAR_SOLIDS;
-export const GLOW_COLORS = AVATAR_GLOWS;
 
 export function paintFor(color: AvatarColor): Paint {
   if (color in PAINTS) return PAINTS[color as AvatarPaletteColor];

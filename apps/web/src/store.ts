@@ -40,8 +40,6 @@ import {
   type SecretSummary,
   type InstallSkillRequest,
   type SkillDetail,
-  type SkillPreviewResult,
-  type SkillSearchResponse,
   type SkillSummary,
   type SetSecretRequest,
   type LocalSpeechVoice,
@@ -961,26 +959,11 @@ export async function saveSkill(name: string | null, content: string): Promise<S
 // installs the preview after reading it. These throw, so that the Skills pane can show errors
 // beside the form.
 
-/** Uploads a picked folder or SKILL.md file to be checked and scanned. */
-export function previewSkillUpload(files: readonly { path: string; file: Blob }[]): Promise<SkillPreviewResult> {
-  return api.importSkill(files);
-}
-
-/** Fetches a skill from an address, such as a GitHub folder or a ClawHub page, and scans it. */
-export function previewSkillSource(source: string): Promise<SkillPreviewResult> {
-  return api.previewSkillInstall(source);
-}
-
 /** Installs a previewed skill. */
 export async function installSkill(input: InstallSkillRequest): Promise<SkillDetail> {
   const skill = await api.installSkill(input);
   await loadSkills();
   return skill;
-}
-
-/** Searches skills.sh and ClawHub. */
-export function searchSkillRegistries(query: string): Promise<SkillSearchResponse> {
-  return api.searchSkillRegistries(query);
 }
 
 export async function deleteSkill(name: string): Promise<boolean> {
