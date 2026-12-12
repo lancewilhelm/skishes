@@ -7,7 +7,7 @@
  * /avatars.
  */
 import type { AvatarColor, AvatarShape } from "@skishes/protocol";
-import { BubbleBody, bubbleExtent, bubbleShadowReach } from "./bubble.ts";
+import { BubbleBody, bubbleExtent, bubbleShadowReach, clamp, el } from "./bubble.ts";
 import { paintFor } from "./palette.ts";
 
 export type AvatarState =
@@ -291,7 +291,6 @@ const ease = (x: number) => {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
-const clamp = (x: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const zero = (): Frame => ({ yaw: 0, pitch: 0, roll: 0, dx: 0, dy: 0, sx: 0, sy: 0, sc: 0, lids: 0, bl: 0 });
 
@@ -430,14 +429,7 @@ function listenOnce(): void {
   document.addEventListener("visibilitychange", wake);
 }
 
-const NS = "http://www.w3.org/2000/svg";
 let uid = 0;
-function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(NS, tag);
-  for (const key in attrs) node.setAttribute(key, String(attrs[key]));
-  parent?.appendChild(node);
-  return node;
-}
 
 interface BotOptions {
   shape: AvatarShape;
