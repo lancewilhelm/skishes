@@ -108,16 +108,11 @@ export interface App {
   memory: MemoryService;
   secrets: SecretStore;
   requests: PendingRequestService;
-  google: GoogleAccount;
-  gmail: Gmail;
-  calendar: Calendar;
   push: PushService;
   skillInstaller: SkillInstaller;
-  connections: ConnectionService;
   store: Store;
   agents: Agents;
   runTokens: RunTokenStore;
-  updater: Updater;
   /** The host log, which the owner reads under Settings → Logs. */
   log: HostLog;
   stop(): Promise<void>;
@@ -371,16 +366,11 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
-    google,
-    gmail,
-    calendar,
     push,
     skillInstaller,
-    connections,
     store,
     agents,
     runTokens,
-    updater,
     log,
     async stop() {
       updater.stop();
