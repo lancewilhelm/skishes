@@ -154,4 +154,9 @@ describe("bubble solids", () => {
       expect(bubbleTones(palette).face).toEqual([a, expect.any(String), b]);
     }
   });
+
+  test("draws a custom glow from its own colors, with its middle color when it has one", () => {
+    expect(bubbleTones("glow:#ff5a8a:#7b5cff").face).toEqual(["#ff5a8a", "#bd5bc5", "#7b5cff"]);
+    expect(bubbleTones("glow:#ff5a8a:#ffd83a:#7b5cff").face).toEqual(["#ff5a8a", "#ffd83a", "#7b5cff"]);
+  });
 });

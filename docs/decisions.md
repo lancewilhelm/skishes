@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-12. Let people make a custom glow on a color wheel
+
+The avatar editor has a custom glow swatch after the palette glows. It opens a color wheel,
+modeled on Zen Browser's theme picker, with a dot for each of the glow's two or three colors.
+
+- **Saved as a string.** A custom glow is `glow:#top:#bottom` or `glow:#top:#middle:#bottom`,
+  so it stays an `AvatarColor`. Comparing avatars, the random pick, letters, and older
+  builds' code paths keep working without a new avatar shape.
+- **Two colors, like the palettes.** A palette glow is two colors and a shade, and the
+  shade only darkens the eyes and edges, so a custom glow derives it from the top-left color.
+  An optional middle color covers glows that the mix of two colors cannot make.
+- **A wheel, with exact colors on a tap.** Dragging dots with a harmony makes it hard to
+  pick colors that clash, and a tap opens the browser's color picker for an exact color, so
+  the wheel does not replace precise input.
+- **No grain or texture control.** Zen's picker has one, but bots are drawn crisp.
+- **The accent follows the top-left color,** which the wheel shows as the main dot. There
+  is no hand-tuned accent for a custom glow, so it uses the same rule as a custom solid.
+
 ## 2026-12-11. Let the accent follow the open agent's avatar
 
 **Settings → Appearance → Match the Skish's avatar** is a synced switch, off by default,

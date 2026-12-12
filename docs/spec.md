@@ -344,7 +344,8 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   contrast of at least 4.5:1 with its text. Each palette is also an avatar glow of the same
   name. Links and status colors keep their own colors. **Match the Skish's avatar**, a switch
   below the palettes, makes the accent follow the open agent's avatar instead. A glow uses
-  its palette's accent, ink uses Mono's, and a solid or custom color keeps its hue but is
+  its palette's accent, ink uses Mono's, a custom glow uses its top-left color, and a solid
+  or custom color keeps its hue but is
   made deeper for light mode and brighter for dark mode until it reaches the same 4.5:1
   contrast. The palette still colors the app icon, and it sets the accent when no agent is
   open or the avatar is a picture. The setting syncs like the others, and each browser caches

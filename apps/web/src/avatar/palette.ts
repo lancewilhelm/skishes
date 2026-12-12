@@ -1,4 +1,4 @@
-import { PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
+import { customGlowColors, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
 /** How a color paints a bot: a flat fill, or a lit body with three drifting colors inside. */
@@ -13,8 +13,17 @@ type Paint =
  */
 function paletteGlow(palette: Palette): Paint {
   const { a, b, shade } = PALETTE_COLORS[palette];
-  const middle = mix(a, b, 0.5);
-  return { kind: "glow", glow: [middle, b, a], deep: mix(shade, "#000000", 0.55), letterColor: inkOn(middle) };
+  return glowPaint(a, b, shade);
+}
+
+/**
+ * A glow from its top-left and bottom-right colors. The middle color defaults to their mix,
+ * and the shade, which the eyes and shading darken, defaults to a deeper version of the top left.
+ */
+function glowPaint(top: string, bottom: string, shade?: string, middle = mix(top, bottom, 0.5)): Paint {
+  const [h, s, l] = toHsl(top);
+  const deep = mix(shade ?? fromHsl(h, Math.min(1, s * 1.05), l * 0.72), "#000000", 0.55);
+  return { kind: "glow", glow: [middle, bottom, top], deep, letterColor: inkOn(middle) };
 }
 
 const PAINTS: Record<AvatarPaletteColor, Paint> = {
@@ -45,6 +54,8 @@ const COLOR_LABELS: Record<AvatarPaletteColor, string> = {
 
 export function paintFor(color: AvatarColor): Paint {
   if (color in PAINTS) return PAINTS[color as AvatarPaletteColor];
+  const custom = customGlowColors(color);
+  if (custom) return glowPaint(custom.top, custom.bottom, undefined, custom.middle);
   return { kind: "solid", fill: color, letterColor: inkOn(color) };
 }
 
@@ -71,7 +82,8 @@ export function colorBackground(color: AvatarColor): string {
 }
 
 export function colorLabel(color: AvatarColor): string {
-  return color in COLOR_LABELS ? COLOR_LABELS[color as AvatarPaletteColor] : `Custom ${color}`;
+  if (color in COLOR_LABELS) return COLOR_LABELS[color as AvatarPaletteColor];
+  return customGlowColors(color) ? "Custom glow" : `Custom ${color}`;
 }
 
 /** The colors of a bubble-style bot: a lit body, its shaded edge, a pale rim, and dark eyes. */

@@ -1,8 +1,9 @@
 // The accent that follows an agent's avatar (Settings → Appearance → Match the Skish's avatar).
-// A glow uses the hand-tuned accent of its palette in styles.css. A solid color becomes a
-// deeper tone for light mode and a brighter one for dark mode, each readable under its text.
+// A palette glow uses the hand-tuned accent of its palette in styles.css. A solid color, or a
+// custom glow's top-left color, becomes a deeper tone for light mode and a brighter one for
+// dark mode, each readable under its text.
 
-import { isGlowColor, type AgentAvatar, type Palette } from "@skishes/protocol";
+import { customGlowColors, isGlowColor, type AgentAvatar, type Palette } from "@skishes/protocol";
 import { fromHsl, luminance, paintFor, toHsl } from "./avatar/palette.ts";
 
 export type AvatarAccent = { palette: Palette } | { light: string; dark: string };
@@ -17,6 +18,9 @@ const MIN_CONTRAST = 4.5;
 export function avatarAccent(avatar: AgentAvatar | undefined): AvatarAccent | null {
   if (!avatar || avatar.kind === "image") return null;
   if (isGlowColor(avatar.color)) return { palette: avatar.color as Palette };
+  // A custom glow follows its top-left color, the one that its editor treats as the main color.
+  const glow = customGlowColors(avatar.color);
+  if (glow) return solidAccent(glow.top);
   const paint = paintFor(avatar.color);
   // Ink follows the theme, so Mono, the gray palette, matches it.
   if (paint.kind !== "solid" || !/^#[0-9a-f]{6}$/i.test(paint.fill)) return { palette: "mono" };

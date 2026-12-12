@@ -238,7 +238,7 @@ const PROFILE_FIELD_PROPERTIES = {
   avatar: {
     type: "object",
     description:
-      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }. A bot can add "mouth": true for a smile and "style": "bubble" for a glossy solid body.',
+      'Avatar choice: either { "kind": "bot", "shape": "<shape>", "color": "<palette or #rrggbb>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<palette or #rrggbb>" }. A color can also be a custom glow, "glow:#rrggbb:#rrggbb", which runs from its top-left color to its bottom-right one, with an optional middle color as "glow:#rrggbb:#rrggbb:#rrggbb". A bot can add "mouth": true for a smile and "style": "bubble" for a glossy solid body.',
   },
 } as const;
 
@@ -2583,6 +2583,7 @@ export class SkishesTools {
         shapes: AVATAR_SHAPES,
         solids: AVATAR_SOLIDS,
         glows: AVATAR_GLOWS,
+        customColors: ["#rrggbb", "glow:#rrggbb:#rrggbb", "glow:#rrggbb:#rrggbb:#rrggbb"],
         styles: AVATAR_STYLES,
       },
     };

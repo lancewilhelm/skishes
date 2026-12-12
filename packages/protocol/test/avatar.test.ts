@@ -4,6 +4,8 @@ import {
   AVATAR_SHAPES,
   AVATAR_SOLIDS,
   cleanLetters,
+  customGlow,
+  customGlowColors,
   defaultLetters,
   parseAvatar,
   randomAvatar,
@@ -18,6 +20,23 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "bot", shape: "block", color: "#3f7cf0" })).toEqual({ kind: "bot", shape: "block", color: "#3f7cf0" });
     expect(parseAvatar({ kind: "letters", text: "MP", color: "coral" })).toEqual({ kind: "letters", text: "MP", color: "coral" });
     expect(parseAvatar({ kind: "image", version: 3 })).toEqual({ kind: "image", version: 3 });
+  });
+
+  test("accepts a custom glow with two or three colors", () => {
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "glow:#ff5a8a:#7b5cff" })).toEqual({ kind: "bot", shape: "egg", color: "glow:#ff5a8a:#7b5cff" });
+    expect(parseAvatar({ kind: "letters", text: "MP", color: "glow:#ff5a8a:#ffd83a:#7b5cff" })).toEqual({ kind: "letters", text: "MP", color: "glow:#ff5a8a:#ffd83a:#7b5cff" });
+    for (const color of ["glow:#ff5a8a", "glow:#ff5a8a:#7b5cff:#000000:#ffffff", "glow:#FF5A8A:#7b5cff", "glow:ff5a8a:7b5cff", "glow:#ff5a8a:#7b5cff:"]) {
+      expect(parseAvatar({ kind: "bot", shape: "egg", color })).toBeNull();
+    }
+  });
+
+  test("builds and reads a custom glow's colors, with the middle color only when it has one", () => {
+    expect(customGlow("#FF5A8A", "#7b5cff")).toBe("glow:#ff5a8a:#7b5cff");
+    expect(customGlow("#ff5a8a", "#7b5cff", "#ffd83a")).toBe("glow:#ff5a8a:#ffd83a:#7b5cff");
+    expect(customGlowColors("glow:#ff5a8a:#7b5cff")).toEqual({ top: "#ff5a8a", bottom: "#7b5cff" });
+    expect(customGlowColors("glow:#ff5a8a:#ffd83a:#7b5cff")).toEqual({ top: "#ff5a8a", bottom: "#7b5cff", middle: "#ffd83a" });
+    expect(customGlowColors("#ff5a8a")).toBeNull();
+    expect(customGlowColors("lagoon")).toBeNull();
   });
 
   test("reads a glow that an older build offered as the palette that replaced it", () => {
