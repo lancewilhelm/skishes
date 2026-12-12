@@ -1598,13 +1598,7 @@ export class SkishesTools {
 
   private conversationSearch(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const query = requireString(args.query, "Provide a search query.");
-    let limit = 10;
-    if (args.limit !== undefined) {
-      if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 25) {
-        throw new ToolInputError("limit must be an integer between 1 and 25.");
-      }
-      limit = args.limit;
-    }
+    const limit = optionalIntRange(args.limit, "limit", 1, 25, 10);
     const excludeCurrentThread = optionalBoolean(args.excludeCurrentThread, "excludeCurrentThread") ?? false;
     const results = this.deps.store.searchMessages(run.agentId, query, {
       limit,
@@ -1630,13 +1624,7 @@ export class SkishesTools {
   private readThread(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const threadId = requireString(args.threadId, "Provide the threadId of the thread to read.");
     const cursor = optionalString(args.cursor, "cursor");
-    let limit = READ_THREAD_DEFAULT;
-    if (args.limit !== undefined) {
-      if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > READ_THREAD_MAX) {
-        throw new ToolInputError(`limit must be an integer between 1 and ${READ_THREAD_MAX}.`);
-      }
-      limit = args.limit;
-    }
+    const limit = optionalIntRange(args.limit, "limit", 1, READ_THREAD_MAX, READ_THREAD_DEFAULT);
     const thread = this.deps.store.getThread(threadId);
     if (!thread || thread.personId !== run.personId || thread.agentId !== run.agentId || thread.reportDraft) {
       throw new ToolInputError("That thread does not exist for this agent.");
@@ -2773,13 +2761,7 @@ export class SkishesTools {
 
   private async handleGmailSearch(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const query = optionalString(args.query, "query");
-    let maxResults = 10;
-    if (args.maxResults !== undefined) {
-      if (typeof args.maxResults !== "number" || !Number.isInteger(args.maxResults) || args.maxResults < 1 || args.maxResults > 25) {
-        throw new ToolInputError("maxResults must be an integer between 1 and 25.");
-      }
-      maxResults = args.maxResults;
-    }
+    const maxResults = optionalIntRange(args.maxResults, "maxResults", 1, 25, 10);
     const labelIds = optionalStringArray(args.labelIds, "labelIds");
     const includeSpamTrash = optionalBoolean(args.includeSpamTrash, "includeSpamTrash") ?? false;
     const result = await this.deps.gmail.searchMessages(
@@ -2802,13 +2784,7 @@ export class SkishesTools {
 
   private async handleGmailGetMessage(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const messageId = requireString(args.messageId, "Provide a Gmail messageId.");
-    let maxBodyChars = 12_000;
-    if (args.maxBodyChars !== undefined) {
-      if (typeof args.maxBodyChars !== "number" || !Number.isInteger(args.maxBodyChars) || args.maxBodyChars < 200 || args.maxBodyChars > 40_000) {
-        throw new ToolInputError("maxBodyChars must be an integer between 200 and 40000.");
-      }
-      maxBodyChars = args.maxBodyChars;
-    }
+    const maxBodyChars = optionalIntRange(args.maxBodyChars, "maxBodyChars", 200, 40_000, 12_000);
     const message = await this.deps.gmail.getMessage(messageId, maxBodyChars, run.personId);
     return {
       _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
@@ -2818,18 +2794,7 @@ export class SkishesTools {
 
   private async handleGmailGetThread(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const threadId = requireString(args.threadId, "Provide a Gmail threadId.");
-    let maxBodyCharsPerMessage = 6000;
-    if (args.maxBodyCharsPerMessage !== undefined) {
-      if (
-        typeof args.maxBodyCharsPerMessage !== "number" ||
-        !Number.isInteger(args.maxBodyCharsPerMessage) ||
-        args.maxBodyCharsPerMessage < 200 ||
-        args.maxBodyCharsPerMessage > 40_000
-      ) {
-        throw new ToolInputError("maxBodyCharsPerMessage must be an integer between 200 and 40000.");
-      }
-      maxBodyCharsPerMessage = args.maxBodyCharsPerMessage;
-    }
+    const maxBodyCharsPerMessage = optionalIntRange(args.maxBodyCharsPerMessage, "maxBodyCharsPerMessage", 200, 40_000, 6000);
     const thread = await this.deps.gmail.getThread(threadId, maxBodyCharsPerMessage, run.personId);
     return {
       _untrustedExternalContent: UNTRUSTED_EMAIL_NOTICE,
@@ -2998,13 +2963,7 @@ export class SkishesTools {
       }
     }
     const query = optionalString(args.query, "query");
-    let maxResults = 25;
-    if (args.maxResults !== undefined) {
-      if (typeof args.maxResults !== "number" || !Number.isInteger(args.maxResults) || args.maxResults < 1 || args.maxResults > 100) {
-        throw new ToolInputError("maxResults must be an integer between 1 and 100.");
-      }
-      maxResults = args.maxResults;
-    }
+    const maxResults = optionalIntRange(args.maxResults, "maxResults", 1, 100, 25);
     const events = await this.deps.calendar.listEvents(
       {
         calendarId,
