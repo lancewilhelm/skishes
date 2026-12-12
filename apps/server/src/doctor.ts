@@ -6,6 +6,13 @@ import { resolveScriptRunner } from "./script-runner.ts";
 import { adoptLegacyEnv } from "./legacy.ts";
 import { installedServiceEnvironment, lingering, serviceOptions, serviceState } from "./service.ts";
 
+/** What each working script runner reports. */
+const SCRIPT_RUNNERS = {
+  bubblewrap: "bubblewrap sandbox passed its startup check.",
+  "mac-sandbox": "macOS sandbox enabled.",
+  unsandboxed: "running with the host user's full access.",
+};
+
 export async function doctor(): Promise<number> {
   const options = serviceOptions();
   const { platform } = options;
@@ -80,36 +87,25 @@ export async function doctor(): Promise<number> {
   }
 
   const runner = resolveScriptRunner(platform, env);
-  switch (runner.kind) {
-    case "bubblewrap":
-      lines.push("Scheduled scripts: bubblewrap sandbox passed its startup check.");
-      break;
-    case "mac-sandbox":
-      lines.push("Scheduled scripts: macOS sandbox enabled.");
-      break;
-    case "unsandboxed":
-      lines.push("Scheduled scripts: running with the host user's full access.");
-      break;
-    case "refused":
-      lines.push(`Scheduled scripts: blocked. ${runner.reason}`);
-      break;
-  }
+  lines.push(`Scheduled scripts: ${runner.kind === "refused" ? `blocked. ${runner.reason}` : SCRIPT_RUNNERS[runner.kind]}`);
 
   process.stdout.write(`${lines.join("\n")}\n`);
   return serverReady ? 0 : 1;
 }
 
-function providerStatus(command: string[], env: Record<string, string | undefined>) {
-  try {
-    return Bun.spawnSync(command, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5_000 });
-  } catch {
-    return null;
-  }
-}
-
 function claudeSignedIn(command: string, env: Record<string, string | undefined>): boolean | undefined {
-  const result = providerStatus([command, "auth", "status"], { ...env, ...CLAUDE_QUIET_ENV });
-  if (!result) return undefined;
+  let result;
+  try {
+    result = Bun.spawnSync([command, "auth", "status"], {
+      env: { ...env, ...CLAUDE_QUIET_ENV },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      timeout: 5_000,
+    });
+  } catch {
+    return undefined;
+  }
   try {
     const status: unknown = JSON.parse(result.stdout.toString());
     if (status && typeof status === "object" && "loggedIn" in status && typeof status.loggedIn === "boolean") {
