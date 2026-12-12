@@ -8,6 +8,9 @@ import { join, resolve } from "node:path";
 export interface BenchHost {
   url: string;
   home: string;
+  pid: number;
+  /** Milliseconds from launch until `/api/health` first answered. */
+  startupMs: number;
   stop(options?: { keepData?: boolean }): Promise<void>;
 }
 
@@ -19,7 +22,7 @@ const PASSED_ENV = ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG"
  * `~/.skishes-verify/auth`, which `skishes-verify.sh login chatgpt` fills). With `fake`, every turn
  * goes to Skishes' fake provider, which tests the runner without a model.
  */
-export async function startHost(options: { auth?: string; fake?: boolean; log: string; env?: Record<string, string> }): Promise<BenchHost> {
+export async function startHost(options: { auth?: string; fake?: boolean; log: string; env?: Record<string, string>; command?: string[] }): Promise<BenchHost> {
   const home = mkdtempSync(join(tmpdir(), "skishes-bench-"));
   if (options.auth) {
     if (!existsSync(options.auth)) throw new Error(`No sign-ins at ${options.auth}. Run skishes-verify.sh login chatgpt first.`);
@@ -32,7 +35,8 @@ export async function startHost(options: { auth?: string; fake?: boolean; log: s
   Object.assign(env, { SKISHES_HOME: home, SKISHES_PORT: String(port), SKISHES_HOST: "127.0.0.1" });
   if (options.fake) env.SKISHES_HARNESS = "fake";
   Object.assign(env, options.env ?? {});
-  const proc = Bun.spawn(["bun", "apps/server/src/main.ts", "serve"], {
+  const launchedAt = performance.now();
+  const proc = Bun.spawn(options.command ?? ["bun", "apps/server/src/main.ts", "serve"], {
     cwd: REPO,
     env,
     stdin: "ignore",
@@ -51,11 +55,14 @@ export async function startHost(options: { auth?: string; fake?: boolean; log: s
       proc.kill();
       throw new Error(`The host did not start within 60 seconds. See ${options.log}.`);
     }
-    await Bun.sleep(250);
+    await Bun.sleep(25);
   }
+  const startupMs = performance.now() - launchedAt;
   return {
     url,
     home,
+    pid: proc.pid,
+    startupMs,
     async stop({ keepData = false } = {}) {
       proc.kill("SIGTERM");
       await Promise.race([proc.exited, Bun.sleep(10_000)]);

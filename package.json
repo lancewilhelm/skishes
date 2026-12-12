@@ -14,7 +14,8 @@
     "build": "bun run --cwd apps/server build",
     "demo": "bun scripts/demo.ts",
     "bench": "bun scripts/bench/run.ts",
-    "memory-bench": "bun scripts/memory-bench/run.ts"
+    "memory-bench": "bun scripts/memory-bench/run.ts",
+    "baseline": "bun scripts/baseline.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
