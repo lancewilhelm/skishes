@@ -230,17 +230,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   const api = (
     handler: (req: Bun.BunRequest, server: Server<undefined>, ctx: AuthContext) => Response | Promise<Response>,
   ) =>
-    async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
-      const rejected = checkRequest(req, allowedHosts, options.auth);
-      if (rejected) return rejected;
-      return handleErrors(() => {
-        const ctx = options.auth.authenticate(req);
-        if (!ctx) return json({ error: "Sign in to continue." }, 401);
-        const expected = requestHeader(req.headers, "x-skishes-session");
-        if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
-        return handler(req, server, ctx);
-      });
-    };
+    publicApi((req, server) => {
+      const ctx = options.auth.authenticate(req);
+      if (!ctx) return json({ error: "Sign in to continue." }, 401);
+      const expected = requestHeader(req.headers, "x-skishes-session");
+      if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
+      return handler(req, server, ctx);
+    });
 
   // Callers that ask while a harness is already being checked share that check.
   const probes = new Map<string, Promise<HarnessInfo>>();
@@ -489,11 +485,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/push/subscriptions": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        const keysRaw = body.keys;
-        if (typeof keysRaw !== "object" || keysRaw === null || Array.isArray(keysRaw)) {
-          throw new ChatError(400, "Push subscription keys must be an object.");
-        }
-        const keys = keysRaw as Record<string, unknown>;
+        const keys = body.keys;
+        if (!isRecord(keys)) throw new ChatError(400, "Push subscription keys must be an object.");
         return json(
           options.push.subscribe(ctx.person.id, {
             endpoint: typeof body.endpoint === "string" ? body.endpoint : "",
@@ -517,12 +510,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const patch: Partial<{ scheduled: boolean; approvals: boolean; replies: boolean }> = {};
         for (const key of ["scheduled", "approvals", "replies"] as const) {
-          if (body[key] !== undefined) {
-            if (typeof body[key] !== "boolean") {
-              throw new ChatError(400, `Notification setting "${key}" must be true or false.`);
-            }
-            patch[key] = body[key];
-          }
+          readField(body, patch, key, isFlag, `Notification setting "${key}" must be true or false.`);
         }
         return json(options.push.updatePreferences(ctx.person.id, patch));
       }),
@@ -881,12 +869,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/requests/:id/submit": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        const rawValues = body.values;
-        if (typeof rawValues !== "object" || rawValues === null || Array.isArray(rawValues)) {
-          throw new ChatError(400, "Include a values object mapping field names to strings.");
-        }
+        if (!isRecord(body.values)) throw new ChatError(400, "Include a values object mapping field names to strings.");
         const values: Record<string, string> = {};
-        for (const [key, val] of Object.entries(rawValues as Record<string, unknown>)) {
+        for (const [key, val] of Object.entries(body.values)) {
           if (typeof val !== "string") throw new ChatError(400, `Field "${key}" must be a string.`);
           values[key] = val;
         }
@@ -1455,23 +1440,18 @@ function readUpdateMemory(body: Record<string, unknown>): UpdateMemoryRequest {
 }
 
 function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new ChatError(400, "Memory settings must be an object.");
-  }
-  const value = raw as Record<string, unknown>;
+  if (!isRecord(raw)) throw new ChatError(400, "Memory settings must be an object.");
   const patch: Partial<AgentMemorySettings> = {};
   for (const key of ["notesLimit", "profileLimit", "nudgeInterval"] as const) {
-    readField(value, patch, key, (limit) => typeof limit === "number", `${key} must be a number.`);
+    readField(raw, patch, key, (limit) => typeof limit === "number", `${key} must be a number.`);
   }
   return patch;
 }
 
 function readToolsPatch(raw: unknown): Partial<Record<SkishesToolId, boolean>> {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new ChatError(400, "Tools must be an object mapping tool IDs to true or false.");
-  }
+  if (!isRecord(raw)) throw new ChatError(400, "Tools must be an object mapping tool IDs to true or false.");
   const patch: Partial<Record<SkishesToolId, boolean>> = {};
-  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [key, val] of Object.entries(raw)) {
     if (!isSkishesToolId(key)) throw new ChatError(400, `Unknown Skishes tool "${key}".`);
     if (typeof val !== "boolean") throw new ChatError(400, `Tool "${key}" must be true or false.`);
     patch[key] = val;
@@ -1487,18 +1467,8 @@ function readCreateTask(body: Record<string, unknown>): CreateScheduledTaskReque
   if (!prompt.trim() && !patch.script) {
     throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
   }
-  return {
-    name: body.name,
-    prompt,
-    ...(patch.script !== undefined ? { script: patch.script } : {}),
-    schedule: patch.schedule,
-    ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
-    ...(patch.harness !== undefined ? { harness: patch.harness } : {}),
-    ...(patch.model !== undefined ? { model: patch.model } : {}),
-    ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
-    ...(patch.fast !== undefined ? { fast: patch.fast } : {}),
-    ...(patch.reporting !== undefined ? { reporting: patch.reporting } : {}),
-  };
+  // The patch holds only the fields that the request sent, so the spread adds no others.
+  return { name: body.name, prompt, ...patch, schedule: patch.schedule };
 }
 
 function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskRequest {
@@ -1620,6 +1590,8 @@ function pickFields<S extends Record<string, "string" | "boolean">>(
   return Object.fromEntries(Object.entries(types).filter(([key, type]) => typeof body[key] === type).map(([key]) => [key, body[key]])) as never;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
 const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
@@ -1758,10 +1730,8 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   const text = await req.text();
   if (!text) return {};
   const value: unknown = JSON.parse(text);
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ChatError(400, "The request body must be a JSON object.");
-  }
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw new ChatError(400, "The request body must be a JSON object.");
+  return value;
 }
 
 function json(body: unknown, status = 200, headers?: Record<string, string>): Response {
