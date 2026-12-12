@@ -13,12 +13,17 @@ import { testHosts } from "./fixtures/test-app.ts";
 
 const { defer, start, tempHome } = testHosts();
 
-/** A new temporary folder with a history store in it, which both go away after the test. */
+/**
+ * A new temporary folder with a history store, provider settings, and an empty workspace in it,
+ * which all go away after the test.
+ */
 function tempStore() {
   const root = tempHome();
   const store = new Store(join(root, "skishes.db"));
   defer(() => store.close());
-  return { root, store };
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace);
+  return { root, store, workspace, settings: new ModelProviderSettings(join(root, "auth", "providers.json")) };
 }
 
 function events(lines: unknown[]) {
@@ -38,11 +43,8 @@ test.each([
   ["anthropic", "https://api.anthropic.com/v1", "/messages", "x-api-key"],
   ["openrouter", "https://openrouter.ai/api/v1", "/chat/completions", "authorization"],
 ] as const)("%s lists its own models and streams through the native loop", async (id, origin, path, header) => {
-  const { root, store } = tempStore();
+  const { root, store, settings, workspace } = tempStore();
   const settingsFile = join(root, "auth", "providers.json");
-  const settings = new ModelProviderSettings(settingsFile);
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
   expect(settings.configure(id, { apiKey: "fixture-key", model: "fixture" })).toEqual({ hasKey: true, model: "fixture" });
   expect(statSync(settingsFile).mode & 0o777).toBe(0o600);
   const response = wireAnswer(id);
@@ -79,11 +81,8 @@ test.each([
 });
 
 test("a provider's model list gives the context window, and complete() sends one request without tools", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("openrouter", { apiKey: "fixture-key", model: "fixture" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
   const bodies: Array<Record<string, unknown>> = [];
   const provider = new ApiModelProvider("openrouter", settings, (async (input, init) => {
     if (String(input).endsWith("/models")) {
@@ -130,14 +129,12 @@ function wireAnswer(id: ModelProviderId): () => Response {
 const claudeFixture = [process.execPath, join(import.meta.dir, "fixtures", "fake-claude-subscription.ts")];
 
 test("Claude Subscription runs Skishes' file tool and replays the result in Claude Code", async () => {
-  const { root, store } = tempStore();
+  const { store, workspace: cwd } = tempStore();
   const priorKey = process.env.ANTHROPIC_API_KEY;
   const priorUrl = process.env.ANTHROPIC_BASE_URL;
   process.env.ANTHROPIC_API_KEY = "fixture-api-key";
   process.env.ANTHROPIC_BASE_URL = "https://fixture.invalid";
   try {
-    const cwd = join(root, "workspace");
-    mkdirSync(cwd);
     writeFileSync(join(cwd, "sample.txt"), "fixture result");
     const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription(claudeFixture) });
     expect(await loop.status()).toMatchObject({ id: "claude-subscription", ready: true, signedIn: true });
@@ -181,9 +178,7 @@ test("Claude Subscription runs Skishes' file tool and replays the result in Clau
 });
 
 test("Claude Subscription shows the reason that Claude Code gives for a rejected request", async () => {
-  const { root, store } = tempStore();
-  const cwd = join(root, "workspace");
-  mkdirSync(cwd);
+  const { store, workspace: cwd } = tempStore();
   const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription([...claudeFixture, "api-error"]) });
   const outcome = await loop.runTurn({
     sessionId: null, input: "Hi", cwd, instructions: "Answer briefly.", model: null, effort: null, fast: false,
@@ -237,11 +232,8 @@ test("a host owner configures a local provider and an agent uses it through Skis
 });
 
 test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 64,000, defaulting to 16,384)", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-default" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
   const posted: Array<Record<string, unknown>> = [];
   const provider = new ApiModelProvider("anthropic", settings, (async (input, init) => {
     if (String(input).endsWith("/models")) {
@@ -275,11 +267,8 @@ test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 6
 });
 
 test("Anthropic offers the effort levels and fast mode that each model supports", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-opus-5-5" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
   const level = (supported: boolean) => ({ supported });
   const posted: Array<Record<string, unknown>> = [];
   const provider = new ApiModelProvider("anthropic", settings, (async (input, init) => {
@@ -340,12 +329,9 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
 });
 
 test("OpenRouter marks Anthropic models with cache_control while non-Anthropic and local models stay plain", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("openrouter", { apiKey: "fixture-key", model: "anthropic/claude-sonnet-4.6" });
   settings.configure("local", { baseUrl: "http://127.0.0.1:9999/v1", model: "anthropic/local-clone", tools: false });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   const openrouterBodies: Array<Record<string, unknown>> = [];
   const openrouter = new ApiModelProvider("openrouter", settings, (async (input, init) => {
@@ -391,11 +377,8 @@ test("OpenRouter marks Anthropic models with cache_control while non-Anthropic a
 });
 
 test("Anthropic continues on max_tokens for text and truncated tool calls, and stops after three continuations", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   const anthropicTurn = (blocks: unknown[], stopReason: string) => events([
     { type: "message_start", message: { model: "claude-test", usage: { input_tokens: 10, output_tokens: 5 } } },
@@ -504,11 +487,8 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
 });
 
 test("OpenRouter Chat Completions continues on finish_reason length for both tool calls and text", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   let call = 0;
   const bodies: Array<Record<string, unknown>> = [];
@@ -545,12 +525,9 @@ test("OpenRouter Chat Completions continues on finish_reason length for both too
 });
 
 test("API providers retry transient 529 and rate-limit 429, skip retries on quota 429 or mid-stream drops", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
   settings.configure("openai", { apiKey: "fixture-key", model: "gpt-test" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   const waitedMs: number[] = [];
   const instantSleep = async (ms: number) => { waitedMs.push(ms); };
@@ -689,12 +666,9 @@ test("API providers retry transient 529 and rate-limit 429, skip retries on quot
 });
 
 test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_details on 400 and persists cleaned history", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
   settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   const instantSleep = async () => {};
   let rejectThinking = false;
@@ -783,12 +757,9 @@ test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_detail
 });
 
 test("Anthropic and OpenRouter encode mid-turn context cues after tool results without mutating the cached system prompt", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
   settings.configure("openrouter", { apiKey: "fixture-key", model: "anthropic/claude-test" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
   writeFileSync(join(workspace, "note.txt"), "hello");
 
   const anthBodies: Array<Record<string, unknown>> = [];
@@ -1014,11 +985,8 @@ test("switching between ChatGPT, Anthropic, and OpenRouter preserves structured 
 });
 
 test("Chat Completions recovers in-loop from SSE stream context_length_exceeded and Local baseUrl changes do not replay raw loop_items", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { root, store, settings, workspace } = tempStore();
   settings.configure("openrouter", { apiKey: "fixture-key", model: "openai/gpt-5" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   const orBodies: Array<Record<string, unknown>> = [];
   let streamOverflowed = false;
@@ -1133,11 +1101,8 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
 });
 
 test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing earlier history", async () => {
-  const { root, store } = tempStore();
-  const settings = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
-  const workspace = join(root, "workspace");
-  mkdirSync(workspace);
 
   const bodies: Array<Record<string, unknown>> = [];
   let overflowed = false;
