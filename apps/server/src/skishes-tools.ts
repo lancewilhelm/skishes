@@ -1144,24 +1144,16 @@ export class SkishesTools {
   }
 
   async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
-    if (requestedName.startsWith(MCP_TOOL_PREFIX) && this.deps.mcpConnections) {
-      try {
-        return await this.handleMcpCall(run, this.deps.mcpConnections, requestedName, args);
-      } catch (error) {
-        return { kind: "error", message: error instanceof Error ? error.message : String(error) };
-      }
-    }
-    if (requestedName === COMPUTER_TOOL.name && this.deps.computers && !isScriptRun(run)) {
-      try {
-        return success(await this.deps.computers.action(run, args));
-      } catch (error) {
-        return { kind: "error", message: error instanceof Error ? error.message : String(error) };
-      }
-    }
-    const name = SKISHES_TOOLS.find((tool) => tool.name === requestedName)?.name;
-    if (!name) return { kind: "unknown-tool", message: `Unknown tool: ${requestedName}` };
-
     try {
+      if (requestedName.startsWith(MCP_TOOL_PREFIX) && this.deps.mcpConnections) {
+        return await this.handleMcpCall(run, this.deps.mcpConnections, requestedName, args);
+      }
+      if (requestedName === COMPUTER_TOOL.name && this.deps.computers && !isScriptRun(run)) {
+        return success(await this.deps.computers.action(run, args));
+      }
+      const name = SKISHES_TOOLS.find((tool) => tool.name === requestedName)?.name;
+      if (!name) return { kind: "unknown-tool", message: `Unknown tool: ${requestedName}` };
+
       this.requireToolAccess(run, name);
       if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name)) {
         throw new ToolInputError(
@@ -1176,7 +1168,7 @@ export class SkishesTools {
         case "image_generate":
           return await this.handleImageGenerate(run, args);
         case "list_scheduled_tasks":
-          return success(this.listScheduledTasks(run));
+          return success({ tasks: this.deps.scheduler.listTasks(run.agentId, run.personId).map(formatTaskForTool) });
         case "create_scheduled_task":
           return success(this.createScheduledTask(run, args));
         case "update_scheduled_task":
@@ -1203,7 +1195,7 @@ export class SkishesTools {
         case "request_secret":
           return success(await this.handleRequestSecret(run, args));
         case "list_secrets":
-          return success(this.handleListSecrets(run));
+          return success({ secrets: this.deps.secrets.listSummaries(run.personId) });
         case "gmail_setup_status":
           return success(this.handleGmailSetupStatus(run));
         case "gmail_start_connect":
@@ -1215,7 +1207,7 @@ export class SkishesTools {
         case "get_my_profile":
           return success(this.handleGetMyProfile(run));
         case "update_my_profile":
-          return success(await this.handleUpdateMyProfile(run, args));
+          return success(await this.applyProfileUpdate(run, run.agentId, "update_my_profile", args));
         case "list_coworkers":
           return success(this.handleListCoworkers(run));
         case "message_agent":
@@ -1577,13 +1569,6 @@ export class SkishesTools {
     );
   }
 
-  private listScheduledTasks(run: RunContext): Record<string, unknown> {
-    const tasks = this.deps.scheduler.listTasks(run.agentId, run.personId);
-    return {
-      tasks: tasks.map(formatTaskForTool),
-    };
-  }
-
   private createScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const input = parseCreateTaskArgs(args);
     const task = this.deps.scheduler.createTask(run.agentId, input, Date.now(), run.personId);
@@ -1856,12 +1841,6 @@ export class SkishesTools {
     return { ...outcome };
   }
 
-  private handleListSecrets(run: RunContext): Record<string, unknown> {
-    return {
-      secrets: this.deps.secrets.listSummaries(run.personId),
-    };
-  }
-
   private handleGmailSetupStatus(run: RunContext): Record<string, unknown> {
     const status = this.deps.google.getStatus(undefined, run.personId);
     const agent = this.deps.agents.get(run.agentId, run.personId);
@@ -1936,13 +1915,6 @@ export class SkishesTools {
       profile: this.formatAgentProfile(agent),
       ...this.profileCatalogMetadata(),
     };
-  }
-
-  private async handleUpdateMyProfile(
-    run: RunContext,
-    args: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    return this.applyProfileUpdate(run, run.agentId, "update_my_profile", args);
   }
 
   private handleListCoworkers(run: RunContext): Record<string, unknown> {
