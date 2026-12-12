@@ -35,7 +35,6 @@ import { canReact, MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import {
   ChatGptImageGen,
-  ChatGptImageGenError,
   DEFAULT_IMAGE_ASPECT_RATIO,
   DEFAULT_IMAGE_BACKGROUND,
   DEFAULT_IMAGE_QUALITY,
@@ -1463,31 +1462,19 @@ export class SkishesTools {
       throw new ToolInputError(`Provide at most ${MAX_IMAGE_REFERENCES} source images in total.`);
     }
 
-    let inputImages: string[];
-    try {
-      inputImages = rawSources.map((source) => resolveInputImageSource(source, readRoots, homeDir));
-    } catch (error) {
-      if (error instanceof ChatGptImageGenError) throw new ToolInputError(error.message);
-      throw error;
-    }
+    const inputImages = rawSources.map((source) => resolveInputImageSource(source, readRoots, homeDir));
 
     // Validate a caller-chosen output_path before contacting ChatGPT so bad paths fail fast.
     const plannedOutput = outputPath ? resolveWorkspaceOutputPath(workspaceReal, outputPath) : null;
 
-    let generated;
-    try {
-      generated = await this.deps.imageGen.generate({
-        prompt,
-        aspectRatio,
-        quality,
-        background,
-        inputImages,
-        signal: run.signal,
-      });
-    } catch (error) {
-      if (error instanceof ChatGptImageGenError) throw new ToolInputError(error.message);
-      throw error;
-    }
+    const generated = await this.deps.imageGen.generate({
+      prompt,
+      aspectRatio,
+      quality,
+      background,
+      inputImages,
+      signal: run.signal,
+    });
 
     const fullPath =
       plannedOutput ??
