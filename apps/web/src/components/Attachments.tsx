@@ -187,7 +187,7 @@ export function FileCard({
           </span>
           <span className="attachment-meta">
             {fileTypeLabel(file.mimeType, file.name)} · {formatFileSize(file.sizeBytes)}
-            {meta}
+            {meta && <> · {meta}</>}
           </span>
         </div>
         <div className="attachment-actions">

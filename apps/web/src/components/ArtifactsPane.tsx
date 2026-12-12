@@ -151,7 +151,7 @@ function DeliveredArtifactCard({
       file={item}
       meta={
         <>
-          {` · ${formatDate(item.createdAt)} · `}
+          {formatDate(item.createdAt)} ·{" "}
           <button type="button" className="link artifact-thread-link" onClick={() => onOpenThread(item.threadId)}>
             {item.threadTitle}
           </button>
@@ -181,7 +181,7 @@ function WorkspaceFileCard({ agentId, file }: { agentId: string; file: Workspace
   };
 
   return (
-    <FileCard article file={file} label={file.path} folder={folder} meta={` · ${formatDate(file.modifiedAt)}`}>
+    <FileCard article file={file} label={file.path} folder={folder} meta={formatDate(file.modifiedAt)}>
       <button
         type="button"
         className="attachment-icon-link"
