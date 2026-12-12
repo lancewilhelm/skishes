@@ -257,8 +257,6 @@ textarea:focus-visible {
 }
 
 .icon-button.small {
-  width: 26px;
-  height: 26px;
   margin-left: auto;
 }
 
@@ -349,7 +347,8 @@ textarea:focus-visible {
   background: var(--hover);
 }
 
-.agent-row.active {
+.agent-row.active,
+.sidebar.collapsed .agent-row.current {
   background: var(--active);
 }
 
@@ -370,31 +369,6 @@ textarea:focus-visible {
   border-radius: inherit;
 }
 
-.sidebar.collapsed .agent-row.current {
-  background: var(--active);
-}
-
-.agent-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1;
-}
-
-.agent-row.current .agent-badge {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
 .agent-row-body {
   flex: 1;
   min-width: 0;
@@ -412,20 +386,16 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 14px;
   font-weight: 600;
 }
 
 .agent-row-preview {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--muted);
@@ -500,10 +470,8 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .thread-time {
@@ -675,10 +643,8 @@ textarea:focus-visible {
   min-width: 56px;
   margin: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 15px;
   font-weight: 600;
 }
@@ -728,12 +694,6 @@ textarea:focus-visible {
 .view-head-back-label {
   font-size: 13px;
   font-weight: 550;
-}
-
-.view-head-back .agent-badge {
-  width: 24px;
-  height: 24px;
-  font-size: 11px;
 }
 
 .view-head-avatar {
@@ -909,8 +869,6 @@ textarea:focus-visible {
   color: var(--text);
   font-size: 14px;
   font-weight: 650;
-  text-overflow: ellipsis;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1220,7 +1178,8 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-.feed-card.failed .feed-card-head {
+.feed-card.failed .feed-card-head,
+.feed-card.failed .feed-card-title {
   color: inherit;
 }
 
@@ -1231,16 +1190,10 @@ textarea:focus-visible {
 .feed-card-title {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-weight: 550;
   color: var(--text);
-}
-
-.feed-card.failed .feed-card-title {
-  color: inherit;
 }
 
 .feed-card-time {
@@ -1473,10 +1426,8 @@ textarea:focus-visible {
 
 .chat-pill > span:first-child {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .chat-pill:hover:not(:disabled),
@@ -1974,8 +1925,6 @@ textarea:focus-visible {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2303,10 +2252,8 @@ textarea:focus-visible {
   font-weight: 550;
   color: var(--text);
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .attachment-meta,
@@ -2652,10 +2599,8 @@ textarea:focus-visible {
 
 .composer-file-name {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .composer-file-size {
@@ -2907,10 +2852,8 @@ textarea:focus-visible {
 
 .activities-toggle > span:nth-child(2) {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .activities-time {
@@ -2968,10 +2911,8 @@ button.activity-head:hover {
 .activity-title {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .activity.running .activity-title {
@@ -3286,48 +3227,6 @@ button.link {
 
 /* Dedicated agent settings panel */
 
-.drawer-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  justify-content: flex-end;
-  background: rgba(0, 0, 0, 0.32);
-}
-
-.drawer {
-  display: flex;
-  flex-direction: column;
-  width: min(540px, 100%);
-  height: 100%;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  outline: none;
-  animation: drawer-in 0.16s ease-out;
-}
-
-@keyframes drawer-in {
-  from {
-    transform: translateX(18px);
-    opacity: 0.7;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-.drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 14px 14px 20px;
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
-}
-
 .drawer-title {
   display: flex;
   align-items: center;
@@ -3339,72 +3238,14 @@ button.link {
   min-width: 0;
 }
 
-.drawer-head h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.25;
-  overflow: hidden;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .drawer-sub {
   margin: 2px 0 0;
   font-size: 12.5px;
   line-height: 1.3;
   color: var(--muted);
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.panel-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  font-size: 13px;
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-.drawer-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-  flex-shrink: 0;
-  overflow-x: auto;
-}
-
-.drawer-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 11px;
-  border-radius: 9px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.drawer-tabs button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.drawer-tabs button.active {
-  background: var(--active);
-  color: var(--text);
 }
 
 .drawer-form {
@@ -3461,10 +3302,8 @@ button.link {
 .model-trigger-label {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .model-trigger-chevron {
@@ -3634,8 +3473,6 @@ button.link {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .task-script-preview code {
@@ -3855,12 +3692,6 @@ button.link {
   outline-offset: 1px;
 }
 
-.field-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
 .field-note {
   margin: -6px 0 0;
   font-size: 12.5px;
@@ -4028,10 +3859,7 @@ button.link {
   font-weight: 600;
 }
 
-.appearance-pane .appearance-heading {
-  margin-top: 22px;
-}
-
+.appearance-pane .appearance-heading,
 .appearance-pane > .field-note {
   margin-top: 22px;
 }
@@ -4367,10 +4195,8 @@ button.link {
   line-height: 1.15;
   text-align: center;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .voice-interruptions {
@@ -4410,8 +4236,6 @@ button.link {
   font-size: 14px;
   font-weight: 550;
   text-align: left;
-  text-overflow: ellipsis;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4732,20 +4556,6 @@ button.link {
     white-space: nowrap;
   }
 
-  .drawer {
-    width: 100%;
-    border-left: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .drawer-head {
-    padding: calc(max(12px, env(safe-area-inset-top)) + var(--top-extra)) 12px 12px 16px;
-  }
-
-  .drawer-tabs {
-    padding: 8px 14px;
-  }
-
   .drawer-scroll,
   .providers-pane,
   .appearance-pane {
@@ -4774,10 +4584,6 @@ button.link {
 
   .theme-swatch {
     height: 48px;
-  }
-
-  .field-row {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -5596,12 +5402,7 @@ button.link {
   font-size: 14px;
 }
 
-.integration-agents {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
+.integration-agents,
 .integration-agents-list {
   display: flex;
   flex-direction: column;
@@ -5853,14 +5654,6 @@ button.link {
     padding: 14px 16px 0;
   }
 
-  .settings-nav {
-    overflow-x: auto;
-  }
-
-  .settings-nav button {
-    white-space: nowrap;
-  }
-
   .artifact-filter {
     width: 130px;
   }
@@ -6021,10 +5814,8 @@ button.link {
 .sidebar-person-name {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .people-notice {
@@ -6879,10 +6670,8 @@ button.link {
   font-size: 15px;
   line-height: 1.3;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .delegation-stack {
@@ -7824,17 +7613,14 @@ button.link {
     display: none;
   }
 
-  .app.phone .mobile-agent .notices:not(:empty) + .chat > .messages {
+  .app.phone .mobile-agent .notices:not(:empty) + .chat > .messages,
+  .app.phone .mobile-agent .notices:not(:empty) + .chat.empty,
+  .app.phone .mobile-agent .notices:not(:empty) + .app-view {
     padding-top: 8px;
   }
 
   .app.phone .mobile-agent .notices:not(:empty) + .chat > .threads-toolbar {
     margin-top: 6px;
-  }
-
-  .app.phone .mobile-agent .notices:not(:empty) + .chat.empty,
-  .app.phone .mobile-agent .notices:not(:empty) + .app-view {
-    padding-top: 8px;
   }
 
   /* Each page leaves room for the header, and conversations scroll beneath it. */
