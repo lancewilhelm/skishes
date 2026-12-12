@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "dev": "bun run --cwd apps/server dev",
-    "test": "bun test",
+    "test": "bun test --parallel",
     "typecheck": "tsc -p packages/protocol && tsc -p apps/server && tsc -p apps/web && tsc -p scripts/bench && tsc -p scripts/memory-bench",
     "build": "bun run --cwd apps/server build",
     "demo": "bun scripts/demo.ts",

@@ -61,7 +61,7 @@ For hands-free conversations that stay in a Skishes thread, set up
 ```sh
 bun run dev                          # host with live reload of the web app
 SKISHES_HARNESS=fake bun run dev        # same, with a fake harness that needs no login
-bun test
+bun run test
 bun run typecheck
 ```
 

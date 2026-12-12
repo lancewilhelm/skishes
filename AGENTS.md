@@ -8,7 +8,7 @@ behavior, and update it when a decision changes.
 ```sh
 bun install            # install dependencies
 bun run dev            # run the host with the web app on http://127.0.0.1:4280
-bun test               # run all tests
+bun run test           # run all tests, with test files in parallel
 bun run typecheck      # type-check every package
 bun run build          # compile the single binary to dist/skishes (a local dev build 0)
 bun run demo           # run the web app on synthetic data at http://127.0.0.1:4290 (--reset to refill)
