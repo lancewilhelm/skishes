@@ -1,23 +1,13 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
+import { describe, expect, setSystemTime, test } from "bun:test";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { handoffInput } from "../src/chat.ts";
-import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { callTool, type ToolReply } from "./fixtures/skishes-tools.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const hosts = testHosts();
 
 type CallTool = (name: string, args: Record<string, unknown>) => Promise<ToolReply>;
 
@@ -45,18 +35,7 @@ class ModelHarness extends FakeHarness {
 function start() {
   const model = new ModelHarness({ id: "fake" });
   const other = new ModelHarness({ id: "other" });
-  const home = mkdtempSync(join(tmpdir(), "skishes-feed-"));
-  const app = createTestApp({
-    paths: resolvePaths({ SKISHES_HOME: home }),
-    hostname: "127.0.0.1",
-    port: 0,
-    harnessOverride: "fake",
-    harnesses: [model, other],
-    scriptRunner: TEST_SCRIPT_RUNNER,
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, model, other, url, client: new SkishesClient(url) };
+  return { model, other, ...hosts.start({ harnessOverride: "fake", harnesses: [model, other], scriptRunner: TEST_SCRIPT_RUNNER }) };
 }
 
 const schedule = { type: "interval", everyMinutes: 15 } as const;

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { SkishesClient } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { createTestApp, testHosts } from "./fixtures/test-app.ts";
+
+const { defer, start } = testHosts();
 
 const setup = { name: "Account fixture", endpoint: MCP_FIXTURE_ENDPOINT };
 const password = "fixture-household-password";
@@ -13,17 +13,10 @@ const password = "fixture-household-password";
 async function withFixture(run: (fixture: ReturnType<typeof serveMcpAccountFixture>, client: SkishesClient,
   app: ReturnType<typeof createTestApp>, paths: ReturnType<typeof resolvePaths>) => Promise<void>,
   record?: Parameters<typeof serveMcpAccountFixture>[0]) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-mcp-integration-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
   const fixture = serveMcpAccountFixture(record);
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", mcpTransport: fixture.transport });
-  try {
-    await run(fixture, new SkishesClient(app.url.origin), app, paths);
-  } finally {
-    await app.stop();
-    await fixture.close();
-    rmSync(home, { recursive: true, force: true });
-  }
+  defer(() => fixture.close());
+  const { app, client, paths } = start({ harnessOverride: "fake", mcpTransport: fixture.transport });
+  await run(fixture, client, app, paths);
 }
 
 async function pending(client: SkishesClient, threadId: string) {

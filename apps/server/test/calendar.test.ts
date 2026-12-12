@@ -1,20 +1,13 @@
 import { callTool, toolNames } from "./fixtures/skishes-tools.ts";
-import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkishesClient, type GoogleServiceId } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const { start } = testHosts();
 
 const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/gmail.send"];
 const CALENDAR_SCOPES = [
@@ -22,50 +15,6 @@ const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
 ];
 const CALENDAR_API = "https://www.googleapis.com/calendar/v3";
-
-class GateHarness implements HarnessAdapter {
-  private gate: (() => void) | null = null;
-  private readyResolve: ((req: TurnRequest) => void) | null = null;
-  readonly id = "codex";
-  readonly label = "Fake Codex";
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.readyResolve = resolve;
-    });
-  }
-
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    if (!request.sessionId) request.emit({ type: "session", sessionId: "sess-calendar" });
-    this.readyResolve?.(request);
-    this.readyResolve = null;
-    await new Promise<void>((resolve) => {
-      this.gate = resolve;
-      request.signal.addEventListener("abort", () => resolve(), { once: true });
-    });
-    if (request.signal.aborted) return { status: "interrupted" };
-    request.emit({ type: "text", text: "Done." });
-    return { status: "completed" };
-  }
-}
 
 interface FakeCall {
   url: string;
@@ -177,19 +126,7 @@ function createFakeGoogle() {
 
 function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
   const harness = new GateHarness();
-  const home = mkdtempSync(join(tmpdir(), "skishes-calendar-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
-    harnesses: [harness],
-    googleFetch,
-    scriptRunner: TEST_SCRIPT_RUNNER,
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, harness, url, client: new SkishesClient(url) };
+  return { harness, ...start({ harnesses: [harness], googleFetch, scriptRunner: TEST_SCRIPT_RUNNER }) };
 }
 
 async function connectGoogle(url: string, client: SkishesClient, services: GoogleServiceId[]): Promise<URL> {
@@ -212,9 +149,7 @@ async function pendingApproval(client: SkishesClient, threadId: string) {
 
 async function startTurn(app: App, harness: GateHarness, client: SkishesClient, agentId = "default") {
   const thread = await client.createThread({ agentId });
-  const turn = harness.nextTurn();
-  await client.sendMessage(thread.id, "Check my calendar");
-  const request = await turn;
+  const request = await harness.send(client, thread.id, "Check my calendar");
   return {
     thread,
     request,

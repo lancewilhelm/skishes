@@ -2,9 +2,6 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
 import {
   ChatGptLoopAdapter,
   classifyHttpFailure,
@@ -18,7 +15,9 @@ import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.t
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
+const { defer, start, tempHome } = testHosts();
 const CONFINED = TEST_SCRIPT_RUNNER.kind === "mac-sandbox" || TEST_SCRIPT_RUNNER.kind === "bubblewrap";
 
 /** A JWT with the claims that Skishes reads. The signature is never checked. */
@@ -62,7 +61,7 @@ function setup(
   },
   options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void> } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "skishes-chatgpt-"));
+  const dir = tempHome();
   const file = join(dir, "auth", "chatgpt.json");
   if (tokens) {
     mkdirSync(join(dir, "auth"));
@@ -71,6 +70,7 @@ function setup(
   const openai = fakeOpenAi(handlers);
   const auth = new ChatGptAuth({ file, fetch: openai.fetch, pollIntervalSeconds: 0 });
   const store = new Store(join(dir, "skishes.db"));
+  defer(() => store.close());
   const adapter = new ChatGptLoopAdapter({
     auth,
     history: store,
@@ -212,38 +212,30 @@ describe("Skishes' agent loop on ChatGPT", () => {
     const { adapter, store, dir, calls } = setup({
       "/backend-api/codex/responses": () => sse(answer("I see the image.")),
     });
-    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new SkishesClient(app.url.href);
+    const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
-    try {
-      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
-      const image = await client.uploadAttachment(
-        thread.id, new Blob([Buffer.from(png, "base64")], { type: "image/png" }), "fixture.png",
-      );
-      const text = await client.uploadAttachment(thread.id, new Blob(["hello"], { type: "text/plain" }), "fixture.txt");
-      await client.sendMessage(thread.id, "Describe the image.", [image.id, text.id]);
-      await app.chat.waitForThread(thread.id);
-      await client.sendMessage(thread.id, "Can you still see it?");
-      await app.chat.waitForThread(thread.id);
+    const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+    const image = await client.uploadAttachment(
+      thread.id, new Blob([Buffer.from(png, "base64")], { type: "image/png" }), "fixture.png",
+    );
+    const text = await client.uploadAttachment(thread.id, new Blob(["hello"], { type: "text/plain" }), "fixture.txt");
+    await client.sendMessage(thread.id, "Describe the image.", [image.id, text.id]);
+    await app.chat.waitForThread(thread.id);
+    await client.sendMessage(thread.id, "Can you still see it?");
+    await app.chat.waitForThread(thread.id);
 
-      const imagePart = { type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "auto" };
-      for (const request of calls) {
-        expect(request.body.input[0].content).toEqual([
-          expect.objectContaining({ type: "input_text", text: expect.stringContaining("fixture.txt") }),
-          imagePart,
-        ]);
-      }
-      expect(calls).toHaveLength(2);
-      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
-      const history = JSON.stringify(store.loopItems(sessionId));
-      expect(history).toContain(image.id);
-      expect(history).not.toContain(png);
-    } finally {
-      await app.stop();
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
+    const imagePart = { type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "auto" };
+    for (const request of calls) {
+      expect(request.body.input[0].content).toEqual([
+        expect.objectContaining({ type: "input_text", text: expect.stringContaining("fixture.txt") }),
+        imagePart,
+      ]);
     }
+    expect(calls).toHaveLength(2);
+    const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+    const history = JSON.stringify(store.loopItems(sessionId));
+    expect(history).toContain(image.id);
+    expect(history).not.toContain(png);
   });
 
   test("streams the answer and its reasoning, then replays the whole history on the next turn", async () => {
@@ -501,64 +493,56 @@ describe("Skishes' agent loop tools", () => {
         return sse(answer("Connection checked."));
       },
     });
-    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new SkishesClient(app.url.href);
+    const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
     const testSecret = "skishes-native-secret-should-stay-private-9876";
-    try {
-      await client.updateAgent("default", { tools: { conversation_search: false } });
-      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
-      const pendingRequest = async () => {
-        for (let attempt = 0; attempt < 100; attempt++) {
-          const { pendingRequests } = await client.getThread(thread.id);
-          const pending = pendingRequests?.find((request) => request.status === "pending");
-          if (pending) return pending;
-          await Bun.sleep(10);
-        }
-        throw new Error("The private input card did not appear.");
-      };
+    await client.updateAgent("default", { tools: { conversation_search: false } });
+    const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+    const pendingRequest = async () => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const { pendingRequests } = await client.getThread(thread.id);
+        const pending = pendingRequests?.find((request) => request.status === "pending");
+        if (pending) return pending;
+        await Bun.sleep(10);
+      }
+      throw new Error("The private input card did not appear.");
+    };
 
-      await client.sendMessage(thread.id, "Set up a test connection.");
-      const pending = await pendingRequest();
-      expect(pending).toMatchObject({ kind: "secret", title: "Test connection" });
-      expect(calls).toHaveLength(2);
-      expect(calls[0]?.body.tools).toContainEqual(expect.objectContaining({
-        type: "function", name: "request_secret", parameters: expect.objectContaining({ type: "object" }),
-      }));
-      expect(calls[0]?.body.tools.map((tool: { name: string }) => tool.name)).not.toContain("conversation_search");
-      expect(calls[1]?.body.input).toContainEqual({
-        type: "function_call_output", call_id: "search",
-        output: 'Error: The tool "conversation_search" is disabled for this agent.',
-      });
+    await client.sendMessage(thread.id, "Set up a test connection.");
+    const pending = await pendingRequest();
+    expect(pending).toMatchObject({ kind: "secret", title: "Test connection" });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.body.tools).toContainEqual(expect.objectContaining({
+      type: "function", name: "request_secret", parameters: expect.objectContaining({ type: "object" }),
+    }));
+    expect(calls[0]?.body.tools.map((tool: { name: string }) => tool.name)).not.toContain("conversation_search");
+    expect(calls[1]?.body.input).toContainEqual({
+      type: "function_call_output", call_id: "search",
+      output: 'Error: The tool "conversation_search" is disabled for this agent.',
+    });
 
-      await client.submitSecretRequest(pending.id, { values: { key: testSecret } });
-      await app.chat.waitForThread(thread.id);
-      expect(app.secrets.getValue("test.api_key")).toBe(testSecret);
-      expect(calls[2]?.body.input).toContainEqual({
-        type: "function_call_output", call_id: "secret-2",
-        output: expect.stringContaining('"savedKeys":["test.api_key"]'),
-      });
-      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
-      expect(store.loopItems(sessionId)).not.toHaveLength(0);
-      const completed = await client.getThread(thread.id);
-      expect(completed.messages.at(-1)?.activities).toContainEqual(expect.objectContaining({
-        kind: "tool", title: "Requested secret: Test connection", status: "done",
-      }));
-      expect(JSON.stringify({ calls, history: store.loopItems(sessionId), thread: completed })).not.toContain(testSecret);
+    await client.submitSecretRequest(pending.id, { values: { key: testSecret } });
+    await app.chat.waitForThread(thread.id);
+    expect(app.secrets.getValue("test.api_key")).toBe(testSecret);
+    expect(calls[2]?.body.input).toContainEqual({
+      type: "function_call_output", call_id: "secret-2",
+      output: expect.stringContaining('"savedKeys":["test.api_key"]'),
+    });
+    const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+    expect(store.loopItems(sessionId)).not.toHaveLength(0);
+    const completed = await client.getThread(thread.id);
+    expect(completed.messages.at(-1)?.activities).toContainEqual(expect.objectContaining({
+      kind: "tool", title: "Requested secret: Test connection", status: "done",
+    }));
+    expect(JSON.stringify({ calls, history: store.loopItems(sessionId), thread: completed })).not.toContain(testSecret);
 
-      await client.sendMessage(thread.id, "Set up another test connection.");
-      const stopped = await pendingRequest();
-      await client.interrupt(thread.id);
-      await app.chat.waitForThread(thread.id);
-      expect(calls).toHaveLength(4);
-      const detail = await client.getThread(thread.id);
-      expect(detail.pendingRequests).toContainEqual(expect.objectContaining({ id: stopped.id, status: "cancelled" }));
-      expect(detail.messages.at(-1)?.status).toBe("interrupted");
-    } finally {
-      await app.stop();
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    await client.sendMessage(thread.id, "Set up another test connection.");
+    const stopped = await pendingRequest();
+    await client.interrupt(thread.id);
+    await app.chat.waitForThread(thread.id);
+    expect(calls).toHaveLength(4);
+    const detail = await client.getThread(thread.id);
+    expect(detail.pendingRequests).toContainEqual(expect.objectContaining({ id: stopped.id, status: "cancelled" }));
+    expect(detail.messages.at(-1)?.status).toBe("interrupted");
   });
 
   test("runs a tool, sends its result back, and shows the step and the final answer", async () => {
@@ -754,9 +738,7 @@ describe("Skishes' agent loop tools", () => {
     const { adapter, store, dir, calls } = setup({
       "/backend-api/codex/responses": (_body, call) => sse(answer(call === 1 ? "First reply." : call === 2 ? "Recovered reply." : "Third reply.")),
     });
-    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new SkishesClient(app.url.href);
+    const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
     const startLine = (instructions: string) => instructions.match(/The conversation started on .+\./)?.[0];
     try {
       setSystemTime(new Date("2026-06-15T10:00:00Z"));
@@ -784,16 +766,13 @@ describe("Skishes' agent loop tools", () => {
       expect(startLine(calls[2]!.body.instructions)).toBe(recoveredStart);
     } finally {
       setSystemTime();
-      await app.stop();
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
   test("warns near the round limit so the model can finish cleanly, and fails if it exceeds maxRounds", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "note.txt"), "hello");
-    const dir = mkdtempSync(join(tmpdir(), "skishes-rounds-"));
+    const dir = tempHome();
     const authFile = join(dir, "auth", "chatgpt.json");
     mkdirSync(join(dir, "auth"));
     writeFileSync(authFile, JSON.stringify({
@@ -802,63 +781,59 @@ describe("Skishes' agent loop tools", () => {
       id_token: jwt({ email: "sam@example.com" }),
     }));
     const store = new Store(join(dir, "skishes.db"));
-    try {
-      const openai = fakeOpenAi({
-        "/backend-api/codex/responses": (_body, call) =>
-          sse(call < 7 ? callTool("read_file", { path: "note.txt" }, `call_${call}`) : answer("Wrapped up cleanly.")),
-      });
-      const auth = new ChatGptAuth({ file: authFile, fetch: openai.fetch, pollIntervalSeconds: 0 });
-      const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 7 });
+    defer(() => store.close());
+    const openai = fakeOpenAi({
+      "/backend-api/codex/responses": (_body, call) =>
+        sse(call < 7 ? callTool("read_file", { path: "note.txt" }, `call_${call}`) : answer("Wrapped up cleanly.")),
+    });
+    const auth = new ChatGptAuth({ file: authFile, fetch: openai.fetch, pollIntervalSeconds: 0 });
+    const adapter = new ChatGptLoopAdapter({ auth, history: store, fetch: openai.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 7 });
 
-      const { request, events } = turn({ cwd: workspace });
-      const outcome = await adapter.runTurn(request);
-      expect(outcome.status).toBe("completed");
-      expect(openai.calls).toHaveLength(7);
-      expect(JSON.stringify(openai.calls[1]!.body.input)).not.toContain("rounds remaining");
-      expect(JSON.stringify(openai.calls[2]!.body.input)).toContain("[Skishes: 5 rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]");
-      expect(JSON.stringify(openai.calls[5]!.body.input)).not.toContain("1 round remaining");
-      expect(JSON.stringify(openai.calls[6]!.body.input)).toContain("[Skishes: 1 round remaining in this turn. Do not call more tools; write your final reply now.]");
-      const text = events.reduce((acc, event) => (event.type === "text.set" ? event.text : event.type === "text" ? acc + event.text : acc), "");
-      expect(text).toBe("Wrapped up cleanly.");
+    const { request, events } = turn({ cwd: workspace });
+    const outcome = await adapter.runTurn(request);
+    expect(outcome.status).toBe("completed");
+    expect(openai.calls).toHaveLength(7);
+    expect(JSON.stringify(openai.calls[1]!.body.input)).not.toContain("rounds remaining");
+    expect(JSON.stringify(openai.calls[2]!.body.input)).toContain("[Skishes: 5 rounds remaining in this turn. Wrap up your work so you can give a clear final reply.]");
+    expect(JSON.stringify(openai.calls[5]!.body.input)).not.toContain("1 round remaining");
+    expect(JSON.stringify(openai.calls[6]!.body.input)).toContain("[Skishes: 1 round remaining in this turn. Do not call more tools; write your final reply now.]");
+    const text = events.reduce((acc, event) => (event.type === "text.set" ? event.text : event.type === "text" ? acc + event.text : acc), "");
+    expect(text).toBe("Wrapped up cleanly.");
 
-      const endless = fakeOpenAi({
-        "/backend-api/codex/responses": (_body, call) => sse(callTool("read_file", { path: "note.txt" }, `loop_${call}`)),
-      });
-      const endlessAuth = new ChatGptAuth({ file: authFile, fetch: endless.fetch, pollIntervalSeconds: 0 });
-      const capped = new ChatGptLoopAdapter({ auth: endlessAuth, history: store, fetch: endless.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 3 });
-      expect(await capped.runTurn(turn({ cwd: workspace }).request)).toMatchObject({
-        status: "failed",
-        error: "Skishes stopped the turn after 3 rounds.",
-      });
-      expect(endless.calls).toHaveLength(3);
+    const endless = fakeOpenAi({
+      "/backend-api/codex/responses": (_body, call) => sse(callTool("read_file", { path: "note.txt" }, `loop_${call}`)),
+    });
+    const endlessAuth = new ChatGptAuth({ file: authFile, fetch: endless.fetch, pollIntervalSeconds: 0 });
+    const capped = new ChatGptLoopAdapter({ auth: endlessAuth, history: store, fetch: endless.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 3 });
+    expect(await capped.runTurn(turn({ cwd: workspace }).request)).toMatchObject({
+      status: "failed",
+      error: "Skishes stopped the turn after 3 rounds.",
+    });
+    expect(endless.calls).toHaveLength(3);
 
-      const contWarn = fakeOpenAi({
-        "/backend-api/codex/responses": (_body, call) => {
-          if (call === 1) {
-            return sse([
-              { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
-              { type: "response.output_text.delta", delta: "Half " },
-              { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Half " }] } },
-              { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" } } },
-            ]);
-          }
+    const contWarn = fakeOpenAi({
+      "/backend-api/codex/responses": (_body, call) => {
+        if (call === 1) {
           return sse([
             { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
-            { type: "response.output_text.delta", delta: "done." },
-            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "done." }] } },
-            { type: "response.completed", response: { model: "gpt-test" } },
+            { type: "response.output_text.delta", delta: "Half " },
+            { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Half " }] } },
+            { type: "response.incomplete", response: { model: "gpt-test", incomplete_details: { reason: "max_output_tokens" } } },
           ]);
-        },
-      });
-      const contWarnAuth = new ChatGptAuth({ file: authFile, fetch: contWarn.fetch, pollIntervalSeconds: 0 });
-      const contWarnAdapter = new ChatGptLoopAdapter({ auth: contWarnAuth, history: store, fetch: contWarn.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 2 });
-      expect((await contWarnAdapter.runTurn(turn({ cwd: workspace }).request)).status).toBe("completed");
-      expect(JSON.stringify(contWarn.calls[1]!.body.input)).toContain("Continue directly from where you stopped");
-      expect(JSON.stringify(contWarn.calls[1]!.body.input)).toContain("1 round remaining");
-    } finally {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+        }
+        return sse([
+          { type: "response.output_item.added", item: { type: "message", role: "assistant" } },
+          { type: "response.output_text.delta", delta: "done." },
+          { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "done." }] } },
+          { type: "response.completed", response: { model: "gpt-test" } },
+        ]);
+      },
+    });
+    const contWarnAuth = new ChatGptAuth({ file: authFile, fetch: contWarn.fetch, pollIntervalSeconds: 0 });
+    const contWarnAdapter = new ChatGptLoopAdapter({ auth: contWarnAuth, history: store, fetch: contWarn.fetch, sandbox: TEST_SCRIPT_RUNNER, maxRounds: 2 });
+    expect((await contWarnAdapter.runTurn(turn({ cwd: workspace }).request)).status).toBe("completed");
+    expect(JSON.stringify(contWarn.calls[1]!.body.input)).toContain("Continue directly from where you stopped");
+    expect(JSON.stringify(contWarn.calls[1]!.body.input)).toContain("1 round remaining");
   });
 
   test("emits present-tense tool activity as soon as streaming starts, updates with args, and switches to past tense on done", async () => {
@@ -981,29 +956,19 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect(await burst.adapter.runTurn(turn().request)).toMatchObject({ status: "completed" });
-      expect(burst.calls).toHaveLength(3);
-    } finally {
-      burst.store.close();
-      rmSync(burst.dir, { recursive: true, force: true });
-    }
+    expect(await burst.adapter.runTurn(turn().request)).toMatchObject({ status: "completed" });
+    expect(burst.calls).toHaveLength(3);
 
     const steady = setup(
       { "/backend-api/codex/responses": () => Response.json({ detail: "Rate limit exceeded" }, { status: 429 }) },
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect(await steady.adapter.runTurn(turn().request)).toMatchObject({
-        status: "failed",
-        error: "ChatGPT received too many requests at once. Try again in a minute.",
-      });
-      expect(steady.calls).toHaveLength(4);
-    } finally {
-      steady.store.close();
-      rmSync(steady.dir, { recursive: true, force: true });
-    }
+    expect(await steady.adapter.runTurn(turn().request)).toMatchObject({
+      status: "failed",
+      error: "ChatGPT received too many requests at once. Try again in a minute.",
+    });
+    expect(steady.calls).toHaveLength(4);
 
     const usage = setup(
       {
@@ -1013,16 +978,11 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect(await usage.adapter.runTurn(turn().request)).toMatchObject({
-        status: "failed",
-        error: "ChatGPT's usage limit is reached. Rate limit exceeded for your plan.",
-      });
-      expect(usage.calls).toHaveLength(1);
-    } finally {
-      usage.store.close();
-      rmSync(usage.dir, { recursive: true, force: true });
-    }
+    expect(await usage.adapter.runTurn(turn().request)).toMatchObject({
+      status: "failed",
+      error: "ChatGPT's usage limit is reached. Rate limit exceeded for your plan.",
+    });
+    expect(usage.calls).toHaveLength(1);
   });
 
   test("retries transient HTTP, network, and pre-output stream failures, never retries after output or on non-retryable errors, and aborts during backoff", async () => {
@@ -1039,16 +999,11 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      const first = turn();
-      expect(await transient.adapter.runTurn(first.request)).toMatchObject({ status: "completed" });
-      expect(transient.calls).toHaveLength(4);
-      const text = first.events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("");
-      expect(text).toBe("Recovered cleanly.");
-    } finally {
-      transient.store.close();
-      rmSync(transient.dir, { recursive: true, force: true });
-    }
+    const first = turn();
+    expect(await transient.adapter.runTurn(first.request)).toMatchObject({ status: "completed" });
+    expect(transient.calls).toHaveLength(4);
+    const text = first.events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("");
+    expect(text).toBe("Recovered cleanly.");
 
     const midStream = setup(
       {
@@ -1059,14 +1014,9 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      const outcome = await midStream.adapter.runTurn(turn().request);
-      expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT ended the answer early." });
-      expect(midStream.calls).toHaveLength(1);
-    } finally {
-      midStream.store.close();
-      rmSync(midStream.dir, { recursive: true, force: true });
-    }
+    const outcome = await midStream.adapter.runTurn(turn().request);
+    expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT ended the answer early." });
+    expect(midStream.calls).toHaveLength(1);
 
     const usageLimit = setup(
       {
@@ -1075,16 +1025,11 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect(await usageLimit.adapter.runTurn(turn().request)).toMatchObject({
-        status: "failed",
-        error: "ChatGPT's usage limit is reached. Try again later.",
-      });
-      expect(usageLimit.calls).toHaveLength(1);
-    } finally {
-      usageLimit.store.close();
-      rmSync(usageLimit.dir, { recursive: true, force: true });
-    }
+    expect(await usageLimit.adapter.runTurn(turn().request)).toMatchObject({
+      status: "failed",
+      error: "ChatGPT's usage limit is reached. Try again later.",
+    });
+    expect(usageLimit.calls).toHaveLength(1);
 
     const forbidden = setup(
       {
@@ -1093,23 +1038,18 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect(await forbidden.adapter.runTurn(turn().request)).toMatchObject({
-        status: "failed",
-        error: "ChatGPT answered HTTP 403. Denied.",
-      });
-      expect(forbidden.calls).toHaveLength(1);
-    } finally {
-      forbidden.store.close();
-      rmSync(forbidden.dir, { recursive: true, force: true });
-    }
+    expect(await forbidden.adapter.runTurn(turn().request)).toMatchObject({
+      status: "failed",
+      error: "ChatGPT answered HTTP 403. Denied.",
+    });
+    expect(forbidden.calls).toHaveLength(1);
 
     const aborting = setup(
       {
         "/backend-api/codex/responses": () => new Response("Busy", { status: 503, headers: { "retry-after": "5" } }),
       },
     );
-    try {
+    {
       const controller = new AbortController();
       setTimeout(() => controller.abort(), 50);
       const started = Date.now();
@@ -1117,9 +1057,6 @@ describe("Skishes' agent loop tools", () => {
       expect(outcome.status).toBe("interrupted");
       expect(Date.now() - started).toBeLessThan(2_000);
       expect(aborting.calls).toHaveLength(1);
-    } finally {
-      aborting.store.close();
-      rmSync(aborting.dir, { recursive: true, force: true });
     }
   });
 
@@ -1136,17 +1073,12 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: async () => {} },
     );
-    try {
-      const first = turn();
-      expect(await recovers.adapter.runTurn(first.request)).toMatchObject({ status: "completed" });
-      expect(recovers.calls).toHaveLength(3);
-      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
-      const saved = recovers.store.loopItems(sessionId);
-      expect(saved.filter((item: any) => item.role === "assistant")).toHaveLength(1);
-    } finally {
-      recovers.store.close();
-      rmSync(recovers.dir, { recursive: true, force: true });
-    }
+    const first = turn();
+    expect(await recovers.adapter.runTurn(first.request)).toMatchObject({ status: "completed" });
+    expect(recovers.calls).toHaveLength(3);
+    const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    const saved = recovers.store.loopItems(sessionId);
+    expect(saved.filter((item: any) => item.role === "assistant")).toHaveLength(1);
 
     const staysEmpty = setup(
       {
@@ -1155,16 +1087,11 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: async () => {} },
     );
-    try {
-      expect(await staysEmpty.adapter.runTurn(turn().request)).toMatchObject({
-        status: "failed",
-        error: "ChatGPT returned an empty reply.",
-      });
-      expect(staysEmpty.calls).toHaveLength(3);
-    } finally {
-      staysEmpty.store.close();
-      rmSync(staysEmpty.dir, { recursive: true, force: true });
-    }
+    expect(await staysEmpty.adapter.runTurn(turn().request)).toMatchObject({
+      status: "failed",
+      error: "ChatGPT returned an empty reply.",
+    });
+    expect(staysEmpty.calls).toHaveLength(3);
 
     const reactOnly = setup(
       {
@@ -1180,25 +1107,20 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: async () => {} },
     );
-    try {
-      const reacted: unknown[] = [];
-      const req = turn({
-        skishesTools: {
-          run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
-          list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
-          call: async (_name, args) => {
-            reacted.push(args.emoji);
-            return { kind: "success", data: { reacted: true } };
-          },
+    const reacted: unknown[] = [];
+    const req = turn({
+      skishesTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+        list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
+        call: async (_name, args) => {
+          reacted.push(args.emoji);
+          return { kind: "success", data: { reacted: true } };
         },
-      });
-      expect(await reactOnly.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
-      expect(reacted).toEqual(["👍"]);
-      expect(reactOnly.calls).toHaveLength(2);
-    } finally {
-      reactOnly.store.close();
-      rmSync(reactOnly.dir, { recursive: true, force: true });
-    }
+      },
+    });
+    expect(await reactOnly.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
+    expect(reacted).toEqual(["👍"]);
+    expect(reactOnly.calls).toHaveLength(2);
   });
 
   test("strips rejected images from saved and current history on 400/422 and persists healed history in SQLite", async () => {
@@ -1220,55 +1142,47 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: async () => {} },
     );
-    const paths = resolvePaths({ SKISHES_HOME: join(dir, "host") });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [adapter] });
-    const client = new SkishesClient(app.url.href);
-    try {
-      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
-      const firstImage = await client.uploadAttachment(
-        thread.id,
-        new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
-        "first.png",
-      );
-      await client.sendMessage(thread.id, "First image.", [firstImage.id]);
-      await app.chat.waitForThread(thread.id);
-      expect(calls).toHaveLength(1);
+    const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
+    const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+    const firstImage = await client.uploadAttachment(
+      thread.id,
+      new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
+      "first.png",
+    );
+    await client.sendMessage(thread.id, "First image.", [firstImage.id]);
+    await app.chat.waitForThread(thread.id);
+    expect(calls).toHaveLength(1);
 
-      rejectImages = true;
-      const secondImage = await client.uploadAttachment(
-        thread.id,
-        new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
-        "second.png",
-      );
-      await client.sendMessage(thread.id, "Second image.", [secondImage.id]);
-      await app.chat.waitForThread(thread.id);
+    rejectImages = true;
+    const secondImage = await client.uploadAttachment(
+      thread.id,
+      new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
+      "second.png",
+    );
+    await client.sendMessage(thread.id, "Second image.", [secondImage.id]);
+    await app.chat.waitForThread(thread.id);
 
-      expect(calls).toHaveLength(3);
-      expect(JSON.stringify(calls[2]!.body.input)).not.toContain('"type":"input_image"');
-      expect(JSON.stringify(calls[2]!.body.input)).toContain("attached image was removed");
+    expect(calls).toHaveLength(3);
+    expect(JSON.stringify(calls[2]!.body.input)).not.toContain('"type":"input_image"');
+    expect(JSON.stringify(calls[2]!.body.input)).toContain("attached image was removed");
 
-      const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
-      const persisted = JSON.stringify(store.loopItems(sessionId));
-      expect(persisted).not.toContain("skishes_image");
-      expect(persisted).toContain("First image.");
-      expect(persisted).toContain("Saw image.");
-      expect(persisted).toContain("Second image.");
+    const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
+    const persisted = JSON.stringify(store.loopItems(sessionId));
+    expect(persisted).not.toContain("skishes_image");
+    expect(persisted).toContain("First image.");
+    expect(persisted).toContain("Saw image.");
+    expect(persisted).toContain("Second image.");
 
-      await client.sendMessage(thread.id, "Follow up.");
-      await app.chat.waitForThread(thread.id);
-      expect(calls).toHaveLength(4);
-    } finally {
-      await app.stop();
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    await client.sendMessage(thread.id, "Follow up.");
+    await app.chat.waitForThread(thread.id);
+    expect(calls).toHaveLength(4);
   });
 
   test("strips rejected reasoning items from saved and current history on 400 and persists cleaned history in SQLite", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "note.txt"), "hello");
     let rejectReasoning = false;
-    const { adapter, store, dir, calls } = setup(
+    const { adapter, store, calls } = setup(
       {
         "/backend-api/codex/responses": (body, call) => {
           const hasReasoning = JSON.stringify(body.input).includes('"type":"reasoning"');
@@ -1296,32 +1210,27 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: async () => {} },
     );
-    try {
-      const first = turn({ cwd: workspace, input: "Turn one." });
-      expect((await adapter.runTurn(first.request)).status).toBe("completed");
-      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
-      expect(JSON.stringify(store.loopItems(sessionId))).toContain('"type":"reasoning"');
+    const first = turn({ cwd: workspace, input: "Turn one." });
+    expect((await adapter.runTurn(first.request)).status).toBe("completed");
+    const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    expect(JSON.stringify(store.loopItems(sessionId))).toContain('"type":"reasoning"');
 
-      const second = turn({ cwd: workspace, sessionId, input: "Turn two." });
-      expect((await adapter.runTurn(second.request)).status).toBe("completed");
-      expect(calls).toHaveLength(4);
-      expect(JSON.stringify(calls[3]!.body.input)).not.toContain('"type":"reasoning"');
-      expect(JSON.stringify(calls[3]!.body.input)).toContain("Turn one.");
-      expect(JSON.stringify(calls[3]!.body.input)).toContain("First reply.");
+    const second = turn({ cwd: workspace, sessionId, input: "Turn two." });
+    expect((await adapter.runTurn(second.request)).status).toBe("completed");
+    expect(calls).toHaveLength(4);
+    expect(JSON.stringify(calls[3]!.body.input)).not.toContain('"type":"reasoning"');
+    expect(JSON.stringify(calls[3]!.body.input)).toContain("Turn one.");
+    expect(JSON.stringify(calls[3]!.body.input)).toContain("First reply.");
 
-      const savedAfterTurn2 = store.loopItems(sessionId) as Array<{ type?: string }>;
-      expect(savedAfterTurn2.some((item) => item.type === "reasoning")).toBe(false);
-      expect(JSON.stringify(savedAfterTurn2)).toContain("Turn one.");
-      expect(JSON.stringify(savedAfterTurn2)).toContain("First reply.");
-      expect(JSON.stringify(savedAfterTurn2)).toContain("Recovered without reasoning.");
+    const savedAfterTurn2 = store.loopItems(sessionId) as Array<{ type?: string }>;
+    expect(savedAfterTurn2.some((item) => item.type === "reasoning")).toBe(false);
+    expect(JSON.stringify(savedAfterTurn2)).toContain("Turn one.");
+    expect(JSON.stringify(savedAfterTurn2)).toContain("First reply.");
+    expect(JSON.stringify(savedAfterTurn2)).toContain("Recovered without reasoning.");
 
-      const third = turn({ cwd: workspace, sessionId, input: "Turn three." });
-      expect((await adapter.runTurn(third.request)).status).toBe("completed");
-      expect(calls).toHaveLength(5);
-    } finally {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const third = turn({ cwd: workspace, sessionId, input: "Turn three." });
+    expect((await adapter.runTurn(third.request)).status).toBe("completed");
+    expect(calls).toHaveLength(5);
   });
 
   test("preserves SQLite history on unrelated 400s and failed strip retries, and handles empty continuation, whitespace, failed react, and compaction on empty retry", async () => {
@@ -1339,17 +1248,12 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      const first = turn();
-      expect((await unrelated.adapter.runTurn(first.request)).status).toBe("completed");
-      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
-      expect((await unrelated.adapter.runTurn(turn({ sessionId, input: "Next." }).request)).status).toBe("failed");
-      expect(unrelated.calls).toHaveLength(2);
-      expect(JSON.stringify(unrelated.store.loopItems(sessionId))).toContain('"type":"reasoning"');
-    } finally {
-      unrelated.store.close();
-      rmSync(unrelated.dir, { recursive: true, force: true });
-    }
+    const first = turn();
+    expect((await unrelated.adapter.runTurn(first.request)).status).toBe("completed");
+    const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    expect((await unrelated.adapter.runTurn(turn({ sessionId, input: "Next." }).request)).status).toBe("failed");
+    expect(unrelated.calls).toHaveLength(2);
+    expect(JSON.stringify(unrelated.store.loopItems(sessionId))).toContain('"type":"reasoning"');
 
     const unsupportedReasoningParam = setup(
       {
@@ -1370,7 +1274,7 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
+    {
       const first = turn();
       expect((await unsupportedReasoningParam.adapter.runTurn(first.request)).status).toBe("completed");
       const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
@@ -1378,9 +1282,6 @@ describe("Skishes' agent loop tools", () => {
       expect((await unsupportedReasoningParam.adapter.runTurn(turn({ sessionId, input: "Another." }).request)).status).toBe("failed");
       expect(unsupportedReasoningParam.calls).toHaveLength(3);
       expect(JSON.stringify(unsupportedReasoningParam.store.loopItems(sessionId))).toContain('"type":"reasoning"');
-    } finally {
-      unsupportedReasoningParam.store.close();
-      rmSync(unsupportedReasoningParam.dir, { recursive: true, force: true });
     }
 
     const failedRetry = setup(
@@ -1396,16 +1297,13 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
+    {
       const first = turn();
       expect((await failedRetry.adapter.runTurn(first.request)).status).toBe("completed");
       const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
       expect((await failedRetry.adapter.runTurn(turn({ sessionId, input: "Next." }).request)).status).toBe("failed");
       expect(failedRetry.calls).toHaveLength(3);
       expect(JSON.stringify(failedRetry.store.loopItems(sessionId))).toContain('"type":"reasoning"');
-    } finally {
-      failedRetry.store.close();
-      rmSync(failedRetry.dir, { recursive: true, force: true });
     }
 
     const emptyContinuation = setup(
@@ -1438,13 +1336,8 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect((await emptyContinuation.adapter.runTurn(turn().request)).status).toBe("completed");
-      expect(emptyContinuation.calls).toHaveLength(3);
-    } finally {
-      emptyContinuation.store.close();
-      rmSync(emptyContinuation.dir, { recursive: true, force: true });
-    }
+    expect((await emptyContinuation.adapter.runTurn(turn().request)).status).toBe("completed");
+    expect(emptyContinuation.calls).toHaveLength(3);
 
     const failedReact = setup(
       {
@@ -1462,20 +1355,15 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      const outcome = await failedReact.adapter.runTurn(turn({
-        skishesTools: {
-          run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
-          list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
-          call: async () => ({ kind: "error", message: "Reactions are not supported here." }),
-        },
-      }).request);
-      expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT returned an empty reply." });
-      expect(failedReact.calls).toHaveLength(4);
-    } finally {
-      failedReact.store.close();
-      rmSync(failedReact.dir, { recursive: true, force: true });
-    }
+    const outcome = await failedReact.adapter.runTurn(turn({
+      skishesTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+        list: () => [{ name: "react", description: "React", inputSchema: { type: "object" } }],
+        call: async () => ({ kind: "error", message: "Reactions are not supported here." }),
+      },
+    }).request);
+    expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT returned an empty reply." });
+    expect(failedReact.calls).toHaveLength(4);
 
     const compactOnly = setup(
       {
@@ -1492,16 +1380,11 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: instantSleep },
     );
-    try {
-      expect((await compactOnly.adapter.runTurn(turn({ input: "Old long prompt." }).request)).status).toBe("completed");
-      expect(compactOnly.calls).toHaveLength(2);
-      expect(compactOnly.calls[1]!.body.input).toEqual([
-        { type: "compaction", id: "cmp_only", encrypted_content: "enc_window" },
-      ]);
-    } finally {
-      compactOnly.store.close();
-      rmSync(compactOnly.dir, { recursive: true, force: true });
-    }
+    expect((await compactOnly.adapter.runTurn(turn({ input: "Old long prompt." }).request)).status).toBe("completed");
+    expect(compactOnly.calls).toHaveLength(2);
+    expect(compactOnly.calls[1]!.body.input).toEqual([
+      { type: "compaction", id: "cmp_only", encrypted_content: "enc_window" },
+    ]);
 
     const strippedThenCompacted = setup(
       {
@@ -1532,16 +1415,11 @@ describe("Skishes' agent loop tools", () => {
     );
     const stripCompactWorkspace = agentWorkspace();
     writeFileSync(join(stripCompactWorkspace, "note.txt"), "hello");
-    try {
-      expect((await strippedThenCompacted.adapter.runTurn(turn({ cwd: stripCompactWorkspace }).request)).status).toBe("completed");
-      expect(strippedThenCompacted.calls).toHaveLength(4);
-      expect(strippedThenCompacted.calls[3]!.body.input).toEqual([
-        { type: "compaction", id: "cmp_after_strip", encrypted_content: "enc_after_strip" },
-      ]);
-    } finally {
-      strippedThenCompacted.store.close();
-      rmSync(strippedThenCompacted.dir, { recursive: true, force: true });
-    }
+    expect((await strippedThenCompacted.adapter.runTurn(turn({ cwd: stripCompactWorkspace }).request)).status).toBe("completed");
+    expect(strippedThenCompacted.calls).toHaveLength(4);
+    expect(strippedThenCompacted.calls[3]!.body.input).toEqual([
+      { type: "compaction", id: "cmp_after_strip", encrypted_content: "enc_after_strip" },
+    ]);
   });
 
   test("contextFullnessCue triggers near feed compaction budget or 75% of contextWindow and omits memory hint when unavailable", () => {
@@ -1611,7 +1489,7 @@ describe("Skishes' agent loop tools", () => {
       list: () => [{ name: "memory", description: "Save memory", inputSchema: { type: "object" } }],
       call: async () => ({ kind: "success", data: { ok: true } }),
     };
-    const { adapter, store, dir, calls } = setup({
+    const { adapter, calls } = setup({
       "/backend-api/codex/models": () => Response.json({
         models: [{ slug: "gpt-test", display_name: "GPT Test", context_window: 200_000 }],
       }),
@@ -1662,52 +1540,47 @@ describe("Skishes' agent loop tools", () => {
         return sse(answer("After mid-turn compaction."));
       },
     });
-    try {
-      const responseCalls = () => calls.filter((call) => call.path.includes("/responses"));
-      const first = turn({ cwd: workspace, skishesTools: memorySkishesTools });
-      expect((await adapter.runTurn(first.request)).status).toBe("completed");
-      expect(responseCalls()).toHaveLength(3);
-      expect(responseCalls()[1]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
-      expect(responseCalls()[2]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
-      expect(JSON.stringify(responseCalls()[0]!.body.input)).not.toContain("[Skishes: context");
-      expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("[Skishes: context 152k / 200k tokens.");
-      expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("memory tool");
-      const cueMatches = JSON.stringify(responseCalls()[2]!.body.input).match(/\[Skishes: context /g) ?? [];
-      expect(cueMatches).toHaveLength(1);
+    const responseCalls = () => calls.filter((call) => call.path.includes("/responses"));
+    const first = turn({ cwd: workspace, skishesTools: memorySkishesTools });
+    expect((await adapter.runTurn(first.request)).status).toBe("completed");
+    expect(responseCalls()).toHaveLength(3);
+    expect(responseCalls()[1]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
+    expect(responseCalls()[2]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
+    expect(JSON.stringify(responseCalls()[0]!.body.input)).not.toContain("[Skishes: context");
+    expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("[Skishes: context 152k / 200k tokens.");
+    expect(JSON.stringify(responseCalls()[1]!.body.input)).toContain("memory tool");
+    const cueMatches = JSON.stringify(responseCalls()[2]!.body.input).match(/\[Skishes: context /g) ?? [];
+    expect(cueMatches).toHaveLength(1);
 
-      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
-      const resumed = turn({
-        cwd: workspace,
-        sessionId,
-        skishesTools: memorySkishesTools,
-        contextCue: { previousTokens: 100_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
-      });
-      expect((await adapter.runTurn(resumed.request)).status).toBe("completed");
-      expect(responseCalls()[3]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
-      expect(JSON.stringify(responseCalls()[3]!.body.input.at(-1))).toContain("[Skishes: context 100k / 200k tokens (compacts at 120k).");
+    const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    const resumed = turn({
+      cwd: workspace,
+      sessionId,
+      skishesTools: memorySkishesTools,
+      contextCue: { previousTokens: 100_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
+    });
+    expect((await adapter.runTurn(resumed.request)).status).toBe("completed");
+    expect(responseCalls()[3]!.body.instructions).toBe(responseCalls()[0]!.body.instructions);
+    expect(JSON.stringify(responseCalls()[3]!.body.input.at(-1))).toContain("[Skishes: context 100k / 200k tokens (compacts at 120k).");
 
-      const lost = turn({
-        cwd: workspace,
-        sessionId: "missing-session",
-        contextCue: { previousTokens: 180_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
-      });
-      expect((await adapter.runTurn(lost.request)).status).toBe("completed");
-      expect(JSON.stringify(responseCalls()[4]!.body.input)).not.toContain("[Skishes: context");
+    const lost = turn({
+      cwd: workspace,
+      sessionId: "missing-session",
+      contextCue: { previousTokens: 180_000, compaction: { enabled: true, percent: 60, fallbackTokens: 100_000 } },
+    });
+    expect((await adapter.runTurn(lost.request)).status).toBe("completed");
+    expect(JSON.stringify(responseCalls()[4]!.body.input)).not.toContain("[Skishes: context");
 
-      const textCont = turn({ cwd: workspace, skishesTools: memorySkishesTools });
-      expect((await adapter.runTurn(textCont.request)).status).toBe("completed");
-      expect(JSON.stringify(responseCalls()[6]!.body.input)).toContain("Continue directly from where you stopped");
-      expect(JSON.stringify(responseCalls()[6]!.body.input)).not.toContain("[Skishes: context");
+    const textCont = turn({ cwd: workspace, skishesTools: memorySkishesTools });
+    expect((await adapter.runTurn(textCont.request)).status).toBe("completed");
+    expect(JSON.stringify(responseCalls()[6]!.body.input)).toContain("Continue directly from where you stopped");
+    expect(JSON.stringify(responseCalls()[6]!.body.input)).not.toContain("[Skishes: context");
 
-      const compacted = turn({ cwd: workspace, skishesTools: memorySkishesTools });
-      expect((await adapter.runTurn(compacted.request)).status).toBe("completed");
-      expect(JSON.stringify(responseCalls()[8]!.body.input)).not.toContain("[Skishes: context");
-      expect(JSON.stringify(responseCalls()[9]!.body.input)).not.toContain("[Skishes: context");
-      expect(JSON.stringify(responseCalls()[10]!.body.input)).toContain("[Skishes: context 161k / 200k tokens.");
-    } finally {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const compacted = turn({ cwd: workspace, skishesTools: memorySkishesTools });
+    expect((await adapter.runTurn(compacted.request)).status).toBe("completed");
+    expect(JSON.stringify(responseCalls()[8]!.body.input)).not.toContain("[Skishes: context");
+    expect(JSON.stringify(responseCalls()[9]!.body.input)).not.toContain("[Skishes: context");
+    expect(JSON.stringify(responseCalls()[10]!.body.input)).toContain("[Skishes: context 161k / 200k tokens.");
   });
 
   test("classifyHttpFailure detects context overflow without misclassifying max_tokens parameter errors or image errors", () => {
@@ -1726,7 +1599,7 @@ describe("Skishes' agent loop tools", () => {
     const workspace = agentWorkspace();
     const filler = (i: number) => `Note ${i}: ${"background detail ".repeat(4_000)}`;
     let overflowed = false;
-    const { adapter, store, dir, calls } = setup({
+    const { adapter, calls } = setup({
       "/backend-api/codex/responses": (body) => {
         const serialized = JSON.stringify(body.input);
         if (body.instructions?.includes("You summarize a long conversation")) {
@@ -1740,22 +1613,17 @@ describe("Skishes' agent loop tools", () => {
         return sse(answer("Noted."));
       },
     });
-    try {
-      const first = turn({ cwd: workspace, input: "My daughter Ava has a peanut allergy." });
-      expect((await adapter.runTurn(first.request)).status).toBe("completed");
-      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
-      for (let i = 0; i < 5; i++) {
-        expect((await adapter.runTurn(turn({ cwd: workspace, sessionId, input: filler(i) }).request)).status).toBe("completed");
-      }
-      expect((await adapter.runTurn(turn({ cwd: workspace, sessionId, input: "Final question: what snacks suit my kids?" }).request)).status).toBe("completed");
-
-      const summaries = calls.filter((call) => call.body.instructions?.includes("You summarize a long conversation"));
-      expect(summaries.some((call) => JSON.stringify(call.body.input).includes("peanut allergy"))).toBe(true);
-      expect(JSON.stringify(calls.at(-1)!.body.input)).toContain("Ava (peanut) is allergic to peanuts.");
-    } finally {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
+    const first = turn({ cwd: workspace, input: "My daughter Ava has a peanut allergy." });
+    expect((await adapter.runTurn(first.request)).status).toBe("completed");
+    const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    for (let i = 0; i < 5; i++) {
+      expect((await adapter.runTurn(turn({ cwd: workspace, sessionId, input: filler(i) }).request)).status).toBe("completed");
     }
+    expect((await adapter.runTurn(turn({ cwd: workspace, sessionId, input: "Final question: what snacks suit my kids?" }).request)).status).toBe("completed");
+
+    const summaries = calls.filter((call) => call.body.instructions?.includes("You summarize a long conversation"));
+    expect(summaries.some((call) => JSON.stringify(call.body.input).includes("peanut allergy"))).toBe(true);
+    expect(JSON.stringify(calls.at(-1)!.body.input)).toContain("Ava (peanut) is allergic to peanuts.");
   });
 
   test("recovers in-loop from context-length overflow by summarizing head, keeping intact tail, verifying shrinkage, and healing SQLite", async () => {
@@ -1764,7 +1632,7 @@ describe("Skishes' agent loop tools", () => {
     writeFileSync(join(workspace, "recent.txt"), "fresh fact");
 
     let overflowed = false;
-    const { adapter, store, dir, calls } = setup({
+    const { adapter, store, calls } = setup({
       "/backend-api/codex/responses": (body) => {
         const serialized = JSON.stringify(body.input);
         if (body.instructions?.includes("You summarize a long conversation")) {
@@ -1786,33 +1654,28 @@ describe("Skishes' agent loop tools", () => {
         return sse(answer("Recovered after in-loop compaction."));
       },
     });
-    try {
-      const first = turn({ cwd: workspace, input: `Turn one: ${bigText}` });
-      expect((await adapter.runTurn(first.request)).status).toBe("completed");
-      const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    const first = turn({ cwd: workspace, input: `Turn one: ${bigText}` });
+    expect((await adapter.runTurn(first.request)).status).toBe("completed");
+    const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
 
-      const second = turn({ cwd: workspace, sessionId, input: "Turn two: short follow-up" });
-      expect((await adapter.runTurn(second.request)).status).toBe("completed");
+    const second = turn({ cwd: workspace, sessionId, input: "Turn two: short follow-up" });
+    expect((await adapter.runTurn(second.request)).status).toBe("completed");
 
-      const summaryReq = calls.find((call) => call.body.instructions?.includes("You summarize a long conversation"));
-      expect(summaryReq).toBeDefined();
-      const summaryPromptText = String(summaryReq!.body.input[0].content[0].text);
-      expect(summaryPromptText).toContain('<tool-call name="read_file">');
-      expect(summaryPromptText).toContain("<tool-result>");
-      expect(summaryPromptText).toContain("fresh fact");
+    const summaryReq = calls.find((call) => call.body.instructions?.includes("You summarize a long conversation"));
+    expect(summaryReq).toBeDefined();
+    const summaryPromptText = String(summaryReq!.body.input[0].content[0].text);
+    expect(summaryPromptText).toContain('<tool-call name="read_file">');
+    expect(summaryPromptText).toContain("<tool-result>");
+    expect(summaryPromptText).toContain("fresh fact");
 
-      const retriedReq = calls.at(-1)!;
-      expect(JSON.stringify(retriedReq.body.input)).toContain("compacted after reaching the model's context limit");
-      expect(JSON.stringify(retriedReq.body.input)).toContain("Turn two: short follow-up");
+    const retriedReq = calls.at(-1)!;
+    expect(JSON.stringify(retriedReq.body.input)).toContain("compacted after reaching the model's context limit");
+    expect(JSON.stringify(retriedReq.body.input)).toContain("Turn two: short follow-up");
 
-      const persisted = JSON.stringify(store.loopItems(sessionId));
-      expect(persisted).toContain("Summary: earlier work covered historical detail");
-      expect(persisted).toContain("Recovered after in-loop compaction.");
-      expect(persisted).not.toContain(bigText);
-    } finally {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const persisted = JSON.stringify(store.loopItems(sessionId));
+    expect(persisted).toContain("Summary: earlier work covered historical detail");
+    expect(persisted).toContain("Recovered after in-loop compaction.");
+    expect(persisted).not.toContain(bigText);
 
     const bloated = setup({
       "/backend-api/codex/responses": (body) => {
@@ -1828,7 +1691,7 @@ describe("Skishes' agent loop tools", () => {
         return sse(answer("First short reply."));
       },
     });
-    try {
+    {
       const first = turn({ cwd: workspace, input: "First short question." });
       expect((await bloated.adapter.runTurn(first.request)).status).toBe("completed");
       const sessionId = (first.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
@@ -1839,9 +1702,6 @@ describe("Skishes' agent loop tools", () => {
       expect(savedAfter).toContain("First short question.");
       expect(savedAfter).toContain("First short reply.");
       expect(savedAfter).not.toContain("bloated summary");
-    } finally {
-      bloated.store.close();
-      rmSync(bloated.dir, { recursive: true, force: true });
     }
 
     let doubleOverflowCount = 0;
@@ -1861,19 +1721,14 @@ describe("Skishes' agent loop tools", () => {
         return sse(answer(`Turn reply ${bigText}`));
       },
     });
-    try {
-      const t1 = turn({ cwd: workspace, input: `History one ${bigText}` });
-      expect((await doubleOverflow.adapter.runTurn(t1.request)).status).toBe("completed");
-      const sid = (t1.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
-      const t2 = turn({ cwd: workspace, sessionId: sid, input: "EXACT_ACTIVE_REQUEST keep this verbatim" });
-      expect((await doubleOverflow.adapter.runTurn(t2.request)).status).toBe("completed");
-      const finalReqInput = JSON.stringify(doubleOverflow.calls.at(-1)!.body.input);
-      expect(finalReqInput).toContain("EXACT_ACTIVE_REQUEST keep this verbatim");
-      expect(finalReqInput).toContain("Short final summary.");
-    } finally {
-      doubleOverflow.store.close();
-      rmSync(doubleOverflow.dir, { recursive: true, force: true });
-    }
+    const t1 = turn({ cwd: workspace, input: `History one ${bigText}` });
+    expect((await doubleOverflow.adapter.runTurn(t1.request)).status).toBe("completed");
+    const sid = (t1.events.find((event) => event.type === "session") as { sessionId: string }).sessionId;
+    const t2 = turn({ cwd: workspace, sessionId: sid, input: "EXACT_ACTIVE_REQUEST keep this verbatim" });
+    expect((await doubleOverflow.adapter.runTurn(t2.request)).status).toBe("completed");
+    const finalReqInput = JSON.stringify(doubleOverflow.calls.at(-1)!.body.input);
+    expect(finalReqInput).toContain("EXACT_ACTIVE_REQUEST keep this verbatim");
+    expect(finalReqInput).toContain("Short final summary.");
 
     const singleItemOverflow = setup({
       "/backend-api/codex/responses": () =>
@@ -1882,14 +1737,9 @@ describe("Skishes' agent loop tools", () => {
           { status: 400 },
         ),
     });
-    try {
-      const outcome = await singleItemOverflow.adapter.runTurn(turn({ cwd: workspace, input: "Huge prompt" }).request);
-      expect(outcome.status).toBe("failed");
-      expect(singleItemOverflow.calls).toHaveLength(1);
-    } finally {
-      singleItemOverflow.store.close();
-      rmSync(singleItemOverflow.dir, { recursive: true, force: true });
-    }
+    const outcome = await singleItemOverflow.adapter.runTurn(turn({ cwd: workspace, input: "Huge prompt" }).request);
+    expect(outcome.status).toBe("failed");
+    expect(singleItemOverflow.calls).toHaveLength(1);
   });
 
   test("prepareProviderSwitchHistory strips provider reasoning, normalizes call IDs per tool group, answers reused unanswered calls, and rejects opaque compaction", () => {

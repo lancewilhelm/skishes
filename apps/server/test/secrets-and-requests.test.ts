@@ -1,85 +1,14 @@
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { type StreamEvent } from "@skishes/protocol";
+import { collect, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { SecretStore } from "../src/secrets.ts";
 import { Store } from "../src/store.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
-
-class GateHarness implements HarnessAdapter {
-  readonly requests: TurnRequest[] = [];
-  private gate: (() => void) | null = null;
-  private readyResolve: ((req: TurnRequest) => void) | null = null;
-
-  constructor(
-    readonly id = "codex",
-    readonly label = "Fake Codex",
-  ) {}
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.readyResolve = resolve;
-    });
-  }
-
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    this.requests.push(request);
-    if (!request.sessionId) request.emit({ type: "session", sessionId: `sess-${this.requests.length}` });
-    this.readyResolve?.(request);
-    this.readyResolve = null;
-    await new Promise<void>((resolve) => {
-      this.gate = resolve;
-      request.signal.addEventListener("abort", () => resolve(), { once: true });
-    });
-    if (request.signal.aborted) return { status: "interrupted" };
-    request.emit({ type: "text", text: "Done." });
-    return { status: "completed" };
-  }
-}
-
-function startWith(harnesses: HarnessAdapter[], options: { allowedHosts?: string[] } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-sec-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
-    harnesses,
-    ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, url, client: new SkishesClient(url) };
-}
+const { start } = testHosts();
 
 describe("SecretStore", () => {
   test("persists secrets with 0600 permissions, redacts hints, and supports one-use ephemeral refs", () => {
@@ -122,7 +51,7 @@ describe("SecretStore", () => {
 describe("Private secret requests and native approvals", () => {
   test("request_secret pauses the tool call, saves privately without leaking plaintext, and resumes with safe metadata", async () => {
     const harness = new GateHarness();
-    const { app, client } = startWith([harness]);
+    const { app, client } = start({ harnesses: [harness] });
 
     const events: StreamEvent[] = [];
     const sseAbort = new AbortController();
@@ -137,9 +66,7 @@ describe("Private secret requests and native approvals", () => {
     })();
 
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Help me set up Gmail.");
-    const turn = await turnPromise;
+    const turn = await harness.send(client, thread.id, "Help me set up Gmail.");
 
     // The tool call waits until the person submits the private card.
     const secretCallPromise = callTool(turn, "request_secret", {
@@ -231,13 +158,11 @@ describe("Private secret requests and native approvals", () => {
 
   test("request_secret rejects non-HTTPS URLs and blocks scheduled runs", async () => {
     const harness = new GateHarness();
-    const { app, client } = startWith([harness]);
+    const { app, client } = start({ harnesses: [harness] });
 
     // 1. Non-HTTPS URL rejected during interactive chat.
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Test URL validation");
-    const turn = await turnPromise;
+    const turn = await harness.send(client, thread.id, "Test URL validation");
 
     const badUrl = await callTool(turn, "request_secret", {
       title: "Bad link",
@@ -275,35 +200,31 @@ describe("Private secret requests and native approvals", () => {
 
   test("generic approvals pause until approved/rejected and cancel cleanly on interrupt or restart", async () => {
     const harness = new GateHarness();
-    const { app, paths, client } = startWith([harness]);
+    const { app, paths, client } = start({ harnesses: [harness] });
 
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Send an email");
-    await turnPromise;
+    await harness.send(client, thread.id, "Send an email");
     const detail0 = await client.getThread(thread.id);
     const assistantId = detail0.messages.find((m) => m.role === "assistant")!.id;
+    const run = {
+      personId: "default",
+      agentId: "default",
+      threadId: thread.id,
+      messageId: assistantId,
+      trigger: "chat",
+      taskId: null,
+    } as const;
 
     // 1. Approve flow.
-    const approval1 = app.requests.requestApproval(
-      {
-        personId: "default",
-        agentId: "default",
-        threadId: thread.id,
-        messageId: assistantId,
-        trigger: "chat",
-        taskId: null,
-      },
-      {
-        toolName: "gmail_send_message",
-        title: "Send email",
-        summary: "Send an email via Gmail.",
-        details: [
-          { label: "To", value: "alex@example.com" },
-          { label: "Subject", value: "Dinner tonight" },
-        ],
-      },
-    );
+    const approval1 = app.requests.requestApproval(run, {
+      toolName: "gmail_send_message",
+      title: "Send email",
+      summary: "Send an email via Gmail.",
+      details: [
+        { label: "To", value: "alex@example.com" },
+        { label: "Subject", value: "Dinner tonight" },
+      ],
+    });
 
     const detail1 = await client.getThread(thread.id);
     expect(detail1.thread.pendingRequests).toBe(1);
@@ -312,21 +233,11 @@ describe("Private secret requests and native approvals", () => {
     expect(await approval1).toEqual({ decision: "approved", note: null });
 
     // 2. Interrupting the thread cancels any waiting approval immediately.
-    const approval2 = app.requests.requestApproval(
-      {
-        personId: "default",
-        agentId: "default",
-        threadId: thread.id,
-        messageId: assistantId,
-        trigger: "chat",
-        taskId: null,
-      },
-      {
-        toolName: "gmail_send_message",
-        title: "Send another email",
-        summary: "Will be interrupted.",
-      },
-    );
+    const approval2 = app.requests.requestApproval(run, {
+      toolName: "gmail_send_message",
+      title: "Send another email",
+      summary: "Will be interrupted.",
+    });
     await client.interrupt(thread.id);
     const decision2 = await approval2;
     expect(decision2.decision).toBe("cancelled");
@@ -351,7 +262,7 @@ describe("Private secret requests and native approvals", () => {
 
   test("allowedHosts permits an explicitly configured reverse-proxy Host header once a password is set while rejecting unknown hosts", async () => {
     const harness = new GateHarness();
-    const { url } = startWith([harness], { allowedHosts: ["my-mac.tailnet.ts.net"] });
+    const { url } = start({ harnesses: [harness], allowedHosts: ["my-mac.tailnet.ts.net"] });
 
     // Remote requests are blocked until the host owner sets a password.
     const beforePassword = await fetch(`${url}/api/health`, {
@@ -380,10 +291,7 @@ describe("Private secret requests and native approvals", () => {
 
 describe("requests travel with their page of messages", () => {
   test("the newest page leaves out answered requests from older pages, and an older page brings them", async () => {
-    const home = mkdtempSync(join(tmpdir(), "skishes-request-pages-"));
-    const app = createTestApp({ paths: resolvePaths({ SKISHES_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake" });
-    apps.push(app);
-    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
+    const { app, client } = start({ harnessOverride: "fake" });
     const thread = await client.createThread();
     const add = (text: string) => app.store.addMessage({ threadId: thread.id, role: "assistant", text, status: "complete" });
     const request = (id: string, messageId: string | null) => app.store.createPendingRequest({
@@ -412,18 +320,7 @@ describe("requests travel with their page of messages", () => {
     expect(earlier.pendingRequests?.map((r) => r.id)).toEqual(["old-approved", "old-pending"]);
 
     // An answer to an old request reaches the web app with the request itself.
-    const events: StreamEvent[] = [];
-    const controller = new AbortController();
-    const stream = client.events(controller.signal)[Symbol.asyncIterator]();
-    expect((await stream.next()).value).toEqual({ type: "ready" });
-    await client.approvePendingRequest("old-pending");
-    for (;;) {
-      const { value, done } = await stream.next();
-      if (done) break;
-      events.push(value);
-      if (value.type === "requests.changed") break;
-    }
-    controller.abort();
+    const events = await collect(client, (event) => event.type === "requests.changed", () => client.approvePendingRequest("old-pending"));
     expect(events.find((event) => event.type === "requests.changed")).toMatchObject({
       threadId: thread.id,
       requests: [{ id: "old-pending", status: "approved", messageId: old.id }],

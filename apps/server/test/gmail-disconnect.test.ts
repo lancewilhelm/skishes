@@ -1,21 +1,16 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { EventBus } from "../src/bus.ts";
 import { Gmail } from "../src/plugins/gmail.ts";
 import { GoogleAccount } from "../src/plugins/google.ts";
 import { SecretStore } from "../src/secrets.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 const LABELS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/labels";
 
-const dirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const { tempHome } = testHosts();
 
 /** A fake Google whose token endpoint can hold a reply until the test releases it. */
 function createFakeGoogle() {
@@ -59,8 +54,7 @@ function createFakeGoogle() {
 }
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "skishes-gmail-disconnect-"));
-  dirs.push(dir);
+  const dir = tempHome();
   const secrets = new SecretStore(join(dir, "secrets.json"));
   const google = createFakeGoogle();
   const account = new GoogleAccount({
@@ -82,10 +76,19 @@ async function connect(account: GoogleAccount): Promise<void> {
   await account.handleCallback({ code: "code", state: stateOf(url) });
 }
 
-/** Marks the stored access token as expired so the next Gmail call refreshes it. */
-function expireAccessToken(secrets: SecretStore): void {
-  const tokens = JSON.parse(secrets.getValue("gmail.oauth_tokens")!) as Record<string, unknown>;
-  secrets.set({ key: "gmail.oauth_tokens", value: JSON.stringify({ ...tokens, expiresAt: 0 }), source: "oauth" });
+/**
+ * Connects Gmail and marks the stored access token as expired, then starts a Gmail call whose token
+ * refresh the fake Google holds.
+ */
+async function heldRefresh() {
+  const context = setup();
+  await connect(context.account);
+  const tokens = JSON.parse(context.secrets.getValue("gmail.oauth_tokens")!) as Record<string, unknown>;
+  context.secrets.set({ key: "gmail.oauth_tokens", value: JSON.stringify({ ...tokens, expiresAt: 0 }), source: "oauth" });
+  context.google.holdNextTokenRequest();
+  const request = context.gmail.listLabels();
+  expect(await context.google.waitForHeld()).toBe("refresh_token");
+  return { ...context, request };
 }
 
 describe("Gmail disconnect with requests in flight", () => {
@@ -114,12 +117,7 @@ describe("Gmail disconnect with requests in flight", () => {
   });
 
   test("a token refresh that finishes after disconnect does not reconnect Gmail", async () => {
-    const { account, gmail, google, secrets } = setup();
-    await connect(account);
-    expireAccessToken(secrets);
-    google.holdNextTokenRequest();
-    const request = gmail.listLabels();
-    expect(await google.waitForHeld()).toBe("refresh_token");
+    const { account, google, secrets, request } = await heldRefresh();
 
     account.disconnect();
     google.releaseHeld(Response.json({ access_token: "late-access", expires_in: 3600 }));
@@ -130,12 +128,7 @@ describe("Gmail disconnect with requests in flight", () => {
   });
 
   test("a late refresh failure does not delete a newer connection", async () => {
-    const { account, gmail, google, secrets } = setup();
-    await connect(account);
-    expireAccessToken(secrets);
-    google.holdNextTokenRequest();
-    const request = gmail.listLabels();
-    expect(await google.waitForHeld()).toBe("refresh_token");
+    const { account, google, secrets, request } = await heldRefresh();
 
     account.disconnect();
     await connect(account);
@@ -148,12 +141,7 @@ describe("Gmail disconnect with requests in flight", () => {
   });
 
   test("a late refresh does not overwrite tokens from a newer sign-in", async () => {
-    const { account, gmail, google, secrets } = setup();
-    await connect(account);
-    expireAccessToken(secrets);
-    google.holdNextTokenRequest();
-    const request = gmail.listLabels();
-    expect(await google.waitForHeld()).toBe("refresh_token");
+    const { account, gmail, google, secrets, request } = await heldRefresh();
 
     await connect(account);
     const newer = secrets.getValue("gmail.oauth_tokens");

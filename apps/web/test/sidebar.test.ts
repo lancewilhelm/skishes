@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSummary, Message, MessageCard, ThreadSummary } from "@skishes/protocol";
+import type { Message, MessageCard, ThreadSummary } from "@skishes/protocol";
 import {
   cardsWithProposals,
   formatElapsedVerbose,
@@ -12,29 +12,7 @@ import {
   threadOriginLabel,
   threadTimeLabel,
 } from "../src/sidebar.ts";
-
-function makeThread(overrides: Partial<ThreadSummary> & { id: string }): ThreadSummary {
-  return {
-    title: overrides.id,
-    agentId: "skishes",
-    harness: "codex",
-    model: null,
-    effort: null,
-    fast: false,
-    source: "chat",
-    taskId: null,
-    settledAt: null,
-    status: "idle",
-    runningSince: null,
-    createdAt: 0,
-    updatedAt: 0,
-    ...overrides,
-  };
-}
-
-function makeAgent(id: string, name = id): AgentSummary {
-  return { id, name } as AgentSummary;
-}
+import { makeAgent, makeThread } from "./fixtures/records.ts";
 
 const AGENTS = [makeAgent("skishes", "Skishes"), makeAgent("travel", "Travel"), makeAgent("homework", "Homework")];
 const ids = (threads: ThreadSummary[]) => threads.map((thread) => thread.id);

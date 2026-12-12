@@ -1,7 +1,7 @@
 // A fake Discord for tests and verify-skishes: the Gateway over a WebSocket and the few REST routes
 // that Skishes calls. It speaks to one bot, keeps everything in memory, and never reaches Discord.
-// Run it on its own with `bun fake-discord.ts --port <n> --token <bot token>`.
 import type { Server, ServerWebSocket } from "bun";
+import { FakeService } from "./fake-service.ts";
 
 interface FakeDiscordMessage {
   id: string;
@@ -29,7 +29,7 @@ interface SocketData {
 
 const DIRECT_MESSAGES = 1 << 12;
 
-export class FakeDiscord {
+export class FakeDiscord extends FakeService {
   readonly botId = "900000000000000001";
   readonly applicationId = "900000000000000002";
   readonly botName = "Skishes Test Bot";
@@ -41,17 +41,15 @@ export class FakeDiscord {
   readonly interactionResponses = new Map<string, unknown>();
   /** Every REST call, as "METHOD /path". */
   readonly calls: string[] = [];
-  /** Identify payloads, to check intents. */
-  readonly identifies: Array<{ intents: number }> = [];
   resumes = 0;
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
   private readonly server: Server<SocketData>;
   private readonly sessions = new Map<string, Session>();
   private nextId = 1000n;
   private readonly sockets = new Set<ServerWebSocket<SocketData>>();
-  private readonly waiters = new Set<() => void>();
 
   constructor(private readonly options: { token: string; port?: number; heartbeatMs?: number }) {
+    super("Discord");
     this.server = Bun.serve<SocketData>({
       hostname: "127.0.0.1",
       port: options.port ?? 0,
@@ -169,31 +167,8 @@ export class FakeDiscord {
     return this.messages.filter((m) => m.author.id === this.botId && (!channelId || m.channel_id === channelId));
   }
 
-  /** Waits until `check` returns a value that is not undefined, null, or false. */
-  async waitFor<T>(check: () => T | undefined | null | false, timeoutMs = 5000): Promise<T> {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      const value = check();
-      if (value !== undefined && value !== null && value !== false) return value;
-      if (Date.now() > deadline) throw new Error("Timed out waiting on the fake Discord.");
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          this.waiters.delete(done);
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(done, 25);
-        this.waiters.add(done);
-      });
-    }
-  }
-
   stop(): void {
     this.server.stop(true);
-  }
-
-  private changed(): void {
-    for (const waiter of [...this.waiters]) waiter();
   }
 
   private id(): string {
@@ -229,7 +204,6 @@ export class FakeDiscord {
         ws.close(4014, "Disallowed intent(s).");
         return;
       }
-      this.identifies.push({ intents: frame.d.intents });
       const session: Session = { id: `session-${this.id()}`, seq: 0, sent: [], socket: ws };
       // One bot has one session, as with a single shard.
       this.sessions.clear();
@@ -378,14 +352,4 @@ export class FakeDiscord {
 function messageEvent(message: FakeDiscordMessage) {
   const { history: _history, ...event } = message;
   return event;
-}
-
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const read = (name: string) => {
-    const index = args.indexOf(`--${name}`);
-    return index >= 0 ? args[index + 1] : undefined;
-  };
-  const fake = new FakeDiscord({ token: read("token") ?? "fake-discord-token", port: Number(read("port") ?? 0) });
-  process.stdout.write(`Fake Discord is ready. SKISHES_DISCORD_API_BASE=${fake.apiBase}\n`);
 }
