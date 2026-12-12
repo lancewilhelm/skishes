@@ -39,7 +39,7 @@ const EMAIL = "owner@example.test";
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** A local date `days` from today, as a Date at `hour`:`minute`. */
-function dayAt(days: number, hour = 0, minute = 0): Date {
+export function dayAt(days: number, hour = 0, minute = 0): Date {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour, minute);
 }
@@ -49,7 +49,7 @@ const ymd = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-$
 const longDate = (date: Date) => date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 
 /** A local date-time with this machine's offset, such as 2026-12-02T10:00:00-05:00. */
-function localIso(date: Date): string {
+export function localIso(date: Date): string {
   const offset = -date.getTimezoneOffset();
   const sign = offset >= 0 ? "+" : "-";
   return `${ymd(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}:00${sign}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
@@ -225,7 +225,7 @@ export function startFakes(): Fakes {
         return Response.json({ error: { code: 401, message: "Invalid Credentials" } }, { status: 401 });
       }
       if (url.pathname.startsWith("/gmail/v1/users/me")) return gmail(req, url, url.pathname.slice("/gmail/v1/users/me".length));
-      if (url.pathname.startsWith("/calendar/v3")) return calendarApi(req, url, url.pathname.slice("/calendar/v3".length));
+      if (url.pathname.startsWith("/calendar/v3")) return calendarApi(req, url, url.pathname.slice("/calendar/v3".length), EMAIL, events, () => ++counter);
       return notFound();
     },
   });
@@ -302,60 +302,64 @@ export function startFakes(): Fakes {
     return notFound();
   }
 
-  async function calendarApi(req: Request, url: URL, path: string): Promise<Response> {
-    const calendars = [
-      { id: EMAIL, summary: EMAIL, primary: true, accessRole: "owner", timeZone },
-      { id: "family@group.calendar.google.com", summary: "Family", accessRole: "writer", timeZone },
-    ];
-    const calendarFor = (id: string) => calendars.find((entry) => entry.id === (id === "primary" ? EMAIL : id)) ?? null;
-    if (path === "/users/me/calendarList") return Response.json({ items: calendars });
-    const listEntry = path.match(/^\/users\/me\/calendarList\/([^/]+)$/);
-    if (listEntry) {
-      const entry = calendarFor(decodeURIComponent(listEntry[1]!));
-      return entry ? Response.json(entry) : notFound();
-    }
-    const single = path.match(/^\/calendars\/([^/]+)$/);
-    if (single) {
-      const entry = calendarFor(decodeURIComponent(single[1]!));
-      return entry ? Response.json({ id: entry.id, summary: entry.summary, timeZone }) : notFound();
-    }
-    const match = path.match(/^\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
-    const cal = match ? calendarFor(decodeURIComponent(match[1]!)) : null;
-    if (!match || !cal) return notFound();
-    const eventId = match[2] ? decodeURIComponent(match[2]) : null;
-    const publicEvent = ({ calendarId: _calendarId, ...rest }: CalendarEvent) => ({ ...rest, htmlLink: `https://calendar.example.test/event/${rest.id}` });
-    if (!eventId && req.method === "GET") {
-      const min = Date.parse(url.searchParams.get("timeMin") ?? "") || -Infinity;
-      const max = Date.parse(url.searchParams.get("timeMax") ?? "") || Infinity;
-      const q = url.searchParams.get("q")?.toLowerCase();
-      const items = events
-        .filter((event) => event.calendarId === cal.id)
-        .filter((event) => startOf(event) >= min && startOf(event) < max)
-        .filter((event) => !q || JSON.stringify(event).toLowerCase().includes(q))
-        .sort((a, b) => startOf(a) - startOf(b))
-        .map(publicEvent);
-      return Response.json({ kind: "calendar#events", timeZone, items });
-    }
-    if (!eventId && req.method === "POST") {
-      const created: CalendarEvent = { ...(await req.json() as Record<string, unknown>), id: `evt-new-${++counter}`, calendarId: cal.id, status: "confirmed" };
-      events.push(created);
-      return Response.json(publicEvent(created));
-    }
-    const index = events.findIndex((event) => event.calendarId === cal.id && event.id === eventId);
-    if (index < 0) return notFound();
-    if (req.method === "GET") return Response.json(publicEvent(events[index]!));
-    if (req.method === "PATCH" || req.method === "PUT") {
-      events[index] = { ...events[index]!, ...(await req.json() as Record<string, unknown>) };
-      return Response.json(publicEvent(events[index]!));
-    }
-    if (req.method === "DELETE") {
-      events.splice(index, 1);
-      return new Response(null, { status: 204 });
-    }
-    return notFound();
-  }
-
   return state;
+}
+
+/**
+ * Google Calendar's calendar list and events, for the path after /calendar/v3. The verify
+ * skill's fake Google uses it too.
+ */
+export async function calendarApi(req: Request, url: URL, path: string, email: string, events: CalendarEvent[], nextId: () => number): Promise<Response> {
+  const calendars = [
+    { id: email, summary: email, primary: true, accessRole: "owner", timeZone },
+    { id: "family@group.calendar.google.com", summary: "Family", accessRole: "writer", timeZone },
+  ];
+  const calendarFor = (id: string) => calendars.find((entry) => entry.id === (id === "primary" ? email : id)) ?? null;
+  if (path === "/users/me/calendarList") return Response.json({ items: calendars });
+  const listEntry = path.match(/^\/users\/me\/calendarList\/([^/]+)$/);
+  if (listEntry) {
+    const entry = calendarFor(decodeURIComponent(listEntry[1]!));
+    return entry ? Response.json(entry) : notFound();
+  }
+  const single = path.match(/^\/calendars\/([^/]+)$/);
+  if (single) {
+    const entry = calendarFor(decodeURIComponent(single[1]!));
+    return entry ? Response.json({ id: entry.id, summary: entry.summary, timeZone }) : notFound();
+  }
+  const match = path.match(/^\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
+  const cal = match ? calendarFor(decodeURIComponent(match[1]!)) : null;
+  if (!match || !cal) return notFound();
+  const eventId = match[2] ? decodeURIComponent(match[2]) : null;
+  const publicEvent = ({ calendarId: _calendarId, ...rest }: CalendarEvent) => ({ ...rest, htmlLink: `https://calendar.example.test/event/${rest.id}` });
+  if (!eventId && req.method === "GET") {
+    const min = Date.parse(url.searchParams.get("timeMin") ?? "") || -Infinity;
+    const max = Date.parse(url.searchParams.get("timeMax") ?? "") || Infinity;
+    const q = url.searchParams.get("q")?.toLowerCase();
+    const items = events
+      .filter((event) => event.calendarId === cal.id)
+      .filter((event) => startOf(event) >= min && startOf(event) < max)
+      .filter((event) => !q || JSON.stringify(event).toLowerCase().includes(q))
+      .sort((a, b) => startOf(a) - startOf(b))
+      .map(publicEvent);
+    return Response.json({ kind: "calendar#events", timeZone, items });
+  }
+  if (!eventId && req.method === "POST") {
+    const created: CalendarEvent = { ...(await req.json() as Record<string, unknown>), id: `evt-new-${nextId()}`, calendarId: cal.id, status: "confirmed" };
+    events.push(created);
+    return Response.json(publicEvent(created));
+  }
+  const index = events.findIndex((event) => event.calendarId === cal.id && event.id === eventId);
+  if (index < 0) return notFound();
+  if (req.method === "GET") return Response.json(publicEvent(events[index]!));
+  if (req.method === "PATCH" || req.method === "PUT") {
+    events[index] = { ...events[index]!, ...(await req.json() as Record<string, unknown>) };
+    return Response.json(publicEvent(events[index]!));
+  }
+  if (req.method === "DELETE") {
+    events.splice(index, 1);
+    return new Response(null, { status: 204 });
+  }
+  return notFound();
 }
 
 /**
