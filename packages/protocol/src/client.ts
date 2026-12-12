@@ -396,19 +396,7 @@ export class SkishesClient {
       form.append("file", file, path.split("/").pop() || "file");
       form.append("path", path);
     }
-    const res = await this.fetchImpl(`${this.baseUrl}/api/skills/import`, {
-      method: "POST",
-      headers: {
-        "x-skishes-client": "1",
-        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
-      },
-      body: form,
-    });
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
-    }
-    return (await res.json()) as SkillPreviewResult;
+    return this.request("POST", "/api/skills/import", form);
   }
 
   /**
@@ -698,38 +686,14 @@ export class SkishesClient {
     const path = messageId
       ? `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/attachments`
       : `/api/threads/${encodeURIComponent(threadId)}/attachments`;
-    const res = await this.fetchImpl(this.baseUrl + path, {
-      method: "POST",
-      headers: {
-        "x-skishes-client": "1",
-        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
-      },
-      body: form,
-    });
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
-    }
-    return (await res.json()) as Attachment;
+    return this.request("POST", path, form);
   }
 
   /** Uploads a picture for an agent's avatar and makes it the agent's avatar. */
   async uploadAgentAvatar(agentId: string, image: Blob, name = "avatar.png"): Promise<AgentSummary> {
     const form = new FormData();
     form.append("file", image, name);
-    const res = await this.fetchImpl(`${this.baseUrl}/api/agents/${encodeURIComponent(agentId)}/avatar`, {
-      method: "POST",
-      headers: {
-        "x-skishes-client": "1",
-        ...(this.authToken ? { authorization: `Bearer ${this.authToken}` } : {}),
-      },
-      body: form,
-    });
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
-    }
-    return (await res.json()) as AgentSummary;
+    return this.request("POST", `/api/agents/${encodeURIComponent(agentId)}/avatar`, form);
   }
 
   /** The path of an agent's uploaded picture. The version keeps caches correct. */
@@ -799,11 +763,13 @@ export class SkishesClient {
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { "x-skishes-client": "1" };
     if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
-    if (body !== undefined) headers["content-type"] = "application/json";
+    // A FormData body is an upload, and fetch sets its multipart content type.
+    const form = body instanceof FormData;
+    if (body !== undefined && !form) headers["content-type"] = "application/json";
     const res = await this.fetchImpl(this.baseUrl + path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || form ? body : JSON.stringify(body),
     });
     if (!res.ok) {
       const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
