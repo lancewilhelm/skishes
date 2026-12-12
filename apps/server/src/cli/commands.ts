@@ -276,6 +276,14 @@ export async function memory(args: string[]): Promise<number> {
   // Without --agent, the command uses the person's first agent, as the web app lists them.
   const agentId = chosenAgent ?? (await api.listAgents())[0]?.id;
   if (!agentId) throw new CliError("You have no agents yet. Create one in the web app first.");
+  // Runs a subcommand on the memory that its first argument names, and reports what it did.
+  const change = async (usage: string, ready: boolean, run: (id: string) => Promise<unknown>, done: string) => {
+    if (!subArgs[0] || !ready) throw new CliError(usage);
+    const id = await resolveMemoryId(api, agentId, subArgs[0]);
+    await run(id);
+    process.stdout.write(`${done} ${id.slice(0, 8)}.\n`);
+    return 0;
+  };
 
   switch (sub) {
     case "list": {
@@ -324,41 +332,19 @@ export async function memory(args: string[]): Promise<number> {
       return 0;
     }
     case "edit": {
-      const [idOrPrefix, ...words] = subArgs;
-      const text = words.join(" ").trim();
-      if (!idOrPrefix || !text) throw new CliError('Usage: skishes memory edit <id> "<text>"');
-      const id = await resolveMemoryId(api, agentId, idOrPrefix);
-      await api.updateMemory(id, { text });
-      process.stdout.write(`Updated ${id.slice(0, 8)}.\n`);
-      return 0;
+      const text = subArgs.slice(1).join(" ").trim();
+      return change('Usage: skishes memory edit <id> "<text>"', text !== "", (id) => api.updateMemory(id, { text }), "Updated");
     }
     case "rm":
     case "remove":
-    case "delete": {
-      const idOrPrefix = subArgs[0];
-      if (!idOrPrefix) throw new CliError("Usage: skishes memory rm <id>");
-      const id = await resolveMemoryId(api, agentId, idOrPrefix);
-      await api.deleteMemory(id);
-      process.stdout.write(`Removed ${id.slice(0, 8)}.\n`);
-      return 0;
-    }
+    case "delete":
+      return change("Usage: skishes memory rm <id>", true, (id) => api.deleteMemory(id), "Removed");
     case "approve": {
-      const [idOrPrefix, ...words] = subArgs;
-      if (!idOrPrefix) throw new CliError('Usage: skishes memory approve <id> ["<text>"]');
-      const id = await resolveMemoryId(api, agentId, idOrPrefix);
-      const edited = words.join(" ").trim();
-      await api.approveMemory(id, edited ? { text: edited } : {});
-      process.stdout.write(`Approved ${id.slice(0, 8)}.\n`);
-      return 0;
+      const edited = subArgs.slice(1).join(" ").trim();
+      return change('Usage: skishes memory approve <id> ["<text>"]', true, (id) => api.approveMemory(id, edited ? { text: edited } : {}), "Approved");
     }
-    case "reject": {
-      const idOrPrefix = subArgs[0];
-      if (!idOrPrefix) throw new CliError("Usage: skishes memory reject <id>");
-      const id = await resolveMemoryId(api, agentId, idOrPrefix);
-      await api.rejectMemory(id);
-      process.stdout.write(`Rejected ${id.slice(0, 8)}.\n`);
-      return 0;
-    }
+    case "reject":
+      return change("Usage: skishes memory reject <id>", true, (id) => api.rejectMemory(id), "Rejected");
     case "limits": {
       const patch = {
         ...(notesLimit !== undefined ? { notesLimit } : {}),
