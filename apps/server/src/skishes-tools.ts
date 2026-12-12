@@ -1611,16 +1611,7 @@ export class SkishesTools {
     return {
       query,
       count: results.length,
-      results: results.map((hit) => ({
-        threadId: hit.threadId,
-        threadTitle: hit.threadTitle,
-        threadSource: hit.threadSource,
-        messageId: hit.messageId,
-        role: hit.role,
-        createdAt: hit.createdAt,
-        createdAtIso: new Date(hit.createdAt).toISOString(),
-        snippet: hit.snippet,
-      })),
+      results: results.map(formatSearchHit),
     };
   }
 
@@ -2296,14 +2287,7 @@ export class SkishesTools {
       results: hits.map((hit) => ({
         agentId: hit.agentId,
         agentName: names.get(hit.agentId) ?? hit.agentId,
-        threadId: hit.threadId,
-        threadTitle: hit.threadTitle,
-        threadSource: hit.threadSource,
-        messageId: hit.messageId,
-        role: hit.role,
-        createdAt: hit.createdAt,
-        createdAtIso: new Date(hit.createdAt).toISOString(),
-        snippet: hit.snippet,
+        ...formatSearchHit(hit),
       })),
     };
   }
@@ -2975,22 +2959,13 @@ function parseCreateTaskArgs(args: Record<string, unknown>): CreateScheduledTask
   }
   const schedule = parseToolSchedule(args.schedule);
   const reporting = readTaskReporting(args.reporting);
-  const enabled = optionalBoolean(args.enabled, "enabled");
-  const harness = optionalNullableString(args.harness, "harness");
-  const model = optionalNullableString(args.model, "model");
-  const effort = optionalEffort(args.effort);
-  const fast = optionalBoolean(args.fast, "fast");
   return {
     name,
     prompt,
     ...(script !== undefined ? { script } : {}),
     schedule,
     ...(reporting !== undefined ? { reporting } : {}),
-    ...(enabled !== undefined ? { enabled } : {}),
-    ...(harness !== undefined ? { harness } : {}),
-    ...(model !== undefined ? { model } : {}),
-    ...(effort !== undefined ? { effort } : {}),
-    ...(fast !== undefined ? { fast } : {}),
+    ...parseTaskSettings(args),
   };
 }
 
@@ -3005,17 +2980,23 @@ function parseUpdateTaskArgs(args: Record<string, unknown>): UpdateScheduledTask
   if (script !== undefined) patch.script = script;
   if (args.schedule !== undefined) patch.schedule = parseToolSchedule(args.schedule);
   if (args.reporting !== undefined) patch.reporting = readTaskReporting(args.reporting);
+  return { ...patch, ...parseTaskSettings(args) };
+}
+
+/** Reads the optional run settings that a task create and a task update share. */
+function parseTaskSettings(args: Record<string, unknown>) {
   const enabled = optionalBoolean(args.enabled, "enabled");
-  if (enabled !== undefined) patch.enabled = enabled;
   const harness = optionalNullableString(args.harness, "harness");
-  if (harness !== undefined) patch.harness = harness;
   const model = optionalNullableString(args.model, "model");
-  if (model !== undefined) patch.model = model;
   const effort = optionalEffort(args.effort);
-  if (effort !== undefined) patch.effort = effort;
   const fast = optionalBoolean(args.fast, "fast");
-  if (fast !== undefined) patch.fast = fast;
-  return patch;
+  return {
+    ...(enabled !== undefined ? { enabled } : {}),
+    ...(harness !== undefined ? { harness } : {}),
+    ...(model !== undefined ? { model } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+    ...(fast !== undefined ? { fast } : {}),
+  };
 }
 
 function describeFleetTaskCreate(target: Agent, input: CreateScheduledTaskRequest): ApprovalDetailRow[] {
@@ -3101,15 +3082,7 @@ function describeAgentCreate(input: AgentCreateInput, exactId?: string): Approva
     rows.push({ label: "Command network", value: input.network ? "On" : "Off" });
   }
   if (input.avatar) {
-    rows.push({
-      label: "Avatar",
-      value:
-        input.avatar.kind === "bot"
-          ? `${input.avatar.shape} (${input.avatar.color})`
-          : input.avatar.kind === "letters"
-            ? `"${input.avatar.text}" (${input.avatar.color})`
-            : "Uploaded image",
-    });
+    rows.push({ label: "Avatar", value: describeAvatar(input.avatar) });
   }
   if (input.tools && Object.keys(input.tools).length > 0) {
     const parts = Object.entries(input.tools).map(([id, enabled]) => `${id}: ${enabled ? "on" : "off"}`);
@@ -3121,22 +3094,19 @@ function describeAgentCreate(input: AgentCreateInput, exactId?: string): Approva
   return rows;
 }
 
+function describeAvatar(avatar: NonNullable<AgentEdit["avatar"]>): string {
+  return avatar.kind === "bot"
+    ? `${avatar.shape} (${avatar.color})`
+    : avatar.kind === "letters"
+      ? `"${avatar.text}" (${avatar.color})`
+      : "Uploaded image";
+}
+
 function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; changedFields: string[] } {
   if (args.writableFolders !== undefined) {
     throw new ToolInputError("writableFolders cannot be changed through update_my_profile; only the host owner can set it in agent.json.");
   }
-  const allowed = new Set([
-    "name",
-    "instructions",
-    "harness",
-    "model",
-    "effort",
-    "fast",
-    "network",
-    "memory",
-    "tools",
-    "avatar",
-  ]);
+  const allowed = new Set(Object.keys(PROFILE_FIELD_PROPERTIES));
   for (const key of Object.keys(args)) {
     if (!allowed.has(key)) {
       throw new ToolInputError(`Unknown profile field "${key}".`);
@@ -3251,15 +3221,7 @@ function describeProfileEdit(current: Agent, edit: AgentEdit): ApprovalDetailRow
     rows.push({ label: "Name", value: `${current.name} → ${edit.name}` });
   }
   if (edit.avatar !== undefined) {
-    rows.push({
-      label: "Avatar",
-      value:
-        edit.avatar.kind === "bot"
-          ? `${edit.avatar.shape} (${edit.avatar.color})`
-          : edit.avatar.kind === "letters"
-            ? `"${edit.avatar.text}" (${edit.avatar.color})`
-            : "Uploaded image",
-    });
+    rows.push({ label: "Avatar", value: describeAvatar(edit.avatar) });
   }
   if (edit.harness !== undefined) {
     rows.push({ label: "Provider", value: edit.harness });
@@ -3359,6 +3321,19 @@ function notifyRow(notify: boolean): ApprovalDetailRow {
 
 function preview(text: string): string {
   return text.length > 2000 ? `${text.slice(0, 2000)}\n… [truncated in preview]` : text;
+}
+
+function formatSearchHit(hit: ReturnType<Store["searchMessages"]>[number]): Record<string, unknown> {
+  return {
+    threadId: hit.threadId,
+    threadTitle: hit.threadTitle,
+    threadSource: hit.threadSource,
+    messageId: hit.messageId,
+    role: hit.role,
+    createdAt: hit.createdAt,
+    createdAtIso: new Date(hit.createdAt).toISOString(),
+    snippet: hit.snippet,
+  };
 }
 
 function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
