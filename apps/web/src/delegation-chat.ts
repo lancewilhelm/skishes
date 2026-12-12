@@ -89,24 +89,17 @@ export function delegationChat(activities: Activity[], callerId: string): Delega
   const entries: DelegationChatEntry[] = [];
   let previous: DelegationChatEvent | undefined;
   for (const { order: _order, ...event } of events) {
+    // Only the caller's messages share a name line. Each answer keeps its own, because that
+    // line holds the link to the answer's thread.
     const joinsPrevious =
-      previous !== undefined &&
-      joinable(previous) &&
-      joinable(event) &&
+      previous?.kind === "sent" &&
+      event.kind === "sent" &&
       previous.senderId === event.senderId &&
       event.at - previous.at <= GROUP_WINDOW_MS;
     entries.push({ ...event, startsGroup: !joinsPrevious });
     previous = event;
   }
   return entries;
-}
-
-/**
- * Only the caller's messages share a name line. Each answer keeps its own, because that line
- * holds the link to the answer's thread.
- */
-function joinable(event: DelegationChatEvent): boolean {
-  return event.kind === "sent";
 }
 
 /**

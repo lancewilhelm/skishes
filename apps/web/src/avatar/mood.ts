@@ -98,7 +98,6 @@ function activityPhase(activity: Activity): ReplyPhase {
 }
 
 function completedPhase(message: Message): ReplyPhase | null {
-  if (message.role !== "assistant") return null;
   if (message.status === "complete") return "done";
   if (message.status === "failed") return "error";
   return null;

@@ -14,6 +14,7 @@ import {
 import type { AvatarAccent } from "./accent.ts";
 import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
+import { readStorage, writeStorage } from "./storage.ts";
 
 type Theme = "light" | "dark";
 
@@ -60,13 +61,8 @@ export function readCachedPreferences(): CachedPreferences {
       synced: localStorage.getItem(SYNCED_KEY) === "1",
     };
   } catch {
-    return {
-      theme: DEFAULT_PREFERENCES.theme,
-      palette: DEFAULT_PREFERENCES.palette,
-      avatarAccent: DEFAULT_PREFERENCES.avatarAccent,
-      font: DEFAULT_PREFERENCES.font,
-      synced: false,
-    };
+    const { theme, palette, avatarAccent, font } = DEFAULT_PREFERENCES;
+    return { theme, palette, avatarAccent, font, synced: false };
   }
 }
 
@@ -90,11 +86,7 @@ export function writeCachedPreferences(preferences: AppliedPreferences): void {
 }
 
 export function markPreferencesSynced(): void {
-  try {
-    localStorage.setItem(SYNCED_KEY, "1");
-  } catch {
-    // Handled in memory by store.ts.
-  }
+  writeStorage("localStorage", SYNCED_KEY, "1");
 }
 
 /**
@@ -157,12 +149,7 @@ export function applyPalette(palette: Palette = readCachedPreferences().palette)
 export function applyAvatarAccent(accent: AvatarAccent | null): void {
   if (JSON.stringify(accent) === JSON.stringify(currentAccent)) return;
   currentAccent = accent;
-  try {
-    if (accent) localStorage.setItem(ACCENT_KEY, JSON.stringify(accent));
-    else localStorage.removeItem(ACCENT_KEY);
-  } catch {
-    // The accent still applies for this session.
-  }
+  writeStorage("localStorage", ACCENT_KEY, accent ? JSON.stringify(accent) : null);
   renderAccent();
 }
 
@@ -212,12 +199,8 @@ const TOP_PADDING_KEY = "skishes.appTopPadding";
 export const APP_TOP_PADDING_MAX = 48;
 
 export function readAppTopPadding(): number {
-  try {
-    const value = Number(localStorage.getItem(TOP_PADDING_KEY));
-    return Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), APP_TOP_PADDING_MAX) : 0;
-  } catch {
-    return 0;
-  }
+  const value = Number(readStorage("localStorage", TOP_PADDING_KEY));
+  return Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), APP_TOP_PADDING_MAX) : 0;
 }
 
 /** Sets the extra top padding, which styles.css uses only in the installed app. */
@@ -228,12 +211,7 @@ function applyAppTopPadding(px: number = readAppTopPadding()): void {
 
 export function writeAppTopPadding(px: number): void {
   applyAppTopPadding(px);
-  try {
-    if (px === 0) localStorage.removeItem(TOP_PADDING_KEY);
-    else localStorage.setItem(TOP_PADDING_KEY, String(px));
-  } catch {
-    // The padding still applies for this session.
-  }
+  writeStorage("localStorage", TOP_PADDING_KEY, px === 0 ? null : String(px));
 }
 
 if (typeof window !== "undefined") {
