@@ -24,7 +24,6 @@ interface SecretsFile {
 }
 
 interface EphemeralSecret {
-  ref: string;
   personId: string;
   threadId: string;
   label: string;
@@ -74,13 +73,6 @@ export class SecretStore {
     return Object.values(bucket)
       .map(toSummary)
       .sort((a, b) => a.key.localeCompare(b.key));
-  }
-
-  /** Checks whether a named secret exists for a person without returning its value. */
-  has(key: string, personId = DEFAULT_PERSON_ID): boolean {
-    if (!isValidSecretKey(key)) return false;
-    const data = this.readFile();
-    return Boolean(data.people[personId]?.[key]);
   }
 
   /**
@@ -187,7 +179,6 @@ export class SecretStore {
     for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
     const ref = `skishes_sec_${hex}`;
     this.ephemeral.set(ref, {
-      ref,
       personId,
       threadId: input.threadId,
       label: input.label.trim() || "Secret",

@@ -39,7 +39,6 @@ interface ConnectionServiceOptions {
 }
 
 interface Running {
-  connectionId: string;
   adapter: MessagingAdapter;
   state: Exclude<ConnectionState, "off">;
   error: string | null;
@@ -240,7 +239,6 @@ export class ConnectionService {
             ...interval,
           });
     const run: Running = {
-      connectionId: connection.id,
       adapter,
       state: "connecting",
       error: null,

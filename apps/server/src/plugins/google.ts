@@ -76,7 +76,6 @@ interface StoredTokens {
 }
 
 interface PendingOAuthState {
-  state: string;
   personId: string;
   codeVerifier: string;
   redirectUri: string;
@@ -250,7 +249,6 @@ export class GoogleAccount {
     const scopes = [...new Set(services.flatMap((service) => GOOGLE_SERVICE_SCOPES[service]))];
 
     this.pendingStates.set(state, {
-      state,
       personId,
       codeVerifier,
       redirectUri,

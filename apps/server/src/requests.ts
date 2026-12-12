@@ -25,8 +25,6 @@ interface SecretRequestOutcome {
 
 interface ActiveWaiter {
   kind: "approval" | "secret";
-  threadId: string;
-  agentId: string;
   resolve: (value: unknown) => void;
 }
 
@@ -111,8 +109,6 @@ export class PendingRequestService {
       if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
       this.waiters.set(id, {
         kind: "approval",
-        threadId: surfaceThreadId,
-        agentId: surfaceAgentId,
         resolve: (value: unknown) => {
           if (run.signal) run.signal.removeEventListener("abort", onAbort);
           resolve(value as ApprovalDecision);
@@ -217,8 +213,6 @@ export class PendingRequestService {
     return new Promise<SecretRequestOutcome>((resolve) => {
       this.waiters.set(id, {
         kind: "secret",
-        threadId: run.threadId,
-        agentId: run.agentId,
         resolve: resolve as (value: unknown) => void,
       });
     });
