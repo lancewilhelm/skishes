@@ -2121,15 +2121,12 @@ export class Store {
   }
 
   listScheduledTasks(agentId?: string, personId = DEFAULT_PERSON_ID): StoredScheduledTask[] {
-    const rows = agentId
-      ? (this.db
-          .query(
-            "SELECT * FROM scheduled_tasks WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, rowid",
-          )
-          .all({ personId, agentId }) as ScheduledTaskRow[])
-      : (this.db
-          .query("SELECT * FROM scheduled_tasks WHERE person_id = $personId ORDER BY created_at, rowid")
-          .all({ personId }) as ScheduledTaskRow[]);
+    const rows = this.db
+      .query(
+        `SELECT * FROM scheduled_tasks WHERE person_id = $personId AND ($agentId IS NULL OR agent_id = $agentId)
+         ORDER BY created_at, rowid`,
+      )
+      .all({ personId, agentId: agentId || null }) as ScheduledTaskRow[];
     return rows.map(toScheduledTask);
   }
 
@@ -2363,15 +2360,12 @@ export class Store {
   }
 
   listMemories(agentId: string, status?: MemoryStatus, personId = DEFAULT_PERSON_ID): StoredMemoryEntry[] {
-    const rows = status
-      ? (this.db
-          .query(
-            "SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId AND status = $status ORDER BY created_at, rowid",
-          )
-          .all({ personId, agentId, status }) as MemoryRow[])
-      : (this.db
-          .query("SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, rowid")
-          .all({ personId, agentId }) as MemoryRow[]);
+    const rows = this.db
+      .query(
+        `SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId AND ($status IS NULL OR status = $status)
+         ORDER BY created_at, rowid`,
+      )
+      .all({ personId, agentId, status: status || null }) as MemoryRow[];
     return rows.map(toMemory);
   }
 
@@ -3220,13 +3214,9 @@ export class Store {
   }
 
   touchAuthSession(id: string, now = Date.now(), expiresAt?: number): void {
-    if (expiresAt !== undefined) {
-      this.db
-        .query("UPDATE auth_sessions SET last_used_at = $now, expires_at = $expiresAt WHERE id = $id")
-        .run({ id, now, expiresAt });
-    } else {
-      this.db.query("UPDATE auth_sessions SET last_used_at = $now WHERE id = $id").run({ id, now });
-    }
+    this.db
+      .query("UPDATE auth_sessions SET last_used_at = $now, expires_at = COALESCE($expiresAt, expires_at) WHERE id = $id")
+      .run({ id, now, expiresAt: expiresAt ?? null });
   }
 
   deleteAuthSession(id: string): boolean {
