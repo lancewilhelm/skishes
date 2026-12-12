@@ -391,20 +391,16 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 14px;
   font-weight: 600;
 }
 
 .agent-row-preview {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--muted);
@@ -479,10 +475,8 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .thread-time {
@@ -654,10 +648,8 @@ textarea:focus-visible {
   min-width: 56px;
   margin: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 15px;
   font-weight: 600;
 }
@@ -882,8 +874,6 @@ textarea:focus-visible {
   color: var(--text);
   font-size: 14px;
   font-weight: 650;
-  text-overflow: ellipsis;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1204,10 +1194,8 @@ textarea:focus-visible {
 .feed-card-title {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-weight: 550;
   color: var(--text);
 }
@@ -1446,10 +1434,8 @@ textarea:focus-visible {
 
 .chat-pill > span:first-child {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .chat-pill:hover:not(:disabled),
@@ -1947,8 +1933,6 @@ textarea:focus-visible {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2276,10 +2260,8 @@ textarea:focus-visible {
   font-weight: 550;
   color: var(--text);
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .attachment-meta,
@@ -2625,10 +2607,8 @@ textarea:focus-visible {
 
 .composer-file-name {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .composer-file-size {
@@ -2880,10 +2860,8 @@ textarea:focus-visible {
 
 .activities-toggle > span:nth-child(2) {
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .activities-time {
@@ -2941,10 +2919,8 @@ button.activity-head:hover {
 .activity-title {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .activity.running .activity-title {
@@ -3276,10 +3252,8 @@ button.link {
   line-height: 1.3;
   color: var(--muted);
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .drawer-form {
@@ -3336,10 +3310,8 @@ button.link {
 .model-trigger-label {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .model-trigger-chevron {
@@ -3509,8 +3481,6 @@ button.link {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .task-script-preview code {
@@ -4236,10 +4206,8 @@ button.link {
   line-height: 1.15;
   text-align: center;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .voice-interruptions {
@@ -4279,8 +4247,6 @@ button.link {
   font-size: 14px;
   font-weight: 550;
   text-align: left;
-  text-overflow: ellipsis;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -5872,10 +5838,8 @@ button.link {
 .sidebar-person-name {
   min-width: 0;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .people-notice {
@@ -6730,10 +6694,8 @@ button.link {
   font-size: 15px;
   line-height: 1.3;
   overflow: hidden;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .delegation-stack {
