@@ -12,6 +12,7 @@ bun test               # run all tests
 bun run typecheck      # type-check every package
 bun run build          # compile the single binary to dist/skishes (a local dev build 0)
 bun run demo           # run the web app on synthetic data at http://127.0.0.1:4290 (--reset to refill)
+bun run baseline       # measure check times, sizes, startup, memory, and hot paths on the fake provider
 ```
 
 ## Layout
@@ -21,7 +22,8 @@ bun run demo           # run the web app on synthetic data at http://127.0.0.1:4
 - `apps/server`: the host, the agent loop, the model providers, the updater, and the CLI.
 - `apps/web`: the React web app. Bun bundles it, and the binary embeds it.
 - `scripts/`: `bench/` (the tool benchmark, `bun run bench`), `memory-bench/` (the memory
-  benchmarks, `bun run memory-bench`), `build.ts` (every build, with its version baked in),
+  benchmarks, `bun run memory-bench`), `baseline.ts` (the numbers that an efficiency change has to
+  move, `bun run baseline`), `build.ts` (every build, with its version baked in),
   `release-manifest.ts` (signs a release), `release-key.sh` (makes the signing key once), `icons.ts`
   (redraws the fixed app icons with headless Chrome), and `deploy.sh`.
 - `.github/workflows/release.yml`: dev builds of `main` and stable releases.
