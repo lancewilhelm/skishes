@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LoginStart } from "@skishes/protocol";
+import { VERSION } from "../../config.ts";
 
 // ChatGPT sign-in as Codex and Hermes Agent do it: OpenAI's device-code flow with Codex's
 // public OAuth client. Skishes keeps its own tokens and never reads Codex's.
@@ -176,6 +177,36 @@ export class ChatGptAuth {
     chmodSync(temp, 0o600);
     renameSync(temp, this.options.file);
   }
+}
+
+/**
+ * Sends a request to ChatGPT's backend with the sign-in's headers, then `headers`. When ChatGPT
+ * says that the token is stale (HTTP 401), it sends the request once more with a fresh token.
+ */
+export async function sendSignedIn(
+  auth: Pick<ChatGptAuth, "credentials" | "refresh">,
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  headers: Record<string, string>,
+): Promise<Response> {
+  const send = (credentials: Credentials) =>
+    fetchImpl(url, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${credentials.accessToken}`,
+        // OpenAI asks other harnesses to name themselves instead of posing as Codex.
+        originator: "skishes",
+        "user-agent": `Skishes/${VERSION}`,
+        ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
+        ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
+        ...headers,
+      },
+    });
+  const res = await send(await auth.credentials());
+  if (res.status !== 401) return res;
+  void res.body?.cancel().catch(() => {});
+  return send(await auth.refresh());
 }
 
 /** The claims of a JWT, without checking its signature. Skishes only reads its own tokens. */

@@ -11,13 +11,12 @@ import {
   summaryInput,
   summaryPartsFromLoopItems,
 } from "../../compaction.ts";
-import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
 import { AnswerText, describeError, reasoningTitle, showsAsStep } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
-import type { ChatGptAuth, Credentials } from "./auth.ts";
+import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
@@ -780,27 +779,16 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     path: string,
     options: { body?: unknown; sessionId?: string; signal?: AbortSignal } = {},
   ): Promise<Response> {
-    const send = (credentials: Credentials) =>
-      this.fetch(path.startsWith("https://") ? path : `${BASE_URL}${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${credentials.accessToken}`,
-          // OpenAI asks other harnesses to name themselves instead of posing as Codex.
-          originator: "skishes",
-          "user-agent": `Skishes/${VERSION}`,
-          ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
-          ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
-          ...(options.sessionId ? { session_id: options.sessionId } : {}),
-          ...(options.body ? { "content-type": "application/json", accept: "text/event-stream" } : {}),
-        },
-        ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
     const auth = this.options.auth;
     if (!auth) throw new Error("ChatGPT sign-in is unavailable.");
-    const res = await send(await auth.credentials());
-    if (res.status !== 401) return res;
-    return send(await auth.refresh());
+    return sendSignedIn(auth, this.fetch, path.startsWith("https://") ? path : `${BASE_URL}${path}`, {
+      method,
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+    }, {
+      ...(options.sessionId ? { session_id: options.sessionId } : {}),
+      ...(options.body ? { "content-type": "application/json", accept: "text/event-stream" } : {}),
+    });
   }
 }
 

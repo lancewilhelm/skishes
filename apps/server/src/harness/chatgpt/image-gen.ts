@@ -1,5 +1,4 @@
-import { VERSION } from "../../config.ts";
-import { ChatGptAuth, ChatGptAuthError, type Credentials } from "./auth.ts";
+import { ChatGptAuth, ChatGptAuthError, sendSignedIn } from "./auth.ts";
 
 // ChatGPT image generation via the Codex backend's native `images/generations` and
 // `images/edits` endpoints, matching Hermes Agent's `openai-codex` image_gen plugin.
@@ -248,28 +247,12 @@ export class ChatGptImageGen {
     signal?.throwIfAborted();
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const turnId = crypto.randomUUID();
-    const send = (credentials: Credentials) =>
-      this.fetchImpl(`${this.baseUrl}${endpoint}`, {
+    try {
+      return await sendSignedIn(this.options.auth, this.fetchImpl, `${this.baseUrl}${endpoint}`, {
         method: "POST",
-        headers: {
-          authorization: `Bearer ${credentials.accessToken}`,
-          originator: "skishes",
-          "user-agent": `Skishes/${VERSION}`,
-          "content-type": "application/json",
-          "x-codex-image-turn-id": turnId,
-          ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
-          ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
-        },
         body: JSON.stringify(body),
         signal: combinedSignal,
-      });
-
-    try {
-      const res = await send(await this.options.auth.credentials());
-      if (res.status !== 401) return res;
-      void res.body?.cancel().catch(() => {});
-      return await send(await this.options.auth.refresh());
+      }, { "content-type": "application/json", "x-codex-image-turn-id": crypto.randomUUID() });
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error instanceof ChatGptAuthError) throw new ChatGptImageGenError(error.message);
