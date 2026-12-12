@@ -144,10 +144,7 @@ export class PendingRequestService {
     if (!title) throw new ChatError(400, "Give the secret request a short title.");
     if (!reason) throw new ChatError(400, "Explain why this secret is needed.");
 
-    let url: string | null = null;
-    if (input.url !== undefined && input.url !== null && input.url.trim() !== "") {
-      url = validateHttpsUrl(input.url.trim());
-    }
+    const url = input.url?.trim() ? validateHttpsUrl(input.url.trim()) : null;
 
     if (!Array.isArray(input.fields) || input.fields.length === 0) {
       throw new ChatError(400, "Include at least one field in the secret request.");
@@ -220,26 +217,22 @@ export class PendingRequestService {
 
   /** Approves a pending approval request and resumes the waiting tool call. */
   approve(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
-    const req = this.requirePending(id, "approval", personId);
-    const cleanNote = note?.trim() || null;
-    const updated = this.store.resolvePendingRequest(id, {
-      status: "approved",
-      resolutionNote: cleanNote,
-    })!;
-    this.finishWaiter(id, { decision: "approved", note: cleanNote } satisfies ApprovalDecision);
-    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
-    return publicPendingRequest(updated);
+    return this.decide(id, "approved", note, personId);
   }
 
   /** Rejects a pending approval request and notifies the waiting tool call. */
   reject(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
+    return this.decide(id, "rejected", note, personId);
+  }
+
+  private decide(id: string, decision: "approved" | "rejected", note: string | undefined, personId: string): PendingRequest {
     const req = this.requirePending(id, "approval", personId);
     const cleanNote = note?.trim() || null;
     const updated = this.store.resolvePendingRequest(id, {
-      status: "rejected",
+      status: decision,
       resolutionNote: cleanNote,
     })!;
-    this.finishWaiter(id, { decision: "rejected", note: cleanNote } satisfies ApprovalDecision);
+    this.finishWaiter(id, { decision, note: cleanNote } satisfies ApprovalDecision);
     this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     return publicPendingRequest(updated);
   }

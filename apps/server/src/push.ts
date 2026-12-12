@@ -80,17 +80,11 @@ interface PushServiceOptions {
 /** Generates a fresh P-256 VAPID keypair in uncompressed base64url public + JWK private form. */
 export function generateVapidKeyPair(): VapidKeyPair {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const privateJwk = privateKey.export({ format: "jwk" }) as Partial<VapidJwk>;
-  if (!privateJwk.kty || !privateJwk.crv || !privateJwk.x || !privateJwk.y || !privateJwk.d) {
+  const { kty, crv, x, y, d } = privateKey.export({ format: "jwk" }) as Partial<VapidJwk>;
+  if (!kty || !crv || !x || !y || !d) {
     throw new Error("Could not export P-256 VAPID keypair.");
   }
-  const jwk: VapidJwk = {
-    kty: privateJwk.kty,
-    crv: privateJwk.crv,
-    x: privateJwk.x,
-    y: privateJwk.y,
-    d: privateJwk.d,
-  };
+  const jwk: VapidJwk = { kty, crv, x, y, d };
   const publicKey = Buffer.concat([
     Buffer.from([0x04]),
     Buffer.from(jwk.x, "base64url"),
@@ -338,10 +332,8 @@ export class PushService {
   ): Promise<TestPushResponse> {
     if (kind !== "test") {
       const prefs = this.options.store.getPushPreferences(personId);
-      if (kind === "scheduled" && !prefs.scheduled) return { sent: 0, failed: 0, removed: 0 };
-      if (kind === "approval" && !prefs.approvals) return { sent: 0, failed: 0, removed: 0 };
-      if (kind === "reply" && !prefs.replies) return { sent: 0, failed: 0, removed: 0 };
-      if (payload.threadId && this.isViewingThread(personId, payload.threadId)) {
+      const wanted = { scheduled: prefs.scheduled, approval: prefs.approvals, reply: prefs.replies }[kind];
+      if (!wanted || (payload.threadId && this.isViewingThread(personId, payload.threadId))) {
         return { sent: 0, failed: 0, removed: 0 };
       }
     }
