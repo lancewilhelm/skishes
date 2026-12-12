@@ -397,7 +397,7 @@ function checkText(content: string): ParsedSkill {
   return parseSkillText(content);
 }
 
-function isRealFolder(path: string): boolean {
+export function isRealFolder(path: string): boolean {
   try {
     return lstatSync(path).isDirectory();
   } catch {
@@ -405,7 +405,7 @@ function isRealFolder(path: string): boolean {
   }
 }
 
-function isRealFile(path: string): boolean {
+export function isRealFile(path: string): boolean {
   try {
     return lstatSync(path).isFile();
   } catch {

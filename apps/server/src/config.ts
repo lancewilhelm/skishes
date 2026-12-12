@@ -82,10 +82,7 @@ export function isLoopbackHost(raw: string): boolean {
   const host = normalizeHostEntry(raw);
   if (!host) return false;
   if (host === "localhost" || host === "[::1]" || host === "127.0.0.1") return true;
-  if (/^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(host)) {
-    return true;
-  }
-  return false;
+  return /^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(host);
 }
 
 /** The bind address that the host listens on (default 127.0.0.1). */
