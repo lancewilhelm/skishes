@@ -19,7 +19,35 @@ import {
   useStore,
 } from "../store.ts";
 import { Conversation } from "./ChatView.tsx";
-import { Icon } from "./Icon.tsx";
+import { Icon, type IconName } from "./Icon.tsx";
+
+/** The page's Chat, Source, and History buttons, in the desktop and the phone header. */
+export function AppPanelButtons({ iconSize, titles = false }: { iconSize: number; titles?: boolean }) {
+  const appPanel = useStore((s) => s.appPanel);
+  const sourceOpen = useStore((s) => s.appSource);
+  const buttons: Array<{ label: string; icon: IconName; pressed: boolean; onClick: () => void }> = [
+    { label: "Chat", icon: "chat", pressed: appPanel === "chat", onClick: () => toggleAppPanel("chat") },
+    { label: "Source", icon: "code", pressed: sourceOpen, onClick: () => showAppSource(true) },
+    { label: "History", icon: "history", pressed: appPanel === "history", onClick: () => toggleAppPanel("history") },
+  ];
+  return (
+    <>
+      {buttons.map((button) => (
+        <button
+          key={button.label}
+          type="button"
+          className="icon-button"
+          onClick={button.onClick}
+          aria-pressed={button.pressed}
+          aria-label={button.label}
+          title={titles ? button.label : undefined}
+        >
+          <Icon name={button.icon} size={iconSize} />
+        </button>
+      ))}
+    </>
+  );
+}
 
 /**
  * An agent's personal app in a sandboxed frame. The frame reloads when the agent saves a
