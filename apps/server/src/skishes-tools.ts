@@ -2393,93 +2393,51 @@ export class SkishesTools {
       costUsd: 0,
     };
 
-    type AgentBucket = {
-      agentId: string;
-      agentName: string;
-      answers: number;
-      scheduledAnswers: number;
-      quietScheduledAnswers: number;
-      failedAnswers: number;
-      fastAnswers: number;
-      totalSteps: number;
-      totalDurationMs: number;
-      inputTokens: number;
-      outputTokens: number;
-      cachedInputTokens: number;
-      totalTokens: number;
-      costUsd: number;
-      modelsUsed: Set<string>;
-    };
-    const byAgent = new Map<string, AgentBucket>();
-    const agentBucket = (id: string): AgentBucket => {
-      let bucket = byAgent.get(id);
-      if (!bucket) {
-        bucket = {
-          agentId: id,
-          agentName: names.get(id) ?? id,
-          answers: 0,
-          scheduledAnswers: 0,
-          quietScheduledAnswers: 0,
-          failedAnswers: 0,
-          fastAnswers: 0,
-          totalSteps: 0,
-          totalDurationMs: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          cachedInputTokens: 0,
-          totalTokens: 0,
-          costUsd: 0,
-          modelsUsed: new Set<string>(),
-        };
-        byAgent.set(id, bucket);
-      }
-      return bucket;
+    const emptyAgentBucket = (id: string) => ({
+      agentId: id,
+      agentName: names.get(id) ?? id,
+      answers: 0,
+      scheduledAnswers: 0,
+      quietScheduledAnswers: 0,
+      failedAnswers: 0,
+      fastAnswers: 0,
+      totalSteps: 0,
+      totalDurationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      totalTokens: 0,
+      costUsd: 0,
+      modelsUsed: new Set<string>(),
+    });
+    const byAgent = new Map<string, ReturnType<typeof emptyAgentBucket>>();
+    const agentBucket = (id: string) => {
+      if (!byAgent.has(id)) byAgent.set(id, emptyAgentBucket(id));
+      return byAgent.get(id)!;
     };
     for (const agent of agents) agentBucket(agent.id);
 
-    type TaskBucket = {
-      taskId: string;
-      taskName: string;
-      agentId: string;
-      agentName: string;
-      enabled: boolean;
-      hasScript: boolean;
-      reporting: string;
-      scheduleSummary: string;
-      runs: number;
-      quietRuns: number;
-      failedRuns: number;
-      fastRuns: number;
-      totalSteps: number;
-      totalDurationMs: number;
-      totalTokens: number;
-      costUsd: number;
-      lastRunStatus: string | null;
-      lastRunError: string | null;
-    };
-    const byTask = new Map<string, TaskBucket>();
-    for (const task of tasks) {
-      byTask.set(task.id, {
-        taskId: task.id,
-        taskName: task.name,
-        agentId: task.agentId,
-        agentName: names.get(task.agentId) ?? task.agentId,
-        enabled: task.enabled,
-        hasScript: Boolean(task.script),
-        reporting: task.reporting,
-        scheduleSummary: formatScheduleSummary(task.schedule),
-        runs: 0,
-        quietRuns: 0,
-        failedRuns: 0,
-        fastRuns: 0,
-        totalSteps: 0,
-        totalDurationMs: 0,
-        totalTokens: 0,
-        costUsd: 0,
-        lastRunStatus: task.lastRunStatus,
-        lastRunError: task.lastRunError,
-      });
-    }
+    const taskBucket = (task: ScheduledTask) => ({
+      taskId: task.id,
+      taskName: task.name,
+      agentId: task.agentId,
+      agentName: names.get(task.agentId) ?? task.agentId,
+      enabled: task.enabled,
+      hasScript: Boolean(task.script),
+      reporting: task.reporting,
+      scheduleSummary: formatScheduleSummary(task.schedule),
+      runs: 0,
+      quietRuns: 0,
+      failedRuns: 0,
+      fastRuns: 0,
+      totalSteps: 0,
+      totalDurationMs: 0,
+      totalTokens: 0,
+      costUsd: 0,
+      lastRunStatus: task.lastRunStatus,
+      lastRunError: task.lastRunError,
+    });
+    const byTask = new Map(tasks.map((task) => [task.id, taskBucket(task)] as const));
 
     for (const turn of turns) {
       const usage = turn.stats?.usage;
