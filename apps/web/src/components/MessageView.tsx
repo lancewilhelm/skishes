@@ -7,6 +7,7 @@ import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
+import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
@@ -296,12 +297,7 @@ function AssistantMessage({
           ))}
         </div>
       )}
-      {message.status === "failed" && (
-        <div className="notice error">
-          <Icon name="alert" size={16} />
-          <span>{message.error ?? "Skishes could not answer."}</span>
-        </div>
-      )}
+      {message.status === "failed" && <ErrorNotice error={message.error ?? "Skishes could not answer."} />}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
       {reactionBlock === -1 && reaction}
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
