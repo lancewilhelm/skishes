@@ -50,7 +50,7 @@ import {
   useSecrets,
   useStore,
 } from "../store.ts";
-import { Icon } from "./Icon.tsx";
+import { Icon, type IconName } from "./Icon.tsx";
 import { Switch } from "./ConnectionsPane.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
@@ -65,6 +65,24 @@ import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 import { PALETTE_LABELS, PALETTES } from "../brand.ts";
 import { SkishIcon } from "./SkishIcon.tsx";
+
+/** The sections in the order of the nav. Only the host owner sees an `owner` section. */
+const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconName; owner?: boolean }> = [
+  { id: "providers", label: "Providers", icon: "plug", owner: true },
+  { id: "integrations", label: "Integrations", icon: "mail" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "secrets", label: "Secrets", icon: "lock" },
+  { id: "skills", label: "Skills", icon: "note" },
+  { id: "agents", label: "Skishes", icon: "spark" },
+  { id: "appearance", label: "Appearance", icon: "appearance" },
+  { id: "voice", label: "Voice", icon: "audio" },
+  { id: "labs", label: "Labs", icon: "flask" },
+  { id: "conversations", label: "Conversations", icon: "chat", owner: true },
+  { id: "people", label: "People", icon: "users", owner: true },
+  { id: "updates", label: "Updates", icon: "download", owner: true },
+  { id: "logs", label: "Logs", icon: "logs", owner: true },
+  { id: "account", label: "Account", icon: "user" },
+];
 
 /** The global settings window: providers, integrations, secrets, agent defaults, appearance, people, and account. */
 export function Settings({ view }: { view: SettingsView }) {
@@ -83,14 +101,7 @@ export function Settings({ view }: { view: SettingsView }) {
   }, []);
 
   const activeSection =
-    !isOwner &&
-    (view.section === "providers" ||
-      view.section === "people" ||
-      view.section === "updates" ||
-      view.section === "conversations" ||
-      view.section === "logs")
-      ? "integrations"
-      : view.section;
+    !isOwner && SECTIONS.find((item) => item.id === view.section)?.owner ? "integrations" : view.section;
 
   return (
     <div className="modal-scrim" onPointerDown={(event) => event.target === event.currentTarget && closeSettings()}>
@@ -103,130 +114,17 @@ export function Settings({ view }: { view: SettingsView }) {
         </header>
         <div className="modal-body">
           <nav className="settings-nav" aria-label="Settings sections">
-            {isOwner && (
+            {SECTIONS.filter((item) => (isOwner || !item.owner) && (localVoice || item.id !== "voice")).map((item) => (
               <button
+                key={item.id}
                 type="button"
-                className={activeSection === "providers" ? "active" : ""}
-                onClick={() => openSettings({ section: "providers" })}
+                className={activeSection === item.id ? "active" : ""}
+                onClick={() => openSettings({ section: item.id })}
               >
-                <Icon name="plug" size={16} />
-                Providers
+                <Icon name={item.icon} size={16} />
+                {item.label}
               </button>
-            )}
-            <button
-              type="button"
-              className={activeSection === "integrations" ? "active" : ""}
-              onClick={() => openSettings({ section: "integrations" })}
-            >
-              <Icon name="mail" size={16} />
-              Integrations
-            </button>
-            <button
-              type="button"
-              className={activeSection === "notifications" ? "active" : ""}
-              onClick={() => openSettings({ section: "notifications" })}
-            >
-              <Icon name="bell" size={16} />
-              Notifications
-            </button>
-            <button
-              type="button"
-              className={activeSection === "secrets" ? "active" : ""}
-              onClick={() => openSettings({ section: "secrets" })}
-            >
-              <Icon name="lock" size={16} />
-              Secrets
-            </button>
-            <button
-              type="button"
-              className={activeSection === "skills" ? "active" : ""}
-              onClick={() => openSettings({ section: "skills" })}
-            >
-              <Icon name="note" size={16} />
-              Skills
-            </button>
-            <button
-              type="button"
-              className={activeSection === "agents" ? "active" : ""}
-              onClick={() => openSettings({ section: "agents" })}
-            >
-              <Icon name="spark" size={16} />
-              Skishes
-            </button>
-            <button
-              type="button"
-              className={activeSection === "appearance" ? "active" : ""}
-              onClick={() => openSettings({ section: "appearance" })}
-            >
-              <Icon name="appearance" size={16} />
-              Appearance
-            </button>
-            {localVoice && (
-              <button
-                type="button"
-                className={activeSection === "voice" ? "active" : ""}
-                onClick={() => openSettings({ section: "voice" })}
-              >
-                <Icon name="audio" size={16} />
-                Voice
-              </button>
-            )}
-            <button
-              type="button"
-              className={activeSection === "labs" ? "active" : ""}
-              onClick={() => openSettings({ section: "labs" })}
-            >
-              <Icon name="flask" size={16} />
-              Labs
-            </button>
-            {isOwner && (
-              <button
-                type="button"
-                className={activeSection === "conversations" ? "active" : ""}
-                onClick={() => openSettings({ section: "conversations" })}
-              >
-                <Icon name="chat" size={16} />
-                Conversations
-              </button>
-            )}
-            {isOwner && (
-              <button
-                type="button"
-                className={activeSection === "people" ? "active" : ""}
-                onClick={() => openSettings({ section: "people" })}
-              >
-                <Icon name="users" size={16} />
-                People
-              </button>
-            )}
-            {isOwner && (
-              <button
-                type="button"
-                className={activeSection === "updates" ? "active" : ""}
-                onClick={() => openSettings({ section: "updates" })}
-              >
-                <Icon name="download" size={16} />
-                Updates
-              </button>
-            )}
-            {isOwner && (
-              <button
-                type="button"
-                className={activeSection === "logs" ? "active" : ""}
-                onClick={() => openSettings({ section: "logs" })}
-              >
-                <Icon name="logs" size={16} />
-                Logs
-              </button>
-            )}
-            <button
-              type="button"
-              className={activeSection === "account" ? "active" : ""}
-              onClick={() => openSettings({ section: "account" })}
-            >
-              <Icon name="user" size={16} />
-              Account
-            </button>
+            ))}
           </nav>
           <div className="settings-pane">
             {activeSection === "providers" && isOwner && <ProvidersPane />}
