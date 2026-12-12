@@ -84,6 +84,7 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
   let usage: TokenUsage | undefined;
   let stopReason: string | undefined;
   let stopped = false;
+  let hasText = false;
   const blocks = new Map<number, Block>();
   const calls: FunctionCall[] = [];
   const items: LoopItem[] = [];
@@ -147,6 +148,7 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
         if (!block || typeof event.index !== "number") throw new Error("Invalid Anthropic content block stop.");
         blocks.delete(event.index);
         if (block.type === "text") {
+          if (block.text) hasText = true;
           items.push({ type: "message", role: "assistant", content: [{ type: "output_text", text: block.text }] });
         } else if (block.type === "tool") {
           const call: FunctionCall = { type: "function_call", call_id: block.id, name: block.name, arguments: block.json || "{}" };
@@ -177,15 +179,6 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
   if (stopReason === "max_tokens") {
     const hadToolCalls = calls.length > 0;
     const kept = hadToolCalls ? items.filter((item) => item.type !== "function_call") : items;
-    const hasText = kept.some(
-      (item) =>
-        item.type === "message" &&
-        Array.isArray(item.content) &&
-        item.content.some((part) => {
-          const content = object(part);
-          return content?.type === "output_text" && typeof content.text === "string" && content.text.length > 0;
-        }),
-    );
     const emitted = hasText ? kept : kept.filter((item) => item.type !== "anthropic_thinking");
     for (const item of emitted) callbacks.item(item);
     return { resolvedModel, usage, calls: [], truncated: hadToolCalls ? "tool_call" : "text" };

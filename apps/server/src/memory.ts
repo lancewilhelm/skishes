@@ -65,7 +65,6 @@ export function scanMemoryText(text: string): string | null {
 
 /** Computes the total character count of a block's active entries joined by newlines. */
 export function blockCharCount(entries: Array<{ text: string }>): number {
-  if (entries.length === 0) return 0;
   return entries.map((e) => e.text).join("\n").length;
 }
 
@@ -117,23 +116,17 @@ export class MemoryService implements MemoryBackend {
     }
 
     const proposed = rawProposed.map((item) => decorateMemory(item, activeById));
-    const notesEntries = active.filter((e) => e.block === "notes");
-    const profileEntries = active.filter((e) => e.block === "profile");
+    const usage = (block: MemoryBlock, limit: number) => {
+      const entries = active.filter((e) => e.block === block);
+      return { used: blockCharCount(entries), limit, count: entries.length };
+    };
 
     return {
       agentId,
       settings,
       usage: {
-        notes: {
-          used: blockCharCount(notesEntries),
-          limit: settings.notesLimit,
-          count: notesEntries.length,
-        },
-        profile: {
-          used: blockCharCount(profileEntries),
-          limit: settings.profileLimit,
-          count: profileEntries.length,
-        },
+        notes: usage("notes", settings.notesLimit),
+        profile: usage("profile", settings.profileLimit),
       },
       active,
       proposed,
@@ -385,6 +378,12 @@ export class MemoryService implements MemoryBackend {
       messageId: run.messageId,
     };
 
+    // Announce the change, then answer with the block's new usage.
+    const changed = (result: Record<string, unknown>) => {
+      this.notifyChanged(run.personId, run.agentId, null);
+      return { ...result, usage: this.getSnapshot(run.agentId, run.personId).usage[block] };
+    };
+
     if (input.action === "add") {
       this.ensureWithinLimit(run.agentId, block, settings, text, undefined, run.personId);
       const entry = this.store.createMemory({
@@ -395,36 +394,18 @@ export class MemoryService implements MemoryBackend {
         status: "active",
         source,
       });
-      this.notifyChanged(run.personId, run.agentId, null);
-      const nextSnapshot = this.getSnapshot(run.agentId, run.personId);
-      return {
-        status: "saved",
-        entry: { id: entry.id, block: entry.block, text: entry.text },
-        usage: nextSnapshot.usage[block],
-      };
+      return changed({ status: "saved", entry: { id: entry.id, block: entry.block, text: entry.text } });
     }
 
     if (input.action === "replace" && target) {
       this.ensureWithinLimit(run.agentId, block, settings, text, target.id, run.personId);
       const updated = this.store.updateMemory(target.id, { text })!;
-      this.notifyChanged(run.personId, run.agentId, null);
-      const nextSnapshot = this.getSnapshot(run.agentId, run.personId);
-      return {
-        status: "updated",
-        entry: { id: updated.id, block: updated.block, text: updated.text },
-        usage: nextSnapshot.usage[block],
-      };
+      return changed({ status: "updated", entry: { id: updated.id, block: updated.block, text: updated.text } });
     }
 
     if (input.action === "remove" && target) {
       this.store.deleteMemory(target.id);
-      this.notifyChanged(run.personId, run.agentId, null);
-      const nextSnapshot = this.getSnapshot(run.agentId, run.personId);
-      return {
-        status: "removed",
-        removedId: target.id,
-        usage: nextSnapshot.usage[block],
-      };
+      return changed({ status: "removed", removedId: target.id });
     }
 
     throw new ChatError(400, "Unsupported memory action.");

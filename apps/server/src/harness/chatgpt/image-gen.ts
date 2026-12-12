@@ -1,5 +1,4 @@
-import { VERSION } from "../../config.ts";
-import { ChatGptAuth, ChatGptAuthError, type Credentials } from "./auth.ts";
+import { ChatGptAuth, ChatGptAuthError, sendSignedIn } from "./auth.ts";
 
 // ChatGPT image generation via the Codex backend's native `images/generations` and
 // `images/edits` endpoints, matching Hermes Agent's `openai-codex` image_gen plugin.
@@ -40,7 +39,6 @@ interface ChatGptImageGenOptions {
   auth: ChatGptAuth;
   baseUrl?: string;
   fetch?: typeof fetch;
-  timeoutMs?: number;
 }
 
 interface GenerateImageInput {
@@ -70,45 +68,26 @@ interface GenerateImageOutput {
   requestId: string | null;
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** Whether `bytes` holds `expected` at `offset`. */
+function hasBytes(bytes: Uint8Array, offset: number, expected: readonly number[]): boolean {
+  return expected.every((byte, index) => bytes[offset + index] === byte);
+}
+
 /** Identifies a supported raster image format from its magic bytes. */
 export function sniffRasterImageFormat(bytes: Uint8Array): ImageFormat | null {
   if (bytes.byteLength < 8) return null;
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
+  if (hasBytes(bytes, 0, PNG_SIGNATURE)) {
     return { mimeType: "image/png", ext: ".png" };
   }
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+  if (hasBytes(bytes, 0, [0xff, 0xd8, 0xff])) {
     return { mimeType: "image/jpeg", ext: ".jpg" };
   }
-  if (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
+  if (hasBytes(bytes, 0, [0x52, 0x49, 0x46, 0x46]) && hasBytes(bytes, 8, [0x57, 0x45, 0x42, 0x50])) {
     return { mimeType: "image/webp", ext: ".webp" };
   }
-  if (
-    bytes[0] === 0x47 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x38 &&
-    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
-    bytes[5] === 0x61
-  ) {
+  if (hasBytes(bytes, 0, [0x47, 0x49, 0x46, 0x38]) && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
     return { mimeType: "image/gif", ext: ".gif" };
   }
   return null;
@@ -149,21 +128,7 @@ export function normalizeDataImageUrl(value: string): string {
 
 /** Reads `"{width}x{height}"` from a PNG IHDR chunk, or returns null for other formats. */
 export function pngPixelSize(bytes: Uint8Array): string | null {
-  if (
-    bytes.byteLength < 24 ||
-    bytes[0] !== 0x89 ||
-    bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e ||
-    bytes[3] !== 0x47 ||
-    bytes[4] !== 0x0d ||
-    bytes[5] !== 0x0a ||
-    bytes[6] !== 0x1a ||
-    bytes[7] !== 0x0a ||
-    bytes[12] !== 0x49 ||
-    bytes[13] !== 0x48 ||
-    bytes[14] !== 0x44 ||
-    bytes[15] !== 0x52
-  ) {
+  if (bytes.byteLength < 24 || !hasBytes(bytes, 0, PNG_SIGNATURE) || !hasBytes(bytes, 12, [0x49, 0x48, 0x44, 0x52])) {
     return null;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -175,12 +140,10 @@ export function pngPixelSize(bytes: Uint8Array): string | null {
 export class ChatGptImageGen {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
-  private readonly timeoutMs: number;
 
   constructor(private readonly options: ChatGptImageGenOptions) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? fetch;
-    this.timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   }
 
   /** Whether the host has a signed-in ChatGPT subscription available for image generation. */
@@ -279,35 +242,19 @@ export class ChatGptImageGen {
   /** Sends one request, refreshing the token once if ChatGPT answers HTTP 401. */
   private async call(endpoint: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
     signal?.throwIfAborted();
-    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const turnId = crypto.randomUUID();
-    const send = (credentials: Credentials) =>
-      this.fetchImpl(`${this.baseUrl}${endpoint}`, {
+    try {
+      return await sendSignedIn(this.options.auth, this.fetchImpl, `${this.baseUrl}${endpoint}`, {
         method: "POST",
-        headers: {
-          authorization: `Bearer ${credentials.accessToken}`,
-          originator: "skishes",
-          "user-agent": `Skishes/${VERSION}`,
-          "content-type": "application/json",
-          "x-codex-image-turn-id": turnId,
-          ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
-          ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
-        },
         body: JSON.stringify(body),
         signal: combinedSignal,
-      });
-
-    try {
-      const res = await send(await this.options.auth.credentials());
-      if (res.status !== 401) return res;
-      void res.body?.cancel().catch(() => {});
-      return await send(await this.options.auth.refresh());
+      }, { "content-type": "application/json", "x-codex-image-turn-id": crypto.randomUUID() });
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error instanceof ChatGptAuthError) throw new ChatGptImageGenError(error.message);
       if (timeout.aborted) {
-        throw new ChatGptImageGenError(`ChatGPT image generation timed out after ${Math.round(this.timeoutMs / 1000)} seconds.`);
+        throw new ChatGptImageGenError(`ChatGPT image generation timed out after ${Math.round(TIMEOUT_MS / 1000)} seconds.`);
       }
       throw new ChatGptImageGenError(
         `ChatGPT image generation request failed: ${error instanceof Error ? error.message : String(error)}`,

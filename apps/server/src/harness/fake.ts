@@ -65,19 +65,13 @@ export class FakeHarness implements HarnessAdapter {
       return { status: "completed" };
     }
 
-    const mcp = /(?:^|\n)fake mcp (\S+) (\{[^\n]*\})\s*$/u.exec(request.input);
-    if (mcp && request.skishesTools) {
-      const [, name, raw] = mcp;
-      if (name === "mcp_connect" || name === "mcp_grant_tools" || name?.startsWith("mcp_remote_")) {
-        const result = await request.skishesTools.call(name, JSON.parse(raw!));
-        request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
-        return { status: "completed" };
-      }
-    }
-
+    const [, mcpName, mcpArgs] = /(?:^|\n)fake mcp (\S+) (\{[^\n]*\})\s*$/u.exec(request.input) ?? [];
     const memory = /(?:^|\n)fake memory (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
-    if (memory && request.skishesTools) {
-      const result = await request.skishesTools.call("memory", JSON.parse(memory));
+    const direct = mcpName === "mcp_connect" || mcpName === "mcp_grant_tools" || mcpName?.startsWith("mcp_remote_")
+      ? [mcpName!, mcpArgs!] as const
+      : memory ? ["memory", memory] as const : null;
+    if (direct && request.skishesTools) {
+      const result = await request.skishesTools.call(direct[0], JSON.parse(direct[1]));
       request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
       return { status: "completed" };
     }

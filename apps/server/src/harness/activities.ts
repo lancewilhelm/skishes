@@ -81,10 +81,6 @@ export function truncate(text: string): string {
   return text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}\n…` : text;
 }
 
-export function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Whether a tool call shows as a step. A reaction shows on the person's message instead. */
 export function showsAsStep(toolName: string): boolean {
   return toolName !== "react";
@@ -114,6 +110,74 @@ function cleanReasoningTitle(raw: string): string | null {
   return cleaned ? firstLine(cleaned) : null;
 }
 
+type StepKind = Activity["kind"];
+
+/** Step titles, while running and when done, for Skishes tools whose title ignores the arguments. */
+const FIXED_TITLES: Record<string, readonly [StepKind, string, string]> = {
+  list_scheduled_tasks: ["tool", "Checking scheduled tasks", "Checked scheduled tasks"],
+  update_scheduled_task: ["tool", "Updating a scheduled task", "Updated a scheduled task"],
+  delete_scheduled_task: ["tool", "Deleting a scheduled task", "Deleted a scheduled task"],
+  read_thread: ["search", "Reading an earlier thread", "Read an earlier thread"],
+  app_records_list: ["tool", "Reading app data", "Read app data"],
+  app_records_put: ["tool", "Updating app data", "Updated app data"],
+  app_records_delete: ["tool", "Removing app data", "Removed app data"],
+  list_secrets: ["tool", "Checking saved secrets", "Checked saved secrets"],
+  gmail_setup_status: ["tool", "Checking Gmail connection", "Checked Gmail connection"],
+  gmail_start_connect: ["tool", "Preparing Gmail sign-in link", "Prepared Gmail sign-in link"],
+  get_my_profile: ["tool", "Checking own profile", "Checked own profile"],
+  update_my_profile: ["tool", "Updating own profile", "Updated own profile"],
+  list_coworkers: ["tool", "Checking other agents", "Checked other agents"],
+  list_agents: ["tool", "Listing agents", "Listed agents"],
+  fleet_update_task: ["tool", "Updating a scheduled task on another agent", "Updated a scheduled task on another agent"],
+  fleet_delete_task: ["tool", "Deleting a scheduled task on another agent", "Deleted a scheduled task on another agent"],
+  fleet_read_thread: ["search", "Reading another agent's thread", "Read another agent's thread"],
+  gmail_get_message: ["tool", "Reading a Gmail message", "Read a Gmail message"],
+  gmail_get_thread: ["tool", "Reading a Gmail thread", "Read a Gmail thread"],
+  gmail_list_labels: ["tool", "Listing Gmail labels", "Listed Gmail labels"],
+  gmail_modify_labels: ["tool", "Requesting approval to update Gmail labels", "Requested approval to update Gmail labels"],
+  calendar_list_calendars: ["tool", "Listing calendars", "Listed calendars"],
+  calendar_get_event: ["tool", "Reading a calendar event", "Read a calendar event"],
+  calendar_update_event: ["tool", "Requesting approval to change a calendar event", "Requested approval to change a calendar event"],
+  calendar_delete_event: ["tool", "Requesting approval to delete a calendar event", "Requested approval to delete a calendar event"],
+};
+
+/**
+ * Step titles for tools whose title names one argument: its kind, the argument, then the
+ * running title with and without a value, and the done title with and without one. `%`
+ * stands for the argument's trimmed value.
+ */
+export type NamedTitles = readonly [kind: StepKind, key: string, runningWith: string, runningWithout: string, doneWith: string, doneWithout: string];
+
+const NAMED_TITLES: Record<string, NamedTitles> = {
+  create_scheduled_task: ["tool", "name", "Creating scheduled task: %", "Creating a scheduled task", "Created scheduled task: %", "Created a scheduled task"],
+  conversation_search: ["search", "query", "Searching past conversations: %", "Searching past conversations", "Searched past conversations: %", "Searched past conversations"],
+  request_secret: ["tool", "title", "Requesting secret: %", "Requesting a secret privately", "Requested secret: %", "Requested a secret privately"],
+  message_agent: ["agent", "agentId", "Messaging %", "Messaging another agent", "Messaged %", "Messaged another agent"],
+  get_agent: ["tool", "agentId", "Reading agent profile: %", "Reading an agent profile", "Read agent profile: %", "Read an agent profile"],
+  create_agent: ["tool", "name", "Creating agent: %", "Creating an agent", "Created agent: %", "Created an agent"],
+  update_agent: ["tool", "agentId", "Updating agent: %", "Updating an agent", "Updated agent: %", "Updated an agent"],
+  fleet_list_tasks: ["tool", "agentId", "Checking scheduled tasks for %", "Checking fleet scheduled tasks", "Checked scheduled tasks for %", "Checked fleet scheduled tasks"],
+  fleet_list_threads: ["search", "agentId", "Listing recent threads for %", "Listing recent fleet threads", "Listed recent threads for %", "Listed recent fleet threads"],
+  fleet_search_conversations: ["search", "query", "Searching fleet conversations: %", "Searching fleet conversations", "Searched fleet conversations: %", "Searched fleet conversations"],
+  fleet_usage_summary: ["tool", "agentId", "Auditing usage for %", "Auditing fleet usage and routines", "Audited usage for %", "Audited fleet usage and routines"],
+  fleet_get_memory: ["note", "agentId", "Checking saved memory for %", "Checking another agent's memory", "Checked saved memory for %", "Checked another agent's memory"],
+  gmail_search: ["search", "query", "Searching Gmail: %", "Searching Gmail", "Searched Gmail: %", "Searched Gmail"],
+  gmail_create_draft: ["tool", "subject", "Creating Gmail draft: %", "Creating a Gmail draft", "Created Gmail draft: %", "Created a Gmail draft"],
+  gmail_send_message: ["tool", "to", "Requesting approval to email %", "Requesting approval to send email", "Requested approval to email %", "Requested approval to send email"],
+  calendar_list_events: ["search", "query", "Searching the calendar: %", "Checking the calendar", "Searched the calendar: %", "Checked the calendar"],
+  calendar_create_event: ["tool", "title", 'Requesting approval to add "%"', "Requesting approval to add an event", 'Requested approval to add "%"', "Requested approval to add an event"],
+};
+
+/** The entry for `name` in a title table. Tool names come from the model, so inherited keys never match. */
+export function titlesFor<T>(table: Record<string, T>, name: string): T | undefined {
+  return Object.hasOwn(table, name) ? table[name] : undefined;
+}
+
+/** The kind and title from `titles` for an argument's value. */
+export function namedTitle([kind, , ...titles]: NamedTitles, value: string, running: boolean): Pick<Activity, "kind" | "title"> {
+  return { kind, title: titles[(running ? 0 : 2) + (value ? 0 : 1)]!.replace("%", () => value) };
+}
+
 /** Returns a plain-English step title for a built-in Skishes tool call, or null if unknown. */
 export function describeSkishesTool(
   toolName: string,
@@ -122,15 +186,14 @@ export function describeSkishesTool(
 ): Pick<Activity, "kind" | "title"> | null {
   const running = phase === "running";
   const str = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+  const fixed = titlesFor(FIXED_TITLES, toolName);
+  if (fixed) return { kind: fixed[0], title: running ? fixed[1] : fixed[2] };
+  const named = titlesFor(NAMED_TITLES, toolName);
+  if (named) return namedTitle(named, str(named[1]), running);
   switch (toolName) {
     case "attach_file": {
       const label = str("name") || (str("path") ? basename(str("path")) : "");
-      return {
-        kind: "file",
-        title: running
-          ? (label ? `Attaching ${label}` : "Attaching a file")
-          : (label ? `Attached ${label}` : "Attached a file"),
-      };
+      return namedTitle(["file", "name", "Attaching %", "Attaching a file", "Attached %", "Attached a file"], label, running);
     }
     case "image_generate": {
       const hasSource =
@@ -143,32 +206,6 @@ export function describeSkishesTool(
           : (hasSource ? "Edited an image" : "Generated an image"),
       };
     }
-    case "list_scheduled_tasks":
-      return { kind: "tool", title: running ? "Checking scheduled tasks" : "Checked scheduled tasks" };
-    case "create_scheduled_task": {
-      const name = str("name");
-      return {
-        kind: "tool",
-        title: running
-          ? (name ? `Creating scheduled task: ${name}` : "Creating a scheduled task")
-          : (name ? `Created scheduled task: ${name}` : "Created a scheduled task"),
-      };
-    }
-    case "update_scheduled_task":
-      return { kind: "tool", title: running ? "Updating a scheduled task" : "Updated a scheduled task" };
-    case "delete_scheduled_task":
-      return { kind: "tool", title: running ? "Deleting a scheduled task" : "Deleted a scheduled task" };
-    case "conversation_search": {
-      const query = str("query");
-      return {
-        kind: "search",
-        title: running
-          ? (query ? `Searching past conversations: ${query}` : "Searching past conversations")
-          : (query ? `Searched past conversations: ${query}` : "Searched past conversations"),
-      };
-    }
-    case "read_thread":
-      return { kind: "search", title: running ? "Reading an earlier thread" : "Read an earlier thread" };
     case "skill_view": {
       const name = str("name");
       const file = str("file_path");
@@ -196,80 +233,6 @@ export function describeSkishesTool(
       if (action === "remove") return { kind: "note", title: running ? "Removing a memory" : "Removed a memory" };
       return { kind: "note", title: running ? "Using memory" : "Used memory" };
     }
-    case "app_records_list":
-      return { kind: "tool", title: running ? "Reading app data" : "Read app data" };
-    case "app_records_put":
-      return { kind: "tool", title: running ? "Updating app data" : "Updated app data" };
-    case "app_records_delete":
-      return { kind: "tool", title: running ? "Removing app data" : "Removed app data" };
-    case "request_secret": {
-      const title = str("title");
-      return {
-        kind: "tool",
-        title: running
-          ? (title ? `Requesting secret: ${title}` : "Requesting a secret privately")
-          : (title ? `Requested secret: ${title}` : "Requested a secret privately"),
-      };
-    }
-    case "list_secrets":
-      return { kind: "tool", title: running ? "Checking saved secrets" : "Checked saved secrets" };
-    case "gmail_setup_status":
-      return { kind: "tool", title: running ? "Checking Gmail connection" : "Checked Gmail connection" };
-    case "gmail_start_connect":
-      return { kind: "tool", title: running ? "Preparing Gmail sign-in link" : "Prepared Gmail sign-in link" };
-    case "get_my_profile":
-      return { kind: "tool", title: running ? "Checking own profile" : "Checked own profile" };
-    case "update_my_profile":
-      return { kind: "tool", title: running ? "Updating own profile" : "Updated own profile" };
-    case "list_coworkers":
-      return { kind: "tool", title: running ? "Checking other agents" : "Checked other agents" };
-    case "message_agent": {
-      const id = str("agentId");
-      return {
-        kind: "agent",
-        title: running
-          ? (id ? `Messaging ${id}` : "Messaging another agent")
-          : (id ? `Messaged ${id}` : "Messaged another agent"),
-      };
-    }
-    case "list_agents":
-      return { kind: "tool", title: running ? "Listing agents" : "Listed agents" };
-    case "get_agent": {
-      const id = str("agentId");
-      return {
-        kind: "tool",
-        title: running
-          ? (id ? `Reading agent profile: ${id}` : "Reading an agent profile")
-          : (id ? `Read agent profile: ${id}` : "Read an agent profile"),
-      };
-    }
-    case "create_agent": {
-      const name = str("name");
-      return {
-        kind: "tool",
-        title: running
-          ? (name ? `Creating agent: ${name}` : "Creating an agent")
-          : (name ? `Created agent: ${name}` : "Created an agent"),
-      };
-    }
-    case "update_agent": {
-      const id = str("agentId");
-      return {
-        kind: "tool",
-        title: running
-          ? (id ? `Updating agent: ${id}` : "Updating an agent")
-          : (id ? `Updated agent: ${id}` : "Updated an agent"),
-      };
-    }
-    case "fleet_list_tasks": {
-      const id = str("agentId");
-      return {
-        kind: "tool",
-        title: running
-          ? (id ? `Checking scheduled tasks for ${id}` : "Checking fleet scheduled tasks")
-          : (id ? `Checked scheduled tasks for ${id}` : "Checked fleet scheduled tasks"),
-      };
-    }
     case "fleet_create_task": {
       const name = str("name");
       const id = str("agentId");
@@ -280,124 +243,6 @@ export function describeSkishesTool(
           : (name && id ? `Created scheduled task "${name}" on ${id}` : "Created a scheduled task on another agent"),
       };
     }
-    case "fleet_update_task":
-      return {
-        kind: "tool",
-        title: running ? "Updating a scheduled task on another agent" : "Updated a scheduled task on another agent",
-      };
-    case "fleet_delete_task":
-      return {
-        kind: "tool",
-        title: running ? "Deleting a scheduled task on another agent" : "Deleted a scheduled task on another agent",
-      };
-    case "fleet_list_threads": {
-      const id = str("agentId");
-      return {
-        kind: "search",
-        title: running
-          ? (id ? `Listing recent threads for ${id}` : "Listing recent fleet threads")
-          : (id ? `Listed recent threads for ${id}` : "Listed recent fleet threads"),
-      };
-    }
-    case "fleet_search_conversations": {
-      const query = str("query");
-      return {
-        kind: "search",
-        title: running
-          ? (query ? `Searching fleet conversations: ${query}` : "Searching fleet conversations")
-          : (query ? `Searched fleet conversations: ${query}` : "Searched fleet conversations"),
-      };
-    }
-    case "fleet_read_thread":
-      return { kind: "search", title: running ? "Reading another agent's thread" : "Read another agent's thread" };
-    case "fleet_usage_summary": {
-      const id = str("agentId");
-      return {
-        kind: "tool",
-        title: running
-          ? (id ? `Auditing usage for ${id}` : "Auditing fleet usage and routines")
-          : (id ? `Audited usage for ${id}` : "Audited fleet usage and routines"),
-      };
-    }
-    case "fleet_get_memory": {
-      const id = str("agentId");
-      return {
-        kind: "note",
-        title: running
-          ? (id ? `Checking saved memory for ${id}` : "Checking another agent's memory")
-          : (id ? `Checked saved memory for ${id}` : "Checked another agent's memory"),
-      };
-    }
-    case "gmail_search": {
-      const q = str("query");
-      return {
-        kind: "search",
-        title: running
-          ? (q ? `Searching Gmail: ${q}` : "Searching Gmail")
-          : (q ? `Searched Gmail: ${q}` : "Searched Gmail"),
-      };
-    }
-    case "gmail_get_message":
-      return { kind: "tool", title: running ? "Reading a Gmail message" : "Read a Gmail message" };
-    case "gmail_get_thread":
-      return { kind: "tool", title: running ? "Reading a Gmail thread" : "Read a Gmail thread" };
-    case "gmail_list_labels":
-      return { kind: "tool", title: running ? "Listing Gmail labels" : "Listed Gmail labels" };
-    case "gmail_create_draft": {
-      const subject = str("subject");
-      return {
-        kind: "tool",
-        title: running
-          ? (subject ? `Creating Gmail draft: ${subject}` : "Creating a Gmail draft")
-          : (subject ? `Created Gmail draft: ${subject}` : "Created a Gmail draft"),
-      };
-    }
-    case "gmail_send_message": {
-      const to = str("to");
-      return {
-        kind: "tool",
-        title: running
-          ? (to ? `Requesting approval to email ${to}` : "Requesting approval to send email")
-          : (to ? `Requested approval to email ${to}` : "Requested approval to send email"),
-      };
-    }
-    case "gmail_modify_labels":
-      return {
-        kind: "tool",
-        title: running ? "Requesting approval to update Gmail labels" : "Requested approval to update Gmail labels",
-      };
-    case "calendar_list_calendars":
-      return { kind: "tool", title: running ? "Listing calendars" : "Listed calendars" };
-    case "calendar_list_events": {
-      const q = str("query");
-      return {
-        kind: "search",
-        title: running
-          ? (q ? `Searching the calendar: ${q}` : "Checking the calendar")
-          : (q ? `Searched the calendar: ${q}` : "Checked the calendar"),
-      };
-    }
-    case "calendar_get_event":
-      return { kind: "tool", title: running ? "Reading a calendar event" : "Read a calendar event" };
-    case "calendar_create_event": {
-      const title = str("title");
-      return {
-        kind: "tool",
-        title: running
-          ? (title ? `Requesting approval to add "${title}"` : "Requesting approval to add an event")
-          : (title ? `Requested approval to add "${title}"` : "Requested approval to add an event"),
-      };
-    }
-    case "calendar_update_event":
-      return {
-        kind: "tool",
-        title: running ? "Requesting approval to change a calendar event" : "Requested approval to change a calendar event",
-      };
-    case "calendar_delete_event":
-      return {
-        kind: "tool",
-        title: running ? "Requesting approval to delete a calendar event" : "Requested approval to delete a calendar event",
-      };
     default:
       return null;
   }
