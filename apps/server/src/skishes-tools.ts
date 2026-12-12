@@ -2109,11 +2109,7 @@ export class SkishesTools {
     const names = this.agentNameMap(run.personId);
     return {
       count: tasks.length,
-      tasks: tasks.map((task) => ({
-        agentId: task.agentId,
-        agentName: names.get(task.agentId) ?? task.agentId,
-        ...formatTaskForTool(task),
-      })),
+      tasks: tasks.map((task) => formatFleetTask(task, names.get(task.agentId) ?? task.agentId)),
     };
   }
 
@@ -2142,11 +2138,7 @@ export class SkishesTools {
     return {
       created: true,
       ...(run.trigger !== "chat" ? { approved: true } : {}),
-      task: {
-        agentId: task.agentId,
-        agentName: target.name,
-        ...formatTaskForTool(task),
-      },
+      task: formatFleetTask(task, target.name),
     };
   }
 
@@ -2178,11 +2170,7 @@ export class SkishesTools {
     return {
       updated: true,
       ...(run.trigger !== "chat" ? { approved: true } : {}),
-      task: {
-        agentId: updated.agentId,
-        agentName: target.name,
-        ...formatTaskForTool(updated),
-      },
+      task: formatFleetTask(updated, target.name),
     };
   }
 
@@ -3346,6 +3334,10 @@ function formatTaskForTool(task: ScheduledTask): Record<string, unknown> {
   };
 }
 
+function formatFleetTask(task: ScheduledTask, agentName: string): Record<string, unknown> {
+  return { agentId: task.agentId, agentName, ...formatTaskForTool(task) };
+}
+
 function readTaskReporting(value: unknown) {
   if (value === undefined || value === "always" || value === "when-needed") return value;
   throw new ToolInputError('Reporting must be "always" or "when-needed".');
@@ -3415,10 +3407,7 @@ function parseEnumArg<T extends string>(
   fallback: T,
 ): T {
   if (value === undefined) return fallback;
-  if (typeof value !== "string") {
-    throw new ToolInputError(`${field} must be one of: ${allowed.join(", ")}.`);
-  }
-  const normalized = value.trim().toLowerCase() as T;
+  const normalized = (typeof value === "string" ? value.trim().toLowerCase() : "") as T;
   if (!allowed.includes(normalized)) {
     throw new ToolInputError(`${field} must be one of: ${allowed.join(", ")}.`);
   }
