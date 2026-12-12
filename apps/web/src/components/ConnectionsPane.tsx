@@ -259,7 +259,7 @@ function TokenField(props: { label: string; placeholder: string; value: string; 
 export function Switch(props: {
   label: string;
   on: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   onChange: (on: boolean) => void;
   children: ReactNode;
 }) {

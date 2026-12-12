@@ -797,7 +797,6 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
         <Switch
           label="Local voice calls"
           on={localVoice}
-          disabled={false}
           onChange={(on) => void updatePreferences({ localVoice: on })}
         >
           <strong>Local voice calls</strong>
@@ -814,7 +813,6 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
       <Switch
         label="Chat context stats"
         on={contextStats}
-        disabled={false}
         onChange={(on) => void updatePreferences({ contextStats: on })}
       >
         <strong>Chat context stats</strong>
@@ -857,7 +855,6 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
       <Switch
         label="Progress updates"
         on={voiceProgress}
-        disabled={false}
         onChange={(on) => void updatePreferences({ voiceProgress: on })}
       >
         <strong>Progress updates</strong>
@@ -1093,7 +1090,6 @@ function AppearancePane() {
       <Switch
         label="Match the Skish's avatar"
         on={avatarAccent}
-        disabled={false}
         onChange={(on) => void updatePreferences({ avatarAccent: on })}
       >
         <strong>Match the Skish's avatar</strong>
@@ -1127,7 +1123,6 @@ function AppearancePane() {
       <Switch
         label="Show open threads in the sidebar"
         on={sidebarThreads}
-        disabled={false}
         onChange={(on) => void updatePreferences({ sidebarThreads: on })}
       >
         <strong>Show open threads in the sidebar</strong>
