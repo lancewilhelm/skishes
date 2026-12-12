@@ -78,6 +78,7 @@ import type { HostLog } from "./host-log.ts";
 import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
+import { webRoutes } from "./web-assets.ts";
 
 interface HttpOptions {
   providerSettings: ModelProviderSettings;
@@ -1225,7 +1226,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     ...pwaRoutes(),
     ...fontRoutes(),
   };
-  if (options.web) routes["/*"] = options.web;
+  if (options.web) Object.assign(routes, webRoutes(options.web));
 
   function ownAgent(id: string, ctx: AuthContext): Agent {
     const agent = options.agents.get(id, ctx.person.id);

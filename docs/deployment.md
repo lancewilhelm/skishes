@@ -497,7 +497,10 @@ Skishes bundles its manifest, service worker (`/sw.js`), and icons locally insid
 with no third-party assets. The service worker never caches `/api/` responses or event
 streams; it shows a simple offline screen if the host is unreachable and handles incoming
 Web Push notifications. Attachments and workspace files tell the browser not to store
-them, so the next person who signs in on a shared browser cannot open them from its cache.
+them, so the next person who signs in on a shared browser cannot open them from its cache. The
+browser keeps the app's script and stylesheet for a year, because each build gives them new
+names, and it checks the page itself on every load. Text is gzipped for any browser that
+accepts it.
 
 ### Push notifications
 
