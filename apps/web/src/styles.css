@@ -257,8 +257,6 @@ textarea:focus-visible {
 }
 
 .icon-button.small {
-  width: 26px;
-  height: 26px;
   margin-left: auto;
 }
 
@@ -5668,14 +5666,6 @@ button.link {
 
   .agent-modal-pane > .settings-heading {
     padding: 14px 16px 0;
-  }
-
-  .settings-nav {
-    overflow-x: auto;
-  }
-
-  .settings-nav button {
-    white-space: nowrap;
   }
 
   .artifact-filter {
