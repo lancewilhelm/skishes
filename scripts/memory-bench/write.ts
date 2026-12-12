@@ -11,7 +11,7 @@
 
 import { GROWTH_PROBES, GROWTH_SCENARIOS } from "./growth.ts";
 import { UPDATES_PROBES, UPDATES_SCENARIOS } from "./updates.ts";
-import { backoffMs, type Bench, createAgent, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./skishes.ts";
+import { backoffMs, type Bench, createAgent, judgeRubric, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./skishes.ts";
 
 /** How a fact comes up in conversation. */
 type FactKind =
@@ -613,10 +613,7 @@ export async function gradeWrite(bench: Bench, result: WriteResult, setName: str
   for (const probe of result.probes) {
     const rubric = set.probes.find((p) => p.id === probe.probeId)!.rubric;
     const verdict = probe.status === "complete"
-      ? await judgeYes(
-        bench,
-        `I will give you a question that a person asked their personal assistant, a rubric, and the assistant's response. Answer yes if the response satisfies the rubric. Otherwise, answer no.\n\nQuestion: ${probe.question}\n\nRubric: ${rubric}\n\nResponse: ${probe.answer}\n\nDoes the response satisfy the rubric? Answer yes or no only.`,
-      )
+      ? await judgeRubric(bench, probe.question, rubric, probe.answer)
       : { label: false, raw: "(no answer)" };
     probes.push({ ...probe, correct: verdict.label, judgeRaw: verdict.raw });
   }
