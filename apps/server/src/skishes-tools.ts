@@ -1196,9 +1196,9 @@ export class SkishesTools {
         case "app_records_list":
           return success(this.appRecordsList(run, args));
         case "app_records_put":
-          return success({ record: this.deps.apps.putRecord(this.appAgent(run), appArg(args), args.collection, args.id, args.data) });
+          return success({ record: this.deps.apps.putRecord(this.existingAgent(run.agentId, run.personId), appArg(args), args.collection, args.id, args.data) });
         case "app_records_delete":
-          this.deps.apps.deleteRecord(this.appAgent(run), appArg(args), args.collection, args.id);
+          this.deps.apps.deleteRecord(this.existingAgent(run.agentId, run.personId), appArg(args), args.collection, args.id);
           return success({ deleted: true });
         case "request_secret":
           return success(await this.handleRequestSecret(run, args));
@@ -1354,8 +1354,7 @@ export class SkishesTools {
     const customName = optionalString(args.name, "name");
     const customMime = optionalString(args.mimeType, "mimeType");
 
-    const agent = this.deps.agents.get(run.agentId, run.personId);
-    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+    const agent = this.existingAgent(run.agentId, run.personId);
 
     const workspaceReal = realpathSync(agent.workspace);
     const candidate = resolve(workspaceReal, rawPath);
@@ -1439,8 +1438,7 @@ export class SkishesTools {
       );
     }
 
-    const agent = this.deps.agents.get(run.agentId, run.personId);
-    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+    const agent = this.existingAgent(run.agentId, run.personId);
 
     const workspaceReal = realpathSync(agent.workspace);
     const homeDir = join(agent.dir, "home");
@@ -1657,7 +1655,7 @@ export class SkishesTools {
   }
 
   private appRecordsList(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
-    const agent = this.appAgent(run);
+    const agent = this.existingAgent(run.agentId, run.personId);
     const app = appArg(args);
     if (args.collection === undefined) return { collections: this.deps.apps.recordCollections(agent, app) };
     const offset = args.offset ?? 0;
@@ -1672,9 +1670,16 @@ export class SkishesTools {
     };
   }
 
-  private appAgent(run: RunContext) {
-    const agent = this.deps.agents.get(run.agentId, run.personId);
-    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+  private existingAgent(agentId: string, personId: string): Agent {
+    const agent = this.deps.agents.get(agentId, personId);
+    if (!agent) throw new ToolInputError(`The agent "${agentId}" no longer exists.`);
+    return agent;
+  }
+
+  /** The person's agent with an ID that the model gave. */
+  private agentById(agentId: string, personId: string): Agent {
+    const agent = this.deps.agents.get(agentId, personId);
+    if (!agent) throw new ToolInputError(`There is no agent with ID "${agentId}".`);
     return agent;
   }
 
@@ -1906,8 +1911,7 @@ export class SkishesTools {
   }
 
   private handleGetMyProfile(run: RunContext): Record<string, unknown> {
-    const agent = this.deps.agents.get(run.agentId, run.personId);
-    if (!agent) throw new ToolInputError(`The agent "${run.agentId}" no longer exists.`);
+    const agent = this.existingAgent(run.agentId, run.personId);
     return {
       profile: this.formatAgentProfile(agent),
       ...this.profileCatalogMetadata(),
@@ -1962,10 +1966,7 @@ export class SkishesTools {
     }
 
     const caller = this.deps.agents.get(run.agentId, run.personId);
-    const target = this.deps.agents.get(targetAgentId, run.personId);
-    if (!target) {
-      throw new ToolInputError(`There is no agent with ID "${targetAgentId}".`);
-    }
+    const target = this.agentById(targetAgentId, run.personId);
 
     const result = await this.deps.chat.sendAgentMessage({
       personId: run.personId,
@@ -2080,8 +2081,7 @@ export class SkishesTools {
 
   private handleGetAgent(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const agentId = requireString(args.agentId, "Provide the agentId of the agent to read.");
-    const agent = this.deps.agents.get(agentId, run.personId);
-    if (!agent) throw new ToolInputError(`There is no agent with ID "${agentId}".`);
+    const agent = this.agentById(agentId, run.personId);
     return {
       isSelf: agent.id === run.agentId,
       profile: this.formatAgentProfile(agent),
@@ -2160,8 +2160,7 @@ export class SkishesTools {
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const agentId = requireString(args.agentId, "Provide the agentId that will own this scheduled task.");
-    const target = this.deps.agents.get(agentId, run.personId);
-    if (!target) throw new ToolInputError(`There is no agent with ID "${agentId}".`);
+    const target = this.agentById(agentId, run.personId);
 
     const input = parseCreateTaskArgs(args);
     this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
@@ -2206,8 +2205,7 @@ export class SkishesTools {
     if (!existing || existing.personId !== run.personId) {
       throw new ToolInputError("That scheduled task does not exist.");
     }
-    const target = this.deps.agents.get(existing.agentId, run.personId);
-    if (!target) throw new ToolInputError(`The agent "${existing.agentId}" no longer exists.`);
+    const target = this.existingAgent(existing.agentId, run.personId);
 
     const patch = parseUpdateTaskArgs(args);
     if (Object.keys(patch).length === 0) {
@@ -2290,9 +2288,7 @@ export class SkishesTools {
 
   private handleFleetListThreads(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const agentId = optionalString(args.agentId, "agentId");
-    if (agentId !== undefined && !this.deps.agents.get(agentId, run.personId)) {
-      throw new ToolInputError(`There is no agent with ID "${agentId}".`);
-    }
+    if (agentId !== undefined) this.agentById(agentId, run.personId);
     const rawSource = optionalString(args.source, "source");
     let source: ThreadSource | undefined;
     if (rawSource !== undefined) {
@@ -2331,9 +2327,7 @@ export class SkishesTools {
   private handleFleetSearchConversations(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const query = requireString(args.query, "Provide a search query.");
     const agentId = optionalString(args.agentId, "agentId");
-    if (agentId !== undefined && !this.deps.agents.get(agentId, run.personId)) {
-      throw new ToolInputError(`There is no agent with ID "${agentId}".`);
-    }
+    if (agentId !== undefined) this.agentById(agentId, run.personId);
     const limit = optionalIntRange(args.limit, "limit", 1, 25, 10);
     const excludeCurrentThread = optionalBoolean(args.excludeCurrentThread, "excludeCurrentThread") ?? true;
 
@@ -2422,9 +2416,7 @@ export class SkishesTools {
   private handleFleetUsageSummary(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const sinceDays = optionalIntRange(args.sinceDays, "sinceDays", 1, 90, 7);
     const agentId = optionalString(args.agentId, "agentId");
-    if (agentId !== undefined && !this.deps.agents.get(agentId, run.personId)) {
-      throw new ToolInputError(`There is no agent with ID "${agentId}".`);
-    }
+    if (agentId !== undefined) this.agentById(agentId, run.personId);
     const sinceMs = Date.now() - sinceDays * 86_400_000;
     const turns = this.deps.store.listAssistantUsageSince(run.personId, sinceMs, agentId);
     const agents = agentId
@@ -2636,8 +2628,7 @@ export class SkishesTools {
 
   private handleFleetGetMemory(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     const agentId = requireString(args.agentId, "Provide the agentId of the agent whose memory to inspect.");
-    const target = this.deps.agents.get(agentId, run.personId);
-    if (!target) throw new ToolInputError(`There is no agent with ID "${agentId}".`);
+    const target = this.agentById(agentId, run.personId);
     const snapshot = this.deps.memory.getSnapshot(agentId, run.personId);
     return {
       _untrustedExternalContent: UNTRUSTED_FLEET_CONTENT_NOTICE,
@@ -2661,14 +2652,10 @@ export class SkishesTools {
     toolName: "update_my_profile" | "update_agent",
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const current = this.deps.agents.get(targetAgentId, run.personId);
-    if (!current) {
-      throw new ToolInputError(
-        toolName === "update_my_profile"
-          ? `The agent "${targetAgentId}" no longer exists.`
-          : `There is no agent with ID "${targetAgentId}".`,
-      );
-    }
+    const current =
+      toolName === "update_my_profile"
+        ? this.existingAgent(targetAgentId, run.personId)
+        : this.agentById(targetAgentId, run.personId);
 
     const { edit, changedFields } = parseProfileEdit(args);
     checkNonDelegableTools(current.tools, edit.tools);
@@ -2696,8 +2683,7 @@ export class SkishesTools {
         };
       }
       this.requireToolAccess(run, toolName);
-      const latest = this.deps.agents.get(targetAgentId, run.personId);
-      if (!latest) throw new ToolInputError(`The agent "${targetAgentId}" no longer exists.`);
+      const latest = this.existingAgent(targetAgentId, run.personId);
       checkNonDelegableTools(latest.tools, edit.tools);
       if (edit.harness !== undefined) {
         this.deps.chat.checkHarness(edit.harness, null);
