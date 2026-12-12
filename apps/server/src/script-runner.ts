@@ -64,18 +64,18 @@ export interface ConfinedPaths {
 
 type HandleMessage = McpServer["handleMessage"];
 
+/** Bundles one entry point into a single script, for a sandbox that cannot read the checkout. */
+export async function bundle(entry: string, failure: string): Promise<string> {
+  const build = await Bun.build({ entrypoints: [entry], target: "bun" });
+  if (!build.success || !build.outputs[0]) throw new Error(failure);
+  return build.outputs[0].text();
+}
+
 // The production binary contains its own CLI. In development, give the sandbox
 // a standalone tool client so it never needs permission to read the checkout.
 let developmentClient: string | undefined;
 async function writeDevelopmentClient(runDir: string) {
-  if (!developmentClient) {
-    const build = await Bun.build({
-      entrypoints: [join(import.meta.dir, "mcp", "tool-cli.ts")],
-      target: "bun",
-    });
-    if (!build.success || !build.outputs[0]) throw new Error("Could not build the scheduled tool client.");
-    developmentClient = await build.outputs[0].text();
-  }
+  developmentClient ??= await bundle(join(import.meta.dir, "mcp", "tool-cli.ts"), "Could not build the scheduled tool client.");
   const path = join(runDir, "tool.js");
   writeFileSync(path, developmentClient, { mode: 0o600 });
   return path;

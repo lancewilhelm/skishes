@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macShellCommand } from "./mac-script-runner.ts";
-import type { ScriptRunner } from "./script-runner.ts";
+import { bundle, type ScriptRunner } from "./script-runner.ts";
 
 /** The folders that an agent's own commands may use. Each one is a real path. */
 export interface ShellPaths {
@@ -169,12 +169,6 @@ export class AgentShell {
 const RELAY_PORT = 3128;
 let relaySource: Promise<string> | undefined;
 
-async function buildRelay(): Promise<string> {
-  const build = await Bun.build({ entrypoints: [join(import.meta.dir, "command-relay.ts")], target: "bun" });
-  if (!build.success || !build.outputs[0]) throw new Error("Could not build the sandbox network relay.");
-  return build.outputs[0].text();
-}
-
 async function prepareProxy(mac: boolean, lan: readonly string[]) {
   if (mac) {
     const proxy = await startCommandProxy(null, lan);
@@ -190,7 +184,7 @@ async function prepareProxy(mac: boolean, lan: readonly string[]) {
     const runtime = realpathSync(process.execPath);
     const compiled = Bun.main.startsWith("/$bunfs/");
     const entry = join(dir, "relay.js");
-    if (!compiled) await Bun.write(entry, await (relaySource ??= buildRelay()));
+    if (!compiled) await Bun.write(entry, await (relaySource ??= bundle(join(import.meta.dir, "command-relay.ts"), "Could not build the sandbox network relay.")));
     const proxy = await startCommandProxy(socket, lan);
     return {
       url: `http://127.0.0.1:${RELAY_PORT}`,
