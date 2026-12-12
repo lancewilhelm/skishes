@@ -224,13 +224,9 @@ export async function status(): Promise<number> {
   return 0;
 }
 
+/** Signs Skishes' own agent loop in to ChatGPT with a device code, which works over SSH too. */
 export async function login(args: string[]): Promise<number> {
   if (args[0] !== "chatgpt") throw new CliError("Usage: skishes login chatgpt");
-  return loginChatGpt();
-}
-
-/** Signs Skishes' own agent loop in to ChatGPT with a device code, which works over SSH too. */
-async function loginChatGpt(): Promise<number> {
   const auth = new ChatGptAuth({ file: resolvePaths().chatgptAuth });
   const { url, code, done } = await auth.startLogin();
   process.stdout.write(`To sign Skishes in to ChatGPT, open ${url}\nand enter the code ${code}\n\nWaiting for you to finish…\n`);

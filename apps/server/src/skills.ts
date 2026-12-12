@@ -18,10 +18,8 @@ const SKILL_TEXT_LENGTH = 100_000;
 const FILE_BYTES = 1024 * 1024;
 /** The most that one skill's files may hold in all. */
 export const SKILL_TOTAL_BYTES = 8 * 1024 * 1024;
-const TOTAL_BYTES = SKILL_TOTAL_BYTES;
 /** The most files that one skill may hold. */
 export const SKILL_FILE_COUNT = 200;
-const FILE_COUNT = SKILL_FILE_COUNT;
 const SOURCES_FILE = ".sources.json";
 const PATH_DEPTH = 6;
 const SEGMENT_RE = /^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$/;
@@ -210,9 +208,9 @@ export class SkillLibrary {
     const file = this.filePath(personId, name, clean);
     const sizes = folderSizes(folder);
     const previous = isRealFile(file) ? statSync(file).size : 0;
-    if (!previous && sizes.count + 1 > FILE_COUNT) throw new SkillError(`A skill can hold at most ${FILE_COUNT} files.`);
-    if (sizes.bytes - previous + bytes.byteLength > TOTAL_BYTES) {
-      throw new SkillError(`Keep each skill under ${TOTAL_BYTES / 1024 / 1024} MB.`);
+    if (!previous && sizes.count + 1 > SKILL_FILE_COUNT) throw new SkillError(`A skill can hold at most ${SKILL_FILE_COUNT} files.`);
+    if (sizes.bytes - previous + bytes.byteLength > SKILL_TOTAL_BYTES) {
+      throw new SkillError(`Keep each skill under ${SKILL_TOTAL_BYTES / 1024 / 1024} MB.`);
     }
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, bytes);
@@ -380,8 +378,8 @@ export function prepareSkill(uploads: readonly SkillUpload[], options: { skip?: 
     total += upload.bytes.byteLength;
     files.set(inner, upload.bytes);
   });
-  if (files.size > FILE_COUNT) throw new SkillError(`A skill can hold at most ${FILE_COUNT} files.`);
-  if (total > TOTAL_BYTES) throw new SkillError(`Keep each skill under ${TOTAL_BYTES / 1024 / 1024} MB.`);
+  if (files.size > SKILL_FILE_COUNT) throw new SkillError(`A skill can hold at most ${SKILL_FILE_COUNT} files.`);
+  if (total > SKILL_TOTAL_BYTES) throw new SkillError(`Keep each skill under ${SKILL_TOTAL_BYTES / 1024 / 1024} MB.`);
   const content = Buffer.from(files.get(SKILL_FILE)!).toString("utf8");
   const parsed = checkText(content);
   const hash = createHash("sha256");
@@ -419,7 +417,7 @@ function isRealFile(path: string): boolean {
 function listFiles(folder: string): string[] {
   const files: string[] = [];
   const walk = (dir: string, depth: number) => {
-    if (depth > PATH_DEPTH || files.length >= FILE_COUNT) return;
+    if (depth > PATH_DEPTH || files.length >= SKILL_FILE_COUNT) return;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
