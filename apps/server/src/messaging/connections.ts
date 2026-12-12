@@ -39,7 +39,6 @@ interface ConnectionServiceOptions {
 }
 
 interface Running {
-  connectionId: string;
   adapter: MessagingAdapter;
   state: Exclude<ConnectionState, "off">;
   error: string | null;
@@ -112,9 +111,8 @@ export class ConnectionService {
     const tokens = readTokens(input.platform, input);
     if (!tokens.botToken) throw new ChatError(400, "Paste the bot token.");
     if (input.platform === "slack" && !tokens.appToken) throw new ChatError(400, "Paste the app-level token (xapp-).");
-    const name = PLATFORM_NAMES[input.platform];
     if (this.options.store.listConnections({ personId, agentId }).some((c) => c.platform === input.platform)) {
-      throw new ChatError(409, `This agent already has a ${name} bot. Remove it before you connect another one.`);
+      throw new ChatError(409, `This agent already has a ${PLATFORM_NAMES[input.platform]} bot. Remove it before you connect another one.`);
     }
     const connection = this.options.store.createConnection({ personId, agentId, platform: input.platform });
     this.saveTokens(connection, tokens);
@@ -150,8 +148,7 @@ export class ConnectionService {
   }
 
   delete(id: string, personId: string): void {
-    const connection = this.require(id, personId);
-    this.remove(connection);
+    this.remove(this.require(id, personId));
   }
 
   removeForAgent(agentId: string, personId: string): void {
@@ -240,7 +237,6 @@ export class ConnectionService {
             ...interval,
           });
     const run: Running = {
-      connectionId: connection.id,
       adapter,
       state: "connecting",
       error: null,

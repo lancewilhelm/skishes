@@ -1,31 +1,13 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { describe, expect, test } from "bun:test";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { cleanTitle, titleInput } from "../src/titles.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const hosts = testHosts();
 
 function start() {
   const fake = new FakeHarness();
-  const app = createTestApp({
-    paths: resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-titles-")) }),
-    hostname: "127.0.0.1",
-    port: 0,
-    harnessOverride: "fake",
-    harnesses: [fake],
-  });
-  apps.push(app);
-  return { app, fake, client: new SkishesClient(app.url.href.replace(/\/$/, "")) };
+  return { fake, ...hosts.start({ harnessOverride: "fake", harnesses: [fake] }) };
 }
 
 /** Sends the first message of a new thread and waits for its answer and its title. */

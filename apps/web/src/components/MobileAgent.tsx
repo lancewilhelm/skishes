@@ -7,8 +7,6 @@ import {
   modelName,
   openAgent,
   openAgentPanel,
-  showAppSource,
-  toggleAppPanel,
   useStore,
 } from "../store.ts";
 import type { Page, View } from "../view.ts";
@@ -17,6 +15,7 @@ import { Icon, type IconName } from "./Icon.tsx";
 import { ThreadMark } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { HeaderCallSlot } from "./VoiceCall.tsx";
+import { AppPanelButtons } from "./AppView.tsx";
 
 /** The way back from an app that All pages or Search opened. */
 export interface AppReturn {
@@ -119,8 +118,6 @@ function MobileAgentHeader({
     const slug = page.kind === "app" ? page.slug : null;
     return s.apps[agentId]?.find((app) => app.slug === slug)?.name ?? null;
   });
-  const appPanel = useStore((s) => s.appPanel);
-  const sourceOpen = useStore((s) => s.appSource);
   const attentionId = useId();
 
   if (page.kind === "feed" || page.kind === "threads" || page.kind === "apps") {
@@ -205,33 +202,7 @@ function MobileAgentHeader({
         <h1>{appName ?? "Page"}</h1>
       </div>
       <div className="mobile-actions">
-        <button
-          type="button"
-          className="icon-button"
-          onClick={() => toggleAppPanel("chat")}
-          aria-pressed={appPanel === "chat"}
-          aria-label="Chat"
-        >
-          <Icon name="chat" size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          onClick={() => showAppSource(true)}
-          aria-pressed={sourceOpen}
-          aria-label="Source"
-        >
-          <Icon name="code" size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          onClick={() => toggleAppPanel("history")}
-          aria-pressed={appPanel === "history"}
-          aria-label="History"
-        >
-          <Icon name="history" size={18} />
-        </button>
+        <AppPanelButtons iconSize={18} />
       </div>
     </header>
   );

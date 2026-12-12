@@ -1,4 +1,5 @@
 import type { UsageWindow } from "@skishes/protocol";
+import { readStorage, writeStorage } from "./storage.ts";
 
 /** How a window's use compares with steady use over the same window. */
 type Pace = "ahead" | "on" | "under";
@@ -38,21 +39,12 @@ const VIEW_KEY = "skishes.usageView";
 const viewListeners = new Set<() => void>();
 
 function readUsageView(): UsageView {
-  try {
-    return localStorage.getItem(VIEW_KEY) === "remaining" ? "remaining" : "used";
-  } catch {
-    return "used";
-  }
+  return readStorage("localStorage", VIEW_KEY) === "remaining" ? "remaining" : "used";
 }
 
 export function setUsageView(view: UsageView): void {
-  try {
-    if (view === "used") localStorage.removeItem(VIEW_KEY);
-    else localStorage.setItem(VIEW_KEY, view);
-  } catch {
-    // Without storage the choice lasts until the page reloads.
-    fallbackView = view;
-  }
+  // Without storage the choice lasts until the page reloads.
+  if (!writeStorage("localStorage", VIEW_KEY, view === "used" ? null : view)) fallbackView = view;
   for (const listener of viewListeners) listener();
 }
 

@@ -1,7 +1,5 @@
 import { END_FRAMES, FRAME_MS, LEAD_FRAMES, SpeechGate, type Playback } from "./voice-gate.ts";
 
-export type { Playback } from "./voice-gate.ts";
-
 const MAX_FRAMES = 19_600 / FRAME_MS;
 
 export async function openMicrophone({

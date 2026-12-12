@@ -1,14 +1,25 @@
 import type { Attachment } from "@skishes/protocol";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { keepAsApp } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const TEXT_PREVIEW_MIMES = new Set(["text/plain", "text/markdown", "text/csv", "application/json"]);
+const INLINE_MIMES = new Set(["application/pdf", ...IMAGE_MIMES, ...TEXT_PREVIEW_MIMES]);
 const WIDGET_HEIGHT = { initial: 320, min: 80, max: 720 };
 
-export function downloadUrl(url: string): string {
-  return `${url}${url.includes("?") ? "&" : "?"}download=1`;
+function DownloadLink({ url, name, label = name, size }: { url: string; name: string; label?: string; size: number }) {
+  return (
+    <a
+      className="attachment-icon-link"
+      href={`${url}${url.includes("?") ? "&" : "?"}download=1`}
+      download={name}
+      aria-label={`Download ${label}`}
+      title="Download"
+    >
+      <Icon name="download" size={size} />
+    </a>
+  );
 }
 
 export function formatFileSize(bytes: number): string {
@@ -17,15 +28,16 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function fileTypeLabel(attachment: Attachment): string {
-  if (attachment.mimeType === "application/pdf") return "PDF";
-  if (IMAGE_MIMES.has(attachment.mimeType)) return "Image";
-  if (attachment.mimeType === "text/markdown") return "Markdown";
-  if (attachment.mimeType === "text/csv") return "CSV";
-  if (attachment.mimeType === "application/json") return "JSON";
-  if (attachment.mimeType === "text/plain") return "Text";
-  const dot = attachment.name.lastIndexOf(".");
-  if (dot > 0 && dot < attachment.name.length - 1) return attachment.name.slice(dot + 1).toUpperCase();
+function fileTypeLabel(mimeType: string, name: string): string {
+  if (mimeType === "application/pdf") return "PDF";
+  if (IMAGE_MIMES.has(mimeType)) return "Image";
+  if (mimeType === "text/markdown") return "Markdown";
+  if (mimeType === "text/html") return "HTML";
+  if (mimeType === "text/csv") return "CSV";
+  if (mimeType === "application/json") return "JSON";
+  if (mimeType === "text/plain") return "Text";
+  const dot = name.lastIndexOf(".");
+  if (dot > 0 && dot < name.length - 1) return name.slice(dot + 1).toUpperCase();
   return "File";
 }
 
@@ -63,15 +75,7 @@ function ImageAttachment({ attachment }: { attachment: Attachment }) {
           {attachment.name}
         </span>
         <span className="attachment-size">{formatFileSize(attachment.sizeBytes)}</span>
-        <a
-          className="attachment-icon-link"
-          href={downloadUrl(attachment.url)}
-          download={attachment.name}
-          aria-label={`Download ${attachment.name}`}
-          title="Download"
-        >
-          <Icon name="download" size={14} />
-        </a>
+        <DownloadLink url={attachment.url} name={attachment.name} size={14} />
       </figcaption>
     </figure>
   );
@@ -131,15 +135,7 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
         >
           <Icon name="external" size={14} />
         </a>
-        <a
-          className="attachment-icon-link"
-          href={downloadUrl(attachment.url)}
-          download={attachment.name}
-          aria-label={`Download ${attachment.name}`}
-          title="Download"
-        >
-          <Icon name="download" size={14} />
-        </a>
+        <DownloadLink url={attachment.url} name={attachment.name} size={14} />
         <button
           type="button"
           className="attachment-icon-link"
@@ -155,26 +151,47 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
 }
 
 function FileAttachment({ attachment }: { attachment: Attachment }) {
-  const isPdf = attachment.mimeType === "application/pdf";
-  const canOpenInline = isPdf || TEXT_PREVIEW_MIMES.has(attachment.mimeType);
+  return <FileCard file={attachment} />;
+}
+
+export function FileCard({
+  file,
+  label = file.name,
+  folder,
+  meta,
+  article = false,
+  children,
+}: {
+  file: { name: string; url: string; mimeType: string; sizeBytes: number };
+  label?: string;
+  folder?: string;
+  meta?: ReactNode;
+  article?: boolean;
+  children?: ReactNode;
+}) {
+  const isPdf = file.mimeType === "application/pdf";
+  const isImage = IMAGE_MIMES.has(file.mimeType);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const Card = article ? "article" : "div";
 
   return (
-    <div className={`attachment-card${previewOpen ? " expanded" : ""}`}>
+    <Card className={article ? "artifact-card" : `attachment-card${previewOpen ? " expanded" : ""}`}>
       <div className="attachment-row">
         <span className="attachment-icon" aria-hidden="true">
           <Icon name="file" size={18} />
         </span>
         <div className="attachment-info">
-          <span className="attachment-name" title={attachment.name}>
-            {attachment.name}
+          <span className="attachment-name" title={label}>
+            {folder && <span className="artifact-folder">{folder}</span>}
+            {file.name}
           </span>
           <span className="attachment-meta">
-            {fileTypeLabel(attachment)} · {formatFileSize(attachment.sizeBytes)}
+            {fileTypeLabel(file.mimeType, file.name)} · {formatFileSize(file.sizeBytes)}
+            {meta && <> · {meta}</>}
           </span>
         </div>
         <div className="attachment-actions">
-          {isPdf && (
+          {(isPdf || isImage) && (
             <button
               type="button"
               className="attachment-btn"
@@ -184,34 +201,32 @@ function FileAttachment({ attachment }: { attachment: Attachment }) {
               {previewOpen ? "Hide" : "Preview"}
             </button>
           )}
-          {canOpenInline && (
+          {INLINE_MIMES.has(file.mimeType) && (
             <a
               className="attachment-icon-link"
-              href={attachment.url}
+              href={file.url}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Open ${attachment.name}`}
+              aria-label={`Open ${label}`}
               title="Open in new tab"
             >
               <Icon name="external" size={15} />
             </a>
           )}
-          <a
-            className="attachment-icon-link"
-            href={downloadUrl(attachment.url)}
-            download={attachment.name}
-            aria-label={`Download ${attachment.name}`}
-            title="Download"
-          >
-            <Icon name="download" size={15} />
-          </a>
+          <DownloadLink url={file.url} name={file.name} label={label} size={15} />
+          {children}
         </div>
       </div>
-      {isPdf && previewOpen && (
+      {previewOpen && isPdf && (
         <div className="attachment-preview">
-          <iframe className="attachment-pdf" src={attachment.url} title={attachment.name} />
+          <iframe className="attachment-pdf" src={file.url} title={label} />
         </div>
       )}
-    </div>
+      {previewOpen && isImage && (
+        <div className="attachment-preview artifact-image-preview">
+          <img src={file.url} alt={label} />
+        </div>
+      )}
+    </Card>
   );
 }

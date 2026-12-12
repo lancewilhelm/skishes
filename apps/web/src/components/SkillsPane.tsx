@@ -1,14 +1,12 @@
 import type { AgentSummary, SkillChoice, SkillPreview, SkillPreviewResult, SkillSearchResponse, SkillSource, SkillSummary } from "@skishes/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
+  api,
   deleteSkill,
   fetchSkill,
   installSkill,
   loadSkills,
-  previewSkillSource,
-  previewSkillUpload,
   saveSkill,
-  searchSkillRegistries,
   setAgentSkill,
   useStore,
 } from "../store.ts";
@@ -107,20 +105,20 @@ export function SkillsPane() {
   const fromResult = (result: SkillPreviewResult): Found =>
     result.kind === "choices" ? { kind: "choices", choices: result.choices } : { kind: "preview", preview: result.preview };
 
-  const review = (source: string) => run(async () => fromResult(await previewSkillSource(source)));
+  const review = (source: string) => run(async () => fromResult(await api.previewSkillInstall(source)));
 
   const find = (event: FormEvent) => {
     event.preventDefault();
     const text = query.trim();
     if (!text || finding) return;
     if (looksLikeSource(text)) void review(text);
-    else void run(async () => ({ kind: "results", query: text, response: await searchSkillRegistries(text) }));
+    else void run(async () => ({ kind: "results", query: text, response: await api.searchSkillRegistries(text) }));
   };
 
   const upload = (list: FileList | null) => {
     if (!list || list.length === 0) return;
     const files = Array.from(list).map((file) => ({ path: file.webkitRelativePath || file.name, file }));
-    void run(async () => fromResult(await previewSkillUpload(files)));
+    void run(async () => fromResult(await api.importSkill(files)));
   };
 
   const install = async (preview: SkillPreview) => {

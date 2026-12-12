@@ -119,7 +119,6 @@ export function UsageViewSetting() {
     <Switch
       label="Show what's left of each plan"
       on={view === "remaining"}
-      disabled={false}
       onChange={(on) => setUsageView(on ? "remaining" : "used")}
     >
       <strong>Show what's left of each plan</strong>

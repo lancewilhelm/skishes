@@ -25,8 +25,6 @@ interface SecretRequestOutcome {
 
 interface ActiveWaiter {
   kind: "approval" | "secret";
-  threadId: string;
-  agentId: string;
   resolve: (value: unknown) => void;
 }
 
@@ -73,7 +71,6 @@ export class PendingRequestService {
     run.signal?.throwIfAborted();
     const id = crypto.randomUUID();
     const surfaceThreadId = run.surfaceThreadId ?? run.threadId;
-    const surfaceMessageId = run.surfaceMessageId ?? run.messageId;
     const surfaceAgentId = run.surfaceAgentId ?? run.agentId;
     const delegated = surfaceThreadId !== run.threadId;
     const requesterLabel = run.agentName ?? run.agentId;
@@ -88,7 +85,7 @@ export class PendingRequestService {
       personId: run.personId,
       kind: "approval",
       threadId: surfaceThreadId,
-      messageId: surfaceMessageId,
+      messageId: run.surfaceMessageId ?? run.messageId,
       agentId: surfaceAgentId,
       toolName: input.toolName,
       title,
@@ -111,8 +108,6 @@ export class PendingRequestService {
       if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
       this.waiters.set(id, {
         kind: "approval",
-        threadId: surfaceThreadId,
-        agentId: surfaceAgentId,
         resolve: (value: unknown) => {
           if (run.signal) run.signal.removeEventListener("abort", onAbort);
           resolve(value as ApprovalDecision);
@@ -148,10 +143,7 @@ export class PendingRequestService {
     if (!title) throw new ChatError(400, "Give the secret request a short title.");
     if (!reason) throw new ChatError(400, "Explain why this secret is needed.");
 
-    let url: string | null = null;
-    if (input.url !== undefined && input.url !== null && input.url.trim() !== "") {
-      url = validateHttpsUrl(input.url.trim());
-    }
+    const url = input.url?.trim() ? validateHttpsUrl(input.url.trim()) : null;
 
     if (!Array.isArray(input.fields) || input.fields.length === 0) {
       throw new ChatError(400, "Include at least one field in the secret request.");
@@ -217,8 +209,6 @@ export class PendingRequestService {
     return new Promise<SecretRequestOutcome>((resolve) => {
       this.waiters.set(id, {
         kind: "secret",
-        threadId: run.threadId,
-        agentId: run.agentId,
         resolve: resolve as (value: unknown) => void,
       });
     });
@@ -226,26 +216,22 @@ export class PendingRequestService {
 
   /** Approves a pending approval request and resumes the waiting tool call. */
   approve(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
-    const req = this.requirePending(id, "approval", personId);
-    const cleanNote = note?.trim() || null;
-    const updated = this.store.resolvePendingRequest(id, {
-      status: "approved",
-      resolutionNote: cleanNote,
-    })!;
-    this.finishWaiter(id, { decision: "approved", note: cleanNote } satisfies ApprovalDecision);
-    this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
-    return publicPendingRequest(updated);
+    return this.decide(id, "approved", note, personId);
   }
 
   /** Rejects a pending approval request and notifies the waiting tool call. */
   reject(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
+    return this.decide(id, "rejected", note, personId);
+  }
+
+  private decide(id: string, decision: "approved" | "rejected", note: string | undefined, personId: string): PendingRequest {
     const req = this.requirePending(id, "approval", personId);
     const cleanNote = note?.trim() || null;
     const updated = this.store.resolvePendingRequest(id, {
-      status: "rejected",
+      status: decision,
       resolutionNote: cleanNote,
     })!;
-    this.finishWaiter(id, { decision: "rejected", note: cleanNote } satisfies ApprovalDecision);
+    this.finishWaiter(id, { decision, note: cleanNote } satisfies ApprovalDecision);
     this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     return publicPendingRequest(updated);
   }
@@ -271,7 +257,6 @@ export class PendingRequestService {
 
     const savedKeys: string[] = [];
     const fieldResults: Record<string, { savedKey?: string; hint?: string; secretRef?: string }> = {};
-    let persistedAny = false;
 
     try {
       for (const field of req.fields) {
@@ -289,7 +274,6 @@ export class PendingRequestService {
           );
           savedKeys.push(summary.key);
           fieldResults[field.name] = { savedKey: summary.key, hint: summary.hint };
-          persistedAny = true;
         } else {
           const secretRef = this.secrets.issueEphemeralRef(
             {
@@ -325,7 +309,7 @@ export class PendingRequestService {
       fields: fieldResults,
     } satisfies SecretRequestOutcome);
     this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
-    if (persistedAny) {
+    if (savedKeys.length) {
       this.bus.publish({ type: "secrets.changed" }, req.personId);
     }
     return publicPendingRequest(updated);

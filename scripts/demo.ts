@@ -89,12 +89,12 @@ async function seed(): Promise<void> {
   }
 
   const threads: DemoThread[] = [
-    { agent: "Skishes", messages: ["What time does the pharmacy on Main Street close today?"], ago: 4 * minute },
-    { agent: "Skishes", messages: ["Summarize the HOA email about the pool renovation", "Do we need to reply by a deadline?"], ago: 40 * minute },
-    { agent: "Skishes", messages: ["Compare the two quotes for the new water heater"], ago: 3 * hour, settled: true },
-    { agent: "Skishes", messages: ["Remind me what we decided about the car insurance renewal"], ago: 26 * hour },
-    { agent: "Skishes", messages: ["Draft a thank-you note to the neighbors for watching the dog"], ago: 2 * day + 3 * hour, settled: true },
-    { agent: "Skishes", messages: ["Is it going to snow this weekend?"], ago: 5 * day, source: "discord", settled: true },
+    { agent: "Skish", messages: ["What time does the pharmacy on Main Street close today?"], ago: 4 * minute },
+    { agent: "Skish", messages: ["Summarize the HOA email about the pool renovation", "Do we need to reply by a deadline?"], ago: 40 * minute },
+    { agent: "Skish", messages: ["Compare the two quotes for the new water heater"], ago: 3 * hour, settled: true },
+    { agent: "Skish", messages: ["Remind me what we decided about the car insurance renewal"], ago: 26 * hour },
+    { agent: "Skish", messages: ["Draft a thank-you note to the neighbors for watching the dog"], ago: 2 * day + 3 * hour, settled: true },
+    { agent: "Skish", messages: ["Is it going to snow this weekend?"], ago: 5 * day, source: "discord", settled: true },
     { agent: "Paper", messages: ["Morning paper · Dec 5"], ago: 2 * hour, source: "schedule" },
     { agent: "Paper", messages: ["Morning paper · Dec 4"], ago: day + 2 * hour, source: "schedule", settled: true },
     { agent: "Paper", messages: ["Add more local news and less tech to tomorrow's paper"], ago: day + 5 * hour },

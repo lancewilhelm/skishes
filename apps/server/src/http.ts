@@ -22,7 +22,6 @@ import {
   parseAvatar,
   type AgentMemorySettings,
   type AgentSummary,
-  type ApproveMemoryRequest,
   type CreateMemoryRequest,
   type CreateScheduledTaskRequest,
   type HarnessInfo,
@@ -204,12 +203,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     try {
       return await run();
     } catch (error) {
-      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError || error instanceof ComputerError) {
+      if (
+        error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError ||
+        error instanceof ComputerError || error instanceof SkillError || error instanceof UpdateError
+      ) {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
-      if (error instanceof SkillError) return json({ error: error.message }, error.status);
-      if (error instanceof UpdateError) return json({ error: error.message }, error.status);
       if (error instanceof McpClientError) return json({ error: error.message }, error.status === 401 ? 422 : error.status);
       if (error instanceof AgentInputError || error instanceof AgentConfigError || error instanceof ModelProviderInputError) {
         return json({ error: error.message }, 400);
@@ -230,17 +230,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   const api = (
     handler: (req: Bun.BunRequest, server: Server<undefined>, ctx: AuthContext) => Response | Promise<Response>,
   ) =>
-    async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
-      const rejected = checkRequest(req, allowedHosts, options.auth);
-      if (rejected) return rejected;
-      return handleErrors(() => {
-        const ctx = options.auth.authenticate(req);
-        if (!ctx) return json({ error: "Sign in to continue." }, 401);
-        const expected = requestHeader(req.headers, "x-skishes-session");
-        if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
-        return handler(req, server, ctx);
-      });
-    };
+    publicApi((req, server) => {
+      const ctx = options.auth.authenticate(req);
+      if (!ctx) return json({ error: "Sign in to continue." }, 401);
+      const expected = requestHeader(req.headers, "x-skishes-session");
+      if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
+      return handler(req, server, ctx);
+    });
 
   // Callers that ask while a harness is already being checked share that check.
   const probes = new Map<string, Promise<HarnessInfo>>();
@@ -269,6 +265,20 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     server.timeout(req, 90);
     return localVoice(req, operation, options.store.getPreferences(ctx.person.id), options.speech);
   });
+
+  /** Approves, rejects, or cancels a pending request, with the person's optional note. */
+  const answerRequest = (action: "approve" | "reject" | "cancel") => api(async (req, _server, ctx) => {
+    const body = await readJson(req);
+    const note = typeof body.note === "string" ? body.note : undefined;
+    return json(options.requests[action](req.params.id!, note, ctx.person.id));
+  });
+
+  /** A route that answers 204 No Content once `run` finishes. */
+  const noContentApi = (run: (req: Bun.BunRequest, ctx: AuthContext) => unknown) =>
+    api(async (req, _server, ctx) => {
+      await run(req, ctx);
+      return new Response(null, { status: 204 });
+    });
 
   const routes: Record<string, unknown> = {
     "/api/health": {
@@ -400,12 +410,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const result = await options.auth.updateAccount(
           ctx.person.id,
-          {
-            ...(typeof body.name === "string" ? { name: body.name } : {}),
-            ...(typeof body.username === "string" ? { username: body.username } : {}),
-            ...(typeof body.currentPassword === "string" ? { currentPassword: body.currentPassword } : {}),
-            ...(typeof body.newPassword === "string" ? { newPassword: body.newPassword } : {}),
-          },
+          pickFields(body, { name: "string", username: "string", currentPassword: "string", newPassword: "string" }),
           ctx.sessionId !== null,
         );
         return json(
@@ -465,10 +470,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/people/:id": {
-      DELETE: api(async (req, _server, ctx) => {
+      DELETE: noContentApi(async (req, ctx) => {
         await options.auth.deletePerson(ctx.person, req.params.id!);
         options.computers.stopPerson(req.params.id!);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/preferences": {
@@ -487,11 +491,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/push/subscriptions": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        const keysRaw = body.keys;
-        if (typeof keysRaw !== "object" || keysRaw === null || Array.isArray(keysRaw)) {
-          throw new ChatError(400, "Push subscription keys must be an object.");
-        }
-        const keys = keysRaw as Record<string, unknown>;
+        const keys = body.keys;
+        if (!isRecord(keys)) throw new ChatError(400, "Push subscription keys must be an object.");
         return json(
           options.push.subscribe(ctx.person.id, {
             endpoint: typeof body.endpoint === "string" ? body.endpoint : "",
@@ -504,13 +505,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           201,
         );
       }),
-      DELETE: api(async (req, _server, ctx) => {
+      DELETE: noContentApi(async (req, ctx) => {
         const body = await readJson(req);
-        options.push.unsubscribe(ctx.person.id, {
-          ...(typeof body.id === "string" ? { id: body.id } : {}),
-          ...(typeof body.endpoint === "string" ? { endpoint: body.endpoint } : {}),
-        });
-        return new Response(null, { status: 204 });
+        options.push.unsubscribe(ctx.person.id, pickFields(body, { id: "string", endpoint: "string" }));
       }),
     },
     "/api/push/preferences": {
@@ -518,12 +515,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const patch: Partial<{ scheduled: boolean; approvals: boolean; replies: boolean }> = {};
         for (const key of ["scheduled", "approvals", "replies"] as const) {
-          if (body[key] !== undefined) {
-            if (typeof body[key] !== "boolean") {
-              throw new ChatError(400, `Notification setting "${key}" must be true or false.`);
-            }
-            patch[key] = body[key];
-          }
+          readField(body, patch, key, isFlag, `Notification setting "${key}" must be true or false.`);
         }
         return json(options.push.updatePreferences(ctx.person.id, patch));
       }),
@@ -532,14 +524,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (_req, _server, ctx) => json(await options.push.sendTest(ctx.person.id))),
     },
     "/api/push/presence": {
-      POST: api(async (req, _server, ctx) => {
+      POST: noContentApi(async (req, ctx) => {
         const body = await readJson(req);
         const clientId = typeof body.clientId === "string" ? body.clientId.trim().slice(0, 80) : "";
         if (!clientId) throw new ChatError(400, "clientId is required.");
         const threadId =
           typeof body.threadId === "string" && body.threadId.trim() ? body.threadId.trim() : null;
         options.push.setActiveThread(ctx.person.id, clientId, threadId);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/agents": {
@@ -574,11 +565,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/agents/:id": {
-      GET: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
-        return json(summary(agent));
-      }),
+      GET: api((req, _server, ctx) => json(summary(ownAgent(req.params.id!, ctx)))),
       PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
@@ -591,9 +578,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
       }),
-      DELETE: api(async (req, _server, ctx) => {
+      DELETE: noContentApi(async (req, ctx) => {
         const id = req.params.id!;
-        if (!options.agents.get(id, ctx.person.id)) throw new AgentNotFoundError(id);
+        ownAgent(id, ctx);
         options.connections.removeForAgent(id, ctx.person.id);
         await chat.deleteThreadsOf(id, ctx.person.id);
         options.scheduler.deleteTasksForAgent(id, ctx.person.id);
@@ -603,7 +590,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.mcpConnections.removeAgent(ctx.person.id, id);
         options.agents.remove(id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/agents/:id/avatar": {
@@ -638,10 +624,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         return json(options.apps.rename(ownAgent(req.params.id!, ctx), req.params.slug!, body.name));
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.apps.delete(ownAgent(req.params.id!, ctx), req.params.slug!);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.apps.delete(ownAgent(req.params.id!, ctx), req.params.slug!)),
     },
     "/api/agents/:id/apps/:slug/source": {
       GET: api((req, _server, ctx) => json(found(options.apps.source(ownAgent(req.params.id!, ctx), req.params.slug!)))),
@@ -673,10 +656,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         return json(options.apps.putRecord(ownAgent(id!, ctx), slug!, collection, recordId, body.data));
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const { id, slug, collection, recordId } = req.params;
         options.apps.deleteRecord(ownAgent(id!, ctx), slug!, collection, recordId);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/agents/:id/apps/:slug/versions": {
@@ -701,10 +683,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => json(chat.getFeed(req.params.id!, ctx.person.id))),
     },
     "/api/agents/:id/feed/clear": {
-      POST: api(async (req, _server, ctx) => {
-        await chat.clearFeed(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      POST: noContentApi((req, ctx) => chat.clearFeed(req.params.id!, ctx.person.id)),
     },
     "/api/agents/:id/connections": {
       GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
@@ -730,20 +709,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(
           options.connections.update(
             req.params.id!,
-            {
-              ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
-              ...(typeof body.deliverScheduled === "boolean" ? { deliverScheduled: body.deliverScheduled } : {}),
-              ...(typeof body.botToken === "string" ? { botToken: body.botToken } : {}),
-              ...(typeof body.appToken === "string" ? { appToken: body.appToken } : {}),
-            },
+            pickFields(body, { enabled: "boolean", deliverScheduled: "boolean", botToken: "string", appToken: "string" }),
             ctx.person.id,
           ),
         );
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.connections.delete(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.connections.delete(req.params.id!, ctx.person.id)),
     },
     "/api/connections/:id/relink": {
       POST: api((req, _server, ctx) => json(options.connections.relink(req.params.id!, ctx.person.id))),
@@ -757,8 +728,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/artifacts": {
       GET: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const agent = ownAgent(req.params.id!, ctx);
         const delivered = options.store.listArtifactsForAgent(agent.id, ctx.person.id);
         const { files: workspace, truncated } = listWorkspaceFiles(agent.id, agent.workspace);
         return json({
@@ -771,31 +741,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/workspace": {
       GET: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
-        const rawPath = url.searchParams.get("path") ?? "";
-        let resolved;
-        try {
-          resolved = resolveWorkspaceFile(agent.workspace, rawPath);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
-        }
-        return fileResponse(url, resolved);
+        return fileResponse(url, inWorkspace(() => resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "")));
       }),
-      DELETE: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
-        const url = new URL(req.url);
-        const rawPath = url.searchParams.get("path") ?? "";
-        try {
-          removeWorkspaceFile(agent.workspace, rawPath);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
-        }
-        return new Response(null, { status: 204 });
+      DELETE: noContentApi((req, ctx) => {
+        const agent = ownAgent(req.params.id!, ctx);
+        inWorkspace(() => removeWorkspaceFile(agent.workspace, new URL(req.url).searchParams.get("path") ?? ""));
       }),
     },
     "/api/skills": {
@@ -846,12 +798,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "skills.changed" }, ctx.person.id);
         return json(skill);
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         options.skills.remove(ctx.person.id, req.params.name!);
         options.agents.removeSkillFromAll(ctx.person.id, req.params.name!);
         bus.publish({ type: "skills.changed" }, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/memories/:id": {
@@ -859,22 +810,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const input = readUpdateMemory(await readJson(req));
         return json(options.memory.updateEntry(req.params.id!, input, ctx.person.id));
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.memory.deleteEntry(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.memory.deleteEntry(req.params.id!, ctx.person.id)),
     },
     "/api/memories/:id/approve": {
       POST: api(async (req, _server, ctx) => {
-        const input = readApproveMemory(await readJson(req));
+        const input = readUpdateMemory(await readJson(req));
         return json(options.memory.approveProposal(req.params.id!, input, ctx.person.id));
       }),
     },
     "/api/memories/:id/reject": {
-      POST: api((req, _server, ctx) => {
-        options.memory.rejectProposal(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      POST: noContentApi((req, ctx) => options.memory.rejectProposal(req.params.id!, ctx.person.id)),
     },
     "/api/secrets": {
       GET: api((_req, _server, ctx) => json(options.secrets.listSummaries(ctx.person.id))),
@@ -897,49 +842,27 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/secrets/:key": {
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const removed = options.secrets.delete(req.params.key!, ctx.person.id);
         if (!removed) throw new ChatError(404, "That secret does not exist.");
         bus.publish({ type: "secrets.changed" }, ctx.person.id);
-        return new Response(null, { status: 204 });
       }),
     },
-    "/api/requests/:id/approve": {
-      POST: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.approve(req.params.id!, note, ctx.person.id));
-      }),
-    },
-    "/api/requests/:id/reject": {
-      POST: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.reject(req.params.id!, note, ctx.person.id));
-      }),
-    },
+    "/api/requests/:id/approve": { POST: answerRequest("approve") },
+    "/api/requests/:id/reject": { POST: answerRequest("reject") },
     "/api/requests/:id/submit": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        const rawValues = body.values;
-        if (typeof rawValues !== "object" || rawValues === null || Array.isArray(rawValues)) {
-          throw new ChatError(400, "Include a values object mapping field names to strings.");
-        }
+        if (!isRecord(body.values)) throw new ChatError(400, "Include a values object mapping field names to strings.");
         const values: Record<string, string> = {};
-        for (const [key, val] of Object.entries(rawValues as Record<string, unknown>)) {
+        for (const [key, val] of Object.entries(body.values)) {
           if (typeof val !== "string") throw new ChatError(400, `Field "${key}" must be a string.`);
           values[key] = val;
         }
         return json(options.requests.submitSecrets(req.params.id!, values, ctx.person.id));
       }),
     },
-    "/api/requests/:id/cancel": {
-      POST: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.cancel(req.params.id!, note, ctx.person.id));
-      }),
-    },
+    "/api/requests/:id/cancel": { POST: answerRequest("cancel") },
     "/api/integrations": {
       GET: api((req, _server, ctx) => json({ google: options.google.getStatus(requestOrigin(req), ctx.person.id) })),
     },
@@ -960,10 +883,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (req, _server, ctx) => json(await options.mcpConnections.refresh(ctx.person.id, req.params.id!, req.signal))),
     },
     "/api/integrations/mcp/:id": {
-      DELETE: api((req, _server, ctx) => {
-        options.mcpConnections.disconnect(ctx.person.id, req.params.id!);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.mcpConnections.disconnect(ctx.person.id, req.params.id!)),
     },
     "/api/agents/:id/mcp": {
       GET: api((req, _server, ctx) => json(options.mcpConnections.grants(ctx.person.id, ownAgent(req.params.id!, ctx).id))),
@@ -1040,10 +960,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const input = readUpdateTask(await readJson(req));
         return json(options.scheduler.updateTask(req.params.id!, input, Date.now(), ctx.person.id));
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.scheduler.deleteTask(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.scheduler.deleteTask(req.params.id!, ctx.person.id)),
     },
     "/api/tasks/:id/run": {
       POST: api(async (req, _server, ctx) => json(await options.scheduler.runNow(req.params.id!, Date.now(), ctx.person.id), 201)),
@@ -1099,12 +1016,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "harnesses.changed" });
         return json(configured);
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const id = modelProviderForEdit(ctx, req.params.id!);
         options.providerSettings.clear(id);
         if (id === "local") chat.resetSessionsForHarness(id);
         bus.publish({ type: "harnesses.changed" });
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/threads": {
@@ -1123,13 +1039,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/threads/:id": {
       GET: api((req, _server, ctx) => json(chat.getThread(req.params.id!, ctx.person.id))),
-      PATCH: api(async (req, _server, ctx) => {
-        return json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id));
-      }),
-      DELETE: api(async (req, _server, ctx) => {
-        await chat.deleteThread(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      PATCH: api(async (req, _server, ctx) => json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id))),
+      DELETE: noContentApi((req, ctx) => chat.deleteThread(req.params.id!, ctx.person.id)),
     },
     "/api/threads/:id/messages": {
       GET: api((req, _server, ctx) => {
@@ -1196,10 +1107,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (req, _server, ctx) => json(await chat.compact(req.params.id!, ctx.person.id))),
     },
     "/api/threads/:id/interrupt": {
-      POST: api((req, _server, ctx) => {
-        chat.interrupt(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      POST: noContentApi((req, ctx) => chat.interrupt(req.params.id!, ctx.person.id)),
     },
     "/api/mcp": {
       POST: publicApi(async (req, server) => {
@@ -1265,30 +1173,19 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 
   function readAgentEdit(body: Record<string, unknown>, ctx: AuthContext): AgentEdit {
     const edit: AgentEdit = {};
-    if (body.name !== undefined) {
-      if (typeof body.name !== "string") throw new ChatError(400, "The name must be text.");
-      edit.name = body.name;
-    }
+    readField(body, edit, "name", isText, "The name must be text.");
     if (body.harness !== undefined) {
       if (typeof body.harness !== "string") throw new ChatError(400, "The harness must be text.");
       chat.checkHarness(body.harness, null);
       edit.harness = body.harness;
     }
-    const model = readModel(body.model);
-    if (model !== undefined) edit.model = model;
-    const effort = readEffort(body.effort);
-    if (effort !== undefined) edit.effort = effort;
-    const fast = readFast(body.fast);
-    if (fast !== undefined) edit.fast = fast;
+    Object.assign(edit, readModelSettings(body));
     if (body.network !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to change command networking.");
       if (typeof body.network !== "boolean") throw new ChatError(400, "Network access must be true or false.");
       edit.network = body.network;
     }
-    if (body.instructions !== undefined) {
-      if (typeof body.instructions !== "string") throw new ChatError(400, "The instructions must be text.");
-      edit.instructions = body.instructions;
-    }
+    readField(body, edit, "instructions", isText, "The instructions must be text.");
     if (body.memory !== undefined) {
       edit.memory = readMemorySettingsPatch(body.memory);
     }
@@ -1300,16 +1197,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       if (!avatar) throw new ChatError(400, "That avatar is not valid.");
       edit.avatar = avatar;
     }
-    if (body.voice !== undefined) {
-      if (!isLocalSpeechVoice(body.voice)) throw new ChatError(400, "Unknown local speech voice.");
-      edit.voice = body.voice;
-    }
-    if (body.skills !== undefined) {
-      if (!Array.isArray(body.skills) || !body.skills.every((name) => typeof name === "string")) {
-        throw new ChatError(400, "Skills must be a list of skill names.");
-      }
-      edit.skills = body.skills;
-    }
+    readField(body, edit, "voice", isLocalSpeechVoice, "Unknown local speech voice.");
+    readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;
   }
 
@@ -1381,6 +1270,16 @@ function pagePreviewResponse(html: string): Response {
         "x-dns-prefetch-control": "off",
       },
     }));
+}
+
+/** Runs a workspace file operation, and turns its error into a 404 for a missing file or a 400. */
+function inWorkspace<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
+  }
 }
 
 /** A value that an app route found, or a 404. */
@@ -1506,48 +1405,24 @@ function readCreateMemory(body: Record<string, unknown>): CreateMemoryRequest {
 
 function readUpdateMemory(body: Record<string, unknown>): UpdateMemoryRequest {
   const patch: UpdateMemoryRequest = {};
-  if (body.block !== undefined) {
-    if (!isMemoryBlock(body.block)) throw new ChatError(400, 'Block must be "notes" or "profile".');
-    patch.block = body.block;
-  }
-  if (body.text !== undefined) {
-    if (typeof body.text !== "string") throw new ChatError(400, "Memory text must be a string.");
-    patch.text = body.text;
-  }
+  readField(body, patch, "block", isMemoryBlock, 'Block must be "notes" or "profile".');
+  readField(body, patch, "text", isText, "Memory text must be a string.");
   return patch;
 }
 
-function readApproveMemory(body: Record<string, unknown>): ApproveMemoryRequest {
-  return readUpdateMemory(body);
-}
-
 function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new ChatError(400, "Memory settings must be an object.");
-  }
-  const value = raw as Record<string, unknown>;
+  if (!isRecord(raw)) throw new ChatError(400, "Memory settings must be an object.");
   const patch: Partial<AgentMemorySettings> = {};
-  if (value.notesLimit !== undefined) {
-    if (typeof value.notesLimit !== "number") throw new ChatError(400, "notesLimit must be a number.");
-    patch.notesLimit = value.notesLimit;
-  }
-  if (value.profileLimit !== undefined) {
-    if (typeof value.profileLimit !== "number") throw new ChatError(400, "profileLimit must be a number.");
-    patch.profileLimit = value.profileLimit;
-  }
-  if (value.nudgeInterval !== undefined) {
-    if (typeof value.nudgeInterval !== "number") throw new ChatError(400, "nudgeInterval must be a number.");
-    patch.nudgeInterval = value.nudgeInterval;
+  for (const key of ["notesLimit", "profileLimit", "nudgeInterval"] as const) {
+    readField(raw, patch, key, (limit) => typeof limit === "number", `${key} must be a number.`);
   }
   return patch;
 }
 
 function readToolsPatch(raw: unknown): Partial<Record<SkishesToolId, boolean>> {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new ChatError(400, "Tools must be an object mapping tool IDs to true or false.");
-  }
+  if (!isRecord(raw)) throw new ChatError(400, "Tools must be an object mapping tool IDs to true or false.");
   const patch: Partial<Record<SkishesToolId, boolean>> = {};
-  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [key, val] of Object.entries(raw)) {
     if (!isSkishesToolId(key)) throw new ChatError(400, `Unknown Skishes tool "${key}".`);
     if (typeof val !== "boolean") throw new ChatError(400, `Tool "${key}" must be true or false.`);
     patch[key] = val;
@@ -1563,61 +1438,22 @@ function readCreateTask(body: Record<string, unknown>): CreateScheduledTaskReque
   if (!prompt.trim() && !patch.script) {
     throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
   }
-  return {
-    name: body.name,
-    prompt,
-    ...(patch.script !== undefined ? { script: patch.script } : {}),
-    schedule: patch.schedule,
-    ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
-    ...(patch.harness !== undefined ? { harness: patch.harness } : {}),
-    ...(patch.model !== undefined ? { model: patch.model } : {}),
-    ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
-    ...(patch.fast !== undefined ? { fast: patch.fast } : {}),
-    ...(patch.reporting !== undefined ? { reporting: patch.reporting } : {}),
-  };
+  // The patch holds only the fields that the request sent, so the spread adds no others.
+  return { name: body.name, prompt, ...patch, schedule: patch.schedule };
 }
 
 function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskRequest {
   const patch: UpdateScheduledTaskRequest = {};
-  if (body.name !== undefined) {
-    if (typeof body.name !== "string") throw new ChatError(400, "The task name must be text.");
-    patch.name = body.name;
-  }
-  if (body.prompt !== undefined) {
-    if (typeof body.prompt !== "string") throw new ChatError(400, "The task prompt must be text.");
-    patch.prompt = body.prompt;
-  }
-  if (body.script !== undefined) {
-    if (body.script !== null && typeof body.script !== "string") {
-      throw new ChatError(400, "The task script must be text or null.");
-    }
-    patch.script = body.script;
-  }
+  readField(body, patch, "name", isText, "The task name must be text.");
+  readField(body, patch, "prompt", isText, "The task prompt must be text.");
+  readField(body, patch, "script", isTextOrNull, "The task script must be text or null.");
   if (body.schedule !== undefined) {
     patch.schedule = body.schedule as UpdateScheduledTaskRequest["schedule"];
   }
-  if (body.enabled !== undefined) {
-    if (typeof body.enabled !== "boolean") throw new ChatError(400, "Enabled must be true or false.");
-    patch.enabled = body.enabled;
-  }
-  if (body.harness !== undefined) {
-    if (body.harness !== null && typeof body.harness !== "string") {
-      throw new ChatError(400, "The harness must be text or null.");
-    }
-    patch.harness = body.harness;
-  }
-  const model = readModel(body.model);
-  if (model !== undefined) patch.model = model;
-  const effort = readEffort(body.effort);
-  if (effort !== undefined) patch.effort = effort;
-  const fast = readFast(body.fast);
-  if (fast !== undefined) patch.fast = fast;
-  if (body.reporting !== undefined) {
-    if (body.reporting !== "always" && body.reporting !== "when-needed") {
-      throw new ChatError(400, 'Reporting must be "always" or "when-needed".');
-    }
-    patch.reporting = body.reporting;
-  }
+  readField(body, patch, "enabled", isFlag, "Enabled must be true or false.");
+  readField(body, patch, "harness", isTextOrNull, "The harness must be text or null.");
+  Object.assign(patch, readModelSettings(body));
+  readField(body, patch, "reporting", (value) => value === "always" || value === "when-needed", 'Reporting must be "always" or "when-needed".');
   return patch;
 }
 
@@ -1638,10 +1474,7 @@ function readThreadPatch(body: Record<string, unknown>): UpdateThreadRequest {
     }
     patch.title = title;
   }
-  if (body.settled !== undefined) {
-    if (typeof body.settled !== "boolean") throw new ChatError(400, "Settled must be true or false.");
-    patch.settled = body.settled;
-  }
+  readField(body, patch, "settled", isFlag, "Settled must be true or false.");
   return patch;
 }
 
@@ -1666,16 +1499,20 @@ function readSkillText(body: Record<string, unknown>): string {
   return body.content;
 }
 
-/** Reads an uploaded skill folder: "file" fields, each with a "path" field in the same order. */
-async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
+/** Reads a multipart form, or rejects the request with `wrongType` when it sends another type of body. */
+async function readForm(req: Request, wrongType: string): Promise<Awaited<ReturnType<Request["formData"]>>> {
   const type = req.headers.get("content-type") ?? "";
-  if (!type.toLowerCase().includes("multipart/form-data")) throw new ChatError(400, "Upload skill files as multipart/form-data.");
-  let form: Awaited<ReturnType<Request["formData"]>>;
+  if (!type.toLowerCase().includes("multipart/form-data")) throw new ChatError(400, wrongType);
   try {
-    form = await req.formData();
+    return await req.formData();
   } catch {
     throw new ChatError(400, "Could not read the uploaded form data.");
   }
+}
+
+/** Reads an uploaded skill folder: "file" fields, each with a "path" field in the same order. */
+async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
+  const form = await readForm(req, "Upload skill files as multipart/form-data.");
   const files = form.getAll("file");
   const paths = form.getAll("path");
   if (files.length === 0 || files.length !== paths.length) throw new ChatError(400, 'Send each "file" with a "path" field.');
@@ -1687,17 +1524,7 @@ async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
 }
 
 async function readUploadedFile(req: Request): Promise<{ name: string; mimeType: string | null; bytes: Uint8Array }> {
-  const type = req.headers.get("content-type") ?? "";
-  if (!type.toLowerCase().includes("multipart/form-data")) {
-    throw new ChatError(400, "Upload files as multipart/form-data.");
-  }
-  let file: unknown;
-  try {
-    const form = await req.formData();
-    file = form.get("file");
-  } catch {
-    throw new ChatError(400, "Could not read the uploaded form data.");
-  }
+  const file = (await readForm(req, "Upload files as multipart/form-data.")).get("file");
   if (!(file instanceof File)) {
     throw new ChatError(400, 'Include a file in the "file" form field.');
   }
@@ -1706,24 +1533,51 @@ async function readUploadedFile(req: Request): Promise<{ name: string; mimeType:
 }
 
 /** Reads the harness, model, reasoning level, and fast mode that a conversation asks for. */
-function readChoice(body: Record<string, unknown>): {
-  harness?: string;
-  model?: string | null;
-  effort?: string | null;
-  fast?: boolean;
-} {
-  if (body.harness !== undefined && typeof body.harness !== "string") {
-    throw new ChatError(400, "The harness must be text.");
-  }
-  const choice: { harness?: string; model?: string | null; effort?: string | null; fast?: boolean } = {};
-  if (typeof body.harness === "string") choice.harness = body.harness;
+function readChoice(body: Record<string, unknown>): ModelSettings & { harness?: string } {
+  const choice: { harness?: string } = {};
+  readField(body, choice, "harness", isText, "The harness must be text.");
+  return Object.assign(choice, readModelSettings(body));
+}
+
+type ModelSettings = { model?: string | null; effort?: string | null; fast?: boolean };
+
+/** Reads the optional model, reasoning level, and fast mode of a request. */
+function readModelSettings(body: Record<string, unknown>): ModelSettings {
   const model = readModel(body.model);
-  if (model !== undefined) choice.model = model;
   const effort = readEffort(body.effort);
-  if (effort !== undefined) choice.effort = effort;
   const fast = readFast(body.fast);
-  if (fast !== undefined) choice.fast = fast;
-  return choice;
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+    ...(fast !== undefined ? { fast } : {}),
+  };
+}
+
+/** The fields of a request body that have the type that `types` names, such as the text fields of an optional edit. */
+function pickFields<S extends Record<string, "string" | "boolean">>(
+  body: Record<string, unknown>,
+  types: S,
+): { [K in keyof S]?: S[K] extends "string" ? string : boolean } {
+  return Object.fromEntries(Object.entries(types).filter(([key, type]) => typeof body[key] === type).map(([key]) => [key, body[key]])) as never;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === "string";
+const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
+const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
+
+/** Copies an optional field of a request into `patch`, and rejects the request when `valid` does not accept it. */
+function readField<T, K extends keyof T & string>(
+  body: Record<string, unknown>,
+  patch: T,
+  key: K,
+  valid: (value: unknown) => boolean,
+  message: string,
+): void {
+  if (body[key] === undefined) return;
+  if (!valid(body[key])) throw new ChatError(400, message);
+  patch[key] = body[key] as T[K];
 }
 
 /** Reads an optional reasoning level, such as "high", or null for the model's default. */
@@ -1747,62 +1601,23 @@ function readEnabled(body: Record<string, unknown>): boolean {
 
 function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesRequest {
   const patch: UpdatePreferencesRequest = {};
-  if (body.theme !== undefined) {
-    if (!isThemePreference(body.theme)) {
-      throw new ChatError(400, 'Theme must be "system", "light", or "dark".');
-    }
-    patch.theme = body.theme;
-  }
-  if (body.palette !== undefined) {
-    if (!isPalette(body.palette)) {
-      throw new ChatError(400, `Palette must be one of: ${PALETTES.join(", ")}.`);
-    }
-    patch.palette = body.palette;
-  }
-  if (body.avatarAccent !== undefined) {
-    if (typeof body.avatarAccent !== "boolean") throw new ChatError(400, "avatarAccent must be true or false.");
-    patch.avatarAccent = body.avatarAccent;
-  }
-  if (body.font !== undefined) {
-    if (!isFontPreference(body.font)) {
-      throw new ChatError(400, "Unknown font.");
-    }
-    patch.font = body.font;
-  }
-  if (body.sidebarThreads !== undefined) {
-    if (typeof body.sidebarThreads !== "boolean") {
-      throw new ChatError(400, "sidebarThreads must be true or false.");
-    }
-    patch.sidebarThreads = body.sidebarThreads;
-  }
-  if (body.contextStats !== undefined) {
-    if (typeof body.contextStats !== "boolean") {
-      throw new ChatError(400, "contextStats must be true or false.");
-    }
-    patch.contextStats = body.contextStats;
-  }
-  if (body.localVoice !== undefined) {
-    if (typeof body.localVoice !== "boolean") throw new ChatError(400, "localVoice must be true or false.");
-    patch.localVoice = body.localVoice;
-  }
-  if (body.voiceInterruption !== undefined) {
-    if (!isVoiceInterruption(body.voiceInterruption)) throw new ChatError(400, "voiceInterruption must be \"speech\" or \"tap\".");
-    patch.voiceInterruption = body.voiceInterruption;
-  }
-  if (body.voiceProgress !== undefined) {
-    if (typeof body.voiceProgress !== "boolean") throw new ChatError(400, "voiceProgress must be true or false.");
-    patch.voiceProgress = body.voiceProgress;
-  }
-  if (body.confetti !== undefined) {
-    if (typeof body.confetti !== "boolean") throw new ChatError(400, "confetti must be true or false.");
-    patch.confetti = body.confetti;
-  }
-  if (body.confettiIntensity !== undefined) {
-    if (!isConfettiIntensity(body.confettiIntensity)) {
-      throw new ChatError(400, `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`);
-    }
-    patch.confettiIntensity = body.confettiIntensity;
-  }
+  readField(body, patch, "theme", isThemePreference, 'Theme must be "system", "light", or "dark".');
+  readField(body, patch, "palette", isPalette, `Palette must be one of: ${PALETTES.join(", ")}.`);
+  readField(body, patch, "avatarAccent", isFlag, "avatarAccent must be true or false.");
+  readField(body, patch, "font", isFontPreference, "Unknown font.");
+  readField(body, patch, "sidebarThreads", isFlag, "sidebarThreads must be true or false.");
+  readField(body, patch, "contextStats", isFlag, "contextStats must be true or false.");
+  readField(body, patch, "localVoice", isFlag, "localVoice must be true or false.");
+  readField(body, patch, "voiceInterruption", isVoiceInterruption, "voiceInterruption must be \"speech\" or \"tap\".");
+  readField(body, patch, "voiceProgress", isFlag, "voiceProgress must be true or false.");
+  readField(body, patch, "confetti", isFlag, "confetti must be true or false.");
+  readField(
+    body,
+    patch,
+    "confettiIntensity",
+    isConfettiIntensity,
+    `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
+  );
   if (body.newAgentModel !== undefined) {
     const value = body.newAgentModel;
     if (value === null) {
@@ -1846,10 +1661,7 @@ function parseGoogleServices(raw: unknown): GoogleServiceId[] {
 
 function readCompactionSettings(body: Record<string, unknown>): CompactionSettingsPatch {
   const patch: CompactionSettingsPatch = {};
-  if (body.enabled !== undefined) {
-    if (typeof body.enabled !== "boolean") throw new ChatError(400, "enabled must be true or false.");
-    patch.enabled = body.enabled;
-  }
+  readField(body, patch, "enabled", isFlag, "enabled must be true or false.");
   const whole = (value: unknown, range: { min: number; max: number }, what: string) => {
     if (typeof value !== "number" || !Number.isInteger(value) || value < range.min || value > range.max) {
       throw new ChatError(400, `${what} must be a whole number from ${range.min.toLocaleString("en-US")} to ${range.max.toLocaleString("en-US")}.`);
@@ -1889,10 +1701,8 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   const text = await req.text();
   if (!text) return {};
   const value: unknown = JSON.parse(text);
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ChatError(400, "The request body must be a JSON object.");
-  }
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw new ChatError(400, "The request body must be a JSON object.");
+  return value;
 }
 
 function json(body: unknown, status = 200, headers?: Record<string, string>): Response {

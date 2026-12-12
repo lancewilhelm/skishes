@@ -1,6 +1,7 @@
 import { DEFAULT_SPEECH_VOICE, type LocalSpeechVoice, type Message } from "@skishes/protocol";
 import { api, getState } from "./store.ts";
-import { openMicrophone, type Playback } from "./voice-microphone.ts";
+import type { Playback } from "./voice-gate.ts";
+import { openMicrophone } from "./voice-microphone.ts";
 import { isEcho, isStopRequest, progressPhrase, ReplyReader, spokenText } from "./voice-speech.ts";
 
 export type CallStatus =
@@ -76,14 +77,10 @@ export class LocalVoiceCall {
       onSpeech: (overPlayback) => {
         this.recording = true;
         this.cue?.controller.abort();
-        if (overPlayback) {
-          // Pause the agent until the transcript shows whether this was the person or an echo.
-          this.pausePlayback();
-          this.onStatus("Listening");
-        } else {
-          this.stopPlayback();
-          this.onStatus("Listening");
-        }
+        // Over the agent, pause it until the transcript shows whether this was the person or an echo.
+        if (overPlayback) this.pausePlayback();
+        else this.stopPlayback();
+        this.onStatus("Listening");
       },
       onUtterance: (audio, overPlayback) => void this.transcribe(audio, overPlayback).catch((error) => this.fail(error)),
       onEnded: () => this.fail(new Error("The microphone disconnected. Start the call again.")),
@@ -159,7 +156,7 @@ export class LocalVoiceCall {
     this.onStatus("Transcribing");
     try {
       const text = (await api.transcribeVoice(audio, this.lifetime.signal)).trim();
-      if (overPlayback && isEcho(text, this.recentSpeech())) {
+      if (overPlayback && isEcho(text, this.heard.map((item) => item.text).join(" "))) {
         this.microphone?.heardEcho();
         this.resumePlayback();
         if (this.reply?.playing) this.onStatus("Speaking");
@@ -356,9 +353,6 @@ export class LocalVoiceCall {
     this.heard = [...this.heard.filter((item) => now - item.at < 30_000), { text, at: now }];
   }
 
-  private recentSpeech(): string {
-    return this.heard.map((item) => item.text).join(" ");
-  }
 
   private stopPlayback(): void {
     this.reply?.speech.abort();

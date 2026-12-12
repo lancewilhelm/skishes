@@ -618,10 +618,7 @@ export interface UpdateMemoryRequest {
   text?: string;
 }
 
-export interface ApproveMemoryRequest {
-  block?: MemoryBlock;
-  text?: string;
-}
+export type ApproveMemoryRequest = UpdateMemoryRequest;
 
 export interface AgentSummary {
   id: string;
@@ -805,13 +802,6 @@ export interface LoginStart {
   url: string;
   /** A code to enter on that page, for a device-code sign-in. */
   code?: string;
-}
-
-export interface SendMessageRequest {
-  text: string;
-  voiceCallId?: string;
-  /** Pending attachment IDs uploaded to this thread to attach to the user message. */
-  attachmentIds?: string[];
 }
 
 export interface SendMessageResponse {

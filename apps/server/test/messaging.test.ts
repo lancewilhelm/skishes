@@ -1,11 +1,7 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, spyOn, test } from "bun:test";
 import { SkishesClient, type ConnectionSummary, type ThreadSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { FakeDiscord } from "./fixtures/fake-discord.ts";
@@ -17,11 +13,7 @@ const SLACK_APP_TOKEN = "xapp-test-app";
 const PERSON = "111";
 const STRANGER = "999";
 
-const cleanups: Array<() => Promise<void> | void> = [];
-
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+const { defer, start: startHost } = testHosts();
 
 /** A turn that asks the person to approve one action, then says how it was answered. */
 class ApprovingHarness extends FakeHarness {
@@ -63,11 +55,9 @@ class LongHarness extends FakeHarness {
 function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
   const discord = new FakeDiscord({ token: DISCORD_TOKEN, heartbeatMs: 200 });
   const slack = new FakeSlack({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN });
-  const home = mkdtempSync(join(tmpdir(), "skishes-messaging-"));
-  const app = createTestApp({
-    paths: resolvePaths({ SKISHES_HOME: home }),
-    hostname: "127.0.0.1",
-    port: 0,
+  defer(() => discord.stop());
+  defer(() => slack.stop());
+  const { app, client } = startHost({
     harnessOverride: "fake",
     harnesses: [harness],
     discordApiBase: discord.apiBase,
@@ -75,8 +65,6 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
     messagingEditIntervalMs: 40,
   });
   if (harness instanceof ApprovingHarness) harness.app = app;
-  cleanups.push(() => discord.stop(), () => slack.stop(), () => app.stop());
-  const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
   return { app, client, discord, slack, harness };
 }
 
@@ -139,7 +127,7 @@ describe("linking a bot to one person", () => {
     const ctx = start();
     const logs: string[] = [];
     const log = spyOn(console, "log").mockImplementation((...args: unknown[]) => void logs.push(args.join(" ")));
-    cleanups.push(() => log.mockRestore());
+    defer(() => log.mockRestore());
     const created = await connectDiscord(ctx);
     expect(created).toMatchObject({ platform: "discord", enabled: true, linkedUserId: null, deliverScheduled: false });
     expect(created.linkCode).toMatch(/^link-/);

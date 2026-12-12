@@ -4,6 +4,16 @@ import { useDismiss } from "../hooks.ts";
 import { reactToMessage } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
+/** The reaction on a message, which reads "You reacted" when `mine` is set. */
+export function ReactionBadge({ reaction, mine = false }: { reaction: string | null | undefined; mine?: boolean }) {
+  if (!reaction) return null;
+  return (
+    <span className="reaction-badge" role="img" aria-label={`${mine ? "You reacted" : "Reacted"} ${reaction}`}>
+      {reaction}
+    </span>
+  );
+}
+
 /**
  * A message's reaction and copy actions. With a mouse or keyboard they sit in a footer that
  * hover reveals. On a touch screen, a long press on the message sets `menuOpen`, and they open

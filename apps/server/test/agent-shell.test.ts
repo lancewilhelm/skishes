@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AgentShell } from "../src/agent-shell.ts";
 import { resolvePath, runTool, type ToolContext } from "../src/harness/chatgpt/tools.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
+import { testHosts } from "./fixtures/test-app.ts";
+
+const { defer, tempHome } = testHosts();
 
 const CONFINED = TEST_SCRIPT_RUNNER.kind === "mac-sandbox" || TEST_SCRIPT_RUNNER.kind === "bubblewrap";
 
 function makeFolders() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "skishes-shell-test-")));
+  const root = realpathSync(tempHome());
   const workspace = join(root, "workspace");
   const home = join(root, "home");
   mkdirSync(workspace);
@@ -18,28 +20,24 @@ function makeFolders() {
 
 describe("AgentShell output spilling and tempMount access", () => {
   test.if(CONFINED)("does not create a spill file when output fits inside head + tail", async () => {
-    const { root, workspace, home } = makeFolders();
+    const { workspace, home } = makeFolders();
     const shell = new AgentShell(
       TEST_SCRIPT_RUNNER,
       { workspace, home, writable: [], network: false },
       undefined,
       { headChars: 100, tailChars: 50 },
     );
-    try {
-      const result = await shell.run("printf 'short output\\n'", {
-        timeoutMs: 5_000,
-        signal: new AbortController().signal,
-      });
-      expect(result.exitCode).toBe(0);
-      expect(result.output).toBe("short output\n");
-      expect(result.spilledOutputPath).toBeUndefined();
-      // Bubblewrap can leave mount point directories inside the turn temp folder.
-      const files = readdirSync(shell.paths().temp, { withFileTypes: true }).filter((entry) => !entry.isDirectory());
-      expect(files).toEqual([]);
-    } finally {
-      shell.close();
-      rmSync(root, { recursive: true, force: true });
-    }
+    defer(() => shell.close());
+    const result = await shell.run("printf 'short output\\n'", {
+      timeoutMs: 5_000,
+      signal: new AbortController().signal,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toBe("short output\n");
+    expect(result.spilledOutputPath).toBeUndefined();
+    // Bubblewrap can leave mount point directories inside the turn temp folder.
+    const files = readdirSync(shell.paths().temp, { withFileTypes: true }).filter((entry) => !entry.isDirectory());
+    expect(files).toEqual([]);
   });
 
   test.if(CONFINED)("spills truncated output into the turn temp folder, lets read_file and search_files read the omitted middle, and deletes temp on close", async () => {
@@ -97,33 +95,29 @@ describe("AgentShell output spilling and tempMount access", () => {
   });
 
   test.if(CONFINED)("caps spilled output file size at maxSpillBytes and notes the cap", async () => {
-    const { root, workspace, home } = makeFolders();
+    const { workspace, home } = makeFolders();
     const shell = new AgentShell(
       TEST_SCRIPT_RUNNER,
       { workspace, home, writable: [], network: false },
       undefined,
       { headChars: 40, tailChars: 40, maxSpillBytes: 256 },
     );
-    try {
-      const result = await shell.run(
-        "i=1; while [ $i -le 100 ]; do printf '0123456789\\n'; i=$((i+1)); done",
-        { timeoutMs: 5_000, signal: new AbortController().signal },
-      );
-      expect(result.exitCode).toBe(0);
-      expect(result.spilledOutputPath).toBeDefined();
-      expect(result.output).toContain("first 256 bytes saved to");
-      const hostFile = join(shell.paths().temp, basename(result.spilledOutputPath!));
-      expect(statSync(hostFile).size).toBeLessThanOrEqual(256);
-      expect(statSync(hostFile).size).toBeGreaterThan(0);
-    } finally {
-      shell.close();
-      rmSync(root, { recursive: true, force: true });
-    }
+    defer(() => shell.close());
+    const result = await shell.run(
+      "i=1; while [ $i -le 100 ]; do printf '0123456789\\n'; i=$((i+1)); done",
+      { timeoutMs: 5_000, signal: new AbortController().signal },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.spilledOutputPath).toBeDefined();
+    expect(result.output).toContain("first 256 bytes saved to");
+    const hostFile = join(shell.paths().temp, basename(result.spilledOutputPath!));
+    expect(statSync(hostFile).size).toBeLessThanOrEqual(256);
+    expect(statSync(hostFile).size).toBeGreaterThan(0);
   });
 
   test.if(CONFINED)("preserves multibyte UTF-8 across head boundaries and cannot be tricked by pre-created symlinks", async () => {
-    const { root, workspace, home } = makeFolders();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "skishes-spill-target-")));
+    const { workspace, home } = makeFolders();
+    const outside = realpathSync(tempHome());
     const victim = join(outside, "victim.txt");
     writeFileSync(victim, "untouched");
     const shell = new AgentShell(
@@ -132,100 +126,87 @@ describe("AgentShell output spilling and tempMount access", () => {
       undefined,
       { headChars: 5, tailChars: 5 },
     );
-    try {
-      const result = await shell.run(
-        `ln -s '${victim}' "$TMPDIR/command-1.txt" 2>/dev/null || true; printf 'abcd😀efghijklmnopqrstuvwxyz'`,
-        { timeoutMs: 5_000, signal: new AbortController().signal },
-      );
-      expect(result.exitCode).toBe(0);
-      expect(readFileSync(victim, "utf8")).toBe("untouched");
-      expect(result.spilledOutputPath).toBeDefined();
-      const hostFile = join(shell.paths().temp, basename(result.spilledOutputPath!));
-      const spilled = readFileSync(hostFile, "utf8");
-      expect(spilled).toBe("abcd😀efghijklmnopqrstuvwxyz");
-      expect(spilled).not.toContain("\uFFFD");
+    defer(() => shell.close());
+    const result = await shell.run(
+      `ln -s '${victim}' "$TMPDIR/command-1.txt" 2>/dev/null || true; printf 'abcd😀efghijklmnopqrstuvwxyz'`,
+      { timeoutMs: 5_000, signal: new AbortController().signal },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(victim, "utf8")).toBe("untouched");
+    expect(result.spilledOutputPath).toBeDefined();
+    const hostFile = join(shell.paths().temp, basename(result.spilledOutputPath!));
+    const spilled = readFileSync(hostFile, "utf8");
+    expect(spilled).toBe("abcd😀efghijklmnopqrstuvwxyz");
+    expect(spilled).not.toContain("\uFFFD");
 
-      const cappedShell = new AgentShell(
-        TEST_SCRIPT_RUNNER,
-        { workspace, home, writable: [], network: false },
-        undefined,
-        { headChars: 4, tailChars: 4, maxSpillBytes: 10 },
-      );
-      try {
-        const splitResult = await cappedShell.run(
-          "printf '123456789\\360\\237'; sleep 0.05; printf '\\230\\200abcdefghijkl'",
-          { timeoutMs: 5_000, signal: new AbortController().signal },
-        );
-        expect(splitResult.exitCode).toBe(0);
-        expect(splitResult.spilledOutputPath).toBeDefined();
-        const splitHostFile = join(cappedShell.paths().temp, basename(splitResult.spilledOutputPath!));
-        const decoded = readFileSync(splitHostFile, "utf8");
-        expect(decoded).toBe("123456789");
-        expect(decoded).not.toContain("\uFFFD");
+    const cappedShell = new AgentShell(
+      TEST_SCRIPT_RUNNER,
+      { workspace, home, writable: [], network: false },
+      undefined,
+      { headChars: 4, tailChars: 4, maxSpillBytes: 10 },
+    );
+    defer(() => cappedShell.close());
+    const splitResult = await cappedShell.run(
+      "printf '123456789\\360\\237'; sleep 0.05; printf '\\230\\200abcdefghijkl'",
+      { timeoutMs: 5_000, signal: new AbortController().signal },
+    );
+    expect(splitResult.exitCode).toBe(0);
+    expect(splitResult.spilledOutputPath).toBeDefined();
+    const splitHostFile = join(cappedShell.paths().temp, basename(splitResult.spilledOutputPath!));
+    const decoded = readFileSync(splitHostFile, "utf8");
+    expect(decoded).toBe("123456789");
+    expect(decoded).not.toContain("\uFFFD");
 
-        const timedOutPartial = await cappedShell.run(
-          "printf '123456789\\360'; sleep 5",
-          { timeoutMs: 120, signal: new AbortController().signal },
-        );
-        expect(timedOutPartial.timedOut).toBe(true);
-        expect(timedOutPartial.spilledOutputPath).toBeDefined();
-        const timedOutBytes = readFileSync(join(cappedShell.paths().temp, basename(timedOutPartial.spilledOutputPath!)));
-        expect(new TextDecoder("utf-8", { fatal: true }).decode(timedOutBytes)).toBe("123456789");
-      } finally {
-        cappedShell.close();
-      }
-    } finally {
-      shell.close();
-      rmSync(outside, { recursive: true, force: true });
-      rmSync(root, { recursive: true, force: true });
-    }
+    const timedOutPartial = await cappedShell.run(
+      "printf '123456789\\360'; sleep 5",
+      { timeoutMs: 120, signal: new AbortController().signal },
+    );
+    expect(timedOutPartial.timedOut).toBe(true);
+    expect(timedOutPartial.spilledOutputPath).toBeDefined();
+    const timedOutBytes = readFileSync(join(cappedShell.paths().temp, basename(timedOutPartial.spilledOutputPath!)));
+    expect(new TextDecoder("utf-8", { fatal: true }).decode(timedOutBytes)).toBe("123456789");
   });
 
   test("maps /tmp to tempDir when tempMount is set and blocks traversal and symlink escapes", async () => {
-    const { root, workspace, home } = makeFolders();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), "skishes-outside-")));
+    const { workspace, home } = makeFolders();
+    const outside = realpathSync(tempHome());
     const shell = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [], network: false });
-    try {
-      const folders = shell.paths();
-      writeFileSync(join(folders.temp, "command-1.txt"), "alpha\nmiddle-secret\nomega\n");
-      writeFileSync(join(outside, "host-secret.txt"), "do-not-read");
-      symlinkSync(outside, join(folders.temp, "escape-link"));
+    defer(() => shell.close());
+    const folders = shell.paths();
+    writeFileSync(join(folders.temp, "command-1.txt"), "alpha\nmiddle-secret\nomega\n");
+    writeFileSync(join(outside, "host-secret.txt"), "do-not-read");
+    symlinkSync(outside, join(folders.temp, "escape-link"));
 
-      const context: ToolContext = {
-        shell,
-        roots: [folders.workspace, folders.home, folders.temp],
-        home: folders.home,
-        tempDir: folders.temp,
-        tempMount: "/tmp",
-        signal: new AbortController().signal,
-      };
+    const context: ToolContext = {
+      shell,
+      roots: [folders.workspace, folders.home, folders.temp],
+      home: folders.home,
+      tempDir: folders.temp,
+      tempMount: "/tmp",
+      signal: new AbortController().signal,
+    };
 
-      expect(resolvePath(context, "/tmp/command-1.txt")).toBe(join(folders.temp, "command-1.txt"));
-      const read = await runTool("read_file", { path: "/tmp/command-1.txt", offset: 2, limit: 1 }, context);
-      expect(read).toEqual({ output: "2|middle-secret\n(3 lines in all. Continue with offset 3.)", failed: false });
+    expect(resolvePath(context, "/tmp/command-1.txt")).toBe(join(folders.temp, "command-1.txt"));
+    const read = await runTool("read_file", { path: "/tmp/command-1.txt", offset: 2, limit: 1 }, context);
+    expect(read).toEqual({ output: "2|middle-secret\n(3 lines in all. Continue with offset 3.)", failed: false });
 
-      const searched = await runTool("search_files", { pattern: "middle-secret", path: "/tmp/command-1.txt" }, context);
-      expect(searched.failed).toBe(false);
-      expect(searched.output).toBe("/tmp/command-1.txt:2:middle-secret");
-      const roundTripped = await runTool("read_file", { path: searched.output.split(":")[0]!, offset: 2, limit: 1 }, context);
-      expect(roundTripped.failed).toBe(false);
-      expect(roundTripped.output).toContain("middle-secret");
+    const searched = await runTool("search_files", { pattern: "middle-secret", path: "/tmp/command-1.txt" }, context);
+    expect(searched.failed).toBe(false);
+    expect(searched.output).toBe("/tmp/command-1.txt:2:middle-secret");
+    const roundTripped = await runTool("read_file", { path: searched.output.split(":")[0]!, offset: 2, limit: 1 }, context);
+    expect(roundTripped.failed).toBe(false);
+    expect(roundTripped.output).toContain("middle-secret");
 
-      const largeSpill = join(folders.temp, "big-spill.txt");
-      writeFileSync(largeSpill, `${"a".repeat(2_200_000)}\nneedle-in-large-spill\n`);
-      const largeSearch = await runTool("search_files", { pattern: "needle-in-large-spill", path: "/tmp/big-spill.txt" }, context);
-      expect(largeSearch.failed).toBe(false);
-      expect(largeSearch.output).toBe("/tmp/big-spill.txt:2:needle-in-large-spill");
+    const largeSpill = join(folders.temp, "big-spill.txt");
+    writeFileSync(largeSpill, `${"a".repeat(2_200_000)}\nneedle-in-large-spill\n`);
+    const largeSearch = await runTool("search_files", { pattern: "needle-in-large-spill", path: "/tmp/big-spill.txt" }, context);
+    expect(largeSearch.failed).toBe(false);
+    expect(largeSearch.output).toBe("/tmp/big-spill.txt:2:needle-in-large-spill");
 
-      for (const badPath of ["/tmp/../etc/passwd", "/tmp/../../etc/passwd", "/tmp/escape-link/host-secret.txt"]) {
-        const res = await runTool("read_file", { path: badPath }, context);
-        expect(res.failed).toBe(true);
-        expect(res.output).toContain("is outside the folders that you can use");
-      }
-    } finally {
-      shell.close();
-      rmSync(outside, { recursive: true, force: true });
-      rmSync(root, { recursive: true, force: true });
+    for (const badPath of ["/tmp/../etc/passwd", "/tmp/../../etc/passwd", "/tmp/escape-link/host-secret.txt"]) {
+      const res = await runTool("read_file", { path: badPath }, context);
+      expect(res.failed).toBe(true);
+      expect(res.output).toContain("is outside the folders that you can use");
     }
   });
 });

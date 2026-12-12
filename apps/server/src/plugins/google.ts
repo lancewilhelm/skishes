@@ -76,7 +76,6 @@ interface StoredTokens {
 }
 
 interface PendingOAuthState {
-  state: string;
   personId: string;
   codeVerifier: string;
   redirectUri: string;
@@ -134,15 +133,7 @@ export class GoogleAccount {
   } {
     const ownId = this.options.secrets.getValue(GOOGLE_CLIENT_ID_KEY, personId);
     const ownSecret = this.options.secrets.getValue(GOOGLE_CLIENT_SECRET_KEY, personId);
-    if (ownId && ownSecret) {
-      return {
-        clientId: ownId,
-        clientSecret: ownSecret,
-        usingSharedClient: false,
-        hasOwnCredentials: true,
-      };
-    }
-    if (personId !== DEFAULT_PERSON_ID) {
+    if (!(ownId && ownSecret) && personId !== DEFAULT_PERSON_ID) {
       const sharedId = this.options.secrets.getValue(GOOGLE_CLIENT_ID_KEY, DEFAULT_PERSON_ID);
       const sharedSecret = this.options.secrets.getValue(GOOGLE_CLIENT_SECRET_KEY, DEFAULT_PERSON_ID);
       if (sharedId && sharedSecret) {
@@ -250,7 +241,6 @@ export class GoogleAccount {
     const scopes = [...new Set(services.flatMap((service) => GOOGLE_SERVICE_SCOPES[service]))];
 
     this.pendingStates.set(state, {
-      state,
       personId,
       codeVerifier,
       redirectUri,
@@ -309,26 +299,16 @@ export class GoogleAccount {
       throw new ChatError(409, "Google OAuth credentials were removed before sign-in finished.");
     }
 
-    const tokenRes = await this.fetchImpl(this.endpoints.token, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: pending.redirectUri,
-        grant_type: "authorization_code",
-        code_verifier: pending.codeVerifier,
-      }).toString(),
+    const { res: tokenRes, body: tokenBody } = await this.postToken({
+      code,
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: pending.redirectUri,
+      grant_type: "authorization_code",
+      code_verifier: pending.codeVerifier,
     });
-    const tokenBody = (await tokenRes.json().catch(() => ({}))) as Record<string, unknown>;
     if (!tokenRes.ok || typeof tokenBody.access_token !== "string") {
-      const msg =
-        typeof tokenBody.error_description === "string"
-          ? tokenBody.error_description
-          : typeof tokenBody.error === "string"
-            ? tokenBody.error
-            : `Token exchange failed (${tokenRes.status}).`;
+      const msg = oauthError(tokenBody, `Token exchange failed (${tokenRes.status}).`);
       throw new ChatError(502, `Google rejected the OAuth code: ${msg}`);
     }
 
@@ -450,8 +430,7 @@ export class GoogleAccount {
     if (Date.now() < tokens.expiresAt - 60_000 && tokens.accessToken) {
       return tokens.accessToken;
     }
-    const refreshed = await this.refreshAccessToken(tokens, personId);
-    return refreshed.accessToken;
+    return (await this.refreshAccessToken(tokens, personId)).accessToken;
   }
 
   private async refreshAccessToken(current: StoredTokens, personId: string): Promise<StoredTokens> {
@@ -464,17 +443,12 @@ export class GoogleAccount {
         throw new ChatError(409, "Google OAuth credentials are missing. Re-save them in Settings → Integrations.");
       }
 
-      const res = await this.fetchImpl(this.endpoints.token, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          client_id: clientId,
-          client_secret: clientSecret,
-          refresh_token: current.refreshToken,
-          grant_type: "refresh_token",
-        }).toString(),
+      const { res, body } = await this.postToken({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: current.refreshToken,
+        grant_type: "refresh_token",
       });
-      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (this.generationOf(personId) !== generation) {
         throw new ChatError(409, "Google was disconnected or reconnected while this request was running. Try again.");
       }
@@ -488,12 +462,7 @@ export class GoogleAccount {
             "Your Google authorization expired or was revoked. Reconnect Google in Settings → Integrations.",
           );
         }
-        const msg =
-          typeof body.error_description === "string"
-            ? body.error_description
-            : typeof body.error === "string"
-              ? body.error
-              : `Token refresh failed (${res.status}).`;
+        const msg = oauthError(body, `Token refresh failed (${res.status}).`);
         throw new ChatError(502, `Could not refresh the Google token: ${msg}`);
       }
 
@@ -513,6 +482,16 @@ export class GoogleAccount {
     } finally {
       if (this.refreshing.get(personId) === promise) this.refreshing.delete(personId);
     }
+  }
+
+  /** Posts a form to Google's token endpoint, and returns the response with its JSON body. */
+  private async postToken(form: Record<string, string>): Promise<{ res: Response; body: Record<string, unknown> }> {
+    const res = await this.fetchImpl(this.endpoints.token, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(form).toString(),
+    });
+    return { res, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
   }
 
   private generationOf(personId: string): number {
@@ -585,10 +564,17 @@ export class GoogleAccount {
   }
 }
 
+/** Google's error text from a token response, or `fallback`. */
+function oauthError(body: Record<string, unknown>, fallback: string): string {
+  return typeof body.error_description === "string"
+    ? body.error_description
+    : typeof body.error === "string"
+      ? body.error
+      : fallback;
+}
+
 function randomBase64Url(numBytes: number): string {
-  const bytes = new Uint8Array(numBytes);
-  crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString("base64url");
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(numBytes))).toString("base64url");
 }
 
 function sha256Base64Url(input: string): string {

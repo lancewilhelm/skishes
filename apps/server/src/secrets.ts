@@ -24,7 +24,6 @@ interface SecretsFile {
 }
 
 interface EphemeralSecret {
-  ref: string;
   personId: string;
   threadId: string;
   label: string;
@@ -69,18 +68,9 @@ export class SecretStore {
 
   /** Returns safe metadata for every saved secret belonging to a person. Never returns plaintext values. */
   listSummaries(personId = DEFAULT_PERSON_ID): SecretSummary[] {
-    const data = this.readFile();
-    const bucket = data.people[personId] ?? {};
-    return Object.values(bucket)
+    return Object.values(this.readFile().people[personId] ?? {})
       .map(toSummary)
       .sort((a, b) => a.key.localeCompare(b.key));
-  }
-
-  /** Checks whether a named secret exists for a person without returning its value. */
-  has(key: string, personId = DEFAULT_PERSON_ID): boolean {
-    if (!isValidSecretKey(key)) return false;
-    const data = this.readFile();
-    return Boolean(data.people[personId]?.[key]);
   }
 
   /**
@@ -89,8 +79,7 @@ export class SecretStore {
    */
   getValue(key: string, personId = DEFAULT_PERSON_ID): string | null {
     if (!isValidSecretKey(key)) return null;
-    const data = this.readFile();
-    return data.people[personId]?.[key]?.value ?? null;
+    return this.readFile().people[personId]?.[key]?.value ?? null;
   }
 
   /** Saves or updates a named secret for a person and returns its safe metadata summary. */
@@ -181,13 +170,8 @@ export class SecretStore {
   ): string {
     this.pruneExpired();
     const value = normalizeSecretValue(input.value);
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    let hex = "";
-    for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
-    const ref = `skishes_sec_${hex}`;
+    const ref = `skishes_sec_${Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("hex")}`;
     this.ephemeral.set(ref, {
-      ref,
       personId,
       threadId: input.threadId,
       label: input.label.trim() || "Secret",
@@ -204,8 +188,7 @@ export class SecretStore {
   redeemEphemeralRef(ref: string, threadId: string, personId = DEFAULT_PERSON_ID): string | null {
     this.pruneExpired();
     const entry = this.ephemeral.get(ref);
-    if (!entry) return null;
-    if (entry.threadId !== threadId || entry.personId !== personId) return null;
+    if (!entry || entry.threadId !== threadId || entry.personId !== personId) return null;
     this.ephemeral.delete(ref);
     return entry.value;
   }

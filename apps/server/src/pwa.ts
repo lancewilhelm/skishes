@@ -198,6 +198,16 @@ self.addEventListener("fetch", (event) => {
 });
 `;
 
+/** Each icon route, with its file and content type. */
+const ICONS: [route: string, path: string, contentType: string][] = [
+  ["/icons/icon.svg", iconSvgPath, "image/svg+xml; charset=utf-8"],
+  ["/icons/icon-192.png", icon192Path, "image/png"],
+  ["/icons/icon-512.png", icon512Path, "image/png"],
+  ["/icons/icon-maskable-512.png", iconMaskable512Path, "image/png"],
+  ["/icons/apple-touch-icon.png", appleTouchIconPath, "image/png"],
+  ["/apple-touch-icon.png", appleTouchIconPath, "image/png"],
+];
+
 function iconResponse(filePath: string, contentType: string): Response {
   return new Response(Bun.file(filePath), {
     headers: {
@@ -229,23 +239,6 @@ export function pwaRoutes(): Record<string, { GET: () => Response }> {
           },
         }),
     },
-    "/icons/icon.svg": {
-      GET: () => iconResponse(iconSvgPath, "image/svg+xml; charset=utf-8"),
-    },
-    "/icons/icon-192.png": {
-      GET: () => iconResponse(icon192Path, "image/png"),
-    },
-    "/icons/icon-512.png": {
-      GET: () => iconResponse(icon512Path, "image/png"),
-    },
-    "/icons/icon-maskable-512.png": {
-      GET: () => iconResponse(iconMaskable512Path, "image/png"),
-    },
-    "/icons/apple-touch-icon.png": {
-      GET: () => iconResponse(appleTouchIconPath, "image/png"),
-    },
-    "/apple-touch-icon.png": {
-      GET: () => iconResponse(appleTouchIconPath, "image/png"),
-    },
+    ...Object.fromEntries(ICONS.map(([route, path, contentType]) => [route, { GET: () => iconResponse(path, contentType) }])),
   };
 }

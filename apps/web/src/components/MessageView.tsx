@@ -7,11 +7,12 @@ import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
+import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
-import { MessageActions } from "./MessageActions.tsx";
+import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { useStore } from "../store.ts";
@@ -44,8 +45,7 @@ export const MessageView = memo(function MessageView({
     if (scheduledTrigger) {
       return <ScheduledTriggerMessage message={message} />;
     }
-    if (message.fromAgentId) return <AgentSentMessage message={message} agentId={message.fromAgentId} />;
-    return <UserMessage message={message} />;
+    return <UserMessage message={message} agentId={message.fromAgentId} />;
   }
   if (saysNothing(message) && !proposals?.length && !requests?.length) return null;
   return <AssistantMessage message={message} proposals={proposals} requests={requests} speaker={agentChat} />;
@@ -70,48 +70,28 @@ function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
   );
 }
 
-/** A message that another agent sent in a thread that it started, on the left with its avatar. */
-function AgentSentMessage({ message, agentId }: { message: Message; agentId: string }) {
+/**
+ * A message from the person, on the right, or one that another agent (`agentId`) sent in a
+ * thread that it started, on the left with its avatar.
+ */
+function UserMessage({ message, agentId }: { message: Message; agentId?: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
-  return (
-    <div className="message agent-sent" {...longPress}>
-      <Speaker message={message} agentId={agentId} />
-      <div className="agent-sent-content">
-        {message.text && (
-          <div className="bubble">
-            <MessageText text={message.text} />
-          </div>
-        )}
-        {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
-        {message.reaction && (
-          <span className="reaction-badge" role="img" aria-label={`Reacted ${message.reaction}`}>
-            {message.reaction}
-          </span>
-        )}
-      </div>
-      <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
-    </div>
+  const attachments = message.attachments.length > 0 && (
+    <Attachments attachments={message.attachments} align={agentId ? "left" : "right"} />
   );
-}
-
-function UserMessage({ message }: { message: Message }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const longPress = useLongPress(() => setMenuOpen(true));
   return (
-    <div className="message user" {...longPress}>
-      <div className="user-content">
-        {message.attachments.length > 0 && <Attachments attachments={message.attachments} align="right" />}
+    <div className={agentId ? "message agent-sent" : "message user"} {...longPress}>
+      {agentId && <Speaker message={message} agentId={agentId} />}
+      <div className={agentId ? "agent-sent-content" : "user-content"}>
+        {!agentId && attachments}
         {message.text && (
           <div className="bubble">
             <MessageText text={message.text} />
           </div>
         )}
-        {message.reaction && (
-          <span className="reaction-badge" role="img" aria-label={`Reacted ${message.reaction}`}>
-            {message.reaction}
-          </span>
-        )}
+        {agentId && attachments}
+        <ReactionBadge reaction={message.reaction} />
       </div>
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
@@ -268,11 +248,7 @@ function AssistantMessage({
   );
 
   // The person's reaction sits on the first block of text, or on the answer when it has none.
-  const reaction = message.reaction ? (
-    <span className="reaction-badge" role="img" aria-label={`You reacted ${message.reaction}`}>
-      {message.reaction}
-    </span>
-  ) : null;
+  const reaction = message.reaction ? <ReactionBadge reaction={message.reaction} mine /> : null;
   const reactionBlock = blocks.findIndex((block) => block.kind === "markdown");
 
   return (
@@ -321,12 +297,7 @@ function AssistantMessage({
           ))}
         </div>
       )}
-      {message.status === "failed" && (
-        <div className="notice error">
-          <Icon name="alert" size={16} />
-          <span>{message.error ?? "Skishes could not answer."}</span>
-        </div>
-      )}
+      {message.status === "failed" && <ErrorNotice error={message.error ?? "Skishes could not answer."} />}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
       {reactionBlock === -1 && reaction}
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />

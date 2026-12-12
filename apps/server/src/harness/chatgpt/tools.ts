@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity } from "@skishes/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
-import { describeSkishesTool, firstLine, hostOf, truncate } from "../activities.ts";
+import { describeSkishesTool, firstLine, hostOf, namedTitle, titlesFor, truncate, type NamedTitles } from "../activities.ts";
 
 // The tools of Skishes' agent loop. The names and arguments follow Hermes Agent's core tools,
 // so that models see what they already know. Commands run in the agent's sandbox. File
@@ -112,6 +112,16 @@ export const TOOLS = [
 
 class ToolError extends Error {}
 
+/** Step titles for the loop's own tools that name one argument. */
+const CALL_TITLES: Record<string, NamedTitles> = {
+  web_search: ["search", "query", "Searching the web for %", "Searching the web", "Searched the web: %", "Searched the web"],
+  terminal: ["command", "command", "Running %", "Running a command", "Ran %", "Ran a command"],
+  read_file: ["file", "path", "Reading %", "Reading a file", "Read %", "Read a file"],
+  write_file: ["file", "path", "Writing %", "Writing a file", "Wrote %", "Wrote a file"],
+  patch: ["file", "path", "Editing %", "Editing a file", "Edited %", "Edited a file"],
+  search_files: ["search", "pattern", "Searching files for %", "Searching files", "Searched files: %", "Searched files"],
+};
+
 /** The kind and title of a step while it runs or after it finishes. */
 export function describeCall(
   name: string,
@@ -120,65 +130,19 @@ export function describeCall(
 ): Pick<Activity, "kind" | "title"> {
   const running = phase === "running";
   const text = (key: string) => (typeof args[key] === "string" ? (args[key] as string).trim() : "");
-  const file = basename(text("path"));
-  switch (name) {
-    case "web_search": {
-      const query = text("query");
-      return {
-        kind: "search",
-        title: running
-          ? (query ? `Searching the web for ${firstLine(query)}` : "Searching the web")
-          : (query ? `Searched the web: ${firstLine(query)}` : "Searched the web"),
-      };
-    }
-    case "web_fetch": {
-      const firstUrl = Array.isArray(args.urls)
-        ? args.urls.find((url): url is string => typeof url === "string" && URL.parse(url.trim()) !== null)?.trim()
-        : undefined;
-      const host = firstUrl ? hostOf(firstUrl) : "";
-      return {
-        kind: "search",
-        title: running
-          ? (host ? `Reading ${host}` : "Reading a web page")
-          : (host ? `Read ${host}` : "Read a web page"),
-      };
-    }
-    case "terminal": {
-      const cmd = text("command");
-      return {
-        kind: "command",
-        title: running
-          ? (cmd ? `Running ${firstLine(cmd)}` : "Running a command")
-          : (cmd ? `Ran ${firstLine(cmd)}` : "Ran a command"),
-      };
-    }
-    case "read_file":
-      return {
-        kind: "file",
-        title: running ? (file ? `Reading ${file}` : "Reading a file") : `Read ${file || "a file"}`,
-      };
-    case "write_file":
-      return {
-        kind: "file",
-        title: running ? (file ? `Writing ${file}` : "Writing a file") : `Wrote ${file || "a file"}`,
-      };
-    case "patch":
-      return {
-        kind: "file",
-        title: running ? (file ? `Editing ${file}` : "Editing a file") : `Edited ${file || "a file"}`,
-      };
-    case "search_files": {
-      const pat = text("pattern");
-      return {
-        kind: "search",
-        title: running
-          ? (pat ? `Searching files for ${firstLine(pat)}` : "Searching files")
-          : (pat ? `Searched files: ${firstLine(pat)}` : "Searched files"),
-      };
-    }
-    default:
-      return describeSkishesTool(name, args, phase) ?? { kind: "tool", title: running ? `Using ${name}` : `Used ${name}` };
+  const titles = titlesFor(CALL_TITLES, name);
+  if (titles) {
+    const value = text(titles[1]);
+    return namedTitle(titles, titles[1] === "path" ? basename(value) : firstLine(value), running);
   }
+  if (name === "web_fetch") {
+    const firstUrl = Array.isArray(args.urls)
+      ? args.urls.find((url): url is string => typeof url === "string" && URL.parse(url.trim()) !== null)?.trim()
+      : undefined;
+    const host = firstUrl ? hostOf(firstUrl) : "";
+    return namedTitle(["search", "urls", "Reading %", "Reading a web page", "Read %", "Read a web page"], host, running);
+  }
+  return describeSkishesTool(name, args, phase) ?? { kind: "tool", title: running ? `Using ${name}` : `Used ${name}` };
 }
 
 /** Parses a call's arguments. Returns an error message instead when they are not a JSON object. */

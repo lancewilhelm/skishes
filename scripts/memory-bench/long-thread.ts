@@ -13,7 +13,7 @@
 
 import { existsSync } from "node:fs";
 import type { Bench, TurnResult } from "./skishes.ts";
-import { createAgent, judgeYes, newThreadTurn, retryRateLimit, backoffMs, sendAndWait } from "./skishes.ts";
+import { createAgent, judgeRubric, newThreadTurn, retryRateLimit, backoffMs, sendAndWait } from "./skishes.ts";
 import type { LmeQuestion } from "./longmemeval.ts";
 
 const OPENING = [
@@ -194,10 +194,7 @@ export async function runLongThread(
 }
 
 async function gradeProbe(bench: Bench, probe: { question: string; rubric: string }, answer: string): Promise<boolean> {
-  return (await judgeYes(
-    bench,
-    `I will give you a question that a person asked their personal assistant, a rubric, and the assistant's response. Answer yes if the response satisfies the rubric. Otherwise, answer no.\n\nQuestion: ${probe.question}\n\nRubric: ${probe.rubric}\n\nResponse: ${answer}\n\nDoes the response satisfy the rubric? Answer yes or no only.`,
-  )).label;
+  return (await judgeRubric(bench, probe.question, probe.rubric, answer)).label;
 }
 
 /**

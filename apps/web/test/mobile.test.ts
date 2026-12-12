@@ -15,30 +15,9 @@ import {
   visibleConversationId,
 } from "../src/mobile.ts";
 import { type AgentRow, sidebarModel } from "../src/sidebar.ts";
+import { makeAgent, makeThread as baseThread } from "./fixtures/records.ts";
 
-function makeThread(overrides: Partial<ThreadSummary> & { id: string }): ThreadSummary {
-  return {
-    title: overrides.id,
-    agentId: "rio",
-    harness: "chatgpt",
-    model: null,
-    effort: null,
-    fast: false,
-    source: "chat",
-    taskId: null,
-    app: null,
-    settledAt: null,
-    status: "idle",
-    runningSince: null,
-    createdAt: 0,
-    updatedAt: 0,
-    ...overrides,
-  };
-}
-
-function makeAgent(id: string, name = id): AgentSummary {
-  return { id, name } as AgentSummary;
-}
+const makeThread = (overrides: Partial<ThreadSummary> & { id: string }) => baseThread({ agentId: "rio", ...overrides });
 
 function makeApp(agentId: string, slug: string, updatedAt: number, name = slug): AppSummary {
   return { agentId, slug, name, version: 1, updatedAt };

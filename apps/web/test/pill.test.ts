@@ -4,44 +4,28 @@ import { formatChatPillLabel } from "../src/pill.ts";
 const formatEffort = (effort: string) =>
   effort === "xhigh" ? "Extra high" : effort.charAt(0).toUpperCase() + effort.slice(1);
 
+const chatgpt = {
+  harnessId: "codex",
+  harness: { label: "ChatGPT" },
+  info: {
+    id: "gpt-6.2-sol",
+    name: "GPT-6.2-Sol",
+    isDefault: true,
+    efforts: ["low", "medium", "high", "xhigh"],
+    defaultEffort: "low",
+    fast: true,
+  },
+  formatEffort,
+};
+
 describe("formatChatPillLabel", () => {
   test("shows default model and default effort without Standard speed when fast is off", () => {
-    const label = formatChatPillLabel({
-      harnessId: "codex",
-      harness: { label: "ChatGPT" },
-      info: {
-        id: "gpt-6.2-sol",
-        name: "GPT-6.2-Sol",
-        isDefault: true,
-        efforts: ["low", "medium", "high", "xhigh"],
-        defaultEffort: "low",
-        fast: true,
-      },
-      model: null,
-      effort: null,
-      fast: false,
-      formatEffort,
-    });
+    const label = formatChatPillLabel({ ...chatgpt, model: null, effort: null, fast: false });
     expect(label).toBe("GPT-6.2-Sol · Low");
   });
 
   test("shows explicit effort and Fast speed when selected", () => {
-    const label = formatChatPillLabel({
-      harnessId: "codex",
-      harness: { label: "ChatGPT" },
-      info: {
-        id: "gpt-6.2-sol",
-        name: "GPT-6.2-Sol",
-        isDefault: true,
-        efforts: ["low", "medium", "high", "xhigh"],
-        defaultEffort: "low",
-        fast: true,
-      },
-      model: "gpt-6.2-sol",
-      effort: "xhigh",
-      fast: true,
-      formatEffort,
-    });
+    const label = formatChatPillLabel({ ...chatgpt, model: "gpt-6.2-sol", effort: "xhigh", fast: true });
     expect(label).toBe("GPT-6.2-Sol · Extra high · Fast");
   });
 

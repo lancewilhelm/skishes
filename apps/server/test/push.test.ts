@@ -1,17 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { SkishesClient } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { type AppOptions } from "../src/app.ts";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { buildVapidAuthHeader, encryptWebPushPayload, generateVapidKeyPair } from "../src/push.ts";
 
-const tempDirs: string[] = [];
-const apps: App[] = [];
+const { apps, start } = testHosts();
+
+/** Starts a host on the fake model, in `home` or in a new folder. */
+function startPushApp(options: Partial<AppOptions> = {}, home?: string) {
+  return start({ harnesses: [new FakeHarness()], harnessOverride: "fake", ...options }, home);
+}
 
 interface CapturedPush {
   url: string;
@@ -19,10 +19,19 @@ interface CapturedPush {
   body: Uint8Array;
 }
 
-function makeTempPaths() {
-  const home = mkdtempSync(join(tmpdir(), "skishes-push-"));
-  tempDirs.push(home);
-  return resolvePaths({ SKISHES_HOME: home });
+/** A push service that records each delivery and answers with the status that `status` returns. */
+function capturePushes(sent: CapturedPush[], status = () => 201) {
+  return async (input: string, init?: RequestInit) => {
+    const headers: Record<string, string> = {};
+    if (init?.headers && typeof init.headers === "object" && !Array.isArray(init.headers)) {
+      for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+        headers[k.toLowerCase()] = v;
+      }
+    }
+    const body = init?.body instanceof Uint8Array ? init.body : new Uint8Array();
+    sent.push({ url: input, headers, body });
+    return new Response(null, { status: status() });
+  };
 }
 
 function makeSubscriberKeys() {
@@ -70,15 +79,6 @@ function decryptAes128Gcm(
   expect(decrypted[end]).toBe(0x02);
   return decrypted.subarray(0, end).toString("utf8");
 }
-
-afterEach(async () => {
-  while (apps.length > 0) {
-    await apps.pop()!.stop();
-  }
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
-});
 
 describe("Slice 6b: Web Push cryptography (RFC 8291 + RFC 8292)", () => {
   test("encryptWebPushPayload produces valid aes128gcm that decrypts back to the original payload", () => {
@@ -139,32 +139,14 @@ describe("Slice 6b: Web Push cryptography (RFC 8291 + RFC 8292)", () => {
 
 describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup", () => {
   test("persists host VAPID keys outside user secrets, sends encrypted test pushes, and prunes 410 endpoints", async () => {
-    const paths = makeTempPaths();
     const sent: CapturedPush[] = [];
     let nextStatus = 201;
 
-    const app = createTestApp({
-      paths,
-      hostname: "127.0.0.1",
-      port: 0,
+    const { app, home, client } = startPushApp({
       publicUrl: "https://mac-mini.tail12345.ts.net",
-      harnesses: [new FakeHarness()],
-      harnessOverride: "fake",
-      pushFetch: async (input, init) => {
-        const headers: Record<string, string> = {};
-        if (init?.headers && typeof init.headers === "object" && !Array.isArray(init.headers)) {
-          for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
-            headers[k.toLowerCase()] = v;
-          }
-        }
-        const body = init?.body instanceof Uint8Array ? init.body : new Uint8Array();
-        sent.push({ url: input, headers, body });
-        return new Response(null, { status: nextStatus });
-      },
+      pushFetch: capturePushes(sent, () => nextStatus),
     });
-    apps.push(app);
 
-    const client = new SkishesClient(app.url.origin);
     const initial = await client.pushStatus();
     expect(initial.vapidPublicKey.length).toBeGreaterThan(60);
     expect(initial.preferences).toEqual({ scheduled: true, approvals: true, replies: false });
@@ -210,27 +192,14 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await app.stop();
     apps.pop();
 
-    const restarted = createTestApp({
-      paths,
-      hostname: "127.0.0.1",
-      port: 0,
-      harnesses: [new FakeHarness()],
-      harnessOverride: "fake",
-    });
-    apps.push(restarted);
-    const restartedStatus = await new SkishesClient(restarted.url.origin).pushStatus();
+    const restartedStatus = await startPushApp({}, home).client.pushStatus();
     expect(restartedStatus.vapidPublicKey).toBe(savedVapidKey);
   });
 
   test("sends pushes only to browser push services, never follows a redirect, and gives up on a slow service", async () => {
     const contacted: string[] = [];
     let service: "ok" | "redirect" | "hang" = "ok";
-    const app = createTestApp({
-      paths: makeTempPaths(),
-      hostname: "127.0.0.1",
-      port: 0,
-      harnesses: [new FakeHarness()],
-      harnessOverride: "fake",
+    const { app, client } = startPushApp({
       pushTimeoutMs: 100,
       // Behaves like fetch: it follows a redirect unless the caller says not to.
       pushFetch: async (input, init) => {
@@ -246,8 +215,6 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
         return new Response(null, { status: 201 });
       },
     });
-    apps.push(app);
-    const client = new SkishesClient(app.url.origin);
     const keys = makeSubscriberKeys();
 
     for (const endpoint of [
@@ -288,31 +255,14 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
   });
 
   test("delivers scheduled, reply, and approval pushes strictly to the owning person according to preferences", async () => {
-    const paths = makeTempPaths();
     const sent: CapturedPush[] = [];
 
-    const app = createTestApp({
-      paths,
-      hostname: "127.0.0.1",
-      port: 0,
+    const { app, client: ownerClient } = startPushApp({
       harnesses: [new FakeHarness({ delayMs: 5 })],
-      harnessOverride: "fake",
-      pushFetch: async (input, init) => {
-        const headers: Record<string, string> = {};
-        if (init?.headers && typeof init.headers === "object" && !Array.isArray(init.headers)) {
-          for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
-            headers[k.toLowerCase()] = v;
-          }
-        }
-        const body = init?.body instanceof Uint8Array ? init.body : new Uint8Array();
-        sent.push({ url: input, headers, body });
-        return new Response(null, { status: 201 });
-      },
+      pushFetch: capturePushes(sent),
     });
-    apps.push(app);
 
     // Enable auth and add a second household member.
-    const ownerClient = new SkishesClient(app.url.origin);
     await ownerClient.updateAccount({ newPassword: "owner-strong-password" });
     const ownerLogin = await ownerClient.login({
       username: "owner",

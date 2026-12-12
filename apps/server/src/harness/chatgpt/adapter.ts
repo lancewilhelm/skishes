@@ -11,13 +11,12 @@ import {
   summaryInput,
   summaryPartsFromLoopItems,
 } from "../../compaction.ts";
-import { VERSION } from "../../config.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
-import { AnswerText, describeError, reasoningTitle, showsAsStep } from "../activities.ts";
+import { AnswerText, reasoningTitle, showsAsStep } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
-import type { ChatGptAuth, Credentials } from "./auth.ts";
+import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
@@ -344,8 +343,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const maxRounds = this.maxRounds;
       let continuations = 0;
       let continuingText = false;
-      let strippedImagesThisTurn = false;
-      let strippedReasoningThisTurn = false;
+      const strippedThisTurn = new Set<"strip_images" | "strip_reasoning">();
       let overflowCompactions = 0;
       let reactedThisTurn = false;
       let emptyReplies = 0;
@@ -431,23 +429,15 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                   ? "compact_overflow"
                   : "fail";
             if (!emittedThisAttempt) {
-              if (action === "strip_images" && !strippedImagesThisTurn) {
-                const cleanedSaved = stripImageReferences(candidateSaved);
-                const cleanedTurn = stripImageReferences(candidateTurn);
+              if ((action === "strip_images" || action === "strip_reasoning") && !strippedThisTurn.has(action)) {
+                const strip = action === "strip_images" ? stripImageReferences : stripReasoningItems;
+                const cleanedSaved = strip(candidateSaved);
+                const cleanedTurn = strip(candidateTurn);
                 if (cleanedSaved.removed + cleanedTurn.removed > 0) {
-                  strippedImagesThisTurn = true;
+                  strippedThisTurn.add(action);
                   pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
-                  submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
-                  inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
-                  modelRequest.input = await inputWithImages(inputItems, images);
-                  continue;
-                }
-              } else if (action === "strip_reasoning" && !strippedReasoningThisTurn) {
-                const cleanedSaved = stripReasoningItems(candidateSaved);
-                const cleanedTurn = stripReasoningItems(candidateTurn);
-                if (cleanedSaved.removed + cleanedTurn.removed > 0) {
-                  strippedReasoningThisTurn = true;
-                  pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
+                  // Stripping images keeps every item in place, so the request keeps its position.
+                  if (action === "strip_images") submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
                   inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
                   modelRequest.input = await inputWithImages(inputItems, images);
                   continue;
@@ -780,27 +770,16 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     path: string,
     options: { body?: unknown; sessionId?: string; signal?: AbortSignal } = {},
   ): Promise<Response> {
-    const send = (credentials: Credentials) =>
-      this.fetch(path.startsWith("https://") ? path : `${BASE_URL}${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${credentials.accessToken}`,
-          // OpenAI asks other harnesses to name themselves instead of posing as Codex.
-          originator: "skishes",
-          "user-agent": `Skishes/${VERSION}`,
-          ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
-          ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
-          ...(options.sessionId ? { session_id: options.sessionId } : {}),
-          ...(options.body ? { "content-type": "application/json", accept: "text/event-stream" } : {}),
-        },
-        ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
     const auth = this.options.auth;
     if (!auth) throw new Error("ChatGPT sign-in is unavailable.");
-    const res = await send(await auth.credentials());
-    if (res.status !== 401) return res;
-    return send(await auth.refresh());
+    return sendSignedIn(auth, this.fetch, path.startsWith("https://") ? path : `${BASE_URL}${path}`, {
+      method,
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+    }, {
+      ...(options.sessionId ? { session_id: options.sessionId } : {}),
+      ...(options.body ? { "content-type": "application/json", accept: "text/event-stream" } : {}),
+    });
   }
 }
 
@@ -954,13 +933,7 @@ async function streamResponse(
           for (let index = turn.length - 1; index >= roundStart; index--) {
             if (turn[index]?.type === "function_call") turn.splice(index, 1);
           }
-          let lastMessageIndex = -1;
-          for (let index = turn.length - 1; index >= roundStart; index--) {
-            if (turn[index]?.type === "message") {
-              lastMessageIndex = index;
-              break;
-            }
-          }
+          const lastMessageIndex = turn.findLastIndex((item, index) => index >= roundStart && item.type === "message");
           for (let index = turn.length - 1; index >= roundStart; index--) {
             if (turn[index]?.type === "reasoning" && index > lastMessageIndex) turn.splice(index, 1);
           }
@@ -1090,7 +1063,7 @@ async function executeTool(
     try {
       return { output: await web.call(name, args, context.signal), failed: false };
     } catch (error) {
-      const detail = describeError(error);
+      const detail = error instanceof Error ? error.message : String(error);
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
@@ -1290,17 +1263,7 @@ export function classifyHttpFailure(
     return "compact_overflow";
   }
   if (error.code && NON_RETRYABLE_CODES.has(error.code)) return "fail";
-  if (
-    error.status === 408 ||
-    error.status === 409 ||
-    error.status === 500 ||
-    error.status === 502 ||
-    error.status === 503 ||
-    error.status === 504 ||
-    error.status === 529
-  ) {
-    return "retry";
-  }
+  if ([408, 409, 500, 502, 503, 504, 529].includes(error.status)) return "retry";
   if (error.status === 429) {
     if (isApiProvider) return /insufficient_quota|quota|billing|credit/i.test(error.body) ? "fail" : "retry";
     return isChatGptRateLimit(error.code, error.body) ? "retry" : "fail";
@@ -1534,7 +1497,7 @@ export function chatGptUsage(body: unknown, checkedAt: number): ProviderUsage | 
     windows.push({
       id: key === "primary_window" ? "primary" : "secondary",
       label: minutes ? windowLabel(minutes) : key === "primary_window" ? "Primary" : "Secondary",
-      usedPercent: clampPercent(window.used_percent),
+      usedPercent: Math.max(0, Math.min(100, window.used_percent)),
       ...(typeof window.reset_at === "number" && window.reset_at > 0 ? { resetsAt: window.reset_at * 1000 } : {}),
       ...(minutes ? { windowMinutes: minutes } : {}),
     });
@@ -1552,8 +1515,4 @@ function windowLabel(minutes: number): string {
   if (days >= 1 && Number.isInteger(days)) return `${days}-day`;
   const hours = Math.round(minutes / 60);
   return hours >= 1 ? `${hours}-hour` : `${minutes}-minute`;
-}
-
-function clampPercent(value: number): number {
-  return Math.max(0, Math.min(100, value));
 }

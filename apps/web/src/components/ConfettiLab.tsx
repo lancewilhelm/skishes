@@ -27,7 +27,7 @@ export function ConfettiLab() {
   const on = useStore((s) => s.preferences.confetti);
   return (
     <div className="lab-settings">
-      <Switch label="Thank-you confetti" on={on} disabled={false} onChange={(next) => void updatePreferences({ confetti: next })}>
+      <Switch label="Thank-you confetti" on={on} onChange={(next) => void updatePreferences({ confetti: next })}>
         <strong>Thank-you confetti</strong>
         <span className="field-note">Throw confetti when you thank a Skish.</span>
       </Switch>

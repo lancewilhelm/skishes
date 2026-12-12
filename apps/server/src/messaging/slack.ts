@@ -1,33 +1,23 @@
 import {
-  type AdapterListener,
-  backoffMs,
   FatalConnectionError,
+  type FetchLike,
   type InboundFile,
   type MessageRef,
   type MessagingAdapter,
   type Posted,
   type ReplyTarget,
+  SocketAdapter,
 } from "./adapter.ts";
 
 const API = "https://slack.com/api";
 const MAX_RATE_LIMIT_RETRIES = 3;
 const BOT_TOKEN_ERRORS = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired"]);
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 /** A Slack app over Socket Mode (a WebSocket) for events, and the Web API for posts. */
-export class SlackAdapter implements MessagingAdapter {
+export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
   /** Slack takes far longer messages, but a shorter part reads better and fits a markdown block. */
   readonly maxLength = 3900;
-  readonly editIntervalMs: number;
-  private readonly api: string;
-  private readonly fetchImpl: FetchLike;
-  private listener: AdapterListener | null = null;
-  private socket: WebSocket | null = null;
-  private reconnect: ReturnType<typeof setTimeout> | null = null;
   private bot: { userId: string; name: string } | null = null;
-  private attempt = 0;
-  private stopped = false;
 
   constructor(
     private readonly options: {
@@ -38,24 +28,7 @@ export class SlackAdapter implements MessagingAdapter {
       fetchImpl?: FetchLike;
     },
   ) {
-    this.api = (options.apiBase ?? API).replace(/\/$/, "");
-    this.editIntervalMs = options.editIntervalMs ?? 1500;
-    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
-  }
-
-  start(listener: AdapterListener): void {
-    this.listener = listener;
-    this.stopped = false;
-    void this.connect();
-  }
-
-  stop(): void {
-    this.stopped = true;
-    if (this.reconnect) clearTimeout(this.reconnect);
-    this.reconnect = null;
-    const socket = this.socket;
-    this.socket = null;
-    socket?.close(1000, "Skishes stopped this bot.");
+    super("Slack", API, options);
   }
 
   async post(target: ReplyTarget, text: string): Promise<Posted> {
@@ -119,7 +92,7 @@ export class SlackAdapter implements MessagingAdapter {
     };
   }
 
-  private async connect(): Promise<void> {
+  protected async connect(): Promise<void> {
     if (this.stopped) return;
     this.listener?.state("connecting");
     let url: string;
@@ -210,19 +183,6 @@ export class SlackAdapter implements MessagingAdapter {
       // The envelope's acknowledgement already told Slack that the press arrived.
       acknowledge: async () => {},
     });
-  }
-
-  private retry(error: unknown, delayMs?: number): void {
-    if (this.stopped) return;
-    if (error instanceof FatalConnectionError) {
-      this.listener?.state("error", { error: error.message });
-      return;
-    }
-    this.listener?.state("connecting", {
-      error: error instanceof Error ? error.message : "Lost the connection to Slack. Skishes is reconnecting.",
-    });
-    this.reconnect = setTimeout(() => void this.connect(), delayMs ?? backoffMs(this.attempt));
-    this.attempt += 1;
   }
 
   private async call(method: string, token: string, body?: Record<string, unknown>): Promise<unknown> {

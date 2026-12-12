@@ -13,7 +13,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { SkishIcon } from "./SkishIcon.tsx";
+import { AuthCard, ErrorNotice } from "./AuthScreen.tsx";
 
 type Step = "provider" | "agent" | "google";
 
@@ -39,41 +39,37 @@ export function Onboarding() {
   const name = auth?.person?.name;
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card onboarding-card">
-        <div className="auth-brand">
-          <SkishIcon size={64} />
-          <h1>{name ? `Welcome, ${name}` : "Welcome to Skishes"}</h1>
-          <p className="field-note">A few steps set up your first Skish. Everything here stays private to you.</p>
-        </div>
+    <AuthCard
+      className="auth-card onboarding-card"
+      title={name ? `Welcome, ${name}` : "Welcome to Skishes"}
+      intro={<p className="field-note">A few steps set up your first Skish. Everything here stays private to you.</p>}
+    >
+      <ol className="onboarding-steps" aria-label="Setup steps">
+        {STEPS.map((item, index) => (
+          <li
+            key={item.id}
+            className={index < current ? "done" : index === current ? "current" : undefined}
+            aria-current={index === current ? "step" : undefined}
+          >
+            <span className="onboarding-step-mark" aria-hidden="true">
+              {index < current ? <Icon name="check" size={12} /> : index + 1}
+            </span>
+            {item.label}
+          </li>
+        ))}
+      </ol>
 
-        <ol className="onboarding-steps" aria-label="Setup steps">
-          {STEPS.map((item, index) => (
-            <li
-              key={item.id}
-              className={index < current ? "done" : index === current ? "current" : undefined}
-              aria-current={index === current ? "step" : undefined}
-            >
-              <span className="onboarding-step-mark" aria-hidden="true">
-                {index < current ? <Icon name="check" size={12} /> : index + 1}
-              </span>
-              {item.label}
-            </li>
-          ))}
-        </ol>
+      {step === null && <p className="field-note">Checking your model providers…</p>}
+      {step === "provider" && <ProviderStep isOwner={auth?.person?.role !== "member"} />}
+      {step === "agent" && <AgentStep choice={newAgentChoice(harnesses, preferred)} />}
+      {step === "google" && made && <GoogleStep agentId={made.agentId} />}
 
-        {step === null && <p className="field-note">Checking your model providers…</p>}
-        {step === "provider" && <ProviderStep isOwner={auth?.person?.role !== "member"} />}
-        {step === "agent" && <AgentStep choice={newAgentChoice(harnesses, preferred)} />}
-        {step === "google" && made && <GoogleStep agentId={made.agentId} />}
-
-        {auth?.authRequired && (
-          <button type="button" className="link onboarding-signout" onClick={() => void logoutAccount()}>
-            Sign out
-          </button>
-        )}
-      </div>
-    </div>
+      {auth?.authRequired && (
+        <button type="button" className="link onboarding-signout" onClick={() => void logoutAccount()}>
+          Sign out
+        </button>
+      )}
+    </AuthCard>
   );
 }
 
@@ -167,12 +163,7 @@ function AgentStep({ choice }: { choice: NewAgentModel }) {
       <p className="field-note">
         This becomes the Skish's instructions. You can change them, and its model and tools, from the Skish's settings.
       </p>
-      {error && (
-        <div className="notice error">
-          <Icon name="alert" size={16} />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <ErrorNotice error={error} />}
       <button type="submit" className="button primary auth-submit" disabled={busy || !name.trim()}>
         {busy ? "Creating…" : "Create Skish"}
       </button>

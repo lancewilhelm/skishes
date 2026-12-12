@@ -55,8 +55,4 @@ export class EventBus {
       }
     }
   }
-
-  get size(): number {
-    return this.subscriptions.size;
-  }
 }

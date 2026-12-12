@@ -8,7 +8,7 @@
 // own judge prompts.
 
 import type { SkishesToolId } from "../../packages/protocol/src/index.ts";
-import { type Bench, createAgent, judgeYes, newThreadTurn } from "./skishes.ts";
+import { type Bench, createAgent, hash, judgeYes, newThreadTurn } from "./skishes.ts";
 
 export interface LmeTurn {
   role: "user" | "assistant";
@@ -90,10 +90,6 @@ export function sample(questions: LmeQuestion[], perType: number): LmeQuestion[]
     picked.push(...list.slice(0, perType));
   }
   return picked;
-}
-
-function hash(text: string): number {
-  return Number(BigInt.asUintN(32, Bun.hash.xxHash64(text)));
 }
 
 /** "2023/05/20 (Sat) 02:21" as milliseconds, read as UTC. */

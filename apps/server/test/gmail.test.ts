@@ -1,67 +1,11 @@
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
-
-class GateHarness implements HarnessAdapter {
-  private gate: (() => void) | null = null;
-  private readyResolve: ((req: TurnRequest) => void) | null = null;
-
-  constructor(
-    readonly id = "codex",
-    readonly label = "Fake Codex",
-  ) {}
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.readyResolve = resolve;
-    });
-  }
-
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    if (!request.sessionId) request.emit({ type: "session", sessionId: "sess-gmail" });
-    this.readyResolve?.(request);
-    this.readyResolve = null;
-    await new Promise<void>((resolve) => {
-      this.gate = resolve;
-      request.signal.addEventListener("abort", () => resolve(), { once: true });
-    });
-    if (request.signal.aborted) return { status: "interrupted" };
-    request.emit({ type: "text", text: "Done." });
-    return { status: "completed" };
-  }
-}
+const { start } = testHosts();
 
 interface FakeGoogleCall {
   url: string;
@@ -180,19 +124,7 @@ function createFakeGoogleFetch() {
 
 function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
   const harness = new GateHarness();
-  const home = mkdtempSync(join(tmpdir(), "skishes-gmail-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
-    harnesses: [harness],
-    googleFetch,
-    scriptRunner: TEST_SCRIPT_RUNNER,
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, harness, url, client: new SkishesClient(url) };
+  return { harness, ...start({ harnesses: [harness], googleFetch, scriptRunner: TEST_SCRIPT_RUNNER }) };
 }
 
 describe("Gmail integration (slice 4b)", () => {
@@ -241,9 +173,7 @@ describe("Gmail integration (slice 4b)", () => {
 
     // Default agent does NOT have gmail_read enabled yet.
     const tDefault = await client.createThread({ agentId: "default" });
-    const pDefault = harness.nextTurn();
-    await client.sendMessage(tDefault.id, "Check my mail");
-    const turnDefault = await pDefault;
+    const turnDefault = await harness.send(client, tDefault.id, "Check my mail");
 
     const blockedSearch = await callTool(turnDefault, "gmail_search", { query: "flight" });
     expect(blockedSearch.isError).toBe(true);
@@ -263,17 +193,12 @@ describe("Gmail integration (slice 4b)", () => {
     // Second agent opts in to gmail_read and immediately uses the same person-scoped Gmail connection!
     const reader = await client.createAgent({
       name: "Briefing Reader",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { gmail_read: true },
     });
     const tReader = await client.createThread({ agentId: reader.id });
-    const pReader = harness.nextTurn();
-    await client.sendMessage(tReader.id, "Find my flight email");
-    const turnReader = await pReader;
+    const turnReader = await harness.send(client, tReader.id, "Find my flight email");
 
     const searchRes = await callTool(turnReader, "gmail_search", { query: "flight" });
     expect(searchRes.isError).toBe(false);
@@ -303,9 +228,7 @@ describe("Gmail integration (slice 4b)", () => {
     expect(disconnected.configured).toBe(true);
 
     const tAfterDisconnect = await client.createThread({ agentId: "default" });
-    const pAfterDisconnect = harness.nextTurn();
-    await client.sendMessage(tAfterDisconnect.id, "Check Google setup");
-    const turnAfterDisconnect = await pAfterDisconnect;
+    const turnAfterDisconnect = await harness.send(client, tAfterDisconnect.id, "Check Google setup");
     const savedCredsStatus = await callTool(turnAfterDisconnect, "gmail_setup_status");
     expect(savedCredsStatus.isError).toBe(false);
     expect(savedCredsStatus.data.setupNote).toContain("credentials are saved");
@@ -315,9 +238,7 @@ describe("Gmail integration (slice 4b)", () => {
 
     await client.disconnectGoogle(true);
     const tUnconfigured = await client.createThread({ agentId: "default" });
-    const pUnconfigured = harness.nextTurn();
-    await client.sendMessage(tUnconfigured.id, "Set up Google");
-    const turnUnconfigured = await pUnconfigured;
+    const turnUnconfigured = await harness.send(client, tUnconfigured.id, "Set up Google");
     const unconfiguredStatus = await callTool(turnUnconfigured, "gmail_setup_status");
     expect(unconfiguredStatus.isError).toBe(false);
     expect(unconfiguredStatus.data.setupNote).toContain("Google Cloud");
@@ -347,9 +268,7 @@ describe("Gmail integration (slice 4b)", () => {
     await client.updateAgent("default", { tools: { gmail_read: true, gmail_write: true } });
 
     const thread = await client.createThread({ agentId: "default" });
-    const turnPromise = harness.nextTurn();
-    await client.sendMessage(thread.id, "Draft and send a reply");
-    const turn = await turnPromise;
+    const turn = await harness.send(client, thread.id, "Draft and send a reply");
 
     // 1. Draft creation runs without blocking approval.
     const draftRes = await callTool(turn, "gmail_create_draft", {
@@ -443,10 +362,7 @@ describe("Gmail integration (slice 4b)", () => {
     // Create an agent with Gmail read + write enabled.
     const monitor = await client.createAgent({
       name: "Inbox Monitor",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
       tools: { gmail_read: true, gmail_write: true },
     });
@@ -568,16 +484,11 @@ describe("Gmail integration (slice 4b)", () => {
     // 4) Updating tools on an agent resets saved sessionId on idle threads so the next turn gets the updated tool list.
     const briefing = await client.createAgent({
       name: "Morning Intel",
-      harness: "codex",
-      model: null,
-      effort: null,
-      fast: false,
+      ...CODEX,
       instructions: "",
     });
     const tBrief = await client.createThread({ agentId: briefing.id });
-    const briefTurnP = harness.nextTurn();
-    await client.sendMessage(tBrief.id, "Hello");
-    await briefTurnP;
+    await harness.send(client, tBrief.id, "Hello");
     harness.release();
     await app.chat.idle();
 

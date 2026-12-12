@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LoginStart } from "@skishes/protocol";
+import { VERSION } from "../../config.ts";
 
 // ChatGPT sign-in as Codex and Hermes Agent do it: OpenAI's device-code flow with Codex's
 // public OAuth client. Skishes keeps its own tokens and never reads Codex's.
@@ -101,11 +102,7 @@ export class ChatGptAuth {
   private async doRefresh(): Promise<Credentials> {
     const tokens = this.read();
     if (!tokens) throw new ChatGptAuthError("Not signed in to ChatGPT.");
-    const res = await this.fetch(`${ISSUER}/oauth/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: CLIENT_ID }),
-    });
+    const res = await this.token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: CLIENT_ID });
     if (!res.ok) {
       const reason = res.status === 429 ? "OpenAI is limiting requests. Try again in a minute." : "Sign in to ChatGPT again under Settings → Providers.";
       throw new ChatGptAuthError(`ChatGPT refused to refresh Skishes' sign-in (HTTP ${res.status}). ${reason}`);
@@ -138,21 +135,26 @@ export class ChatGptAuth {
       code = (await res.json()) as DeviceCode;
     }
     if (!code.authorization_code || !code.code_verifier) throw new ChatGptAuthError("ChatGPT's sign-in answer was incomplete.");
-    const res = await this.fetch(`${ISSUER}/oauth/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code: code.authorization_code,
-        redirect_uri: `${ISSUER}/deviceauth/callback`,
-        client_id: CLIENT_ID,
-        code_verifier: code.code_verifier,
-      }),
+    const res = await this.token({
+      grant_type: "authorization_code",
+      code: code.authorization_code,
+      redirect_uri: `${ISSUER}/deviceauth/callback`,
+      client_id: CLIENT_ID,
+      code_verifier: code.code_verifier,
     });
     if (!res.ok) throw new ChatGptAuthError(`ChatGPT sign-in failed while exchanging the code (HTTP ${res.status}).`);
     const tokens = (await res.json()) as Partial<SavedTokens>;
     if (!tokens.access_token || !tokens.refresh_token) throw new ChatGptAuthError("ChatGPT's sign-in returned no tokens.");
     this.write({ access_token: tokens.access_token, refresh_token: tokens.refresh_token, ...(tokens.id_token ? { id_token: tokens.id_token } : {}) });
+  }
+
+  /** Posts a form to OpenAI's token endpoint. */
+  private token(form: Record<string, string>): Promise<Response> {
+    return this.fetch(`${ISSUER}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(form),
+    });
   }
 
   private async post(url: string, body: unknown): Promise<Response> {
@@ -178,6 +180,36 @@ export class ChatGptAuth {
   }
 }
 
+/**
+ * Sends a request to ChatGPT's backend with the sign-in's headers, then `headers`. When ChatGPT
+ * says that the token is stale (HTTP 401), it sends the request once more with a fresh token.
+ */
+export async function sendSignedIn(
+  auth: Pick<ChatGptAuth, "credentials" | "refresh">,
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  headers: Record<string, string>,
+): Promise<Response> {
+  const send = (credentials: Credentials) =>
+    fetchImpl(url, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${credentials.accessToken}`,
+        // OpenAI asks other harnesses to name themselves instead of posing as Codex.
+        originator: "skishes",
+        "user-agent": `Skishes/${VERSION}`,
+        ...(credentials.accountId ? { "ChatGPT-Account-ID": credentials.accountId } : {}),
+        ...(credentials.residency ? { "x-openai-internal-codex-residency": credentials.residency } : {}),
+        ...headers,
+      },
+    });
+  const res = await send(await auth.credentials());
+  if (res.status !== 401) return res;
+  void res.body?.cancel().catch(() => {});
+  return send(await auth.refresh());
+}
+
 /** The claims of a JWT, without checking its signature. Skishes only reads its own tokens. */
 function claims(token: string): Record<string, unknown> {
   try {
@@ -195,15 +227,11 @@ function toCredentials(tokens: SavedTokens): Credentials {
         chatgpt_compute_residency?: unknown;
       }
     | undefined;
-  const residencyRaw =
-    typeof auth?.chatgpt_data_residency === "string" && auth.chatgpt_data_residency.trim()
-      ? auth.chatgpt_data_residency.trim()
-      : typeof auth?.chatgpt_compute_residency === "string" && auth.chatgpt_compute_residency.trim()
-        ? auth.chatgpt_compute_residency.trim()
-        : null;
+  const residency = [auth?.chatgpt_data_residency, auth?.chatgpt_compute_residency]
+    .find((value): value is string => typeof value === "string" && value.trim() !== "");
   return {
     accessToken: tokens.access_token,
     accountId: typeof auth?.chatgpt_account_id === "string" ? auth.chatgpt_account_id : null,
-    residency: residencyRaw,
+    residency: residency?.trim() ?? null,
   };
 }
