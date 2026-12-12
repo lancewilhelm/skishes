@@ -22,7 +22,6 @@ import {
   parseAvatar,
   type AgentMemorySettings,
   type AgentSummary,
-  type ApproveMemoryRequest,
   type CreateMemoryRequest,
   type CreateScheduledTaskRequest,
   type HarnessInfo,
@@ -866,7 +865,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/memories/:id/approve": {
       POST: api(async (req, _server, ctx) => {
-        const input = readApproveMemory(await readJson(req));
+        const input = readUpdateMemory(await readJson(req));
         return json(options.memory.approveProposal(req.params.id!, input, ctx.person.id));
       }),
     },
@@ -1265,30 +1264,19 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 
   function readAgentEdit(body: Record<string, unknown>, ctx: AuthContext): AgentEdit {
     const edit: AgentEdit = {};
-    if (body.name !== undefined) {
-      if (typeof body.name !== "string") throw new ChatError(400, "The name must be text.");
-      edit.name = body.name;
-    }
+    readField(body, edit, "name", isText, "The name must be text.");
     if (body.harness !== undefined) {
       if (typeof body.harness !== "string") throw new ChatError(400, "The harness must be text.");
       chat.checkHarness(body.harness, null);
       edit.harness = body.harness;
     }
-    const model = readModel(body.model);
-    if (model !== undefined) edit.model = model;
-    const effort = readEffort(body.effort);
-    if (effort !== undefined) edit.effort = effort;
-    const fast = readFast(body.fast);
-    if (fast !== undefined) edit.fast = fast;
+    Object.assign(edit, readModelSettings(body));
     if (body.network !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to change command networking.");
       if (typeof body.network !== "boolean") throw new ChatError(400, "Network access must be true or false.");
       edit.network = body.network;
     }
-    if (body.instructions !== undefined) {
-      if (typeof body.instructions !== "string") throw new ChatError(400, "The instructions must be text.");
-      edit.instructions = body.instructions;
-    }
+    readField(body, edit, "instructions", isText, "The instructions must be text.");
     if (body.memory !== undefined) {
       edit.memory = readMemorySettingsPatch(body.memory);
     }
@@ -1300,16 +1288,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       if (!avatar) throw new ChatError(400, "That avatar is not valid.");
       edit.avatar = avatar;
     }
-    if (body.voice !== undefined) {
-      if (!isLocalSpeechVoice(body.voice)) throw new ChatError(400, "Unknown local speech voice.");
-      edit.voice = body.voice;
-    }
-    if (body.skills !== undefined) {
-      if (!Array.isArray(body.skills) || !body.skills.every((name) => typeof name === "string")) {
-        throw new ChatError(400, "Skills must be a list of skill names.");
-      }
-      edit.skills = body.skills;
-    }
+    readField(body, edit, "voice", isLocalSpeechVoice, "Unknown local speech voice.");
+    readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;
   }
 
@@ -1506,19 +1486,9 @@ function readCreateMemory(body: Record<string, unknown>): CreateMemoryRequest {
 
 function readUpdateMemory(body: Record<string, unknown>): UpdateMemoryRequest {
   const patch: UpdateMemoryRequest = {};
-  if (body.block !== undefined) {
-    if (!isMemoryBlock(body.block)) throw new ChatError(400, 'Block must be "notes" or "profile".');
-    patch.block = body.block;
-  }
-  if (body.text !== undefined) {
-    if (typeof body.text !== "string") throw new ChatError(400, "Memory text must be a string.");
-    patch.text = body.text;
-  }
+  readField(body, patch, "block", isMemoryBlock, 'Block must be "notes" or "profile".');
+  readField(body, patch, "text", isText, "Memory text must be a string.");
   return patch;
-}
-
-function readApproveMemory(body: Record<string, unknown>): ApproveMemoryRequest {
-  return readUpdateMemory(body);
 }
 
 function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
@@ -1527,17 +1497,8 @@ function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
   }
   const value = raw as Record<string, unknown>;
   const patch: Partial<AgentMemorySettings> = {};
-  if (value.notesLimit !== undefined) {
-    if (typeof value.notesLimit !== "number") throw new ChatError(400, "notesLimit must be a number.");
-    patch.notesLimit = value.notesLimit;
-  }
-  if (value.profileLimit !== undefined) {
-    if (typeof value.profileLimit !== "number") throw new ChatError(400, "profileLimit must be a number.");
-    patch.profileLimit = value.profileLimit;
-  }
-  if (value.nudgeInterval !== undefined) {
-    if (typeof value.nudgeInterval !== "number") throw new ChatError(400, "nudgeInterval must be a number.");
-    patch.nudgeInterval = value.nudgeInterval;
+  for (const key of ["notesLimit", "profileLimit", "nudgeInterval"] as const) {
+    readField(value, patch, key, (limit) => typeof limit === "number", `${key} must be a number.`);
   }
   return patch;
 }
@@ -1579,45 +1540,16 @@ function readCreateTask(body: Record<string, unknown>): CreateScheduledTaskReque
 
 function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskRequest {
   const patch: UpdateScheduledTaskRequest = {};
-  if (body.name !== undefined) {
-    if (typeof body.name !== "string") throw new ChatError(400, "The task name must be text.");
-    patch.name = body.name;
-  }
-  if (body.prompt !== undefined) {
-    if (typeof body.prompt !== "string") throw new ChatError(400, "The task prompt must be text.");
-    patch.prompt = body.prompt;
-  }
-  if (body.script !== undefined) {
-    if (body.script !== null && typeof body.script !== "string") {
-      throw new ChatError(400, "The task script must be text or null.");
-    }
-    patch.script = body.script;
-  }
+  readField(body, patch, "name", isText, "The task name must be text.");
+  readField(body, patch, "prompt", isText, "The task prompt must be text.");
+  readField(body, patch, "script", isTextOrNull, "The task script must be text or null.");
   if (body.schedule !== undefined) {
     patch.schedule = body.schedule as UpdateScheduledTaskRequest["schedule"];
   }
-  if (body.enabled !== undefined) {
-    if (typeof body.enabled !== "boolean") throw new ChatError(400, "Enabled must be true or false.");
-    patch.enabled = body.enabled;
-  }
-  if (body.harness !== undefined) {
-    if (body.harness !== null && typeof body.harness !== "string") {
-      throw new ChatError(400, "The harness must be text or null.");
-    }
-    patch.harness = body.harness;
-  }
-  const model = readModel(body.model);
-  if (model !== undefined) patch.model = model;
-  const effort = readEffort(body.effort);
-  if (effort !== undefined) patch.effort = effort;
-  const fast = readFast(body.fast);
-  if (fast !== undefined) patch.fast = fast;
-  if (body.reporting !== undefined) {
-    if (body.reporting !== "always" && body.reporting !== "when-needed") {
-      throw new ChatError(400, 'Reporting must be "always" or "when-needed".');
-    }
-    patch.reporting = body.reporting;
-  }
+  readField(body, patch, "enabled", isFlag, "Enabled must be true or false.");
+  readField(body, patch, "harness", isTextOrNull, "The harness must be text or null.");
+  Object.assign(patch, readModelSettings(body));
+  readField(body, patch, "reporting", (value) => value === "always" || value === "when-needed", 'Reporting must be "always" or "when-needed".');
   return patch;
 }
 
@@ -1638,10 +1570,7 @@ function readThreadPatch(body: Record<string, unknown>): UpdateThreadRequest {
     }
     patch.title = title;
   }
-  if (body.settled !== undefined) {
-    if (typeof body.settled !== "boolean") throw new ChatError(400, "Settled must be true or false.");
-    patch.settled = body.settled;
-  }
+  readField(body, patch, "settled", isFlag, "Settled must be true or false.");
   return patch;
 }
 
@@ -1706,24 +1635,41 @@ async function readUploadedFile(req: Request): Promise<{ name: string; mimeType:
 }
 
 /** Reads the harness, model, reasoning level, and fast mode that a conversation asks for. */
-function readChoice(body: Record<string, unknown>): {
-  harness?: string;
-  model?: string | null;
-  effort?: string | null;
-  fast?: boolean;
-} {
-  if (body.harness !== undefined && typeof body.harness !== "string") {
-    throw new ChatError(400, "The harness must be text.");
-  }
-  const choice: { harness?: string; model?: string | null; effort?: string | null; fast?: boolean } = {};
-  if (typeof body.harness === "string") choice.harness = body.harness;
+function readChoice(body: Record<string, unknown>): ModelSettings & { harness?: string } {
+  const choice: { harness?: string } = {};
+  readField(body, choice, "harness", isText, "The harness must be text.");
+  return Object.assign(choice, readModelSettings(body));
+}
+
+type ModelSettings = { model?: string | null; effort?: string | null; fast?: boolean };
+
+/** Reads the optional model, reasoning level, and fast mode of a request. */
+function readModelSettings(body: Record<string, unknown>): ModelSettings {
   const model = readModel(body.model);
-  if (model !== undefined) choice.model = model;
   const effort = readEffort(body.effort);
-  if (effort !== undefined) choice.effort = effort;
   const fast = readFast(body.fast);
-  if (fast !== undefined) choice.fast = fast;
-  return choice;
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+    ...(fast !== undefined ? { fast } : {}),
+  };
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
+const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
+
+/** Copies an optional field of a request into `patch`, and rejects the request when `valid` does not accept it. */
+function readField<T, K extends keyof T & string>(
+  body: Record<string, unknown>,
+  patch: T,
+  key: K,
+  valid: (value: unknown) => boolean,
+  message: string,
+): void {
+  if (body[key] === undefined) return;
+  if (!valid(body[key])) throw new ChatError(400, message);
+  patch[key] = body[key] as T[K];
 }
 
 /** Reads an optional reasoning level, such as "high", or null for the model's default. */
@@ -1747,62 +1693,23 @@ function readEnabled(body: Record<string, unknown>): boolean {
 
 function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesRequest {
   const patch: UpdatePreferencesRequest = {};
-  if (body.theme !== undefined) {
-    if (!isThemePreference(body.theme)) {
-      throw new ChatError(400, 'Theme must be "system", "light", or "dark".');
-    }
-    patch.theme = body.theme;
-  }
-  if (body.palette !== undefined) {
-    if (!isPalette(body.palette)) {
-      throw new ChatError(400, `Palette must be one of: ${PALETTES.join(", ")}.`);
-    }
-    patch.palette = body.palette;
-  }
-  if (body.avatarAccent !== undefined) {
-    if (typeof body.avatarAccent !== "boolean") throw new ChatError(400, "avatarAccent must be true or false.");
-    patch.avatarAccent = body.avatarAccent;
-  }
-  if (body.font !== undefined) {
-    if (!isFontPreference(body.font)) {
-      throw new ChatError(400, "Unknown font.");
-    }
-    patch.font = body.font;
-  }
-  if (body.sidebarThreads !== undefined) {
-    if (typeof body.sidebarThreads !== "boolean") {
-      throw new ChatError(400, "sidebarThreads must be true or false.");
-    }
-    patch.sidebarThreads = body.sidebarThreads;
-  }
-  if (body.contextStats !== undefined) {
-    if (typeof body.contextStats !== "boolean") {
-      throw new ChatError(400, "contextStats must be true or false.");
-    }
-    patch.contextStats = body.contextStats;
-  }
-  if (body.localVoice !== undefined) {
-    if (typeof body.localVoice !== "boolean") throw new ChatError(400, "localVoice must be true or false.");
-    patch.localVoice = body.localVoice;
-  }
-  if (body.voiceInterruption !== undefined) {
-    if (!isVoiceInterruption(body.voiceInterruption)) throw new ChatError(400, "voiceInterruption must be \"speech\" or \"tap\".");
-    patch.voiceInterruption = body.voiceInterruption;
-  }
-  if (body.voiceProgress !== undefined) {
-    if (typeof body.voiceProgress !== "boolean") throw new ChatError(400, "voiceProgress must be true or false.");
-    patch.voiceProgress = body.voiceProgress;
-  }
-  if (body.confetti !== undefined) {
-    if (typeof body.confetti !== "boolean") throw new ChatError(400, "confetti must be true or false.");
-    patch.confetti = body.confetti;
-  }
-  if (body.confettiIntensity !== undefined) {
-    if (!isConfettiIntensity(body.confettiIntensity)) {
-      throw new ChatError(400, `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`);
-    }
-    patch.confettiIntensity = body.confettiIntensity;
-  }
+  readField(body, patch, "theme", isThemePreference, 'Theme must be "system", "light", or "dark".');
+  readField(body, patch, "palette", isPalette, `Palette must be one of: ${PALETTES.join(", ")}.`);
+  readField(body, patch, "avatarAccent", isFlag, "avatarAccent must be true or false.");
+  readField(body, patch, "font", isFontPreference, "Unknown font.");
+  readField(body, patch, "sidebarThreads", isFlag, "sidebarThreads must be true or false.");
+  readField(body, patch, "contextStats", isFlag, "contextStats must be true or false.");
+  readField(body, patch, "localVoice", isFlag, "localVoice must be true or false.");
+  readField(body, patch, "voiceInterruption", isVoiceInterruption, "voiceInterruption must be \"speech\" or \"tap\".");
+  readField(body, patch, "voiceProgress", isFlag, "voiceProgress must be true or false.");
+  readField(body, patch, "confetti", isFlag, "confetti must be true or false.");
+  readField(
+    body,
+    patch,
+    "confettiIntensity",
+    isConfettiIntensity,
+    `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
+  );
   if (body.newAgentModel !== undefined) {
     const value = body.newAgentModel;
     if (value === null) {
@@ -1846,10 +1753,7 @@ function parseGoogleServices(raw: unknown): GoogleServiceId[] {
 
 function readCompactionSettings(body: Record<string, unknown>): CompactionSettingsPatch {
   const patch: CompactionSettingsPatch = {};
-  if (body.enabled !== undefined) {
-    if (typeof body.enabled !== "boolean") throw new ChatError(400, "enabled must be true or false.");
-    patch.enabled = body.enabled;
-  }
+  readField(body, patch, "enabled", isFlag, "enabled must be true or false.");
   const whole = (value: unknown, range: { min: number; max: number }, what: string) => {
     if (typeof value !== "number" || !Number.isInteger(value) || value < range.min || value > range.max) {
       throw new ChatError(400, `${what} must be a whole number from ${range.min.toLocaleString("en-US")} to ${range.max.toLocaleString("en-US")}.`);
