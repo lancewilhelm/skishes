@@ -343,8 +343,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const maxRounds = this.maxRounds;
       let continuations = 0;
       let continuingText = false;
-      let strippedImagesThisTurn = false;
-      let strippedReasoningThisTurn = false;
+      const strippedThisTurn = new Set<"strip_images" | "strip_reasoning">();
       let overflowCompactions = 0;
       let reactedThisTurn = false;
       let emptyReplies = 0;
@@ -430,23 +429,15 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                   ? "compact_overflow"
                   : "fail";
             if (!emittedThisAttempt) {
-              if (action === "strip_images" && !strippedImagesThisTurn) {
-                const cleanedSaved = stripImageReferences(candidateSaved);
-                const cleanedTurn = stripImageReferences(candidateTurn);
+              if ((action === "strip_images" || action === "strip_reasoning") && !strippedThisTurn.has(action)) {
+                const strip = action === "strip_images" ? stripImageReferences : stripReasoningItems;
+                const cleanedSaved = strip(candidateSaved);
+                const cleanedTurn = strip(candidateTurn);
                 if (cleanedSaved.removed + cleanedTurn.removed > 0) {
-                  strippedImagesThisTurn = true;
+                  strippedThisTurn.add(action);
                   pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
-                  submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
-                  inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
-                  modelRequest.input = await inputWithImages(inputItems, images);
-                  continue;
-                }
-              } else if (action === "strip_reasoning" && !strippedReasoningThisTurn) {
-                const cleanedSaved = stripReasoningItems(candidateSaved);
-                const cleanedTurn = stripReasoningItems(candidateTurn);
-                if (cleanedSaved.removed + cleanedTurn.removed > 0) {
-                  strippedReasoningThisTurn = true;
-                  pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
+                  // Stripping images keeps every item in place, so the request keeps its position.
+                  if (action === "strip_images") submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
                   inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
                   modelRequest.input = await inputWithImages(inputItems, images);
                   continue;
