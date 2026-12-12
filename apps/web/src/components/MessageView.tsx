@@ -1,8 +1,16 @@
-import { SKILL_COMMAND_PATTERN, seededAvatar, type MemoryEntry, type Message, type PendingRequest } from "@skishes/protocol";
+import {
+  SKILL_COMMAND_PATTERN,
+  seededAvatar,
+  type MemoryEntry,
+  type Message,
+  type PendingRequest,
+  type QuestionPendingRequest,
+} from "@skishes/protocol";
 import { type MouseEvent, type ReactNode, memo, useMemo, useState } from "react";
 import { splitMentions } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
+import { splitAroundQuestions } from "../question-dock.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
@@ -246,6 +254,14 @@ function AssistantMessage({
     () => message.activities.filter((activity) => !(activity.kind === "agent" && Boolean(activity.delegation))),
     [message.activities],
   );
+  // Answered questions sit among the steps where the agent asked them, before the reply that
+  // used the answers. A pending question docks on the message box instead.
+  const answered = (requests ?? []).filter(
+    (request): request is QuestionPendingRequest => request.kind === "question" && request.status !== "pending",
+  );
+  const otherRequests = (requests ?? []).filter((request) => !answered.some((item) => item.id === request.id));
+  const segments = splitAroundQuestions(otherActivities, answered);
+  const lastSteps = segments.findLastIndex((segment) => segment.kind === "steps");
 
   // The person's reaction sits on the first block of text, or on the answer when it has none.
   const reaction = message.reaction ? <ReactionBadge reaction={message.reaction} mine /> : null;
@@ -255,13 +271,30 @@ function AssistantMessage({
     <div className="message assistant" {...longPress}>
       {speaker && <Speaker message={message} />}
       <AgentDelegations activities={delegations} threadId={message.threadId} />
-      <Activities
-        activities={otherActivities}
-        streaming={streaming}
-        startedAt={message.createdAt}
-        completedAt={message.completedAt}
-        elapsedMs={elapsedMs}
-      />
+      {segments.map((segment, index) => {
+        if (segment.kind === "answers") {
+          return (
+            <div key={segment.request.id} className="message-answers">
+              <PendingRequestCard request={segment.request} />
+            </div>
+          );
+        }
+        // Each run of steps times itself from the answers before it, or from the start.
+        const before = segments[index - 1];
+        const after = segments[index + 1];
+        const from = before?.kind === "answers" ? (before.request.resolvedAt ?? before.request.createdAt) : message.createdAt;
+        const last = index === lastSteps;
+        return (
+          <Activities
+            key={segment.activities[0]!.id}
+            activities={segment.activities}
+            streaming={streaming && last}
+            startedAt={from}
+            completedAt={after?.kind === "answers" ? after.request.createdAt : message.completedAt}
+            elapsedMs={last && elapsedMs !== undefined ? Math.max(0, elapsedMs - (from - message.createdAt)) : undefined}
+          />
+        );
+      })}
       {blocks.map((block, index) => {
         if (block.kind === "page") {
           return (
@@ -283,9 +316,9 @@ function AssistantMessage({
         );
       })}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
-      {requests && requests.length > 0 && (
+      {otherRequests.length > 0 && (
         <div className="message-proposals">
-          {requests.map((request) => (
+          {otherRequests.map((request) => (
             <PendingRequestCard key={request.id} request={request} />
           ))}
         </div>

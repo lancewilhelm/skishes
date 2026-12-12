@@ -75,9 +75,13 @@ export function rosterRows(rows: AgentRow[], threads: ThreadSummary[]): RosterRo
   return rows.map((row) => ({ ...row, running: agentRunningThread(threads, row.agent.id) }));
 }
 
-/** What a roster row says while its agent works: the thread's title, or "Working…" for the feed. */
+/**
+ * What a roster row says while its agent works: the thread's title, or for the feed "Working…",
+ * or "Waiting for you" while the feed waits for the person's answer.
+ */
 export function runningLabel(thread: ThreadSummary): string {
-  return isListedThread(thread) ? thread.title : "Working…";
+  if (isListedThread(thread)) return thread.title;
+  return (thread.pendingRequests ?? 0) > 0 ? "Waiting for you" : "Working…";
 }
 
 /**

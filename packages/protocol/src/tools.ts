@@ -9,6 +9,7 @@ export type SkishesToolId =
   | "scheduled_tasks"
   | "app_records"
   | "request_secret"
+  | "ask_questions"
   | "integration_setup"
   | "self_profile"
   | "agent_messaging"
@@ -111,6 +112,14 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     description:
       "Show a private card to collect API keys or OAuth credentials straight into Skishes' local secret store without putting them in chat.",
     mcpTools: ["request_secret", "list_secrets"],
+    defaultEnabled: true,
+  },
+  {
+    id: "ask_questions",
+    name: "Ask questions",
+    description:
+      "Ask you one to four short questions with choices above the message box, and wait for your answers before going on. Interactive chats only.",
+    mcpTools: ["ask_questions"],
     defaultEnabled: true,
   },
   {

@@ -190,6 +190,29 @@ describe("describeComposerStatus", () => {
       startedAt: NOW - 3000,
     });
 
+    const question: PendingRequest = {
+      id: "q",
+      kind: "question",
+      threadId: "t1",
+      messageId: null,
+      agentId: "paper",
+      toolName: "ask_questions",
+      title: "2 questions",
+      status: "pending",
+      createdAt: NOW - 1000,
+      resolvedAt: null,
+      questions: [
+        { id: "q1", header: "Time", question: "What time?", multiSelect: false, options: [{ label: "5:30" }, { label: "7:00" }] },
+        { id: "q2", header: "Place", question: "Where?", multiSelect: false, options: [{ label: "Home" }, { label: "Out" }] },
+      ],
+    };
+    expect(describeComposerStatus({
+      latestAnswer: message({ status: "streaming", createdAt: NOW - 3000 }),
+      pendingRequests: [question],
+      pendingCount: 1,
+      now: NOW,
+    })).toEqual({ state: "blocked", label: "Waiting for your answers", startedAt: NOW - 3000 });
+
     expect(describeComposerStatus({
       ...base,
       latestAnswer: message({ status: "streaming", createdAt: NOW - 2000, text: "Here is the answer" }),

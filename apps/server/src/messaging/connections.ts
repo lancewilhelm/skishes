@@ -457,7 +457,12 @@ export class ConnectionService {
           placeholder.message =
             request.kind === "approval"
               ? await adapter.postApproval(turn.target, approvalText(request), request.id)
-              : await adapter.post(turn.target, `**${request.title}** needs a private answer. Open this thread in Skishes to answer it.`);
+              : await adapter.post(
+                  turn.target,
+                  request.kind === "question"
+                    ? [...request.questions.map((item) => `• ${item.question}`), "Open this thread in Skishes to answer."].join("\n")
+                    : `**${request.title}** needs a private answer. Open this thread in Skishes to answer it.`,
+                );
         } catch (error) {
           this.cards.delete(request.id);
           console.error(`Skishes could not post an approval card: ${error instanceof Error ? error.message : error}`);

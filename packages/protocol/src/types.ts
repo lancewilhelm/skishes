@@ -46,7 +46,7 @@ export interface ThreadSummary {
   repliedAt?: number;
   /** Number of pending memory proposals attached to this thread. */
   pendingProposals?: number;
-  /** Number of pending interactive approvals or secret requests waiting on the person. */
+  /** Number of pending approvals, secret requests, or questions waiting on the person. */
   pendingRequests?: number;
   /** The agent that started a thread whose source is "agent". Older threads may have none. */
   fromAgentId?: string;
@@ -427,7 +427,41 @@ export interface SecretPendingRequest extends PendingRequestBase {
   savedKeys?: string[];
 }
 
-export type PendingRequest = ApprovalPendingRequest | SecretPendingRequest;
+/** One choice in a question that an agent asks the person. */
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+/** One question in a question request. The person answers the questions in order. */
+export interface QuestionItem {
+  /** A stable ID within the request, such as "q1". */
+  id: string;
+  /** A short topic, such as "Time", that the dock shows above the question. */
+  header: string;
+  question: string;
+  /** True when the person may choose more than one option. */
+  multiSelect: boolean;
+  options: QuestionOption[];
+}
+
+/**
+ * The person's answer to one question: the indexes of the options that they chose, or their
+ * own words. A question with no choices and no text was skipped.
+ */
+export interface QuestionAnswer {
+  selected: number[];
+  text: string | null;
+}
+
+export interface QuestionPendingRequest extends PendingRequestBase {
+  kind: "question";
+  questions: QuestionItem[];
+  /** The answers by question ID, once the person sends them. */
+  answers?: Record<string, QuestionAnswer>;
+}
+
+export type PendingRequest = ApprovalPendingRequest | SecretPendingRequest | QuestionPendingRequest;
 
 export interface PendingRequestDecisionInput {
   note?: string;
@@ -435,6 +469,11 @@ export interface PendingRequestDecisionInput {
 
 export interface SubmitSecretRequestInput {
   values: Record<string, string>;
+}
+
+export interface AnswerQuestionsInput {
+  /** One answer for each question ID. A missing answer counts as skipped. */
+  answers: Record<string, QuestionAnswer>;
 }
 
 /** Public status of a person's one Google connection. Never exposes tokens or secrets. */

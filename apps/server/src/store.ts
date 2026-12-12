@@ -34,6 +34,8 @@ import {
   type PendingRequestStatus,
   type PersonRole,
   type PushPreferences,
+  type QuestionAnswer,
+  type QuestionItem,
   type PushSubscriptionSummary,
   type ScheduledTask,
   type ScheduledTaskReporting,
@@ -184,7 +186,7 @@ interface ThreadRow {
 interface PendingRequestRow {
   id: string;
   person_id: string;
-  kind: "approval" | "secret";
+  kind: PendingRequest["kind"];
   thread_id: string;
   message_id: string | null;
   agent_id: string;
@@ -2776,7 +2778,7 @@ export class Store {
   createPendingRequest(input: {
     id: string;
     personId?: string;
-    kind: "approval" | "secret";
+    kind: PendingRequest["kind"];
     threadId: string;
     messageId: string | null;
     agentId: string;
@@ -3458,6 +3460,14 @@ function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
   };
+  if (row.kind === "question") {
+    return {
+      ...base,
+      kind: "question",
+      questions: Array.isArray(payload.questions) ? (payload.questions as QuestionItem[]) : [],
+      ...(typeof payload.answers === "object" && payload.answers !== null && !Array.isArray(payload.answers) ? { answers: payload.answers as Record<string, QuestionAnswer> } : {}),
+    };
+  }
   if (row.kind === "secret") {
     return {
       ...base,

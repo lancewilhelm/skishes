@@ -159,6 +159,26 @@ conversation search, memory, skills, secret requests, Gmail, and Calendar. Skish
 person and agent from the turn and enforces that agent's current permissions. An action
 that needs approval, such as sending an email, waits until the person answers its card.
 
+### Questions from an agent
+
+During an interactive chat or the feed, an agent can call `ask_questions` with one to four
+questions. Each question has a short header, such as "Time", and two to six options, each
+with an optional one-line description, and it can allow several choices. The turn waits until
+the person answers, so a feed pauses with it. Scheduled runs and contacted agents cannot ask.
+
+The questions dock on top of the web app's message box, one at a time, under a progress bar.
+The person chooses with a click or a number key, types their own answer in the message box,
+or skips a question. Enter and **Next** move on, the arrow keys move between questions while
+the box is empty, and the last question sends every answer at once. The dock can be tucked
+into one line so that the person can read the conversation. The tool receives each answer as
+the chosen labels, the typed words, or skipped. The conversation keeps the answers in one
+bubble on the person's side, inside the reply where the agent asked: after the steps that came
+before the question and before the steps and text that came after it. Every provider reports
+its steps with start times, so the web app places the answers by the time of the question. Stopping the turn or a restart cancels the questions. While the
+agent waits, the agent and its thread carry the amber waiting dot, the status row says
+"Waiting for your answers", and push notifications name the question. Discord and Slack
+list the questions and point to the web app.
+
 Scheduled workspace scripts use `skishes tool` with a run token that expires when the
 script ends. Sandboxed scripts reach the tools through a private socket.
 
@@ -967,7 +987,8 @@ Inbox and the two sidebar modes.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
   from the Threads list also starts a thread. A new thread starts empty and leaves nothing
   in the feed.
-- **Scheduled reports.** A run that reports posts a card to the feed with **Open run**. The
+- **Scheduled reports.** A run that reports posts a card to the feed with an **Open run** arrow in its
+  top-right corner. The
   person tells the agent that they saw it by reacting to the card or by replying in the
   feed's message box, and the agent learns either one on its next feed turn. The run is
   still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
@@ -1550,7 +1571,7 @@ there while the call continues. Ending the call or leaving the conversation
 releases the microphone.
 
 After a call with spoken messages, Skishes shows one **Voice call** card in the feed
-or thread where it started. **Open transcript** shows both sides of the call.
+or thread where it started. Its **Open transcript** arrow, in the top-right corner, shows both sides of the call.
 **Continue in chat** closes the transcript and focuses the message box. The agent
 can use both the typed messages and the transcript when it replies.
 
