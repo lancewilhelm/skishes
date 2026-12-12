@@ -2,9 +2,10 @@
 // before the rename still use the old names, so Skishes keeps reading them here. See the
 // decision "Rename Staf to Skishes" in docs/decisions.md.
 
-import { existsSync, lstatSync, renameSync, symlinkSync } from "node:fs";
+import { existsSync, renameSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { isRealFile, isRealFolder } from "./skills.ts";
 
 const OLD = "STAF_";
 const LEGACY_DB_LINK_TARGET = "skishes.db";
@@ -124,20 +125,4 @@ export function renameLegacyBinary(path: string): { path: string; note: string |
 /** A request header by its `x-skishes-` name, or by the `x-staf-` name that older clients send. */
 export function requestHeader(headers: Headers, name: `x-skishes-${string}`): string | null {
   return headers.get(name) ?? headers.get(LEGACY.headerPrefix + name.slice("x-skishes-".length));
-}
-
-function isRealFile(path: string): boolean {
-  try {
-    return lstatSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isRealFolder(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }

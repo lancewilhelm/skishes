@@ -109,8 +109,25 @@ async function serve(): Promise<number> {
   return new Promise<number>(() => {});
 }
 
+/** The commands that take the rest of the arguments. */
+const COMMANDS: Record<string, (args: string[]) => Promise<number>> = {
+  serve: () => serve(),
+  service: (args) => service(args),
+  update,
+  doctor: () => doctor(),
+  ask,
+  chat,
+  threads: () => threads(),
+  memory,
+  status: () => status(),
+  auth,
+  login,
+  tool: runToolCli,
+};
+
 async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv;
+  if (command !== undefined && Object.hasOwn(COMMANDS, command)) return COMMANDS[command]!(args);
   switch (command) {
     case "__computer-worker":
       return (await import("./computers/worker.ts")).runComputerWorker(args);
@@ -121,30 +138,6 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case "__command-relay":
       return (await import("./command-relay.ts")).runCommandRelay(args);
-    case "serve":
-      return serve();
-    case "service":
-      return service(args);
-    case "update":
-      return update(args);
-    case "doctor":
-      return doctor();
-    case "ask":
-      return ask(args);
-    case "chat":
-      return chat(args);
-    case "threads":
-      return threads();
-    case "memory":
-      return memory(args);
-    case "status":
-      return status();
-    case "auth":
-      return auth(args);
-    case "login":
-      return login(args);
-    case "tool":
-      return runToolCli(args);
     case "version":
     case "--version":
       // `--json` is what the updater reads from a downloaded build before it installs it.

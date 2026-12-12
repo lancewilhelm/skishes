@@ -108,16 +108,11 @@ export interface App {
   memory: MemoryService;
   secrets: SecretStore;
   requests: PendingRequestService;
-  google: GoogleAccount;
-  gmail: Gmail;
-  calendar: Calendar;
   push: PushService;
   skillInstaller: SkillInstaller;
-  connections: ConnectionService;
   store: Store;
   agents: Agents;
   runTokens: RunTokenStore;
-  updater: Updater;
   /** The host log, which the owner reads under Settings → Logs. */
   log: HostLog;
   stop(): Promise<void>;
@@ -162,21 +157,13 @@ export function createApp(options: AppOptions): App {
         : null
       : resolvePublicUrl(process.env);
   const allowedHostSet = new Set<string>(resolveAllowedHosts(process.env));
-  for (const host of options.allowedHosts ?? []) {
+  for (const host of [...(options.allowedHosts ?? []), ...(publicUrl ? [publicUrl] : [])]) {
     const normalized = normalizeHostEntry(host);
     if (normalized) allowedHostSet.add(normalized);
   }
-  if (publicUrl) {
-    const publicHost = normalizeHostEntry(publicUrl);
-    if (publicHost) allowedHostSet.add(publicHost);
-  }
   const normalizedBindHost = normalizeHostEntry(options.hostname);
-  if (
-    normalizedBindHost &&
-    !isLoopbackHost(normalizedBindHost) &&
-    normalizedBindHost !== "0.0.0.0" &&
-    normalizedBindHost !== "[::]"
-  ) {
+  const wildcardBind = normalizedBindHost === "0.0.0.0" || normalizedBindHost === "[::]";
+  if (normalizedBindHost && !isLoopbackHost(normalizedBindHost) && !wildcardBind) {
     allowedHostSet.add(normalizedBindHost);
   }
   const allowedHosts = [...allowedHostSet];
@@ -357,10 +344,7 @@ export function createApp(options: AppOptions): App {
     web: options.web,
     development: options.development,
   });
-  serverUrl =
-    normalizedBindHost === "0.0.0.0" || normalizedBindHost === "[::]"
-      ? `http://127.0.0.1:${server.port}`
-      : server.url.origin;
+  serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
   return {
     url: server.url,
     publicUrl,
@@ -371,16 +355,11 @@ export function createApp(options: AppOptions): App {
     memory,
     secrets,
     requests,
-    google,
-    gmail,
-    calendar,
     push,
     skillInstaller,
-    connections,
     store,
     agents,
     runTokens,
-    updater,
     log,
     async stop() {
       updater.stop();

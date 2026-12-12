@@ -5,6 +5,7 @@ import type { Agent, Agents } from "../agents.ts";
 import { startCommandProxy } from "../command-proxy.ts";
 import { bubblewrapComputerCommand } from "../linux-script-runner.ts";
 import type { RunContext } from "../mcp/tokens.ts";
+import { bundle } from "../script-runner.ts";
 import type { Store } from "../store.ts";
 import { readComputerAction } from "./actions.ts";
 import { ComputerInstaller, computerPrograms, type ComputerPrograms } from "./install.ts";
@@ -12,15 +13,6 @@ import { ComputerInstaller, computerPrograms, type ComputerPrograms } from "./in
 const IDLE_MS = 10 * 60_000;
 const CONTROL_PATH = "/run/skishes-computer";
 let workerBundle: Promise<string> | undefined;
-
-async function bundleWorker(): Promise<string> {
-  const { success, outputs } = await Bun.build({
-    entrypoints: [join(import.meta.dir, "worker.ts")],
-    target: "bun",
-  });
-  if (!success || !outputs[0]) throw new Error("Skishes could not build its computer worker.");
-  return outputs[0].text();
-}
 
 type RunningComputer = {
   agent: Agent;
@@ -231,7 +223,7 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
     const runtime = realpathSync(process.execPath);
     const compiled = Bun.main.startsWith("/$bunfs/");
     if (!compiled) {
-      workerBundle ??= bundleWorker().catch((error: unknown) => { workerBundle = undefined; throw error; });
+      workerBundle ??= bundle(join(import.meta.dir, "worker.ts"), "Skishes could not build its computer worker.").catch((error: unknown) => { workerBundle = undefined; throw error; });
       await Bun.write(join(directory, "worker.js"), await workerBundle);
     }
     signal.throwIfAborted();
