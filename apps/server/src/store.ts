@@ -1998,23 +1998,7 @@ export class Store {
     sizeBytes: number;
     storagePath: string;
   }): StoredAttachment {
-    const createdAt = Date.now();
-    this.db
-      .query(
-        `INSERT INTO attachments (id, thread_id, message_id, name, mime_type, size_bytes, storage_path, created_at)
-         VALUES ($id, $threadId, $messageId, $name, $mimeType, $sizeBytes, $storagePath, $createdAt)`,
-      )
-      .run({
-        id: input.id,
-        threadId: input.threadId,
-        messageId: input.messageId,
-        name: input.name,
-        mimeType: input.mimeType,
-        sizeBytes: input.sizeBytes,
-        storagePath: input.storagePath,
-        createdAt,
-      });
-    return {
+    const attachment: StoredAttachment = {
       id: input.id,
       threadId: input.threadId,
       messageId: input.messageId,
@@ -2023,8 +2007,15 @@ export class Store {
       sizeBytes: input.sizeBytes,
       url: attachmentUrl(input.id),
       storagePath: input.storagePath,
-      createdAt,
+      createdAt: Date.now(),
     };
+    this.db
+      .query(
+        `INSERT INTO attachments (id, thread_id, message_id, name, mime_type, size_bytes, storage_path, created_at)
+         VALUES ($id, $threadId, $messageId, $name, $mimeType, $sizeBytes, $storagePath, $createdAt)`,
+      )
+      .run({ ...attachment });
+    return attachment;
   }
 
   getAttachment(id: string): StoredAttachment | null {
@@ -2138,24 +2129,7 @@ export class Store {
            $nextRunAt, NULL, NULL, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
-      .run({
-        id: task.id,
-        personId: task.personId,
-        agentId: task.agentId,
-        name: task.name,
-        prompt: task.prompt,
-        script: task.script,
-        schedule: JSON.stringify(task.schedule),
-        enabled: task.enabled ? 1 : 0,
-        harness: task.harness,
-        model: task.model,
-        effort: task.effort,
-        fast: task.fast ? 1 : 0,
-        reporting: task.reporting,
-        nextRunAt: task.nextRunAt,
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt,
-      });
+      .run({ ...task, schedule: JSON.stringify(task.schedule), enabled: task.enabled ? 1 : 0, fast: task.fast ? 1 : 0 });
     return task;
   }
 
@@ -2266,25 +2240,7 @@ export class Store {
            last_run_status = $lastRunStatus, last_run_error = $lastRunError, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({
-        id,
-        name: next.name,
-        prompt: next.prompt,
-        script: next.script,
-        schedule: JSON.stringify(next.schedule),
-        enabled: next.enabled ? 1 : 0,
-        harness: next.harness,
-        model: next.model,
-        effort: next.effort,
-        fast: next.fast ? 1 : 0,
-        reporting: next.reporting,
-        nextRunAt: next.nextRunAt,
-        lastRunAt: next.lastRunAt,
-        lastRunThreadId: next.lastRunThreadId,
-        lastRunStatus: next.lastRunStatus,
-        lastRunError: next.lastRunError,
-        updatedAt: next.updatedAt,
-      });
+      .run({ ...next, id, schedule: JSON.stringify(next.schedule), enabled: next.enabled ? 1 : 0, fast: next.fast ? 1 : 0 });
     return next;
   }
 
@@ -2315,16 +2271,7 @@ export class Store {
            $id, $taskId, $occurrenceAt, $message, $status, 0, $nextAttemptAt, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
-      .run({
-        id: batch.id,
-        taskId: batch.taskId,
-        occurrenceAt: batch.occurrenceAt,
-        message: batch.message,
-        status: batch.status,
-        nextAttemptAt: batch.nextAttemptAt,
-        createdAt: batch.createdAt,
-        updatedAt: batch.updatedAt,
-      });
+      .run({ ...batch });
     return batch;
   }
 
@@ -2367,15 +2314,7 @@ export class Store {
            last_error = $lastError, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({
-        id,
-        status: next.status,
-        attempts: next.attempts,
-        nextAttemptAt: next.nextAttemptAt,
-        threadId: next.threadId,
-        lastError: next.lastError,
-        updatedAt: next.updatedAt,
-      });
+      .run({ ...next, id });
     return next;
   }
 
@@ -2412,12 +2351,9 @@ export class Store {
          )`,
       )
       .run({
+        ...input,
         id,
         personId,
-        agentId: input.agentId,
-        block: input.block,
-        text: input.text,
-        status: input.status,
         proposedAction: input.proposedAction ?? null,
         targetId: input.targetId ?? null,
         source: JSON.stringify(input.source),
@@ -2888,18 +2824,7 @@ export class Store {
         `INSERT INTO pending_requests (id, person_id, kind, thread_id, message_id, agent_id, tool_name, title, payload, status, resolution_note, created_at, resolved_at)
          VALUES ($id, $personId, $kind, $threadId, $messageId, $agentId, $toolName, $title, $payload, 'pending', NULL, $createdAt, NULL)`,
       )
-      .run({
-        id: input.id,
-        personId,
-        kind: input.kind,
-        threadId: input.threadId,
-        messageId: input.messageId,
-        agentId: input.agentId,
-        toolName: input.toolName,
-        title: input.title,
-        payload: JSON.stringify(input.payload),
-        createdAt,
-      });
+      .run({ ...input, personId, payload: JSON.stringify(input.payload), createdAt });
     return this.getPendingRequest(input.id)!;
   }
 
@@ -3006,15 +2931,7 @@ export class Store {
         `INSERT INTO people (id, username, name, role, password_hash, created_at, updated_at)
          VALUES ($id, $username, $name, $role, $passwordHash, $createdAt, $updatedAt)`,
       )
-      .run({
-        id: input.id,
-        username: input.username,
-        name: input.name,
-        role: input.role,
-        passwordHash: input.passwordHash ?? null,
-        createdAt: now,
-        updatedAt: now,
-      });
+      .run({ ...input, passwordHash: input.passwordHash ?? null, createdAt: now, updatedAt: now });
     return this.getPerson(input.id)!;
   }
 
@@ -3037,13 +2954,7 @@ export class Store {
         `UPDATE people SET username = $username, name = $name, password_hash = $passwordHash, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({
-        id,
-        username: nextUsername,
-        name: nextName,
-        passwordHash: nextHash,
-        updatedAt,
-      });
+      .run({ id, username: nextUsername, name: nextName, passwordHash: nextHash, updatedAt });
     return this.getPerson(id);
   }
 
@@ -3086,7 +2997,7 @@ export class Store {
         `INSERT INTO connections (id, person_id, agent_id, platform, enabled, linked_user_id, deliver_scheduled, created_at, updated_at)
          VALUES ($id, $personId, $agentId, $platform, 1, NULL, 0, $now, $now)`,
       )
-      .run({ id: connection.id, personId: input.personId, agentId: input.agentId, platform: input.platform, now });
+      .run({ ...connection, now });
     return connection;
   }
 
@@ -3125,13 +3036,7 @@ export class Store {
         `UPDATE connections SET enabled = $enabled, linked_user_id = $linkedUserId,
            deliver_scheduled = $deliverScheduled, updated_at = $updatedAt WHERE id = $id`,
       )
-      .run({
-        id,
-        enabled: next.enabled ? 1 : 0,
-        linkedUserId: next.linkedUserId,
-        deliverScheduled: next.deliverScheduled ? 1 : 0,
-        updatedAt: next.updatedAt,
-      });
+      .run({ ...next, id, enabled: next.enabled ? 1 : 0, deliverScheduled: next.deliverScheduled ? 1 : 0 });
     return next;
   }
 
@@ -3233,15 +3138,7 @@ export class Store {
            auth = excluded.auth,
            label = COALESCE(excluded.label, push_subscriptions.label)`,
       )
-      .run({
-        id: input.id,
-        personId: input.personId,
-        endpoint: input.endpoint,
-        p256dh: input.p256dh,
-        auth: input.auth,
-        label: input.label,
-        now,
-      });
+      .run({ ...input, now });
     const row = this.db
       .query(
         `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
@@ -3345,22 +3242,7 @@ export class Store {
     now?: number;
   }): StoredAuthSession {
     const now = input.now ?? Date.now();
-    this.db
-      .query(
-        `INSERT INTO auth_sessions (id, person_id, token_hash, kind, label, created_at, last_used_at, expires_at)
-         VALUES ($id, $personId, $tokenHash, $kind, $label, $createdAt, $lastUsedAt, $expiresAt)`,
-      )
-      .run({
-        id: input.id,
-        personId: input.personId,
-        tokenHash: input.tokenHash,
-        kind: input.kind,
-        label: input.label ?? null,
-        createdAt: now,
-        lastUsedAt: now,
-        expiresAt: input.expiresAt,
-      });
-    return {
+    const session: StoredAuthSession = {
       id: input.id,
       personId: input.personId,
       tokenHash: input.tokenHash,
@@ -3370,6 +3252,13 @@ export class Store {
       lastUsedAt: now,
       expiresAt: input.expiresAt,
     };
+    this.db
+      .query(
+        `INSERT INTO auth_sessions (id, person_id, token_hash, kind, label, created_at, last_used_at, expires_at)
+         VALUES ($id, $personId, $tokenHash, $kind, $label, $createdAt, $lastUsedAt, $expiresAt)`,
+      )
+      .run({ ...session });
+    return session;
   }
 
   getAuthSessionByTokenHash(tokenHash: string): StoredAuthSession | null {
@@ -3416,7 +3305,15 @@ export class Store {
     expiresAt: number;
     now?: number;
   }): StoredPersonInvite {
-    const now = input.now ?? Date.now();
+    const invite: StoredPersonInvite = {
+      id: input.id,
+      personId: input.personId,
+      tokenHash: input.tokenHash,
+      kind: input.kind,
+      createdAt: input.now ?? Date.now(),
+      expiresAt: input.expiresAt,
+      usedAt: null,
+    };
     this.db.transaction(() => {
       // Only one active invite/reset link per person at a time.
       this.db
@@ -3427,24 +3324,9 @@ export class Store {
           `INSERT INTO person_invites (id, person_id, token_hash, kind, created_at, expires_at, used_at)
            VALUES ($id, $personId, $tokenHash, $kind, $createdAt, $expiresAt, NULL)`,
         )
-        .run({
-          id: input.id,
-          personId: input.personId,
-          tokenHash: input.tokenHash,
-          kind: input.kind,
-          createdAt: now,
-          expiresAt: input.expiresAt,
-        });
+        .run({ ...invite });
     })();
-    return {
-      id: input.id,
-      personId: input.personId,
-      tokenHash: input.tokenHash,
-      kind: input.kind,
-      createdAt: now,
-      expiresAt: input.expiresAt,
-      usedAt: null,
-    };
+    return invite;
   }
 
   getPersonInviteByTokenHash(tokenHash: string): StoredPersonInvite | null {
