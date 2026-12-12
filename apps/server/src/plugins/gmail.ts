@@ -222,25 +222,15 @@ export class Gmail {
       throw new ChatError(400, "Specify at least one label to add or remove.");
     }
 
-    if (ids.length === 1) {
-      await this.gmailJson(
-        `/messages/${encodeURIComponent(ids[0]!)}/modify`,
-        {
-          method: "POST",
-          body: JSON.stringify({ addLabelIds, removeLabelIds }),
-        },
-        personId,
-      );
-    } else {
-      await this.gmailJson(
-        "/messages/batchModify",
-        {
-          method: "POST",
-          body: JSON.stringify({ ids, addLabelIds, removeLabelIds }),
-        },
-        personId,
-      );
-    }
+    const single = ids.length === 1;
+    await this.gmailJson(
+      single ? `/messages/${encodeURIComponent(ids[0]!)}/modify` : "/messages/batchModify",
+      {
+        method: "POST",
+        body: JSON.stringify(single ? { addLabelIds, removeLabelIds } : { ids, addLabelIds, removeLabelIds }),
+      },
+      personId,
+    );
     return { modifiedCount: ids.length, messageIds: ids };
   }
 
