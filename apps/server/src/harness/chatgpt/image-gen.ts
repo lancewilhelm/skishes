@@ -70,45 +70,26 @@ interface GenerateImageOutput {
   requestId: string | null;
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** Whether `bytes` holds `expected` at `offset`. */
+function hasBytes(bytes: Uint8Array, offset: number, expected: readonly number[]): boolean {
+  return expected.every((byte, index) => bytes[offset + index] === byte);
+}
+
 /** Identifies a supported raster image format from its magic bytes. */
 export function sniffRasterImageFormat(bytes: Uint8Array): ImageFormat | null {
   if (bytes.byteLength < 8) return null;
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
+  if (hasBytes(bytes, 0, PNG_SIGNATURE)) {
     return { mimeType: "image/png", ext: ".png" };
   }
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+  if (hasBytes(bytes, 0, [0xff, 0xd8, 0xff])) {
     return { mimeType: "image/jpeg", ext: ".jpg" };
   }
-  if (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
+  if (hasBytes(bytes, 0, [0x52, 0x49, 0x46, 0x46]) && hasBytes(bytes, 8, [0x57, 0x45, 0x42, 0x50])) {
     return { mimeType: "image/webp", ext: ".webp" };
   }
-  if (
-    bytes[0] === 0x47 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x38 &&
-    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
-    bytes[5] === 0x61
-  ) {
+  if (hasBytes(bytes, 0, [0x47, 0x49, 0x46, 0x38]) && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
     return { mimeType: "image/gif", ext: ".gif" };
   }
   return null;
@@ -149,21 +130,7 @@ export function normalizeDataImageUrl(value: string): string {
 
 /** Reads `"{width}x{height}"` from a PNG IHDR chunk, or returns null for other formats. */
 export function pngPixelSize(bytes: Uint8Array): string | null {
-  if (
-    bytes.byteLength < 24 ||
-    bytes[0] !== 0x89 ||
-    bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e ||
-    bytes[3] !== 0x47 ||
-    bytes[4] !== 0x0d ||
-    bytes[5] !== 0x0a ||
-    bytes[6] !== 0x1a ||
-    bytes[7] !== 0x0a ||
-    bytes[12] !== 0x49 ||
-    bytes[13] !== 0x48 ||
-    bytes[14] !== 0x44 ||
-    bytes[15] !== 0x52
-  ) {
+  if (bytes.byteLength < 24 || !hasBytes(bytes, 0, PNG_SIGNATURE) || !hasBytes(bytes, 12, [0x49, 0x48, 0x44, 0x52])) {
     return null;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
