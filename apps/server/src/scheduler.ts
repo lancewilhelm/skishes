@@ -364,7 +364,6 @@ export class Scheduler {
       }
 
       const agent = this.requireAgent(task.agentId, personId);
-      const effectiveHarness = this.harnessOverride ?? task.harness ?? agent.harness;
 
       if (start.kind === "fresh" && task.script) {
         record({ lastRunAt: now, lastRunThreadId: null, lastRunStatus: "running", lastRunError: null });
@@ -394,7 +393,7 @@ export class Scheduler {
       }
 
       const savedThread = batch?.threadId ? this.store.getThread(batch.threadId) : null;
-      const thread = savedThread ? publicThread(savedThread) : this.startThread(task, agent, effectiveHarness, now);
+      const thread = savedThread ? publicThread(savedThread) : this.startThread(task, agent, now);
       if (batch) batch = this.store.updateScheduledBatch(batch.id, { threadId: thread.id }, now)!;
 
       const draft = savedThread?.reportDraft ?? task.reporting === "when-needed";
@@ -420,13 +419,13 @@ export class Scheduler {
   }
 
   /** Opens the Inbox thread for a run, on the task's harness and model. */
-  private startThread(task: StoredScheduledTask, agent: Agent, harness: string, now: number): ThreadSummary {
+  private startThread(task: StoredScheduledTask, agent: Agent, now: number): ThreadSummary {
     const sameHarness = task.harness === null || task.harness === agent.harness;
     return this.chat.createThread(
       agent.id,
       {
         title: formatRunThreadTitle(task.name, now),
-        harness,
+        harness: this.harnessOverride ?? task.harness ?? agent.harness,
         model: task.model !== null ? task.model : sameHarness ? agent.model : null,
         effort: task.effort !== null ? task.effort : sameHarness ? agent.effort : null,
         fast: task.fast,

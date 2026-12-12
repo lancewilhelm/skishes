@@ -430,8 +430,7 @@ export class GoogleAccount {
     if (Date.now() < tokens.expiresAt - 60_000 && tokens.accessToken) {
       return tokens.accessToken;
     }
-    const refreshed = await this.refreshAccessToken(tokens, personId);
-    return refreshed.accessToken;
+    return (await this.refreshAccessToken(tokens, personId)).accessToken;
   }
 
   private async refreshAccessToken(current: StoredTokens, personId: string): Promise<StoredTokens> {
@@ -575,9 +574,7 @@ function oauthError(body: Record<string, unknown>, fallback: string): string {
 }
 
 function randomBase64Url(numBytes: number): string {
-  const bytes = new Uint8Array(numBytes);
-  crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString("base64url");
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(numBytes))).toString("base64url");
 }
 
 function sha256Base64Url(input: string): string {

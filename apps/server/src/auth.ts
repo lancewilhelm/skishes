@@ -194,12 +194,10 @@ export class AuthService {
       ...(nextHash !== undefined ? { passwordHash: nextHash } : {}),
     })!;
 
-    let newSessionToken: string | undefined;
     if (newlyProtected) this.closeStreams(ctx => ctx.sessionId === null);
-    if (newlyProtected && !hasExistingSession) {
-      // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
-      newSessionToken = this.issueSession(updated.id, "browser", "Owner session");
-    }
+    // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
+    const newSessionToken =
+      newlyProtected && !hasExistingSession ? this.issueSession(updated.id, "browser", "Owner session") : undefined;
 
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
     return { person: this.toSummary(updated), ...(newSessionToken ? { newSessionToken } : {}) };

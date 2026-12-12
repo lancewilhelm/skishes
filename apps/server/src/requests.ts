@@ -258,7 +258,6 @@ export class PendingRequestService {
 
     const savedKeys: string[] = [];
     const fieldResults: Record<string, { savedKey?: string; hint?: string; secretRef?: string }> = {};
-    let persistedAny = false;
 
     try {
       for (const field of req.fields) {
@@ -276,7 +275,6 @@ export class PendingRequestService {
           );
           savedKeys.push(summary.key);
           fieldResults[field.name] = { savedKey: summary.key, hint: summary.hint };
-          persistedAny = true;
         } else {
           const secretRef = this.secrets.issueEphemeralRef(
             {
@@ -312,7 +310,7 @@ export class PendingRequestService {
       fields: fieldResults,
     } satisfies SecretRequestOutcome);
     this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
-    if (persistedAny) {
+    if (savedKeys.length) {
       this.bus.publish({ type: "secrets.changed" }, req.personId);
     }
     return publicPendingRequest(updated);

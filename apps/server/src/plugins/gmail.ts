@@ -59,8 +59,7 @@ export class Gmail {
 
   async listLabels(personId = DEFAULT_PERSON_ID): Promise<GmailLabelInfo[]> {
     const data = await this.gmailJson<{ labels?: Array<Record<string, unknown>> }>("/labels", {}, personId);
-    const labels = data.labels ?? [];
-    return labels
+    return (data.labels ?? [])
       .map((item) => ({
         id: String(item.id ?? ""),
         name: String(item.name ?? item.id ?? ""),

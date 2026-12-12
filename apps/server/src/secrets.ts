@@ -68,9 +68,7 @@ export class SecretStore {
 
   /** Returns safe metadata for every saved secret belonging to a person. Never returns plaintext values. */
   listSummaries(personId = DEFAULT_PERSON_ID): SecretSummary[] {
-    const data = this.readFile();
-    const bucket = data.people[personId] ?? {};
-    return Object.values(bucket)
+    return Object.values(this.readFile().people[personId] ?? {})
       .map(toSummary)
       .sort((a, b) => a.key.localeCompare(b.key));
   }
@@ -81,8 +79,7 @@ export class SecretStore {
    */
   getValue(key: string, personId = DEFAULT_PERSON_ID): string | null {
     if (!isValidSecretKey(key)) return null;
-    const data = this.readFile();
-    return data.people[personId]?.[key]?.value ?? null;
+    return this.readFile().people[personId]?.[key]?.value ?? null;
   }
 
   /** Saves or updates a named secret for a person and returns its safe metadata summary. */
@@ -191,8 +188,7 @@ export class SecretStore {
   redeemEphemeralRef(ref: string, threadId: string, personId = DEFAULT_PERSON_ID): string | null {
     this.pruneExpired();
     const entry = this.ephemeral.get(ref);
-    if (!entry) return null;
-    if (entry.threadId !== threadId || entry.personId !== personId) return null;
+    if (!entry || entry.threadId !== threadId || entry.personId !== personId) return null;
     this.ephemeral.delete(ref);
     return entry.value;
   }

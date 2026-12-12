@@ -143,16 +143,13 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
       switch (frame.op) {
         case 10: {
           const interval = Number(frame.d?.heartbeat_interval) || 41_250;
-          const loop = () => {
+          const loop = (delay: number) => {
             this.heartbeat = setTimeout(() => {
               beat();
-              loop();
-            }, interval);
+              loop(interval);
+            }, delay);
           };
-          this.heartbeat = setTimeout(() => {
-            beat();
-            loop();
-          }, Math.floor(interval * Math.random()));
+          loop(Math.floor(interval * Math.random()));
           socket.send(
             JSON.stringify(
               this.session
