@@ -357,10 +357,10 @@ export class ChatService {
     return messages.map((message) => this.withLiveMessage(message));
   }
 
-  /** A thread that the person may read: theirs, and not an unpublished report. */
-  private visibleThread(id: string, personId: string): StoredThread {
+  /** A thread that the person may read: theirs, and not an unpublished report unless `includeDraft`. */
+  private visibleThread(id: string, personId: string, includeDraft = false): StoredThread {
     const thread = this.store.getThread(id);
-    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    if (!thread || (thread.reportDraft && !includeDraft) || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
     return thread;
   }
 
@@ -388,8 +388,7 @@ export class ChatService {
    * receives the earlier conversation with the next message.
    */
   updateThread(id: string, change: UpdateThreadRequest, personId = DEFAULT_PERSON_ID): ThreadSummary {
-    const thread = this.store.getThread(id);
-    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    const thread = this.visibleThread(id, personId);
     if (thread.source === "feed" && change.title !== undefined) throw new ChatError(400, "The feed cannot be renamed.");
     if (thread.source === "feed" && change.settled) throw new ChatError(400, "The feed cannot be settled.");
     const changingModel =
@@ -425,8 +424,7 @@ export class ChatService {
    * unpublished report.
    */
   async deleteThread(id: string, personId = DEFAULT_PERSON_ID, withOwner = false): Promise<void> {
-    const existing = this.store.getThread(id);
-    if (!existing || (existing.reportDraft && !withOwner) || existing.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    const existing = this.visibleThread(id, personId, withOwner);
     if (existing.source === "feed" && !withOwner) throw new ChatError(400, "The feed cannot be deleted.");
     this.requests?.cancelForThread(id, "The conversation was deleted.");
     const run = this.running.get(id);
@@ -464,8 +462,7 @@ export class ChatService {
     input: { name: string; mimeType?: string | null; bytes: Uint8Array },
     personId = DEFAULT_PERSON_ID,
   ): Attachment {
-    const thread = this.store.getThread(threadId);
-    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    this.visibleThread(threadId, personId);
     this.checkFeedClearing(threadId);
     return this.saveAttachment(threadId, null, input);
   }
@@ -478,8 +475,7 @@ export class ChatService {
     personId = DEFAULT_PERSON_ID,
     includeDraft = false,
   ): Attachment {
-    const thread = this.store.getThread(threadId);
-    if (!thread || (thread.reportDraft && !includeDraft) || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    const thread = this.visibleThread(threadId, personId, includeDraft);
     this.checkFeedClearing(threadId);
     const message = this.store.getMessage(messageId);
     if (!message || message.threadId !== threadId) {
@@ -492,8 +488,7 @@ export class ChatService {
 
   /** Sets or, with null, removes the person's reaction on one of the agent's finished answers. */
   setReaction(threadId: string, messageId: string, reaction: string | null, personId = DEFAULT_PERSON_ID): Message {
-    const thread = this.store.getThread(threadId);
-    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    const thread = this.visibleThread(threadId, personId);
     const message = this.store.getMessage(messageId);
     if (!message || message.threadId !== threadId) throw new ChatError(404, "That message does not exist in this thread.");
     const reactable =
@@ -620,11 +615,7 @@ export class ChatService {
   private resetNextSession(threadId: string): void {
     const run = this.running.get(threadId);
     if (run) run.resetSession = true;
-    else this.resetSession(threadId);
-  }
-
-  private resetSession(threadId: string): void {
-    this.store.updateThread(threadId, { sessionId: null });
+    else this.store.updateThread(threadId, { sessionId: null });
   }
 
   /** Checks a new harness assignment. `agentId` names the agent whose setting chose it. */
@@ -642,8 +633,7 @@ export class ChatService {
    * a new session from it. Resolves with the summary card.
    */
   async compact(id: string, personId = DEFAULT_PERSON_ID): Promise<Message> {
-    const thread = this.store.getThread(id);
-    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    const thread = this.visibleThread(id, personId);
     if (thread.source !== "feed") throw new ChatError(400, "Only an agent's feed can be summarized.");
     this.checkFeedClearing(id);
     if (this.running.has(id)) throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
@@ -732,8 +722,7 @@ export class ChatService {
   private rollover(threadId: string): void {
     const thread = this.store.getThread(threadId);
     if (!thread) return;
-    this.resetSession(threadId);
-    this.store.updateThread(threadId, { memorySnapshot: null });
+    this.store.updateThread(threadId, { sessionId: null, memorySnapshot: null });
     if (thread.sessionId) {
       this.harnesses.get(thread.harness)?.deleteSession(thread.sessionId).catch((error: unknown) =>
         console.error(`Skishes could not delete session ${thread.sessionId}:`, error)
@@ -749,8 +738,7 @@ export class ChatService {
   }
 
   interrupt(id: string, personId = DEFAULT_PERSON_ID): void {
-    const thread = this.store.getThread(id);
-    if (!thread || thread.reportDraft || thread.personId !== personId) throw new ChatError(404, "That conversation does not exist.");
+    this.visibleThread(id, personId);
     this.requests?.cancelForThread(id, "The turn was stopped.");
     this.running.get(id)?.controller.abort();
   }
@@ -957,7 +945,10 @@ export class ChatService {
         return { threadId, messageId: finalMessage.id, reply: message, quiet: false, postError, status: "complete" };
       }
       // The exchange between the agents keeps the note, as what this agent said to the caller.
-      if (note !== null) this.replaceText(finalMessage.id, input.personId, note);
+      if (note !== null) {
+        const updated = this.store.updateMessage(finalMessage.id, { text: note });
+        if (updated) this.bus.publish({ type: "message.completed", message: updated, notify: false }, input.personId);
+      }
       finalizeFeedCard({ status: "done", reply: note, quiet: false, postedMessageId, completedAt });
       return { threadId, messageId: finalMessage.id, reply: note, quiet: false, postedMessageId, status: "complete" };
     }
@@ -999,12 +990,6 @@ export class ChatService {
     if (live.reportDraft) return;
     const caller = this.store.updateMessage(callerMessageId, { activities: live.activities });
     if (caller) this.bus.publish({ type: "message.activity", threadId: caller.threadId, messageId: caller.id, activity: step }, personId);
-  }
-
-  /** Replaces a finished message's text, such as a delegated answer once its message for the person is split off. */
-  private replaceText(messageId: string, personId: string, text: string): void {
-    const updated = this.store.updateMessage(messageId, { text });
-    if (updated) this.bus.publish({ type: "message.completed", message: updated, notify: false }, personId);
   }
 
   /**
@@ -1325,7 +1310,7 @@ export class ChatService {
         if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort);
         const run = this.running.get(threadId);
         this.running.delete(threadId);
-        if (run?.resetSession) this.resetSession(threadId);
+        if (run?.resetSession) this.store.updateThread(threadId, { sessionId: null });
         if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
@@ -1715,7 +1700,6 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
       return `- ${SOURCE_NAMES[card.platform]} conversation started: ${titleOf(card.threadId)}, at ${when(message.createdAt)}.`;
     }
     if (card?.kind === "agent-message") {
-      const prompt = card.prompt.length > FEED_CARD_LENGTH ? `${card.prompt.slice(0, FEED_CARD_LENGTH)}… [cut]` : card.prompt;
       const outcome =
         card.status === "running"
           ? "Still answering."
@@ -1726,12 +1710,11 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
               : card.postedMessageId
                 ? postedOutcome(store, card.postedMessageId, card.callerAgentName, card.reply ?? null)
                 : `Your reply: ${clip(card.reply ?? "")}`;
-      return `- Message from agent ${card.callerAgentName} (${card.callerAgentId}) in ${titleOf(card.threadId)}, at ${when(message.createdAt)}.\nMessage: ${prompt}\n${outcome}`;
+      return `- Message from agent ${card.callerAgentName} (${card.callerAgentId}) in ${titleOf(card.threadId)}, at ${when(message.createdAt)}.\nMessage: ${clip(card.prompt)}\n${outcome}`;
     }
-    const body = message.text.length > FEED_CARD_LENGTH ? `${message.text.slice(0, FEED_CARD_LENGTH)}… [cut]` : message.text;
     const report = card?.kind === "report" ? card : null;
     const what = report?.outcome === "failed" ? "Scheduled run failed" : "Scheduled report";
-    return `- ${what}: ${report ? titleOf(report.threadId) : "a scheduled run"}, at ${when(message.createdAt)}.\n${body}`;
+    return `- ${what}: ${report ? titleOf(report.threadId) : "a scheduled run"}, at ${when(message.createdAt)}.\n${clip(message.text)}`;
   });
   if (hidden > 0) {
     updates.unshift(`- ${hidden} earlier updates are not shown here. read_thread on this feed (thread ${feed.id}) reads them.`);
@@ -1768,5 +1751,3 @@ function postedOutcome(store: Store, postedMessageId: string, callerName: string
   const posted = store.getMessage(postedMessageId)?.text ?? "";
   return `Skishes posted your message to the person in this chat: ${clip(posted)}${note ? `\nYour note to ${callerName}: ${clip(note)}` : ""}`;
 }
-
-/** The start of a text on one line, cut to at most `length` characters. */
