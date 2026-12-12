@@ -273,6 +273,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return json(options.requests[action](req.params.id!, note, ctx.person.id));
   });
 
+  /** A route that answers 204 No Content once `run` finishes. */
+  const noContentApi = (run: (req: Bun.BunRequest, ctx: AuthContext) => unknown) =>
+    api(async (req, _server, ctx) => {
+      await run(req, ctx);
+      return new Response(null, { status: 204 });
+    });
+
   const routes: Record<string, unknown> = {
     "/api/health": {
       GET: publicApi(() => json({ version: VERSION } satisfies HealthInfo)),
@@ -463,10 +470,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/people/:id": {
-      DELETE: api(async (req, _server, ctx) => {
+      DELETE: noContentApi(async (req, ctx) => {
         await options.auth.deletePerson(ctx.person, req.params.id!);
         options.computers.stopPerson(req.params.id!);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/preferences": {
@@ -499,10 +505,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           201,
         );
       }),
-      DELETE: api(async (req, _server, ctx) => {
+      DELETE: noContentApi(async (req, ctx) => {
         const body = await readJson(req);
         options.push.unsubscribe(ctx.person.id, pickFields(body, { id: "string", endpoint: "string" }));
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/push/preferences": {
@@ -519,14 +524,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (_req, _server, ctx) => json(await options.push.sendTest(ctx.person.id))),
     },
     "/api/push/presence": {
-      POST: api(async (req, _server, ctx) => {
+      POST: noContentApi(async (req, ctx) => {
         const body = await readJson(req);
         const clientId = typeof body.clientId === "string" ? body.clientId.trim().slice(0, 80) : "";
         if (!clientId) throw new ChatError(400, "clientId is required.");
         const threadId =
           typeof body.threadId === "string" && body.threadId.trim() ? body.threadId.trim() : null;
         options.push.setActiveThread(ctx.person.id, clientId, threadId);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/agents": {
@@ -574,7 +578,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
       }),
-      DELETE: api(async (req, _server, ctx) => {
+      DELETE: noContentApi(async (req, ctx) => {
         const id = req.params.id!;
         ownAgent(id, ctx);
         options.connections.removeForAgent(id, ctx.person.id);
@@ -586,7 +590,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.mcpConnections.removeAgent(ctx.person.id, id);
         options.agents.remove(id, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/agents/:id/avatar": {
@@ -621,10 +624,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         return json(options.apps.rename(ownAgent(req.params.id!, ctx), req.params.slug!, body.name));
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.apps.delete(ownAgent(req.params.id!, ctx), req.params.slug!);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.apps.delete(ownAgent(req.params.id!, ctx), req.params.slug!)),
     },
     "/api/agents/:id/apps/:slug/source": {
       GET: api((req, _server, ctx) => json(found(options.apps.source(ownAgent(req.params.id!, ctx), req.params.slug!)))),
@@ -656,10 +656,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         return json(options.apps.putRecord(ownAgent(id!, ctx), slug!, collection, recordId, body.data));
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const { id, slug, collection, recordId } = req.params;
         options.apps.deleteRecord(ownAgent(id!, ctx), slug!, collection, recordId);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/agents/:id/apps/:slug/versions": {
@@ -684,10 +683,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => json(chat.getFeed(req.params.id!, ctx.person.id))),
     },
     "/api/agents/:id/feed/clear": {
-      POST: api(async (req, _server, ctx) => {
-        await chat.clearFeed(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      POST: noContentApi((req, ctx) => chat.clearFeed(req.params.id!, ctx.person.id)),
     },
     "/api/agents/:id/connections": {
       GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
@@ -718,10 +714,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           ),
         );
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.connections.delete(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.connections.delete(req.params.id!, ctx.person.id)),
     },
     "/api/connections/:id/relink": {
       POST: api((req, _server, ctx) => json(options.connections.relink(req.params.id!, ctx.person.id))),
@@ -752,10 +745,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const url = new URL(req.url);
         return fileResponse(url, inWorkspace(() => resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "")));
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
         inWorkspace(() => removeWorkspaceFile(agent.workspace, new URL(req.url).searchParams.get("path") ?? ""));
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/skills": {
@@ -806,12 +798,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "skills.changed" }, ctx.person.id);
         return json(skill);
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         options.skills.remove(ctx.person.id, req.params.name!);
         options.agents.removeSkillFromAll(ctx.person.id, req.params.name!);
         bus.publish({ type: "skills.changed" }, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/memories/:id": {
@@ -819,10 +810,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const input = readUpdateMemory(await readJson(req));
         return json(options.memory.updateEntry(req.params.id!, input, ctx.person.id));
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.memory.deleteEntry(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.memory.deleteEntry(req.params.id!, ctx.person.id)),
     },
     "/api/memories/:id/approve": {
       POST: api(async (req, _server, ctx) => {
@@ -831,10 +819,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/memories/:id/reject": {
-      POST: api((req, _server, ctx) => {
-        options.memory.rejectProposal(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      POST: noContentApi((req, ctx) => options.memory.rejectProposal(req.params.id!, ctx.person.id)),
     },
     "/api/secrets": {
       GET: api((_req, _server, ctx) => json(options.secrets.listSummaries(ctx.person.id))),
@@ -857,11 +842,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/secrets/:key": {
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const removed = options.secrets.delete(req.params.key!, ctx.person.id);
         if (!removed) throw new ChatError(404, "That secret does not exist.");
         bus.publish({ type: "secrets.changed" }, ctx.person.id);
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/requests/:id/approve": { POST: answerRequest("approve") },
@@ -899,10 +883,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (req, _server, ctx) => json(await options.mcpConnections.refresh(ctx.person.id, req.params.id!, req.signal))),
     },
     "/api/integrations/mcp/:id": {
-      DELETE: api((req, _server, ctx) => {
-        options.mcpConnections.disconnect(ctx.person.id, req.params.id!);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.mcpConnections.disconnect(ctx.person.id, req.params.id!)),
     },
     "/api/agents/:id/mcp": {
       GET: api((req, _server, ctx) => json(options.mcpConnections.grants(ctx.person.id, ownAgent(req.params.id!, ctx).id))),
@@ -979,10 +960,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const input = readUpdateTask(await readJson(req));
         return json(options.scheduler.updateTask(req.params.id!, input, Date.now(), ctx.person.id));
       }),
-      DELETE: api((req, _server, ctx) => {
-        options.scheduler.deleteTask(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => options.scheduler.deleteTask(req.params.id!, ctx.person.id)),
     },
     "/api/tasks/:id/run": {
       POST: api(async (req, _server, ctx) => json(await options.scheduler.runNow(req.params.id!, Date.now(), ctx.person.id), 201)),
@@ -1038,12 +1016,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "harnesses.changed" });
         return json(configured);
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: noContentApi((req, ctx) => {
         const id = modelProviderForEdit(ctx, req.params.id!);
         options.providerSettings.clear(id);
         if (id === "local") chat.resetSessionsForHarness(id);
         bus.publish({ type: "harnesses.changed" });
-        return new Response(null, { status: 204 });
       }),
     },
     "/api/threads": {
@@ -1063,10 +1040,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/threads/:id": {
       GET: api((req, _server, ctx) => json(chat.getThread(req.params.id!, ctx.person.id))),
       PATCH: api(async (req, _server, ctx) => json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id))),
-      DELETE: api(async (req, _server, ctx) => {
-        await chat.deleteThread(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      DELETE: noContentApi((req, ctx) => chat.deleteThread(req.params.id!, ctx.person.id)),
     },
     "/api/threads/:id/messages": {
       GET: api((req, _server, ctx) => {
@@ -1133,10 +1107,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       POST: api(async (req, _server, ctx) => json(await chat.compact(req.params.id!, ctx.person.id))),
     },
     "/api/threads/:id/interrupt": {
-      POST: api((req, _server, ctx) => {
-        chat.interrupt(req.params.id!, ctx.person.id);
-        return new Response(null, { status: 204 });
-      }),
+      POST: noContentApi((req, ctx) => chat.interrupt(req.params.id!, ctx.person.id)),
     },
     "/api/mcp": {
       POST: publicApi(async (req, server) => {
