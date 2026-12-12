@@ -129,7 +129,7 @@ function insertAtom(state: EditorState, query: MentionQuery, mention: ReturnType
   return transaction.setSelection(TextSelection.create(transaction.doc, caret)).scrollIntoView();
 }
 
-export type MentionPart = string | { agent: MentionAgent; text: string };
+type MentionPart = string | { agent: MentionAgent; text: string };
 
 /**
  * Splits sent text at each @name of a known agent, so that the message can show the same chip

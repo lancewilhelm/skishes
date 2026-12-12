@@ -38,7 +38,7 @@ export function buildSkishes(
   return outfile;
 }
 
-export interface RecordedRequest {
+interface RecordedRequest {
   method: string;
   path: string;
   search: string;

@@ -181,7 +181,7 @@ export function formatBytes(bytes: number): string {
 const IGNORED_WORKSPACE_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv"]);
 const MAX_WORKSPACE_FILES = 500;
 
-export function workspaceFileUrl(agentId: string, relPath: string): string {
+function workspaceFileUrl(agentId: string, relPath: string): string {
   return `/api/agents/${encodeURIComponent(agentId)}/workspace?path=${encodeURIComponent(relPath)}`;
 }
 

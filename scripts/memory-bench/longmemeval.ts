@@ -28,7 +28,7 @@ export interface LmeQuestion {
   haystack_sessions: LmeTurn[][];
 }
 
-export interface LmeSystem {
+interface LmeSystem {
   tools: SkishesToolId[];
   about: string;
   /** Added to the agent's AGENTS.md. */
@@ -97,7 +97,7 @@ function hash(text: string): number {
 }
 
 /** "2023/05/20 (Sat) 02:21" as milliseconds, read as UTC. */
-export function parseLmeDate(text: string): number {
+function parseLmeDate(text: string): number {
   const match = /^(\d{4})\/(\d{2})\/(\d{2})\s+\(\w+\)\s+(\d{2}):(\d{2})/.exec(text);
   if (!match) throw new Error(`Unexpected LongMemEval date: ${text}`);
   const [, y, mo, d, h, mi] = match.map(Number);
@@ -105,7 +105,7 @@ export function parseLmeDate(text: string): number {
 }
 
 /** Saves the question's history sessions as earlier threads of the agent. */
-export function loadHistory(bench: Bench, agentId: string, q: LmeQuestion): void {
+function loadHistory(bench: Bench, agentId: string, q: LmeQuestion): void {
   const { store } = bench.app;
   const setThreadTime = store.db.query("UPDATE threads SET created_at = $at, updated_at = $updated WHERE id = $id");
   const setMessageTime = store.db.query("UPDATE messages SET created_at = $at, completed_at = $at WHERE id = $id");
@@ -139,7 +139,7 @@ function title(text: string): string {
 }
 
 /** The question as the person would send it, with the benchmark's date for the question. */
-export function questionText(q: LmeQuestion): string {
+function questionText(q: LmeQuestion): string {
   return `(Today is ${q.question_date}.)\n\n${q.question}`;
 }
 

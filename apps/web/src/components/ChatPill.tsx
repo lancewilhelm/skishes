@@ -11,9 +11,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { EffortPicker, FastSwitch, ModelPickerPanel } from "./ModelPicker.tsx";
-
-export { EffortPicker, FastSwitch };
+import { ModelPickerPanel } from "./ModelPicker.tsx";
 
 /**
  * The small pill under the composer. It shows which provider, model, reasoning level,

@@ -33,7 +33,7 @@ export interface Credentials {
 
 export class ChatGptAuthError extends Error {}
 
-export interface ChatGptAuthOptions {
+interface ChatGptAuthOptions {
   /** The tokens file, ~/.skishes/auth/chatgpt.json. */
   file: string;
   fetch?: typeof fetch;

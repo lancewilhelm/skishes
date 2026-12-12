@@ -79,7 +79,7 @@ import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 
-export interface HttpOptions {
+interface HttpOptions {
   providerSettings: ModelProviderSettings;
   hostname: string;
   port: number;

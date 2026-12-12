@@ -20,7 +20,7 @@ export interface ShellPaths {
   network: boolean;
 }
 
-export interface CommandResult {
+interface CommandResult {
   output: string;
   /** Null when the command did not finish. */
   exitCode: number | null;
@@ -28,8 +28,8 @@ export interface CommandResult {
   spilledOutputPath?: string;
 }
 
-export const DEFAULT_OUTPUT_HEAD = 20_000;
-export const DEFAULT_OUTPUT_TAIL = 10_000;
+const DEFAULT_OUTPUT_HEAD = 20_000;
+const DEFAULT_OUTPUT_TAIL = 10_000;
 export const DEFAULT_MAX_SPILL_BYTES = 10 * 1024 * 1024;
 
 /**

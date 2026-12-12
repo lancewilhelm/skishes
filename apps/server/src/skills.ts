@@ -14,7 +14,7 @@ const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const NAME_LENGTH = 64;
 const DESCRIPTION_LENGTH = 1024;
 /** The largest SKILL.md that Skishes saves. A loaded skill stays in the context for the rest of the conversation. */
-export const SKILL_TEXT_LENGTH = 100_000;
+const SKILL_TEXT_LENGTH = 100_000;
 const FILE_BYTES = 1024 * 1024;
 /** The most that one skill's files may hold in all. */
 export const SKILL_TOTAL_BYTES = 8 * 1024 * 1024;
@@ -84,7 +84,7 @@ export function parseSkillText(text: string): ParsedSkill {
   };
 }
 
-export function checkSkillName(name: string): void {
+function checkSkillName(name: string): void {
   if (!name) throw new SkillError("SKILL.md frontmatter needs a name.");
   if (name.length > NAME_LENGTH || !NAME_RE.test(name)) {
     throw new SkillError(
@@ -94,7 +94,7 @@ export function checkSkillName(name: string): void {
 }
 
 /** Checks a supporting file's path, such as "scripts/fetch.py", and returns it with forward slashes. */
-export function checkSkillPath(path: string): string {
+function checkSkillPath(path: string): string {
   const clean = path.replace(/\\/g, "/").replace(/^\.\//, "");
   const segments = clean.split("/");
   if (!clean || clean.startsWith("/") || segments.length > PATH_DEPTH || !segments.every((part) => SEGMENT_RE.test(part) && part !== "..")) {

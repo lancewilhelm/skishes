@@ -265,7 +265,7 @@ describe("Google Calendar (slice 7)", () => {
   });
 
   test("a person can connect Calendar without Gmail", async () => {
-    const { app, harness, url, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    const { app, harness, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
     expect((await client.getIntegrations()).google).toMatchObject({
       connected: true,
       email: "alex@example.com",
@@ -286,7 +286,7 @@ describe("Google Calendar (slice 7)", () => {
   });
 
   test("Calendar tools stay hidden until an agent allows them, and reads mark event text as untrusted", async () => {
-    const { app, harness, url, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    const { app, harness, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
 
     const hidden = await startTurn(app, harness, client);
     const listedBefore = toolNames(hidden.request);
@@ -337,7 +337,7 @@ describe("Google Calendar (slice 7)", () => {
   });
 
   test("a Calendar change waits for approval and reaches Google only after approval", async () => {
-    const { app, harness, url, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    const { app, harness, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
     await client.updateAgent("default", { tools: { calendar_write: true } });
     const turn = await startTurn(app, harness, client);
     const writes = () => google.calendarCalls().filter((c) => c.method !== "GET");
@@ -457,7 +457,7 @@ describe("Google Calendar (slice 7)", () => {
   });
 
   test("disconnecting Google stops Calendar", async () => {
-    const { app, harness, url, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    const { app, harness, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
     await client.updateAgent("default", { tools: { calendar_read: true } });
     const disconnected = await client.disconnectGoogle(false);
     expect(disconnected).toMatchObject({ connected: false, configured: true, services: [] });

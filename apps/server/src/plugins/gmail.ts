@@ -8,7 +8,7 @@ export const UNTRUSTED_EMAIL_NOTICE =
 const DEFAULT_MAX_BODY_CHARS = 12_000;
 const MAX_BODY_CHARS = 40_000;
 
-export interface GmailMessageSummary {
+interface GmailMessageSummary {
   id: string;
   threadId: string;
   from: string;
@@ -20,13 +20,13 @@ export interface GmailMessageSummary {
   unread: boolean;
 }
 
-export interface GmailAttachmentMeta {
+interface GmailAttachmentMeta {
   filename: string;
   mimeType: string;
   sizeBytes: number;
 }
 
-export interface GmailMessageDetail extends GmailMessageSummary {
+interface GmailMessageDetail extends GmailMessageSummary {
   cc?: string;
   messageIdHeader?: string;
   referencesHeader?: string;
@@ -35,7 +35,7 @@ export interface GmailMessageDetail extends GmailMessageSummary {
   attachments: GmailAttachmentMeta[];
 }
 
-export interface GmailLabelInfo {
+interface GmailLabelInfo {
   id: string;
   name: string;
   type: string;
@@ -43,7 +43,7 @@ export interface GmailLabelInfo {
   messagesUnread?: number;
 }
 
-export interface GmailComposeInput {
+interface GmailComposeInput {
   to: string;
   cc?: string;
   bcc?: string;

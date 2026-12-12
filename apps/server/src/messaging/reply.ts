@@ -1,6 +1,6 @@
 import { type MessagingAdapter, type Posted, type ReplyTarget, splitText } from "./adapter.ts";
 
-export const WORKING_TEXT = "Working on it…";
+const WORKING_TEXT = "Working on it…";
 
 /**
  * One answer in a bot conversation. It posts once, edits that post at most once per

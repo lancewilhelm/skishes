@@ -68,7 +68,7 @@ export interface TrialResult {
   startedAt: number;
 }
 
-export interface Summary {
+interface Summary {
   arm: string;
   toolset: string;
   trials: number;
@@ -87,7 +87,7 @@ export interface Summary {
   failedResults: number;
 }
 
-export interface Stat {
+interface Stat {
   mean: number;
   median: number;
   p90: number;
@@ -188,7 +188,7 @@ export function pairedDelta(
 }
 
 /** A small seeded random generator (mulberry32), so that orders and intervals repeat. */
-export function seeded(seed: number): () => number {
+function seeded(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

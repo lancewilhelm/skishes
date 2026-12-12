@@ -45,7 +45,7 @@ function noteText(note: Activity): string {
 }
 
 /** Returns the next sentence, or a long run of text cut at a space. Waits for more text otherwise. */
-export function nextChunk(rest: string, complete: boolean): string {
+function nextChunk(rest: string, complete: boolean): string {
   const sentence = /[.!?](?:["'”)]*)(?=\s)|\n\n/.exec(rest);
   if (sentence && sentence.index < MAX_CHUNK) return rest.slice(0, sentence.index + sentence[0].length);
   if (rest.length > MAX_CHUNK) {

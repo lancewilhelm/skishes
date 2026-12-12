@@ -9,12 +9,12 @@ import type { RunContext } from "./mcp/tokens.ts";
 import { isValidSecretKey, SecretError, type SecretStore } from "./secrets.ts";
 import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredPendingRequest } from "./store.ts";
 
-export interface ApprovalDecision {
+interface ApprovalDecision {
   decision: "approved" | "rejected" | "cancelled";
   note?: string | null;
 }
 
-export interface SecretRequestOutcome {
+interface SecretRequestOutcome {
   status: "submitted" | "cancelled";
   /** Keys saved permanently into the person's Skishes secret store (never plaintext values). */
   savedKeys?: string[];

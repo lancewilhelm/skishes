@@ -8,7 +8,7 @@ const DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex";
 const API_MODEL = "gpt-image-2";
 const TIMEOUT_MS = 300_000;
 const MAX_ERROR_BODY_CHARS = 500;
-export const MAX_IMAGE_INPUT_BYTES = 25 * 1024 * 1024;
+const MAX_IMAGE_INPUT_BYTES = 25 * 1024 * 1024;
 export const MAX_IMAGE_REFERENCES = 16;
 
 export const IMAGE_ASPECT_RATIOS = ["landscape", "square", "portrait"] as const;
@@ -29,21 +29,21 @@ const ASPECT_SIZES: Record<ImageAspectRatio, string> = {
   portrait: "1024x1536",
 };
 
-export interface ImageFormat {
+interface ImageFormat {
   mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
   ext: ".png" | ".jpg" | ".webp" | ".gif";
 }
 
 export class ChatGptImageGenError extends Error {}
 
-export interface ChatGptImageGenOptions {
+interface ChatGptImageGenOptions {
   auth: ChatGptAuth;
   baseUrl?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
 
-export interface GenerateImageInput {
+interface GenerateImageInput {
   prompt: string;
   aspectRatio?: ImageAspectRatio;
   quality?: ImageQuality;
@@ -53,7 +53,7 @@ export interface GenerateImageInput {
   signal?: AbortSignal;
 }
 
-export interface GenerateImageOutput {
+interface GenerateImageOutput {
   bytes: Uint8Array;
   mimeType: ImageFormat["mimeType"];
   ext: ImageFormat["ext"];

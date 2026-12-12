@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessInfo, ModelInfo, ProviderUsage, UsageWindow } from "@skishes/protocol";
-import { lines } from "../rpc.ts";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
 import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
@@ -287,4 +286,21 @@ function claudeErrorText(message: unknown): string {
     .join(" ")
     .trim();
   return text.slice(0, MAX_DETAIL);
+}
+
+/** Yields each non-empty, trimmed line of a byte stream. */
+async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of stream) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let end: number;
+    while ((end = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, end).trim();
+      buffer = buffer.slice(end + 1);
+      if (line) yield line;
+    }
+  }
+  const rest = buffer.trim();
+  if (rest) yield rest;
 }

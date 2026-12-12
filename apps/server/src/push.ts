@@ -41,9 +41,9 @@ const PUSH_SERVICE_DOMAINS = ["fcm.googleapis.com", "push.services.mozilla.com",
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export type PushNotificationKind = "scheduled" | "approval" | "reply" | "test";
+type PushNotificationKind = "scheduled" | "approval" | "reply" | "test";
 
-export interface PushNotificationPayload {
+interface PushNotificationPayload {
   title: string;
   body: string;
   url: string;
@@ -52,7 +52,7 @@ export interface PushNotificationPayload {
   urgency?: "very-low" | "low" | "normal" | "high";
 }
 
-export interface VapidJwk {
+interface VapidJwk {
   kty: string;
   crv: string;
   x: string;
@@ -60,13 +60,13 @@ export interface VapidJwk {
   d: string;
 }
 
-export interface VapidKeyPair {
+interface VapidKeyPair {
   publicKey: string;
   privateJwk: VapidJwk;
   privateKey: KeyObject;
 }
 
-export interface PushServiceOptions {
+interface PushServiceOptions {
   store: Store;
   secrets: SecretStore;
   agents: Agents;

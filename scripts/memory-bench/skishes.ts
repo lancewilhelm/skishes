@@ -16,7 +16,7 @@ import { ClaudeSubscription } from "../../apps/server/src/harness/chatgpt/claude
 export type BenchProvider = "chatgpt" | "claude-subscription";
 
 /** The instructions of the agent that verify-skishes and older hosts seed. */
-export const AGENT_INSTRUCTIONS = "# Skish\n\nYou are Skish, a personal assistant for a household.\n";
+const AGENT_INSTRUCTIONS = "# Skish\n\nYou are Skish, a personal assistant for a household.\n";
 
 export interface Bench {
   app: App;
@@ -78,7 +78,7 @@ export async function listModels(bench: Bench): Promise<string[]> {
 }
 
 /** Every Skishes tool off except the ones named, so that other tools do not change the result. */
-export function onlyTools(enabled: SkishesToolId[]): Partial<Record<SkishesToolId, boolean>> {
+function onlyTools(enabled: SkishesToolId[]): Partial<Record<SkishesToolId, boolean>> {
   return Object.fromEntries(SKISHES_TOOL_CATALOG.map((tool) => [tool.id, enabled.includes(tool.id)]));
 }
 

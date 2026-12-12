@@ -1,7 +1,7 @@
 import type { AgentSummary, Message, ThreadSource, ThreadSummary } from "@skishes/protocol";
 
 /** How many open threads the sidebar lists under the current agent. */
-export const SIDEBAR_THREAD_LIMIT = 8;
+const SIDEBAR_THREAD_LIMIT = 8;
 
 /**
  * The one status dot on an agent or thread row: "waiting" (amber) when a thread waits for
@@ -21,7 +21,7 @@ export interface AgentRow {
   dot: StatusDot;
 }
 
-export interface SidebarModel {
+interface SidebarModel {
   agents: AgentRow[];
   /** The current agent's open threads, newest first, at most SIDEBAR_THREAD_LIMIT. */
   openThreads: ThreadSummary[];
@@ -127,7 +127,7 @@ export function sidebarModel(
   };
 }
 
-export interface ThreadGroups {
+interface ThreadGroups {
   /** The person's open conversations. */
   open: ThreadSummary[];
   /** Scheduled runs that are not conversations, one group per task. */

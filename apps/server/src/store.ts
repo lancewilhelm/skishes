@@ -57,7 +57,7 @@ function savedModel(harness: string | null, model: string | null): string | null
 }
 export const DEFAULT_PERSON_ID = "default";
 
-export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
+const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
   scheduled: true,
   approvals: true,
   replies: false,
@@ -79,7 +79,7 @@ export interface StoredPerson {
   updatedAt: number;
 }
 
-export interface StoredAuthSession {
+interface StoredAuthSession {
   id: string;
   personId: string;
   tokenHash: string;
@@ -90,7 +90,7 @@ export interface StoredAuthSession {
   expiresAt: number;
 }
 
-export interface StoredPersonInvite {
+interface StoredPersonInvite {
   id: string;
   personId: string;
   tokenHash: string;
@@ -259,7 +259,7 @@ interface AttachmentRow {
   created_at: number;
 }
 
-export interface StoredAttachment extends Attachment {
+interface StoredAttachment extends Attachment {
   /** Path relative to the host's attachments folder. */
   storagePath: string;
 }
@@ -288,7 +288,7 @@ interface MessageRow {
 }
 
 /** A harness session that a thread has used. A thread gets a new one when its harness changes. */
-export interface HarnessSession {
+interface HarnessSession {
   harness: string;
   sessionId: string;
   threadId: string;
@@ -387,7 +387,7 @@ export interface StoredConnection {
 }
 
 /** One full-text search hit across an agent's past messages. */
-export interface ConversationSearchHit {
+interface ConversationSearchHit {
   threadId: string;
   threadTitle: string;
   threadSource: ThreadSource;
@@ -397,11 +397,11 @@ export interface ConversationSearchHit {
   createdAt: number;
 }
 
-export interface FleetConversationSearchHit extends ConversationSearchHit {
+interface FleetConversationSearchHit extends ConversationSearchHit {
   agentId: string;
 }
 
-export interface FleetThreadSummary {
+interface FleetThreadSummary {
   id: string;
   agentId: string;
   title: string;
@@ -414,7 +414,7 @@ export interface FleetThreadSummary {
   updatedAt: number;
 }
 
-export interface FleetAssistantTurnRow {
+interface FleetAssistantTurnRow {
   agentId: string;
   threadId: string;
   source: ThreadSource;
@@ -427,7 +427,7 @@ export interface FleetAssistantTurnRow {
   createdAt: number;
 }
 
-export interface MessagePatch {
+interface MessagePatch {
   text?: string;
   activities?: Activity[];
   status?: MessageStatus;

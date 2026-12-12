@@ -3,7 +3,7 @@
 // Run it on its own with `bun fake-slack.ts --port <n> --bot-token <xoxb-…> --app-token <xapp-…>`.
 import type { Server, ServerWebSocket } from "bun";
 
-export interface FakeSlackMessage {
+interface FakeSlackMessage {
   channel: string;
   ts: string;
   /** The parent message's ts for a reply in a thread. */

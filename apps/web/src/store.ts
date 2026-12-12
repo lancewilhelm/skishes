@@ -76,9 +76,9 @@ import {
   writeCachedPreferences,
 } from "./theme.ts";
 
-export type Connection = "connecting" | "open" | "offline";
+type Connection = "connecting" | "open" | "offline";
 
-export interface State {
+interface State {
   /** Current authentication state and signed-in person (null while bootstrapping). */
   auth: AuthStatus | null;
   /** Error encountered while bootstrapping auth/connection (for example remote access blocked before password setup). */
@@ -166,17 +166,17 @@ export interface State {
   composingTo: string | null;
 }
 
-export type AppPanel = "chat" | "history";
+type AppPanel = "chat" | "history";
 
 /** How a conversation is answered: by which harness and model, at which level, how fast. */
-export interface Choice {
+interface Choice {
   harness: string;
   model: string | null;
   effort: string | null;
   fast: boolean;
 }
 
-export type UsageState =
+type UsageState =
   | { status: "loading" }
   | { status: "ready"; usage: ProviderUsage | null }
   | { status: "error"; error: string };
@@ -202,7 +202,7 @@ const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";
 const ONBOARDING_KEY = "skishes.onboarding";
 
 /** Opens this settings section once after the next page load, such as after an update restarts the host. */
-export function reopenSettingsAfterReload(section: "updates"): void {
+function reopenSettingsAfterReload(section: "updates"): void {
   try {
     sessionStorage.setItem(REOPEN_SETTINGS_KEY, section);
   } catch {

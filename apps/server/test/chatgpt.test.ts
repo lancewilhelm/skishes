@@ -1505,7 +1505,7 @@ describe("Skishes' agent loop tools", () => {
 
     const strippedThenCompacted = setup(
       {
-        "/backend-api/codex/responses": (body, call) => {
+        "/backend-api/codex/responses": (_body, call) => {
           if (call === 1) {
             return sse([
               { type: "response.output_item.done", item: { type: "reasoning", id: "rs_1", encrypted_content: "enc", summary: [] } },

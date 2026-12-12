@@ -14,9 +14,7 @@ import {
 import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
 
-export type ThemeSetting = ThemePreference;
-export type Theme = "light" | "dark";
-export type { FontPreference, ThemePreference };
+type Theme = "light" | "dark";
 
 const THEME_KEY = "skishes.theme";
 const FONT_KEY = "skishes.font";
@@ -32,7 +30,7 @@ const PHONE_BAR_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#0000
 
 let currentTheme: ThemePreference = "system";
 
-export interface CachedPreferences {
+interface CachedPreferences {
   theme: ThemePreference;
   palette: Palette;
   font: FontPreference;
@@ -159,7 +157,7 @@ export function readAppTopPadding(): number {
 }
 
 /** Sets the extra top padding, which styles.css uses only in the installed app. */
-export function applyAppTopPadding(px: number = readAppTopPadding()): void {
+function applyAppTopPadding(px: number = readAppTopPadding()): void {
   if (typeof document === "undefined") return;
   document.documentElement.style.setProperty("--app-top-padding", `${px}px`);
 }

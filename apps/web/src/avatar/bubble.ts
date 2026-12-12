@@ -80,7 +80,7 @@ export function bubbleShadowReach(g: Geometry): number {
 }
 
 /** One frame's pose, worked out by the engine. Angles are in degrees. */
-export interface BubbleFrame {
+interface BubbleFrame {
   yaw: number;
   /** Positive looks up. */
   pitch: number;

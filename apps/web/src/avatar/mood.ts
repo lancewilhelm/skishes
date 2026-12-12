@@ -13,7 +13,7 @@ export interface ThreadSignal {
 /** How long a long-running step lasts before the bot looks like it is waiting. */
 export const WAITING_AFTER_MS = 30_000;
 /** How long a finished or failed reply keeps its look when an avatar first appears. */
-export const DONE_FOR_MS = 4_000;
+const DONE_FOR_MS = 4_000;
 const ERROR_FOR_MS = 10_000;
 /** An agent with no activity for this long looks asleep. */
 export const ASLEEP_AFTER_MS = 24 * 60 * 60 * 1000;

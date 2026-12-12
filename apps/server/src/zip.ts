@@ -1,7 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 
 /** One file read from a zip archive. */
-export interface ZipEntry {
+interface ZipEntry {
   path: string;
   bytes: Uint8Array;
 }

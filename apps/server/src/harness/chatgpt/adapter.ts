@@ -103,7 +103,7 @@ export class ProviderHttpError extends Error {
 }
 
 /** Where the loop keeps each session's items. Skishes' database implements it. */
-export interface LoopHistory {
+interface LoopHistory {
   loopItems(sessionId: string): unknown[];
   appendLoopItems(sessionId: string, items: unknown[], options?: { replace?: boolean }): void;
   deleteLoopItems(sessionId: string): void;
@@ -1162,7 +1162,7 @@ function environment(folders: ShellPaths, fullAccess: boolean): string {
 }
 
 /** Yields the JSON events of a server-sent event stream. */
-export async function* readEvents(res: Response): AsyncGenerator<Record<string, unknown> & { type: string }> {
+async function* readEvents(res: Response): AsyncGenerator<Record<string, unknown> & { type: string }> {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of res.body!) {
@@ -1545,7 +1545,7 @@ export function chatGptUsage(body: unknown, checkedAt: number): ProviderUsage | 
 }
 
 /** A window's name from its length, such as "5-hour" or "Weekly". */
-export function windowLabel(minutes: number): string {
+function windowLabel(minutes: number): string {
   const days = minutes / (24 * 60);
   if (days >= 28) return "Monthly";
   if (Math.abs(days - 7) < 0.5) return "Weekly";
@@ -1554,6 +1554,6 @@ export function windowLabel(minutes: number): string {
   return hours >= 1 ? `${hours}-hour` : `${minutes}-minute`;
 }
 
-export function clampPercent(value: number): number {
+function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }

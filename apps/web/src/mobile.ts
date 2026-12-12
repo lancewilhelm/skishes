@@ -35,10 +35,10 @@ export function visibleConversationId(
   return conversationId;
 }
 
-export type AppOrigin = "apps" | "search";
+type AppOrigin = "apps" | "search";
 
 /** Navigation metadata stored on a browser history entry opened from a phone root surface. */
-export interface MobileHistoryState {
+interface MobileHistoryState {
   skishesFromRoot?: boolean;
   skishesAppOrigin?: AppOrigin;
 }
@@ -88,7 +88,7 @@ export function rosterAttentionCount(rows: RosterRow[], excludeAgentId?: string)
   return rows.filter((row) => row.agent.id !== excludeAgentId && (row.dot !== null || row.running !== null)).length;
 }
 
-export interface AppEntry {
+interface AppEntry {
   app: AppSummary;
   agent: AgentSummary;
 }
@@ -117,7 +117,7 @@ export function appTileHue(slug: string): number {
 /** How many results each Search section shows. */
 export const MOBILE_SEARCH_LIMIT = 6;
 
-export interface MessageMatch {
+interface MessageMatch {
   message: Message;
   thread: ThreadSummary | null;
   agent: AgentSummary | null;
@@ -125,7 +125,7 @@ export interface MessageMatch {
   snippet: string;
 }
 
-export interface MobileSearchResults {
+interface MobileSearchResults {
   agents: AgentRow[];
   threads: ThreadSummary[];
   messages: MessageMatch[];
@@ -210,7 +210,7 @@ export function mobileSearchResults(
   return { agents, threads, messages, apps };
 }
 
-export interface TextPart {
+interface TextPart {
   text: string;
   match: boolean;
 }
