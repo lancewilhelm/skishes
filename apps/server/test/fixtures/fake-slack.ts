@@ -1,7 +1,7 @@
 // A fake Slack for tests and verify-skishes: Socket Mode over a WebSocket and the few Web API methods
 // that Skishes calls. It speaks to one app, keeps everything in memory, and never reaches Slack.
-// Run it on its own with `bun fake-slack.ts --port <n> --bot-token <xoxb-…> --app-token <xapp-…>`.
 import type { Server, ServerWebSocket } from "bun";
+import { FakeService } from "./fake-service.ts";
 
 interface FakeSlackMessage {
   channel: string;
@@ -26,7 +26,7 @@ interface Envelope {
   retry_reason?: string;
 }
 
-export class FakeSlack {
+export class FakeSlack extends FakeService {
   readonly botUserId = "UBOT0001";
   readonly botId = "BBOT0001";
   readonly botName = "skishes-test-bot";
@@ -38,11 +38,11 @@ export class FakeSlack {
   private readonly envelopes: Envelope[] = [];
   private readonly server: Server<undefined>;
   private readonly sockets = new Set<ServerWebSocket<undefined>>();
-  private readonly waiters = new Set<() => void>();
   private clock = 1_800_000_000;
   private counter = 0;
 
   constructor(private readonly options: { botToken: string; appToken: string; port?: number }) {
+    super("Slack");
     this.server = Bun.serve<undefined>({
       hostname: "127.0.0.1",
       port: options.port ?? 0,
@@ -155,30 +155,8 @@ export class FakeSlack {
     return this.messages.filter((m) => m.bot_id === this.botId && (!channel || m.channel === channel));
   }
 
-  async waitFor<T>(check: () => T | undefined | null | false, timeoutMs = 5000): Promise<T> {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      const value = check();
-      if (value !== undefined && value !== null && value !== false) return value;
-      if (Date.now() > deadline) throw new Error("Timed out waiting on the fake Slack.");
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          this.waiters.delete(done);
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(done, 25);
-        this.waiters.add(done);
-      });
-    }
-  }
-
   stop(): void {
     this.server.stop(true);
-  }
-
-  private changed(): void {
-    for (const waiter of [...this.waiters]) waiter();
   }
 
   private ts(): string {
@@ -278,18 +256,4 @@ export class FakeSlack {
         return Response.json({ error: "Unknown control action." }, { status: 404 });
     }
   }
-}
-
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const read = (name: string) => {
-    const index = args.indexOf(`--${name}`);
-    return index >= 0 ? args[index + 1] : undefined;
-  };
-  const fake = new FakeSlack({
-    botToken: read("bot-token") ?? "xoxb-fake",
-    appToken: read("app-token") ?? "xapp-fake",
-    port: Number(read("port") ?? 0),
-  });
-  process.stdout.write(`Fake Slack is ready. SKISHES_SLACK_API_BASE=${fake.apiBase}\n`);
 }
