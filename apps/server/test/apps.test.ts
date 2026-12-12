@@ -35,6 +35,14 @@ async function turn(app: App, client: SkishesClient, text: string): Promise<void
   await app.chat.idle();
 }
 
+/** Starts a host whose agent saved the first budget app during a turn. */
+async function startWithBudget() {
+  const host = start();
+  const file = writeApp(host.workspace, "budget", BUDGET_1);
+  await turn(host.app, host.client, "Build a budget");
+  return { ...host, file };
+}
+
 /** Runs `action` and waits for the first event of `type` that it causes. */
 async function eventAfter(client: SkishesClient, type: StreamEvent["type"], action: () => Promise<unknown>): Promise<StreamEvent> {
   const controller = new AbortController();
@@ -180,9 +188,7 @@ describe("personal apps", () => {
   });
 
   test("a turn after an app's folder is removed tells clients that the apps changed", async () => {
-    const { app, client, workspace } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { app, client, workspace } = await startWithBudget();
     rmSync(join(workspace, "apps", "budget"), { recursive: true });
 
     const event = await eventAfter(client, "apps.changed", () => turn(app, client, "Remove the budget"));
@@ -235,9 +241,7 @@ describe("personal apps", () => {
   });
 
   test("restore writes the old page back and saves it as a new version by the person", async () => {
-    const { app, client, workspace } = start();
-    const file = writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { app, client, workspace, file } = await startWithBudget();
     writeApp(workspace, "budget", BUDGET_2);
     await turn(app, client, "Make it blue");
 
@@ -261,9 +265,7 @@ describe("personal apps", () => {
   });
 
   test("restore keeps an edit that no turn has saved yet as its own version", async () => {
-    const { app, client, workspace } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { client, workspace } = await startWithBudget();
     writeApp(workspace, "budget", BUDGET_2);
 
     await client.restoreAppVersion("default", "budget", 1);
@@ -273,9 +275,7 @@ describe("personal apps", () => {
   });
 
   test("the app page and each version are served in the widget sandbox", async () => {
-    const { app, client, workspace } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { client, workspace } = await startWithBudget();
     writeApp(workspace, "budget", BUDGET_2);
 
     const page = await fetch(client.appUrl("default", "budget"));
@@ -314,9 +314,7 @@ describe("personal apps", () => {
   });
 
   test("deleting an agent deletes its versions", async () => {
-    const { app, client, workspace } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { app, client, workspace } = await startWithBudget();
     writeApp(workspace, "budget", BUDGET_2);
     await turn(app, client, "Change it");
     expect((await client.listApps("default"))[0]!.version).toBe(2);
@@ -328,9 +326,7 @@ describe("personal apps", () => {
   });
 
   test("a restore without the client header is refused", async () => {
-    const { app, client, workspace, url } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { url } = await startWithBudget();
     const res = await fetch(`${url}/api/agents/default/apps/budget/versions/1/restore`, { method: "POST" });
     expect(res.status).toBe(403);
   });
@@ -382,9 +378,7 @@ describe("editing apps", () => {
   });
 
   test("saving the source writes the page and saves a version by the person", async () => {
-    const { app, client, workspace } = start();
-    const file = writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { client, file } = await startWithBudget();
 
     expect(await client.getAppSource("default", "budget")).toEqual({ html: BUDGET_1, version: 1 });
     let saved: unknown;
@@ -403,17 +397,13 @@ describe("editing apps", () => {
   });
 
   test("the source shows an agent change that no turn has saved yet as the latest version", async () => {
-    const { app, client, workspace } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { client, workspace } = await startWithBudget();
     writeApp(workspace, "budget", BUDGET_2);
     expect(await client.getAppSource("default", "budget")).toEqual({ html: BUDGET_2, version: 2 });
   });
 
   test("a source edit that started before the agent's change is refused and leaves the page alone", async () => {
-    const { app, client, workspace } = start();
-    const file = writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { app, client, workspace, file } = await startWithBudget();
     const { version } = await client.getAppSource("default", "budget");
     writeApp(workspace, "budget", BUDGET_2);
     await turn(app, client, "Make it blue");
@@ -432,9 +422,7 @@ describe("editing apps", () => {
   });
 
   test("an agent change that lands while the person saves the source becomes a version, and the save is refused", async () => {
-    const { app, client, workspace } = start();
-    const file = writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { app, client, workspace, file } = await startWithBudget();
     const wrote = writeDuringNextSnapshot(app, file, BUDGET_2);
 
     await expect(
@@ -447,9 +435,7 @@ describe("editing apps", () => {
   });
 
   test("an agent change that lands during a restore is saved as a version before the restore", async () => {
-    const { app, client, workspace } = start();
-    const file = writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { app, client, file } = await startWithBudget();
     const agentChange = "<!doctype html><title>Monthly budget</title><p>agent</p>";
     const wrote = writeDuringNextSnapshot(app, file, agentChange);
 
@@ -465,9 +451,7 @@ describe("editing apps", () => {
   });
 
   test("a source edit must be a page of at most 5 MB for an app that exists", async () => {
-    const { app, client, workspace, url } = start();
-    writeApp(workspace, "budget", BUDGET_1);
-    await turn(app, client, "Build a budget");
+    const { client, url } = await startWithBudget();
     for (const html of ["", "  \n", "x".repeat(5 * 1024 * 1024 + 1)]) {
       await expect(client.saveAppSource("default", "budget", { html, baseVersion: 1 })).rejects.toMatchObject({ status: 400 });
     }
