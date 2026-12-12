@@ -1,77 +1,17 @@
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
-import { createApp, type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { createApp } from "../src/app.ts";
+import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { blockCharCount, scanMemoryText } from "../src/memory.ts";
 
-const apps: App[] = [];
+const { apps, start: startHost } = testHosts();
 
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
-
-class PauseHarness implements HarnessAdapter {
-  readonly requests: TurnRequest[] = [];
-  private gate: (() => void) | null = null;
-  private ready: ((req: TurnRequest) => void) | null = null;
-
-  constructor(
-    readonly id = "codex",
-    readonly label = "ChatGPT",
-    private autoComplete = false,
-  ) {}
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.ready = resolve;
-    });
-  }
-
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    this.requests.push(request);
-    if (!request.sessionId) request.emit({ type: "session", sessionId: `sess-${this.requests.length}` });
-    this.ready?.(request);
-    this.ready = null;
-    if (!this.autoComplete) {
-      await new Promise<void>((resolve) => {
-        this.gate = resolve;
-        request.signal.addEventListener("abort", () => resolve(), { once: true });
-      });
-    }
-    request.emit({ type: "text", text: "Okay." });
-    return { status: "completed" };
-  }
-}
-
-function start(harness = new PauseHarness()) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-memory-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [harness] });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, harness, paths, url, client: new SkishesClient(url) };
+function start(harness = new GateHarness("codex", "ChatGPT")) {
+  return { harness, ...startHost({ harnesses: [harness] }) };
 }
 
 describe("scanMemoryText", () => {
@@ -89,7 +29,7 @@ describe("scanMemoryText", () => {
 
 describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminders", () => {
   test("creates, edits, deletes memories, enforces limits, and deletes memory with the agent", async () => {
-    const { client, app } = start(new PauseHarness("codex", "ChatGPT", true));
+    const { client, app } = start(new GateHarness("codex", "ChatGPT", false));
     const travel = await client.createAgent({
       name: "Travel",
       harness: "codex",
@@ -125,7 +65,7 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
   });
 
   test("freezes memory per conversation, withholds flagged entries from model instructions, and sends periodic reminders", async () => {
-    const harness = new PauseHarness("codex", "ChatGPT", true);
+    const harness = new GateHarness("codex", "ChatGPT", false);
     const { client, app } = start(harness);
 
     await client.updateAgent("default", { memory: { nudgeInterval: 2 } });
@@ -172,7 +112,7 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
 
 describe("Memory defaults", () => {
   test("a new agent gets the reminder on every message, and a quiet one in a voice call", async () => {
-    const harness = new PauseHarness("codex", "ChatGPT", true);
+    const harness = new GateHarness("codex", "ChatGPT", false);
     const { client, app } = start(harness);
     const agent = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "" });
     expect(agent.memory).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
@@ -206,7 +146,7 @@ describe("Memory defaults", () => {
     const memoryOf = (personId: string, id: string) =>
       JSON.parse(readFileSync(join(paths.people, personId, "agents", id, "agent.json"), "utf8")).memory;
 
-    const first = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new PauseHarness()] });
+    const first = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new GateHarness()] });
     apps.push(first);
     expect(memoryOf("default", "plain")).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
     expect(memoryOf("member", "theirs")).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
@@ -216,7 +156,7 @@ describe("Memory defaults", () => {
 
     // An owner who later picks the old values on purpose keeps them after a restart.
     write("default", "plain", old);
-    const second = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new PauseHarness()] });
+    const second = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new GateHarness()] });
     apps.push(second);
     expect(memoryOf("default", "plain")).toEqual(old);
   });
@@ -224,7 +164,7 @@ describe("Memory defaults", () => {
 
 describe("Native memory tool and scheduled-run proposals", () => {
   test("allows direct add/replace/remove during chat, blocks injection, and forces proposals during scheduled runs", async () => {
-    const harness = new PauseHarness("codex", "ChatGPT", false);
+    const harness = new GateHarness("codex", "ChatGPT");
     const { app, client } = start(harness);
 
     // 1. Direct chat turn: agent can add, list, replace, and remove memories directly.
@@ -346,7 +286,7 @@ describe("Native memory tool and scheduled-run proposals", () => {
 
 describe("skishes memory CLI", () => {
   test("lists, adds, edits, approves, rejects, removes, and updates limits via CLI", async () => {
-    const { url } = start(new PauseHarness("codex", "ChatGPT", true));
+    const { url } = start(new GateHarness("codex", "ChatGPT", false));
     const entry = join(import.meta.dir, "..", "src", "main.ts");
     const runCli = async (...args: string[]) => {
       const proc = Bun.spawn([process.execPath, "run", entry, "memory", ...args], {

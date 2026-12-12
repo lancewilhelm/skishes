@@ -1,4 +1,11 @@
+import { afterEach } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SkishesClient } from "@skishes/protocol";
 import { createApp, type App, type AppOptions } from "../../src/app.ts";
+import { resolvePaths } from "../../src/config.ts";
+import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../../src/harness/types.ts";
 
 /**
  * Gives a person the agent "Skishes" with the ID "default", as older hosts made on their own.
@@ -27,4 +34,88 @@ export function createTestApp(options: AppOptions): App {
   const app = createApp(options);
   seedDefaultAgent(app);
   return app;
+}
+
+/**
+ * Registers an `afterEach` in the calling test file that stops every host that `start` started,
+ * and deletes every folder that `tempHome` made. `start` runs a host on a free port, in `home` or
+ * in a new temporary folder.
+ */
+export function testHosts() {
+  const apps: App[] = [];
+  const homes: string[] = [];
+  afterEach(async () => {
+    await Promise.all(apps.splice(0).map((app) => app.stop()));
+    for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+  });
+  function tempHome() {
+    const home = mkdtempSync(join(tmpdir(), "skishes-test-"));
+    homes.push(home);
+    return home;
+  }
+  function start(options: Partial<AppOptions> = {}, home = tempHome()) {
+    const paths = resolvePaths({ SKISHES_HOME: home });
+    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, ...options });
+    apps.push(app);
+    const url = app.url.href.replace(/\/$/, "");
+    return { app, home, paths, url, client: new SkishesClient(url) };
+  }
+  return { apps, start, tempHome };
+}
+
+/**
+ * A harness that pauses inside each turn until `release()`, so that a test can call Skishes tools
+ * live. With `paused` false, each turn answers at once.
+ */
+export class GateHarness implements HarnessAdapter {
+  readonly requests: TurnRequest[] = [];
+  private gate: (() => void) | null = null;
+  private ready: ((req: TurnRequest) => void) | null = null;
+
+  constructor(
+    readonly id = "codex",
+    readonly label = "Fake Codex",
+    private readonly paused = true,
+  ) {}
+
+  async status() {
+    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
+  }
+
+  async listModels() {
+    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
+  }
+
+  async deleteSession() {}
+  async close() {
+    this.release();
+  }
+
+  /** Returns a promise that resolves as soon as the next turn starts running. */
+  nextTurn(): Promise<TurnRequest> {
+    return new Promise((resolve) => {
+      this.ready = resolve;
+    });
+  }
+
+  release(): void {
+    this.gate?.();
+    this.gate = null;
+  }
+
+  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    this.requests.push(request);
+    if (!request.sessionId) request.emit({ type: "session", sessionId: `sess-${this.requests.length}` });
+    this.ready?.(request);
+    this.ready = null;
+    if (this.paused) {
+      await new Promise<void>((resolve) => {
+        this.gate = resolve;
+        request.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    }
+    if (request.signal.aborted) return { status: "interrupted" };
+    request.emit({ type: "text", text: "Done." });
+    return { status: "completed" };
+  }
 }

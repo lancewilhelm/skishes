@@ -1,29 +1,18 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_THREAD_TITLE_LENGTH, PALETTES, SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { streamAnswer } from "../src/cli/stream.ts";
 import { Store } from "../src/store.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const { apps, start: startHost } = testHosts();
 
 function start(harness = new FakeHarness()) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-app-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, harness, paths, url, client: new SkishesClient(url) };
+  return { harness, ...startHost({ harnessOverride: "fake", harnesses: [harness] }) };
 }
 
 /** Collects events until `until` returns true. */
@@ -319,12 +308,7 @@ describe("Store", () => {
 function startTwo() {
   const alpha = new FakeHarness({ id: "alpha" });
   const beta = new FakeHarness({ id: "beta" });
-  const home = mkdtempSync(join(tmpdir(), "skishes-app-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [alpha, beta] });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, alpha, beta, paths, client: new SkishesClient(url) };
+  return { alpha, beta, ...startHost({ harnesses: [alpha, beta] }) };
 }
 
 async function ask(client: SkishesClient, threadId: string, text: string) {
@@ -332,15 +316,11 @@ async function ask(client: SkishesClient, threadId: string, text: string) {
 }
 
 test("upgrading a host moves retired providers and hands off the existing conversation", async () => {
-  const paths = resolvePaths({ SKISHES_HOME: mkdtempSync(join(tmpdir(), "skishes-cutover-")) });
   const legacy = { model: "fake-large", effort: "high", fast: true };
   const defaults = { model: null, effort: null, fast: false };
-  const oldHost = createTestApp({
-    paths, hostname: "127.0.0.1", port: 0,
+  const { app: oldHost, home, paths, client: local } = startHost({
     harnesses: ["codex", "claude", "antigravity", "openai"].map((id) => new FakeHarness({ id })),
   });
-  apps.push(oldHost);
-  const local = new SkishesClient(oldHost.url.origin);
   await local.updateAccount({ newPassword: "upgrade-test-password" });
   const { token } = await local.login({ username: "owner", password: "upgrade-test-password", mode: "cli" });
   const owner = new SkishesClient(oldHost.url.origin, undefined, { token });
@@ -363,15 +343,11 @@ test("upgrading a host moves retired providers and hands off the existing conver
   const memberFeed = oldHost.chat.getFeed(memberAgent.id, "member").thread;
   const oldClaude = await owner.createThread({ agentId: "default", harness: "claude", ...legacy });
   const chatgpt = new FakeHarness({ id: "chatgpt" });
-  const upgradedOptions = {
-    paths, hostname: "127.0.0.1", port: 0,
-    harnesses: [chatgpt, new FakeHarness({ id: "claude-subscription" }), new FakeHarness({ id: "openai" })],
-  };
+  const harnesses = [chatgpt, new FakeHarness({ id: "claude-subscription" }), new FakeHarness({ id: "openai" })];
   await oldHost.stop();
   apps.pop();
 
-  const upgraded = createTestApp(upgradedOptions);
-  apps.push(upgraded);
+  const upgraded = startHost({ harnesses }, home).app;
   const client = new SkishesClient(upgraded.url.origin, undefined, { token });
   expect((await client.listAgents())[0]).toMatchObject({ ...defaults, harness: "chatgpt", instructions: "Keep this profile." });
   expect((await client.listHarnesses()).map(({ id }) => id)).toEqual(["chatgpt", "claude-subscription", "openai"]);
@@ -397,8 +373,7 @@ test("upgrading a host moves retired providers and hands off the existing conver
   await upgraded.stop();
   apps.pop();
 
-  const restarted = createTestApp(upgradedOptions);
-  apps.push(restarted);
+  const restarted = startHost({ harnesses }, home).app;
   expect(restarted.store.getThread(conversation.id)?.sessionId).toBe(newSessionId);
   expect(await new SkishesClient(restarted.url.origin, undefined, { token }).listScheduledTasks("default")).toEqual(tasks);
 });

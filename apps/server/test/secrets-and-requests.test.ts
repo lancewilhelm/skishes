@@ -1,85 +1,14 @@
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { type StreamEvent } from "@skishes/protocol";
+import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { SecretStore } from "../src/secrets.ts";
 import { Store } from "../src/store.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
-
-class GateHarness implements HarnessAdapter {
-  readonly requests: TurnRequest[] = [];
-  private gate: (() => void) | null = null;
-  private readyResolve: ((req: TurnRequest) => void) | null = null;
-
-  constructor(
-    readonly id = "codex",
-    readonly label = "Fake Codex",
-  ) {}
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.readyResolve = resolve;
-    });
-  }
-
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    this.requests.push(request);
-    if (!request.sessionId) request.emit({ type: "session", sessionId: `sess-${this.requests.length}` });
-    this.readyResolve?.(request);
-    this.readyResolve = null;
-    await new Promise<void>((resolve) => {
-      this.gate = resolve;
-      request.signal.addEventListener("abort", () => resolve(), { once: true });
-    });
-    if (request.signal.aborted) return { status: "interrupted" };
-    request.emit({ type: "text", text: "Done." });
-    return { status: "completed" };
-  }
-}
-
-function startWith(harnesses: HarnessAdapter[], options: { allowedHosts?: string[] } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-sec-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
-    harnesses,
-    ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, url, client: new SkishesClient(url) };
-}
+const { start } = testHosts();
 
 describe("SecretStore", () => {
   test("persists secrets with 0600 permissions, redacts hints, and supports one-use ephemeral refs", () => {
@@ -122,7 +51,7 @@ describe("SecretStore", () => {
 describe("Private secret requests and native approvals", () => {
   test("request_secret pauses the tool call, saves privately without leaking plaintext, and resumes with safe metadata", async () => {
     const harness = new GateHarness();
-    const { app, client } = startWith([harness]);
+    const { app, client } = start({ harnesses: [harness] });
 
     const events: StreamEvent[] = [];
     const sseAbort = new AbortController();
@@ -231,7 +160,7 @@ describe("Private secret requests and native approvals", () => {
 
   test("request_secret rejects non-HTTPS URLs and blocks scheduled runs", async () => {
     const harness = new GateHarness();
-    const { app, client } = startWith([harness]);
+    const { app, client } = start({ harnesses: [harness] });
 
     // 1. Non-HTTPS URL rejected during interactive chat.
     const thread = await client.createThread({ agentId: "default" });
@@ -275,7 +204,7 @@ describe("Private secret requests and native approvals", () => {
 
   test("generic approvals pause until approved/rejected and cancel cleanly on interrupt or restart", async () => {
     const harness = new GateHarness();
-    const { app, paths, client } = startWith([harness]);
+    const { app, paths, client } = start({ harnesses: [harness] });
 
     const thread = await client.createThread({ agentId: "default" });
     const turnPromise = harness.nextTurn();
@@ -351,7 +280,7 @@ describe("Private secret requests and native approvals", () => {
 
   test("allowedHosts permits an explicitly configured reverse-proxy Host header once a password is set while rejecting unknown hosts", async () => {
     const harness = new GateHarness();
-    const { url } = startWith([harness], { allowedHosts: ["my-mac.tailnet.ts.net"] });
+    const { url } = start({ harnesses: [harness], allowedHosts: ["my-mac.tailnet.ts.net"] });
 
     // Remote requests are blocked until the host owner sets a password.
     const beforePassword = await fetch(`${url}/api/health`, {
@@ -380,10 +309,7 @@ describe("Private secret requests and native approvals", () => {
 
 describe("requests travel with their page of messages", () => {
   test("the newest page leaves out answered requests from older pages, and an older page brings them", async () => {
-    const home = mkdtempSync(join(tmpdir(), "skishes-request-pages-"));
-    const app = createTestApp({ paths: resolvePaths({ SKISHES_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake" });
-    apps.push(app);
-    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
+    const { app, client } = start({ harnessOverride: "fake" });
     const thread = await client.createThread();
     const add = (text: string) => app.store.addMessage({ threadId: thread.id, role: "assistant", text, status: "complete" });
     const request = (id: string, messageId: string | null) => app.store.createPendingRequest({

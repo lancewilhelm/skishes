@@ -1,55 +1,31 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { type App, type AppOptions } from "../src/app.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 import {
   isLoopbackHost,
   normalizeHostEntry,
   resolveAllowedHosts,
   resolveHost,
-  resolvePaths,
   resolvePublicUrl,
 } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 
-const tempDirs: string[] = [];
-const apps: App[] = [];
+const { apps, start, tempHome } = testHosts();
 
-function makeTempPaths() {
-  const home = mkdtempSync(join(tmpdir(), "skishes-reach-"));
-  tempDirs.push(home);
-  return resolvePaths({ SKISHES_HOME: home });
+function startReachApp({ home, ...options }: Partial<AppOptions> & { home?: string } = {}): App {
+  return start({ harnesses: [new FakeHarness()], harnessOverride: "fake", ...options }, home).app;
 }
 
-function startReachApp(options: {
-  paths?: ReturnType<typeof resolvePaths>;
-  hostname?: string;
-  publicUrl?: string | null;
-  allowedHosts?: string[];
-} = {}): App {
-  const app = createTestApp({
-    paths: options.paths ?? makeTempPaths(),
-    hostname: options.hostname ?? "127.0.0.1",
-    port: 0,
-    publicUrl: options.publicUrl ?? null,
-    allowedHosts: options.allowedHosts ?? [],
-    harnesses: [new FakeHarness()],
-    harnessOverride: "fake",
+/** Sets the host owner's password from this machine, as the owner does during setup. */
+function setPassword(app: App) {
+  return fetch(`${app.url.origin}/api/auth/me`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "x-skishes-client": "test" },
+    body: JSON.stringify({ newPassword: "owner-strong-password" }),
   });
-  apps.push(app);
-  return app;
 }
-
-afterEach(async () => {
-  while (apps.length > 0) {
-    await apps.pop()!.stop();
-  }
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
-});
 
 describe("Slice 6a: remote access configuration helpers", () => {
   test("normalizes hostnames, ports, URLs, and IPv6 addresses", () => {
@@ -94,29 +70,25 @@ describe("Slice 6a: remote access configuration helpers", () => {
 
 describe("Slice 6a: remote access hardening and proxy support", () => {
   test("refuses to bind a non-loopback address until the host owner sets a password", async () => {
-    const paths = makeTempPaths();
+    const home = tempHome();
     expect(() =>
       startReachApp({
-        paths,
+        home,
         hostname: "0.0.0.0",
         publicUrl: "https://mac-mini.tail12345.ts.net",
       }),
     ).toThrow("Refusing to listen on 0.0.0.0 without a password");
 
     // Set the owner's password locally first.
-    const localApp = startReachApp({ paths, hostname: "127.0.0.1" });
-    const setPw = await fetch(`${localApp.url.origin}/api/auth/me`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-skishes-client": "test" },
-      body: JSON.stringify({ newPassword: "owner-strong-password" }),
-    });
+    const localApp = startReachApp({ home, hostname: "127.0.0.1" });
+    const setPw = await setPassword(localApp);
     expect(setPw.status).toBe(200);
     await localApp.stop();
     apps.pop();
 
     // Now binding 0.0.0.0 succeeds cleanly.
     const remoteApp = startReachApp({
-      paths,
+      home,
       hostname: "0.0.0.0",
       publicUrl: "https://mac-mini.tail12345.ts.net",
     });
@@ -154,11 +126,7 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     expect(proxiedLoopbackBeforePw.status).toBe(403);
 
     // Owner sets password locally.
-    const setPw = await fetch(`${app.url.origin}/api/auth/me`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-skishes-client": "test" },
-      body: JSON.stringify({ newPassword: "owner-strong-password" }),
-    });
+    const setPw = await setPassword(app);
     expect(setPw.status).toBe(200);
 
     // Now remote requests reach the sign-in flow and require authentication.
@@ -243,11 +211,7 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     });
 
     // Enable password so requests pass the password guard and test host/origin checks.
-    const setPw = await fetch(`${app.url.origin}/api/auth/me`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-skishes-client": "test" },
-      body: JSON.stringify({ newPassword: "owner-strong-password" }),
-    });
+    const setPw = await setPassword(app);
     const cookiePair = (setPw.headers.get("set-cookie") ?? "").split(";")[0]!;
 
     const badHost = await fetch(`${app.url.origin}/api/auth/status`, {

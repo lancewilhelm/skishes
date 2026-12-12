@@ -1,40 +1,23 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SkishesApiError, SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
-import { resolvePaths, VERSION } from "../src/config.ts";
+import { type AppOptions } from "../src/app.ts";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
+import { VERSION } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
-const apps: App[] = [];
+const hosts = testHosts();
 
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
-
-function startApp(options?: {
-  home?: string;
-  harness?: FakeHarness;
-  googleFetch?: (input: string, init?: RequestInit) => Promise<Response>;
-}) {
-  const home = options?.home ?? mkdtempSync(join(tmpdir(), "skishes-people-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const fake = options?.harness ?? new FakeHarness({ id: "codex", delayMs: 5 });
-  const app = createTestApp({
-    paths,
-    hostname: "127.0.0.1",
-    port: 0,
-    harnesses: [fake],
-    ...(options?.googleFetch ? { googleFetch: options.googleFetch } : {}),
-    scriptRunner: TEST_SCRIPT_RUNNER,
-  });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, url, client: new SkishesClient(url) };
+function startApp({
+  home,
+  harness = new FakeHarness({ id: "codex", delayMs: 5 }),
+  ...options
+}: Partial<AppOptions> & { home?: string; harness?: FakeHarness } = {}) {
+  return hosts.start({ harnesses: [harness], scriptRunner: TEST_SCRIPT_RUNNER, ...options }, home);
 }
 
 describe("Slice 5: People, authentication, and strict per-person isolation", () => {

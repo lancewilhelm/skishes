@@ -1,86 +1,21 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SkishesClient, type StreamEvent } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
-import { resolvePaths } from "../src/config.ts";
+import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { isQuietAgentReply, NO_AGENT_REPLY, splitAgentNote } from "../src/chat.ts";
 import { buildFtsQuery, Store } from "../src/store.ts";
 import { callTool, toolNames } from "./fixtures/skishes-tools.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
-
-/** A controllable test harness that pauses inside `runTurn` so tests can call Skishes tools live. */
-class GateHarness implements HarnessAdapter {
-  readonly requests: TurnRequest[] = [];
-  private gate: (() => void) | null = null;
-  private readyResolve: ((req: TurnRequest) => void) | null = null;
-
-  constructor(
-    readonly id = "codex",
-    readonly label = "Fake Codex",
-  ) {}
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-
-  /** Returns a promise that resolves as soon as the next turn starts running. */
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.readyResolve = resolve;
-    });
-  }
-
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    this.requests.push(request);
-    if (!request.sessionId) request.emit({ type: "session", sessionId: `sess-${this.requests.length}` });
-    this.readyResolve?.(request);
-    this.readyResolve = null;
-    await new Promise<void>((resolve) => {
-      this.gate = resolve;
-      request.signal.addEventListener("abort", () => resolve(), { once: true });
-    });
-    request.emit({ type: "text", text: "Done." });
-    return { status: "completed" };
-  }
-}
-
-function startWith(harnesses: HarnessAdapter[], harnessOverride: string | null = null) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-tools-"));
-  const paths = resolvePaths({ SKISHES_HOME: home });
-  const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride, harnesses });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, paths, url, client: new SkishesClient(url) };
-}
+const { start } = testHosts();
 
 describe("Native Skishes tools", () => {
   test("attaches workspace files to the active answer and blocks paths outside the workspace", async () => {
     const harness = new GateHarness("codex", "ChatGPT");
-    const { app, paths, url, client } = startWith([harness]);
+    const { app, paths, url, client } = start({ harnesses: [harness] });
 
     // Unauthenticated /api/mcp requests are rejected.
     const noAuth = await fetch(`${url}/api/mcp`, {
@@ -185,7 +120,7 @@ describe("Native Skishes tools", () => {
 
   test("filters available tools and blocks calls when an agent restricts Skishes tools", async () => {
     const harness = new GateHarness("codex", "ChatGPT");
-    const { app, client } = startWith([harness]);
+    const { app, client } = start({ harnesses: [harness] });
 
     // Create an agent with scheduled_tasks and memory disabled.
     const locked = await client.createAgent({
@@ -278,7 +213,7 @@ describe("Native scheduled task tools", () => {
   test("scopes list, create, update, and delete to the calling agent", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
     const claude = new GateHarness("claude", "Claude");
-    const { app, client } = startWith([codex, claude]);
+    const { app, client } = start({ harnesses: [codex, claude] });
 
     const helper = await client.createAgent({
       name: "Helper",
@@ -363,7 +298,7 @@ describe("Native scheduled task tools", () => {
 describe("Native conversation_search and FTS5", () => {
   test("searches only the calling agent's past conversations and handles punctuation safely", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
-    const { app, client } = startWith([codex]);
+    const { app, client } = start({ harnesses: [codex] });
 
     const other = await client.createAgent({
       name: "Other",
@@ -509,7 +444,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
   test("reads and updates the agent's own profile in chat, emits agents.changed, and resets sessions on tool changes", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
     const claude = new GateHarness("claude", "Claude");
-    const { app, paths, client } = startWith([codex, claude]);
+    const { app, paths, client } = start({ harnesses: [codex, claude] });
 
     const extraDir = mkdtempSync(join(tmpdir(), "skishes-extra-"));
     const extraDirReal = realpathSync(extraDir);
@@ -647,7 +582,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
 
   test("requires approval during scheduled runs, blocks background scripts, and respects the self_profile toggle", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
-    const { app, client, url } = startWith([codex]);
+    const { app, client, url } = start({ harnesses: [codex] });
 
     // Scheduled run: invalid edit fails immediately without opening an approval card; valid edit waits for approval.
     const task = await client.createScheduledTask("default", {
@@ -763,7 +698,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
   test("stays off by default, works when granted, blocks privilege escalation, and isolates people", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
     const claude = new GateHarness("claude", "Claude");
-    const { app, paths, url, client: anonClient } = startWith([codex, claude]);
+    const { app, paths, url, client: anonClient } = start({ harnesses: [codex, claude] });
 
     // Set owner password and authenticate a CLI client so multi-person auth works cleanly.
     await anonClient.updateAccount({ newPassword: "owner-password" });
@@ -965,7 +900,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
 
   test("requires approval for create_agent and update_agent during scheduled runs and blocks scripts", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
-    const { app, client, url } = startWith([codex]);
+    const { app, client, url } = start({ harnesses: [codex] });
 
     const builder = await client.createAgent({
       name: "Builder",
@@ -1066,7 +1001,7 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
 describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)", () => {
   test("manages other agents' scheduled tasks and audits transcripts, usage (including quiet runs), and memory with strict person isolation", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
-    const { app, url, client: anonClient } = startWith([codex]);
+    const { app, url, client: anonClient } = start({ harnesses: [codex] });
 
     await anonClient.updateAccount({ newPassword: "owner-password" });
     const login = await anonClient.login({ username: "owner", password: "owner-password", mode: "cli" });
@@ -1368,7 +1303,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
 
   test("requires approval for fleet task writes during scheduled runs and allows read-only audits in scripts", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
-    const { app, client, url } = startWith([codex]);
+    const { app, client, url } = start({ harnesses: [codex] });
 
     const eggbot = await client.createAgent({
       name: "Dr. Eggbot",
@@ -1532,7 +1467,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     }
 
     const harness = new MultiAgentHarness();
-    const { app, url, client: anonClient } = startWith([harness]);
+    const { app, url, client: anonClient } = start({ harnesses: [harness] });
     await anonClient.updateAccount({ newPassword: "owner-password" });
     const login = await anonClient.login({ username: "owner", password: "owner-password", mode: "cli" });
     const client = new SkishesClient(url, undefined, { token: login.token! });

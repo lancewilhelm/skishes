@@ -1,21 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
+import { describe, expect, test } from "bun:test";
 import { type App } from "../src/app.ts";
 import { MESSAGE_PAGE_SIZE } from "../src/chat.ts";
-import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
-import { createTestApp, seedDefaultAgent } from "./fixtures/test-app.ts";
+import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 
-const apps: App[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const hosts = testHosts();
 
 /** A fake model that writes part of its answer, then waits until the test lets it finish. */
 class HalfwayHarness extends FakeHarness {
@@ -31,11 +22,7 @@ class HalfwayHarness extends FakeHarness {
 }
 
 function start(harness = new FakeHarness()) {
-  const home = mkdtempSync(join(tmpdir(), "skishes-pages-"));
-  const app = createTestApp({ paths: resolvePaths({ SKISHES_HOME: home }), hostname: "127.0.0.1", port: 0, harnessOverride: "fake", harnesses: [harness] });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
-  return { app, harness, url, client: new SkishesClient(url) };
+  return { harness, ...hosts.start({ harnessOverride: "fake", harnesses: [harness] }) };
 }
 
 /** Writes `count` finished messages into a thread, numbered from 1, oldest first. */

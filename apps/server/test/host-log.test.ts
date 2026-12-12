@@ -1,27 +1,12 @@
-import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { captureConsole, HostLog } from "../src/host-log.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
-const apps: App[] = [];
-const homes: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
-});
-
-function home(): string {
-  const dir = mkdtempSync(join(tmpdir(), "skishes-host-log-"));
-  homes.push(dir);
-  return dir;
-}
+const { start, tempHome: home } = testHosts();
 
 test("the host log lists the newest entries first, filters problems, and keeps one older file", () => {
   const dir = home();
@@ -62,13 +47,10 @@ test("console capture copies host output into the log and restores the console",
 });
 
 test("a failed answer is logged with its context, and only the owner can read the log", async () => {
-  const paths = resolvePaths({ SKISHES_HOME: home() });
-  const app = createTestApp({
-    paths, hostname: "127.0.0.1", port: 0, harnessOverride: "fake",
+  const { app, paths, url } = start({
+    harnessOverride: "fake",
     harnesses: [new FakeHarness({ fail: "Claude Code rejected the request: API Error: 400" })],
   });
-  apps.push(app);
-  const url = app.url.href.replace(/\/$/, "");
   const owner = browserClient(url).client;
   const thread = await owner.createThread();
   await owner.sendMessage(thread.id, "A private question");

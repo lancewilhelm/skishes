@@ -1,14 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { invokedSkillNames, SkishesClient, type SkillSummary } from "@skishes/protocol";
-import { type App } from "../src/app.ts";
-import { resolvePaths } from "../src/config.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { invokedSkillNames, type SkillSummary } from "@skishes/protocol";
 import { parseSkillText, SkillError, SkillLibrary, skillsInstructions } from "../src/skills.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
-import { createTestApp } from "./fixtures/test-app.ts";
+import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 
 const skillText = (name: string, description = `Plans ${name}.`, body = "1. Do the thing.") =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${body}\n`;
@@ -141,56 +138,12 @@ describe("Skills in an agent's instructions", () => {
   });
 });
 
-class GateHarness implements HarnessAdapter {
-  readonly id = "codex";
-  readonly label = "Fake";
-  private gate: (() => void) | null = null;
-  private ready: ((req: TurnRequest) => void) | null = null;
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-  async deleteSession() {}
-  async close() {
-    this.release();
-  }
-  nextTurn(): Promise<TurnRequest> {
-    return new Promise((resolve) => {
-      this.ready = resolve;
-    });
-  }
-  release(): void {
-    this.gate?.();
-    this.gate = null;
-  }
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    if (!request.sessionId) request.emit({ type: "session", sessionId: crypto.randomUUID() });
-    this.ready?.(request);
-    this.ready = null;
-    await new Promise<void>((resolve) => {
-      this.gate = resolve;
-      request.signal.addEventListener("abort", () => resolve(), { once: true });
-    });
-    request.emit({ type: "text", text: "Done." });
-    return { status: "completed" };
-  }
-}
-
-const apps: App[] = [];
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((app) => app.stop()));
-});
+const { start } = testHosts();
 
 describe("Skills in a conversation", () => {
   test("a person invokes a skill with /name, and the agent loads, creates, and edits skills", async () => {
     const harness = new GateHarness();
-    const home = mkdtempSync(join(tmpdir(), "skishes-skill-chat-"));
-    const paths = resolvePaths({ SKISHES_HOME: home });
-    const app = createTestApp({ paths, hostname: "127.0.0.1", port: 0, harnessOverride: null, harnesses: [harness] });
-    apps.push(app);
-    const client = new SkishesClient(app.url.href.replace(/\/$/, ""));
+    const { app, paths, client } = start({ harnesses: [harness] });
 
     await client.createSkill({ content: skillText("meal-plan", "Plans the week's dinners.", "1. Ask about guests.") });
     await client.createSkill({ content: skillText("budget") });
