@@ -99,15 +99,11 @@ export class AgentShell {
         ...(proxy ? { http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy } : {}),
       },
     });
-    const headChars = Math.max(0, Math.floor(this.limits?.headChars ?? DEFAULT_OUTPUT_HEAD));
-    const tailChars = Math.max(0, Math.floor(this.limits?.tailChars ?? DEFAULT_OUTPUT_TAIL));
-    const maxSpillBytes = Math.max(0, Math.floor(this.limits?.maxSpillBytes ?? DEFAULT_MAX_SPILL_BYTES));
     const output = readCapped(proc.stdout, {
-      headChars,
-      tailChars,
-      maxSpillBytes,
-      spillHostPath: spill.spillHostPath,
-      spillDisplayPath: spill.spillDisplayPath,
+      headChars: Math.max(0, Math.floor(this.limits?.headChars ?? DEFAULT_OUTPUT_HEAD)),
+      tailChars: Math.max(0, Math.floor(this.limits?.tailChars ?? DEFAULT_OUTPUT_TAIL)),
+      maxSpillBytes: Math.max(0, Math.floor(this.limits?.maxSpillBytes ?? DEFAULT_MAX_SPILL_BYTES)),
+      ...spill,
     });
     let timedOut = false;
     const stop = () => {
@@ -254,12 +250,7 @@ function readCapped(
 
     const writeSpillBytes = (chunk: Uint8Array) => {
       if (spillCapped || spillFailed || fd === null) return;
-      const combined =
-        pendingUtf8.byteLength > 0 && chunk.byteLength > 0
-          ? concatBytes(pendingUtf8, chunk)
-          : pendingUtf8.byteLength > 0
-            ? pendingUtf8
-            : chunk;
+      const combined = pendingUtf8.byteLength > 0 ? Buffer.concat([pendingUtf8, chunk]) : chunk;
       pendingUtf8 = new Uint8Array(0);
       if (combined.byteLength === 0) return;
       const complete = trimUtf8Boundary(combined);
@@ -267,22 +258,14 @@ function readCapped(
         pendingUtf8 = combined.slice(complete.byteLength);
       }
       if (complete.byteLength === 0) return;
+      // Never negative, because a write never goes past the cap.
       const remaining = maxSpillBytes - writtenBytes;
-      if (remaining <= 0) {
-        spillCapped = true;
-        pendingUtf8 = new Uint8Array(0);
-        return;
-      }
       try {
-        if (complete.byteLength <= remaining) {
-          writeAll(fd, complete);
-          writtenBytes += complete.byteLength;
-        } else {
-          const slice = trimUtf8Boundary(complete.subarray(0, remaining));
-          if (slice.byteLength > 0) {
-            writeAll(fd, slice);
-            writtenBytes += slice.byteLength;
-          }
+        const fits = complete.byteLength <= remaining;
+        const slice = fits ? complete : trimUtf8Boundary(complete.subarray(0, remaining));
+        writeAll(fd, slice);
+        writtenBytes += slice.byteLength;
+        if (!fits) {
           spillCapped = true;
           pendingUtf8 = new Uint8Array(0);
         }
@@ -366,13 +349,6 @@ function formatBytesLimit(bytes: number): string {
   if (bytes >= mb) return bytes % mb === 0 ? `${bytes / mb} MB` : `${(bytes / mb).toFixed(1)} MB`;
   if (bytes >= 1024) return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${(bytes / 1024).toFixed(1)} KB`;
   return `${bytes} bytes`;
-}
-
-function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
-  const out = new Uint8Array(a.byteLength + b.byteLength);
-  out.set(a, 0);
-  out.set(b, a.byteLength);
-  return out;
 }
 
 function trimUtf8Boundary(bytes: Uint8Array): Uint8Array {
