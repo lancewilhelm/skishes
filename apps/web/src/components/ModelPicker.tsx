@@ -214,24 +214,7 @@ export function ModelPickerField({
               harnesses={harnesses}
               models={models}
               onChange={onChange}
-              footer={
-                <div className="menu-footer-row">
-                  <button
-                    type="button"
-                    className="menu-footer-link"
-                    onClick={() => {
-                      setOpen(false);
-                      openSettings({ section: "providers" });
-                    }}
-                  >
-                    <Icon name="settings" size={14} />
-                    Provider settings
-                  </button>
-                  <button type="button" className="menu-footer-done" onClick={() => setOpen(false)}>
-                    Done
-                  </button>
-                </div>
-              }
+              footer={<ModelPickerFooter close={() => setOpen(false)} />}
             />
           </div>
         )}
@@ -239,6 +222,27 @@ export function ModelPickerField({
       {!open && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
       {!open && note && <p className="field-note model-note">{note}</p>}
     </>
+  );
+}
+
+export function ModelPickerFooter({ close }: { close: () => void }) {
+  return (
+    <div className="menu-footer-row">
+      <button
+        type="button"
+        className="menu-footer-link"
+        onClick={() => {
+          close();
+          openSettings({ section: "providers" });
+        }}
+      >
+        <Icon name="settings" size={14} />
+        Provider settings
+      </button>
+      <button type="button" className="menu-footer-done" onClick={close}>
+        Done
+      </button>
+    </div>
   );
 }
 

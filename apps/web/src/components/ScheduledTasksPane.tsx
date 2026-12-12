@@ -12,7 +12,6 @@ import {
   loadAgentTasks,
   loadModels,
   modelName,
-  openSettings,
   openThread,
   removeScheduledTask,
   runScheduledTaskNow,
@@ -23,7 +22,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
+import { ModelPickerFooter, ModelPickerPanel, type ModelPickerValue } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 
 const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
@@ -559,24 +558,7 @@ function TaskForm({
                     harnesses={harnesses}
                     models={models}
                     onChange={applyChoice}
-                    footer={
-                      <div className="menu-footer-row">
-                        <button
-                          type="button"
-                          className="menu-footer-link"
-                          onClick={() => {
-                            setPickerOpen(false);
-                            openSettings({ section: "providers" });
-                          }}
-                        >
-                          <Icon name="settings" size={14} />
-                          Provider settings
-                        </button>
-                        <button type="button" className="menu-footer-done" onClick={() => setPickerOpen(false)}>
-                          Done
-                        </button>
-                      </div>
-                    }
+                    footer={<ModelPickerFooter close={() => setPickerOpen(false)} />}
                   />
                 </div>
               )}
