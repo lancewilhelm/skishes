@@ -98,6 +98,64 @@ export interface MessagingAdapter {
 /** An error that retrying cannot fix, such as a rejected token. */
 export class FatalConnectionError extends Error {}
 
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** The socket, the reconnect timer, and the backoff that the Discord and Slack adapters share. */
+export abstract class SocketAdapter {
+  readonly editIntervalMs: number;
+  protected readonly api: string;
+  protected readonly fetchImpl: FetchLike;
+  protected listener: AdapterListener | null = null;
+  protected socket: WebSocket | null = null;
+  protected reconnect: ReturnType<typeof setTimeout> | null = null;
+  protected attempt = 0;
+  protected stopped = false;
+
+  constructor(
+    private readonly platform: string,
+    defaultApi: string,
+    options: { apiBase?: string | null; editIntervalMs?: number; fetchImpl?: FetchLike },
+  ) {
+    this.api = (options.apiBase ?? defaultApi).replace(/\/$/, "");
+    this.editIntervalMs = options.editIntervalMs ?? 1500;
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  }
+
+  start(listener: AdapterListener): void {
+    this.listener = listener;
+    this.stopped = false;
+    void this.connect();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.clearTimers();
+    const socket = this.socket;
+    this.socket = null;
+    socket?.close(1000, "Skishes stopped this bot.");
+  }
+
+  protected abstract connect(): Promise<void>;
+
+  protected clearTimers(): void {
+    if (this.reconnect) clearTimeout(this.reconnect);
+    this.reconnect = null;
+  }
+
+  protected retry(error: unknown, delayMs?: number): void {
+    if (this.stopped) return;
+    if (error instanceof FatalConnectionError) {
+      this.listener?.state("error", { error: error.message });
+      return;
+    }
+    this.listener?.state("connecting", {
+      error: error instanceof Error ? error.message : `Lost the connection to ${this.platform}. Skishes is reconnecting.`,
+    });
+    this.reconnect = setTimeout(() => void this.connect(), delayMs ?? backoffMs(this.attempt));
+    this.attempt += 1;
+  }
+}
+
 /** Waits before the next reconnect: 1 s, 2 s, 4 s, up to a minute, with some jitter. */
 export function backoffMs(attempt: number): number {
   return Math.min(60_000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 500);

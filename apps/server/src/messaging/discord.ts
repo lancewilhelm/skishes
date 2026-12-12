@@ -1,13 +1,13 @@
 import { VERSION } from "../config.ts";
 import {
-  type AdapterListener,
-  backoffMs,
   FatalConnectionError,
+  type FetchLike,
   type InboundFile,
   type MessageRef,
   type MessagingAdapter,
   type Posted,
   type ReplyTarget,
+  SocketAdapter,
 } from "./adapter.ts";
 
 const API = "https://discord.com/api/v10";
@@ -28,8 +28,6 @@ const NEW_SESSION_CLOSE = new Set([4007, 4009]);
 const RESUMABLE_CLOSE = 4000;
 const MAX_RATE_LIMIT_RETRIES = 3;
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 interface GatewayFrame {
   op: number;
   t?: string | null;
@@ -38,20 +36,12 @@ interface GatewayFrame {
 }
 
 /** A Discord bot over the Gateway (a WebSocket) for events, and the REST API for posts. */
-export class DiscordAdapter implements MessagingAdapter {
+export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
   readonly maxLength = 2000;
-  readonly editIntervalMs: number;
-  private readonly api: string;
-  private readonly fetchImpl: FetchLike;
-  private listener: AdapterListener | null = null;
-  private socket: WebSocket | null = null;
   private heartbeat: ReturnType<typeof setTimeout> | null = null;
-  private reconnect: ReturnType<typeof setTimeout> | null = null;
   private session: { id: string; resumeUrl: string } | null = null;
   private seq: number | null = null;
   private botUserId: string | null = null;
-  private attempt = 0;
-  private stopped = false;
 
   constructor(
     private readonly options: {
@@ -62,23 +52,7 @@ export class DiscordAdapter implements MessagingAdapter {
       fetchImpl?: FetchLike;
     },
   ) {
-    this.api = (options.apiBase ?? API).replace(/\/$/, "");
-    this.editIntervalMs = options.editIntervalMs ?? 1500;
-    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
-  }
-
-  start(listener: AdapterListener): void {
-    this.listener = listener;
-    this.stopped = false;
-    void this.connect();
-  }
-
-  stop(): void {
-    this.stopped = true;
-    this.clearTimers();
-    const socket = this.socket;
-    this.socket = null;
-    socket?.close(1000, "Skishes stopped this bot.");
+    super("Discord", API, options);
   }
 
   async post(target: ReplyTarget, text: string): Promise<Posted> {
@@ -137,7 +111,7 @@ export class DiscordAdapter implements MessagingAdapter {
     };
   }
 
-  private async connect(): Promise<void> {
+  protected async connect(): Promise<void> {
     if (this.stopped) return;
     this.listener?.state("connecting");
     let url: string;
@@ -325,24 +299,10 @@ export class DiscordAdapter implements MessagingAdapter {
     }
   }
 
-  private retry(error: unknown): void {
-    if (this.stopped) return;
-    if (error instanceof FatalConnectionError) {
-      this.listener?.state("error", { error: error.message });
-      return;
-    }
-    this.listener?.state("connecting", {
-      error: error instanceof Error ? error.message : "Lost the connection to Discord. Skishes is reconnecting.",
-    });
-    this.reconnect = setTimeout(() => void this.connect(), backoffMs(this.attempt));
-    this.attempt += 1;
-  }
-
-  private clearTimers(): void {
+  protected override clearTimers(): void {
     if (this.heartbeat) clearTimeout(this.heartbeat);
-    if (this.reconnect) clearTimeout(this.reconnect);
     this.heartbeat = null;
-    this.reconnect = null;
+    super.clearTimers();
   }
 
   private async rest(method: string, path: string, body?: unknown): Promise<unknown> {
