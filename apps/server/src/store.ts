@@ -141,14 +141,16 @@ export interface StoredMessageMeta extends MessageStats {
 const NOT_SUMMARY = "(card IS NULL OR json_extract(card, '$.kind') != 'summary')";
 /** The most characters of a thread's latest message that a summary carries, for the sidebar preview. */
 const LAST_MESSAGE_LENGTH = 200;
-/** The columns that every thread summary adds to `threads`, for a query that names the table `t`. */
 const LATEST_MESSAGE = `FROM messages m WHERE m.thread_id = t.id AND m.text != '' AND ${NOT_SUMMARY} ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`;
-const THREAD_EXTRAS = `(SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+/** Selects thread summaries from `threads`, named `t`: every column, and the columns that every summary adds. */
+const THREAD_SELECT = `SELECT t.*,
+  (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
   (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
   (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text,
   CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
-    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id`;
+    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id
+  FROM threads t`;
 
 interface ThreadRow {
   id: string;
@@ -1276,9 +1278,7 @@ export class Store {
     const rows = this.db
       .query(
         `SELECT * FROM (
-           SELECT t.*,
-             ${THREAD_EXTRAS}
-           FROM threads t
+           ${THREAD_SELECT}
            WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
              AND t.settled_at IS NULL AND t.source != 'feed'
          )
@@ -1293,9 +1293,7 @@ export class Store {
   listThreads(personId = DEFAULT_PERSON_ID): StoredThread[] {
     const rows = this.db
       .query(
-        `SELECT t.*,
-           ${THREAD_EXTRAS}
-         FROM threads t
+        `${THREAD_SELECT}
          WHERE t.person_id = $personId AND t.report_draft = 0
          ORDER BY t.updated_at DESC`,
       )
@@ -1304,14 +1302,7 @@ export class Store {
   }
 
   getThread(id: string): StoredThread | null {
-    const row = this.db
-      .query(
-        `SELECT t.*,
-           ${THREAD_EXTRAS}
-         FROM threads t
-         WHERE t.id = $id`,
-      )
-      .get({ id }) as ThreadRow | null;
+    const row = this.db.query(`${THREAD_SELECT} WHERE t.id = $id`).get({ id }) as ThreadRow | null;
     return row ? toThread(row) : null;
   }
 
@@ -1642,13 +1633,7 @@ export class Store {
     const rows = this.db
       .query("SELECT * FROM messages WHERE thread_id = $threadId ORDER BY created_at, rowid")
       .all({ threadId }) as MessageRow[];
-    const byMessage = new Map<string, Attachment[]>();
-    for (const attachment of this.listAttachmentsForThread(threadId)) {
-      if (!attachment.messageId) continue;
-      const list = byMessage.get(attachment.messageId) ?? [];
-      list.push(publicAttachment(attachment));
-      byMessage.set(attachment.messageId, list);
-    }
+    const byMessage = attachmentsByMessage(this.listAttachmentsForThread(threadId));
     return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
   }
 
@@ -1799,12 +1784,7 @@ export class Store {
          ORDER BY created_at, rowid`,
       )
       .all({ ids: JSON.stringify(page.map((row) => row.id)) }) as AttachmentRow[];
-    const byMessage = new Map<string, Attachment[]>();
-    for (const row of attachments) {
-      const list = byMessage.get(row.message_id!) ?? [];
-      list.push(publicAttachment(toAttachment(row)));
-      byMessage.set(row.message_id!, list);
-    }
+    const byMessage = attachmentsByMessage(attachments.map(toAttachment));
     return { messages: page.map((row) => toMessage(row, byMessage.get(row.id) ?? [])), hasEarlier };
   }
 
@@ -3096,26 +3076,8 @@ export class Store {
          WHERE person_id = $personId
          ORDER BY created_at DESC`,
       )
-      .all({ personId }) as Array<{
-      id: string;
-      person_id: string;
-      endpoint: string;
-      p256dh: string;
-      auth: string;
-      label: string | null;
-      created_at: number;
-      last_used_at: number | null;
-    }>;
-    return rows.map((row) => ({
-      id: row.id,
-      personId: row.person_id,
-      endpoint: row.endpoint,
-      p256dh: row.p256dh,
-      auth: row.auth,
-      label: row.label,
-      createdAt: row.created_at,
-      lastUsedAt: row.last_used_at,
-    }));
+      .all({ personId }) as PushSubscriptionRow[];
+    return rows.map(toPushSubscription);
   }
 
   upsertPushSubscription(input: {
@@ -3145,26 +3107,8 @@ export class Store {
          FROM push_subscriptions
          WHERE endpoint = $endpoint`,
       )
-      .get({ endpoint: input.endpoint }) as {
-      id: string;
-      person_id: string;
-      endpoint: string;
-      p256dh: string;
-      auth: string;
-      label: string | null;
-      created_at: number;
-      last_used_at: number | null;
-    };
-    return {
-      id: row.id,
-      personId: row.person_id,
-      endpoint: row.endpoint,
-      p256dh: row.p256dh,
-      auth: row.auth,
-      label: row.label,
-      createdAt: row.created_at,
-      lastUsedAt: row.last_used_at,
-    };
+      .get({ endpoint: input.endpoint }) as PushSubscriptionRow;
+    return toPushSubscription(row);
   }
 
   deletePushSubscription(personId: string, target: { id?: string; endpoint?: string }): boolean {
@@ -3437,6 +3381,30 @@ function toThreadSource(source: string): ThreadSource {
     : "chat";
 }
 
+interface PushSubscriptionRow {
+  id: string;
+  person_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string | null;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+function toPushSubscription(row: PushSubscriptionRow): StoredPushSubscription {
+  return {
+    id: row.id,
+    personId: row.person_id,
+    endpoint: row.endpoint,
+    p256dh: row.p256dh,
+    auth: row.auth,
+    label: row.label,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  };
+}
+
 interface ConnectionRow {
   id: string;
   person_id: string;
@@ -3670,6 +3638,18 @@ function toAttachment(row: AttachmentRow): StoredAttachment {
     storagePath: row.storage_path,
     createdAt: row.created_at,
   };
+}
+
+/** The public views of attachments, grouped by the message that each one belongs to. */
+function attachmentsByMessage(attachments: StoredAttachment[]): Map<string, Attachment[]> {
+  const byMessage = new Map<string, Attachment[]>();
+  for (const attachment of attachments) {
+    if (!attachment.messageId) continue;
+    const list = byMessage.get(attachment.messageId) ?? [];
+    list.push(publicAttachment(attachment));
+    byMessage.set(attachment.messageId, list);
+  }
+  return byMessage;
 }
 
 function toScheduledTask(row: ScheduledTaskRow): StoredScheduledTask {
