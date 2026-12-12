@@ -203,12 +203,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     try {
       return await run();
     } catch (error) {
-      if (error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError || error instanceof ComputerError) {
+      if (
+        error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError ||
+        error instanceof ComputerError || error instanceof SkillError || error instanceof UpdateError
+      ) {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
-      if (error instanceof SkillError) return json({ error: error.message }, error.status);
-      if (error instanceof UpdateError) return json({ error: error.message }, error.status);
       if (error instanceof McpClientError) return json({ error: error.message }, error.status === 401 ? 422 : error.status);
       if (error instanceof AgentInputError || error instanceof AgentConfigError || error instanceof ModelProviderInputError) {
         return json({ error: error.message }, 400);
@@ -267,6 +268,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   const voiceApi = (operation: Parameters<typeof localVoice>[1]) => api((req, server, ctx) => {
     server.timeout(req, 90);
     return localVoice(req, operation, options.store.getPreferences(ctx.person.id), options.speech);
+  });
+
+  /** Approves, rejects, or cancels a pending request, with the person's optional note. */
+  const answerRequest = (action: "approve" | "reject" | "cancel") => api(async (req, _server, ctx) => {
+    const body = await readJson(req);
+    const note = typeof body.note === "string" ? body.note : undefined;
+    return json(options.requests[action](req.params.id!, note, ctx.person.id));
   });
 
   const routes: Record<string, unknown> = {
@@ -399,12 +407,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const result = await options.auth.updateAccount(
           ctx.person.id,
-          {
-            ...(typeof body.name === "string" ? { name: body.name } : {}),
-            ...(typeof body.username === "string" ? { username: body.username } : {}),
-            ...(typeof body.currentPassword === "string" ? { currentPassword: body.currentPassword } : {}),
-            ...(typeof body.newPassword === "string" ? { newPassword: body.newPassword } : {}),
-          },
+          pickFields(body, { name: "string", username: "string", currentPassword: "string", newPassword: "string" }),
           ctx.sessionId !== null,
         );
         return json(
@@ -505,10 +508,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        options.push.unsubscribe(ctx.person.id, {
-          ...(typeof body.id === "string" ? { id: body.id } : {}),
-          ...(typeof body.endpoint === "string" ? { endpoint: body.endpoint } : {}),
-        });
+        options.push.unsubscribe(ctx.person.id, pickFields(body, { id: "string", endpoint: "string" }));
         return new Response(null, { status: 204 });
       }),
     },
@@ -573,11 +573,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/agents/:id": {
-      GET: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
-        return json(summary(agent));
-      }),
+      GET: api((req, _server, ctx) => json(summary(ownAgent(req.params.id!, ctx)))),
       PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
@@ -592,7 +588,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: api(async (req, _server, ctx) => {
         const id = req.params.id!;
-        if (!options.agents.get(id, ctx.person.id)) throw new AgentNotFoundError(id);
+        ownAgent(id, ctx);
         options.connections.removeForAgent(id, ctx.person.id);
         await chat.deleteThreadsOf(id, ctx.person.id);
         options.scheduler.deleteTasksForAgent(id, ctx.person.id);
@@ -729,12 +725,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(
           options.connections.update(
             req.params.id!,
-            {
-              ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
-              ...(typeof body.deliverScheduled === "boolean" ? { deliverScheduled: body.deliverScheduled } : {}),
-              ...(typeof body.botToken === "string" ? { botToken: body.botToken } : {}),
-              ...(typeof body.appToken === "string" ? { appToken: body.appToken } : {}),
-            },
+            pickFields(body, { enabled: "boolean", deliverScheduled: "boolean", botToken: "string", appToken: "string" }),
             ctx.person.id,
           ),
         );
@@ -756,8 +747,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/artifacts": {
       GET: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const agent = ownAgent(req.params.id!, ctx);
         const delivered = options.store.listArtifactsForAgent(agent.id, ctx.person.id);
         const { files: workspace, truncated } = listWorkspaceFiles(agent.id, agent.workspace);
         return json({
@@ -770,30 +760,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/workspace": {
       GET: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
+        const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
-        const rawPath = url.searchParams.get("path") ?? "";
-        let resolved;
-        try {
-          resolved = resolveWorkspaceFile(agent.workspace, rawPath);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
-        }
-        return fileResponse(url, resolved);
+        return fileResponse(url, inWorkspace(() => resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "")));
       }),
       DELETE: api((req, _server, ctx) => {
-        const agent = options.agents.get(req.params.id!, ctx.person.id);
-        if (!agent) throw new AgentNotFoundError(req.params.id!);
-        const url = new URL(req.url);
-        const rawPath = url.searchParams.get("path") ?? "";
-        try {
-          removeWorkspaceFile(agent.workspace, rawPath);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
-        }
+        const agent = ownAgent(req.params.id!, ctx);
+        inWorkspace(() => removeWorkspaceFile(agent.workspace, new URL(req.url).searchParams.get("path") ?? ""));
         return new Response(null, { status: 204 });
       }),
     },
@@ -903,20 +876,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return new Response(null, { status: 204 });
       }),
     },
-    "/api/requests/:id/approve": {
-      POST: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.approve(req.params.id!, note, ctx.person.id));
-      }),
-    },
-    "/api/requests/:id/reject": {
-      POST: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.reject(req.params.id!, note, ctx.person.id));
-      }),
-    },
+    "/api/requests/:id/approve": { POST: answerRequest("approve") },
+    "/api/requests/:id/reject": { POST: answerRequest("reject") },
     "/api/requests/:id/submit": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
@@ -932,13 +893,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(options.requests.submitSecrets(req.params.id!, values, ctx.person.id));
       }),
     },
-    "/api/requests/:id/cancel": {
-      POST: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const note = typeof body.note === "string" ? body.note : undefined;
-        return json(options.requests.cancel(req.params.id!, note, ctx.person.id));
-      }),
-    },
+    "/api/requests/:id/cancel": { POST: answerRequest("cancel") },
     "/api/integrations": {
       GET: api((req, _server, ctx) => json({ google: options.google.getStatus(requestOrigin(req), ctx.person.id) })),
     },
@@ -1122,9 +1077,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/threads/:id": {
       GET: api((req, _server, ctx) => json(chat.getThread(req.params.id!, ctx.person.id))),
-      PATCH: api(async (req, _server, ctx) => {
-        return json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id));
-      }),
+      PATCH: api(async (req, _server, ctx) => json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id))),
       DELETE: api(async (req, _server, ctx) => {
         await chat.deleteThread(req.params.id!, ctx.person.id);
         return new Response(null, { status: 204 });
@@ -1363,6 +1316,16 @@ function pagePreviewResponse(html: string): Response {
     }));
 }
 
+/** Runs a workspace file operation, and turns its error into a 404 for a missing file or a 400. */
+function inWorkspace<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
+  }
+}
+
 /** A value that an app route found, or a 404. */
 function found<T>(value: T | null): T {
   if (value === null) throw new ChatError(404, "There is no such page or version.");
@@ -1595,16 +1558,20 @@ function readSkillText(body: Record<string, unknown>): string {
   return body.content;
 }
 
-/** Reads an uploaded skill folder: "file" fields, each with a "path" field in the same order. */
-async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
+/** Reads a multipart form, or rejects the request with `wrongType` when it sends another type of body. */
+async function readForm(req: Request, wrongType: string): Promise<Awaited<ReturnType<Request["formData"]>>> {
   const type = req.headers.get("content-type") ?? "";
-  if (!type.toLowerCase().includes("multipart/form-data")) throw new ChatError(400, "Upload skill files as multipart/form-data.");
-  let form: Awaited<ReturnType<Request["formData"]>>;
+  if (!type.toLowerCase().includes("multipart/form-data")) throw new ChatError(400, wrongType);
   try {
-    form = await req.formData();
+    return await req.formData();
   } catch {
     throw new ChatError(400, "Could not read the uploaded form data.");
   }
+}
+
+/** Reads an uploaded skill folder: "file" fields, each with a "path" field in the same order. */
+async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
+  const form = await readForm(req, "Upload skill files as multipart/form-data.");
   const files = form.getAll("file");
   const paths = form.getAll("path");
   if (files.length === 0 || files.length !== paths.length) throw new ChatError(400, 'Send each "file" with a "path" field.');
@@ -1616,17 +1583,7 @@ async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
 }
 
 async function readUploadedFile(req: Request): Promise<{ name: string; mimeType: string | null; bytes: Uint8Array }> {
-  const type = req.headers.get("content-type") ?? "";
-  if (!type.toLowerCase().includes("multipart/form-data")) {
-    throw new ChatError(400, "Upload files as multipart/form-data.");
-  }
-  let file: unknown;
-  try {
-    const form = await req.formData();
-    file = form.get("file");
-  } catch {
-    throw new ChatError(400, "Could not read the uploaded form data.");
-  }
+  const file = (await readForm(req, "Upload files as multipart/form-data.")).get("file");
   if (!(file instanceof File)) {
     throw new ChatError(400, 'Include a file in the "file" form field.');
   }
@@ -1653,6 +1610,14 @@ function readModelSettings(body: Record<string, unknown>): ModelSettings {
     ...(effort !== undefined ? { effort } : {}),
     ...(fast !== undefined ? { fast } : {}),
   };
+}
+
+/** The fields of a request body that have the type that `types` names, such as the text fields of an optional edit. */
+function pickFields<S extends Record<string, "string" | "boolean">>(
+  body: Record<string, unknown>,
+  types: S,
+): { [K in keyof S]?: S[K] extends "string" ? string : boolean } {
+  return Object.fromEntries(Object.entries(types).filter(([key, type]) => typeof body[key] === type).map(([key]) => [key, body[key]])) as never;
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
