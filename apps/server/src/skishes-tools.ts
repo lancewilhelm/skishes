@@ -1286,6 +1286,24 @@ export class SkishesTools {
     }
   }
 
+  /**
+   * Asks the person to approve a tool call. Returns the tool's result when they do not approve,
+   * or null once they approve and the agent still has the tool.
+   */
+  private async approve(
+    run: RunContext,
+    doneKey: string,
+    reason: string,
+    request: { toolName: ToolName; title: string; summary: string; details: ApprovalDetailRow[] },
+  ): Promise<Record<string, unknown> | null> {
+    const decision = await this.deps.requests.requestApproval(run, request);
+    if (decision.decision !== "approved") {
+      return { [doneKey]: false, approved: false, decision: decision.decision, reason: decision.note ?? reason };
+    }
+    this.requireToolAccess(run, request.toolName);
+    return null;
+  }
+
   private async handleMcpConnect(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
     const mcp = this.deps.mcpConnections;
     if (!mcp) throw new ToolInputError("MCP is unavailable.");
@@ -2098,21 +2116,13 @@ export class SkishesTools {
     this.deps.agents.validateCreate(input, run.personId, exactId);
 
     if (run.trigger !== "chat") {
-      const decision = await this.deps.requests.requestApproval(run, {
+      const refused = await this.approve(run, "created", "The person did not approve creating this agent.", {
         toolName: "create_agent",
         title: "Create Skish",
         summary: `Create a new Skish named "${input.name}".`,
         details: describeAgentCreate(input, exactId),
       });
-      if (decision.decision !== "approved") {
-        return {
-          created: false,
-          approved: false,
-          decision: decision.decision,
-          reason: decision.note ?? "The person did not approve creating this agent.",
-        };
-      }
-      this.requireToolAccess(run, "create_agent");
+      if (refused) return refused;
       checkNonDelegableTools(undefined, input.tools);
       this.deps.chat.checkHarness(input.harness, null);
       this.deps.agents.validateCreate(input, run.personId, exactId);
@@ -2166,21 +2176,13 @@ export class SkishesTools {
     this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
 
     if (run.trigger !== "chat") {
-      const decision = await this.deps.requests.requestApproval(run, {
+      const refused = await this.approve(run, "created", "The person did not approve creating this scheduled task.", {
         toolName: "fleet_create_task",
         title: "Create scheduled task",
         summary: `Create scheduled task "${input.name}" on ${target.name} (${target.id}).`,
         details: describeFleetTaskCreate(target, input),
       });
-      if (decision.decision !== "approved") {
-        return {
-          created: false,
-          approved: false,
-          decision: decision.decision,
-          reason: decision.note ?? "The person did not approve creating this scheduled task.",
-        };
-      }
-      this.requireToolAccess(run, "fleet_create_task");
+      if (refused) return refused;
       this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
     }
 
@@ -2214,21 +2216,13 @@ export class SkishesTools {
     this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
 
     if (run.trigger !== "chat") {
-      const decision = await this.deps.requests.requestApproval(run, {
+      const refused = await this.approve(run, "updated", "The person did not approve updating this scheduled task.", {
         toolName: "fleet_update_task",
         title: "Update scheduled task",
         summary: `Update scheduled task "${existing.name}" on ${target.name} (${target.id}).`,
         details: describeFleetTaskUpdate(target, existing, patch),
       });
-      if (decision.decision !== "approved") {
-        return {
-          updated: false,
-          approved: false,
-          decision: decision.decision,
-          reason: decision.note ?? "The person did not approve updating this scheduled task.",
-        };
-      }
-      this.requireToolAccess(run, "fleet_update_task");
+      if (refused) return refused;
       this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
     }
 
@@ -2256,7 +2250,7 @@ export class SkishesTools {
     const targetName = this.deps.agents.get(existing.agentId, run.personId)?.name ?? existing.agentId;
 
     if (run.trigger !== "chat") {
-      const decision = await this.deps.requests.requestApproval(run, {
+      const refused = await this.approve(run, "deleted", "The person did not approve deleting this scheduled task.", {
         toolName: "fleet_delete_task",
         title: "Delete scheduled task",
         summary: `Delete scheduled task "${existing.name}" from ${targetName} (${existing.agentId}).`,
@@ -2266,15 +2260,7 @@ export class SkishesTools {
           { label: "Schedule", value: formatScheduleSummary(existing.schedule) },
         ],
       });
-      if (decision.decision !== "approved") {
-        return {
-          deleted: false,
-          approved: false,
-          decision: decision.decision,
-          reason: decision.note ?? "The person did not approve deleting this scheduled task.",
-        };
-      }
-      this.requireToolAccess(run, "fleet_delete_task");
+      if (refused) return refused;
     }
 
     this.deps.scheduler.deleteTask(taskId, run.personId);
@@ -2665,7 +2651,7 @@ export class SkishesTools {
     this.deps.agents.validateUpdate(targetAgentId, edit, run.personId);
 
     if (run.trigger !== "chat") {
-      const decision = await this.deps.requests.requestApproval(run, {
+      const refused = await this.approve(run, "updated", "The person did not approve updating this agent's profile.", {
         toolName,
         title: "Update Skish profile",
         summary: `Update ${current.name}'s profile (${changedFields.join(", ")}).`,
@@ -2674,15 +2660,7 @@ export class SkishesTools {
           ...describeProfileEdit(current, edit),
         ],
       });
-      if (decision.decision !== "approved") {
-        return {
-          updated: false,
-          approved: false,
-          decision: decision.decision,
-          reason: decision.note ?? "The person did not approve updating this agent's profile.",
-        };
-      }
-      this.requireToolAccess(run, toolName);
+      if (refused) return refused;
       const latest = this.existingAgent(targetAgentId, run.personId);
       checkNonDelegableTools(latest.tools, edit.tools);
       if (edit.harness !== undefined) {
@@ -2848,22 +2826,13 @@ export class SkishesTools {
       { label: "Message", value: previewBody },
     ];
 
-    const decision = await this.deps.requests.requestApproval(run, {
+    const refused = await this.approve(run, "sent", "The person did not approve sending this email.", {
       toolName: "gmail_send_message",
       title: "Send email",
       summary: `Send an email to ${to} via Gmail.`,
       details,
     });
-    if (decision.decision !== "approved") {
-      return {
-        sent: false,
-        approved: false,
-        decision: decision.decision,
-        reason: decision.note ?? "The person did not approve sending this email.",
-      };
-    }
-
-    this.requireToolAccess(run, "gmail_send_message");
+    if (refused) return refused;
     const sent = await this.deps.gmail.sendMessage(
       {
         to,
@@ -2907,22 +2876,13 @@ export class SkishesTools {
       ...(removeLabelIds.length > 0 ? [{ label: "Remove labels", value: removeLabelIds.join(", ") }] : []),
     ];
 
-    const decision = await this.deps.requests.requestApproval(run, {
+    const refused = await this.approve(run, "modified", "The person did not approve modifying these Gmail labels.", {
       toolName: "gmail_modify_labels",
       title: "Update Gmail labels",
       summary: `Modify labels on ${messageIds.length} Gmail message${messageIds.length === 1 ? "" : "s"}.`,
       details,
     });
-    if (decision.decision !== "approved") {
-      return {
-        modified: false,
-        approved: false,
-        decision: decision.decision,
-        reason: decision.note ?? "The person did not approve modifying these Gmail labels.",
-      };
-    }
-
-    this.requireToolAccess(run, "gmail_modify_labels");
+    if (refused) return refused;
     const result = await this.deps.gmail.modifyLabels(
       {
         messageIds,
@@ -2976,7 +2936,7 @@ export class SkishesTools {
     const target = await this.calendarForApproval(run, calendarId);
     const when = describeWhen(input.window!, target.timeZone);
 
-    const decision = await this.deps.requests.requestApproval(run, {
+    const refused = await this.approve(run, "created", "The person did not approve adding this event.", {
       toolName: "calendar_create_event",
       title: "Add calendar event",
       summary: `Add "${input.title}" to ${target.label} on ${when}.`,
@@ -2990,15 +2950,7 @@ export class SkishesTools {
         notifyRow(notify),
       ],
     });
-    if (decision.decision !== "approved") {
-      return {
-        created: false,
-        approved: false,
-        decision: decision.decision,
-        reason: decision.note ?? "The person did not approve adding this event.",
-      };
-    }
-    this.requireToolAccess(run, "calendar_create_event");
+    if (refused) return refused;
     const event = await this.deps.calendar.createEvent(calendarId, input, notify, run.personId);
     return { created: true, approved: true, event };
   }
@@ -3021,21 +2973,13 @@ export class SkishesTools {
       throw new ToolInputError("Provide at least one field to change: title, start and end, location, description, or attendees.");
     }
 
-    const decision = await this.deps.requests.requestApproval(run, {
+    const refused = await this.approve(run, "updated", "The person did not approve changing this event.", {
       toolName: "calendar_update_event",
       title: "Change calendar event",
       summary: `Change "${current.title}" on ${target.label}.`,
       details: [...this.describeEvent(current, target), ...changes, notifyRow(notify)],
     });
-    if (decision.decision !== "approved") {
-      return {
-        updated: false,
-        approved: false,
-        decision: decision.decision,
-        reason: decision.note ?? "The person did not approve changing this event.",
-      };
-    }
-    this.requireToolAccess(run, "calendar_update_event");
+    if (refused) return refused;
     const event = await this.deps.calendar.updateEvent(calendarId, eventId, input, notify, run.personId);
     return { updated: true, approved: true, event };
   }
@@ -3047,21 +2991,13 @@ export class SkishesTools {
     const target = await this.calendarForApproval(run, calendarId);
     const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
 
-    const decision = await this.deps.requests.requestApproval(run, {
+    const refused = await this.approve(run, "deleted", "The person did not approve deleting this event.", {
       toolName: "calendar_delete_event",
       title: "Delete calendar event",
       summary: `Delete "${current.title}" from ${target.label}.`,
       details: [...this.describeEvent(current, target), notifyRow(notify)],
     });
-    if (decision.decision !== "approved") {
-      return {
-        deleted: false,
-        approved: false,
-        decision: decision.decision,
-        reason: decision.note ?? "The person did not approve deleting this event.",
-      };
-    }
-    this.requireToolAccess(run, "calendar_delete_event");
+    if (refused) return refused;
     await this.deps.calendar.deleteEvent(calendarId, eventId, notify, run.personId);
     return { deleted: true, approved: true, eventId, calendarId };
   }
