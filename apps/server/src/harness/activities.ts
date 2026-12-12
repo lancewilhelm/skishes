@@ -193,12 +193,7 @@ export function describeSkishesTool(
   switch (toolName) {
     case "attach_file": {
       const label = str("name") || (str("path") ? basename(str("path")) : "");
-      return {
-        kind: "file",
-        title: running
-          ? (label ? `Attaching ${label}` : "Attaching a file")
-          : (label ? `Attached ${label}` : "Attached a file"),
-      };
+      return namedTitle(["file", "name", "Attaching %", "Attaching a file", "Attached %", "Attached a file"], label, running);
     }
     case "image_generate": {
       const hasSource =

@@ -140,12 +140,7 @@ export function describeCall(
       ? args.urls.find((url): url is string => typeof url === "string" && URL.parse(url.trim()) !== null)?.trim()
       : undefined;
     const host = firstUrl ? hostOf(firstUrl) : "";
-    return {
-      kind: "search",
-      title: running
-        ? (host ? `Reading ${host}` : "Reading a web page")
-        : (host ? `Read ${host}` : "Read a web page"),
-    };
+    return namedTitle(["search", "urls", "Reading %", "Reading a web page", "Read %", "Read a web page"], host, running);
   }
   return describeSkishesTool(name, args, phase) ?? { kind: "tool", title: running ? `Using ${name}` : `Used ${name}` };
 }
