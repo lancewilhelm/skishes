@@ -1,6 +1,7 @@
 import { DEFAULT_SPEECH_VOICE, type LocalSpeechVoice, type Message } from "@skishes/protocol";
 import { api, getState } from "./store.ts";
-import { openMicrophone, type Playback } from "./voice-microphone.ts";
+import type { Playback } from "./voice-gate.ts";
+import { openMicrophone } from "./voice-microphone.ts";
 import { isEcho, isStopRequest, progressPhrase, ReplyReader, spokenText } from "./voice-speech.ts";
 
 export type CallStatus =

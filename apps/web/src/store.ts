@@ -2277,13 +2277,9 @@ function syncPushPresence(): void {
   }
 }
 
-subscribeToPhoneLayout(() => {
-  syncPushPresence();
-});
+subscribeToPhoneLayout(syncPushPresence);
 
-document.addEventListener("visibilitychange", () => {
-  syncPushPresence();
-});
+document.addEventListener("visibilitychange", syncPushPresence);
 window.addEventListener("pagehide", () => {
   if (lastReportedThread !== null) {
     reportPresenceNow(null, true);
