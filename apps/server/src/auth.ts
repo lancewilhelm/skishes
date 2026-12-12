@@ -66,8 +66,7 @@ export class AuthService {
    */
   isAuthRequired(): boolean {
     if (this.options.store.countPeople() > 1) return true;
-    const owner = this.options.store.getPerson(DEFAULT_PERSON_ID);
-    return Boolean(owner?.passwordHash);
+    return Boolean(this.options.store.getPerson(DEFAULT_PERSON_ID)?.passwordHash);
   }
 
   /** Resolves the authenticated person from a cookie or bearer token, or auto-authenticates in local single-user mode. */
@@ -117,11 +116,7 @@ export class AuthService {
     }
 
     const person = this.options.store.getPersonByUsername(username);
-    if (!person || !person.passwordHash) {
-      throw new AuthError(401, "Invalid username or password.");
-    }
-    const valid = await Bun.password.verify(password, person.passwordHash);
-    if (!valid) {
+    if (!person || !person.passwordHash || !(await Bun.password.verify(password, person.passwordHash))) {
       throw new AuthError(401, "Invalid username or password.");
     }
 
@@ -162,10 +157,7 @@ export class AuthService {
     const current = this.options.store.getPerson(personId);
     if (!current) throw new AuthError(404, "That account does not exist.");
 
-    let nextName: string | undefined;
-    if (input.name !== undefined) {
-      nextName = validatePersonName(input.name);
-    }
+    const nextName = input.name !== undefined ? validatePersonName(input.name) : undefined;
 
     let nextUsername: string | undefined;
     if (input.username !== undefined) {
@@ -201,12 +193,10 @@ export class AuthService {
       ...(nextHash !== undefined ? { passwordHash: nextHash } : {}),
     })!;
 
-    let newSessionToken: string | undefined;
     if (newlyProtected) this.closeStreams(ctx => ctx.sessionId === null);
-    if (newlyProtected && !hasExistingSession) {
-      // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
-      newSessionToken = this.issueSession(updated.id, "browser", "Owner session");
-    }
+    // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
+    const newSessionToken =
+      newlyProtected && !hasExistingSession ? this.issueSession(updated.id, "browser", "Owner session") : undefined;
 
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
     return { person: this.toSummary(updated), ...(newSessionToken ? { newSessionToken } : {}) };
@@ -242,29 +232,20 @@ export class AuthService {
       passwordHash = await Bun.password.hash(input.password);
     }
 
-    const id = crypto.randomUUID();
     const created = this.options.store.createPerson({
-      id,
+      id: crypto.randomUUID(),
       username,
       name,
       role: "member",
       passwordHash,
     });
 
-    let inviteToken: string | undefined;
-    let inviteUrl: string | undefined;
-    let inviteExpiresAt: number | undefined;
-    if (!passwordHash) {
-      const invite = this.issueInvite(created.id, "invite", origin);
-      inviteToken = invite.inviteToken;
-      inviteUrl = invite.inviteUrl;
-      inviteExpiresAt = invite.expiresAt;
-    }
+    const invite = passwordHash ? null : this.issueInvite(created.id, "invite", origin);
 
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
     return {
       person: this.toSummary(created, { includeStats: true }),
-      ...(inviteToken ? { inviteToken, inviteUrl, inviteExpiresAt } : {}),
+      ...(invite ? { inviteToken: invite.inviteToken, inviteUrl: invite.inviteUrl, inviteExpiresAt: invite.expiresAt } : {}),
     };
   }
 
@@ -286,9 +267,7 @@ export class AuthService {
   }
 
   getInviteInfo(rawToken: string, now = Date.now()): PersonInviteInfo {
-    const invite = this.requireValidInvite(rawToken, now);
-    const person = this.options.store.getPerson(invite.personId);
-    if (!person) throw new AuthError(404, "That invite link is no longer valid.");
+    const { invite, person } = this.requireValidInvite(rawToken, now);
     return {
       valid: true,
       kind: invite.kind,
@@ -303,9 +282,7 @@ export class AuthService {
     input: AcceptInviteRequest,
     now = Date.now(),
   ): Promise<{ person: PersonSummary; token: string }> {
-    const invite = this.requireValidInvite(rawToken, now);
-    const person = this.options.store.getPerson(invite.personId);
-    if (!person) throw new AuthError(404, "That invite link is no longer valid.");
+    const { invite } = this.requireValidInvite(rawToken, now);
 
     validatePassword(input.password);
     const nextName = input.name !== undefined && input.name.trim() ? validatePersonName(input.name) : undefined;
@@ -373,7 +350,9 @@ export class AuthService {
     if (!invite || invite.usedAt !== null || invite.expiresAt <= now) {
       throw new AuthError(404, "That invite link has expired or was already used.");
     }
-    return invite;
+    const person = this.options.store.getPerson(invite.personId);
+    if (!person) throw new AuthError(404, "That invite link is no longer valid.");
+    return { invite, person };
   }
 
   private issueSession(personId: string, kind: "browser" | "cli", label: string | null): string {
