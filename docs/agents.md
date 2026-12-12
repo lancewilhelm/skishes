@@ -440,7 +440,7 @@ chosen weekdays) at a local time of day, on a fixed minute or hour interval, or 
 chosen date and time.
 
 A scheduled run keeps its steps in a thread marked with a clock icon. When the run
-reports, the agent's feed shows a card with the report and **Open run**, which opens the
+reports, the agent's feed shows a card with the report and an **Open run** arrow in its top-right corner, which opens the
 run's thread. A run that failed shows a warning card instead. To let the agent know that
 you saw a card, react to it or reply in the feed. The agent sees either one on its next
 turn. Run threads appear under **Scheduled runs** in the agent's **Threads** tab, with one

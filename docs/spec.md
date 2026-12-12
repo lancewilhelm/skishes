@@ -986,7 +986,8 @@ Inbox and the two sidebar modes.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
   from the Threads list also starts a thread. A new thread starts empty and leaves nothing
   in the feed.
-- **Scheduled reports.** A run that reports posts a card to the feed with **Open run**. The
+- **Scheduled reports.** A run that reports posts a card to the feed with an **Open run** arrow in its
+  top-right corner. The
   person tells the agent that they saw it by reacting to the card or by replying in the
   feed's message box, and the agent learns either one on its next feed turn. The run is
   still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
@@ -1569,7 +1570,7 @@ there while the call continues. Ending the call or leaving the conversation
 releases the microphone.
 
 After a call with spoken messages, Skishes shows one **Voice call** card in the feed
-or thread where it started. **Open transcript** shows both sides of the call.
+or thread where it started. Its **Open transcript** arrow, in the top-right corner, shows both sides of the call.
 **Continue in chat** closes the transcript and focuses the message box. The agent
 can use both the typed messages and the transcript when it replies.
 

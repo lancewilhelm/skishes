@@ -3,6 +3,7 @@ import { type StatusDot, threadOriginLabel } from "../sidebar.ts";
 import {
   AlignLeft,
   ArrowUp,
+  ArrowUpRight,
   Bell,
   Bookmark,
   Check,
@@ -99,6 +100,7 @@ const icons = {
   paperclip: Paperclip,
   download: Download,
   external: ExternalLink,
+  open: ArrowUpRight,
   play: Play,
   back: ChevronLeft,
   bookmark: Bookmark,

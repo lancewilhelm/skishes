@@ -56,11 +56,12 @@ export function VoiceTranscriptCard({ threadId, callId, messages, agentName, onC
             <div className="voice-transcript-title">Voice call</div>
             <span className="feed-card-time">{details}</span>
           </div>
+          <button type="button" className="icon-button feed-card-open" onClick={() => setOpen(true)}
+            title="Open transcript" aria-label="Open transcript">
+            <Icon name="open" size={16} />
+          </button>
         </div>
         {spoken && <p className="voice-transcript-preview">{spoken}</p>}
-        <div className="feed-card-actions">
-          <button className="button" type="button" onClick={() => setOpen(true)}>Open transcript</button>
-        </div>
       </article>
       {open && <VoiceTranscriptDialog transcript={transcript}
         agentName={agentName} details={details} onClose={() => setOpen(false)} onContinue={onContinue} />}

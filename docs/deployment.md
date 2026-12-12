@@ -247,7 +247,7 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
    **Minimize** lets you review the conversation and respond to approvals.
    Select **Expand call** to return to the call screen.
 7. Select **End call** to release the microphone. In the finished **Voice call** card,
-   select **Open transcript** to read the call. From there, **Continue in chat**
+   select the arrow button (**Open transcript**) in its top-right corner to read the call. From there, **Continue in chat**
    takes you to the message box.
 
 When an update to Skishes changes the speech worker, such as adding voices, **Settings →
