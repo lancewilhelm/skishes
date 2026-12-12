@@ -149,8 +149,7 @@ export class ConnectionService {
   }
 
   delete(id: string, personId: string): void {
-    const connection = this.require(id, personId);
-    this.remove(connection);
+    this.remove(this.require(id, personId));
   }
 
   removeForAgent(agentId: string, personId: string): void {

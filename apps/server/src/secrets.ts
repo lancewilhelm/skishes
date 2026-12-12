@@ -173,11 +173,7 @@ export class SecretStore {
   ): string {
     this.pruneExpired();
     const value = normalizeSecretValue(input.value);
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    let hex = "";
-    for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
-    const ref = `skishes_sec_${hex}`;
+    const ref = `skishes_sec_${Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("hex")}`;
     this.ephemeral.set(ref, {
       personId,
       threadId: input.threadId,
