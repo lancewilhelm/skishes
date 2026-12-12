@@ -1198,8 +1198,23 @@ textarea:focus-visible {
 
 .feed-card-time {
   flex-shrink: 0;
+  white-space: nowrap;
   color: var(--faint);
   font-size: 13px;
+}
+
+/* The open button sits in the head row's top-right corner. The negative margins keep it from
+   making the row taller than its text. */
+.feed-card-open {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin: -6px -8px -6px auto;
+  border-radius: 8px;
+}
+
+.feed-card.failed .feed-card-open {
+  color: inherit;
 }
 
 .feed-card-failed {
@@ -1214,20 +1229,6 @@ textarea:focus-visible {
 
 .feed-card-body > :last-child {
   margin-bottom: 0;
-}
-
-.feed-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.feed-card-actions .button {
-  padding: 5px 12px;
-  font-size: 13px;
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
 }
 
 .feed-notice {
@@ -8338,6 +8339,10 @@ button.link {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.voice-transcript-card-head .feed-card-open {
+  align-self: flex-start;
 }
 
 .voice-transcript-icon {

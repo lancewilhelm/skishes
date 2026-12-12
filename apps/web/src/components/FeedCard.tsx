@@ -54,16 +54,20 @@ export function FeedCard({
             <Icon name={failed ? "alert" : "clock"} size={14} />
             <span className="feed-card-title">{thread?.title ?? "Scheduled run"}</span>
             <span className="feed-card-time">· {time}</span>
+            {thread && (
+              <button
+                type="button"
+                className="icon-button feed-card-open"
+                onClick={() => openThread(thread.id)}
+                title="Open run"
+                aria-label="Open run"
+              >
+                <Icon name="open" size={16} />
+              </button>
+            )}
           </div>
           {failed && <p className="feed-card-failed">This run failed.</p>}
           <CardText text={message.text} />
-          {thread && (
-            <div className="feed-card-actions">
-              <button type="button" className="button" onClick={() => openThread(thread.id)}>
-                Open run
-              </button>
-            </div>
-          )}
         </article>
         <ReactionBadge reaction={message.reaction} mine />
       </div>
