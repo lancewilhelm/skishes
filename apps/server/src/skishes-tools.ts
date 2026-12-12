@@ -1591,11 +1591,7 @@ export class SkishesTools {
   }
 
   private updateScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
-    const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to update.");
-    const existing = this.deps.store.getScheduledTask(taskId);
-    if (!existing || existing.personId !== run.personId || existing.agentId !== run.agentId) {
-      throw new ToolInputError("That scheduled task does not exist for this agent.");
-    }
+    const { taskId } = this.taskArg(run, args, "update", false);
 
     const patch = parseUpdateTaskArgs(args);
     const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
@@ -1603,13 +1599,19 @@ export class SkishesTools {
   }
 
   private deleteScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
-    const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to delete.");
-    const existing = this.deps.store.getScheduledTask(taskId);
-    if (!existing || existing.personId !== run.personId || existing.agentId !== run.agentId) {
-      throw new ToolInputError("That scheduled task does not exist for this agent.");
-    }
+    const { taskId } = this.taskArg(run, args, "delete", false);
     this.deps.scheduler.deleteTask(taskId, run.personId);
     return { deleted: true, taskId };
+  }
+
+  /** The scheduled task that args.taskId names. Outside the fleet tools, it must belong to this agent. */
+  private taskArg(run: RunContext, args: ToolArguments, action: "update" | "delete", fleet: boolean) {
+    const taskId = requireString(args.taskId, `Provide the taskId of the scheduled task to ${action}.`);
+    const existing = this.deps.store.getScheduledTask(taskId);
+    if (!existing || existing.personId !== run.personId || (!fleet && existing.agentId !== run.agentId)) {
+      throw new ToolInputError(fleet ? "That scheduled task does not exist." : "That scheduled task does not exist for this agent.");
+    }
+    return { taskId, existing };
   }
 
   private conversationSearch(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
@@ -2202,11 +2204,7 @@ export class SkishesTools {
     run: RunContext,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to update.");
-    const existing = this.deps.store.getScheduledTask(taskId);
-    if (!existing || existing.personId !== run.personId) {
-      throw new ToolInputError("That scheduled task does not exist.");
-    }
+    const { taskId, existing } = this.taskArg(run, args, "update", true);
     const target = this.existingAgent(existing.agentId, run.personId);
 
     const patch = parseUpdateTaskArgs(args);
@@ -2242,11 +2240,7 @@ export class SkishesTools {
     run: RunContext,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const taskId = requireString(args.taskId, "Provide the taskId of the scheduled task to delete.");
-    const existing = this.deps.store.getScheduledTask(taskId);
-    if (!existing || existing.personId !== run.personId) {
-      throw new ToolInputError("That scheduled task does not exist.");
-    }
+    const { taskId, existing } = this.taskArg(run, args, "delete", true);
     const targetName = this.deps.agents.get(existing.agentId, run.personId)?.name ?? existing.agentId;
 
     if (run.trigger !== "chat") {
@@ -2772,27 +2766,7 @@ export class SkishesTools {
   }
 
   private async handleGmailCreateDraft(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const to = requireString(args.to, "Provide a recipient in to.");
-    const subject = requireString(args.subject, "Provide an email subject.");
-    const body = typeof args.body === "string" ? args.body : "";
-    if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
-    const cc = optionalString(args.cc, "cc");
-    const bcc = optionalString(args.bcc, "bcc");
-    const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
-    const threadId = optionalString(args.threadId, "threadId");
-
-    const draft = await this.deps.gmail.createDraft(
-      {
-        to,
-        subject,
-        body,
-        ...(cc ? { cc } : {}),
-        ...(bcc ? { bcc } : {}),
-        ...(replyToMessageId ? { replyToMessageId } : {}),
-        ...(threadId ? { threadId } : {}),
-      },
-      run.personId,
-    );
+    const draft = await this.deps.gmail.createDraft(parseEmailArgs(args), run.personId);
     return { created: true, ...draft };
   }
 
@@ -2800,15 +2774,7 @@ export class SkishesTools {
     run: RunContext,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const to = requireString(args.to, "Provide a recipient in to.");
-    const subject = requireString(args.subject, "Provide an email subject.");
-    const body = typeof args.body === "string" ? args.body : "";
-    if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
-    const cc = optionalString(args.cc, "cc");
-    const bcc = optionalString(args.bcc, "bcc");
-    const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
-    const threadId = optionalString(args.threadId, "threadId");
-
+    const email = parseEmailArgs(args);
     const status = this.deps.google.getStatus(undefined, run.personId);
     if (!status.services.includes("gmail")) {
       throw new ToolInputError(
@@ -2816,35 +2782,23 @@ export class SkishesTools {
       );
     }
 
-    const previewBody = body.length > 2000 ? `${body.slice(0, 2000)}\n… [truncated in preview]` : body;
     const details = [
       ...(status.email ? [{ label: "From", value: status.email }] : []),
-      { label: "To", value: to },
-      ...(cc ? [{ label: "Cc", value: cc }] : []),
-      ...(bcc ? [{ label: "Bcc", value: bcc }] : []),
-      { label: "Subject", value: subject },
-      { label: "Message", value: previewBody },
+      { label: "To", value: email.to },
+      ...(email.cc ? [{ label: "Cc", value: email.cc }] : []),
+      ...(email.bcc ? [{ label: "Bcc", value: email.bcc }] : []),
+      { label: "Subject", value: email.subject },
+      { label: "Message", value: preview(email.body) },
     ];
 
     const refused = await this.approve(run, "sent", "The person did not approve sending this email.", {
       toolName: "gmail_send_message",
       title: "Send email",
-      summary: `Send an email to ${to} via Gmail.`,
+      summary: `Send an email to ${email.to} via Gmail.`,
       details,
     });
     if (refused) return refused;
-    const sent = await this.deps.gmail.sendMessage(
-      {
-        to,
-        subject,
-        body,
-        ...(cc ? { cc } : {}),
-        ...(bcc ? { bcc } : {}),
-        ...(replyToMessageId ? { replyToMessageId } : {}),
-        ...(threadId ? { threadId } : {}),
-      },
-      run.personId,
-    );
+    const sent = await this.deps.gmail.sendMessage(email, run.personId);
     return { sent: true, approved: true, ...sent };
   }
 
@@ -3414,6 +3368,27 @@ function describeProfileEdit(current: Agent, edit: AgentEdit): ApprovalDetailRow
 
 function appArg(args: Record<string, unknown>): string {
   return requireString(args.app, "Name the page by its slug, the folder name in apps/<slug>/index.html.");
+}
+
+/** Reads the message fields of gmail_create_draft and gmail_send_message. */
+function parseEmailArgs(args: Record<string, unknown>) {
+  const to = requireString(args.to, "Provide a recipient in to.");
+  const subject = requireString(args.subject, "Provide an email subject.");
+  const body = typeof args.body === "string" ? args.body : "";
+  if (!body.trim()) throw new ToolInputError("Provide a non-empty email body.");
+  const cc = optionalString(args.cc, "cc");
+  const bcc = optionalString(args.bcc, "bcc");
+  const replyToMessageId = optionalString(args.replyToMessageId, "replyToMessageId");
+  const threadId = optionalString(args.threadId, "threadId");
+  return {
+    to,
+    subject,
+    body,
+    ...(cc ? { cc } : {}),
+    ...(bcc ? { bcc } : {}),
+    ...(replyToMessageId ? { replyToMessageId } : {}),
+    ...(threadId ? { threadId } : {}),
+  };
 }
 
 function calendarIdArg(args: Record<string, unknown>): string {
