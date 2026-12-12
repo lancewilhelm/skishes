@@ -60,13 +60,8 @@ export function readCachedPreferences(): CachedPreferences {
       synced: localStorage.getItem(SYNCED_KEY) === "1",
     };
   } catch {
-    return {
-      theme: DEFAULT_PREFERENCES.theme,
-      palette: DEFAULT_PREFERENCES.palette,
-      avatarAccent: DEFAULT_PREFERENCES.avatarAccent,
-      font: DEFAULT_PREFERENCES.font,
-      synced: false,
-    };
+    const { theme, palette, avatarAccent, font } = DEFAULT_PREFERENCES;
+    return { theme, palette, avatarAccent, font, synced: false };
   }
 }
 

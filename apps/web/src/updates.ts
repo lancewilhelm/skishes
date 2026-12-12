@@ -101,21 +101,17 @@ export function sidebarUpdateControl(
   formatTime: (ts: number) => string = defaultFormatTime,
 ): SidebarUpdateControl {
   if (!status || status.disabled) return { kind: "hidden" };
-  if (install) {
+  const progress = status.progress;
+  const installing = install
+    ?? (progress && progress.phase !== "failed"
+      ? { version: progress.version ?? status.available?.version ?? "update", step: progress.phase }
+      : null);
+  if (installing) {
     return {
       kind: "installing",
       icon: "spinner",
       label: "Installing update",
-      tooltip: updateInstallMessage(install),
-    };
-  }
-  if (status.progress && status.progress.phase !== "failed") {
-    const version = status.progress.version ?? status.available?.version ?? "update";
-    return {
-      kind: "installing",
-      icon: "spinner",
-      label: "Installing update",
-      tooltip: updateInstallMessage({ version, step: status.progress.phase }),
+      tooltip: updateInstallMessage(installing),
     };
   }
   if (checkingLocally || status.checking) {
