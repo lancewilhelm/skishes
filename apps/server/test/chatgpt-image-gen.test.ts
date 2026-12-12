@@ -219,19 +219,15 @@ describe("SkishesTools image_generate integration", () => {
     const started = harness.nextTurn();
     await client.sendMessage(thread.id, "Draw a lighthouse");
     const req = await started;
-    try {
-      const names = req.skishesTools!.list().map((tool) => tool.name);
-      expect(names).not.toContain("image_generate");
-      expect(req.instructions).not.toContain("image_generate");
+    const names = req.skishesTools!.list().map((tool) => tool.name);
+    expect(names).not.toContain("image_generate");
+    expect(req.instructions).not.toContain("image_generate");
 
-      const res = await callTool(req, "image_generate", { prompt: "A lighthouse" });
-      expect(res.isError).toBe(true);
-      expect(res.text).toContain("signed-in ChatGPT subscription");
-      harness.release();
-    } finally {
-      harness.release();
-      await app.chat.idle();
-    }
+    const res = await callTool(req, "image_generate", { prompt: "A lighthouse" });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("signed-in ChatGPT subscription");
+    harness.release();
+    await app.chat.idle();
   });
 
   test("generates, saves, auto-attaches, edits from workspace, and enforces confinement when ChatGPT is signed in", async () => {
@@ -283,80 +279,77 @@ describe("SkishesTools image_generate integration", () => {
     const sent = await client.sendMessage(thread.id, "Make a cozy red panda painting");
     const req = await started;
     let firstPath = "";
-    try {
-      const names = req.skishesTools!.list().map((tool) => tool.name);
-      expect(names).toContain("image_generate");
-      expect(req.instructions).toContain("image_generate");
+    const names = req.skishesTools!.list().map((tool) => tool.name);
+    expect(names).toContain("image_generate");
+    expect(req.instructions).toContain("image_generate");
 
-      // 1. Text-to-image generation auto-attaches to the assistant message.
-      const gen = await callTool(req, "image_generate", {
-        prompt: "A red panda baking sourdough bread",
-        aspect_ratio: "square",
-        quality: "high",
-      });
-      expect(gen.isError).toBe(false);
-      expect(gen.data).toMatchObject({
-        success: true,
-        attached: true,
-        mimeType: "image/png",
-        provider: "chatgpt",
-        model: "gpt-image-2",
-        modality: "text",
-        aspectRatio: "square",
-        quality: "high",
-        requestedSize: "1024x1024",
-        pixelSize: "1024x1024",
-        inputImageCount: 0,
-        requestId: "req-1",
-      });
-      firstPath = String(gen.data!.path);
-      expect(firstPath).toMatch(/^generated-images\/.*a-red-panda-baking-sourdough-bread.*\.png$/);
-      expect(existsSync(join(agent.workspace, firstPath))).toBe(true);
-      expect(gen.activity?.title).toContain("Generated image:");
+    // 1. Text-to-image generation auto-attaches to the assistant message.
+    const gen = await callTool(req, "image_generate", {
+      prompt: "A red panda baking sourdough bread",
+      aspect_ratio: "square",
+      quality: "high",
+    });
+    expect(gen.isError).toBe(false);
+    expect(gen.data).toMatchObject({
+      success: true,
+      attached: true,
+      mimeType: "image/png",
+      provider: "chatgpt",
+      model: "gpt-image-2",
+      modality: "text",
+      aspectRatio: "square",
+      quality: "high",
+      requestedSize: "1024x1024",
+      pixelSize: "1024x1024",
+      inputImageCount: 0,
+      requestId: "req-1",
+    });
+    firstPath = String(gen.data!.path);
+    expect(firstPath).toMatch(/^generated-images\/.*a-red-panda-baking-sourdough-bread.*\.png$/);
+    expect(existsSync(join(agent.workspace, firstPath))).toBe(true);
+    expect(gen.activity?.title).toContain("Generated image:");
 
-      // 2. Edit the generated image from workspace into a custom output_path without auto-attaching.
-      const edit = await callTool(req, "image_generate", {
-        prompt: "Add a tiny chef hat",
-        image_url: firstPath,
-        aspect_ratio: "landscape",
-        output_path: "edited/chef-panda.png",
-        attach: false,
-      });
-      expect(edit.isError).toBe(false);
-      expect(edit.data).toMatchObject({
-        success: true,
-        path: "edited/chef-panda.png",
-        attached: false,
-        modality: "image",
-        inputImageCount: 1,
-        pixelSize: "1536x1024",
-        requestId: "req-2",
-      });
-      expect(existsSync(join(agent.workspace, "edited/chef-panda.png"))).toBe(true);
-      expect(requests).toHaveLength(2);
-      expect(requests[0]!.path).toBe("/backend-api/codex/images/generations");
-      expect(requests[1]!.path).toBe("/backend-api/codex/images/edits");
-      expect((requests[1]!.body.images as Array<{ image_url: string }>)[0]!.image_url).toStartWith(
-        "data:image/png;base64,",
-      );
+    // 2. Edit the generated image from workspace into a custom output_path without auto-attaching.
+    const edit = await callTool(req, "image_generate", {
+      prompt: "Add a tiny chef hat",
+      image_url: firstPath,
+      aspect_ratio: "landscape",
+      output_path: "edited/chef-panda.png",
+      attach: false,
+    });
+    expect(edit.isError).toBe(false);
+    expect(edit.data).toMatchObject({
+      success: true,
+      path: "edited/chef-panda.png",
+      attached: false,
+      modality: "image",
+      inputImageCount: 1,
+      pixelSize: "1536x1024",
+      requestId: "req-2",
+    });
+    expect(existsSync(join(agent.workspace, "edited/chef-panda.png"))).toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(requests[0]!.path).toBe("/backend-api/codex/images/generations");
+    expect(requests[1]!.path).toBe("/backend-api/codex/images/edits");
+    expect((requests[1]!.body.images as Array<{ image_url: string }>)[0]!.image_url).toStartWith(
+      "data:image/png;base64,",
+    );
 
-      // 3. Confinement & validation checks: none of these should trigger another API request.
-      expect((await callTool(req, "image_generate", { prompt: "x", image_url: "https://example.com/a.png" })).isError).toBe(true);
-      expect((await callTool(req, "image_generate", { prompt: "x", image_url: "../AGENTS.md" })).isError).toBe(true);
-      expect((await callTool(req, "image_generate", { prompt: "x", image_url: "escape-link.png" })).isError).toBe(true);
-      expect((await callTool(req, "image_generate", { prompt: "x", image_url: "notes.txt" })).isError).toBe(true);
-      expect((await callTool(req, "image_generate", { prompt: "x", output_path: "../outside.png" })).isError).toBe(true);
-      expect((await callTool(req, "image_generate", { prompt: "x", output_path: "escape-link.png" })).isError).toBe(true);
-      expect((await callTool(req, "image_generate", { prompt: "x", output_path: "existing-dir" })).isError).toBe(true);
-      expect(requests).toHaveLength(2);
+    // 3. Confinement & validation checks: none of these should trigger another API request.
+    expect((await callTool(req, "image_generate", { prompt: "x", image_url: "https://example.com/a.png" })).isError).toBe(true);
+    expect((await callTool(req, "image_generate", { prompt: "x", image_url: "../AGENTS.md" })).isError).toBe(true);
+    expect((await callTool(req, "image_generate", { prompt: "x", image_url: "escape-link.png" })).isError).toBe(true);
+    expect((await callTool(req, "image_generate", { prompt: "x", image_url: "notes.txt" })).isError).toBe(true);
+    expect((await callTool(req, "image_generate", { prompt: "x", output_path: "../outside.png" })).isError).toBe(true);
+    expect((await callTool(req, "image_generate", { prompt: "x", output_path: "escape-link.png" })).isError).toBe(true);
+    expect((await callTool(req, "image_generate", { prompt: "x", output_path: "existing-dir" })).isError).toBe(true);
+    expect(requests).toHaveLength(2);
 
-      harness.release();
-      await updates;
-    } finally {
-      harness.release();
-      await app.chat.idle();
-      sseStop.abort();
-    }
+    harness.release();
+    await updates;
+    harness.release();
+    await app.chat.idle();
+    sseStop.abort();
 
     // Verify only the first (attached: true) image landed on the assistant message and streamed live.
     const detail = await client.getThread(thread.id);
@@ -374,42 +367,35 @@ describe("SkishesTools image_generate integration", () => {
     const started2 = harness.nextTurn();
     await client.sendMessage(thread.id, "Try again");
     const req2 = await started2;
-    try {
-      expect(req2.skishesTools!.list().map((tool) => tool.name)).not.toContain("image_generate");
-      expect(req2.instructions).not.toContain("image_generate");
-      const blocked = await callTool(req2, "image_generate", { prompt: "Blocked" });
-      expect(blocked.isError).toBe(true);
-      expect(blocked.text).toContain("disabled for this agent");
-      harness.release();
-    } finally {
-      harness.release();
-      await app.chat.idle();
-    }
+    expect(req2.skishesTools!.list().map((tool) => tool.name)).not.toContain("image_generate");
+    expect(req2.instructions).not.toContain("image_generate");
+    const blocked = await callTool(req2, "image_generate", { prompt: "Blocked" });
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toContain("disabled for this agent");
+    harness.release();
+    await app.chat.idle();
 
     // 5. Background scripts cannot call image_generate via MCP run tokens even when enabled.
     await client.updateAgent("default", { tools: { image_generation: true } });
     const scriptRun = app.runTokens.beginScriptRun({ agentId: "default", taskId: "task-1" });
-    try {
-      const mcpRes = await fetch(`${url}/api/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-skishes-client": "test",
-          authorization: `Bearer ${scriptRun.token}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "image_generate", arguments: { prompt: "Blocked in script" } },
-        }),
-      });
-      expect(mcpRes.status).toBe(200);
-      const mcpBody = (await mcpRes.json()) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
-      expect(mcpBody.result?.isError).toBe(true);
-      expect(mcpBody.result?.content?.[0]?.text).toContain("cannot be called from a background script");
-    } finally {
-      scriptRun.end();
-    }
+    const mcpRes = await fetch(`${url}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-skishes-client": "test",
+        authorization: `Bearer ${scriptRun.token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "image_generate", arguments: { prompt: "Blocked in script" } },
+      }),
+    });
+    expect(mcpRes.status).toBe(200);
+    const mcpBody = (await mcpRes.json()) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+    expect(mcpBody.result?.isError).toBe(true);
+    expect(mcpBody.result?.content?.[0]?.text).toContain("cannot be called from a background script");
+    scriptRun.end();
   });
 });

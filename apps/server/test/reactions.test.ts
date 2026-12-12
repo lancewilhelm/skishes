@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createECDH, randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SkishesApiError, SkishesClient, type StreamEvent } from "@skishes/protocol";
 import type { App } from "../src/app.ts";
@@ -17,12 +15,7 @@ subscriber.generateKeys();
 const PUSH_KEY = subscriber.getPublicKey().toString("base64url");
 const PUSH_AUTH = randomBytes(16).toString("base64url");
 
-const stores: Store[] = [];
 const hosts = testHosts();
-
-afterEach(() => {
-  for (const store of stores.splice(0)) store.close();
-});
 
 function startHost(options: { harness?: HarnessAdapter; pushFetch?: (url: string) => void } = {}) {
   const harness = options.harness ?? new FakeHarness();
@@ -93,9 +86,9 @@ function listen(client: SkishesClient) {
   };
 }
 
-function openStore(path = join(mkdtempSync(join(tmpdir(), "skishes-reactions-")), "skishes.db")): Store {
+function openStore(path = join(hosts.tempHome(), "skishes.db")): Store {
   const store = new Store(path);
-  stores.push(store);
+  hosts.defer(() => store.close());
   return store;
 }
 
@@ -130,7 +123,7 @@ describe("Stored reactions", () => {
   });
 
   test("the migration to version 28 keeps existing messages and lets them take reactions", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "skishes-reactions-")), "skishes.db");
+    const path = join(hosts.tempHome(), "skishes.db");
     const before = new Store(path);
     const { answer } = threadWithAnswer(before);
     before.db.run("ALTER TABLE messages DROP COLUMN reaction");

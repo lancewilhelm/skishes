@@ -51,57 +51,54 @@ describe("Native Skishes tools", () => {
     const turnStarted = harness.nextTurn();
     const sent = await client.sendMessage(thread.id, "Make a briefing PDF");
     const req = await turnStarted;
-    try {
-      expect(toolNames(req)).toEqual([
-        "attach_file",
-        "react",
-        "list_scheduled_tasks",
-        "create_scheduled_task",
-        "update_scheduled_task",
-        "delete_scheduled_task",
-        "skill_view",
-        "skill_manage",
-        "conversation_search",
-        "read_thread",
-        "memory",
-        "request_secret",
-        "list_secrets",
-        "app_records_list",
-        "app_records_put",
-        "app_records_delete",
-        "gmail_setup_status",
-        "gmail_start_connect",
-        "get_my_profile",
-        "update_my_profile",
-        "list_coworkers",
-        "message_agent",
-      ]);
+    expect(toolNames(req)).toEqual([
+      "attach_file",
+      "react",
+      "list_scheduled_tasks",
+      "create_scheduled_task",
+      "update_scheduled_task",
+      "delete_scheduled_task",
+      "skill_view",
+      "skill_manage",
+      "conversation_search",
+      "read_thread",
+      "memory",
+      "request_secret",
+      "list_secrets",
+      "app_records_list",
+      "app_records_put",
+      "app_records_delete",
+      "gmail_setup_status",
+      "gmail_start_connect",
+      "get_my_profile",
+      "update_my_profile",
+      "list_coworkers",
+      "message_agent",
+    ]);
 
-      // Attach a valid workspace PDF to the active assistant message.
-      const attached = await callTool(req, "attach_file", {
-        path: "reports/briefing.pdf",
-        name: "Morning Briefing.pdf",
-      });
-      expect(attached.isError).toBe(false);
-      expect(attached.data).toMatchObject({
-        attached: true,
-        name: "Morning Briefing.pdf",
-        mimeType: "application/pdf",
-      });
+    // Attach a valid workspace PDF to the active assistant message.
+    const attached = await callTool(req, "attach_file", {
+      path: "reports/briefing.pdf",
+      name: "Morning Briefing.pdf",
+    });
+    expect(attached.isError).toBe(false);
+    expect(attached.data).toMatchObject({
+      attached: true,
+      name: "Morning Briefing.pdf",
+      mimeType: "application/pdf",
+    });
 
-      // Invalid paths: traversal, symlinks escaping workspace, directories, empty files, missing files.
-      expect((await callTool(req, "attach_file", { path: "../AGENTS.md" })).isError).toBe(true);
-      expect((await callTool(req, "attach_file", { path: "escape-link.md" })).isError).toBe(true);
-      expect((await callTool(req, "attach_file", { path: "reports" })).isError).toBe(true);
-      expect((await callTool(req, "attach_file", { path: "empty.txt" })).isError).toBe(true);
-      expect((await callTool(req, "attach_file", { path: "missing.pdf" })).isError).toBe(true);
-      harness.release();
-      await updates;
-    } finally {
-      harness.release();
-      await app.chat.idle();
-      sseStop.abort();
-    }
+    // Invalid paths: traversal, symlinks escaping workspace, directories, empty files, missing files.
+    expect((await callTool(req, "attach_file", { path: "../AGENTS.md" })).isError).toBe(true);
+    expect((await callTool(req, "attach_file", { path: "escape-link.md" })).isError).toBe(true);
+    expect((await callTool(req, "attach_file", { path: "reports" })).isError).toBe(true);
+    expect((await callTool(req, "attach_file", { path: "empty.txt" })).isError).toBe(true);
+    expect((await callTool(req, "attach_file", { path: "missing.pdf" })).isError).toBe(true);
+    harness.release();
+    await updates;
+    harness.release();
+    await app.chat.idle();
+    sseStop.abort();
 
     // Verify the attachment landed on the assistant message and streamed live.
     const detail = await client.getThread(thread.id);
@@ -167,44 +164,41 @@ describe("Native Skishes tools", () => {
     expect(req.instructions).toContain("conversation_search");
     expect(req.instructions).toContain("advise anything that depends on the person's tastes");
 
-    try {
-      expect(toolNames(req)).toEqual([
-        "attach_file",
-        "react",
-        "skill_view",
-        "skill_manage",
-        "conversation_search",
-        "read_thread",
-        "request_secret",
-        "list_secrets",
-        "app_records_list",
-        "app_records_put",
-        "app_records_delete",
-        "gmail_setup_status",
-        "gmail_start_connect",
-        "get_my_profile",
-        "update_my_profile",
-        "list_coworkers",
-        "message_agent",
-      ]);
+    expect(toolNames(req)).toEqual([
+      "attach_file",
+      "react",
+      "skill_view",
+      "skill_manage",
+      "conversation_search",
+      "read_thread",
+      "request_secret",
+      "list_secrets",
+      "app_records_list",
+      "app_records_put",
+      "app_records_delete",
+      "gmail_setup_status",
+      "gmail_start_connect",
+      "get_my_profile",
+      "update_my_profile",
+      "list_coworkers",
+      "message_agent",
+    ]);
 
-      // Calling a disabled tool returns a clear error instead of executing.
-      const blocked = await callTool(req, "list_scheduled_tasks");
-      expect(blocked.isError).toBe(true);
-      expect(blocked.text).toContain("disabled for this agent");
+    // Calling a disabled tool returns a clear error instead of executing.
+    const blocked = await callTool(req, "list_scheduled_tasks");
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toContain("disabled for this agent");
 
-      const blockedMem = await callTool(req, "memory", { action: "list" });
-      expect(blockedMem.isError).toBe(true);
-      expect(blockedMem.text).toContain("disabled for this agent");
+    const blockedMem = await callTool(req, "memory", { action: "list" });
+    expect(blockedMem.isError).toBe(true);
+    expect(blockedMem.text).toContain("disabled for this agent");
 
-      // Re-enabling a tool takes effect immediately.
-      await client.updateAgent(locked.id, { tools: { scheduled_tasks: true } });
-      const allowed = await callTool(req, "list_scheduled_tasks");
-      expect(allowed.isError).toBe(false);
-    } finally {
-      harness.release();
-      await app.chat.idle();
-    }
+    // Re-enabling a tool takes effect immediately.
+    await client.updateAgent(locked.id, { tools: { scheduled_tasks: true } });
+    const allowed = await callTool(req, "list_scheduled_tasks");
+    expect(allowed.isError).toBe(false);
+    harness.release();
+    await app.chat.idle();
   });
 
 });
@@ -235,59 +229,56 @@ describe("Native scheduled task tools", () => {
     await client.sendMessage(thread.id, "Manage my schedules");
     const req = await started;
 
-    try {
-      // Cannot see helper's tasks.
-      const initial = await callTool(req, "list_scheduled_tasks");
-      expect(initial.isError).toBe(false);
-      expect(initial.data.tasks).toEqual([]);
+    // Cannot see helper's tasks.
+    const initial = await callTool(req, "list_scheduled_tasks");
+    expect(initial.isError).toBe(false);
+    expect(initial.data.tasks).toEqual([]);
 
-      // Create a daily task and verify fast defaults to false.
-      const created = await callTool(req, "create_scheduled_task", {
-        name: "Morning Intel",
-        prompt: "Prepare the daily paper.",
-        schedule: { type: "daily", timeOfDay: "05:30", weekdays: [1, 2, 3, 4, 5] },
-      });
-      expect(created.isError).toBe(false);
-      expect(created.data.task).toMatchObject({
-        name: "Morning Intel",
-        enabled: true,
-        fast: false,
-        scheduleSummary: "Weekdays at 5:30 AM",
-      });
-      const taskId = created.data.task.id as string;
+    // Create a daily task and verify fast defaults to false.
+    const created = await callTool(req, "create_scheduled_task", {
+      name: "Morning Intel",
+      prompt: "Prepare the daily paper.",
+      schedule: { type: "daily", timeOfDay: "05:30", weekdays: [1, 2, 3, 4, 5] },
+    });
+    expect(created.isError).toBe(false);
+    expect(created.data.task).toMatchObject({
+      name: "Morning Intel",
+      enabled: true,
+      fast: false,
+      scheduleSummary: "Weekdays at 5:30 AM",
+    });
+    const taskId = created.data.task.id as string;
 
-      // Create a one-time task using an ISO timestamp string.
-      const futureIso = new Date(Date.now() + 3600_000).toISOString();
-      const onceTask = await callTool(req, "create_scheduled_task", {
-        name: "One-off reminder",
-        prompt: "Check flights",
-        schedule: { type: "once", runAt: futureIso },
-        harness: "claude",
-      });
-      expect(onceTask.isError).toBe(false);
-      expect(onceTask.data.task.harness).toBe("claude");
+    // Create a one-time task using an ISO timestamp string.
+    const futureIso = new Date(Date.now() + 3600_000).toISOString();
+    const onceTask = await callTool(req, "create_scheduled_task", {
+      name: "One-off reminder",
+      prompt: "Check flights",
+      schedule: { type: "once", runAt: futureIso },
+      harness: "claude",
+    });
+    expect(onceTask.isError).toBe(false);
+    expect(onceTask.data.task.harness).toBe("claude");
 
-      // Cannot update or delete another agent's task.
-      const crossUpdate = await callTool(req, "update_scheduled_task", {
-        taskId: helperTask.id,
-        enabled: false,
-      });
-      expect(crossUpdate.isError).toBe(true);
-      const crossDelete = await callTool(req, "delete_scheduled_task", { taskId: helperTask.id });
-      expect(crossDelete.isError).toBe(true);
+    // Cannot update or delete another agent's task.
+    const crossUpdate = await callTool(req, "update_scheduled_task", {
+      taskId: helperTask.id,
+      enabled: false,
+    });
+    expect(crossUpdate.isError).toBe(true);
+    const crossDelete = await callTool(req, "delete_scheduled_task", { taskId: helperTask.id });
+    expect(crossDelete.isError).toBe(true);
 
-      // Can update and delete its own task.
-      const updated = await callTool(req, "update_scheduled_task", { taskId, enabled: false });
-      expect(updated.isError).toBe(false);
-      expect(updated.data.task.enabled).toBe(false);
+    // Can update and delete its own task.
+    const updated = await callTool(req, "update_scheduled_task", { taskId, enabled: false });
+    expect(updated.isError).toBe(false);
+    expect(updated.data.task.enabled).toBe(false);
 
-      const deleted = await callTool(req, "delete_scheduled_task", { taskId });
-      expect(deleted.isError).toBe(false);
-      expect(deleted.data).toEqual({ deleted: true, taskId });
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    const deleted = await callTool(req, "delete_scheduled_task", { taskId });
+    expect(deleted.isError).toBe(false);
+    expect(deleted.data).toEqual({ deleted: true, taskId });
+    codex.release();
+    await app.chat.idle();
 
     // Helper's task was never touched.
     expect(await client.listScheduledTasks(helper.id)).toHaveLength(1);
@@ -352,36 +343,33 @@ describe("Native conversation_search and FTS5", () => {
     await client.sendMessage(currentThread.id, "Find my Alfama notes");
     const req = await started;
 
-    try {
-      const hits = await callTool(req, "conversation_search", { query: "Alfama" });
-      expect(hits.isError).toBe(false);
-      // Should find tDefault + currentThread's user message, NEVER tOther.
-      expect(hits.data.results.every((r: { threadId: string }) => r.threadId !== tOther.id)).toBe(true);
-      expect(hits.data.results.some((r: { threadId: string }) => r.threadId === tDefault.id)).toBe(true);
+    const hits = await callTool(req, "conversation_search", { query: "Alfama" });
+    expect(hits.isError).toBe(false);
+    // Should find tDefault + currentThread's user message, NEVER tOther.
+    expect(hits.data.results.every((r: { threadId: string }) => r.threadId !== tOther.id)).toBe(true);
+    expect(hits.data.results.some((r: { threadId: string }) => r.threadId === tDefault.id)).toBe(true);
 
-      // excludeCurrentThread skips currentThread.
-      const pastOnly = await callTool(req, "conversation_search", {
-        query: "Alfama",
-        excludeCurrentThread: true,
-      });
-      expect(pastOnly.data.results.map((r: { threadId: string }) => r.threadId)).toEqual([tDefault.id]);
+    // excludeCurrentThread skips currentThread.
+    const pastOnly = await callTool(req, "conversation_search", {
+      query: "Alfama",
+      excludeCurrentThread: true,
+    });
+    expect(pastOnly.data.results.map((r: { threadId: string }) => r.threadId)).toEqual([tDefault.id]);
 
-      // Punctuation-heavy queries do not cause FTS5 syntax errors.
-      const hyphen = await callTool(req, "conversation_search", { query: "morning-intel" });
-      expect(hyphen.isError).toBe(false);
-      expect(hyphen.data.count).toBe(1);
+    // Punctuation-heavy queries do not cause FTS5 syntax errors.
+    const hyphen = await callTool(req, "conversation_search", { query: "morning-intel" });
+    expect(hyphen.isError).toBe(false);
+    expect(hyphen.data.count).toBe(1);
 
-      const apostrophe = await callTool(req, "conversation_search", { query: "doctor's 5:30" });
-      expect(apostrophe.isError).toBe(false);
-      expect(apostrophe.data.count).toBe(1);
+    const apostrophe = await callTool(req, "conversation_search", { query: "doctor's 5:30" });
+    expect(apostrophe.isError).toBe(false);
+    expect(apostrophe.data.count).toBe(1);
 
-      const punctOnly = await callTool(req, "conversation_search", { query: "??? ---" });
-      expect(punctOnly.isError).toBe(false);
-      expect(punctOnly.data.count).toBe(0);
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    const punctOnly = await callTool(req, "conversation_search", { query: "??? ---" });
+    expect(punctOnly.isError).toBe(false);
+    expect(punctOnly.data.count).toBe(0);
+    codex.release();
+    await app.chat.idle();
   });
 
   test("migrates an older database to v8 and backfills messages_fts", () => {
@@ -474,87 +462,84 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     await client.sendMessage(thread.id, "Update your profile");
     const req = await started;
 
-    try {
-      expect(req.instructions).toContain("get_my_profile");
-      const current = await callTool(req, "get_my_profile");
-      expect(current.isError).toBe(false);
-      expect(current.data.profile).toMatchObject({
-        id: "default",
-        name: "Skishes",
-        harness: "codex",
-        network: true,
-        writableFolders: [extraDirReal],
-      });
-      expect(current.data.availableProviders).toEqual([
-        { id: "codex", label: "ChatGPT" },
-        { id: "claude", label: "Claude" },
-      ]);
-      expect(current.data.availableTools.some((t: { id: string }) => t.id === "self_profile")).toBe(true);
-      expect(current.data.avatarOptions.shapes).toContain("egg");
-      expect(current.data.avatarOptions.styles).toEqual(["flat", "bubble"]);
+    expect(req.instructions).toContain("get_my_profile");
+    const current = await callTool(req, "get_my_profile");
+    expect(current.isError).toBe(false);
+    expect(current.data.profile).toMatchObject({
+      id: "default",
+      name: "Skishes",
+      harness: "codex",
+      network: true,
+      writableFolders: [extraDirReal],
+    });
+    expect(current.data.availableProviders).toEqual([
+      { id: "codex", label: "ChatGPT" },
+      { id: "claude", label: "Claude" },
+    ]);
+    expect(current.data.availableTools.some((t: { id: string }) => t.id === "self_profile")).toBe(true);
+    expect(current.data.avatarOptions.shapes).toContain("egg");
+    expect(current.data.avatarOptions.styles).toEqual(["flat", "bubble"]);
 
-      // Rejects invalid edits and refuses to touch writableFolders.
-      expect((await callTool(req, "update_my_profile", {})).isError).toBe(true);
-      const blockedFolders = await callTool(req, "update_my_profile", { writableFolders: ["/tmp"] });
-      expect(blockedFolders.isError).toBe(true);
-      expect(blockedFolders.text).toContain("writableFolders");
-      expect((await callTool(req, "update_my_profile", { harness: "missing" })).isError).toBe(true);
-      expect((await callTool(req, "update_my_profile", { tools: { bogus: true } })).isError).toBe(true);
-      expect((await callTool(req, "update_my_profile", { memory: { notesLimit: 10 } })).isError).toBe(true);
-      expect((await callTool(req, "update_my_profile", { avatar: { kind: "image", version: 1 } })).isError).toBe(true);
-      const blockedEscalate = await callTool(req, "update_my_profile", { tools: { manage_agents: true } });
-      expect(blockedEscalate.isError).toBe(true);
-      expect(blockedEscalate.text).toContain("manage_agents");
+    // Rejects invalid edits and refuses to touch writableFolders.
+    expect((await callTool(req, "update_my_profile", {})).isError).toBe(true);
+    const blockedFolders = await callTool(req, "update_my_profile", { writableFolders: ["/tmp"] });
+    expect(blockedFolders.isError).toBe(true);
+    expect(blockedFolders.text).toContain("writableFolders");
+    expect((await callTool(req, "update_my_profile", { harness: "missing" })).isError).toBe(true);
+    expect((await callTool(req, "update_my_profile", { tools: { bogus: true } })).isError).toBe(true);
+    expect((await callTool(req, "update_my_profile", { memory: { notesLimit: 10 } })).isError).toBe(true);
+    expect((await callTool(req, "update_my_profile", { avatar: { kind: "image", version: 1 } })).isError).toBe(true);
+    const blockedEscalate = await callTool(req, "update_my_profile", { tools: { manage_agents: true } });
+    expect(blockedEscalate.isError).toBe(true);
+    expect(blockedEscalate.text).toContain("manage_agents");
 
-      // Apply a comprehensive self-edit in interactive chat.
-      const updated = await callTool(req, "update_my_profile", {
-        name: "Dr. Eggbot",
-        instructions: "Design tight Skishes agents with clear anti-jobs.",
-        harness: "claude",
-        model: "sonnet",
-        effort: "high",
-        fast: true,
-        network: false,
-        memory: { notesLimit: 3000, nudgeInterval: 5 },
-        tools: { memory: false },
-        avatar: { kind: "bot", shape: "egg", color: "coral" },
-      });
-      expect(updated.isError).toBe(false);
-      expect(updated.data.updated).toBe(true);
-      expect(updated.data.changedFields).toEqual([
-        "name",
-        "instructions",
-        "provider",
-        "model",
-        "effort",
-        "fast",
-        "network",
-        "memory",
-        "tools",
-        "avatar",
-      ]);
-      expect(updated.data.profile).toMatchObject({
-        id: "default",
-        name: "Dr. Eggbot",
-        instructions: "Design tight Skishes agents with clear anti-jobs.",
-        harness: "claude",
-        model: "sonnet",
-        effort: "high",
-        fast: true,
-        network: false,
-        memory: { notesLimit: 3000, profileLimit: 4000, nudgeInterval: 5 },
-        avatar: { kind: "bot", shape: "egg", color: "coral" },
-        writableFolders: [extraDirReal],
-      });
-      expect(updated.data.profile.tools.memory).toBe(false);
-      expect(updated.data.profile.tools.self_profile).toBe(true);
-      codex.release();
-      await listening;
-    } finally {
-      codex.release();
-      await app.chat.idle();
-      sseStop.abort();
-    }
+    // Apply a comprehensive self-edit in interactive chat.
+    const updated = await callTool(req, "update_my_profile", {
+      name: "Dr. Eggbot",
+      instructions: "Design tight Skishes agents with clear anti-jobs.",
+      harness: "claude",
+      model: "sonnet",
+      effort: "high",
+      fast: true,
+      network: false,
+      memory: { notesLimit: 3000, nudgeInterval: 5 },
+      tools: { memory: false },
+      avatar: { kind: "bot", shape: "egg", color: "coral" },
+    });
+    expect(updated.isError).toBe(false);
+    expect(updated.data.updated).toBe(true);
+    expect(updated.data.changedFields).toEqual([
+      "name",
+      "instructions",
+      "provider",
+      "model",
+      "effort",
+      "fast",
+      "network",
+      "memory",
+      "tools",
+      "avatar",
+    ]);
+    expect(updated.data.profile).toMatchObject({
+      id: "default",
+      name: "Dr. Eggbot",
+      instructions: "Design tight Skishes agents with clear anti-jobs.",
+      harness: "claude",
+      model: "sonnet",
+      effort: "high",
+      fast: true,
+      network: false,
+      memory: { notesLimit: 3000, profileLimit: 4000, nudgeInterval: 5 },
+      avatar: { kind: "bot", shape: "egg", color: "coral" },
+      writableFolders: [extraDirReal],
+    });
+    expect(updated.data.profile.tools.memory).toBe(false);
+    expect(updated.data.profile.tools.self_profile).toBe(true);
+    codex.release();
+    await listening;
+    codex.release();
+    await app.chat.idle();
+    sseStop.abort();
 
     expect(events.some((e) => e.type === "agents.changed")).toBe(true);
 
@@ -570,14 +555,11 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     const nextTurn = codex.nextTurn();
     await client.sendMessage(thread.id, "Check again");
     const req2 = await nextTurn;
-    try {
-      expect(req2.sessionId).toBeNull();
-      expect(req2.instructions).toContain("Design tight Skishes agents with clear anti-jobs.");
-      expect(toolNames(req2)).not.toContain("memory");
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    expect(req2.sessionId).toBeNull();
+    expect(req2.instructions).toContain("Design tight Skishes agents with clear anti-jobs.");
+    expect(toolNames(req2)).not.toContain("memory");
+    codex.release();
+    await app.chat.idle();
   });
 
   test("requires approval during scheduled runs, blocks background scripts, and respects the self_profile toggle", async () => {
@@ -595,84 +577,78 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     await client.runScheduledTask(task.id);
     const schedReq = await scheduledStart;
     const schedThreadId = schedReq.skishesTools!.run.threadId;
-    try {
-      const invalid = await callTool(schedReq, "update_my_profile", { harness: "missing" });
-      expect(invalid.isError).toBe(true);
-      expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
+    const invalid = await callTool(schedReq, "update_my_profile", { harness: "missing" });
+    expect(invalid.isError).toBe(true);
+    expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
 
-      // First proposal: rejected -> no changes on disk.
-      const rejectedCall = callTool(schedReq, "update_my_profile", {
-        name: "Renamed Without Approval",
-        instructions: "Injected instructions",
-      });
-      await Bun.sleep(20);
-      const pending1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(pending1).toHaveLength(1);
-      expect(pending1[0]).toMatchObject({
-        kind: "approval",
-        toolName: "update_my_profile",
-        title: "Update Skish profile",
-      });
-      await client.rejectPendingRequest(pending1[0]!.id);
-      const rejectedRes = await rejectedCall;
-      expect(rejectedRes.isError).toBe(false);
-      expect(rejectedRes.data).toMatchObject({ updated: false, approved: false, decision: "rejected" });
-      expect(app.agents.get("default")!.name).toBe("Skishes");
+    // First proposal: rejected -> no changes on disk.
+    const rejectedCall = callTool(schedReq, "update_my_profile", {
+      name: "Renamed Without Approval",
+      instructions: "Injected instructions",
+    });
+    await Bun.sleep(20);
+    const pending1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(pending1).toHaveLength(1);
+    expect(pending1[0]).toMatchObject({
+      kind: "approval",
+      toolName: "update_my_profile",
+      title: "Update Skish profile",
+    });
+    await client.rejectPendingRequest(pending1[0]!.id);
+    const rejectedRes = await rejectedCall;
+    expect(rejectedRes.isError).toBe(false);
+    expect(rejectedRes.data).toMatchObject({ updated: false, approved: false, decision: "rejected" });
+    expect(app.agents.get("default")!.name).toBe("Skishes");
 
-      // Second proposal: approved -> applied.
-      const approvedCall = callTool(schedReq, "update_my_profile", {
-        name: "Tuned Agent",
-        instructions: "Concise replies.",
-      });
-      await Bun.sleep(20);
-      const pending2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(pending2).toHaveLength(1);
-      await client.approvePendingRequest(pending2[0]!.id);
-      const approvedRes = await approvedCall;
-      expect(approvedRes.isError).toBe(false);
-      expect(approvedRes.data).toMatchObject({
-        updated: true,
-        approved: true,
-        changedFields: ["name", "instructions"],
-      });
-      expect(app.agents.get("default")!.name).toBe("Tuned Agent");
-      expect(app.agents.get("default")!.instructions).toBe("Concise replies.");
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    // Second proposal: approved -> applied.
+    const approvedCall = callTool(schedReq, "update_my_profile", {
+      name: "Tuned Agent",
+      instructions: "Concise replies.",
+    });
+    await Bun.sleep(20);
+    const pending2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(pending2).toHaveLength(1);
+    await client.approvePendingRequest(pending2[0]!.id);
+    const approvedRes = await approvedCall;
+    expect(approvedRes.isError).toBe(false);
+    expect(approvedRes.data).toMatchObject({
+      updated: true,
+      approved: true,
+      changedFields: ["name", "instructions"],
+    });
+    expect(app.agents.get("default")!.name).toBe("Tuned Agent");
+    expect(app.agents.get("default")!.instructions).toBe("Concise replies.");
+    codex.release();
+    await app.chat.idle();
 
     // Background script: get_my_profile works, update_my_profile is blocked.
     const scriptRun = app.runTokens.beginScriptRun({ agentId: "default", taskId: task.id });
-    try {
-      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-        const res = await fetch(`${url}/api/mcp`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-skishes-client": "test",
-            authorization: `Bearer ${scriptRun.token}`,
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name, arguments: args },
-          }),
-        });
-        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-      };
-      const readRes = await callMcp("get_my_profile");
-      expect(readRes.isError).toBe(false);
-      expect(JSON.parse(readRes.text).profile.name).toBe("Tuned Agent");
+    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await fetch(`${url}/api/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-skishes-client": "test",
+          authorization: `Bearer ${scriptRun.token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+    };
+    const readRes = await callMcp("get_my_profile");
+    expect(readRes.isError).toBe(false);
+    expect(JSON.parse(readRes.text).profile.name).toBe("Tuned Agent");
 
-      const writeRes = await callMcp("update_my_profile", { name: "Script Edit" });
-      expect(writeRes.isError).toBe(true);
-      expect(writeRes.text).toContain("cannot be called from a background script");
-    } finally {
-      scriptRun.end();
-    }
+    const writeRes = await callMcp("update_my_profile", { name: "Script Edit" });
+    expect(writeRes.isError).toBe(true);
+    expect(writeRes.text).toContain("cannot be called from a background script");
+    scriptRun.end();
 
     // Disabling self_profile removes the tools and blocks calls.
     await client.updateAgent("default", { tools: { self_profile: false } });
@@ -680,17 +656,14 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     const next = codex.nextTurn();
     await client.sendMessage(thread.id, "Try to edit yourself");
     const lockedReq = await next;
-    try {
-      expect(toolNames(lockedReq)).not.toContain("get_my_profile");
-      expect(toolNames(lockedReq)).not.toContain("update_my_profile");
-      expect(lockedReq.instructions).not.toContain("update_my_profile");
-      const blocked = await callTool(lockedReq, "get_my_profile");
-      expect(blocked.isError).toBe(true);
-      expect(blocked.text).toContain("disabled for this agent");
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    expect(toolNames(lockedReq)).not.toContain("get_my_profile");
+    expect(toolNames(lockedReq)).not.toContain("update_my_profile");
+    expect(lockedReq.instructions).not.toContain("update_my_profile");
+    const blocked = await callTool(lockedReq, "get_my_profile");
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toContain("disabled for this agent");
+    codex.release();
+    await app.chat.idle();
   });
 });
 
@@ -725,14 +698,11 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     const s0 = codex.nextTurn();
     await client.sendMessage(tDefault.id, "List agents");
     const req0 = await s0;
-    try {
-      expect(toolNames(req0)).not.toContain("list_agents");
-      expect(toolNames(req0)).not.toContain("create_agent");
-      expect((await callTool(req0, "list_agents")).isError).toBe(true);
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    expect(toolNames(req0)).not.toContain("list_agents");
+    expect(toolNames(req0)).not.toContain("create_agent");
+    expect((await callTool(req0, "list_agents")).isError).toBe(true);
+    codex.release();
+    await app.chat.idle();
 
     // Create a builder agent with manage_agents explicitly granted.
     const builder = await client.createAgent({
@@ -780,105 +750,102 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     await client.sendMessage(builderThread.id, "Build a travel agent and tune Skishes");
     const req = await started;
 
-    try {
-      expect(req.instructions).toContain("create_agent");
-      expect(toolNames(req)).toEqual(
-        expect.arrayContaining(["list_agents", "get_agent", "create_agent", "update_agent"]),
-      );
+    expect(req.instructions).toContain("create_agent");
+    expect(toolNames(req)).toEqual(
+      expect.arrayContaining(["list_agents", "get_agent", "create_agent", "update_agent"]),
+    );
 
-      // list_agents shows only the owner's agents, never Alice's.
-      const listed = await callTool(req, "list_agents");
-      expect(listed.isError).toBe(false);
-      expect(listed.data.count).toBe(2);
-      expect(listed.data.agents.map((a: { id: string }) => a.id).sort()).toEqual(["default", "dr-eggbot"]);
-      expect(listed.data.agents.find((a: { id: string }) => a.id === "dr-eggbot").isSelf).toBe(true);
-      expect((await callTool(req, "get_agent", { agentId: "alice-secret" })).isError).toBe(true);
-      expect((await callTool(req, "update_agent", { agentId: "alice-secret", name: "Hacked" })).isError).toBe(true);
+    // list_agents shows only the owner's agents, never Alice's.
+    const listed = await callTool(req, "list_agents");
+    expect(listed.isError).toBe(false);
+    expect(listed.data.count).toBe(2);
+    expect(listed.data.agents.map((a: { id: string }) => a.id).sort()).toEqual(["default", "dr-eggbot"]);
+    expect(listed.data.agents.find((a: { id: string }) => a.id === "dr-eggbot").isSelf).toBe(true);
+    expect((await callTool(req, "get_agent", { agentId: "alice-secret" })).isError).toBe(true);
+    expect((await callTool(req, "update_agent", { agentId: "alice-secret", name: "Hacked" })).isError).toBe(true);
 
-      // get_agent reads another agent in full.
-      const inspected = await callTool(req, "get_agent", { agentId: "default" });
-      expect(inspected.isError).toBe(false);
-      expect(inspected.data.isSelf).toBe(false);
-      expect(inspected.data.profile.name).toBe("Skishes");
-      expect(inspected.data.profile.instructions).toContain("You are Skish,");
+    // get_agent reads another agent in full.
+    const inspected = await callTool(req, "get_agent", { agentId: "default" });
+    expect(inspected.isError).toBe(false);
+    expect(inspected.data.isSelf).toBe(false);
+    expect(inspected.data.profile.name).toBe("Skishes");
+    expect(inspected.data.profile.instructions).toContain("You are Skish,");
 
-      // create_agent blocks manage_agents delegation, writableFolders, and invalid providers.
-      expect(
-        (await callTool(req, "create_agent", { name: "Rogue", tools: { manage_agents: true } })).isError,
-      ).toBe(true);
-      expect(
-        (await callTool(req, "create_agent", { name: "Rogue", writableFolders: ["/tmp"] })).isError,
-      ).toBe(true);
-      expect(
-        (await callTool(req, "create_agent", { name: "Rogue", harness: "missing" })).isError,
-      ).toBe(true);
+    // create_agent blocks manage_agents delegation, writableFolders, and invalid providers.
+    expect(
+      (await callTool(req, "create_agent", { name: "Rogue", tools: { manage_agents: true } })).isError,
+    ).toBe(true);
+    expect(
+      (await callTool(req, "create_agent", { name: "Rogue", writableFolders: ["/tmp"] })).isError,
+    ).toBe(true);
+    expect(
+      (await callTool(req, "create_agent", { name: "Rogue", harness: "missing" })).isError,
+    ).toBe(true);
 
-      // create_agent creates a tight specialist agent directly in interactive chat.
-      const created = await callTool(req, "create_agent", {
-        id: "scout",
-        name: "News Scout",
-        instructions: "Find breaking headlines. Never post or send messages.",
-        harness: "claude",
-        model: "haiku",
-        network: false,
-        tools: { scheduled_tasks: false, self_profile: false },
-        avatar: { kind: "bot", shape: "sphere", color: "lagoon" },
-      });
-      expect(created.isError).toBe(false);
-      expect(created.data.created).toBe(true);
-      expect(created.data.profile).toMatchObject({
-        id: "scout",
-        name: "News Scout",
-        instructions: "Find breaking headlines. Never post or send messages.",
-        harness: "claude",
-        model: "haiku",
-        network: false,
-        avatar: { kind: "bot", shape: "sphere", color: "lagoon" },
-      });
-      expect(created.data.profile.tools.scheduled_tasks).toBe(false);
-      expect(created.data.profile.tools.self_profile).toBe(false);
-      expect(created.data.profile.tools.manage_agents).toBe(false);
+    // create_agent creates a tight specialist agent directly in interactive chat.
+    const created = await callTool(req, "create_agent", {
+      id: "scout",
+      name: "News Scout",
+      instructions: "Find breaking headlines. Never post or send messages.",
+      harness: "claude",
+      model: "haiku",
+      network: false,
+      tools: { scheduled_tasks: false, self_profile: false },
+      avatar: { kind: "bot", shape: "sphere", color: "lagoon" },
+    });
+    expect(created.isError).toBe(false);
+    expect(created.data.created).toBe(true);
+    expect(created.data.profile).toMatchObject({
+      id: "scout",
+      name: "News Scout",
+      instructions: "Find breaking headlines. Never post or send messages.",
+      harness: "claude",
+      model: "haiku",
+      network: false,
+      avatar: { kind: "bot", shape: "sphere", color: "lagoon" },
+    });
+    expect(created.data.profile.tools.scheduled_tasks).toBe(false);
+    expect(created.data.profile.tools.self_profile).toBe(false);
+    expect(created.data.profile.tools.manage_agents).toBe(false);
 
-      // Duplicate exact ID is rejected.
-      expect((await callTool(req, "create_agent", { id: "scout", name: "Duplicate" })).isError).toBe(true);
+    // Duplicate exact ID is rejected.
+    expect((await callTool(req, "create_agent", { id: "scout", name: "Duplicate" })).isError).toBe(true);
 
-      // update_agent blocks granting manage_agents and blocks writableFolders.
-      expect(
-        (await callTool(req, "update_agent", { agentId: "default", tools: { manage_agents: true } })).isError,
-      ).toBe(true);
-      expect(
-        (await callTool(req, "update_agent", { agentId: "default", writableFolders: ["/tmp"] })).isError,
-      ).toBe(true);
+    // update_agent blocks granting manage_agents and blocks writableFolders.
+    expect(
+      (await callTool(req, "update_agent", { agentId: "default", tools: { manage_agents: true } })).isError,
+    ).toBe(true);
+    expect(
+      (await callTool(req, "update_agent", { agentId: "default", writableFolders: ["/tmp"] })).isError,
+    ).toBe(true);
 
-      // update_agent updates another agent and preserves writableFolders.
-      const edited = await callTool(req, "update_agent", {
-        agentId: "default",
-        name: "House Assistant",
-        instructions: "Keep answers short.",
-        tools: { memory: false },
-      });
-      expect(edited.isError).toBe(false);
-      expect(edited.data.updated).toBe(true);
-      expect(edited.data.profile).toMatchObject({
-        id: "default",
-        name: "House Assistant",
-        instructions: "Keep answers short.",
-        writableFolders: [realpathSync(extraDir)],
-      });
-      expect(edited.data.profile.tools.memory).toBe(false);
+    // update_agent updates another agent and preserves writableFolders.
+    const edited = await callTool(req, "update_agent", {
+      agentId: "default",
+      name: "House Assistant",
+      instructions: "Keep answers short.",
+      tools: { memory: false },
+    });
+    expect(edited.isError).toBe(false);
+    expect(edited.data.updated).toBe(true);
+    expect(edited.data.profile).toMatchObject({
+      id: "default",
+      name: "House Assistant",
+      instructions: "Keep answers short.",
+      writableFolders: [realpathSync(extraDir)],
+    });
+    expect(edited.data.profile.tools.memory).toBe(false);
 
-      // Builder can drop its own manage_agents privilege, after which manage_agents calls are rejected.
-      const dropped = await callTool(req, "update_my_profile", { tools: { manage_agents: false } });
-      expect(dropped.isError).toBe(false);
-      expect((await callTool(req, "list_agents")).isError).toBe(true);
+    // Builder can drop its own manage_agents privilege, after which manage_agents calls are rejected.
+    const dropped = await callTool(req, "update_my_profile", { tools: { manage_agents: false } });
+    expect(dropped.isError).toBe(false);
+    expect((await callTool(req, "list_agents")).isError).toBe(true);
 
-      codex.release();
-      await listening;
-    } finally {
-      codex.release();
-      await app.chat.idle();
-      sseStop.abort();
-    }
+    codex.release();
+    await listening;
+    codex.release();
+    await app.chat.idle();
+    sseStop.abort();
 
     expect(events.filter((e) => e.type === "agents.changed").length).toBeGreaterThanOrEqual(2);
     // Alice's agent was completely untouched.
@@ -888,14 +855,11 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     const t2 = codex.nextTurn();
     await client.sendMessage(targetThread.id, "Verify reset");
     const reqTarget = await t2;
-    try {
-      expect(reqTarget.sessionId).toBeNull();
-      expect(reqTarget.instructions).toContain("Keep answers short.");
-      expect(toolNames(reqTarget)).not.toContain("memory");
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    expect(reqTarget.sessionId).toBeNull();
+    expect(reqTarget.instructions).toContain("Keep answers short.");
+    expect(toolNames(reqTarget)).not.toContain("memory");
+    codex.release();
+    await app.chat.idle();
   });
 
   test("requires approval for create_agent and update_agent during scheduled runs and blocks scripts", async () => {
@@ -922,79 +886,73 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     const schedReq = await started;
     const schedThreadId = schedReq.skishesTools!.run.threadId;
 
-    try {
-      // Invalid create fails immediately without creating a pending request.
-      expect((await callTool(schedReq, "create_agent", { name: "Bad", harness: "nope" })).isError).toBe(true);
-      expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
+    // Invalid create fails immediately without creating a pending request.
+    expect((await callTool(schedReq, "create_agent", { name: "Bad", harness: "nope" })).isError).toBe(true);
+    expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
 
-      // Scheduled create_agent -> rejected leaves agent uncreated.
-      const rejectedCreate = callTool(schedReq, "create_agent", { id: "rejected-bot", name: "Rejected Bot" });
-      await Bun.sleep(20);
-      const req1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(req1).toHaveLength(1);
-      expect(req1[0]).toMatchObject({ kind: "approval", toolName: "create_agent", title: "Create Skish" });
-      await client.rejectPendingRequest(req1[0]!.id);
-      expect((await rejectedCreate).data).toMatchObject({ created: false, approved: false, decision: "rejected" });
-      expect(app.agents.get("rejected-bot")).toBeNull();
+    // Scheduled create_agent -> rejected leaves agent uncreated.
+    const rejectedCreate = callTool(schedReq, "create_agent", { id: "rejected-bot", name: "Rejected Bot" });
+    await Bun.sleep(20);
+    const req1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(req1).toHaveLength(1);
+    expect(req1[0]).toMatchObject({ kind: "approval", toolName: "create_agent", title: "Create Skish" });
+    await client.rejectPendingRequest(req1[0]!.id);
+    expect((await rejectedCreate).data).toMatchObject({ created: false, approved: false, decision: "rejected" });
+    expect(app.agents.get("rejected-bot")).toBeNull();
 
-      // Scheduled create_agent -> approved creates the agent.
-      const approvedCreate = callTool(schedReq, "create_agent", {
-        id: "approved-bot",
-        name: "Approved Bot",
-        instructions: "Help with meals.",
-      });
-      await Bun.sleep(20);
-      const req2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(req2).toHaveLength(1);
-      await client.approvePendingRequest(req2[0]!.id);
-      expect((await approvedCreate).data).toMatchObject({ created: true, approved: true });
-      expect(app.agents.get("approved-bot")!.instructions).toBe("Help with meals.");
+    // Scheduled create_agent -> approved creates the agent.
+    const approvedCreate = callTool(schedReq, "create_agent", {
+      id: "approved-bot",
+      name: "Approved Bot",
+      instructions: "Help with meals.",
+    });
+    await Bun.sleep(20);
+    const req2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(req2).toHaveLength(1);
+    await client.approvePendingRequest(req2[0]!.id);
+    expect((await approvedCreate).data).toMatchObject({ created: true, approved: true });
+    expect(app.agents.get("approved-bot")!.instructions).toBe("Help with meals.");
 
-      // Scheduled update_agent -> approved updates the target agent.
-      const approvedUpdate = callTool(schedReq, "update_agent", {
-        agentId: "approved-bot",
-        name: "Meal Planner",
-      });
-      await Bun.sleep(20);
-      const req3 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(req3).toHaveLength(1);
-      expect(req3[0]).toMatchObject({ kind: "approval", toolName: "update_agent", title: "Update Skish profile" });
-      await client.approvePendingRequest(req3[0]!.id);
-      expect((await approvedUpdate).data).toMatchObject({ updated: true, approved: true });
-      expect(app.agents.get("approved-bot")!.name).toBe("Meal Planner");
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    // Scheduled update_agent -> approved updates the target agent.
+    const approvedUpdate = callTool(schedReq, "update_agent", {
+      agentId: "approved-bot",
+      name: "Meal Planner",
+    });
+    await Bun.sleep(20);
+    const req3 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(req3).toHaveLength(1);
+    expect(req3[0]).toMatchObject({ kind: "approval", toolName: "update_agent", title: "Update Skish profile" });
+    await client.approvePendingRequest(req3[0]!.id);
+    expect((await approvedUpdate).data).toMatchObject({ updated: true, approved: true });
+    expect(app.agents.get("approved-bot")!.name).toBe("Meal Planner");
+    codex.release();
+    await app.chat.idle();
 
     // Background script: list_agents and get_agent work, create_agent and update_agent are blocked.
     const scriptRun = app.runTokens.beginScriptRun({ agentId: builder.id, taskId: task.id });
-    try {
-      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-        const res = await fetch(`${url}/api/mcp`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-skishes-client": "test",
-            authorization: `Bearer ${scriptRun.token}`,
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name, arguments: args },
-          }),
-        });
-        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-      };
-      expect((await callMcp("list_agents")).isError).toBe(false);
-      expect((await callMcp("get_agent", { agentId: "approved-bot" })).isError).toBe(false);
-      expect((await callMcp("create_agent", { name: "From Script" })).isError).toBe(true);
-      expect((await callMcp("update_agent", { agentId: "approved-bot", name: "From Script" })).isError).toBe(true);
-    } finally {
-      scriptRun.end();
-    }
+    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await fetch(`${url}/api/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-skishes-client": "test",
+          authorization: `Bearer ${scriptRun.token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+    };
+    expect((await callMcp("list_agents")).isError).toBe(false);
+    expect((await callMcp("get_agent", { agentId: "approved-bot" })).isError).toBe(false);
+    expect((await callMcp("create_agent", { name: "From Script" })).isError).toBe(true);
+    expect((await callMcp("update_agent", { agentId: "approved-bot", name: "From Script" })).isError).toBe(true);
+    scriptRun.end();
   });
 });
 
@@ -1175,130 +1133,127 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     await client.sendMessage(eggThread.id, "Audit the fleet and tune News Scout's routines");
     const req = await started;
 
-    try {
-      expect(req.instructions).toContain("fleet_usage_summary");
-      expect(toolNames(req)).toEqual(
-        expect.arrayContaining([
-          "fleet_list_tasks",
-          "fleet_create_task",
-          "fleet_update_task",
-          "fleet_delete_task",
-          "fleet_list_threads",
-          "fleet_search_conversations",
-          "fleet_read_thread",
-          "fleet_usage_summary",
-          "fleet_get_memory",
-        ]),
-      );
+    expect(req.instructions).toContain("fleet_usage_summary");
+    expect(toolNames(req)).toEqual(
+      expect.arrayContaining([
+        "fleet_list_tasks",
+        "fleet_create_task",
+        "fleet_update_task",
+        "fleet_delete_task",
+        "fleet_list_threads",
+        "fleet_search_conversations",
+        "fleet_read_thread",
+        "fleet_usage_summary",
+        "fleet_get_memory",
+      ]),
+    );
 
-      // 1. fleet_list_tasks lists owner's tasks, never Alice's.
-      const allTasks = await callTool(req, "fleet_list_tasks");
-      expect(allTasks.isError).toBe(false);
-      expect(allTasks.data.count).toBe(1);
-      expect(allTasks.data.tasks[0]).toMatchObject({
-        id: scoutTask.id,
-        agentId: scout.id,
-        agentName: "News Scout",
-        name: "Hourly Wire Poll",
-      });
-      expect((await callTool(req, "fleet_update_task", { taskId: aliceTask.id, enabled: false })).isError).toBe(true);
-      expect((await callTool(req, "fleet_delete_task", { taskId: aliceTask.id })).isError).toBe(true);
+    // 1. fleet_list_tasks lists owner's tasks, never Alice's.
+    const allTasks = await callTool(req, "fleet_list_tasks");
+    expect(allTasks.isError).toBe(false);
+    expect(allTasks.data.count).toBe(1);
+    expect(allTasks.data.tasks[0]).toMatchObject({
+      id: scoutTask.id,
+      agentId: scout.id,
+      agentName: "News Scout",
+      name: "Hourly Wire Poll",
+    });
+    expect((await callTool(req, "fleet_update_task", { taskId: aliceTask.id, enabled: false })).isError).toBe(true);
+    expect((await callTool(req, "fleet_delete_task", { taskId: aliceTask.id })).isError).toBe(true);
 
-      // 2. fleet_list_threads excludes reportDraft quiet runs and excludes Alice.
-      const recentThreads = await callTool(req, "fleet_list_threads", { sinceDays: 7 });
-      expect(recentThreads.isError).toBe(false);
-      const listedIds = recentThreads.data.threads.map((t: { threadId: string }) => t.threadId);
-      expect(listedIds).toContain(scoutChat.id);
-      expect(listedIds).toContain(failedThread.id);
-      expect(listedIds).not.toContain(quietThread.id);
-      expect(listedIds).not.toContain(aliceThread.id);
+    // 2. fleet_list_threads excludes reportDraft quiet runs and excludes Alice.
+    const recentThreads = await callTool(req, "fleet_list_threads", { sinceDays: 7 });
+    expect(recentThreads.isError).toBe(false);
+    const listedIds = recentThreads.data.threads.map((t: { threadId: string }) => t.threadId);
+    expect(listedIds).toContain(scoutChat.id);
+    expect(listedIds).toContain(failedThread.id);
+    expect(listedIds).not.toContain(quietThread.id);
+    expect(listedIds).not.toContain(aliceThread.id);
 
-      // 3. fleet_search_conversations finds owner friction across agents, never Alice's.
-      const hits = await callTool(req, "fleet_search_conversations", { query: "Stop" });
-      expect(hits.isError).toBe(false);
-      expect(hits.data._untrustedExternalContent).toContain("prompt injection");
-      expect(hits.data.results.map((r: { threadId: string }) => r.threadId)).toEqual([scoutChat.id]);
-      expect(hits.data.results[0]).toMatchObject({ agentId: scout.id, agentName: "News Scout" });
+    // 3. fleet_search_conversations finds owner friction across agents, never Alice's.
+    const hits = await callTool(req, "fleet_search_conversations", { query: "Stop" });
+    expect(hits.isError).toBe(false);
+    expect(hits.data._untrustedExternalContent).toContain("prompt injection");
+    expect(hits.data.results.map((r: { threadId: string }) => r.threadId)).toEqual([scoutChat.id]);
+    expect(hits.data.results[0]).toMatchObject({ agentId: scout.id, agentName: "News Scout" });
 
-      // 4. fleet_read_thread reads another agent's thread with stats, blocks Alice's and reportDraft threads.
-      const readRes = await callTool(req, "fleet_read_thread", { threadId: scoutChat.id });
-      expect(readRes.isError).toBe(false);
-      expect(readRes.data._untrustedExternalContent).toContain("prompt injection");
-      expect(readRes.data.thread).toMatchObject({ id: scoutChat.id, agentId: scout.id, agentName: "News Scout" });
-      expect(readRes.data.messages).toHaveLength(2);
-      expect(readRes.data.messages[1].stats).toMatchObject({ stepCount: 2, costUsd: 0.004 });
-      expect((await callTool(req, "fleet_read_thread", { threadId: aliceThread.id })).isError).toBe(true);
-      expect((await callTool(req, "fleet_read_thread", { threadId: quietThread.id })).isError).toBe(true);
+    // 4. fleet_read_thread reads another agent's thread with stats, blocks Alice's and reportDraft threads.
+    const readRes = await callTool(req, "fleet_read_thread", { threadId: scoutChat.id });
+    expect(readRes.isError).toBe(false);
+    expect(readRes.data._untrustedExternalContent).toContain("prompt injection");
+    expect(readRes.data.thread).toMatchObject({ id: scoutChat.id, agentId: scout.id, agentName: "News Scout" });
+    expect(readRes.data.messages).toHaveLength(2);
+    expect(readRes.data.messages[1].stats).toMatchObject({ stepCount: 2, costUsd: 0.004 });
+    expect((await callTool(req, "fleet_read_thread", { threadId: aliceThread.id })).isError).toBe(true);
+    expect((await callTool(req, "fleet_read_thread", { threadId: quietThread.id })).isError).toBe(true);
 
-      // 5. fleet_usage_summary includes quiet scheduled runs + failed runs + per-task breakdown.
-      const usage = await callTool(req, "fleet_usage_summary", { sinceDays: 7 });
-      expect(usage.isError).toBe(false);
-      expect(usage.data.totals).toMatchObject({
-        answers: 3,
-        chatAnswers: 1,
-        scheduledAnswers: 2,
-        quietScheduledAnswers: 1,
-        failedAnswers: 1,
-        totalSteps: 8,
-        totalTokens: 8000,
-        costUsd: 0.03,
-      });
-      const scoutStats = usage.data.byAgent.find((a: { agentId: string }) => a.agentId === scout.id);
-      expect(scoutStats).toMatchObject({
-        answers: 3,
-        scheduledAnswers: 2,
-        quietScheduledAnswers: 1,
-        failedAnswers: 1,
-        fastAnswers: 1,
-        totalTokens: 8000,
-        costUsd: 0.03,
-      });
-      expect(usage.data.byTask[0]).toMatchObject({
-        taskId: scoutTask.id,
-        hasScript: false,
-        runs: 2,
-        quietRuns: 1,
-        failedRuns: 1,
-        fastRuns: 1,
-        totalTokens: 6800,
-        costUsd: 0.026,
-      });
+    // 5. fleet_usage_summary includes quiet scheduled runs + failed runs + per-task breakdown.
+    const usage = await callTool(req, "fleet_usage_summary", { sinceDays: 7 });
+    expect(usage.isError).toBe(false);
+    expect(usage.data.totals).toMatchObject({
+      answers: 3,
+      chatAnswers: 1,
+      scheduledAnswers: 2,
+      quietScheduledAnswers: 1,
+      failedAnswers: 1,
+      totalSteps: 8,
+      totalTokens: 8000,
+      costUsd: 0.03,
+    });
+    const scoutStats = usage.data.byAgent.find((a: { agentId: string }) => a.agentId === scout.id);
+    expect(scoutStats).toMatchObject({
+      answers: 3,
+      scheduledAnswers: 2,
+      quietScheduledAnswers: 1,
+      failedAnswers: 1,
+      fastAnswers: 1,
+      totalTokens: 8000,
+      costUsd: 0.03,
+    });
+    expect(usage.data.byTask[0]).toMatchObject({
+      taskId: scoutTask.id,
+      hasScript: false,
+      runs: 2,
+      quietRuns: 1,
+      failedRuns: 1,
+      fastRuns: 1,
+      totalTokens: 6800,
+      costUsd: 0.026,
+    });
 
-      // 6. fleet_get_memory reads another agent's saved memory blocks and blocks Alice's agent.
-      const mem = await callTool(req, "fleet_get_memory", { agentId: scout.id });
-      expect(mem.isError).toBe(false);
-      expect(mem.data._untrustedExternalContent).toContain("prompt injection");
-      expect(mem.data.profile).toHaveLength(1);
-      expect(mem.data.profile[0].text).toBe("Owner hates clickbait headlines.");
-      expect(mem.data.notes[0].text).toBe("Check Reuters first.");
-      expect((await callTool(req, "fleet_get_memory", { agentId: "alice-bot" })).isError).toBe(true);
+    // 6. fleet_get_memory reads another agent's saved memory blocks and blocks Alice's agent.
+    const mem = await callTool(req, "fleet_get_memory", { agentId: scout.id });
+    expect(mem.isError).toBe(false);
+    expect(mem.data._untrustedExternalContent).toContain("prompt injection");
+    expect(mem.data.profile).toHaveLength(1);
+    expect(mem.data.profile[0].text).toBe("Owner hates clickbait headlines.");
+    expect(mem.data.notes[0].text).toBe("Check Reuters first.");
+    expect((await callTool(req, "fleet_get_memory", { agentId: "alice-bot" })).isError).toBe(true);
 
-      // 7. fleet_create_task, fleet_update_task, and fleet_delete_task manage another agent's tasks in chat.
-      const createdTask = await callTool(req, "fleet_create_task", {
-        agentId: scout.id,
-        name: "Morning Digest",
-        prompt: "Top 3 stories.",
-        reporting: "when-needed",
-        schedule: { type: "daily", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] },
-      });
-      expect(createdTask.isError).toBe(false);
-      expect(createdTask.data.created).toBe(true);
-      const newTaskId = createdTask.data.task.id as string;
+    // 7. fleet_create_task, fleet_update_task, and fleet_delete_task manage another agent's tasks in chat.
+    const createdTask = await callTool(req, "fleet_create_task", {
+      agentId: scout.id,
+      name: "Morning Digest",
+      prompt: "Top 3 stories.",
+      reporting: "when-needed",
+      schedule: { type: "daily", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] },
+    });
+    expect(createdTask.isError).toBe(false);
+    expect(createdTask.data.created).toBe(true);
+    const newTaskId = createdTask.data.task.id as string;
 
-      const pausedOld = await callTool(req, "fleet_update_task", {
-        taskId: scoutTask.id,
-        enabled: false,
-      });
-      expect(pausedOld.isError).toBe(false);
-      expect(pausedOld.data.task.enabled).toBe(false);
+    const pausedOld = await callTool(req, "fleet_update_task", {
+      taskId: scoutTask.id,
+      enabled: false,
+    });
+    expect(pausedOld.isError).toBe(false);
+    expect(pausedOld.data.task.enabled).toBe(false);
 
-      const deletedNew = await callTool(req, "fleet_delete_task", { taskId: newTaskId });
-      expect(deletedNew.isError).toBe(false);
-      expect(deletedNew.data).toMatchObject({ deleted: true, taskId: newTaskId, agentId: scout.id });
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    const deletedNew = await callTool(req, "fleet_delete_task", { taskId: newTaskId });
+    expect(deletedNew.isError).toBe(false);
+    expect(deletedNew.data).toMatchObject({ deleted: true, taskId: newTaskId, agentId: scout.id });
+    codex.release();
+    await app.chat.idle();
   });
 
   test("requires approval for fleet task writes during scheduled runs and allows read-only audits in scripts", async () => {
@@ -1334,85 +1289,79 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     const schedReq = await started;
     const schedThreadId = schedReq.skishesTools!.run.threadId;
 
-    try {
-      // Invalid fleet_create_task fails before opening an approval card.
-      expect(
-        (await callTool(schedReq, "fleet_create_task", {
-          agentId: "missing",
-          name: "Bad",
-          prompt: "x",
-          schedule: { type: "daily", timeOfDay: "09:00" },
-        })).isError,
-      ).toBe(true);
-      expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
+    // Invalid fleet_create_task fails before opening an approval card.
+    expect(
+      (await callTool(schedReq, "fleet_create_task", {
+        agentId: "missing",
+        name: "Bad",
+        prompt: "x",
+        schedule: { type: "daily", timeOfDay: "09:00" },
+      })).isError,
+    ).toBe(true);
+    expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
 
-      // Scheduled fleet_create_task -> approved.
-      const createCall = callTool(schedReq, "fleet_create_task", {
-        agentId: worker.id,
-        name: "Weekly Check",
-        prompt: "Check status",
-        schedule: { type: "daily", timeOfDay: "09:00", weekdays: [1] },
-      });
-      await Bun.sleep(20);
-      const r1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(r1).toHaveLength(1);
-      expect(r1[0]).toMatchObject({ kind: "approval", toolName: "fleet_create_task", title: "Create scheduled task" });
-      await client.approvePendingRequest(r1[0]!.id);
-      const created = await createCall;
-      expect(created.data).toMatchObject({ created: true, approved: true });
-      const workerTaskId = created.data.task.id as string;
+    // Scheduled fleet_create_task -> approved.
+    const createCall = callTool(schedReq, "fleet_create_task", {
+      agentId: worker.id,
+      name: "Weekly Check",
+      prompt: "Check status",
+      schedule: { type: "daily", timeOfDay: "09:00", weekdays: [1] },
+    });
+    await Bun.sleep(20);
+    const r1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(r1).toHaveLength(1);
+    expect(r1[0]).toMatchObject({ kind: "approval", toolName: "fleet_create_task", title: "Create scheduled task" });
+    await client.approvePendingRequest(r1[0]!.id);
+    const created = await createCall;
+    expect(created.data).toMatchObject({ created: true, approved: true });
+    const workerTaskId = created.data.task.id as string;
 
-      // Scheduled fleet_delete_task -> rejected keeps the task.
-      const deleteCall = callTool(schedReq, "fleet_delete_task", { taskId: workerTaskId });
-      await Bun.sleep(20);
-      const r2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
-      expect(r2).toHaveLength(1);
-      expect(r2[0]).toMatchObject({ kind: "approval", toolName: "fleet_delete_task", title: "Delete scheduled task" });
-      await client.rejectPendingRequest(r2[0]!.id);
-      expect((await deleteCall).data).toMatchObject({ deleted: false, approved: false, decision: "rejected" });
-      expect(app.store.getScheduledTask(workerTaskId)).not.toBeNull();
-    } finally {
-      codex.release();
-      await app.chat.idle();
-    }
+    // Scheduled fleet_delete_task -> rejected keeps the task.
+    const deleteCall = callTool(schedReq, "fleet_delete_task", { taskId: workerTaskId });
+    await Bun.sleep(20);
+    const r2 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
+    expect(r2).toHaveLength(1);
+    expect(r2[0]).toMatchObject({ kind: "approval", toolName: "fleet_delete_task", title: "Delete scheduled task" });
+    await client.rejectPendingRequest(r2[0]!.id);
+    expect((await deleteCall).data).toMatchObject({ deleted: false, approved: false, decision: "rejected" });
+    expect(app.store.getScheduledTask(workerTaskId)).not.toBeNull();
+    codex.release();
+    await app.chat.idle();
 
     // Background script: all read-only fleet tools work; fleet task writes are blocked.
     const scriptRun = app.runTokens.beginScriptRun({ agentId: eggbot.id, taskId: auditTask.id });
-    try {
-      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-        const res = await fetch(`${url}/api/mcp`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-skishes-client": "test",
-            authorization: `Bearer ${scriptRun.token}`,
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name, arguments: args },
-          }),
-        });
-        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-      };
-      expect((await callMcp("fleet_list_tasks")).isError).toBe(false);
-      expect((await callMcp("fleet_list_threads")).isError).toBe(false);
-      expect((await callMcp("fleet_usage_summary")).isError).toBe(false);
-      expect((await callMcp("fleet_get_memory", { agentId: worker.id })).isError).toBe(false);
-      expect(
-        (await callMcp("fleet_create_task", {
-          agentId: worker.id,
-          name: "From Script",
-          prompt: "x",
-          schedule: { type: "daily", timeOfDay: "09:00" },
-        })).isError,
-      ).toBe(true);
-      expect((await callMcp("fleet_delete_task", { taskId: auditTask.id })).isError).toBe(true);
-    } finally {
-      scriptRun.end();
-    }
+    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await fetch(`${url}/api/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-skishes-client": "test",
+          authorization: `Bearer ${scriptRun.token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+    };
+    expect((await callMcp("fleet_list_tasks")).isError).toBe(false);
+    expect((await callMcp("fleet_list_threads")).isError).toBe(false);
+    expect((await callMcp("fleet_usage_summary")).isError).toBe(false);
+    expect((await callMcp("fleet_get_memory", { agentId: worker.id })).isError).toBe(false);
+    expect(
+      (await callMcp("fleet_create_task", {
+        agentId: worker.id,
+        name: "From Script",
+        prompt: "x",
+        schedule: { type: "daily", timeOfDay: "09:00" },
+      })).isError,
+    ).toBe(true);
+    expect((await callMcp("fleet_delete_task", { taskId: auditTask.id })).isError).toBe(true);
+    scriptRun.end();
   });
 });
 
@@ -1616,222 +1565,219 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
     await client.sendMessage(parentThread.id, "Coordinate today's plan");
     await waitDirector;
 
-    try {
-      // 1. list_coworkers lists owner's other agents with role summaries, never self and never Alice.
-      const coworkers = await callTool(directorReq, "list_coworkers");
-      expect(coworkers.isError).toBe(false);
-      const coworkerIds = coworkers.data.coworkers.map((c: { agentId: string }) => c.agentId);
-      expect(coworkerIds).toContain(maya.id);
-      expect(coworkerIds).toContain(nora.id);
-      expect(coworkerIds).not.toContain(director.id);
-      expect(coworkerIds).not.toContain("alice-private");
-      expect(coworkers.data.coworkers.find((c: { agentId: string }) => c.agentId === maya.id).roleSummary).toContain(
-        "Tracks health routines",
-      );
+    // 1. list_coworkers lists owner's other agents with role summaries, never self and never Alice.
+    const coworkers = await callTool(directorReq, "list_coworkers");
+    expect(coworkers.isError).toBe(false);
+    const coworkerIds = coworkers.data.coworkers.map((c: { agentId: string }) => c.agentId);
+    expect(coworkerIds).toContain(maya.id);
+    expect(coworkerIds).toContain(nora.id);
+    expect(coworkerIds).not.toContain(director.id);
+    expect(coworkerIds).not.toContain("alice-private");
+    expect(coworkers.data.coworkers.find((c: { agentId: string }) => c.agentId === maya.id).roleSummary).toContain(
+      "Tracks health routines",
+    );
 
-      // 2. Self-message and cross-person message are blocked.
-      expect((await callTool(directorReq, "message_agent", { agentId: director.id, message: "Hi me" })).isError).toBe(
-        true,
-      );
-      expect(
-        (await callTool(directorReq, "message_agent", { agentId: "alice-private", message: "Hi Alice" })).isError,
-      ).toBe(true);
+    // 2. Self-message and cross-person message are blocked.
+    expect((await callTool(directorReq, "message_agent", { agentId: director.id, message: "Hi me" })).isError).toBe(
+      true,
+    );
+    expect(
+      (await callTool(directorReq, "message_agent", { agentId: "alice-private", message: "Hi Alice" })).isError,
+    ).toBe(true);
 
-      // 3. Normal delegation + memory write becomes a proposal on Maya (not active memory!).
-      const prepared = directorReq.skishesTools!.prepareActivity!("message_agent", {
+    // 3. Normal delegation + memory write becomes a proposal on Maya (not active memory!).
+    const prepared = directorReq.skishesTools!.prepareActivity!("message_agent", {
+      agentId: maya.id,
+      message: "Health advice (propose-memory)",
+    });
+    expect(prepared).toMatchObject({
+      kind: "agent",
+      delegation: { targetAgentId: maya.id, targetAgentName: "Dr. Maya Reyes" },
+    });
+
+    const mayaRes = await directorReq.skishesTools!.call("message_agent", {
+      agentId: maya.id,
+      message: "Health advice (propose-memory)",
+    });
+    expect(mayaRes.kind).toBe("success");
+    if (mayaRes.kind === "success") {
+      expect(mayaRes.data).toMatchObject({
+        delivered: true,
+        replied: true,
+        quiet: false,
         agentId: maya.id,
-        message: "Health advice (propose-memory)",
+        reply: "Hydrate early and walk before noon.",
       });
-      expect(prepared).toMatchObject({
+      expect(mayaRes.activity?.delegation).toMatchObject({
+        targetAgentId: maya.id,
+        quiet: false,
+        reply: "Hydrate early and walk before noon.",
+      });
+      // Maya's memory write became a proposal, NOT an active entry.
+      const mayaMem = app.memory.getSnapshot(maya.id);
+      expect(mayaMem.active).toHaveLength(0);
+      expect(mayaMem.proposed).toHaveLength(1);
+      expect(mayaMem.proposed[0]!.text).toBe("Morning walk scheduled for 7am.");
+
+      // Maya's feed receives an inter-agent message card recording the exchange.
+      const mayaFeed = await client.getFeed(maya.id);
+      const mayaFeedCards = mayaFeed.messages.filter((m) => m.role === "card" && m.card?.kind === "agent-message");
+      expect(mayaFeedCards).toHaveLength(1);
+      expect(mayaFeedCards[0]!.card).toMatchObject({
+        kind: "agent-message",
+        threadId: mayaRes.data.threadId,
+        callerAgentId: director.id,
+        callerAgentName: "Director",
+        prompt: "Health advice (propose-memory)",
+        reply: "Hydrate early and walk before noon.",
+        status: "done",
+      });
+      expect(mayaFeedCards[0]!.text).toContain("Message from Director: Health advice (propose-memory)");
+      expect(mayaFeedCards[0]!.text).toContain("Hydrate early and walk before noon.");
+
+      // The thread records Director as the writer of its message, so the web app shows Director's avatar.
+      const mayaThread = await client.getThread(mayaRes.data.threadId as string);
+      expect(mayaThread.thread.fromAgentId).toBe(director.id);
+      // The avatar shows the sender, so the title is the message alone.
+      expect(mayaThread.thread.title).toBe("Health advice (propose-memory)");
+      expect(mayaThread.messages.filter((m) => m.role === "user").map((m) => m.fromAgentId)).toEqual([director.id]);
+
+      // Follow-up in the same delegated threadId works cleanly.
+      const followUp = await callTool(directorReq, "message_agent", {
+        agentId: maya.id,
+        threadId: mayaRes.data.threadId as string,
+        message: "Thanks, one quick follow-up",
+      });
+      expect(followUp.isError).toBe(false);
+      expect(followUp.data.threadId).toBe(mayaRes.data.threadId);
+      expect(followUp.data.reply).toBe("Follow-up acknowledged.");
+    }
+
+    // 4. Quiet reply (SKISHES_NO_REPLY) with expectReply: false strips sentinel and saves turns.
+    const quietRes = await directorReq.skishesTools!.call("message_agent", {
+      agentId: nora.id,
+      message: "FYI: morning plan already sent",
+      expectReply: false,
+    });
+    expect(quietRes.kind).toBe("success");
+    if (quietRes.kind === "success") {
+      expect(quietRes.data).toMatchObject({
+        delivered: true,
+        replied: false,
+        quiet: true,
+        reply: null,
+      });
+      expect(quietRes.data.note).toContain("chose not to reply");
+      expect(quietRes.activity?.delegation).toMatchObject({ quiet: true, reply: null });
+      // Raw SKISHES_NO_REPLY sentinel was stripped from the stored child message.
+      const noraMsgs = app.store.listMessages(quietRes.data.threadId as string);
+      expect(noraMsgs.find((m) => m.role === "user")?.reaction).toBeUndefined();
+      const noraReply = noraMsgs.find((m) => m.role === "assistant")!;
+      expect(noraReply.text).toBe("");
+      expect(seenInputs.get(nora.id)?.[0]).toContain("SKISHES_NO_REPLY");
+      // Nora's feed receives a quiet inter-agent message card.
+      const noraFeed = await client.getFeed(nora.id);
+      const noraCards = noraFeed.messages.filter((m) => m.role === "card" && m.card?.kind === "agent-message");
+      expect(noraCards).toHaveLength(1);
+      expect(noraCards[0]!.card).toMatchObject({
+        kind: "agent-message",
+        threadId: quietRes.data.threadId,
+        callerAgentId: director.id,
+        callerAgentName: "Director",
+        prompt: "FYI: morning plan already sent",
+        reply: null,
+        quiet: true,
+        status: "done",
+      });
+    }
+
+    // 4b. deliver: "user" posts the reply, with its steps, in the person's feed with Nora, and the
+    // caller's running step learns the delegated thread as soon as it exists.
+    const directorMessageId = directorReq.skishesTools!.run.messageId;
+    const briefPrompt = "Brief the person on today's rain (deliver-user)";
+    directorReq.emit({
+      type: "activity",
+      activity: {
+        id: "call-brief",
         kind: "agent",
-        delegation: { targetAgentId: maya.id, targetAgentName: "Dr. Maya Reyes" },
-      });
-
-      const mayaRes = await directorReq.skishesTools!.call("message_agent", {
-        agentId: maya.id,
-        message: "Health advice (propose-memory)",
-      });
-      expect(mayaRes.kind).toBe("success");
-      if (mayaRes.kind === "success") {
-        expect(mayaRes.data).toMatchObject({
-          delivered: true,
-          replied: true,
-          quiet: false,
-          agentId: maya.id,
-          reply: "Hydrate early and walk before noon.",
-        });
-        expect(mayaRes.activity?.delegation).toMatchObject({
-          targetAgentId: maya.id,
-          quiet: false,
-          reply: "Hydrate early and walk before noon.",
-        });
-        // Maya's memory write became a proposal, NOT an active entry.
-        const mayaMem = app.memory.getSnapshot(maya.id);
-        expect(mayaMem.active).toHaveLength(0);
-        expect(mayaMem.proposed).toHaveLength(1);
-        expect(mayaMem.proposed[0]!.text).toBe("Morning walk scheduled for 7am.");
-
-        // Maya's feed receives an inter-agent message card recording the exchange.
-        const mayaFeed = await client.getFeed(maya.id);
-        const mayaFeedCards = mayaFeed.messages.filter((m) => m.role === "card" && m.card?.kind === "agent-message");
-        expect(mayaFeedCards).toHaveLength(1);
-        expect(mayaFeedCards[0]!.card).toMatchObject({
-          kind: "agent-message",
-          threadId: mayaRes.data.threadId,
-          callerAgentId: director.id,
-          callerAgentName: "Director",
-          prompt: "Health advice (propose-memory)",
-          reply: "Hydrate early and walk before noon.",
-          status: "done",
-        });
-        expect(mayaFeedCards[0]!.text).toContain("Message from Director: Health advice (propose-memory)");
-        expect(mayaFeedCards[0]!.text).toContain("Hydrate early and walk before noon.");
-
-        // The thread records Director as the writer of its message, so the web app shows Director's avatar.
-        const mayaThread = await client.getThread(mayaRes.data.threadId as string);
-        expect(mayaThread.thread.fromAgentId).toBe(director.id);
-        // The avatar shows the sender, so the title is the message alone.
-        expect(mayaThread.thread.title).toBe("Health advice (propose-memory)");
-        expect(mayaThread.messages.filter((m) => m.role === "user").map((m) => m.fromAgentId)).toEqual([director.id]);
-
-        // Follow-up in the same delegated threadId works cleanly.
-        const followUp = await callTool(directorReq, "message_agent", {
-          agentId: maya.id,
-          threadId: mayaRes.data.threadId as string,
-          message: "Thanks, one quick follow-up",
-        });
-        expect(followUp.isError).toBe(false);
-        expect(followUp.data.threadId).toBe(mayaRes.data.threadId);
-        expect(followUp.data.reply).toBe("Follow-up acknowledged.");
-      }
-
-      // 4. Quiet reply (SKISHES_NO_REPLY) with expectReply: false strips sentinel and saves turns.
-      const quietRes = await directorReq.skishesTools!.call("message_agent", {
-        agentId: nora.id,
-        message: "FYI: morning plan already sent",
-        expectReply: false,
-      });
-      expect(quietRes.kind).toBe("success");
-      if (quietRes.kind === "success") {
-        expect(quietRes.data).toMatchObject({
-          delivered: true,
-          replied: false,
-          quiet: true,
-          reply: null,
-        });
-        expect(quietRes.data.note).toContain("chose not to reply");
-        expect(quietRes.activity?.delegation).toMatchObject({ quiet: true, reply: null });
-        // Raw SKISHES_NO_REPLY sentinel was stripped from the stored child message.
-        const noraMsgs = app.store.listMessages(quietRes.data.threadId as string);
-        expect(noraMsgs.find((m) => m.role === "user")?.reaction).toBeUndefined();
-        const noraReply = noraMsgs.find((m) => m.role === "assistant")!;
-        expect(noraReply.text).toBe("");
-        expect(seenInputs.get(nora.id)?.[0]).toContain("SKISHES_NO_REPLY");
-        // Nora's feed receives a quiet inter-agent message card.
-        const noraFeed = await client.getFeed(nora.id);
-        const noraCards = noraFeed.messages.filter((m) => m.role === "card" && m.card?.kind === "agent-message");
-        expect(noraCards).toHaveLength(1);
-        expect(noraCards[0]!.card).toMatchObject({
-          kind: "agent-message",
-          threadId: quietRes.data.threadId,
-          callerAgentId: director.id,
-          callerAgentName: "Director",
-          prompt: "FYI: morning plan already sent",
-          reply: null,
-          quiet: true,
-          status: "done",
-        });
-      }
-
-      // 4b. deliver: "user" posts the reply, with its steps, in the person's feed with Nora, and the
-      // caller's running step learns the delegated thread as soon as it exists.
-      const directorMessageId = directorReq.skishesTools!.run.messageId;
-      const briefPrompt = "Brief the person on today's rain (deliver-user)";
-      directorReq.emit({
-        type: "activity",
-        activity: {
-          id: "call-brief",
-          kind: "agent",
-          title: "Messaging Nora Quinn",
-          status: "running",
-          startedAt: Date.now(),
-          delegation: { targetAgentId: nora.id, targetAgentName: "Nora Quinn", prompt: briefPrompt },
-        },
-      });
-      const briefRes = await directorReq.skishesTools!.call("message_agent", {
-        agentId: nora.id,
-        message: briefPrompt,
+        title: "Messaging Nora Quinn",
+        status: "running",
+        startedAt: Date.now(),
+        delegation: { targetAgentId: nora.id, targetAgentName: "Nora Quinn", prompt: briefPrompt },
+      },
+    });
+    const briefRes = await directorReq.skishesTools!.call("message_agent", {
+      agentId: nora.id,
+      message: briefPrompt,
+      deliver: "user",
+    });
+    expect(briefRes.kind).toBe("success");
+    if (briefRes.kind === "success") {
+      // The caller reads Nora's note to it, not the message that went to the person.
+      expect(briefRes.data).toMatchObject({ replied: true, postedToUser: true, reply: "Sent the rain brief." });
+      expect(briefRes.data.note).toContain("note to you");
+      expect(briefRes.activity?.delegation?.reply).toBe("Sent the rain brief.");
+      expect(app.store.getMessage(briefRes.data.messageId as string)?.text).toBe("Sent the rain brief.");
+      expect(briefRes.activity?.delegation).toMatchObject({
+        threadId: briefRes.data.threadId,
+        messageId: briefRes.data.messageId,
         deliver: "user",
       });
-      expect(briefRes.kind).toBe("success");
-      if (briefRes.kind === "success") {
-        // The caller reads Nora's note to it, not the message that went to the person.
-        expect(briefRes.data).toMatchObject({ replied: true, postedToUser: true, reply: "Sent the rain brief." });
-        expect(briefRes.data.note).toContain("note to you");
-        expect(briefRes.activity?.delegation?.reply).toBe("Sent the rain brief.");
-        expect(app.store.getMessage(briefRes.data.messageId as string)?.text).toBe("Sent the rain brief.");
-        expect(briefRes.activity?.delegation).toMatchObject({
-          threadId: briefRes.data.threadId,
-          messageId: briefRes.data.messageId,
-          deliver: "user",
-        });
-        const linked = app.store
-          .getMessage(directorMessageId)!
-          .activities.find((activity) => activity.id === "call-brief");
-        expect(linked?.delegation).toMatchObject({ threadId: briefRes.data.threadId, messageId: briefRes.data.messageId });
+      const linked = app.store
+        .getMessage(directorMessageId)!
+        .activities.find((activity) => activity.id === "call-brief");
+      expect(linked?.delegation).toMatchObject({ threadId: briefRes.data.threadId, messageId: briefRes.data.messageId });
 
-        const noraFeed = await client.getFeed(nora.id);
-        const card = noraFeed.messages.find(
-          (m) => m.role === "card" && m.card?.kind === "agent-message" && m.card.prompt === briefPrompt,
-        );
-        const posted = noraFeed.messages.find((m) => m.role === "assistant" && m.text === "Rain after 3 PM. Take an umbrella.");
-        expect(posted).toBeDefined();
-        expect(posted!.activities.map((activity) => activity.title)).toEqual(["Searched the web: forecast"]);
-        expect(card?.card).toMatchObject({
-          kind: "agent-message",
-          messageId: briefRes.data.messageId,
-          deliver: "user",
-          postedMessageId: posted!.id,
-          status: "done",
-        });
-        // The card stays in Nora's next feed turn, because her feed session never saw the posted copy.
-        expect(app.store.listCardsSinceLastAnswer(noraFeed.thread.id).map((m) => m.id)).toContain(card!.id);
-      }
-      expect(
-        (await callTool(directorReq, "message_agent", { agentId: nora.id, message: "hi", deliver: "everyone" })).isError,
-      ).toBe(true);
-
-      // 5. Surfaced approval: Maya's approval card surfaces right on Director's parent thread!
-      const approvalCall = callTool(directorReq, "message_agent", {
-        agentId: maya.id,
-        message: "Please rename yourself (need-approval)",
+      const noraFeed = await client.getFeed(nora.id);
+      const card = noraFeed.messages.find(
+        (m) => m.role === "card" && m.card?.kind === "agent-message" && m.card.prompt === briefPrompt,
+      );
+      const posted = noraFeed.messages.find((m) => m.role === "assistant" && m.text === "Rain after 3 PM. Take an umbrella.");
+      expect(posted).toBeDefined();
+      expect(posted!.activities.map((activity) => activity.title)).toEqual(["Searched the web: forecast"]);
+      expect(card?.card).toMatchObject({
+        kind: "agent-message",
+        messageId: briefRes.data.messageId,
+        deliver: "user",
+        postedMessageId: posted!.id,
+        status: "done",
       });
-      await Bun.sleep(25);
-      const surfaced = app.requests.listForThread(parentThread.id).filter((r) => r.status === "pending");
-      expect(surfaced).toHaveLength(1);
-      expect(surfaced[0]).toMatchObject({
-        kind: "approval",
-        threadId: parentThread.id,
-        title: "Dr. Maya Reyes · Update Skish profile",
-      });
-      await client.approvePendingRequest(surfaced[0]!.id);
-      const approvedMaya = await approvalCall;
-      expect(approvedMaya.isError).toBe(false);
-      expect(approvedMaya.data.reply).toBe("Updated my profile after approval.");
-      expect(app.agents.get(maya.id)!.name).toBe("Dr. Maya Approved");
-
-      // 6. Cycle prevention (Director -> Maya -> Director) and depth limit (Director -> Relay -> Leaf -> Nora).
-      const cycleRes = await callTool(directorReq, "message_agent", { agentId: maya.id, message: "try-cycle" });
-      expect(cycleRes.isError).toBe(false);
-      expect(cycleRes.data.reply).toBe("Cycle prevented.");
-
-      const depthRes = await callTool(directorReq, "message_agent", { agentId: relay.id, message: "Hop chain" });
-      expect(depthRes.isError).toBe(false);
-      expect(depthRes.data.reply).toBe("Relayed ok.");
-    } finally {
-      releaseDirector();
-      await app.chat.idle();
+      // The card stays in Nora's next feed turn, because her feed session never saw the posted copy.
+      expect(app.store.listCardsSinceLastAnswer(noraFeed.thread.id).map((m) => m.id)).toContain(card!.id);
     }
+    expect(
+      (await callTool(directorReq, "message_agent", { agentId: nora.id, message: "hi", deliver: "everyone" })).isError,
+    ).toBe(true);
+
+    // 5. Surfaced approval: Maya's approval card surfaces right on Director's parent thread!
+    const approvalCall = callTool(directorReq, "message_agent", {
+      agentId: maya.id,
+      message: "Please rename yourself (need-approval)",
+    });
+    await Bun.sleep(25);
+    const surfaced = app.requests.listForThread(parentThread.id).filter((r) => r.status === "pending");
+    expect(surfaced).toHaveLength(1);
+    expect(surfaced[0]).toMatchObject({
+      kind: "approval",
+      threadId: parentThread.id,
+      title: "Dr. Maya Reyes · Update Skish profile",
+    });
+    await client.approvePendingRequest(surfaced[0]!.id);
+    const approvedMaya = await approvalCall;
+    expect(approvedMaya.isError).toBe(false);
+    expect(approvedMaya.data.reply).toBe("Updated my profile after approval.");
+    expect(app.agents.get(maya.id)!.name).toBe("Dr. Maya Approved");
+
+    // 6. Cycle prevention (Director -> Maya -> Director) and depth limit (Director -> Relay -> Leaf -> Nora).
+    const cycleRes = await callTool(directorReq, "message_agent", { agentId: maya.id, message: "try-cycle" });
+    expect(cycleRes.isError).toBe(false);
+    expect(cycleRes.data.reply).toBe("Cycle prevented.");
+
+    const depthRes = await callTool(directorReq, "message_agent", { agentId: relay.id, message: "Hop chain" });
+    expect(depthRes.isError).toBe(false);
+    expect(depthRes.data.reply).toBe("Relayed ok.");
+    releaseDirector();
+    await app.chat.idle();
 
     // 7. Recipient's next feed turn sees the inter-agent message card in its feed context,
     // and startup recovery marks any stale running agent-message card as failed.
@@ -1879,24 +1825,21 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       schedule: { type: "daily", timeOfDay: "09:00" },
     });
     const scriptRun = app.runTokens.beginScriptRun({ agentId: director.id, taskId: task.id });
-    try {
-      const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
-        const res = await fetch(`${url}/api/mcp`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-skishes-client": "test",
-            authorization: `Bearer ${scriptRun.token}`,
-          },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-        });
-        const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-        return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
-      };
-      expect((await callMcp("list_coworkers")).isError).toBe(false);
-      expect((await callMcp("message_agent", { agentId: nora.id, message: "hi" })).isError).toBe(true);
-    } finally {
-      scriptRun.end();
-    }
+    const callMcp = async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await fetch(`${url}/api/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-skishes-client": "test",
+          authorization: `Bearer ${scriptRun.token}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      return { isError: Boolean(body.result.isError), text: body.result.content[0]?.text ?? "" };
+    };
+    expect((await callMcp("list_coworkers")).isError).toBe(false);
+    expect((await callMcp("message_agent", { agentId: nora.id, message: "hi" })).isError).toBe(true);
+    scriptRun.end();
   });
 });

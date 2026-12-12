@@ -90,15 +90,12 @@ describe("conversation pages", () => {
     seed(app, thread.id, MESSAGE_PAGE_SIZE);
     await client.sendMessage(thread.id, "Keep going");
     await harness.started.promise;
-    try {
-      const detail = await client.getThread(thread.id);
-      expect(detail.messages.at(-1)).toMatchObject({ role: "assistant", status: "streaming", text: "Half an answer" });
-      expect(detail.messages.at(-2)).toMatchObject({ role: "user", text: "Keep going" });
-      expect(detail.hasEarlier).toBe(true);
-    } finally {
-      harness.finish.open();
-      await app.chat.idle();
-    }
+    const detail = await client.getThread(thread.id);
+    expect(detail.messages.at(-1)).toMatchObject({ role: "assistant", status: "streaming", text: "Half an answer" });
+    expect(detail.messages.at(-2)).toMatchObject({ role: "user", text: "Keep going" });
+    expect(detail.hasEarlier).toBe(true);
+    harness.finish.open();
+    await app.chat.idle();
   });
 
   test("another person's thread and its pages are not found", async () => {
