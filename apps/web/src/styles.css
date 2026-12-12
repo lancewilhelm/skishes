@@ -3148,20 +3148,6 @@ button.activity-head:hover {
   width: 100%;
 }
 
-.account-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1;
-}
-
 .sidebar-update-button {
   width: 34px;
   height: 34px;
@@ -7364,12 +7350,7 @@ button.link {
     width: 44px;
     height: 44px;
     border-radius: 50%;
-  }
-
-  .mobile-account-button .account-avatar {
-    width: 40px;
-    height: 40px;
-    font-size: 17px;
+    color: var(--muted);
   }
 
   .mobile-update-dot {

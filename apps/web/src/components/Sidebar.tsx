@@ -1,7 +1,7 @@
 import type { ThreadSummary } from "@skishes/protocol";
 import { Fragment, useRef, useState } from "react";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
-import { type AgentRow, agentInitial, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import { type AgentRow, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import {
   checkForUpdates,
@@ -243,9 +243,7 @@ function AccountMenu() {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="account-avatar" aria-hidden="true">
-          {agentInitial(name)}
-        </span>
+        <Icon name="settings" size={18} />
         <span className="sidebar-person-name">{name}</span>
       </button>
       {open && (

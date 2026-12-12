@@ -49,6 +49,15 @@
         // The palette sets the accent; theme.ts also points the tab's icon at it.
         var palettes = ["bubblegum", "lagoon", "marigold", "grape", "lime", "aurora", "mono"];
         document.documentElement.dataset.palette = palettes.indexOf(palette) >= 0 ? palette : "bubblegum";
+        // While the accent follows the avatar, draw the last agent's accent (see theme.ts).
+        try {
+          var accent = localStorage.getItem("skishes.avatarAccent") === "1" && JSON.parse(localStorage.getItem("skishes.accent"));
+          var hex = /^#[0-9a-f]{6}$/i;
+          if (accent && palettes.indexOf(accent.palette) >= 0) document.documentElement.dataset.palette = accent.palette;
+          else if (accent && hex.test(accent.light) && hex.test(accent.dark)) {
+            document.documentElement.style.setProperty("--accent", dark ? accent.dark : accent.light);
+          }
+        } catch (e) {}
         // Extra top padding for the installed app on this device (see theme.ts).
         try {
           var top = Number(localStorage.getItem("skishes.appTopPadding"));

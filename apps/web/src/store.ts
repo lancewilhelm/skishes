@@ -68,7 +68,9 @@ import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
 import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
 import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
+import { avatarAccent } from "./accent.ts";
 import {
+  applyAvatarAccent,
   applyPreferences,
   legacyPreferencesToMigrate,
   markPreferencesSynced,
@@ -323,6 +325,7 @@ let state: State = {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
     palette: initialPreferences.palette,
+    avatarAccent: initialPreferences.avatarAccent,
     font: initialPreferences.font,
   },
   settings: takeReopenedSettings(),
@@ -340,6 +343,7 @@ function set(patch: Partial<State> | ((current: State) => Partial<State>)): void
   const next = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...next };
   for (const listener of listeners) listener();
+  syncAvatarAccent();
   if (visibleConversation(state) !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
     syncPushPresence();
   }
@@ -418,6 +422,16 @@ export function openConversation(s: State): string | null {
 
 function visibleConversation(s: State): string | null {
   return visibleConversationId(openConversation(s), location.pathname, isPhoneViewport());
+}
+
+/**
+ * Points the accent at the open agent's avatar while that setting is on. Until the agents
+ * load, the accent cached from the last visit stays.
+ */
+function syncAvatarAccent(): void {
+  if (!state.preferences.avatarAccent) return applyAvatarAccent(null);
+  if (!state.agentsLoaded) return;
+  applyAvatarAccent(avatarAccent(state.agents.find((agent) => agent.id === state.view.agentId)?.avatar));
 }
 
 /** The current state, for code outside React components. */

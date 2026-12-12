@@ -1139,6 +1139,7 @@ function AgentsPane() {
 function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);
   const palette = useStore((s) => s.preferences.palette);
+  const avatarAccent = useStore((s) => s.preferences.avatarAccent);
   const font = useStore((s) => s.preferences.font);
   const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
   const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Skishes");
@@ -1191,6 +1192,18 @@ function AppearancePane() {
       <p className="field-note palette-note">
         Colors the app icon, buttons, and other highlights. Avatars can use the same colors as glows.
       </p>
+      <Switch
+        label="Match the Skish's avatar"
+        on={avatarAccent}
+        disabled={false}
+        onChange={(on) => void updatePreferences({ avatarAccent: on })}
+      >
+        <strong>Match the Skish's avatar</strong>
+        <span className="field-note">
+          Buttons and other highlights take the color of the open Skish's avatar. The color above still colors the app
+          icon, and it colors highlights when no Skish is open or the avatar is a picture.
+        </span>
+      </Switch>
 
       <h3 className="appearance-heading">Font</h3>
       <div className="font-options" role="radiogroup" aria-label="Font">

@@ -2783,6 +2783,7 @@ export class Store {
     const next: UserPreferences = {
       theme: patch.theme ?? current.theme,
       palette: patch.palette ?? current.palette,
+      avatarAccent: patch.avatarAccent ?? current.avatarAccent,
       font: patch.font ?? current.font,
       sidebarThreads: patch.sidebarThreads ?? current.sidebarThreads,
       contextStats: patch.contextStats ?? current.contextStats,
@@ -3570,6 +3571,7 @@ function normalizePreferences(value: unknown): UserPreferences {
   return {
     theme: isThemePreference(data.theme) ? data.theme : DEFAULT_PREFERENCES.theme,
     palette: isPalette(data.palette) ? data.palette : DEFAULT_PREFERENCES.palette,
+    avatarAccent: typeof data.avatarAccent === "boolean" ? data.avatarAccent : DEFAULT_PREFERENCES.avatarAccent,
     font: readFontPreference(data.font, data.heroFont),
     sidebarThreads: typeof data.sidebarThreads === "boolean" ? data.sidebarThreads : DEFAULT_PREFERENCES.sidebarThreads,
     contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,

@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-11. Let the accent follow the open agent's avatar
+
+**Settings → Appearance → Match the Skish's avatar** is a synced switch, off by default,
+that sets the accent from the open agent's avatar color. The palette stays the choice for
+the app icon, and the accent falls back to it when no agent is open or the avatar is a
+picture.
+
+- **A switch, not an eighth palette.** Palettes are also avatar glows and the app icon, and
+  an avatar has no icon to draw, so the palette still has a job when the switch is on.
+- **Glows reuse their palette's accent.** Those accents were tuned by hand, so a glow avatar
+  looks the same as picking its palette. Ink uses Mono, which follows the theme the same way.
+- **Solid colors are computed.** A solid or custom color keeps its hue and saturation, and
+  only its lightness moves until it reaches 4.5:1 against the text that sits on the accent:
+  white in light mode and the page color in dark mode. The result goes on the root element's
+  style, so it wins over the palette rules in `styles.css`.
+- **Pictures fall back to the palette.** Picking one color out of a photo is a guess, and it
+  can be added later if the fallback feels wrong.
+- **The person's avatar is gone.** The account button showed the person's initial in an
+  accent-colored circle. With the accent following each agent, that circle looked like it
+  belonged to the agent, and it added nothing that the name does not already say. The button
+  now shows a Settings icon beside the name, and on a phone it shows only the icon.
+
 ## 2026-12-11. Serve the built web app with compression and caching
 
 The compiled binary now serves the web app's built files itself, instead of passing the

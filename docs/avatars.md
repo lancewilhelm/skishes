@@ -92,6 +92,10 @@ an agent in Bubblegum matches the Bubblegum icon. Older builds offered Sunset, E
 Dusk. An avatar saved with one of those names reads as Bubblegum, Marigold, or Grape, and
 is saved with the new name the next time it changes.
 
+With **Settings → Appearance → Match the Skish's avatar** on, the open agent's avatar color
+also sets the accent of the interface. `apps/web/src/accent.ts` turns the color into an
+accent for each theme.
+
 A flat bot's eyes and mouth always use the theme's page background, so changing the body
 color gives the face the same cutout look. Letters use a contrasting color for readability.
 

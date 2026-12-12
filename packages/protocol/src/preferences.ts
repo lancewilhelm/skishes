@@ -45,6 +45,7 @@ export type VoiceInterruption = (typeof VOICE_INTERRUPTIONS)[number];
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   theme: "system",
   palette: DEFAULT_PALETTE,
+  avatarAccent: false,
   font: "sans",
   sidebarThreads: false,
   contextStats: false,

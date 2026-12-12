@@ -14,7 +14,7 @@ import {
   rosterRows,
   runningLabel,
 } from "../mobile.ts";
-import { agentInitial, formatThreadAge, isListedThread, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { formatThreadAge, isListedThread, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
@@ -431,9 +431,7 @@ function AccountMenu() {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="account-avatar" aria-hidden="true">
-          {agentInitial(name)}
-        </span>
+        <Icon name="settings" size={22} />
         {updateReady && <span className="mobile-update-dot" aria-hidden="true" />}
       </button>
       {open && (

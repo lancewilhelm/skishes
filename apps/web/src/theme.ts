@@ -11,6 +11,7 @@ import {
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@skishes/protocol";
+import type { AvatarAccent } from "./accent.ts";
 import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
 
@@ -19,6 +20,10 @@ type Theme = "light" | "dark";
 const THEME_KEY = "skishes.theme";
 const FONT_KEY = "skishes.font";
 const PALETTE_KEY = "skishes.palette";
+/** Set to "1" while the accent follows the open agent's avatar. */
+const AVATAR_ACCENT_KEY = "skishes.avatarAccent";
+/** The avatar accent that applied last, as JSON, so index.html can draw it before React mounts. */
+const ACCENT_KEY = "skishes.accent";
 /** Older builds cached the new-chat heading font here. */
 const LEGACY_FONT_KEY = "skishes.heroFont";
 const SYNCED_KEY = "skishes.prefsSynced";
@@ -29,10 +34,14 @@ const BAR_COLORS: Record<Theme, string> = { light: "#f7f7f5", dark: "#101010" };
 const PHONE_BAR_COLORS: Record<Theme, string> = { light: "#ffffff", dark: "#000000" };
 
 let currentTheme: ThemePreference = "system";
+let currentPalette: Palette | null = null;
+/** The open agent's avatar accent, or null to use the palette. */
+let currentAccent: AvatarAccent | null = typeof window !== "undefined" ? readCachedAvatarAccent() : null;
 
 interface CachedPreferences {
   theme: ThemePreference;
   palette: Palette;
+  avatarAccent: boolean;
   font: FontPreference;
   synced: boolean;
 }
@@ -46,6 +55,7 @@ export function readCachedPreferences(): CachedPreferences {
     return {
       theme: parseThemePreference(localStorage.getItem(THEME_KEY)),
       palette: parsePalette(localStorage.getItem(PALETTE_KEY)),
+      avatarAccent: localStorage.getItem(AVATAR_ACCENT_KEY) === "1",
       font: readFontPreference(localStorage.getItem(FONT_KEY), localStorage.getItem(LEGACY_FONT_KEY)),
       synced: localStorage.getItem(SYNCED_KEY) === "1",
     };
@@ -53,18 +63,23 @@ export function readCachedPreferences(): CachedPreferences {
     return {
       theme: DEFAULT_PREFERENCES.theme,
       palette: DEFAULT_PREFERENCES.palette,
+      avatarAccent: DEFAULT_PREFERENCES.avatarAccent,
       font: DEFAULT_PREFERENCES.font,
       synced: false,
     };
   }
 }
 
-export function writeCachedPreferences(preferences: Pick<UserPreferences, "theme" | "palette" | "font">): void {
+type AppliedPreferences = Pick<UserPreferences, "theme" | "palette" | "avatarAccent" | "font">;
+
+export function writeCachedPreferences(preferences: AppliedPreferences): void {
   try {
     if (preferences.theme === DEFAULT_PREFERENCES.theme) localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, preferences.theme);
     if (preferences.palette === DEFAULT_PREFERENCES.palette) localStorage.removeItem(PALETTE_KEY);
     else localStorage.setItem(PALETTE_KEY, preferences.palette);
+    if (preferences.avatarAccent) localStorage.setItem(AVATAR_ACCENT_KEY, "1");
+    else localStorage.removeItem(AVATAR_ACCENT_KEY);
     if (preferences.font === DEFAULT_PREFERENCES.font) localStorage.removeItem(FONT_KEY);
     else localStorage.setItem(FONT_KEY, preferences.font);
     localStorage.removeItem(LEGACY_FONT_KEY);
@@ -119,6 +134,7 @@ export function applyTheme(setting: ThemePreference = readCachedPreferences().th
     document.head.append(bar);
   }
   bar.content = (phone?.matches ? PHONE_BAR_COLORS : BAR_COLORS)[theme];
+  renderAccent();
 }
 
 export function applyFont(font: FontPreference = readCachedPreferences().font): void {
@@ -126,14 +142,62 @@ export function applyFont(font: FontPreference = readCachedPreferences().font): 
   document.documentElement.dataset.font = font;
 }
 
-/** Sets the accent (styles.css reads `data-palette`) and the browser tab's icon. */
+/** Sets the browser tab's icon, and the accent unless the open agent's avatar sets it. */
 export function applyPalette(palette: Palette = readCachedPreferences().palette): void {
+  currentPalette = palette;
   if (typeof document === "undefined") return;
-  document.documentElement.dataset.palette = palette;
   applyFavicon(palette);
+  renderAccent();
 }
 
-export function applyPreferences(preferences: Pick<UserPreferences, "theme" | "palette" | "font">): void {
+/**
+ * Sets the accent from the open agent's avatar, or gives it back to the palette with null.
+ * It also caches the accent so that the next page load draws it before the agents load.
+ */
+export function applyAvatarAccent(accent: AvatarAccent | null): void {
+  if (JSON.stringify(accent) === JSON.stringify(currentAccent)) return;
+  currentAccent = accent;
+  try {
+    if (accent) localStorage.setItem(ACCENT_KEY, JSON.stringify(accent));
+    else localStorage.removeItem(ACCENT_KEY);
+  } catch {
+    // The accent still applies for this session.
+  }
+  renderAccent();
+}
+
+/** The cached avatar accent, while the setting is on. index.html reads the same keys. */
+export function readCachedAvatarAccent(): AvatarAccent | null {
+  try {
+    if (localStorage.getItem(AVATAR_ACCENT_KEY) !== "1") return null;
+    const value = JSON.parse(localStorage.getItem(ACCENT_KEY) ?? "null") as unknown;
+    if (typeof value !== "object" || value === null) return null;
+    const v = value as Record<string, unknown>;
+    if (typeof v.palette === "string") return { palette: parsePalette(v.palette) };
+    const hex = /^#[0-9a-f]{6}$/i;
+    if (typeof v.light === "string" && typeof v.dark === "string" && hex.test(v.light) && hex.test(v.dark)) {
+      return { light: v.light, dark: v.dark };
+    }
+  } catch {
+    // Fall back to the palette.
+  }
+  return null;
+}
+
+/**
+ * Points the accent at a palette (styles.css reads `data-palette`), or at a solid avatar
+ * color, which goes on the root element's style and so wins over every palette rule.
+ */
+function renderAccent(): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const accent = currentAccent;
+  root.dataset.palette = accent && "palette" in accent ? accent.palette : (currentPalette ?? readCachedPreferences().palette);
+  if (accent && "light" in accent) root.style.setProperty("--accent", root.dataset.theme === "dark" ? accent.dark : accent.light);
+  else root.style.removeProperty("--accent");
+}
+
+export function applyPreferences(preferences: AppliedPreferences): void {
   applyTheme(preferences.theme);
   applyPalette(preferences.palette);
   applyFont(preferences.font);

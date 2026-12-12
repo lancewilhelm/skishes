@@ -834,6 +834,12 @@ export interface UserPreferences {
   theme: ThemePreference;
   /** The color palette of the app icon and the accent. Bubblegum by default. */
   palette: Palette;
+  /**
+   * Whether the accent follows the color of the open agent's avatar. The palette still colors
+   * the app icon, and it sets the accent when no agent is open or the avatar is a picture.
+   * Off by default.
+   */
+  avatarAccent: boolean;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */

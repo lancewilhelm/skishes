@@ -276,11 +276,3 @@ export function formatElapsedVerbose(ms: number): string {
   const remMinutes = minutes % 60;
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
 }
-
-/** First character of an agent's name, used in the compact sidebar badge. */
-export function agentInitial(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "?";
-  const first = Array.from(trimmed)[0];
-  return first ? first.toUpperCase() : "?";
-}

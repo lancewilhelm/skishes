@@ -1759,6 +1759,10 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     }
     patch.palette = body.palette;
   }
+  if (body.avatarAccent !== undefined) {
+    if (typeof body.avatarAccent !== "boolean") throw new ChatError(400, "avatarAccent must be true or false.");
+    patch.avatarAccent = body.avatarAccent;
+  }
   if (body.font !== undefined) {
     if (!isFontPreference(body.font)) {
       throw new ChatError(400, "Unknown font.");

@@ -243,7 +243,8 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   their own.
 - **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
   button that opens the **New Skish** window. The agent list sits directly below them.
-  The bottom of the sidebar shows the signed-in person, and their menu opens
+  The bottom of the sidebar shows the signed-in person's name beside a Settings icon, with
+  no avatar, so that the accent appears only on controls and on the agents. Their menu opens
   **Settings** and **Sign out** (when sign-in is on). On desktop, **Collapse sidebar**
   leaves one avatar button per agent and a control to expand the sidebar. The current
   agent stays highlighted, and the browser saves the layout choice. Phones have no
@@ -252,7 +253,7 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
-  person. The top bar holds the account menu (Settings, a ready update, and
+  person. The top bar holds the account menu behind a Settings icon (Settings, a ready update, and
   Sign out) and `+` for **New Skish**. The bottom bar holds **All apps**, a
   grid of every agent's apps with the newest first, and **Search**. Search finds agents,
   thread titles, apps, and the text of messages in conversations that the device has
@@ -341,7 +342,13 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   sets the accent of the interface (primary buttons, selected tabs and options, and
   switches), with a deeper accent in light mode and a brighter one in dark mode, each at a
   contrast of at least 4.5:1 with its text. Each palette is also an avatar glow of the same
-  name. Links and status colors keep their own colors. The installed app, Home Screen, and
+  name. Links and status colors keep their own colors. **Match the Skish's avatar**, a switch
+  below the palettes, makes the accent follow the open agent's avatar instead. A glow uses
+  its palette's accent, ink uses Mono's, and a solid or custom color keeps its hue but is
+  made deeper for light mode and brighter for dark mode until it reaches the same 4.5:1
+  contrast. The palette still colors the app icon, and it sets the accent when no agent is
+  open or the avatar is a picture. The setting syncs like the others, and each browser caches
+  the last accent so that a reload draws it before the agents load. The installed app, Home Screen, and
   notification icons are fixed files in Bubblegum, which `bun scripts/icons.ts` redraws
   from the same code (`apps/web/src/brand.ts`).
 - The web app is an installable PWA with per-device push notifications. A native

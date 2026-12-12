@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSummary, Message, MessageCard, ThreadSummary } from "@skishes/protocol";
 import {
-  agentInitial,
   cardsWithProposals,
   formatElapsedVerbose,
   formatThreadAge,
@@ -226,12 +225,6 @@ describe("Threads tab", () => {
 });
 
 describe("sidebar labels", () => {
-  test("agentInitial returns the first uppercase character or a fallback", () => {
-    expect(agentInitial("Skishes")).toBe("S");
-    expect(agentInitial("  travel")).toBe("T");
-    expect(agentInitial("")).toBe("?");
-  });
-
   test("time formatters give compact and verbose durations", () => {
     expect(formatWorkingDuration(24_000)).toBe("24s");
     expect(formatWorkingDuration(3 * 60_000 + 5_000)).toBe("3m");
