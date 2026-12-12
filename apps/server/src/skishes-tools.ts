@@ -82,6 +82,11 @@ interface ToolDefinition {
   };
 }
 
+/** A JSON schema for an object that accepts only the listed properties. */
+function objectSchema(required: readonly string[], properties: Record<string, unknown>) {
+  return { type: "object", ...(required.length ? { required } : {}), properties, additionalProperties: false };
+}
+
 const READ_THREAD_DEFAULT = 20;
 const READ_THREAD_MAX = 50;
 /** How much of each message read_thread returns. */
@@ -95,48 +100,33 @@ const REPORTING_SCHEMA = {
 
 const SCHEDULE_SCHEMA = {
   oneOf: [
-    {
-      type: "object",
-      required: ["type", "timeOfDay"],
-      properties: {
-        type: { const: "daily" },
-        timeOfDay: {
-          type: "string",
-          description: '24-hour local time in HH:MM format, such as "05:30" or "18:00".',
-        },
-        weekdays: {
-          type: "array",
-          items: { type: "integer", minimum: 0, maximum: 6 },
-          description: "Optional list of weekdays (0 = Sunday through 6 = Saturday). Omit for every day.",
-        },
+    objectSchema(["type", "timeOfDay"], {
+      type: { const: "daily" },
+      timeOfDay: {
+        type: "string",
+        description: '24-hour local time in HH:MM format, such as "05:30" or "18:00".',
       },
-      additionalProperties: false,
-    },
-    {
-      type: "object",
-      required: ["type", "everyMinutes"],
-      properties: {
-        type: { const: "interval" },
-        everyMinutes: {
-          type: "integer",
-          minimum: 5,
-          maximum: 10080,
-          description: "Minutes between runs (5 to 10080).",
-        },
+      weekdays: {
+        type: "array",
+        items: { type: "integer", minimum: 0, maximum: 6 },
+        description: "Optional list of weekdays (0 = Sunday through 6 = Saturday). Omit for every day.",
       },
-      additionalProperties: false,
-    },
-    {
-      type: "object",
-      required: ["type", "runAt"],
-      properties: {
-        type: { const: "once" },
-        runAt: {
-          description: 'When to run once, either an ISO-8601 date-time string (such as "2026-11-27T08:00:00-05:00") or a Unix timestamp in milliseconds.',
-        },
+    }),
+    objectSchema(["type", "everyMinutes"], {
+      type: { const: "interval" },
+      everyMinutes: {
+        type: "integer",
+        minimum: 5,
+        maximum: 10080,
+        description: "Minutes between runs (5 to 10080).",
       },
-      additionalProperties: false,
-    },
+    }),
+    objectSchema(["type", "runAt"], {
+      type: { const: "once" },
+      runAt: {
+        description: 'When to run once, either an ISO-8601 date-time string (such as "2026-11-27T08:00:00-05:00") or a Unix timestamp in milliseconds.',
+      },
+    }),
   ],
 };
 
@@ -274,25 +264,20 @@ const SKISHES_TOOLS = [
       "Skishes shows the page with no frame around it, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Skishes' colors (var(--skishes-text), --skishes-muted, --skishes-line, --skishes-surface, --skishes-accent, --skishes-link). " +
       "Support light and dark themes with prefers-color-scheme, and describe what the page shows in your reply text, because the CLI and messaging apps show only the text.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["path"],
-      properties: {
-        path: {
-          type: "string",
-          description: "Path to the file inside your workspace (relative to your workspace root, or an absolute path inside it).",
-        },
-        name: {
-          type: "string",
-          description: "Optional display filename shown to the person. Defaults to the file's basename.",
-        },
-        mimeType: {
-          type: "string",
-          description: "Optional MIME type, such as application/pdf or image/png. Inferred from the filename if omitted.",
-        },
+    inputSchema: objectSchema(["path"], {
+      path: {
+        type: "string",
+        description: "Path to the file inside your workspace (relative to your workspace root, or an absolute path inside it).",
       },
-      additionalProperties: false,
-    },
+      name: {
+        type: "string",
+        description: "Optional display filename shown to the person. Defaults to the file's basename.",
+      },
+      mimeType: {
+        type: "string",
+        description: "Optional MIME type, such as application/pdf or image/png. Inferred from the filename if omitted.",
+      },
+    }),
   },
   {
     name: "react",
@@ -301,14 +286,9 @@ const SKISHES_TOOLS = [
       "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text. " +
       "Use this tool during a conversation with the person in the Skishes app.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["emoji"],
-      properties: {
-        emoji: { type: "string", description: "Exactly one emoji." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["emoji"], {
+      emoji: { type: "string", description: "Exactly one emoji." },
+    }),
   },
   {
     name: "image_generate",
@@ -317,154 +297,125 @@ const SKISHES_TOOLS = [
       "Pass image_url (and optional reference_image_urls) to edit or transform existing images; omit them for text-to-image generation. " +
       "Saves the generated image into your workspace and attaches it to your current reply automatically unless attach is set to false (do not call attach_file again for the same image).",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["prompt"],
-      properties: {
-        prompt: {
-          type: "string",
-          description:
-            "Detailed text description of the image to generate (text-to-image) or the edits to apply (image-to-image).",
-        },
-        aspect_ratio: {
-          type: "string",
-          enum: [...IMAGE_ASPECT_RATIOS],
-          description:
-            'Image aspect ratio: "landscape" (1536x1024, default), "square" (1024x1024), or "portrait" (1024x1536).',
-        },
-        quality: {
-          type: "string",
-          enum: [...IMAGE_QUALITIES],
-          description:
-            'Rendering quality tier: "low" (fastest), "medium" (balanced, default), or "high" (highest fidelity).',
-        },
-        background: {
-          type: "string",
-          enum: [...IMAGE_BACKGROUNDS],
-          description: 'Background mode: "opaque" (default), "transparent" (for cutouts/stickers/icons), or "auto".',
-        },
-        image_url: {
-          type: "string",
-          description:
-            "Primary source image to edit or transform. Provide a local file path inside your workspace (such as an uploaded attachment or earlier generated image) or a base64 data:image URL. Omit for text-to-image.",
-        },
-        reference_image_urls: {
-          type: "array",
-          items: { type: "string" },
-          maxItems: MAX_IMAGE_REFERENCES,
-          description:
-            `Up to ${MAX_IMAGE_REFERENCES} total source/reference images (including image_url) guiding an edit (style, character, or composition). Provide local workspace paths or base64 data:image URLs.`,
-        },
-        output_path: {
-          type: "string",
-          description:
-            'Optional path inside your workspace where the generated image should be saved (for example "generated-images/poster.png"). Defaults to a timestamped file under generated-images/.',
-        },
-        attach: {
-          type: "boolean",
-          description:
-            "Whether to attach the generated image directly to your current reply so the person sees it inline. Defaults to true; set to false for intermediate drafts.",
-        },
+    inputSchema: objectSchema(["prompt"], {
+      prompt: {
+        type: "string",
+        description:
+          "Detailed text description of the image to generate (text-to-image) or the edits to apply (image-to-image).",
       },
-      additionalProperties: false,
-    },
+      aspect_ratio: {
+        type: "string",
+        enum: [...IMAGE_ASPECT_RATIOS],
+        description:
+          'Image aspect ratio: "landscape" (1536x1024, default), "square" (1024x1024), or "portrait" (1024x1536).',
+      },
+      quality: {
+        type: "string",
+        enum: [...IMAGE_QUALITIES],
+        description:
+          'Rendering quality tier: "low" (fastest), "medium" (balanced, default), or "high" (highest fidelity).',
+      },
+      background: {
+        type: "string",
+        enum: [...IMAGE_BACKGROUNDS],
+        description: 'Background mode: "opaque" (default), "transparent" (for cutouts/stickers/icons), or "auto".',
+      },
+      image_url: {
+        type: "string",
+        description:
+          "Primary source image to edit or transform. Provide a local file path inside your workspace (such as an uploaded attachment or earlier generated image) or a base64 data:image URL. Omit for text-to-image.",
+      },
+      reference_image_urls: {
+        type: "array",
+        items: { type: "string" },
+        maxItems: MAX_IMAGE_REFERENCES,
+        description:
+          `Up to ${MAX_IMAGE_REFERENCES} total source/reference images (including image_url) guiding an edit (style, character, or composition). Provide local workspace paths or base64 data:image URLs.`,
+      },
+      output_path: {
+        type: "string",
+        description:
+          'Optional path inside your workspace where the generated image should be saved (for example "generated-images/poster.png"). Defaults to a timestamped file under generated-images/.',
+      },
+      attach: {
+        type: "boolean",
+        description:
+          "Whether to attach the generated image directly to your current reply so the person sees it inline. Defaults to true; set to false for intermediate drafts.",
+      },
+    }),
   },
   {
     name: "list_scheduled_tasks",
     description: "List all scheduled tasks that belong to this agent, including their schedules, status, and last run outcome.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "create_scheduled_task",
     description:
       "Create a scheduled task for this agent. Provide a prompt (runs the agent in a scheduled thread), a workspace script (runs with `skishes tool` access and no model calls), or both (runs the script first and wakes the agent only if the script prints output). Fast mode is off by default.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["name", "schedule"],
-      properties: {
-        name: { type: "string", description: "Short name for the task (up to 80 characters)." },
-        prompt: {
-          type: "string",
-          description: "The prompt sent to the agent when it runs. Omit or leave empty for a script-only task.",
-        },
-        script: {
-          type: ["string", "null"],
-          description:
-            'Optional shell command run in this agent\'s workspace first (such as "python3 scripts/check_mail.py"). The script can call enabled Skishes tools via `skishes tool <name> \'{...}\'`. If prompt is also set and stdout is empty, the AI run is skipped quietly.',
-        },
-        schedule: SCHEDULE_SCHEMA,
-        reporting: REPORTING_SCHEMA,
-        enabled: { type: "boolean", description: "Whether the task starts enabled. Defaults to true." },
-        harness: {
-          type: ["string", "null"],
-          description: PROVIDER_OVERRIDE,
-        },
-        model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
-        effort: { type: ["string", "null"], description: "Optional reasoning level override, such as low or high." },
-        fast: { type: "boolean", description: "Whether to use fast mode (costs more). Defaults to false." },
+    inputSchema: objectSchema(["name", "schedule"], {
+      name: { type: "string", description: "Short name for the task (up to 80 characters)." },
+      prompt: {
+        type: "string",
+        description: "The prompt sent to the agent when it runs. Omit or leave empty for a script-only task.",
       },
-      additionalProperties: false,
-    },
+      script: {
+        type: ["string", "null"],
+        description:
+          'Optional shell command run in this agent\'s workspace first (such as "python3 scripts/check_mail.py"). The script can call enabled Skishes tools via `skishes tool <name> \'{...}\'`. If prompt is also set and stdout is empty, the AI run is skipped quietly.',
+      },
+      schedule: SCHEDULE_SCHEMA,
+      reporting: REPORTING_SCHEMA,
+      enabled: { type: "boolean", description: "Whether the task starts enabled. Defaults to true." },
+      harness: {
+        type: ["string", "null"],
+        description: PROVIDER_OVERRIDE,
+      },
+      model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
+      effort: { type: ["string", "null"], description: "Optional reasoning level override, such as low or high." },
+      fast: { type: "boolean", description: "Whether to use fast mode (costs more). Defaults to false." },
+    }),
   },
   {
     name: "update_scheduled_task",
     description: "Update one of this agent's scheduled tasks, such as changing its schedule, prompt, script, or pausing and resuming it.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["taskId"],
-      properties: {
-        taskId: { type: "string", description: "The ID of the scheduled task to update." },
-        name: { type: "string", description: "New short name for the task." },
-        prompt: { type: "string", description: "New prompt for the task (or empty string for script-only)." },
-        script: { type: ["string", "null"], description: "New workspace script command, or null to remove." },
-        schedule: SCHEDULE_SCHEMA,
-        reporting: REPORTING_SCHEMA,
-        enabled: { type: "boolean", description: "Set false to pause the task or true to resume it." },
-        harness: {
-          type: ["string", "null"],
-          description: PROVIDER_OVERRIDE,
-        },
-        model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
-        effort: { type: ["string", "null"], description: "Optional reasoning level override, or null for the default." },
-        fast: { type: "boolean", description: "Whether to use fast mode." },
+    inputSchema: objectSchema(["taskId"], {
+      taskId: { type: "string", description: "The ID of the scheduled task to update." },
+      name: { type: "string", description: "New short name for the task." },
+      prompt: { type: "string", description: "New prompt for the task (or empty string for script-only)." },
+      script: { type: ["string", "null"], description: "New workspace script command, or null to remove." },
+      schedule: SCHEDULE_SCHEMA,
+      reporting: REPORTING_SCHEMA,
+      enabled: { type: "boolean", description: "Set false to pause the task or true to resume it." },
+      harness: {
+        type: ["string", "null"],
+        description: PROVIDER_OVERRIDE,
       },
-      additionalProperties: false,
-    },
+      model: { type: ["string", "null"], description: "Optional model ID override, or null for the default." },
+      effort: { type: ["string", "null"], description: "Optional reasoning level override, or null for the default." },
+      fast: { type: "boolean", description: "Whether to use fast mode." },
+    }),
   },
   {
     name: "delete_scheduled_task",
     description: "Delete one of this agent's scheduled tasks by ID.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["taskId"],
-      properties: {
-        taskId: { type: "string", description: "The ID of the scheduled task to delete." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["taskId"], {
+      taskId: { type: "string", description: "The ID of the scheduled task to delete." },
+    }),
   },
   {
     name: "skill_view",
     description:
       "Load one of your skills: its SKILL.md instructions, its folder, and its other files. Load a skill before you act when the person names it or the task matches its description, then follow it. Pass file_path to read one of the skill's other files, such as references/notes.md.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["name"],
-      properties: {
-        name: { type: "string", description: "The skill's name, as listed in your instructions." },
-        file_path: { type: "string", description: "A file inside the skill's folder, such as references/notes.md. Omit it to load SKILL.md." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["name"], {
+      name: { type: "string", description: "The skill's name, as listed in your instructions." },
+      file_path: { type: "string", description: "A file inside the skill's folder, such as references/notes.md. Omit it to load SKILL.md." },
+    }),
   },
   {
     name: "skill_manage",
@@ -473,813 +424,611 @@ const SKISHES_TOOLS = [
       "Write the reusable method for a class of task, not a log of one conversation. Put long detail in references/ files and repeatable code in scripts/ files, and point to them from SKILL.md. " +
       "Skills that you create are turned on for you. You can change only skills that are turned on for you. Prefer patch for small fixes.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["action"],
-      properties: {
-        action: {
-          type: "string",
-          enum: ["create", "edit", "patch", "write_file", "remove_file"],
-          description: "create: a new skill from content. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file.",
-        },
-        name: { type: "string", description: "The skill to change. Required for every action except create." },
-        content: { type: "string", description: "The whole SKILL.md text, with frontmatter (create and edit)." },
-        old_string: { type: "string", description: "The exact text to replace (patch). It must be unique unless replace_all is true." },
-        new_string: { type: "string", description: "The replacement text (patch)." },
-        replace_all: { type: "boolean", description: "Replace every match (patch)." },
-        file_path: { type: "string", description: "A path inside the skill's folder, such as scripts/fetch.py (write_file, remove_file, and patch of a file other than SKILL.md)." },
-        file_content: { type: "string", description: "The file's text (write_file)." },
+    inputSchema: objectSchema(["action"], {
+      action: {
+        type: "string",
+        enum: ["create", "edit", "patch", "write_file", "remove_file"],
+        description: "create: a new skill from content. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file.",
       },
-      additionalProperties: false,
-    },
+      name: { type: "string", description: "The skill to change. Required for every action except create." },
+      content: { type: "string", description: "The whole SKILL.md text, with frontmatter (create and edit)." },
+      old_string: { type: "string", description: "The exact text to replace (patch). It must be unique unless replace_all is true." },
+      new_string: { type: "string", description: "The replacement text (patch)." },
+      replace_all: { type: "boolean", description: "Replace every match (patch)." },
+      file_path: { type: "string", description: "A path inside the skill's folder, such as scripts/fetch.py (write_file, remove_file, and patch of a file other than SKILL.md)." },
+      file_content: { type: "string", description: "The file's text (write_file)." },
+    }),
   },
   {
     name: "conversation_search",
     description:
       "Search this agent's past conversations using full-text search to recall earlier discussions, facts, or decisions.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["query"],
-      properties: {
-        query: { type: "string", description: "Keywords or quoted phrases to search for." },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 25,
-          description: "Maximum number of matching messages to return. Defaults to 10.",
-        },
-        excludeCurrentThread: {
-          type: "boolean",
-          description: "Set true to skip matches from the current thread. Defaults to false.",
-        },
+    inputSchema: objectSchema(["query"], {
+      query: { type: "string", description: "Keywords or quoted phrases to search for." },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 25,
+        description: "Maximum number of matching messages to return. Defaults to 10.",
       },
-      additionalProperties: false,
-    },
+      excludeCurrentThread: {
+        type: "boolean",
+        description: "Set true to skip matches from the current thread. Defaults to false.",
+      },
+    }),
   },
   {
     name: "read_thread",
     description:
       "Read one of this agent's threads with the person, such as a thread listed in the feed or found by conversation_search. Returns a page of the newest messages, oldest first. Pass the returned cursor to read the messages before them.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["threadId"],
-      properties: {
-        threadId: { type: "string", description: "The ID of the thread to read." },
-        cursor: { type: "string", description: "The cursor from an earlier page, to read the messages before it." },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: READ_THREAD_MAX,
-          description: `How many messages to return. Defaults to ${READ_THREAD_DEFAULT}.`,
-        },
+    inputSchema: objectSchema(["threadId"], {
+      threadId: { type: "string", description: "The ID of the thread to read." },
+      cursor: { type: "string", description: "The cursor from an earlier page, to read the messages before it." },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: READ_THREAD_MAX,
+        description: `How many messages to return. Defaults to ${READ_THREAD_DEFAULT}.`,
       },
-      additionalProperties: false,
-    },
+    }),
   },
   {
     name: "memory",
     description:
       'Manage this agent\'s saved memory across conversations in two small blocks: "profile" (about the person: preferences, routines, people, places) and "notes" (agent operational notes: how tasks are done, where things live, lessons learned). In scheduled runs, changes are saved as proposals for the person to review.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["action"],
-      properties: {
-        action: {
-          type: "string",
-          enum: ["list", "add", "replace", "remove"],
-          description: "What to do with saved memory.",
-        },
-        block: {
-          type: "string",
-          enum: ["notes", "profile"],
-          description: 'Which memory block to target (required for add, replace, and remove; optional filter for list).',
-        },
-        text: {
-          type: "string",
-          description: "The concise entry text to save (required for add and replace).",
-        },
-        match: {
-          type: "string",
-          description: "Entry ID or a unique substring of the existing entry to update or remove (required for replace and remove).",
-        },
+    inputSchema: objectSchema(["action"], {
+      action: {
+        type: "string",
+        enum: ["list", "add", "replace", "remove"],
+        description: "What to do with saved memory.",
       },
-      additionalProperties: false,
-    },
+      block: {
+        type: "string",
+        enum: ["notes", "profile"],
+        description: 'Which memory block to target (required for add, replace, and remove; optional filter for list).',
+      },
+      text: {
+        type: "string",
+        description: "The concise entry text to save (required for add and replace).",
+      },
+      match: {
+        type: "string",
+        description: "Entry ID or a unique substring of the existing entry to update or remove (required for replace and remove).",
+      },
+    }),
   },
   {
     name: "request_secret",
     description:
       "Ask the person for one or more secrets (such as an API key, OAuth client ID and secret, or password) in a private inline card. Values go straight into Skishes' local host secret store and never appear in chat messages or model transcripts. Interactive chats only.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["title", "reason", "fields"],
-      properties: {
-        title: {
-          type: "string",
-          description: 'Short heading for the private card, such as "Gmail OAuth credentials".',
-        },
-        reason: {
-          type: "string",
-          description: "One or two plain sentences explaining why these values are needed.",
-        },
-        url: {
-          type: "string",
-          description: "Optional https:// URL to a setup or sign-in page, shown as a button on the card.",
-        },
-        fields: {
-          type: "array",
-          minItems: 1,
-          maxItems: 8,
-          description: "One entry per single-line input field. Never ask the person to combine two secrets into one field.",
-          items: {
-            type: "object",
-            required: ["name", "label"],
-            properties: {
-              name: {
-                type: "string",
-                description: 'Machine identifier for this field in the result, such as "client_id".',
-              },
-              label: {
-                type: "string",
-                description: 'Human-readable field label shown to the person, such as "Google OAuth Client ID".',
-              },
-              placeholder: {
-                type: "string",
-                description: "Optional placeholder text.",
-              },
-              secret: {
-                type: "boolean",
-                description: "Defaults to true (masked password input). Set false for non-secret identifiers such as an email address or client ID.",
-              },
-              saveAs: {
-                type: "string",
-                description:
-                  'Optional person-scoped key in Skishes\'s secret store (such as "gmail.client_id" or "gmail.client_secret"). When set, Skishes saves the value persistently across all of this person\'s agents; when omitted, Skishes issues a short-lived one-use secretRef.',
-              },
-            },
-            additionalProperties: false,
-          },
-        },
+    inputSchema: objectSchema(["title", "reason", "fields"], {
+      title: {
+        type: "string",
+        description: 'Short heading for the private card, such as "Gmail OAuth credentials".',
       },
-      additionalProperties: false,
-    },
+      reason: {
+        type: "string",
+        description: "One or two plain sentences explaining why these values are needed.",
+      },
+      url: {
+        type: "string",
+        description: "Optional https:// URL to a setup or sign-in page, shown as a button on the card.",
+      },
+      fields: {
+        type: "array",
+        minItems: 1,
+        maxItems: 8,
+        description: "One entry per single-line input field. Never ask the person to combine two secrets into one field.",
+        items: objectSchema(["name", "label"], {
+          name: {
+            type: "string",
+            description: 'Machine identifier for this field in the result, such as "client_id".',
+          },
+          label: {
+            type: "string",
+            description: 'Human-readable field label shown to the person, such as "Google OAuth Client ID".',
+          },
+          placeholder: {
+            type: "string",
+            description: "Optional placeholder text.",
+          },
+          secret: {
+            type: "boolean",
+            description: "Defaults to true (masked password input). Set false for non-secret identifiers such as an email address or client ID.",
+          },
+          saveAs: {
+            type: "string",
+            description:
+              'Optional person-scoped key in Skishes\'s secret store (such as "gmail.client_id" or "gmail.client_secret"). When set, Skishes saves the value persistently across all of this person\'s agents; when omitted, Skishes issues a short-lived one-use secretRef.',
+          },
+        }),
+      },
+    }),
   },
   {
     name: "list_secrets",
     description:
       "List the keys and labels of secrets currently saved in this person's Skishes secret store. Never returns plaintext secret values.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "app_records_list",
     description:
       "Read the data of one of your pages. Without a collection, lists the page's collections and how many records each holds. With one, returns up to 200 of its records, oldest first, with the total and the next offset when there are more.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["app"],
-      properties: {
-        app: APP_PROPERTY,
-        collection: COLLECTION_PROPERTY,
-        offset: { type: "integer", minimum: 0, description: "How many records to skip. Each call returns at most 200, oldest first." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["app"], {
+      app: APP_PROPERTY,
+      collection: COLLECTION_PROPERTY,
+      offset: { type: "integer", minimum: 0, description: "How many records to skip. Each call returns at most 200, oldest first." },
+    }),
   },
   {
     name: "app_records_put",
     description:
       "Write one record of a page's data. The data replaces the whole record. Leave out the id to add a new record. The open page updates at once.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["app", "collection", "data"],
-      properties: {
-        app: APP_PROPERTY,
-        collection: COLLECTION_PROPERTY,
-        id: { type: "string", description: "The record's ID. Leave it out to add a new record." },
-        data: { type: "object", description: "The record's fields, as a JSON object of at most 64 KB." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["app", "collection", "data"], {
+      app: APP_PROPERTY,
+      collection: COLLECTION_PROPERTY,
+      id: { type: "string", description: "The record's ID. Leave it out to add a new record." },
+      data: { type: "object", description: "The record's fields, as a JSON object of at most 64 KB." },
+    }),
   },
   {
     name: "app_records_delete",
     description: "Delete one record of a page's data.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["app", "collection", "id"],
-      properties: {
-        app: APP_PROPERTY,
-        collection: COLLECTION_PROPERTY,
-        id: { type: "string", description: "The record's ID." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["app", "collection", "id"], {
+      app: APP_PROPERTY,
+      collection: COLLECTION_PROPERTY,
+      id: { type: "string", description: "The record's ID." },
+    }),
   },
   {
     name: "gmail_setup_status",
     description:
       "Check whether this person's Google connection has OAuth credentials saved, which services (Gmail, Google Calendar) are granted, and the exact OAuth callback URL to use during setup. Grants no access to mail or calendars.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "mcp_connect",
     description: "Help the person connect to an existing MCP server over HTTPS. Ask for its URL if needed. Skishes shows the person the destination and a private token field before it connects. Ask the person to enter a token only in that field. On success, use the returned tool names to suggest access for this agent.",
-    inputSchema: {
-      type: "object",
-      required: ["name", "endpoint"],
-      properties: {
-        name: { type: "string", description: "A short name for the connection." },
-        endpoint: { type: "string", description: "The server's public HTTPS MCP endpoint URL." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["name", "endpoint"], {
+      name: { type: "string", description: "A short name for the connection." },
+      endpoint: { type: "string", description: "The server's public HTTPS MCP endpoint URL." },
+    }),
   },
   {
     name: "mcp_grant_tools",
     description: "Ask the person to approve access to particular tools from their MCP connection for this agent. The person can reject the request or ask for a different list. Existing grants are kept.",
-    inputSchema: {
-      type: "object",
-      required: ["connectionId", "tools"],
-      properties: {
-        connectionId: { type: "string", description: "The connection ID returned by mcp_connect." },
-        tools: { type: "array", items: { type: "string" }, description: "The original names of the tools to grant." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["connectionId", "tools"], {
+      connectionId: { type: "string", description: "The connection ID returned by mcp_connect." },
+      tools: { type: "array", items: { type: "string" }, description: "The original names of the tools to grant." },
+    }),
   },
   {
     name: "gmail_start_connect",
     description:
       "Generate a fresh Google OAuth2 sign-in link so the person can connect Gmail or Google Calendar to Skishes after gmail.client_id and gmail.client_secret are saved. Adding a service keeps the ones already granted.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      properties: {
-        service: {
-          type: "string",
-          enum: ["gmail", "calendar"],
-          description: 'The Google service to connect. Defaults to "gmail".',
-        },
+    inputSchema: objectSchema([], {
+      service: {
+        type: "string",
+        enum: ["gmail", "calendar"],
+        description: 'The Google service to connect. Defaults to "gmail".',
       },
-      additionalProperties: false,
-    },
+    }),
   },
   {
     name: "get_my_profile",
     description:
       "Read this agent's own current profile, including name, avatar, instructions (AGENTS.md), default provider and model settings, command networking, memory limits, enabled Skishes tools, and available providers/tools. Always call this before update_my_profile so you keep existing instructions and settings unless you intend to change them.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "update_my_profile",
     description:
       "Update this agent's own profile: name, avatar, instructions (AGENTS.md), default provider (harness), model, reasoning effort, fast mode, command networking, memory limits, or tool permissions. Only fields that you include are changed. Extra writable folders and manage_agents grants cannot be set by this tool. In interactive chat, changes apply immediately; during a scheduled run, Skishes waits for the person's approval before saving.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: PROFILE_FIELD_PROPERTIES,
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], PROFILE_FIELD_PROPERTIES),
   },
   {
     name: "list_coworkers",
     description:
       "List this person's other agents so you know who you can message with message_agent. Returns each coworker's agentId, name, avatar, and a short summary of their job (not full instructions or private transcripts).",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "message_agent",
     description:
       "Send a message to another one of this person's agents and wait for its reply. The contacted agent runs with its own instructions, model, memory, workspace, and tool permissions. By default, the reply comes back only to you, and the person does not see it unless you pass it on. Set deliver to \"user\" when the person wants to hear from that agent directly: that agent then sends its message in its own chat with the person, and replies to you with only a short note about it. When you pass a reply on, say which agent wrote it and keep its substance as written; redo its work only if the person asks or the reply looks wrong. Call message_agent for several distinct agents in the same turn to run them in parallel. Set expectReply to false for one-way FYIs where no answer is needed. If the contacted agent decides no reply is warranted, it returns quiet: true and reply: null—do not re-send unless you have a new question.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["agentId", "message"],
-      properties: {
-        agentId: { type: "string", description: "The ID of the other agent to message (from list_coworkers)." },
-        message: { type: "string", description: "The clear question, request, or FYI to send to that agent." },
-        threadId: {
-          type: "string",
-          description: "Optional delegated threadId returned by an earlier message_agent call to continue that exchange.",
-        },
-        expectReply: {
-          type: "boolean",
-          description: "Defaults to true. Set to false for a one-way FYI so the recipient stays quiet unless something is urgent.",
-        },
-        deliver: {
-          type: "string",
-          enum: ["caller", "user"],
-          description:
-            'Where the reply goes. "caller" (the default) returns it only to you. "user" has the contacted agent send its message to the person in their own chat, and reply to you with a short note about it.',
-        },
+    inputSchema: objectSchema(["agentId", "message"], {
+      agentId: { type: "string", description: "The ID of the other agent to message (from list_coworkers)." },
+      message: { type: "string", description: "The clear question, request, or FYI to send to that agent." },
+      threadId: {
+        type: "string",
+        description: "Optional delegated threadId returned by an earlier message_agent call to continue that exchange.",
       },
-      additionalProperties: false,
-    },
+      expectReply: {
+        type: "boolean",
+        description: "Defaults to true. Set to false for a one-way FYI so the recipient stays quiet unless something is urgent.",
+      },
+      deliver: {
+        type: "string",
+        enum: ["caller", "user"],
+        description:
+          'Where the reply goes. "caller" (the default) returns it only to you. "user" has the contacted agent send its message to the person in their own chat, and reply to you with a short note about it.',
+      },
+    }),
   },
   {
     name: "list_agents",
     description:
       "List all of this person's agents with concise summaries (ID, name, avatar, default provider/model, command network, instructions preview, enabled tools) along with available providers, tool catalog, and avatar options.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "get_agent",
     description:
       "Read one of this person's agents in full, including its complete AGENTS.md instructions, settings, avatar, memory limits, and enabled tools. Always call this before update_agent so you preserve existing instructions and settings unless you intend to change them.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["agentId"],
-      properties: {
-        agentId: { type: "string", description: 'The ID of the agent to inspect (from list_agents, such as "travel").' },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["agentId"], {
+      agentId: { type: "string", description: 'The ID of the agent to inspect (from list_agents, such as "travel").' },
+    }),
   },
   {
     name: "create_agent",
     description:
       "Create a new agent for this person with a name, instructions (AGENTS.md), and optional settings (provider/harness, model, reasoning effort, fast mode, command network, memory limits, tool permissions, avatar, and optional exact ID). Cannot set writableFolders or grant manage_agents. Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["name"],
-      properties: {
-        id: {
-          type: "string",
-          description:
-            'Optional exact folder ID slug (lowercase letters, digits, and hyphens, such as "morning-brief"). Must not already exist. Omit to derive a unique ID from the name.',
-        },
-        ...PROFILE_FIELD_PROPERTIES,
+    inputSchema: objectSchema(["name"], {
+      id: {
+        type: "string",
+        description:
+          'Optional exact folder ID slug (lowercase letters, digits, and hyphens, such as "morning-brief"). Must not already exist. Omit to derive a unique ID from the name.',
       },
-      additionalProperties: false,
-    },
+      ...PROFILE_FIELD_PROPERTIES,
+    }),
   },
   {
     name: "update_agent",
     description:
       "Update one of this person's existing agents: name, avatar, instructions (AGENTS.md), default provider (harness), model, reasoning effort, fast mode, command networking, memory limits, or tool permissions. Only fields that you include are changed. Cannot set writableFolders or grant manage_agents. Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["agentId"],
-      properties: {
-        agentId: { type: "string", description: "The ID of the agent to update (from list_agents)." },
-        ...PROFILE_FIELD_PROPERTIES,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["agentId"], {
+      agentId: { type: "string", description: "The ID of the agent to update (from list_agents)." },
+      ...PROFILE_FIELD_PROPERTIES,
+    }),
   },
   {
     name: "fleet_list_tasks",
     description:
       "List scheduled tasks across all of this person's agents (or for one agentId), including schedules, prompts, scripts, reporting mode, status, and last run outcome.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {
-        agentId: { type: "string", description: "Optional agent ID to filter tasks to one agent. Omit to list every agent's tasks." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {
+      agentId: { type: "string", description: "Optional agent ID to filter tasks to one agent. Omit to list every agent's tasks." },
+    }),
   },
   {
     name: "fleet_create_task",
     description:
       "Create a scheduled task on one of this person's agents (for example, attaching a routine to an agent that you just created). Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["agentId", "name", "schedule"],
-      properties: {
-        agentId: { type: "string", description: "The ID of the agent that will own this scheduled task." },
-        ...TASK_FIELD_PROPERTIES,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["agentId", "name", "schedule"], {
+      agentId: { type: "string", description: "The ID of the agent that will own this scheduled task." },
+      ...TASK_FIELD_PROPERTIES,
+    }),
   },
   {
     name: "fleet_update_task",
     description:
       "Update a scheduled task belonging to any of this person's agents (change its schedule, prompt, script, reporting mode, model settings, or pause/resume it). Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["taskId"],
-      properties: {
-        taskId: { type: "string", description: "The ID of the scheduled task to update (from fleet_list_tasks)." },
-        ...TASK_FIELD_PROPERTIES,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["taskId"], {
+      taskId: { type: "string", description: "The ID of the scheduled task to update (from fleet_list_tasks)." },
+      ...TASK_FIELD_PROPERTIES,
+    }),
   },
   {
     name: "fleet_delete_task",
     description:
       "Delete a scheduled task belonging to any of this person's agents. Applies immediately in interactive chat; waits for the person's approval during scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["taskId"],
-      properties: {
-        taskId: { type: "string", description: "The ID of the scheduled task to delete (from fleet_list_tasks)." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["taskId"], {
+      taskId: { type: "string", description: "The ID of the scheduled task to delete (from fleet_list_tasks)." },
+    }),
   },
   {
     name: "fleet_list_threads",
     description:
       "List recent visible conversations (feeds, chat threads, scheduled runs, and Discord/Slack threads) across all of this person's agents, ordered by most recently updated, for auditing friction or inspecting recent work.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {
-        agentId: { type: "string", description: "Optional agent ID to filter threads to one agent." },
-        source: {
-          type: "string",
-          enum: ["feed", "chat", "schedule", "agent", "discord", "slack"],
-          description: "Optional filter by thread source.",
-        },
-        sinceDays: {
-          type: "integer",
-          minimum: 1,
-          maximum: 90,
-          description: "Look back this many days (1 to 90). Defaults to 7.",
-        },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 50,
-          description: "Maximum threads to return (1 to 50). Defaults to 25.",
-        },
+    inputSchema: objectSchema([], {
+      agentId: { type: "string", description: "Optional agent ID to filter threads to one agent." },
+      source: {
+        type: "string",
+        enum: ["feed", "chat", "schedule", "agent", "discord", "slack"],
+        description: "Optional filter by thread source.",
       },
-      additionalProperties: false,
-    },
+      sinceDays: {
+        type: "integer",
+        minimum: 1,
+        maximum: 90,
+        description: "Look back this many days (1 to 90). Defaults to 7.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "Maximum threads to return (1 to 50). Defaults to 25.",
+      },
+    }),
   },
   {
     name: "fleet_search_conversations",
     description:
       "Search messages across all of this person's agents (or one named agent) using full-text search to find repeated corrections, errors, or patterns across transcripts.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["query"],
-      properties: {
-        query: { type: "string", description: "Keywords or phrase to search for." },
-        agentId: { type: "string", description: "Optional agent ID to restrict search to one agent." },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 25,
-          description: "Maximum results to return (1 to 25). Defaults to 10.",
-        },
-        excludeCurrentThread: {
-          type: "boolean",
-          description: "Whether to omit matches from the current thread. Defaults to true.",
-        },
+    inputSchema: objectSchema(["query"], {
+      query: { type: "string", description: "Keywords or phrase to search for." },
+      agentId: { type: "string", description: "Optional agent ID to restrict search to one agent." },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 25,
+        description: "Maximum results to return (1 to 25). Defaults to 10.",
       },
-      additionalProperties: false,
-    },
+      excludeCurrentThread: {
+        type: "boolean",
+        description: "Whether to omit matches from the current thread. Defaults to true.",
+      },
+    }),
   },
   {
     name: "fleet_read_thread",
     description:
       "Read a page of messages (and turn stats when recorded) from any thread belonging to this person's agents. Pass the returned cursor to read earlier messages.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["threadId"],
-      properties: {
-        threadId: { type: "string", description: "The thread ID from fleet_list_threads or fleet_search_conversations." },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 50,
-          description: "Messages to return (1 to 50). Defaults to 20.",
-        },
-        cursor: {
-          type: "string",
-          description: "Read messages before this message ID, using the cursor from the previous page.",
-        },
+    inputSchema: objectSchema(["threadId"], {
+      threadId: { type: "string", description: "The thread ID from fleet_list_threads or fleet_search_conversations." },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "Messages to return (1 to 50). Defaults to 20.",
       },
-      additionalProperties: false,
-    },
+      cursor: {
+        type: "string",
+        description: "Read messages before this message ID, using the cursor from the previous page.",
+      },
+    }),
   },
   {
     name: "fleet_usage_summary",
     description:
       "Audit routine efficiency and token/cost usage across this person's agents and scheduled tasks over a recent window (default 7 days). Includes quiet scheduled runs that finished without publishing a report so you can spot prompt-only polls that waste tokens.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      properties: {
-        sinceDays: {
-          type: "integer",
-          minimum: 1,
-          maximum: 90,
-          description: "Number of days to look back (1 to 90). Defaults to 7.",
-        },
-        agentId: { type: "string", description: "Optional agent ID to focus the summary on one agent." },
+    inputSchema: objectSchema([], {
+      sinceDays: {
+        type: "integer",
+        minimum: 1,
+        maximum: 90,
+        description: "Number of days to look back (1 to 90). Defaults to 7.",
       },
-      additionalProperties: false,
-    },
+      agentId: { type: "string", description: "Optional agent ID to focus the summary on one agent." },
+    }),
   },
   {
     name: "fleet_get_memory",
     description:
       "Read another agent's saved memory blocks (About you / profile and Skish notes), character usage, limits, and pending proposal count (read-only).",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: {
-      type: "object",
-      required: ["agentId"],
-      properties: {
-        agentId: { type: "string", description: "The ID of the agent whose memory to inspect." },
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["agentId"], {
+      agentId: { type: "string", description: "The ID of the agent whose memory to inspect." },
+    }),
   },
   {
     name: "gmail_search",
     description:
       "Search messages in the person's connected Gmail account using Gmail search syntax (such as 'from:boss newer_than:7d' or 'is:unread label:inbox'). Returns headers and snippets.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          description: "Gmail search query, such as 'newer_than:2d' or 'from:newsletters@example.com'. Omit for recent messages.",
-        },
-        maxResults: {
-          type: "integer",
-          minimum: 1,
-          maximum: 25,
-          description: "Maximum number of messages to return (1 to 25). Defaults to 10.",
-        },
-        labelIds: {
-          type: "array",
-          items: { type: "string" },
-          description: 'Optional Gmail label IDs to filter by, such as ["INBOX", "UNREAD"].',
-        },
-        includeSpamTrash: {
-          type: "boolean",
-          description: "Include Spam and Trash in results. Defaults to false.",
-        },
+    inputSchema: objectSchema([], {
+      query: {
+        type: "string",
+        description: "Gmail search query, such as 'newer_than:2d' or 'from:newsletters@example.com'. Omit for recent messages.",
       },
-      additionalProperties: false,
-    },
+      maxResults: {
+        type: "integer",
+        minimum: 1,
+        maximum: 25,
+        description: "Maximum number of messages to return (1 to 25). Defaults to 10.",
+      },
+      labelIds: {
+        type: "array",
+        items: { type: "string" },
+        description: 'Optional Gmail label IDs to filter by, such as ["INBOX", "UNREAD"].',
+      },
+      includeSpamTrash: {
+        type: "boolean",
+        description: "Include Spam and Trash in results. Defaults to false.",
+      },
+    }),
   },
   {
     name: "gmail_get_message",
     description: "Read the full headers, body text, and attachment metadata of one Gmail message by ID.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["messageId"],
-      properties: {
-        messageId: { type: "string", description: "The Gmail message ID." },
-        maxBodyChars: {
-          type: "integer",
-          minimum: 200,
-          maximum: 40000,
-          description: "Maximum body characters to return. Defaults to 12000.",
-        },
+    inputSchema: objectSchema(["messageId"], {
+      messageId: { type: "string", description: "The Gmail message ID." },
+      maxBodyChars: {
+        type: "integer",
+        minimum: 200,
+        maximum: 40000,
+        description: "Maximum body characters to return. Defaults to 12000.",
       },
-      additionalProperties: false,
-    },
+    }),
   },
   {
     name: "gmail_get_thread",
     description: "Read all messages in a Gmail thread by thread ID.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["threadId"],
-      properties: {
-        threadId: { type: "string", description: "The Gmail thread ID." },
-        maxBodyCharsPerMessage: {
-          type: "integer",
-          minimum: 200,
-          maximum: 40000,
-          description: "Maximum body characters per message. Defaults to 6000.",
-        },
+    inputSchema: objectSchema(["threadId"], {
+      threadId: { type: "string", description: "The Gmail thread ID." },
+      maxBodyCharsPerMessage: {
+        type: "integer",
+        minimum: 200,
+        maximum: 40000,
+        description: "Maximum body characters per message. Defaults to 6000.",
       },
-      additionalProperties: false,
-    },
+    }),
   },
   {
     name: "gmail_list_labels",
     description: "List all Gmail labels in the connected account.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "gmail_create_draft",
     description:
       "Create a draft email in the person's Gmail account without sending it. Safe for preparing replies for review.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["to", "subject", "body"],
-      properties: {
-        to: { type: "string", description: "Recipient email address(es), comma-separated." },
-        cc: { type: "string", description: "Optional CC address(es)." },
-        bcc: { type: "string", description: "Optional BCC address(es)." },
-        subject: { type: "string", description: "Email subject line." },
-        body: { type: "string", description: "Plain-text email body." },
-        replyToMessageId: {
-          type: "string",
-          description: "Optional Gmail message ID being replied to, so Gmail threads the draft properly.",
-        },
-        threadId: { type: "string", description: "Optional Gmail thread ID." },
+    inputSchema: objectSchema(["to", "subject", "body"], {
+      to: { type: "string", description: "Recipient email address(es), comma-separated." },
+      cc: { type: "string", description: "Optional CC address(es)." },
+      bcc: { type: "string", description: "Optional BCC address(es)." },
+      subject: { type: "string", description: "Email subject line." },
+      body: { type: "string", description: "Plain-text email body." },
+      replyToMessageId: {
+        type: "string",
+        description: "Optional Gmail message ID being replied to, so Gmail threads the draft properly.",
       },
-      additionalProperties: false,
-    },
+      threadId: { type: "string", description: "Optional Gmail thread ID." },
+    }),
   },
   {
     name: "gmail_send_message",
     description:
       "Send an email from the person's connected Gmail account. Always pauses for the person's explicit approval in an inline card before sending.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["to", "subject", "body"],
-      properties: {
-        to: { type: "string", description: "Recipient email address(es), comma-separated." },
-        cc: { type: "string", description: "Optional CC address(es)." },
-        bcc: { type: "string", description: "Optional BCC address(es)." },
-        subject: { type: "string", description: "Email subject line." },
-        body: { type: "string", description: "Plain-text email body." },
-        replyToMessageId: {
-          type: "string",
-          description: "Optional Gmail message ID being replied to.",
-        },
-        threadId: { type: "string", description: "Optional Gmail thread ID." },
+    inputSchema: objectSchema(["to", "subject", "body"], {
+      to: { type: "string", description: "Recipient email address(es), comma-separated." },
+      cc: { type: "string", description: "Optional CC address(es)." },
+      bcc: { type: "string", description: "Optional BCC address(es)." },
+      subject: { type: "string", description: "Email subject line." },
+      body: { type: "string", description: "Plain-text email body." },
+      replyToMessageId: {
+        type: "string",
+        description: "Optional Gmail message ID being replied to.",
       },
-      additionalProperties: false,
-    },
+      threadId: { type: "string", description: "Optional Gmail thread ID." },
+    }),
   },
   {
     name: "gmail_modify_labels",
     description:
       'Add or remove Gmail labels on one or more messages (for example, remove "INBOX" to archive or remove "UNREAD" to mark read). Always pauses for the person\'s approval before modifying mail.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["messageIds"],
-      properties: {
-        messageIds: {
-          type: "array",
-          minItems: 1,
-          maxItems: 50,
-          items: { type: "string" },
-          description: "Gmail message IDs to update.",
-        },
-        addLabelIds: {
-          type: "array",
-          items: { type: "string" },
-          description: "Label IDs to add.",
-        },
-        removeLabelIds: {
-          type: "array",
-          items: { type: "string" },
-          description: 'Label IDs to remove, such as ["INBOX"] or ["UNREAD"].',
-        },
+    inputSchema: objectSchema(["messageIds"], {
+      messageIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string" },
+        description: "Gmail message IDs to update.",
       },
-      additionalProperties: false,
-    },
+      addLabelIds: {
+        type: "array",
+        items: { type: "string" },
+        description: "Label IDs to add.",
+      },
+      removeLabelIds: {
+        type: "array",
+        items: { type: "string" },
+        description: 'Label IDs to remove, such as ["INBOX"] or ["UNREAD"].',
+      },
+    }),
   },
   {
     name: "calendar_list_calendars",
     description: "List the calendars in the person's connected Google Calendar, with each calendar's ID, name, and time zone.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    inputSchema: objectSchema([], {}),
   },
   {
     name: "calendar_list_events",
     description:
       "List events in a time range on one of the person's Google calendars, in start order, with recurring events expanded. Defaults to the primary calendar and the next 7 days.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      properties: {
-        calendarId: CALENDAR_ID_PROPERTY,
-        timeMin: {
-          type: "string",
-          description: 'Start of the range, as a date-time with an offset, such as "2026-12-08T00:00:00-05:00". Defaults to now.',
-        },
-        timeMax: {
-          type: "string",
-          description: "End of the range, as a date-time with an offset. Defaults to 7 days after timeMin.",
-        },
-        query: { type: "string", description: "Optional text to search for in event titles, descriptions, locations, and guests." },
-        maxResults: {
-          type: "integer",
-          minimum: 1,
-          maximum: 100,
-          description: "Maximum number of events to return (1 to 100). Defaults to 25.",
-        },
+    inputSchema: objectSchema([], {
+      calendarId: CALENDAR_ID_PROPERTY,
+      timeMin: {
+        type: "string",
+        description: 'Start of the range, as a date-time with an offset, such as "2026-12-08T00:00:00-05:00". Defaults to now.',
       },
-      additionalProperties: false,
-    },
+      timeMax: {
+        type: "string",
+        description: "End of the range, as a date-time with an offset. Defaults to 7 days after timeMin.",
+      },
+      query: { type: "string", description: "Optional text to search for in event titles, descriptions, locations, and guests." },
+      maxResults: {
+        type: "integer",
+        minimum: 1,
+        maximum: 100,
+        description: "Maximum number of events to return (1 to 100). Defaults to 25.",
+      },
+    }),
   },
   {
     name: "calendar_get_event",
     description: "Read one Google Calendar event by ID, with its time, place, description, and guests.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["eventId"],
-      properties: {
-        eventId: { type: "string", description: "The event ID." },
-        calendarId: CALENDAR_ID_PROPERTY,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["eventId"], {
+      eventId: { type: "string", description: "The event ID." },
+      calendarId: CALENDAR_ID_PROPERTY,
+    }),
   },
   {
     name: "calendar_create_event",
     description:
       "Propose a new event on the person's Google Calendar. Always pauses for the person's approval in an inline card before Skishes creates it. Google emails the guests only when notifyAttendees is true.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["title", "start", "end"],
-      properties: {
-        title: { type: "string", description: "The event title." },
-        ...EVENT_FIELD_PROPERTIES,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["title", "start", "end"], {
+      title: { type: "string", description: "The event title." },
+      ...EVENT_FIELD_PROPERTIES,
+    }),
   },
   {
     name: "calendar_update_event",
     description:
       "Propose a change to an event on the person's Google Calendar. Fields that you leave out stay as they are. Always pauses for the person's approval before Skishes changes it.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["eventId"],
-      properties: {
-        eventId: { type: "string", description: "The event ID." },
-        title: { type: "string", description: "A new event title." },
-        ...EVENT_FIELD_PROPERTIES,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["eventId"], {
+      eventId: { type: "string", description: "The event ID." },
+      title: { type: "string", description: "A new event title." },
+      ...EVENT_FIELD_PROPERTIES,
+    }),
   },
   {
     name: "calendar_delete_event",
     description:
       "Propose deleting an event from the person's Google Calendar. Always pauses for the person's approval before Skishes deletes it.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      required: ["eventId"],
-      properties: {
-        eventId: { type: "string", description: "The event ID." },
-        calendarId: CALENDAR_ID_PROPERTY,
-        notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
-      },
-      additionalProperties: false,
-    },
+    inputSchema: objectSchema(["eventId"], {
+      eventId: { type: "string", description: "The event ID." },
+      calendarId: CALENDAR_ID_PROPERTY,
+      notifyAttendees: NOTIFY_ATTENDEES_PROPERTY,
+    }),
   },
 ] as const satisfies readonly ToolDefinition[];
 
