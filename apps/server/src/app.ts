@@ -43,7 +43,7 @@ import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
 import { PushService } from "./push.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
-import type { ScriptRunner } from "./script-runner.ts";
+import { resolveScriptRunner, type ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
 import { SpeechWorker } from "./speech-setup.ts";
 import { BUILD, RELEASE_KEY } from "./build.ts";
@@ -138,9 +138,16 @@ export function createApp(options: AppOptions): App {
   }
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
-  const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus, {
+  let mcpRunner: ScriptRunner | undefined;
+  const mcpTransport = options.mcpTransport ?? createMcpTransport();
+  const mcpConnections = new McpConnections(store, secrets, mcpTransport, bus, {
     oauthFetch: options.mcpOAuthFetch ?? createOAuthFetch({ allowLocal: () => mcpConnections.localAllowed() }),
     getServerOrigin: () => getExternalOrigin() ?? "http://127.0.0.1:4280",
+    stdio: {
+      runner: () => (mcpRunner ??= options.scriptRunner ?? resolveScriptRunner()),
+      access: (personId) => readCommandAccess(paths.people, personId),
+      folder: (personId, connectionId) => join(paths.people, personId, "mcp", connectionId),
+    },
   });
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
   const chatGptImageGen = new ChatGptImageGen({
@@ -368,6 +375,7 @@ export function createApp(options: AppOptions): App {
     runTokens,
     log,
     async stop() {
+      await mcpTransport.closeAll?.();
       updater.stop();
       push.stop();
       connections.stop();

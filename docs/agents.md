@@ -297,10 +297,24 @@ on **Allow local MCP servers** in **Settings → Integrations**. Plain HTTP is a
 for those addresses. Turning the setting off stops every local connection until it is on
 again.
 
+Some servers run as a command instead of at a URL, for example `npx -y @scope/server` or
+`uvx some-server`. The host owner first turns on **Allow command MCP servers** in
+**Settings → Integrations**. Then click **Add MCP server**, choose **Command**, and enter
+the command, one argument per line, and any environment variables that the server needs,
+such as an API key. Skishes stores the variable values like tokens and shows only their
+names. The server runs in the same sandbox as your agents' commands, with its own folder,
+and reaches the network through Skishes' proxy. In the sandbox it can read only system
+folders, such as `/usr` and `/opt/homebrew`, and its own folder, so install the command
+there or use a package runner. To run a server that you wrote, ask the host owner for full
+command access (see [deployment](deployment.md)), or serve it over HTTP on the host and add
+it as a local server. Skishes starts the process for the first tool call and stops it after
+five idle minutes or when you disconnect, which also removes its folder. If the server
+writes errors, Settings shows them under **Error output**.
+
 Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
 grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
-Skishes chats. Skishes supports servers that use Streamable HTTP or the older HTTP+SSE transport
-(Settings marks those **Older SSE transport**), without authentication, with a bearer
+Skishes chats. Skishes supports servers that use Streamable HTTP, the older HTTP+SSE transport
+(Settings marks those **Older SSE transport**), or a command, without authentication, with a bearer
 token, with custom headers, or with OAuth. Images, audio, and files that a tool returns
 appear as attachments on the agent's reply. A tool call may run for up to 10 minutes while
 the server reports progress. Skishes stores tokens with your

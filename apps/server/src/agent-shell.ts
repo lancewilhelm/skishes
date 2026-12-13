@@ -169,7 +169,8 @@ export class AgentShell {
 const RELAY_PORT = 3128;
 let relaySource: Promise<string> | undefined;
 
-async function prepareProxy(mac: boolean, lan: readonly string[]) {
+/** Starts the network proxy that a sandboxed command reaches the internet through. `close` stops it. */
+export async function prepareProxy(mac: boolean, lan: readonly string[]) {
   if (mac) {
     const proxy = await startCommandProxy(null, lan);
     if (!proxy.port) {

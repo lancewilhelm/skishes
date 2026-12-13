@@ -49,6 +49,16 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    **Older SSE transport**. Call its tool twice: the server log shows one new GET stream for
    both calls. Call the image tool: the reply shows the picture as an attachment.
 
+9. **Command servers.** In **Integrations**, open **Add MCP server**: with **Allow command MCP
+   servers** off, the form has no **Command** choice. Turn the switch on, choose **Command**,
+   and add `npx` with the arguments `-y` and `@modelcontextprotocol/server-everything`
+   (Homebrew's `npx` is readable in the sandbox; one in your home folder is not). The row shows
+   **Runs as a command** and its tools, and setup leaves no process behind. Grant `get-sum`,
+   call it in a new thread, and approve: the reply has the sum, and `ps` shows one
+   `server-everything` process under the host. A second call uses the same process. Turning the
+   switch off stops it, and **Disconnect** removes `home/people/default/mcp/<id>`. A command
+   that the sandbox cannot run fails with its error output and a hint about readable folders.
+
 Save before-and-after accessibility snapshots for setup, grant, and call under
 `$SKISHES_VERIFY_RUN/evidence/mcp-client/`. Run `$V down` when finished. It preserves
 the fixture request log, which contains method names and synthetic account names.

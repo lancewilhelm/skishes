@@ -1635,14 +1635,22 @@ or a command's environment other than the server's own.
 4. **The older HTTP+SSE transport.** Done. When a server rejects Streamable HTTP, Skishes tries
    the 2024 SSE transport at the same URL and remembers which transport worked. The SSE
    message endpoint must have the same origin as the server URL.
-5. **Command (stdio) servers.** A host setting, **Allow command MCP servers**, starts off.
-   With it on, a person can enter a command, its arguments, and environment variables (whose
-   values are stored as secrets). The server runs in the sandbox that agents' commands use,
-   with its own folder under the person's folder as its home and working directory, and
-   with network access through the host's proxy and the person's local-network grants. A
-   person whose command access is full access (`command-access.json`) runs it outside the
-   sandbox, which is how a person runs a server that they wrote. Skishes keeps the process
-   while the session lasts, and Settings shows the end of its error output.
+5. **Command (stdio) servers.** Done. A host setting, **Allow command MCP servers**, starts
+   off. With it on, a person can enter a command, its arguments, and up to 16 environment
+   variables, whose values are stored as secrets. Variables that the sandbox sets, such as
+   `PATH`, `HOME`, and the proxy settings, are reserved. The server runs in the sandbox that
+   agents' commands use, with its own folder under the person's folder
+   (`people/<id>/mcp/<connection-id>`) as its home and working directory, and with network
+   access through the host's proxy and the person's local-network grants. Like an agent's
+   commands, it can read system folders, such as `/usr` and `/opt/homebrew`, and its own
+   folder, so package runners such as `npx -y <package>` and `uvx <package>` work. A person
+   whose command access is full access (`command-access.json`) runs it outside the sandbox,
+   which is how a person runs a server that they wrote; a server that listens on HTTP can
+   also be added as a local server. Skishes lists the tools in a one-time process when the
+   server is added. After that it starts the process for the first call, keeps it for the
+   session, and stops it after five idle minutes, on disconnect, when the owner turns the
+   setting off, and when Skishes stops. Disconnecting removes the server's folder. Settings
+   shows the end of the server's error output, and a server that fails to start reports it.
 6. **Elicitation.** When a server asks for input during a call, Skishes shows the person a
    question card for a form request, or a link card for a URL request, and sends back only
    what the person entered. Declining or closing the card cancels that request.

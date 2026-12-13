@@ -115,6 +115,18 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
           <p className="field-note">
             Lets people connect servers on this computer, your local network, or Tailscale, including plain HTTP addresses.
           </p>
+          <Switch
+            label="Allow command MCP servers"
+            on={settings.commandsAllowed}
+            disabled={busy}
+            onChange={(allowed) => void change(() => saveMcpHostSettings({ commandsAllowed: allowed }))}
+          >
+            <span>Allow command MCP servers</span>
+          </Switch>
+          <p className="field-note">
+            Lets people start a server as a command on this computer, such as <code>npx -y @scope/server</code>. It runs in
+            the same sandbox as their shell commands, with its own folder.
+          </p>
         </>
       )}
 
@@ -150,7 +162,15 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
                 {connection.auth === "oauth" ? " · Signed in with OAuth" : connection.auth === "bearer" ? " · Bearer token" : ""}
                 {connection.headerNames.length > 0 && ` · Headers: ${connection.headerNames.join(", ")}`}
                 {connection.transport === "sse" && " · Older SSE transport"}
+                {connection.transport === "stdio" && " · Runs as a command"}
+                {connection.envNames.length > 0 && ` · Environment: ${connection.envNames.join(", ")}`}
               </p>
+              {connection.errorOutput && (
+                <details className="integration-guide">
+                  <summary>Error output</summary>
+                  <pre className="mcp-error-output">{connection.errorOutput}</pre>
+                </details>
+              )}
               {signInLinks[connection.id] && (
                 <p className="field-note">
                   <a className="link" href={signInLinks[connection.id]} target="_blank" rel="noopener noreferrer">
@@ -197,6 +217,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
       {canConnect && (adding ? (
         <McpConnectionForm
           localAllowed={settings.localAllowed}
+          commandsAllowed={settings.commandsAllowed}
           busy={busy}
           setBusy={setBusy}
           setError={setError}
@@ -214,14 +235,16 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function McpConnectionForm({ localAllowed, busy, setBusy, setError, connections, onDone }: {
+function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setError, connections, onDone }: {
   localAllowed: boolean;
+  commandsAllowed: boolean;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   setError: (error: string | null) => void;
   connections: McpConnectionSummary[];
   onDone: () => void;
 }) {
+  const [mode, setMode] = useState<"url" | "command">("url");
   const [name, setName] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [token, setToken] = useState("");
@@ -229,8 +252,12 @@ function McpConnectionForm({ localAllowed, busy, setBusy, setError, connections,
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [signIn, setSignIn] = useState<{ connectionId: string; url: string } | null>(null);
-  const [headers, setHeaders] = useState<Array<{ name: string; value: string }>>([]);
-  const filledHeaders = headers.filter((header) => header.name.trim() || header.value.trim());
+  const [headers, setHeaders] = useState<Pair[]>([]);
+  const [command, setCommand] = useState("");
+  const [args, setArgs] = useState("");
+  const [env, setEnv] = useState<Pair[]>([]);
+  const byCommand = commandsAllowed && mode === "command";
+  const ready = name.trim() !== "" && (byCommand ? command.trim() !== "" : endpoint.trim() !== "");
 
   // Skishes saves the connection when the person finishes signing in, in the other tab.
   const signedIn = signIn ? connections.some((connection) => connection.id === signIn.connectionId) : false;
@@ -240,15 +267,23 @@ function McpConnectionForm({ localAllowed, busy, setBusy, setError, connections,
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !name.trim() || !endpoint.trim()) return;
+    if (busy || !ready) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await connectMcp({
+      const result = await connectMcp(byCommand ? {
+        name: name.trim(),
+        endpoint: "",
+        command: {
+          command: command.trim(),
+          args: args.split("\n").map((arg) => arg.trim()).filter(Boolean),
+          env: filled(env),
+        },
+      } : {
         name: name.trim(),
         endpoint: endpoint.trim(),
         ...(token.trim() ? { token: token.trim() } : {}),
-        ...(filledHeaders.length ? { headers: filledHeaders.map(({ name, value }) => ({ name: name.trim(), value: value.trim() })) } : {}),
+        ...(filled(headers).length ? { headers: filled(headers) } : {}),
         ...(showClient && clientId.trim() ? { oauthClientId: clientId.trim() } : {}),
         ...(showClient && clientId.trim() && clientSecret.trim() ? { oauthClientSecret: clientSecret.trim() } : {}),
       });
@@ -281,97 +316,131 @@ function McpConnectionForm({ localAllowed, busy, setBusy, setError, connections,
 
   return (
     <form className="secret-add-form" onSubmit={(event) => void submit(event)}>
+      {commandsAllowed && (
+        <div className="segments" role="radiogroup" aria-label="How Skishes reaches the server">
+          {([{ id: "url", label: "URL" }, { id: "command", label: "Command" }] as const).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === option.id}
+              className={mode === option.id ? "selected" : ""}
+              disabled={busy}
+              onClick={() => setMode(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
       <label className="secret-field">
         <span className="secret-field-label">Server name</span>
         <input value={name} required disabled={busy} onChange={(event) => setName(event.target.value)} />
       </label>
-      <label className="secret-field">
-        <span className="secret-field-label">Server URL</span>
-        <input
-          type="url"
-          placeholder={localAllowed ? "https://example.com/mcp or http://192.168.1.20:8080/mcp" : "https://example.com/mcp"}
-          value={endpoint}
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-          disabled={busy}
-          onChange={(event) => setEndpoint(event.target.value)}
-        />
-      </label>
-      <label className="secret-field">
-        <span className="secret-field-label">Access token (optional)</span>
-        <input
-          type="password"
-          autoComplete="off"
-          value={token}
-          disabled={busy}
-          onChange={(event) => setToken(event.target.value)}
-        />
-      </label>
-      <p className="field-note">Leave the token empty for a server that uses OAuth. Skishes then opens its sign-in page.</p>
-      {headers.map((header, index) => (
-        <div key={index} className="mcp-header-row">
-          <label className="secret-field">
-            <span className="secret-field-label">Header name</span>
-            <input
-              value={header.name}
-              placeholder="X-API-Key"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={busy}
-              onChange={(event) => setHeaders(headers.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))}
-            />
-          </label>
-          <label className="secret-field">
-            <span className="secret-field-label">Header value</span>
-            <input
-              type="password"
-              autoComplete="off"
-              value={header.value}
-              disabled={busy}
-              onChange={(event) => setHeaders(headers.map((entry, at) => at === index ? { ...entry, value: event.target.value } : entry))}
-            />
-          </label>
-          <button
-            type="button"
-            className="button proposal-btn"
-            aria-label={`Remove header ${index + 1}`}
-            disabled={busy}
-            onClick={() => setHeaders(headers.filter((_, at) => at !== index))}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      {headers.length < 8 && (
-        <button type="button" className="link" disabled={busy} onClick={() => setHeaders([...headers, { name: "", value: "" }])}>
-          Add a custom header
-        </button>
-      )}
-      {showClient ? (
+      {byCommand ? (
         <>
           <label className="secret-field">
-            <span className="secret-field-label">OAuth client ID</span>
-            <input value={clientId} autoComplete="off" spellCheck={false} disabled={busy} onChange={(event) => setClientId(event.target.value)} />
+            <span className="secret-field-label">Command</span>
+            <input
+              value={command}
+              placeholder="npx"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              disabled={busy}
+              onChange={(event) => setCommand(event.target.value)}
+            />
           </label>
           <label className="secret-field">
-            <span className="secret-field-label">OAuth client secret (optional)</span>
+            <span className="secret-field-label">Arguments, one per line</span>
+            <textarea
+              rows={3}
+              value={args}
+              placeholder={"-y\n@modelcontextprotocol/server-everything"}
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => setArgs(event.target.value)}
+            />
+          </label>
+          <PairRows
+            pairs={env}
+            setPairs={setEnv}
+            busy={busy}
+            noun="environment variable"
+            nameLabel="Variable name"
+            valueLabel="Variable value"
+            placeholder="API_KEY"
+            max={16}
+          />
+          <p className="field-note">
+            Skishes starts the command when an agent uses one of its tools and stops it after 5 minutes without use.
+            Variable values stay secret.
+          </p>
+        </>
+      ) : (
+        <>
+          <label className="secret-field">
+            <span className="secret-field-label">Server URL</span>
+            <input
+              type="url"
+              placeholder={localAllowed ? "https://example.com/mcp or http://192.168.1.20:8080/mcp" : "https://example.com/mcp"}
+              value={endpoint}
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              disabled={busy}
+              onChange={(event) => setEndpoint(event.target.value)}
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">Access token (optional)</span>
             <input
               type="password"
               autoComplete="off"
-              value={clientSecret}
+              value={token}
               disabled={busy}
-              onChange={(event) => setClientSecret(event.target.value)}
+              onChange={(event) => setToken(event.target.value)}
             />
           </label>
+          <p className="field-note">Leave the token empty for a server that uses OAuth. Skishes then opens its sign-in page.</p>
+          <PairRows
+            pairs={headers}
+            setPairs={setHeaders}
+            busy={busy}
+            noun="custom header"
+            nameLabel="Header name"
+            valueLabel="Header value"
+            placeholder="X-API-Key"
+            max={8}
+          />
+          {showClient ? (
+            <>
+              <label className="secret-field">
+                <span className="secret-field-label">OAuth client ID</span>
+                <input value={clientId} autoComplete="off" spellCheck={false} disabled={busy} onChange={(event) => setClientId(event.target.value)} />
+              </label>
+              <label className="secret-field">
+                <span className="secret-field-label">OAuth client secret (optional)</span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={clientSecret}
+                  disabled={busy}
+                  onChange={(event) => setClientSecret(event.target.value)}
+                />
+              </label>
+            </>
+          ) : (
+            <button type="button" className="link" disabled={busy} onClick={() => setShowClient(true)}>
+              Use my own OAuth client
+            </button>
+          )}
         </>
-      ) : (
-        <button type="button" className="link" disabled={busy} onClick={() => setShowClient(true)}>
-          Use my own OAuth client
-        </button>
       )}
       <div className="proposal-actions">
-        <button type="submit" className="button primary" disabled={busy || !name.trim() || !endpoint.trim()}>
+        <button type="submit" className="button primary" disabled={busy || !ready}>
           {busy ? "Connecting…" : "Connect server"}
         </button>
         <button type="button" className="button" disabled={busy} onClick={onDone}>
@@ -379,5 +448,71 @@ function McpConnectionForm({ localAllowed, busy, setBusy, setError, connections,
         </button>
       </div>
     </form>
+  );
+}
+
+type Pair = { name: string; value: string };
+
+function filled(pairs: Pair[]): Pair[] {
+  return pairs
+    .filter((pair) => pair.name.trim() || pair.value.trim())
+    .map(({ name, value }) => ({ name: name.trim(), value: value.trim() }));
+}
+
+/** Rows of secret name and value pairs, for custom headers and environment variables. */
+function PairRows({ pairs, setPairs, busy, noun, nameLabel, valueLabel, placeholder, max }: {
+  pairs: Pair[];
+  setPairs: (pairs: Pair[]) => void;
+  busy: boolean;
+  noun: string;
+  nameLabel: string;
+  valueLabel: string;
+  placeholder: string;
+  max: number;
+}) {
+  const edit = (index: number, change: Partial<Pair>) =>
+    setPairs(pairs.map((pair, at) => at === index ? { ...pair, ...change } : pair));
+  return (
+    <>
+      {pairs.map((pair, index) => (
+        <div key={index} className="mcp-header-row">
+          <label className="secret-field">
+            <span className="secret-field-label">{nameLabel}</span>
+            <input
+              value={pair.name}
+              placeholder={placeholder}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => edit(index, { name: event.target.value })}
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">{valueLabel}</span>
+            <input
+              type="password"
+              autoComplete="off"
+              value={pair.value}
+              disabled={busy}
+              onChange={(event) => edit(index, { value: event.target.value })}
+            />
+          </label>
+          <button
+            type="button"
+            className="button proposal-btn"
+            aria-label={`Remove ${noun} ${index + 1}`}
+            disabled={busy}
+            onClick={() => setPairs(pairs.filter((_, at) => at !== index))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      {pairs.length < max && (
+        <button type="button" className="link" disabled={busy} onClick={() => setPairs([...pairs, { name: "", value: "" }])}>
+          Add {/^[aeiou]/.test(noun) ? "an" : "a"} {noun}
+        </button>
+      )}
+    </>
   );
 }

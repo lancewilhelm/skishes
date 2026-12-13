@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { resolvePublicAddress } from "../src/command-proxy.ts";
 import { createMcpTransport, McpClientError, validateMcpEndpoint, validateMcpHeaders } from "../src/mcp/client.ts";
 
@@ -444,4 +445,45 @@ test("a server that rejects Streamable HTTP is reached over the older SSE transp
   } finally {
     await fixture.close();
   }
+});
+
+const stdioFixture = join(import.meta.dir, "fixtures", "mcp-stdio-server.ts");
+
+test("a stdio server keeps one process per session and announces tool changes", async () => {
+  const changed: string[] = [];
+  let released = 0;
+  const stderr: string[] = [];
+  const transport = createMcpTransport({ idleMs: 100 });
+  transport.onToolsChanged = (key) => changed.push(key);
+  const target = {
+    endpoint: "bun fixture",
+    sessionKey: "person:stdio",
+    stdio: {
+      fingerprint: "fixture",
+      prepare: async () => ({
+        argv: [process.execPath, stdioFixture],
+        env: { PATH: process.env.PATH ?? "", FIXTURE_SECRET: "stdio-secret" },
+        cwd: import.meta.dir,
+        onStderr: (text: string) => stderr.push(text),
+        close: () => { released += 1; },
+      }),
+    },
+  };
+  try {
+    expect((await transport.list(target)).map(({ name }) => name)).toEqual(["pid", "add_tool"]);
+    const first = (await transport.call(target, "pid", {})).data.text;
+    const second = (await transport.call(target, "pid", {})).data.text;
+    expect(first).toMatch(/^pid \d+$/);
+    expect(second).toBe(first);
+    await transport.call(target, "add_tool", {});
+    for (let attempt = 0; attempt < 50 && !changed.length; attempt++) await Bun.sleep(20);
+    expect(changed).toEqual(["person:stdio"]);
+    expect(stderr.join("")).toContain("FIXTURE_SECRET=set");
+    await Bun.sleep(250);
+    expect(released).toBe(1);
+    expect((await transport.call(target, "pid", {})).data.text).not.toBe(first);
+  } finally {
+    await transport.closeAll?.();
+  }
+  expect(released).toBe(2);
 });

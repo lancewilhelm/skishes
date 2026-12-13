@@ -19,6 +19,10 @@ export interface McpConnectionSummary {
   headerNames: string[];
   /** How Skishes reaches the server: Streamable HTTP, the older HTTP+SSE transport, or a command. */
   transport: "http" | "sse" | "stdio";
+  /** A command server's environment variable names. Their values stay secret. */
+  envNames: string[];
+  /** The end of a command server's error output since Skishes started it, for troubleshooting. */
+  errorOutput?: string;
   tools: McpToolSummary[];
 }
 
@@ -26,6 +30,8 @@ export interface McpSettings {
   hostEnabled: boolean;
   /** The host owner allows servers on this computer, a private network, or Tailscale. */
   localAllowed: boolean;
+  /** The host owner allows servers that run as a command on the host. */
+  commandsAllowed: boolean;
   personEnabled: boolean;
   connections: McpConnectionSummary[];
 }
@@ -41,6 +47,8 @@ export interface ConnectMcpInput {
   token?: string;
   /** Up to eight custom headers, such as `X-API-Key`. */
   headers?: Array<{ name: string; value: string }>;
+  /** A server that runs as a command on the host. Its `endpoint` is ignored. */
+  command?: { command: string; args: string[]; env: Array<{ name: string; value: string }> };
   /** An OAuth client that the person registered with the server, for servers without dynamic registration. */
   oauthClientId?: string;
   oauthClientSecret?: string;

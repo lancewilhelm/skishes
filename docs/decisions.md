@@ -16,6 +16,11 @@ OAuth sign-ins that wait for the person's browser live in memory, so a restart c
 Skishes saves the registered client and tokens per connection in the secret store, and a
 failed refresh marks the connection **Sign-in needed** instead of deleting its grants.
 
+Command servers run in the same sandbox as agents' commands and get the same read access:
+system folders and the server's own folder. Skishes does not open other folders for them,
+so a person who wants to run a server that they wrote needs full command access or can serve
+it over HTTP as a local server. A failed start shows the server's error output with that hint.
+
 ## 2026-12-13. Show handoffs, memory edits, questions and scheduled work on bots
 
 Use the existing event stream to play brief gestures for delivered messages between

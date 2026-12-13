@@ -37,7 +37,7 @@ export interface McpConnectionTarget {
   /** Learns which HTTP transport worked, when `transport` was not given. */
   detected?: (transport: "http" | "sse") => void;
   /** Starts the server as a command instead of reaching `endpoint`. */
-  stdio?: McpStdioCommand;
+  stdio?: McpStdioServer;
   signal?: AbortSignal;
   beforeSend?: () => void;
 }
@@ -209,6 +209,7 @@ interface Session {
   busy: number;
   idle?: ReturnType<typeof setTimeout>;
   closed: boolean;
+  release?: () => void;
 }
 
 /** A stdio server: the command that starts it, already wrapped in its sandbox. */
@@ -218,6 +219,15 @@ export interface McpStdioCommand {
   cwd: string;
   /** Receives the server's error output, for the person to read in Settings. */
   onStderr?: (text: string) => void;
+  /** Releases what the command needed, such as its network proxy, after the process ends. */
+  close?: () => void;
+}
+
+/** Starts a stdio server only when Skishes opens a session, since that starts its process. */
+export interface McpStdioServer {
+  /** Changes when the command, its variables, or its access change, which needs a new process. */
+  fingerprint: string;
+  prepare: () => Promise<McpStdioCommand>;
 }
 
 /**
@@ -234,7 +244,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
 
   function fingerprintOf(target: McpConnectionTarget): string {
     return JSON.stringify([target.endpoint, target.token ?? null, target.headers ?? {}, target.allowLocal === true,
-      target.transport ?? null, target.stdio ? [target.stdio.argv, target.stdio.env, target.stdio.cwd] : null]);
+      target.transport ?? null, target.stdio?.fingerprint ?? null]);
   }
 
   function guardedFetch(target: McpConnectionTarget, url: URL, sameOriginOnly: boolean): FetchLike {
@@ -291,7 +301,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
       inputRequired: { autoFulfill: false },
       versionNegotiation: { mode: "auto" },
       listMaxPages: MAX_TOOL_PAGES,
-      ...(key ? { listChanged: { tools: { autoRefresh: false, onChanged: () => api.onToolsChanged?.(key) } } } : {}),
+      ...(key ? { listChanged: { tools: { autoRefresh: false, debounceMs: 0, onChanged: () => api.onToolsChanged?.(key) } } } : {}),
     });
   }
 
@@ -316,7 +326,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
   async function connect(target: McpConnectionTarget, key: string | undefined, request: RequestOptions): Promise<Session> {
     const fingerprint = fingerprintOf(target);
     if (target.stdio) {
-      const { argv, env, cwd, onStderr } = target.stdio;
+      const { argv, env, cwd, onStderr, close: release } = await target.stdio.prepare();
       const transport = new StdioClientTransport({ command: argv[0]!, args: argv.slice(1), env, cwd, stderr: "pipe", maxBufferSize: MAX_STREAM_BYTES });
       transport.stderr?.on("data", (chunk: Buffer) => onStderr?.(chunk.toString("utf8")));
       const client = createClient(key);
@@ -324,9 +334,10 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
         await client.connect(transport, request);
       } catch (error) {
         await client.close().catch(() => {});
+        release?.();
         throw error;
       }
-      return { client, transport, fingerprint, busy: 0, closed: false };
+      return { client, transport, fingerprint, busy: 0, closed: false, ...(release ? { release } : {}) };
     }
     const url = new URL(validateMcpEndpoint(target.endpoint, target.allowLocal));
     if (target.token && (target.token.length > 8_192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(target.token))) {
@@ -362,6 +373,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
       await transport.terminateSession().catch(() => {});
     }
     await session.client.close().catch(() => {});
+    session.release?.();
   }
 
   async function close(key: string): Promise<void> {
@@ -393,7 +405,10 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
       sessions.set(key, opened);
       opened.client.onclose = () => {
         if (sessions.get(key) === opened) sessions.delete(key);
-        opened.closed = true;
+        if (!opened.closed) {
+          opened.closed = true;
+          opened.release?.();
+        }
       };
     }
     return { session: opened, reused: false };

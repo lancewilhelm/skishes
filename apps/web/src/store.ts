@@ -884,7 +884,7 @@ export function saveMcpHostAccess(enabled: boolean): Promise<string | null> {
   return changeMcp(() => api.setMcpHostEnabled(enabled), loadMcpSettings);
 }
 
-export function saveMcpHostSettings(patch: { localAllowed?: boolean }): Promise<string | null> {
+export function saveMcpHostSettings(patch: { localAllowed?: boolean; commandsAllowed?: boolean }): Promise<string | null> {
   return changeMcp(() => api.updateMcpHostSettings(patch), loadMcpSettings);
 }
 

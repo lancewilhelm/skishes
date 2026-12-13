@@ -24,9 +24,14 @@ const app = createApp({
   hostname: "127.0.0.1",
   port: resolvePort(),
   harnessOverride: process.env.SKISHES_HARNESS ?? null,
+  // Only the real client pools sessions, so closing and tool-change notices go to it.
   mcpTransport: {
     list: (target) => pick(target.endpoint).list(target),
     call: (target, ...rest) => pick(target.endpoint).call(target, ...rest),
+    close: (key) => real.close?.(key) ?? Promise.resolve(),
+    closeAll: () => real.closeAll?.() ?? Promise.resolve(),
+    set onToolsChanged(listener: McpTransport["onToolsChanged"]) { real.onToolsChanged = listener; },
+    get onToolsChanged() { return real.onToolsChanged; },
   },
   mcpOAuthFetch: oauth.oauthFetch,
   web,

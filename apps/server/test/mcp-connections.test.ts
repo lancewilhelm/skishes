@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { SkishesClient } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
@@ -49,7 +50,7 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
     const owner = await login("owner");
     const { person } = await owner.createPerson({ name: "Bob", username: "bob", password });
     const member = await login("bob");
-    expect(await owner.mcpSettings()).toEqual({ hostEnabled: false, localAllowed: false, personEnabled: false, connections: [] });
+    expect(await owner.mcpSettings()).toEqual({ hostEnabled: false, localAllowed: false, commandsAllowed: false, personEnabled: false, connections: [] });
     await expect(member.setMcpHostEnabled(true)).rejects.toMatchObject({ status: 403 });
     await owner.setMcpHostEnabled(true);
     await expect(member.connectMcp(setup)).rejects.toMatchObject({ status: 403 });
@@ -267,4 +268,41 @@ test("local servers stay off until the host owner allows them, and custom header
   expect((await client.refreshMcpConnection(connection.id)).tools).toHaveLength(1);
   await client.disconnectMcp(connection.id);
   expect(readFileSync(paths.secrets, "utf8")).not.toContain("home-secret-key");
+});
+
+test("command servers stay off until the host owner allows them, refresh on tool changes, and leave no folder", async () => {
+  const { app, client, paths } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  mkdirSync(join(paths.people, "default"), { recursive: true });
+  writeFileSync(join(paths.people, "default", "command-access.json"), JSON.stringify({ fullAccess: true }));
+  const input = { name: "Stdio", endpoint: "", command: {
+    command: process.execPath, args: [join(import.meta.dir, "fixtures", "mcp-stdio-server.ts")], env: [{ name: "FIXTURE_SECRET", value: "stdio-secret" }] } };
+
+  await expect(client.connectMcp(input)).rejects.toMatchObject({ status: 403 });
+  expect((await client.updateMcpHostSettings({ commandsAllowed: true })).commandsAllowed).toBe(true);
+  await expect(client.connectMcp({ ...input, command: { ...input.command, env: [{ name: "PATH", value: "/tmp" }] } })).rejects.toMatchObject({ status: 400 });
+  const connection = await connected(client, input);
+  expect(connection).toMatchObject({ transport: "stdio", envNames: ["FIXTURE_SECRET"], tools: [{ name: "pid" }, { name: "add_tool" }] });
+  expect(JSON.stringify(await client.mcpSettings())).not.toContain("stdio-secret");
+  expect(readFileSync(paths.secrets, "utf8")).toContain("stdio-secret");
+  const folder = join(paths.people, "default", "mcp", connection.id);
+  expect(existsSync(folder)).toBe(true);
+
+  await client.setMcpGrants("default", connection.id, ["add_tool"]);
+  const thread = await client.createThread({ agentId: "default" });
+  await send(client, thread.id, connection.tools.find(({ name }) => name === "add_tool")!.alias);
+  await client.approvePendingRequest((await pending(client, thread.id)).id);
+  await app.chat.idle();
+  let tools = connection.tools;
+  for (let attempt = 0; attempt < 100 && tools.length === 2; attempt++) {
+    await Bun.sleep(30);
+    tools = (await client.mcpSettings()).connections[0]!.tools;
+  }
+  expect(tools.map(({ name }) => name)).toEqual(["pid", "add_tool", "extra_2"]);
+  expect((await client.mcpSettings()).connections[0]!.errorOutput).toContain("FIXTURE_SECRET=set");
+
+  await client.disconnectMcp(connection.id);
+  expect(existsSync(folder)).toBe(false);
+  expect(readFileSync(paths.secrets, "utf8")).not.toContain("stdio-secret");
 });
