@@ -288,7 +288,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     let submittedInput: Item = {
       type: "message",
       role: "user",
-      content: [{ type: "input_text", text }, ...(request.images?.ids.map(imageReference) ?? [])],
+      content: [
+        { type: "input_text", text },
+        ...(request.sentAt ? [{ type: "input_text", text: request.sentAt }] : []),
+        ...(request.images?.ids.map(imageReference) ?? []),
+      ],
     };
     let turn: Item[] = [submittedInput];
     let report: TurnUsageReport = lost ? { sessionAction: "recovered" } : {};

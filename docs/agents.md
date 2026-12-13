@@ -670,6 +670,8 @@ To turn skills off for an agent entirely, turn off **Skills** in its **Tools**.
 
 ## What Skishes adds to the instructions
 
-Each run gets Skishes' own short guidance first (answer first, use Markdown, the current
-date and time zone), then the agent's `AGENTS.md`. When the agent's **Skills** tool is on,
-the list of its skills follows, with each one's name and description.
+Each run gets Skishes' own short guidance first (answer first, use Markdown), then the
+agent's `AGENTS.md`. When the agent's **Skills** tool is on, the list of its skills follows,
+with each one's name and description. The date and time zone go with each message that you
+send, not in the instructions, so that the instructions stay the same from one conversation
+to the next and the model provider can reuse them from its cache.

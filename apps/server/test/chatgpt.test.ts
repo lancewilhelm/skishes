@@ -228,6 +228,7 @@ describe("Skishes' agent loop on ChatGPT", () => {
     for (const request of calls) {
       expect(request.body.input[0].content).toEqual([
         expect.objectContaining({ type: "input_text", text: expect.stringContaining("fixture.txt") }),
+        { type: "input_text", text: expect.stringMatching(/^\[Skishes: sent on /) },
         imagePart,
       ]);
     }
@@ -734,20 +735,52 @@ describe("Skishes' agent loop tools", () => {
     });
   });
 
-  test("refreshes the session start timestamp when recovering a lost session", async () => {
+  test("resends earlier messages with their own times, so each request starts with the one before it", async () => {
+    const { adapter, dir, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) => sse(answer(`Reply ${call}.`)),
+    });
+    const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
+    try {
+      const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+      for (const [at, text] of [["2026-06-15T10:00:00Z", "First"], ["2026-06-15T18:20:00Z", "Second"], ["2026-06-17T08:05:00Z", "Third"]] as const) {
+        setSystemTime(new Date(at));
+        await client.sendMessage(thread.id, text);
+        await app.chat.waitForThread(thread.id);
+      }
+    } finally {
+      setSystemTime();
+    }
+    expect(calls).toHaveLength(3);
+    for (let i = 1; i < calls.length; i++) {
+      const before = calls[i - 1]!.body;
+      const now = calls[i]!.body;
+      expect(now.instructions).toBe(before.instructions);
+      // Byte for byte, so that the provider's cache of the earlier request still applies.
+      expect(JSON.stringify(now.input.slice(0, before.input.length))).toBe(JSON.stringify(before.input));
+    }
+    const sentLines = (calls[2]!.body.input as Array<{ role?: string; content?: Array<{ text?: string }> }>)
+      .filter((item) => item.role === "user")
+      .map((item) => item.content?.find((part) => part.text?.startsWith("[Skishes: sent on"))?.text);
+    expect(sentLines).toHaveLength(3);
+    expect(sentLines[0]).toContain("June 15, 2026");
+    expect(sentLines[2]).toContain("June 17, 2026");
+    expect(calls[0]!.body.instructions).not.toMatch(/2026/);
+  });
+
+  test("keeps the instructions and sends the message's time when recovering a lost session", async () => {
     const { adapter, store, dir, calls } = setup({
       "/backend-api/codex/responses": (_body, call) => sse(answer(call === 1 ? "First reply." : call === 2 ? "Recovered reply." : "Third reply.")),
     });
     const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
-    const startLine = (instructions: string) => instructions.match(/The conversation started on .+\./)?.[0];
+    const sentLine = (body: { input: Array<{ role?: string; content?: Array<{ text?: string }> }> }) =>
+      body.input.findLast((item) => item.role === "user")?.content?.find((part) => part.text?.startsWith("[Skishes: sent on"))?.text;
     try {
       setSystemTime(new Date("2026-06-15T10:00:00Z"));
       const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
       await client.sendMessage(thread.id, "First message");
       await app.chat.waitForThread(thread.id);
       const firstSessionId = app.store.getThread(thread.id)!.sessionId!;
-      const firstStart = startLine(calls[0]!.body.instructions);
-      expect(firstStart).toBeDefined();
+      expect(sentLine(calls[0]!.body)).toContain("June 15, 2026");
 
       store.deleteLoopItems(firstSessionId);
       setSystemTime(new Date("2026-06-15T14:30:00Z"));
@@ -755,15 +788,14 @@ describe("Skishes' agent loop tools", () => {
       await app.chat.waitForThread(thread.id);
       const recoveredSessionId = app.store.getThread(thread.id)!.sessionId!;
       expect(recoveredSessionId).not.toBe(firstSessionId);
-      const recoveredStart = startLine(calls[1]!.body.instructions);
-      expect(recoveredStart).toBeDefined();
-      expect(recoveredStart).not.toBe(firstStart);
+      expect(calls[1]!.body.instructions).toBe(calls[0]!.body.instructions);
+      expect(sentLine(calls[1]!.body)).toContain("2:30 PM");
       expect(app.store.sessionStartedAt("chatgpt", recoveredSessionId)).toBe(new Date("2026-06-15T14:30:00Z").getTime());
 
       setSystemTime(new Date("2026-06-15T16:45:00Z"));
       await client.sendMessage(thread.id, "Follow-up in recovered session");
       await app.chat.waitForThread(thread.id);
-      expect(startLine(calls[2]!.body.instructions)).toBe(recoveredStart);
+      expect(calls[2]!.body.instructions).toBe(calls[0]!.body.instructions);
     } finally {
       setSystemTime();
     }

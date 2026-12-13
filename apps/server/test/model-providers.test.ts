@@ -83,15 +83,23 @@ test.each([
   expect(await loop.status()).toMatchObject({ id, ready: true, configuration: { hasKey: true } });
   expect(await loop.listModels()).toEqual([{ name: "fixture", id: "fixture", isDefault: true }]);
   const output: HarnessEvent[] = [];
+  const sentAt = "[Skishes: sent on Saturday, December 12, 2026, 3:00 PM (UTC).]";
   const turn: TurnRequest = turnRequest({
-    input: "Hello", cwd: workspace, instructions: "Answer briefly.", emit: (event) => output.push(event),
+    input: "Hello", sentAt, cwd: workspace, instructions: "Answer briefly.", emit: (event) => output.push(event),
   });
   expect(await loop.runTurn(turn)).toMatchObject({ status: "completed", report: { resolvedModel: "fixture" } });
   expect(output).toContainEqual({ type: "text", text: "Ready." });
   const session = output.find((event) => event.type === "session");
   expect(session).toBeDefined();
-  expect(await loop.runTurn({ ...turn, input: "Continue", sessionId: session?.sessionId ?? null })).toMatchObject({ status: "completed" });
+  const later = "[Skishes: sent on Saturday, December 12, 2026, 3:05 PM (UTC).]";
+  expect(await loop.runTurn({ ...turn, input: "Continue", sentAt: later, sessionId: session?.sessionId ?? null })).toMatchObject({ status: "completed" });
   expect(JSON.stringify(outbound[1])).toContain("Ready.");
+  // Each message keeps its own time, in the same place, in every later request.
+  type Body = { input?: Array<{ role?: string }>; messages?: Array<{ role?: string }> };
+  const userMessages = (body: unknown) => ((body as Body).input ?? (body as Body).messages ?? []).filter((item) => item.role === "user");
+  expect(JSON.stringify(userMessages(outbound[0])[0])).toContain(sentAt);
+  expect(userMessages(outbound[1])[0]).toEqual(userMessages(outbound[0])[0]!);
+  expect(JSON.stringify(userMessages(outbound[1])[1])).toContain(later);
 });
 
 test("a provider's model list gives the context window, and complete() sends one request without tools", async () => {
@@ -220,7 +228,9 @@ test("a host owner configures a local provider and an agent uses it through Skis
     if (!body || typeof body !== "object" || !("messages" in body) || !Array.isArray(body.messages)) {
       throw new Error("The local provider request is missing its messages.");
     }
-    expect(body.messages.at(-1)).toMatchObject({ content: [{ type: "text", text: "Hello local model" }] });
+    expect(body.messages.at(-1)).toMatchObject({
+      content: [{ type: "text", text: "Hello local model" }, { type: "text", text: expect.stringMatching(/^\[Skishes: sent on /) }],
+    });
     posted++;
     return chatStream("Local model replied.");
   } });

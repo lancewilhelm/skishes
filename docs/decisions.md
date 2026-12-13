@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Send each message's time with the message
+
+The instructions no longer end with "The conversation started on …". Each turn's user message
+carries the time that the person sent it, as a separate line after the text.
+
+- **Why.** Anthropic reuses its cache only up to a block that has not changed, and the
+  instructions are one block. With the start time in them, each new conversation wrote all of
+  the instructions to the cache again: 1,890 tokens on a default agent with household tools,
+  at 1.25 times the price of plain input. With the time in the message, the second and later
+  conversations on the same agent wrote nothing and read all 15,496 input tokens from the cache.
+- **Per message, not per conversation.** A message that is already sent never changes, so
+  the time costs nothing in the cache within a conversation. The model also knows the time of
+  each message in a conversation that runs for days, and compaction cannot drop the time,
+  since the newest message always has it.
+
 ## 2026-12-13. Show handoffs, memory edits, questions and scheduled work on bots
 
 Use the existing event stream to play brief gestures for delivered messages between
