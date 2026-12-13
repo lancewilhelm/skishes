@@ -1,32 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_SHAPES, PALETTES } from "@skishes/protocol";
-import { bubblePoseReach, everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
-import { bubbleTones, gummyTones } from "../src/avatar/palette.ts";
+import { everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
+import { flatFill, gummyTones } from "../src/avatar/palette.ts";
 import { PALETTE_COLORS } from "../src/brand.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, inset, resample, rotation, roundedRect, sidePath, solidExtent } from "../src/avatar/solid.ts";
 
 describe("bot avatar engine", () => {
-  test("keeps every shape inside its view box in every pose, at every size", () => {
-    const poses = everyPose();
-    expect(poses.length).toBeGreaterThan(100);
-    for (const shape of AVATAR_SHAPES) {
-      for (const compact of [true, false]) {
-        const half = -Number(viewBoxFor(shape, compact).split(" ")[0]);
-        const worst = Math.max(...poses.map((pose) => poseReach(shape, pose, compact)));
-        expect({ shape, compact, fits: worst <= half }).toEqual({ shape, compact, fits: true });
-      }
-    }
-  });
-
-  test("keeps every bubble shape inside its view box in every pose, at every size", () => {
-    const poses = everyPose();
-    for (const shape of AVATAR_SHAPES) {
-      for (const compact of [true, false]) {
-        const half = -Number(viewBoxFor(shape, compact, "bubble").split(" ")[0]);
-        const worst = Math.max(...poses.map((pose) => bubblePoseReach(shape, pose, compact)));
-        expect({ shape, compact, fits: worst <= half }).toEqual({ shape, compact, fits: true });
-      }
-    }
+  test("Flat draws a single solid color even for a custom glow", () => {
+    expect(flatFill("ink")).toBe("var(--text)");
+    expect(flatFill("#123456")).toBe("#123456");
+    expect(flatFill("glow:#ff5a8a:#7b5cff")).toBe("#bd5bc5");
+    expect(flatFill("glow:#ff5a8a:#ffd83a:#7b5cff")).toBe("#ffd83a");
   });
 
   test("gummy preserves glow stops and gives solid colors a lighter rim", () => {
@@ -39,13 +23,14 @@ describe("bot avatar engine", () => {
     }
   });
 
-  test("gummy fits both extremes of its spring for every shape and pose", () => {
+  test("both styles fit both extremes of the spring for every shape and pose", () => {
     const poses = everyPose();
+    expect(poses.length).toBeGreaterThan(100);
     for (const shape of AVATAR_SHAPES) {
       for (const compact of [true, false]) {
-        const half = -Number(viewBoxFor(shape, compact, "gummy").split(" ")[0]);
+        const half = -Number(viewBoxFor(shape, compact).split(" ")[0]);
         for (const stretch of [-0.06, 0.06]) {
-          const worst = Math.max(...poses.map((pose) => bubblePoseReach(shape, pose, compact, stretch * (compact ? 0.3 : 1))));
+          const worst = Math.max(...poses.map((pose) => poseReach(shape, pose, compact, stretch * (compact ? 0.3 : 1))));
           expect(worst).toBeLessThanOrEqual(half);
         }
       }
@@ -84,7 +69,7 @@ describe("bot avatar engine", () => {
   });
 });
 
-describe("bubble solids", () => {
+describe("avatar solids", () => {
   const block = buildSolid(roundedRect(120, 120, 36), 36, 24);
 
   test("flattens and resamples an outline evenly", () => {
@@ -163,23 +148,23 @@ describe("bubble solids", () => {
   test("gives every color a face that is lighter above than below", () => {
     const luminance = (hex: string) => [1, 3, 5].reduce((sum, i) => sum + parseInt(hex.slice(i, i + 2), 16), 0);
     for (const color of ["coral", "amber", "green", "mint", "blue", "violet", "rose", "#3f7cf0"] as const) {
-      const tones = bubbleTones(color);
+      const tones = gummyTones(color);
       expect(luminance(tones.face[0])).toBeGreaterThan(luminance(tones.face[2]));
       expect(luminance(tones.eye)).toBeLessThan(luminance(tones.face[2]));
     }
     // Ink stays dark in light mode and light in dark mode, whatever the palette's accent is.
-    expect(bubbleTones("ink").face[1]).toContain("var(--text)");
+    expect(gummyTones("ink").face[1]).toContain("var(--text)");
   });
 
   test("draws each glow from the colors of the app icon with the same name", () => {
     for (const palette of PALETTES) {
       const { a, b } = PALETTE_COLORS[palette];
-      expect(bubbleTones(palette).face).toEqual([a, expect.any(String), b]);
+      expect(gummyTones(palette).face).toEqual([a, expect.any(String), b]);
     }
   });
 
   test("draws a custom glow from its own colors, with its middle color when it has one", () => {
-    expect(bubbleTones("glow:#ff5a8a:#7b5cff").face).toEqual(["#ff5a8a", "#bd5bc5", "#7b5cff"]);
-    expect(bubbleTones("glow:#ff5a8a:#ffd83a:#7b5cff").face).toEqual(["#ff5a8a", "#ffd83a", "#7b5cff"]);
+    expect(gummyTones("glow:#ff5a8a:#7b5cff").face).toEqual(["#ff5a8a", "#bd5bc5", "#7b5cff"]);
+    expect(gummyTones("glow:#ff5a8a:#ffd83a:#7b5cff").face).toEqual(["#ff5a8a", "#ffd83a", "#7b5cff"]);
   });
 });

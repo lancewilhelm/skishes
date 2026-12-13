@@ -14,11 +14,11 @@ interface Look {
 
 const SAMPLES: (Look & { name: string })[] = [
   { name: "Skish", shape: "block", color: "ink", mouth: false, botStyle: "flat" },
-  { name: "Mail", shape: "capsule", color: "blue", mouth: false, botStyle: "bubble" },
+  { name: "Mail", shape: "capsule", color: "blue", mouth: false, botStyle: "gummy" },
   { name: "Kitchen", shape: "egg", color: "amber", mouth: true, botStyle: "flat" },
-  { name: "Money", shape: "coin", color: "green", mouth: false, botStyle: "bubble" },
+  { name: "Money", shape: "coin", color: "green", mouth: false, botStyle: "gummy" },
   { name: "Kids", shape: "tower", color: "bubblegum", mouth: true, botStyle: "flat" },
-  { name: "Voice", shape: "drop", color: "aurora", mouth: false, botStyle: "bubble" },
+  { name: "Voice", shape: "drop", color: "aurora", mouth: false, botStyle: "gummy" },
 ];
 
 /** One made-up turn: the person asks, and the agent thinks, works, answers, and finishes. */

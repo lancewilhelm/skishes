@@ -41,7 +41,7 @@ describe("parseAvatar", () => {
 
   test("reads a glow that an older build offered as the palette that replaced it", () => {
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "sunset" })).toEqual({ kind: "bot", shape: "egg", color: "bubblegum" });
-    expect(parseAvatar({ kind: "bot", shape: "egg", color: "ember", style: "bubble" })).toEqual({ kind: "bot", shape: "egg", color: "marigold", style: "bubble" });
+    expect(parseAvatar({ kind: "bot", shape: "egg", color: "ember", style: "bubble" })).toEqual({ kind: "bot", shape: "egg", color: "marigold", style: "gummy" });
     expect(parseAvatar({ kind: "letters", text: "MP", color: "dusk" })).toEqual({ kind: "letters", text: "MP", color: "grape" });
   });
 
@@ -55,10 +55,10 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "ink", mouth: "yes" })).toBeNull();
   });
 
-  test("keeps both 3D styles and omits the flat default", () => {
+  test("reads legacy Bubble as Gummy and omits the Flat default", () => {
     const gummy = { kind: "bot", shape: "clover", color: "blue", style: "gummy", mouth: true };
     expect(parseAvatar(gummy)).toEqual(gummy);
-    expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "bubble" })).toEqual({ kind: "bot", shape: "drop", color: "blue", style: "bubble" });
+    expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "bubble", mouth: true })).toEqual({ kind: "bot", shape: "drop", color: "blue", style: "gummy", mouth: true });
     expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "flat" })).toEqual({ kind: "bot", shape: "drop", color: "blue" });
     expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "glass" })).toBeNull();
   });

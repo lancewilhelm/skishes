@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Share one 3D body between Flat and Gummy
+
+Flat and Gummy project the same solid so that the shape and face turn together in both
+styles. Flat uses one color and skips all shading. It uses the middle color of a glow and
+keeps the other colors for a later switch to Gummy. Gummy replaces Bubble in saved
+profiles because it preserves the glossy appearance. Flat remains the default.
+
 ## 2026-12-12. Add Gummy as an optional bot style
 
 Gummy uses the same SVG solids and animation loop as Bubble. A short shine, a pale rim,
