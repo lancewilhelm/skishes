@@ -758,7 +758,8 @@ point the host runs as a service on the owner's MacBook or Linux box.
    - Approval cards in a bot conversation have **Approve** and **Reject** buttons and also
      appear in the web app. Answering in either place settles both.
    - **Send scheduled task results** delivers the agent's finished scheduled tasks to the
-     bot's direct message. It is off by default.
+     bot's direct message. It is off by default. If a reply arrives before the platform
+     confirms the post, Skishes waits for the message ID so the reply continues the run.
    - Skishes ignores events that it already handled, reconnects with backoff, and resumes the
      Discord session. Turning a connection off, removing it, deleting its agent, or
      deleting its person closes its socket.

@@ -41,6 +41,8 @@ export class FakeDiscord extends FakeService {
   readonly interactionResponses = new Map<string, unknown>();
   /** Every REST call, as "METHOD /path". */
   readonly calls: string[] = [];
+  /** Hold the REST receipt after the Gateway has already shown a post. */
+  postReceipt: Promise<void> | null = null;
   resumes = 0;
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
   private readonly server: Server<SocketData>;
@@ -301,6 +303,7 @@ export class FakeDiscord extends FakeService {
       this.messages.push(message);
       // Discord echoes the bot's own messages through the Gateway.
       this.dispatch("MESSAGE_CREATE", messageEvent(message));
+      if (this.postReceipt) await this.postReceipt;
       return Response.json(messageEvent(message));
     }
     if ((match = path.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/)) && req.method === "PATCH") {

@@ -39,8 +39,9 @@ export type InboundEvent =
       userId: string;
       text: string;
       files: InboundFile[];
-      /** Conversation keys to try, in order, for the Skishes thread that this message continues. */
-      continues: string[];
+      /** An explicit reply takes precedence over the channel's latest conversation. */
+      replyKey: string | null;
+      latestKey: string | null;
       /** Keys that lead to this message's thread from now on. */
       binds: string[];
       /** Where the answer goes. */

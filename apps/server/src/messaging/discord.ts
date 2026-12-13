@@ -246,7 +246,8 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
         url: String(file.url),
       })),
       // A reply continues the replied-to answer's thread. Anything else continues the latest one.
-      continues: replyTo ? [`message:${replyTo}`, `dm:${channel}`] : [`dm:${channel}`],
+      replyKey: replyTo ? `message:${replyTo}` : null,
+      latestKey: `dm:${channel}`,
       binds: [`dm:${channel}`, `message:${data.id}`],
       reply: { channelId: channel, replyTo: String(data.id) },
     });

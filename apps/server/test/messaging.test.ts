@@ -395,6 +395,38 @@ describe("scheduled task results", () => {
     expect(continued).toHaveLength(1);
     expect(continued[0]!.thread.source).toBe("schedule");
   });
+
+  test("an early reply to a scheduled result takes precedence over the latest Discord chat", async () => {
+    const ctx = start();
+    const created = await linkDiscord(ctx);
+    const earlier = ctx.discord.sendDm(PERSON, "another conversation");
+    await finishedDiscordReply(ctx.discord, earlier.id);
+    await ctx.client.updateConnection(created.id, { deliverScheduled: true });
+    const task = await ctx.client.createScheduledTask("default", {
+      name: "Morning brief",
+      prompt: "Brief me.",
+      schedule: { type: "daily", timeOfDay: "05:30" },
+    });
+
+    // Discord can show a post and forward a reply before it returns the post's ID.
+    const receipt = Promise.withResolvers<void>();
+    ctx.discord.postReceipt = receipt.promise;
+    defer(() => receipt.resolve());
+    await ctx.client.runScheduledTask(task.id);
+    const delivered = await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.includes("Morning brief")));
+    const events = spyOn(ctx.app.store, "recordConnectionEvent");
+    defer(() => events.mockRestore());
+    const reply = ctx.discord.sendDm(PERSON, "tell me more", { replyTo: delivered.id });
+    await until(() => events.mock.calls.some(([, id]) => id === `message:${reply.id}`));
+    receipt.resolve();
+    await finishedDiscordReply(ctx.discord, reply.id);
+
+    const all = await threads(ctx.client);
+    expect(all).toHaveLength(2);
+    const run = all.find((thread) => thread.source === "schedule")!;
+    const details = await ctx.client.getThread(run.id);
+    expect(details.messages.some((m) => m.role === "user" && m.text === "tell me more")).toBe(true);
+  });
 });
 
 describe("stopping a bot", () => {

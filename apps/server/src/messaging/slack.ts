@@ -162,7 +162,8 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
         url: String(file.url_private_download ?? file.url_private),
       })),
       // A top-level message starts a new Skishes thread. A reply in a Slack thread continues its thread.
-      continues: event.thread_ts ? [`thread:${channel}:${root}`] : [],
+      replyKey: event.thread_ts ? `thread:${channel}:${root}` : null,
+      latestKey: null,
       binds: [`thread:${channel}:${root}`],
       reply: { channelId: channel, threadId: root },
     });
