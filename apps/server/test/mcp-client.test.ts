@@ -88,7 +88,7 @@ for (const era of ["modern", "legacy"] as const) {
       expect(tools).toEqual([firstTool, secondTool]);
       const result = await fixture.transport.call(target, "account", { account: "test" }, tools[0]?.inputSchema);
       expect(result).toEqual({ isError: false, data: {
-        text: "Fixture result", structuredContent: { account: "test" }, note: "Skishes omitted non-text MCP content.",
+        text: "Fixture result\n[Resource link] notes: https://mcp.example/notes", structuredContent: { account: "test" },
       } });
       const calls = fixture.requests.filter(({ method }) => method === "tools/call");
       expect(calls).toHaveLength(1);
@@ -179,7 +179,7 @@ test("reports tool and authentication errors without using the server's HTTP bod
 });
 
 test("bounds remote response size and tool output size", async () => {
-  const oversizedResponse = serveFixture({ override: () => new Response("x".repeat(1024 * 1024 + 1)) });
+  const oversizedResponse = serveFixture({ override: () => new Response("x".repeat(24 * 1024 * 1024 + 1)) });
   const oversizedOutput = serveFixture({ override: (_request, method, id) => method === "tools/call"
     ? Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", content: [{ type: "text", text: "x".repeat(65536) }] } })
     : undefined,
@@ -273,4 +273,175 @@ test("custom headers reject protocol headers, duplicates, and an Authorization h
   }
   expect(() => validateMcpHeaders(Array.from({ length: 9 }, (_, index) => ({ name: `X-${index}`, value: "v" })), false))
     .toThrow("Add at most eight custom headers.");
+});
+
+/** A 2025 server with sessions, which counts how often a client opens and ends one. */
+function serveSessionServer(options: { expireAfterFirst?: boolean; result?: Record<string, unknown> } = {}) {
+  const counts = { initialize: 0, deleted: 0, calls: 0 };
+  let current = "";
+  let expired = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method === "DELETE") {
+        counts.deleted += 1;
+        return new Response(null, { status: 204 });
+      }
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const message = await request.json() as { id?: unknown; method: string };
+      const id = message.id ?? null;
+      const rpc = (result: Record<string, unknown>, headers: Record<string, string> = {}) =>
+        Response.json({ jsonrpc: "2.0", id, result }, { headers });
+      if (message.method === "server/discover") return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+      if (message.method === "initialize") {
+        counts.initialize += 1;
+        current = `session-${counts.initialize}`;
+        return rpc({ protocolVersion: "2025-11-25", serverInfo, capabilities: { tools: {} } }, { "mcp-session-id": current });
+      }
+      if (request.headers.get("mcp-session-id") !== current || expired) {
+        expired = false;
+        return new Response(null, { status: 404 });
+      }
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (message.method === "tools/list") return rpc({ tools: [secondTool] });
+      if (message.method === "tools/call") {
+        counts.calls += 1;
+        if (options.expireAfterFirst && counts.calls === 1) expired = true;
+        return rpc(options.result ?? { content: [{ type: "text", text: "done" }] });
+      }
+      return new Response(null, { status: 400 });
+    },
+  });
+  const transport = (idleMs?: number) => createMcpTransport({
+    ...(idleMs ? { idleMs } : {}),
+    fetch: (address, init) => fetch(new URL(new URL(String(address)).pathname, server.url), init),
+  });
+  return { counts, transport, close: () => server.stop(true) };
+}
+
+test("a session key keeps one session between requests and ends it after the idle time", async () => {
+  const fixture = serveSessionServer();
+  try {
+    const once = fixture.transport();
+    await once.list({ endpoint });
+    await once.list({ endpoint });
+    expect(fixture.counts).toMatchObject({ initialize: 2, deleted: 2 });
+
+    const kept = fixture.transport(50);
+    const keyed = { endpoint, sessionKey: "person:connection" };
+    await kept.list(keyed);
+    await kept.call(keyed, "find", {});
+    await kept.list(keyed);
+    expect(fixture.counts).toMatchObject({ initialize: 3, deleted: 2 });
+    await Bun.sleep(150);
+    expect(fixture.counts.deleted).toBe(3);
+    // New credentials open a new session.
+    await kept.list(keyed);
+    await kept.list({ ...keyed, headers: { "X-Key": "other" } });
+    expect(fixture.counts.initialize).toBe(5);
+    await kept.closeAll?.();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("an expired session on the server is opened again once", async () => {
+  const fixture = serveSessionServer({ expireAfterFirst: true });
+  try {
+    const transport = fixture.transport();
+    const keyed = { endpoint, sessionKey: "person:connection" };
+    await transport.call(keyed, "find", {});
+    expect((await transport.call(keyed, "find", {})).data).toEqual({ text: "done" });
+    expect(fixture.counts).toMatchObject({ initialize: 2, calls: 2 });
+    await transport.closeAll?.();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("images, audio, and binary resources become attachments, and text resources stay text", async () => {
+  const png = Buffer.from("fake-png-bytes").toString("base64");
+  const fixture = serveSessionServer({ result: { content: [
+    { type: "text", text: "Here is the chart." },
+    { type: "image", data: png, mimeType: "image/png" },
+    { type: "audio", data: Buffer.from("fake-audio").toString("base64"), mimeType: "audio/wav" },
+    { type: "resource", resource: { uri: "file:///reports/q3.pdf", mimeType: "application/pdf", blob: Buffer.from("%PDF").toString("base64") } },
+    { type: "resource", resource: { uri: "notes://today", text: "Buy milk." } },
+  ] } });
+  try {
+    const result = await fixture.transport().call({ endpoint }, "find", {});
+    expect(result.data).toEqual({ text: "Here is the chart.\n[Resource notes://today]\nBuy milk." });
+    expect(result.attachments?.map(({ name, mimeType, bytes }) => [name, mimeType, Buffer.from(bytes).toString()])).toEqual([
+      ["mcp-image-2.png", "image/png", "fake-png-bytes"],
+      ["mcp-audio-3.wav", "audio/wav", "fake-audio"],
+      ["q3.pdf", "application/pdf", "%PDF"],
+    ]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+/** A 2024 server that speaks only HTTP+SSE: a GET stream that names a message URL. */
+function serveSseServer() {
+  const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
+  const seen: string[] = [];
+  const encoder = new TextEncoder();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      seen.push(`${request.method} ${url.pathname}`);
+      if (url.pathname === "/mcp" && request.method === "GET") {
+        const session = `sse-${streams.size + 1}`;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streams.set(session, controller);
+            controller.enqueue(encoder.encode(`event: endpoint\ndata: /messages?sessionId=${session}\n\n`));
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.pathname === "/mcp") return new Response(null, { status: 405 });
+      if (url.pathname === "/messages" && request.method === "POST") {
+        const stream = streams.get(url.searchParams.get("sessionId") ?? "");
+        if (!stream) return new Response(null, { status: 404 });
+        const message = await request.json() as { id?: unknown; method: string };
+        const send = (result: Record<string, unknown>) =>
+          stream.enqueue(encoder.encode(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n\n`));
+        if (message.method === "initialize") send({ protocolVersion: "2024-11-05", serverInfo, capabilities: { tools: {} } });
+        if (message.method === "tools/list") send({ tools: [secondTool] });
+        if (message.method === "server/discover") {
+          stream.enqueue(encoder.encode(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } })}\n\n`));
+        }
+        return new Response(null, { status: 202 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+  const transport = createMcpTransport({ fetch: (address, init) => {
+    const url = new URL(String(address));
+    expect(url.origin).toBe("https://mcp.example");
+    return fetch(new URL(url.pathname + url.search, server.url), init);
+  } });
+  return { seen, transport, close: () => server.stop(true) };
+}
+
+test("a server that rejects Streamable HTTP is reached over the older SSE transport", async () => {
+  const fixture = serveSseServer();
+  try {
+    let detected: string | undefined;
+    const tools = await fixture.transport.list({ endpoint, detected: (kind) => { detected = kind; } });
+    expect(tools.map(({ name }) => name)).toEqual(["find"]);
+    expect(detected).toBe("sse");
+    expect(fixture.seen[0]).toBe("POST /mcp");
+    expect(fixture.seen).toContain("GET /mcp");
+    fixture.seen.length = 0;
+    await fixture.transport.list({ endpoint, transport: "sse" });
+    expect(fixture.seen[0]).toBe("GET /mcp");
+  } finally {
+    await fixture.close();
+  }
 });

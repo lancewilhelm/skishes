@@ -149,6 +149,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
                 {connection.endpoint}
                 {connection.auth === "oauth" ? " · Signed in with OAuth" : connection.auth === "bearer" ? " · Bearer token" : ""}
                 {connection.headerNames.length > 0 && ` · Headers: ${connection.headerNames.join(", ")}`}
+                {connection.transport === "sse" && " · Older SSE transport"}
               </p>
               {signInLinks[connection.id] && (
                 <p className="field-note">

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -8,6 +9,7 @@ import {
   Client,
   InsufficientScopeError,
   SdkHttpError,
+  SSEClientTransport,
   StreamableHTTPClientTransport,
   UnauthorizedError,
   extractWWWAuthenticateParams,
@@ -15,7 +17,9 @@ import {
   type FetchLike,
   type CallToolResult,
   type RequestOptions,
+  type Transport,
 } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { resolvePublicAddress } from "../command-proxy.ts";
 import { VERSION } from "../config.ts";
 
@@ -26,6 +30,14 @@ export interface McpConnectionTarget {
   headers?: Record<string, string>;
   /** The host owner allows servers on loopback, a private network, or Tailscale. */
   allowLocal?: boolean;
+  /** Keeps one client session for this key between requests. */
+  sessionKey?: string;
+  /** The HTTP transport that worked before. Without it, Skishes tries Streamable HTTP, then SSE. */
+  transport?: "http" | "sse";
+  /** Learns which HTTP transport worked, when `transport` was not given. */
+  detected?: (transport: "http" | "sse") => void;
+  /** Starts the server as a command instead of reaching `endpoint`. */
+  stdio?: McpStdioCommand;
   signal?: AbortSignal;
   beforeSend?: () => void;
 }
@@ -38,7 +50,20 @@ export interface McpToolDefinition {
 
 export interface McpToolOutput {
   isError: boolean;
+  /** Text and structured content for the model. */
   data: Record<string, unknown>;
+  /** Images, audio, and binary resources from the result, for Skishes to attach to the reply. */
+  attachments?: McpAttachment[];
+}
+
+export interface McpAttachment {
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export interface McpCallOptions {
+  onProgress?: (progress: { progress: number; total?: number; message?: string }) => void;
 }
 
 export interface McpTransport {
@@ -48,7 +73,13 @@ export interface McpTransport {
     name: string,
     args: Record<string, unknown>,
     inputSchema?: Record<string, unknown>,
+    options?: McpCallOptions,
   ): Promise<McpToolOutput>;
+  /** Closes the session kept for a key, such as a removed connection's. */
+  close?(sessionKey: string): Promise<void>;
+  closeAll?(): Promise<void>;
+  /** Called when a server with a kept session says that its tools changed. */
+  onToolsChanged?: (sessionKey: string) => void;
 }
 
 export class McpClientError extends Error {
@@ -67,9 +98,19 @@ export class McpAuthRequiredError extends McpClientError {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+/** A call may take a minute without progress, and up to 10 minutes while the server reports progress. */
+const CALL_TIMEOUT_MS = 60_000;
+const MAX_CALL_MS = 10 * 60_000;
+const SESSION_IDLE_MS = 5 * 60_000;
 const SESSION_CLOSE_TIMEOUT_MS = 500;
 const MAX_REQUEST_BYTES = 128 * 1024;
-const MAX_RESPONSE_BYTES = 1024 * 1024;
+/** Enough for a result with a few images. Text for the model has its own, smaller limit. */
+const MAX_RESPONSE_BYTES = 24 * 1024 * 1024;
+/** A stream carries many messages over a session's life. */
+const MAX_STREAM_BYTES = 64 * 1024 * 1024;
+const MAX_ATTACHMENTS = 8;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACHMENTS_BYTES = 20 * 1024 * 1024;
 const MAX_TOOL_RESULT_BYTES = 64 * 1024;
 const MAX_TOOL_DESCRIPTION_CHARS = 2_000;
 const MAX_CATALOG_TOOLS = 128;
@@ -155,114 +196,272 @@ export function validateMcpHeaders(headers: Array<{ name: unknown; value: unknow
 
 type Fetch = (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
 
-export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
-  async function exchange<T>(
-    target: McpConnectionTarget,
-    operation: (client: Client, request: RequestOptions) => Promise<T>,
-  ): Promise<T> {
-    const url = new URL(validateMcpEndpoint(target.endpoint, target.allowLocal));
-    const token = target.token;
-    if (token && (token.length > 8_192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token))) {
-      throw new McpClientError("Enter a bearer token without spaces or other HTTP header characters.", 400);
-    }
-    const close = new AbortController();
-    const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const signal = AbortSignal.any(target.signal ? [target.signal, deadline, close.signal] : [deadline, close.signal]);
-    const budget = { remaining: MAX_RESPONSE_BYTES };
+/** Each request's own access check and error, carried into the fetch that sends it. */
+interface RequestContext {
+  authorize: () => void;
+  error?: unknown;
+}
+
+interface Session {
+  client: Client;
+  transport: Transport;
+  fingerprint: string;
+  busy: number;
+  idle?: ReturnType<typeof setTimeout>;
+  closed: boolean;
+}
+
+/** A stdio server: the command that starts it, already wrapped in its sandbox. */
+export interface McpStdioCommand {
+  argv: string[];
+  env: Record<string, string>;
+  cwd: string;
+  /** Receives the server's error output, for the person to read in Settings. */
+  onStderr?: (text: string) => void;
+}
+
+/**
+ * Creates the client that talks to MCP servers. A target with a `sessionKey` keeps its client
+ * session between requests and closes it after five idle minutes, which keeps a stdio server's
+ * process and an older server's session alive. A target without one gets a session for one request.
+ */
+export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number }): McpTransport {
+  const sessions = new Map<string, Session>();
+  const opening = new Map<string, Promise<Session>>();
+  const context = new AsyncLocalStorage<RequestContext>();
+  const idleMs = options?.idleMs ?? SESSION_IDLE_MS;
+  const api: McpTransport = { list, call, close, closeAll };
+
+  function fingerprintOf(target: McpConnectionTarget): string {
+    return JSON.stringify([target.endpoint, target.token ?? null, target.headers ?? {}, target.allowLocal === true,
+      target.transport ?? null, target.stdio ? [target.stdio.argv, target.stdio.env, target.stdio.cwd] : null]);
+  }
+
+  function guardedFetch(target: McpConnectionTarget, url: URL, sameOriginOnly: boolean): FetchLike {
     let pinnedAddress: Promise<string> | undefined;
-    let accessError: unknown;
-    let networkError: McpClientError | undefined;
-    function failRequest(message: string, status?: number): never {
-      networkError = new McpClientError(message, status);
-      throw networkError;
-    }
-    function authorize() {
-      signal.throwIfAborted();
-      try {
-        target.beforeSend?.();
-      } catch (error) {
-        accessError = error;
+    return async (destination, init) => {
+      // Streams read the body later, so keep this request's context for errors found then.
+      const state = context.getStore();
+      const fail = (message: string, status?: number): never => {
+        const error = new McpClientError(message, status);
+        if (state) state.error = error;
+        throw error;
+      };
+      const authorize = () => state?.authorize();
+      const address = new URL(destination instanceof Request ? destination.url : String(destination));
+      if (sameOriginOnly ? address.origin !== url.origin : address.href !== url.href) {
+        fail("The server tried to change to a different MCP endpoint.");
+      }
+      if (typeof init?.body === "string" && Buffer.byteLength(init.body) > MAX_REQUEST_BYTES) {
+        fail("The MCP request is too large to send.", 400);
+      }
+      const signals = init?.signal ? [init.signal] : [];
+      if (init?.method === "DELETE") signals.push(AbortSignal.timeout(SESSION_CLOSE_TIMEOUT_MS));
+      const request: RequestInit = { ...init, redirect: "manual", ...(signals.length ? { signal: AbortSignal.any(signals) } : {}) };
+      authorize();
+      let response: Response;
+      if (options?.fetch) {
+        response = await options.fetch(address, request);
+      } else {
+        pinnedAddress ??= resolveMcpAddress(url, target.allowLocal === true);
+        const pinned = await pinnedAddress.catch((error) =>
+          fail(error instanceof McpClientError ? error.message : "The MCP endpoint must resolve to a reachable public address.", 400));
+        authorize();
+        response = await fetchPinned(address, pinned, request);
+      }
+      if (response.status >= 300 && response.status < 400) {
+        void response.body?.cancel().catch(() => {});
+        fail("The MCP endpoint redirects. Use its final URL.", 400);
+      }
+      if (response.status === 401) {
+        void response.body?.cancel().catch(() => {});
+        const challenge = extractWWWAuthenticateParams(response);
+        const error = new McpAuthRequiredError(challenge.resourceMetadataUrl?.href, challenge.scope);
+        if (state) state.error = error;
         throw error;
       }
-    }
+      const stream = response.headers.get("content-type")?.includes("text/event-stream");
+      return boundedResponse(response, { remaining: stream ? MAX_STREAM_BYTES : MAX_RESPONSE_BYTES }, fail);
+    };
+  }
 
-    const transport = new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { ...target.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, redirect: "manual" },
-      onInsufficientScope: "throw",
-      reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
-      async fetch(destination, init) {
-        if (new URL(destination).href !== url.href) {
-          failRequest("The server tried to change to a different MCP endpoint.");
-        }
-        if (typeof init?.body === "string" && Buffer.byteLength(init.body) > MAX_REQUEST_BYTES) {
-          failRequest("The MCP request is too large to send.", 400);
-        }
-        const signals = init?.signal ? [signal, init.signal] : [signal];
-        if (init?.method === "DELETE") signals.push(AbortSignal.timeout(SESSION_CLOSE_TIMEOUT_MS));
-        const request: RequestInit = { ...init, redirect: "manual", signal: AbortSignal.any(signals) };
-        authorize();
-        let response: Response;
-        if (options?.fetch) {
-          response = await options.fetch(url, request);
-        } else {
-          pinnedAddress ??= resolveMcpAddress(url, target.allowLocal === true).catch((error) =>
-            failRequest(error instanceof McpClientError ? error.message : "The MCP endpoint must resolve to a reachable public address.", 400));
-          const address = await pinnedAddress;
-          authorize();
-          response = await fetchPinned(url, address, request);
-        }
-        if (response.status >= 300 && response.status < 400) {
-          void response.body?.cancel().catch(() => {});
-          failRequest("The MCP endpoint redirects. Use its final URL.", 400);
-        }
-        if (response.status === 401) {
-          void response.body?.cancel().catch(() => {});
-          const challenge = extractWWWAuthenticateParams(response);
-          networkError = new McpAuthRequiredError(challenge.resourceMetadataUrl?.href, challenge.scope);
-          throw networkError;
-        }
-        return boundedResponse(response, budget, failRequest);
-      },
-    });
-    const client = new Client({ name: "Skishes", version: VERSION }, {
+  function createClient(key: string | undefined): Client {
+    return new Client({ name: "Skishes", version: VERSION }, {
       logger: {},
       inputRequired: { autoFulfill: false },
       versionNegotiation: { mode: "auto" },
       listMaxPages: MAX_TOOL_PAGES,
+      ...(key ? { listChanged: { tools: { autoRefresh: false, onChanged: () => api.onToolsChanged?.(key) } } } : {}),
     });
-    const request = { signal, timeout: REQUEST_TIMEOUT_MS };
-    try {
-      authorize();
-      await client.connect(transport, request);
-      const result = await operation(client, request);
-      if (accessError !== undefined) throw accessError;
-      if (networkError) throw networkError;
-      return result;
-    } catch (error) {
-      if (accessError !== undefined) throw accessError;
-      if (networkError) throw networkError;
-      if (error instanceof McpClientError) throw error;
-      if (target.signal?.aborted) throw new McpClientError("The MCP request was cancelled.", 409);
-      if (deadline.aborted) throw new McpClientError("The MCP request timed out.", 504);
-      if (error instanceof UnauthorizedError || (error instanceof SdkHttpError && error.status === 401)) {
-        throw new McpAuthRequiredError();
-      }
-      if (error instanceof InsufficientScopeError || (error instanceof SdkHttpError && error.status === 403)) {
-        throw new McpClientError("The MCP server denied access to this request.", 403);
-      }
-      if (error instanceof SdkHttpError && error.status === 404) {
-        throw new McpClientError("The MCP endpoint or session is unavailable.", 404);
-      }
-      throw new McpClientError("The server did not complete the MCP request.");
-    } finally {
-      if (transport.sessionId && !signal.aborted) await transport.terminateSession().catch(() => {});
-      close.abort();
-      await client.close();
-    }
   }
 
-  return {
-    list: (target) => exchange(target, async (client, request) => {
+  function httpTransport(target: McpConnectionTarget, url: URL, kind: "http" | "sse"): Transport {
+    const headers = { ...target.headers, ...(target.token ? { Authorization: `Bearer ${target.token}` } : {}) };
+    if (kind === "sse") {
+      return new SSEClientTransport(url, {
+        requestInit: { headers, redirect: "manual" },
+        eventSourceInit: { fetch: guardedFetch(target, url, true) } as EventSourceInit,
+        fetch: guardedFetch(target, url, true),
+        redirectPolicy: "same-origin",
+      });
+    }
+    return new StreamableHTTPClientTransport(url, {
+      requestInit: { headers, redirect: "manual" },
+      onInsufficientScope: "throw",
+      reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
+      fetch: guardedFetch(target, url, false),
+    });
+  }
+
+  async function connect(target: McpConnectionTarget, key: string | undefined, request: RequestOptions): Promise<Session> {
+    const fingerprint = fingerprintOf(target);
+    if (target.stdio) {
+      const { argv, env, cwd, onStderr } = target.stdio;
+      const transport = new StdioClientTransport({ command: argv[0]!, args: argv.slice(1), env, cwd, stderr: "pipe", maxBufferSize: MAX_STREAM_BYTES });
+      transport.stderr?.on("data", (chunk: Buffer) => onStderr?.(chunk.toString("utf8")));
+      const client = createClient(key);
+      try {
+        await client.connect(transport, request);
+      } catch (error) {
+        await client.close().catch(() => {});
+        throw error;
+      }
+      return { client, transport, fingerprint, busy: 0, closed: false };
+    }
+    const url = new URL(validateMcpEndpoint(target.endpoint, target.allowLocal));
+    if (target.token && (target.token.length > 8_192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(target.token))) {
+      throw new McpClientError("Enter a bearer token without spaces or other HTTP header characters.", 400);
+    }
+    const kinds: Array<"http" | "sse"> = target.transport ? [target.transport] : ["http", "sse"];
+    let lastError: unknown;
+    for (const kind of kinds) {
+      const transport = httpTransport(target, url, kind);
+      const client = createClient(key);
+      try {
+        await client.connect(transport, request);
+        if (!target.transport) target.detected?.(kind);
+        return { client, transport, fingerprint, busy: 0, closed: false };
+      } catch (error) {
+        await client.close().catch(() => {});
+        lastError = context.getStore()?.error ?? error;
+        // Only a server that rejects Streamable HTTP outright gets the older SSE transport.
+        if (kind !== "http" || !rejectsStreamableHttp(lastError)) throw lastError;
+        const current = context.getStore();
+        if (current) current.error = undefined;
+      }
+    }
+    throw lastError;
+  }
+
+  async function end(session: Session): Promise<void> {
+    if (session.closed) return;
+    session.closed = true;
+    clearTimeout(session.idle);
+    const transport = session.transport;
+    if (transport instanceof StreamableHTTPClientTransport && transport.sessionId) {
+      await transport.terminateSession().catch(() => {});
+    }
+    await session.client.close().catch(() => {});
+  }
+
+  async function close(key: string): Promise<void> {
+    const session = sessions.get(key);
+    sessions.delete(key);
+    if (session) await end(session);
+  }
+
+  async function closeAll(): Promise<void> {
+    const all = [...sessions.values()];
+    sessions.clear();
+    await Promise.all(all.map(end));
+  }
+
+  async function session(target: McpConnectionTarget, request: RequestOptions): Promise<{ session: Session; reused: boolean }> {
+    const key = target.sessionKey;
+    if (!key) return { session: await connect(target, undefined, request), reused: false };
+    const existing = sessions.get(key);
+    if (existing && !existing.closed && existing.fingerprint === fingerprintOf(target)) return { session: existing, reused: true };
+    if (existing) await close(key);
+    // Requests that arrive together share one new session.
+    let pending = opening.get(key);
+    if (!pending) {
+      pending = connect(target, key, request).finally(() => opening.delete(key));
+      opening.set(key, pending);
+    }
+    const opened = await pending;
+    if (!sessions.has(key) && !opened.closed) {
+      sessions.set(key, opened);
+      opened.client.onclose = () => {
+        if (sessions.get(key) === opened) sessions.delete(key);
+        opened.closed = true;
+      };
+    }
+    return { session: opened, reused: false };
+  }
+
+  async function run<T>(target: McpConnectionTarget, timeoutMs: number,
+    operation: (client: Client, request: RequestOptions) => Promise<T>, extra: Partial<RequestOptions> = {}): Promise<T> {
+    const deadline = AbortSignal.timeout(timeoutMs + REQUEST_TIMEOUT_MS);
+    const signal = target.signal ? AbortSignal.any([target.signal, deadline]) : deadline;
+    const authorize = () => {
+      signal.throwIfAborted();
+      target.beforeSend?.();
+    };
+    const request: RequestOptions = { signal, timeout: timeoutMs, ...extra };
+    const attempt = async (retry: boolean): Promise<T> => {
+      const state: RequestContext = {
+        authorize: () => {
+          try {
+            authorize();
+          } catch (error) {
+            state.error = error;
+            throw error;
+          }
+        },
+      };
+      return context.run(state, async () => {
+        let opened: { session: Session; reused: boolean } | undefined;
+        try {
+          state.authorize();
+          opened = await session(target, { signal, timeout: REQUEST_TIMEOUT_MS });
+          opened.session.busy += 1;
+          clearTimeout(opened.session.idle);
+          state.authorize();
+          const result = await operation(opened.session.client, request);
+          if (state.error) throw state.error;
+          return result;
+        } catch (error) {
+          const cause = state.error ?? error;
+          // A reused session may have expired on the server. Open a new one once.
+          if (retry && opened?.reused && sessionGone(cause) && target.sessionKey) {
+            await close(target.sessionKey);
+            return attempt(false);
+          }
+          // Access checks and Skishes' own network errors keep their messages.
+          if (state.error) throw state.error;
+          throw mapError(cause, target, deadline);
+        } finally {
+          if (opened) {
+            const current = opened.session;
+            current.busy -= 1;
+            if (!target.sessionKey) {
+              await end(current);
+            } else if (current.busy === 0 && !current.closed) {
+              clearTimeout(current.idle);
+              current.idle = setTimeout(() => {
+                if (sessions.get(target.sessionKey!) === current && current.busy === 0) void close(target.sessionKey!);
+              }, idleMs);
+              current.idle.unref?.();
+            }
+          }
+        }
+      });
+    };
+    return attempt(true);
+  }
+
+  async function list(target: McpConnectionTarget): Promise<McpToolDefinition[]> {
+    return run(target, REQUEST_TIMEOUT_MS, async (client, request) => {
       const { tools } = await client.listTools(undefined, request);
       if (tools.length > MAX_CATALOG_TOOLS) throw new McpClientError("The MCP server returned too many tools.");
       const names = new Set<string>();
@@ -275,20 +474,57 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
       });
       checkForSecrets(catalog, secretsOf(target));
       return catalog;
-    }),
-    call: (target, name, args, inputSchema) => exchange(target, async (client, request) => {
-      // Passing the approved definition enables modern parameter headers and prevents the SDK from
-      // automatically refreshing a changed definition and retrying the call.
-      const definition = specTypeSchemas.Tool["~standard"].validate({ name, inputSchema: inputSchema ?? { type: "object" } });
-      if (definition.issues) throw new McpClientError("The MCP tool definition is invalid.");
+    });
+  }
+
+  async function call(target: McpConnectionTarget, name: string, args: Record<string, unknown>,
+    inputSchema?: Record<string, unknown>, callOptions?: McpCallOptions): Promise<McpToolOutput> {
+    // Passing the approved definition enables modern parameter headers and prevents the SDK from
+    // automatically refreshing a changed definition and retrying the call.
+    const definition = specTypeSchemas.Tool["~standard"].validate({ name, inputSchema: inputSchema ?? { type: "object" } });
+    if (definition.issues) throw new McpClientError("The MCP tool definition is invalid.");
+    return run(target, CALL_TIMEOUT_MS, async (client, request) => {
       const result = await client.callTool({ name, arguments: args }, { ...request, toolDefinition: definition.value });
       const output = normalizeResult(result);
-      if (Buffer.byteLength(checkForSecrets(output, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
+      if (Buffer.byteLength(checkForSecrets(output.data, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
         throw new McpClientError("The MCP tool result is too large to show.");
       }
       return output;
-    }),
-  };
+    }, {
+      resetTimeoutOnProgress: true,
+      maxTotalTimeout: MAX_CALL_MS,
+      onprogress: (progress) => callOptions?.onProgress?.(progress),
+    });
+  }
+
+  return api;
+}
+
+/** The server answered the first Streamable HTTP request with 400, 404, or 405, as a 2024 SSE server does. */
+function rejectsStreamableHttp(error: unknown): boolean {
+  return error instanceof SdkHttpError && (error.status === 400 || error.status === 404 || error.status === 405);
+}
+
+function sessionGone(error: unknown): boolean {
+  return (error instanceof SdkHttpError && error.status === 404) || (error instanceof Error && /closed|not connected/i.test(error.message));
+}
+
+function mapError(error: unknown, target: McpConnectionTarget, deadline: AbortSignal): unknown {
+  if (error instanceof McpClientError) return error;
+  if (target.signal?.aborted) return new McpClientError("The MCP request was cancelled.", 409);
+  if (deadline.aborted || (error instanceof Error && /timed out|timeout/i.test(error.message))) {
+    return new McpClientError("The MCP request timed out.", 504);
+  }
+  if (error instanceof UnauthorizedError || (error instanceof SdkHttpError && error.status === 401)) return new McpAuthRequiredError();
+  if (error instanceof InsufficientScopeError || (error instanceof SdkHttpError && error.status === 403)) {
+    return new McpClientError("The MCP server denied access to this request.", 403);
+  }
+  if (error instanceof SdkHttpError && error.status === 404) return new McpClientError("The MCP endpoint or session is unavailable.", 404);
+  if (target.stdio) {
+    const detail = error instanceof Error && error.message ? ` ${error.message.slice(0, 200)}` : "";
+    return new McpClientError(`The MCP server command did not complete the request.${detail}`);
+  }
+  return new McpClientError("The server did not complete the MCP request.");
 }
 
 /**
@@ -343,16 +579,58 @@ function checkForSecrets(value: unknown, secrets: string[]): string {
 }
 
 function normalizeResult(result: CallToolResult): McpToolOutput {
-  const text = result.content?.flatMap((item) => item.type === "text" ? [item.text] : []) ?? [];
-  const omitted = (result.content?.length ?? 0) - text.length;
+  const text: string[] = [];
+  const attachments: McpAttachment[] = [];
+  let attachedBytes = 0;
+  let omitted = 0;
+  const attach = (data: string, mimeType: string, name: string) => {
+    const bytes = new Uint8Array(Buffer.from(data, "base64"));
+    if (attachments.length >= MAX_ATTACHMENTS || bytes.byteLength > MAX_ATTACHMENT_BYTES || attachedBytes + bytes.byteLength > MAX_ATTACHMENTS_BYTES) {
+      omitted += 1;
+      return;
+    }
+    attachedBytes += bytes.byteLength;
+    attachments.push({ name, mimeType, bytes });
+  };
+  for (const [index, item] of (result.content ?? []).entries()) {
+    if (item.type === "text") {
+      text.push(item.text);
+    } else if (item.type === "image" || item.type === "audio") {
+      attach(item.data, item.mimeType, `mcp-${item.type}-${index + 1}.${extensionFor(item.mimeType)}`);
+    } else if (item.type === "resource_link") {
+      text.push(`[Resource link] ${item.name}: ${item.uri}`);
+    } else if (item.type === "resource") {
+      const resource = item.resource;
+      if ("text" in resource && typeof resource.text === "string") {
+        text.push(`[Resource ${resource.uri}]\n${resource.text}`);
+      } else if ("blob" in resource && typeof resource.blob === "string") {
+        const mimeType = resource.mimeType ?? "application/octet-stream";
+        const base = resource.uri.split(/[/?#]/).filter(Boolean).at(-1)?.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80);
+        attach(resource.blob, mimeType, base || `mcp-resource-${index + 1}.${extensionFor(mimeType)}`);
+      } else {
+        omitted += 1;
+      }
+    } else {
+      omitted += 1;
+    }
+  }
   return {
     isError: result.isError === true,
     data: {
       ...(text.length > 0 ? { text: text.join("\n") } : {}),
       ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
-      ...(omitted > 0 ? { note: "Skishes omitted non-text MCP content." } : {}),
+      ...(omitted > 0 ? { note: `Skishes omitted ${omitted} MCP content ${omitted === 1 ? "item" : "items"} that it cannot show or that are too large.` } : {}),
     },
+    ...(attachments.length ? { attachments } : {}),
   };
+}
+
+function extensionFor(mimeType: string): string {
+  const known: Record<string, string> = {
+    "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg",
+    "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/webm": "webm", "application/pdf": "pdf",
+  };
+  return known[mimeType] ?? "bin";
 }
 
 function boundedResponse(response: Response, budget: { remaining: number }, fail: (message: string) => never): Response {

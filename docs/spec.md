@@ -203,7 +203,17 @@ registration or a client that the person enters, PKCE, and refresh) and returns 
 Every request goes to a public HTTPS address, unless the host owner turns on **Allow local
 MCP servers**, which also admits HTTP or HTTPS on loopback, private networks, and
 Tailscale's CGNAT range. A connection may send up to eight custom headers, whose values are
-stored with its other credentials. Skishes uses the host secret store for tokens and keeps
+stored with its other credentials.
+
+Skishes keeps one client session for each person's connection, closes it after five idle
+minutes, and opens a new one once if the server expired it. A call may run for a minute
+without progress and for up to 10 minutes while the server reports progress. When a server
+with an open session says that its tools changed, Skishes refreshes the connection. Images,
+audio, and binary resources in a result (up to eight files and 20 MB) become attachments on
+the reply, and text resources and resource links reach the model as text. A server that
+answers the first Streamable HTTP request with 400, 404, or 405 is tried over the 2024
+HTTP+SSE transport, whose message URL must share the server's origin, and Skishes remembers
+the transport that worked. Skishes uses the host secret store for tokens and keeps
 them outside the model, agent workspace, and command environment. Direct chat in Skishes is the supported
 entry point. See [MCP servers](agents.md#mcp-servers) for setup.
 
@@ -1616,13 +1626,13 @@ or a command's environment other than the server's own.
    loopback, a private network, or a Tailscale (CGNAT) address. Skishes still dials the
    address that it checked. A connection may send up to eight custom headers, such as
    `X-API-Key`, whose values are stored like tokens.
-3. **Lasting sessions and richer results.** Skishes keeps one client session for each
+3. **Lasting sessions and richer results.** Done. Skishes keeps one client session for each
    connection and closes it after five idle minutes. A call can run for up to 10 minutes
    while the server reports progress. A tool-list change from the server refreshes the
    connection, which removes grants for changed tools. Images and audio in a result become
    attachments on the reply, and resource links and embedded text resources come through as
    text.
-4. **The older HTTP+SSE transport.** When a server rejects Streamable HTTP, Skishes tries
+4. **The older HTTP+SSE transport.** Done. When a server rejects Streamable HTTP, Skishes tries
    the 2024 SSE transport at the same URL and remembers which transport worked. The SSE
    message endpoint must have the same origin as the server URL.
 5. **Command (stdio) servers.** A host setting, **Allow command MCP servers**, starts off.

@@ -17,6 +17,8 @@ export interface McpConnectionSummary {
   signInRequired: boolean;
   /** The names of the custom headers that Skishes sends. Their values stay secret. */
   headerNames: string[];
+  /** How Skishes reaches the server: Streamable HTTP, the older HTTP+SSE transport, or a command. */
+  transport: "http" | "sse" | "stdio";
   tools: McpToolSummary[];
 }
 

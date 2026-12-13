@@ -34,6 +34,7 @@ interface ConnectionRow {
   authenticated: number;
   auth: McpAuthKind;
   sign_in_required: number;
+  transport: "http" | "sse" | "stdio";
   config: string;
   tools: string;
   revision: number;
@@ -46,7 +47,7 @@ interface ConnectionConfig {
 }
 
 type SignIn =
-  | { kind: "new"; id: string; name: string; headers: Record<string, string> }
+  | { kind: "new"; id: string; name: string; headers: Record<string, string>; transport: "http" | "sse" }
   | { kind: "again"; id: string; revision: number };
 
 export const MCP_OAUTH_CALLBACK_PATH = "/api/integrations/mcp/oauth/callback";
@@ -70,6 +71,22 @@ export class McpConnections {
     private readonly options: { oauthFetch: FetchLike; getServerOrigin: () => string },
   ) {
     this.oauth = new McpOAuth(options.oauthFetch);
+    transport.onToolsChanged = (key) => this.toolsChanged(key);
+  }
+
+  private readonly changing = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /** A server said that its tools changed. Refresh once things settle, which revokes changed grants. */
+  private toolsChanged(key: string): void {
+    clearTimeout(this.changing.get(key));
+    const timer = setTimeout(() => {
+      this.changing.delete(key);
+      const [personId, id] = key.split(":") as [string, string];
+      if (!this.findConnection(personId, id)) return;
+      void this.refresh(personId, id).catch(() => {});
+    }, 1_000);
+    timer.unref?.();
+    this.changing.set(key, timer);
   }
 
   hostEnabled(): boolean {
@@ -84,6 +101,7 @@ export class McpConnections {
 
   setHostEnabled(enabled: boolean): void {
     this.setHostSetting("mcp_client", enabled);
+    if (!enabled) void this.transport.closeAll?.();
   }
 
   /** Whether servers on this computer, a private network, or Tailscale may be connected and used. */
@@ -93,6 +111,7 @@ export class McpConnections {
 
   setLocalAllowed(allowed: boolean): void {
     this.setHostSetting("mcp_local", allowed);
+    if (!allowed) void this.transport.closeAll?.();
   }
 
   private hostSetting(key: string): boolean {
@@ -159,12 +178,14 @@ export class McpConnections {
     const hasHeaders = Object.keys(headers).length > 0;
     const id = crypto.randomUUID();
     let disclosed: McpToolDefinition[];
+    let kind: "http" | "sse" = "http";
     try {
-      disclosed = await this.transport.list({ endpoint, token, headers, allowLocal, signal: options.signal, beforeSend });
+      disclosed = await this.transport.list({ endpoint, token, headers, allowLocal, signal: options.signal, beforeSend,
+        detected: (detected) => { kind = detected; } });
     } catch (error) {
       if (token || !(error instanceof McpAuthRequiredError)) throw error;
       beforeSend();
-      const signInUrl = await this.startSignIn(personId, endpoint, options.origin, { kind: "new", id, name, headers }, {
+      const signInUrl = await this.startSignIn(personId, endpoint, options.origin, { kind: "new", id, name, headers, transport: kind }, {
         ...(input.oauthClient ? { client: input.oauthClient } : {}),
         ...(error.resourceMetadataUrl ? { resourceMetadataUrl: error.resourceMetadataUrl } : {}),
         ...(error.scope ? { scope: error.scope } : {}),
@@ -172,7 +193,7 @@ export class McpConnections {
       return { status: "sign-in", connectionId: id, signInUrl };
     }
     beforeSend();
-    this.save(personId, { id, name, endpoint, auth: token ? "bearer" : "none", headers, tools: catalog(id, disclosed) },
+    this.save(personId, { id, name, endpoint, auth: token ? "bearer" : "none", headers, transport: kind, tools: catalog(id, disclosed) },
       token || hasHeaders ? { ...(token ? { token } : {}), ...(hasHeaders ? { headers } : {}) } : null);
     return { status: "connected", connection: summary(this.connection(personId, id)) };
   }
@@ -194,10 +215,11 @@ export class McpConnections {
     this.requireEnabled(personId);
     const token = accessTokenOf(credentials)!;
     if (payload.kind === "new") {
-      const { headers } = payload;
-      const disclosed = await this.transport.list({ endpoint, token, headers, allowLocal: this.localAllowed(), beforeSend: () => this.requireEnabled(personId) });
+      const { headers, transport } = payload;
+      const disclosed = await this.transport.list({ endpoint, token, headers, transport, allowLocal: this.localAllowed(),
+        beforeSend: () => this.requireEnabled(personId) });
       this.requireEnabled(personId);
-      this.save(personId, { id: payload.id, name: payload.name, endpoint, auth: "oauth", headers, tools: catalog(payload.id, disclosed) },
+      this.save(personId, { id: payload.id, name: payload.name, endpoint, auth: "oauth", headers, transport, tools: catalog(payload.id, disclosed) },
         { oauth: credentials, ...(Object.keys(headers).length ? { headers } : {}) });
       return summary(this.connection(personId, payload.id));
     }
@@ -236,6 +258,7 @@ export class McpConnections {
   disconnect(personId: string, id: string): void {
     this.connection(personId, id);
     this.oauth.cancel((owner, payload) => owner === personId && payload.id === id);
+    void this.transport.close?.(sessionKey(personId, id));
     this.secrets.setMcpCredentials(personId, id, null);
     this.store.db.run("DELETE FROM mcp_connections WHERE person_id = ? AND id = ?", [personId, id]);
     this.changed(personId);
@@ -336,7 +359,14 @@ export class McpConnections {
       throw new McpClientError("A header value for this MCP connection is missing. Connect the server again.", 409);
     }
     const allowLocal = this.localAllowed();
-    const target = { endpoint: connection.endpoint, headers, allowLocal, ...options };
+    const target: McpConnectionTarget = {
+      endpoint: connection.endpoint,
+      headers,
+      allowLocal,
+      sessionKey: sessionKey(personId, connection.id),
+      ...(connection.transport !== "stdio" ? { transport: connection.transport } : {}),
+      ...options,
+    };
     if (!allowLocal) validateMcpEndpoint(connection.endpoint);
     if (connection.auth !== "oauth") return send({ ...target, token: this.token(personId, connection) });
     const first = await this.oauthCredentials(personId, connection, false);
@@ -395,14 +425,16 @@ export class McpConnections {
   }
 
   /** Saves a new connection with its credentials, removing the credentials if the row fails. */
-  private save(personId: string, row: { id: string; name: string; endpoint: string; auth: McpAuthKind; headers: Record<string, string>; tools: Tool[] },
+  private save(personId: string, row: {
+    id: string; name: string; endpoint: string; auth: McpAuthKind; headers: Record<string, string>; transport: "http" | "sse" | "stdio"; tools: Tool[];
+  },
     credentials: { token?: string; headers?: Record<string, string>; oauth?: McpOAuthCredentials } | null): void {
     if (credentials) this.secrets.setMcpCredentials(personId, row.id, credentials);
     const config: ConnectionConfig = Object.keys(row.headers).length ? { headerNames: Object.keys(row.headers) } : {};
     try {
-      this.store.db.run(`INSERT INTO mcp_connections (id, person_id, name, endpoint, authenticated, auth, config, tools)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [row.id, personId, row.name, row.endpoint, row.auth === "none" ? 0 : 1, row.auth,
-        JSON.stringify(config), JSON.stringify(row.tools)]);
+      this.store.db.run(`INSERT INTO mcp_connections (id, person_id, name, endpoint, authenticated, auth, transport, config, tools)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [row.id, personId, row.name, row.endpoint, row.auth === "none" ? 0 : 1, row.auth,
+        row.transport, JSON.stringify(config), JSON.stringify(row.tools)]);
     } catch (error) {
       if (credentials) this.secrets.setMcpCredentials(personId, row.id, null);
       throw error;
@@ -459,6 +491,10 @@ export function readMcpToolNames(raw: unknown): string[] {
   return raw;
 }
 
+function sessionKey(personId: string, connectionId: string): string {
+  return `${personId}:${connectionId}`;
+}
+
 function configOf(connection: ConnectionRow): ConnectionConfig {
   return JSON.parse(connection.config) as ConnectionConfig;
 }
@@ -497,6 +533,7 @@ function summary(row: ConnectionRow): McpConnectionSummary {
     auth: row.auth,
     signInRequired: row.sign_in_required === 1,
     headerNames: configOf(row).headerNames ?? [],
+    transport: row.transport,
     tools: toolsOf(row).map(({ name, description, alias }) => ({ name, description, alias })),
   };
 }

@@ -43,6 +43,12 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    `Headers: X-API-Key`, and the server log shows the key on every request. Grant the tool,
    send `fake mcp <alias> {}` in a new thread, and approve the call.
 
+8. **Sessions, images, and SSE.** Add a tool to the local server that returns an `image`
+   item, and run a second local server that speaks only the 2024 HTTP+SSE transport (a GET
+   stream that sends an `endpoint` event, and 405 for POST). Connect both. The SSE one shows
+   **Older SSE transport**. Call its tool twice: the server log shows one new GET stream for
+   both calls. Call the image tool: the reply shows the picture as an attachment.
+
 Save before-and-after accessibility snapshots for setup, grant, and call under
 `$SKISHES_VERIFY_RUN/evidence/mcp-client/`. Run `$V down` when finished. It preserves
 the fixture request log, which contains method names and synthetic account names.

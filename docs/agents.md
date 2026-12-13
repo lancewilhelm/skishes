@@ -299,8 +299,11 @@ again.
 
 Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
 grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
-Skishes chats. Skishes supports servers that use Streamable HTTP, without authentication, with a
-bearer token, with custom headers, or with OAuth. Skishes stores tokens with your
+Skishes chats. Skishes supports servers that use Streamable HTTP or the older HTTP+SSE transport
+(Settings marks those **Older SSE transport**), without authentication, with a bearer
+token, with custom headers, or with OAuth. Images, audio, and files that a tool returns
+appear as attachments on the agent's reply. A tool call may run for up to 10 minutes while
+the server reports progress. Skishes stores tokens with your
 account in its local secret store. A full-access agent runs as the host's OS
 user, which can read that store.
 
