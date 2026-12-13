@@ -36,6 +36,13 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    this before any restart. In chat, `fake mcp mcp_connect {"name":"Chat OAuth","endpoint":"https://mcp-oauth.example/mcp"}`
    with an empty token returns `sign_in_required` and the link.
 
+7. **Local servers and headers.** Run a small MCP server on `127.0.0.1` that requires an
+   `X-API-Key` header (any port; endpoints other than the two fixtures use the real client).
+   Add it with that header while **Allow local MCP servers** is off: the form says to enter an
+   HTTPS URL. Turn the switch on and connect again. The connection shows
+   `Headers: X-API-Key`, and the server log shows the key on every request. Grant the tool,
+   send `fake mcp <alias> {}` in a new thread, and approve the call.
+
 Save before-and-after accessibility snapshots for setup, grant, and call under
 `$SKISHES_VERIFY_RUN/evidence/mcp-client/`. Run `$V down` when finished. It preserves
 the fixture request log, which contains method names and synthetic account names.

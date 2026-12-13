@@ -287,10 +287,20 @@ callback URL `<your Skishes address>/api/integrations/mcp/oauth/callback`. Skish
 refreshes the access token on its own. If the server revokes the sign-in, the
 connection shows **Sign-in needed**. Click **Sign in again**, and your grants stay.
 
+Some servers want an API key in a header such as `X-API-Key` instead of a bearer token.
+Click **Add a custom header** in the form. You can add up to eight headers. Skishes
+stores their values like tokens and shows only the header names.
+
+To connect a server on the host, your local network, or Tailscale (for example
+`http://127.0.0.1:8080/mcp` or `http://192.168.1.20:3000/mcp`), the host owner first turns
+on **Allow local MCP servers** in **Settings → Integrations**. Plain HTTP is accepted only
+for those addresses. Turning the setting off stops every local connection until it is on
+again.
+
 Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
 grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
-Skishes chats. Skishes supports public HTTPS servers that use Streamable HTTP, without
-authentication, with a bearer token, or with OAuth. Skishes stores tokens with your
+Skishes chats. Skishes supports servers that use Streamable HTTP, without authentication, with a
+bearer token, with custom headers, or with OAuth. Skishes stores tokens with your
 account in its local secret store. A full-access agent runs as the host's OS
 user, which can read that store.
 

@@ -635,7 +635,7 @@ const SKISHES_TOOLS = [
     description: "Help the person connect to an existing MCP server over HTTPS. Ask for its URL if needed. Skishes shows the person the destination and a private token field before it connects. Ask the person to enter a token only in that field. If the server uses OAuth, leave the field empty and Skishes returns a sign-in link for the person. On success, use the returned tool names to suggest access for this agent.",
     inputSchema: objectSchema(["name", "endpoint"], {
       name: { type: "string", description: "A short name for the connection." },
-      endpoint: { type: "string", description: "The server's public HTTPS MCP endpoint URL." },
+      endpoint: { type: "string", description: "The server's MCP endpoint URL. It must use HTTPS, unless the host owner allows local servers." },
     }),
   },
   {
@@ -1344,7 +1344,7 @@ export class SkishesTools {
     const mcp = this.deps.mcpConnections;
     if (!mcp) throw new ToolInputError("MCP is unavailable.");
     mcp.requireChat(run);
-    const input = readMcpConnection({ name: args.name, endpoint: args.endpoint });
+    const input = readMcpConnection({ name: args.name, endpoint: args.endpoint }, mcp.localAllowed());
     const decision = await this.deps.requests.requestSecret(run, {
       toolName: "mcp_connect",
       title: `Connect ${input.name}`,

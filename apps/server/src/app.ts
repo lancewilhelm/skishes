@@ -139,7 +139,7 @@ export function createApp(options: AppOptions): App {
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
   const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus, {
-    oauthFetch: options.mcpOAuthFetch ?? createOAuthFetch(),
+    oauthFetch: options.mcpOAuthFetch ?? createOAuthFetch({ allowLocal: () => mcpConnections.localAllowed() }),
     getServerOrigin: () => getExternalOrigin() ?? "http://127.0.0.1:4280",
   });
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });

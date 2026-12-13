@@ -8873,3 +8873,16 @@ button.link {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.mcp-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+@media (max-width: 560px) {
+  .mcp-header-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

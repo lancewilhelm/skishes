@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolvePublicAddress } from "../src/command-proxy.ts";
-import { createMcpTransport, McpClientError, validateMcpEndpoint } from "../src/mcp/client.ts";
+import { createMcpTransport, McpClientError, validateMcpEndpoint, validateMcpHeaders } from "../src/mcp/client.ts";
 
 const endpoint = "https://mcp.example/mcp";
 const fixtureToken = "test-account-token";
@@ -153,7 +153,7 @@ test("rejects redirects and suppresses response bodies that echo a token", async
     : undefined,
   });
   try {
-    await expect(redirect.transport.list(target)).rejects.toMatchObject({ message: "The MCP endpoint redirects. Use its final HTTPS URL." });
+    await expect(redirect.transport.list(target)).rejects.toMatchObject({ message: "The MCP endpoint redirects. Use its final URL." });
     expect(redirect.requests).toHaveLength(1);
     await expect(echo.transport.call(target, "account", {})).rejects.toMatchObject({ message: "The MCP server returned private connection information." });
   } finally {
@@ -217,4 +217,60 @@ test("accepts only HTTPS endpoint URLs and excludes private addresses from the d
     await expect(resolvePublicAddress(new URL(`https://${address}/mcp`))).rejects.toThrow();
   }
   await expect(createMcpTransport().list({ endpoint: "https://127.0.0.1/mcp" })).rejects.toBeInstanceOf(McpClientError);
+});
+
+function serveLocalServer() {
+  const seen: Array<{ method: string; apiKey: string | null }> = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const message = await request.json() as { id?: unknown; method: string };
+      seen.push({ method: message.method, apiKey: request.headers.get("x-api-key") });
+      const reply = (result: Record<string, unknown>) => Response.json({ jsonrpc: "2.0", id: message.id ?? null, result: {
+        ...result, resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } } });
+      if (message.method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "private" });
+      if (message.method === "tools/list") return reply({ tools: [secondTool], ttlMs: 0, cacheScope: "private" });
+      return Response.json({ jsonrpc: "2.0", id: message.id ?? null, error: { code: -32601, message: "Method not found." } });
+    },
+  });
+  return { seen, endpoint: `http://127.0.0.1:${server.port}/mcp`, close: () => server.stop(true) };
+}
+
+test("local servers need the host owner's permission and then work over plain HTTP", async () => {
+  const local = serveLocalServer();
+  try {
+    const transport = createMcpTransport();
+    expect(() => validateMcpEndpoint(local.endpoint)).toThrow("Enter an HTTPS MCP URL");
+    await expect(transport.list({ endpoint: local.endpoint })).rejects.toMatchObject({ status: 400 });
+    const httpsLocal = local.endpoint.replace("http:", "https:");
+    await expect(transport.list({ endpoint: httpsLocal })).rejects.toMatchObject({ message: "The MCP endpoint must resolve to a reachable public address." });
+    expect(local.seen).toEqual([]);
+
+    const tools = await transport.list({ endpoint: local.endpoint, allowLocal: true, headers: { "X-API-Key": "local-key" } });
+    expect(tools.map(({ name }) => name)).toEqual(["find"]);
+    expect(local.seen.every(({ apiKey }) => apiKey === "local-key")).toBe(true);
+    // Plain HTTP must stay on this computer, a private network, or Tailscale.
+    await expect(transport.list({ endpoint: "http://1.1.1.1/mcp", allowLocal: true }))
+      .rejects.toMatchObject({ message: "A plain HTTP MCP URL must reach this computer, a private network, or Tailscale." });
+  } finally {
+    await local.close();
+  }
+});
+
+test("custom headers reject protocol headers, duplicates, and an Authorization header next to a token", () => {
+  expect(validateMcpHeaders([{ name: "X-API-Key", value: " key " }], false)).toEqual({ "X-API-Key": "key" });
+  for (const [headers, token, message] of [
+    [[{ name: "Host", value: "x" }], false, "Skishes sets the Host header itself."],
+    [[{ name: "Mcp-Session-Id", value: "x" }], false, "Skishes sets the Mcp-Session-Id header itself."],
+    [[{ name: "Authorization", value: "Token x" }], true, "Use either an access token or an Authorization header, not both."],
+    [[{ name: "X-Key", value: "a" }, { name: "x-key", value: "b" }], false, "Add the x-key header once."],
+    [[{ name: "X Key", value: "a" }], false, "Header names use letters, digits, and dashes, up to 64 characters."],
+    [[{ name: "X-Key", value: "a\r\nInjected: 1" }], false, "Enter a value for X-Key of up to 4 KB on one line."],
+  ] as const) {
+    expect(() => validateMcpHeaders([...headers], token)).toThrow(message);
+  }
+  expect(() => validateMcpHeaders(Array.from({ length: 9 }, (_, index) => ({ name: `X-${index}`, value: "v" })), false))
+    .toThrow("Add at most eight custom headers.");
 });

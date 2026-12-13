@@ -8,6 +8,7 @@ import {
   openSettings,
   refreshMcpConnection,
   saveMcpHostAccess,
+  saveMcpHostSettings,
   signInToMcp,
   useMcpSettings,
   useStore,
@@ -101,6 +102,21 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
           <span>Enable MCP for this host</span>
         </Switch>
       )}
+      {isOwner && settings.hostEnabled && (
+        <>
+          <Switch
+            label="Allow local MCP servers"
+            on={settings.localAllowed}
+            disabled={busy}
+            onChange={(allowed) => void change(() => saveMcpHostSettings({ localAllowed: allowed }))}
+          >
+            <span>Allow local MCP servers</span>
+          </Switch>
+          <p className="field-note">
+            Lets people connect servers on this computer, your local network, or Tailscale, including plain HTTP addresses.
+          </p>
+        </>
+      )}
 
       {!settings.hostEnabled && <p className="field-note">MCP connections are paused for this host.</p>}
       {settings.hostEnabled && !settings.personEnabled && (
@@ -132,6 +148,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
               <p className="field-note mcp-wrap">
                 {connection.endpoint}
                 {connection.auth === "oauth" ? " · Signed in with OAuth" : connection.auth === "bearer" ? " · Bearer token" : ""}
+                {connection.headerNames.length > 0 && ` · Headers: ${connection.headerNames.join(", ")}`}
               </p>
               {signInLinks[connection.id] && (
                 <p className="field-note">
@@ -178,6 +195,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
 
       {canConnect && (adding ? (
         <McpConnectionForm
+          localAllowed={settings.localAllowed}
           busy={busy}
           setBusy={setBusy}
           setError={setError}
@@ -195,7 +213,8 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function McpConnectionForm({ busy, setBusy, setError, connections, onDone }: {
+function McpConnectionForm({ localAllowed, busy, setBusy, setError, connections, onDone }: {
+  localAllowed: boolean;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   setError: (error: string | null) => void;
@@ -209,6 +228,8 @@ function McpConnectionForm({ busy, setBusy, setError, connections, onDone }: {
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [signIn, setSignIn] = useState<{ connectionId: string; url: string } | null>(null);
+  const [headers, setHeaders] = useState<Array<{ name: string; value: string }>>([]);
+  const filledHeaders = headers.filter((header) => header.name.trim() || header.value.trim());
 
   // Skishes saves the connection when the person finishes signing in, in the other tab.
   const signedIn = signIn ? connections.some((connection) => connection.id === signIn.connectionId) : false;
@@ -226,6 +247,7 @@ function McpConnectionForm({ busy, setBusy, setError, connections, onDone }: {
         name: name.trim(),
         endpoint: endpoint.trim(),
         ...(token.trim() ? { token: token.trim() } : {}),
+        ...(filledHeaders.length ? { headers: filledHeaders.map(({ name, value }) => ({ name: name.trim(), value: value.trim() })) } : {}),
         ...(showClient && clientId.trim() ? { oauthClientId: clientId.trim() } : {}),
         ...(showClient && clientId.trim() && clientSecret.trim() ? { oauthClientSecret: clientSecret.trim() } : {}),
       });
@@ -266,7 +288,7 @@ function McpConnectionForm({ busy, setBusy, setError, connections, onDone }: {
         <span className="secret-field-label">Server URL</span>
         <input
           type="url"
-          placeholder="https://example.com/mcp"
+          placeholder={localAllowed ? "https://example.com/mcp or http://192.168.1.20:8080/mcp" : "https://example.com/mcp"}
           value={endpoint}
           autoCapitalize="none"
           spellCheck={false}
@@ -286,6 +308,45 @@ function McpConnectionForm({ busy, setBusy, setError, connections, onDone }: {
         />
       </label>
       <p className="field-note">Leave the token empty for a server that uses OAuth. Skishes then opens its sign-in page.</p>
+      {headers.map((header, index) => (
+        <div key={index} className="mcp-header-row">
+          <label className="secret-field">
+            <span className="secret-field-label">Header name</span>
+            <input
+              value={header.name}
+              placeholder="X-API-Key"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => setHeaders(headers.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))}
+            />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">Header value</span>
+            <input
+              type="password"
+              autoComplete="off"
+              value={header.value}
+              disabled={busy}
+              onChange={(event) => setHeaders(headers.map((entry, at) => at === index ? { ...entry, value: event.target.value } : entry))}
+            />
+          </label>
+          <button
+            type="button"
+            className="button proposal-btn"
+            aria-label={`Remove header ${index + 1}`}
+            disabled={busy}
+            onClick={() => setHeaders(headers.filter((_, at) => at !== index))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      {headers.length < 8 && (
+        <button type="button" className="link" disabled={busy} onClick={() => setHeaders([...headers, { name: "", value: "" }])}>
+          Add a custom header
+        </button>
+      )}
       {showClient ? (
         <>
           <label className="secret-field">

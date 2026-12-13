@@ -1,5 +1,7 @@
+import { lookup } from "node:dns/promises";
+import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
 import { checkServerIdentity } from "node:tls";
 import {
@@ -20,6 +22,10 @@ import { VERSION } from "../config.ts";
 export interface McpConnectionTarget {
   endpoint: string;
   token?: string | null;
+  /** Custom headers, such as an API key header. Their values are secrets. */
+  headers?: Record<string, string>;
+  /** The host owner allows servers on loopback, a private network, or Tailscale. */
+  allowLocal?: boolean;
   signal?: AbortSignal;
   beforeSend?: () => void;
 }
@@ -70,15 +76,81 @@ const MAX_CATALOG_TOOLS = 128;
 const MAX_TOOL_PAGES = 8;
 const MAX_OAUTH_RESPONSE_BYTES = 256 * 1024;
 
-export function validateMcpEndpoint(raw: string): string {
+/**
+ * Checks a server URL. Plain HTTP is accepted here only when local servers are allowed, and
+ * the address check then requires that such a URL reach a local address.
+ */
+export function validateMcpEndpoint(raw: string, allowLocal = false): string {
   const url = raw.length <= 2_048 ? URL.parse(raw) : null;
+  const protocols = allowLocal ? ["https:", "http:"] : ["https:"];
   if (
-    !url || url.protocol !== "https:" || url.username || url.password || url.port === "0" ||
+    !url || !protocols.includes(url.protocol) || url.username || url.password || url.port === "0" ||
     /[?#]/.test(raw)
   ) {
-    throw new McpClientError("Enter an HTTPS MCP URL without credentials, a query, or a fragment.", 400);
+    throw new McpClientError(allowLocal
+      ? "Enter an HTTP or HTTPS MCP URL without credentials, a query, or a fragment."
+      : "Enter an HTTPS MCP URL without credentials, a query, or a fragment.", 400);
   }
   return url.href;
+}
+
+/** Loopback, private networks, and Tailscale's CGNAT range: what "local" means for MCP servers. */
+const localAddresses = new BlockList();
+for (const [address, prefix] of [["127.0.0.0", 8], ["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16], ["100.64.0.0", 10]] as const) {
+  localAddresses.addSubnet(address, prefix);
+}
+localAddresses.addAddress("::1", "ipv6");
+localAddresses.addSubnet("fc00::", 7, "ipv6");
+
+/**
+ * Picks the address to dial. A public address is always allowed over HTTPS. With local servers
+ * allowed, an address on loopback, a private network, or Tailscale is allowed over HTTP or HTTPS.
+ */
+export async function resolveMcpAddress(url: URL, allowLocal: boolean): Promise<string> {
+  if (url.protocol === "https:") {
+    try {
+      return await resolvePublicAddress(url);
+    } catch (error) {
+      if (!allowLocal) throw error;
+    }
+  }
+  if (!allowLocal) throw new McpClientError("The MCP endpoint must resolve to a reachable public address.", 400);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true }).catch(() => []);
+  const local = addresses.find((entry) => localAddresses.check(entry.address, entry.family === 6 ? "ipv6" : "ipv4"));
+  if (!local) {
+    throw new McpClientError(url.protocol === "http:"
+      ? "A plain HTTP MCP URL must reach this computer, a private network, or Tailscale."
+      : "The MCP endpoint must resolve to a public or local address.", 400);
+  }
+  return local.address;
+}
+
+const RESERVED_HEADERS = new Set([
+  "host", "content-length", "content-type", "accept", "accept-encoding", "connection", "transfer-encoding",
+  "te", "trailer", "upgrade", "keep-alive", "last-event-id", "cookie",
+]);
+
+/** Checks custom header names and values. Skishes manages the protocol's own headers. */
+export function validateMcpHeaders(headers: Array<{ name: unknown; value: unknown }>, hasToken: boolean): Record<string, string> {
+  if (headers.length > 8) throw new McpClientError("Add at most eight custom headers.", 400);
+  const result: Record<string, string> = {};
+  for (const header of headers) {
+    const name = typeof header.name === "string" ? header.name.trim() : "";
+    const value = typeof header.value === "string" ? header.value.trim() : "";
+    const lower = name.toLowerCase();
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(name)) throw new McpClientError("Header names use letters, digits, and dashes, up to 64 characters.", 400);
+    if (RESERVED_HEADERS.has(lower) || lower.startsWith("mcp-") || lower.startsWith("proxy-") || lower.startsWith("sec-")) {
+      throw new McpClientError(`Skishes sets the ${name} header itself.`, 400);
+    }
+    if (lower === "authorization" && hasToken) throw new McpClientError("Use either an access token or an Authorization header, not both.", 400);
+    if (!value || Buffer.byteLength(value) > 4096 || /[\r\n\0]/.test(value)) {
+      throw new McpClientError(`Enter a value for ${name} of up to 4 KB on one line.`, 400);
+    }
+    if (Object.keys(result).some((existing) => existing.toLowerCase() === lower)) throw new McpClientError(`Add the ${name} header once.`, 400);
+    result[name] = value;
+  }
+  return result;
 }
 
 type Fetch = (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
@@ -88,7 +160,7 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
     target: McpConnectionTarget,
     operation: (client: Client, request: RequestOptions) => Promise<T>,
   ): Promise<T> {
-    const url = new URL(validateMcpEndpoint(target.endpoint));
+    const url = new URL(validateMcpEndpoint(target.endpoint, target.allowLocal));
     const token = target.token;
     if (token && (token.length > 8_192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token))) {
       throw new McpClientError("Enter a bearer token without spaces or other HTTP header characters.", 400);
@@ -115,7 +187,7 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
     }
 
     const transport = new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {}, redirect: "manual" },
+      requestInit: { headers: { ...target.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, redirect: "manual" },
       onInsufficientScope: "throw",
       reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
       async fetch(destination, init) {
@@ -133,14 +205,15 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
         if (options?.fetch) {
           response = await options.fetch(url, request);
         } else {
-          pinnedAddress ??= resolvePublicAddress(url).catch(() => failRequest("The MCP endpoint must resolve to a reachable public address.", 400));
+          pinnedAddress ??= resolveMcpAddress(url, target.allowLocal === true).catch((error) =>
+            failRequest(error instanceof McpClientError ? error.message : "The MCP endpoint must resolve to a reachable public address.", 400));
           const address = await pinnedAddress;
           authorize();
           response = await fetchPinned(url, address, request);
         }
         if (response.status >= 300 && response.status < 400) {
           void response.body?.cancel().catch(() => {});
-          failRequest("The MCP endpoint redirects. Use its final HTTPS URL.", 400);
+          failRequest("The MCP endpoint redirects. Use its final URL.", 400);
         }
         if (response.status === 401) {
           void response.body?.cancel().catch(() => {});
@@ -200,7 +273,7 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
         names.add(name);
         return { name, description: description?.slice(0, MAX_TOOL_DESCRIPTION_CHARS) ?? "", inputSchema };
       });
-      checkForToken(catalog, target.token);
+      checkForSecrets(catalog, secretsOf(target));
       return catalog;
     }),
     call: (target, name, args, inputSchema) => exchange(target, async (client, request) => {
@@ -210,7 +283,7 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
       if (definition.issues) throw new McpClientError("The MCP tool definition is invalid.");
       const result = await client.callTool({ name, arguments: args }, { ...request, toolDefinition: definition.value });
       const output = normalizeResult(result);
-      if (Buffer.byteLength(checkForToken(output, target.token)) > MAX_TOOL_RESULT_BYTES) {
+      if (Buffer.byteLength(checkForSecrets(output, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
         throw new McpClientError("The MCP tool result is too large to show.");
       }
       return output;
@@ -220,13 +293,15 @@ export function createMcpTransport(options?: { fetch?: Fetch }): McpTransport {
 
 /**
  * The fetch for OAuth discovery, client registration, and token requests. Each request goes to
- * an HTTPS URL that resolves to a public address, which Skishes dials directly. It follows no
+ * an HTTPS URL that resolves to a public address, which Skishes dials directly. With local
+ * servers allowed, it may also go to a local address, as `resolveMcpAddress` describes. It follows no
  * redirects and reads at most 256 KB.
  */
-export function createOAuthFetch(options?: { fetch?: Fetch }): FetchLike {
+export function createOAuthFetch(options?: { fetch?: Fetch; allowLocal?: () => boolean }): FetchLike {
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.protocol !== "https:" || url.username || url.password) {
+    const allowLocal = options?.allowLocal?.() === true;
+    if (!(url.protocol === "https:" || (allowLocal && url.protocol === "http:")) || url.username || url.password) {
       throw new McpClientError("The MCP server's sign-in service must use HTTPS.", 502);
     }
     const signal = init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS);
@@ -238,7 +313,7 @@ export function createOAuthFetch(options?: { fetch?: Fetch }): FetchLike {
     if (options?.fetch) {
       response = await options.fetch(url, request);
     } else {
-      const address = await resolvePublicAddress(url).catch(() => fail("The MCP server's sign-in service must resolve to a public address."));
+      const address = await resolveMcpAddress(url, allowLocal).catch(() => fail("The MCP server's sign-in service must resolve to a public address."));
       const body = request.body instanceof URLSearchParams ? request.body.toString() : request.body;
       if (body !== undefined && body !== null && typeof body !== "string") fail("Skishes cannot send that sign-in request.");
       const headers = new Headers(request.headers);
@@ -255,9 +330,13 @@ export function createOAuthFetch(options?: { fetch?: Fetch }): FetchLike {
   };
 }
 
-function checkForToken(value: unknown, token: string | null | undefined): string {
+function secretsOf(target: McpConnectionTarget): string[] {
+  return [target.token, ...Object.values(target.headers ?? {})].filter((value): value is string => !!value);
+}
+
+function checkForSecrets(value: unknown, secrets: string[]): string {
   const serialized = JSON.stringify(value);
-  if (token && serialized.includes(token)) {
+  if (secrets.some((secret) => serialized.includes(secret) || serialized.includes(JSON.stringify(secret).slice(1, -1)))) {
     throw new McpClientError("The MCP server returned private connection information.");
   }
   return serialized;
@@ -302,18 +381,15 @@ function fetchPinned(url: URL, address: string, init: RequestInit): Promise<Resp
   if (body !== undefined) headers.set("content-length", String(Buffer.byteLength(body)));
   return new Promise((resolve, reject) => {
     // Use the vetted IP for the TCP connection and the URL's hostname for TLS and HTTP.
-    const request = httpsRequest({
+    const common = {
       hostname: address,
-      port: Number(url.port || 443),
-      servername: isIP(hostname) ? "" : hostname,
-      checkServerIdentity: (_host, cert) => checkServerIdentity(hostname, cert),
-      rejectUnauthorized: true,
       agent: false,
       path: url.pathname + url.search,
       method: init.method,
       headers: Object.fromEntries(headers),
       signal: init.signal ?? undefined,
-    }, (incoming) => {
+    } as const;
+    const onResponse = (incoming: import("node:http").IncomingMessage) => {
       try {
         const status = incoming.statusCode ?? 502;
         const responseHeaders = new Headers();
@@ -324,12 +400,21 @@ function fetchPinned(url: URL, address: string, init: RequestInit): Promise<Resp
         }
         const empty = status === 204 || status === 304;
         if (empty) incoming.resume();
-        resolve(new Response(empty ? null : Readable.toWeb(incoming), { status, headers: responseHeaders }));
+        resolve(new Response(empty ? null : Readable.toWeb(incoming) as ReadableStream, { status, headers: responseHeaders }));
       } catch (error) {
         incoming.destroy();
         reject(error);
       }
-    });
+    };
+    const request = url.protocol === "http:"
+      ? httpRequest({ ...common, port: Number(url.port || 80) }, onResponse)
+      : httpsRequest({
+        ...common,
+        port: Number(url.port || 443),
+        servername: isIP(hostname) ? "" : hostname,
+        checkServerIdentity: (_host, cert) => checkServerIdentity(hostname, cert),
+        rejectUnauthorized: true,
+      }, onResponse);
     request.on("error", reject);
     request.end(body);
   });

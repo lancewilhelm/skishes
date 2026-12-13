@@ -875,13 +875,22 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/integrations/mcp": {
       GET: api((_req, _server, ctx) => json(options.mcpConnections.settings(ctx.person.id))),
       PATCH: ownerApi(async (req, _server, ctx) => {
-        options.mcpConnections.setHostEnabled(readEnabled(await readJson(req)));
+        const body = await readJson(req);
+        if (body.enabled === undefined && body.localAllowed === undefined) throw new McpClientError("Provide a setting to change.", 400);
+        for (const field of ["enabled", "localAllowed"] as const) {
+          if (body[field] !== undefined && typeof body[field] !== "boolean") throw new McpClientError(`Provide ${field} as true or false.`, 400);
+        }
+        if (typeof body.enabled === "boolean") options.mcpConnections.setHostEnabled(body.enabled);
+        if (typeof body.localAllowed === "boolean") options.mcpConnections.setLocalAllowed(body.localAllowed);
         return json(options.mcpConnections.settings(ctx.person.id));
       }),
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         for (const field of ["token", "oauthClientId", "oauthClientSecret"] as const) {
           if (body[field] !== undefined && typeof body[field] !== "string") throw new McpClientError("Provide credentials as text.", 400);
+        }
+        if (body.headers !== undefined && (!Array.isArray(body.headers) || !body.headers.every((entry: unknown) => !!entry && typeof entry === "object"))) {
+          throw new McpClientError("Provide headers as a list of names and values.", 400);
         }
         const clientId = typeof body.oauthClientId === "string" ? body.oauthClientId.trim() : "";
         const clientSecret = typeof body.oauthClientSecret === "string" ? body.oauthClientSecret.trim() : "";
@@ -891,6 +900,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           name: body.name,
           endpoint: body.endpoint,
           token: body.token as string | undefined,
+          ...(body.headers ? { headers: body.headers as Array<{ name: unknown; value: unknown }> } : {}),
           ...(clientId ? { oauthClient: { clientId, ...(clientSecret ? { clientSecret } : {}) } } : {}),
         }, { signal: req.signal, origin: requestOrigin(req) });
         return json(result, result.status === "connected" ? 201 : 200);

@@ -15,11 +15,15 @@ export interface McpConnectionSummary {
   auth: McpAuthKind;
   /** True when the OAuth sign-in stopped working and the person must sign in again. */
   signInRequired: boolean;
+  /** The names of the custom headers that Skishes sends. Their values stay secret. */
+  headerNames: string[];
   tools: McpToolSummary[];
 }
 
 export interface McpSettings {
   hostEnabled: boolean;
+  /** The host owner allows servers on this computer, a private network, or Tailscale. */
+  localAllowed: boolean;
   personEnabled: boolean;
   connections: McpConnectionSummary[];
 }
@@ -33,6 +37,8 @@ export interface ConnectMcpInput {
   name: string;
   endpoint: string;
   token?: string;
+  /** Up to eight custom headers, such as `X-API-Key`. */
+  headers?: Array<{ name: string; value: string }>;
   /** An OAuth client that the person registered with the server, for servers without dynamic registration. */
   oauthClientId?: string;
   oauthClientSecret?: string;

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import web from "../../../../apps/web/index.html";
 import { createApp } from "../../../../apps/server/src/app.ts";
 import { resolvePaths, resolvePort } from "../../../../apps/server/src/config.ts";
-import type { McpTransport } from "../../../../apps/server/src/mcp/client.ts";
+import { createMcpTransport, type McpTransport } from "../../../../apps/server/src/mcp/client.ts";
 import { MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "../../../../apps/server/test/fixtures/mcp-account.ts";
 import { MCP_OAUTH_ENDPOINT, serveMcpOAuthFixture } from "../../../../apps/server/test/fixtures/mcp-oauth.ts";
 
@@ -12,10 +12,12 @@ if (!evidenceDir || !process.env.SKISHES_HOME) throw new Error("Run this fixture
 const fixture = serveMcpAccountFixture((request) =>
   appendFileSync(join(evidenceDir, "mcp-requests.jsonl"), JSON.stringify(request) + "\n"));
 const oauth = serveMcpOAuthFixture();
+// Other endpoints use the real client, for servers that a check starts on this computer.
+const real = createMcpTransport();
 const pick = (endpoint: string): McpTransport => {
   if (endpoint === MCP_FIXTURE_ENDPOINT) return fixture.transport;
   if (endpoint === MCP_OAUTH_ENDPOINT) return oauth.transport;
-  throw new Error("Only the synthetic MCP endpoints are supported in this run.");
+  return real;
 };
 const app = createApp({
   paths: resolvePaths(),

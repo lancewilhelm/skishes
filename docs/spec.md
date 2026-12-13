@@ -199,8 +199,11 @@ grants for tools that were removed or whose definitions changed.
 The outbound client uses Streamable HTTP and supports public, bearer-token, and OAuth
 connections. For OAuth, Skishes uses the official SDK's flow (discovery, dynamic client
 registration or a client that the person enters, PKCE, and refresh) and returns to
-`/api/integrations/mcp/oauth/callback`. Sign-in requests go only to public HTTPS
-addresses and follow no redirects. Skishes uses the host secret store for tokens and keeps
+`/api/integrations/mcp/oauth/callback`. Sign-in requests follow no redirects.
+Every request goes to a public HTTPS address, unless the host owner turns on **Allow local
+MCP servers**, which also admits HTTP or HTTPS on loopback, private networks, and
+Tailscale's CGNAT range. A connection may send up to eight custom headers, whose values are
+stored with its other credentials. Skishes uses the host secret store for tokens and keeps
 them outside the model, agent workspace, and command environment. Direct chat in Skishes is the supported
 entry point. See [MCP servers](agents.md#mcp-servers) for setup.
 
@@ -1608,7 +1611,7 @@ or a command's environment other than the server's own.
    10 minutes, saves the tokens and the registered client in the secret store, lists the
    tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
    grants. In chat, `mcp_connect` returns the sign-in link for the person.
-2. **Local servers and custom headers.** A host setting, **Allow local MCP servers**, starts
+2. **Local servers and custom headers.** Done. A host setting, **Allow local MCP servers**, starts
    off. When the owner turns it on, a server URL may use HTTP or HTTPS and may resolve to
    loopback, a private network, or a Tailscale (CGNAT) address. Skishes still dials the
    address that it checked. A connection may send up to eight custom headers, such as

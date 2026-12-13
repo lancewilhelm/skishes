@@ -557,6 +557,11 @@ export class SkishesClient {
     return this.request("PATCH", "/api/integrations/mcp", { enabled });
   }
 
+  /** Changes the host owner's MCP settings. Fields left out keep their values. */
+  updateMcpHostSettings(patch: { enabled?: boolean; localAllowed?: boolean }): Promise<McpSettings> {
+    return this.request("PATCH", "/api/integrations/mcp", patch);
+  }
+
   connectMcp(input: ConnectMcpInput): Promise<McpConnectResult> {
     return this.request("POST", "/api/integrations/mcp", input);
   }

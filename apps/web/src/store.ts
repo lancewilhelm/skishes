@@ -884,6 +884,10 @@ export function saveMcpHostAccess(enabled: boolean): Promise<string | null> {
   return changeMcp(() => api.setMcpHostEnabled(enabled), loadMcpSettings);
 }
 
+export function saveMcpHostSettings(patch: { localAllowed?: boolean }): Promise<string | null> {
+  return changeMcp(() => api.updateMcpHostSettings(patch), loadMcpSettings);
+}
+
 /** Connects a server. A server that uses OAuth returns a sign-in link instead of a connection. */
 export async function connectMcp(input: ConnectMcpInput): Promise<{ error: string | null; signIn?: { connectionId: string; url: string } }> {
   let signIn: { connectionId: string; url: string } | undefined;

@@ -49,7 +49,7 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
     const owner = await login("owner");
     const { person } = await owner.createPerson({ name: "Bob", username: "bob", password });
     const member = await login("bob");
-    expect(await owner.mcpSettings()).toEqual({ hostEnabled: false, personEnabled: false, connections: [] });
+    expect(await owner.mcpSettings()).toEqual({ hostEnabled: false, localAllowed: false, personEnabled: false, connections: [] });
     await expect(member.setMcpHostEnabled(true)).rejects.toMatchObject({ status: 403 });
     await owner.setMcpHostEnabled(true);
     await expect(member.connectMcp(setup)).rejects.toMatchObject({ status: 403 });
@@ -226,4 +226,45 @@ test("a rejected bearer token does not start an OAuth sign-in", async () => {
     await client.setMcpPersonEnabled("default", true);
     await expect(client.connectMcp({ ...setup, token: "wrong-token" })).rejects.toMatchObject({ status: 422 });
   });
+});
+
+test("local servers stay off until the host owner allows them, and custom header values stay secret", async () => {
+  const seen: Array<string | null> = [];
+  const local = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const message = await request.json() as { id?: unknown; method: string };
+      seen.push(request.headers.get("x-api-key"));
+      const reply = (result: Record<string, unknown>) => Response.json({ jsonrpc: "2.0", id: message.id ?? null, result: {
+        ...result, resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": { name: "local", version: "1" } } } });
+      if (message.method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "private" });
+      if (message.method === "tools/list") return reply({ tools: [{ name: "lights", description: "Turn on the lights.", inputSchema: { type: "object" } }], ttlMs: 0, cacheScope: "private" });
+      return Response.json({ jsonrpc: "2.0", id: message.id ?? null, error: { code: -32601, message: "Method not found." } });
+    },
+  });
+  defer(() => local.stop(true));
+  const { client, paths } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  const input = { name: "Home", endpoint: `http://127.0.0.1:${local.port}/mcp`, headers: [{ name: "X-API-Key", value: "home-secret-key" }] };
+
+  await expect(client.connectMcp(input)).rejects.toMatchObject({ status: 400 });
+  expect(seen).toEqual([]);
+  expect((await client.updateMcpHostSettings({ localAllowed: true })).localAllowed).toBe(true);
+  const connection = await connected(client, input);
+  expect(connection).toMatchObject({ auth: "none", headerNames: ["X-API-Key"], tools: [{ name: "lights" }] });
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((key) => key === "home-secret-key")).toBe(true);
+  expect(JSON.stringify(await client.mcpSettings())).not.toContain("home-secret-key");
+  expect(readFileSync(paths.secrets, "utf8")).toContain("home-secret-key");
+
+  await client.updateMcpHostSettings({ localAllowed: false });
+  const before = seen.length;
+  await expect(client.refreshMcpConnection(connection.id)).rejects.toMatchObject({ status: 400 });
+  expect(seen).toHaveLength(before);
+  await client.updateMcpHostSettings({ localAllowed: true });
+  expect((await client.refreshMcpConnection(connection.id)).tools).toHaveLength(1);
+  await client.disconnectMcp(connection.id);
+  expect(readFileSync(paths.secrets, "utf8")).not.toContain("home-secret-key");
 });
