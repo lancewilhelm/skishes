@@ -322,9 +322,13 @@ export class Scheduler {
       throw new ChatError(409, "This scheduled task is already running.");
     }
     const personId = task.personId;
+    // A script and its summary both record a running status, but start only one run.
+    let started = false;
     const record = (patch: Parameters<Store["updateScheduledTask"]>[1]) => {
       const updated = this.store.updateScheduledTask(task.id, patch);
-      this.bus.publish({ type: "tasks.changed", agentId: task.agentId }, personId);
+      const runStarted = !started && patch.lastRunStatus === "running";
+      if (runStarted) started = true;
+      this.bus.publish({ type: "tasks.changed", agentId: task.agentId, ...(runStarted ? { runStarted } : {}) }, personId);
       return updated;
     };
     const noThread = (stored: StoredScheduledTask) => ({ task: publicScheduledTask(stored), thread: null });

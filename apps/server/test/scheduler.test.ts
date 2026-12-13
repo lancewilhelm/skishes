@@ -294,6 +294,7 @@ describe("optional scheduled reports", () => {
       app.chat.createThread("default", { title: boundary });
     });
 
+    expect(events.filter((event) => event.type === "tasks.changed" && event.runStarted)).toHaveLength(1);
     expect(events.slice(0, -1).every((event) => event.type === "tasks.changed")).toBe(true);
     expect(codex.requests[0]?.instructions).toContain("return exactly SKISHES_NO_REPORT");
   });

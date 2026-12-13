@@ -168,3 +168,39 @@ describe("avatar solids", () => {
     expect(gummyTones("glow:#ff5a8a:#ffd83a:#7b5cff").face).toEqual(["#ff5a8a", "#ffd83a", "#7b5cff"]);
   });
 });
+
+describe("live gestures", () => {
+  const silent = { amp: 0, mic: 0 };
+
+  test("the sender leans right and the recipient turns left and nods", () => {
+    const bot = new Player(true);
+    bot.set("sending", 0);
+    expect(bot.target(750, silent).yaw).toBeGreaterThan(25);
+    bot.set("receiving", 0);
+    const nod = bot.target(1254, silent);
+    expect(nod.yaw).toBeLessThan(-25);
+    expect(nod.pitch).toBeLessThan(-15);
+  });
+
+  test("a memory save closes the eyes briefly and a question holds the tilt", () => {
+    const bot = new Player(true);
+    bot.set("filed", 0);
+    expect(bot.target(1005, silent).bl).toBeCloseTo(1);
+    bot.set("question", 2000);
+    expect(bot.target(62000, silent).roll).toBe(18);
+  });
+
+  test("the full clock stretch fits every shape at both sizes between keyframes", () => {
+    const bot = new Player(false);
+    bot.set("scheduled", 0);
+    const poses = Array.from({ length: 145 }, (_, i) => bot.target(i * 16, silent));
+    expect(Math.max(...poses.map((pose) => pose.sy))).toBeGreaterThan(0.15);
+    for (const shape of AVATAR_SHAPES) {
+      for (const compact of [true, false]) {
+        const half = -Number(viewBoxFor(shape, compact).split(" ")[0]);
+        const reach = poses.map((pose) => poseReach(shape, pose, compact, compact ? 0.018 : 0.06));
+        expect(Math.max(...reach)).toBeLessThanOrEqual(half);
+      }
+    }
+  });
+});

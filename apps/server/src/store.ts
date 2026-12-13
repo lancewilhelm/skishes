@@ -148,6 +148,7 @@ const LATEST_MESSAGE = `FROM messages m WHERE m.thread_id = t.id AND m.text != '
 const THREAD_SELECT = `SELECT t.*,
   (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
   (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
+  EXISTS (SELECT 1 FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending' AND r.kind = 'question') AS pending_question,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
   (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text,
   CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
@@ -178,6 +179,7 @@ interface ThreadRow {
   report_draft: number;
   pending_proposals?: number;
   pending_requests?: number;
+  pending_question?: number;
   last_role?: MessageRole | null;
   last_text?: string | null;
   from_agent_id?: string | null;
@@ -3427,6 +3429,7 @@ function toThread(row: ThreadRow): StoredThread {
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
+    ...(row.pending_question ? { pendingQuestion: true } : {}),
     ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
     sessionId: row.session_id,
     memorySnapshot: row.memory_snapshot ?? null,

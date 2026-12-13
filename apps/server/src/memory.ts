@@ -194,7 +194,7 @@ export class MemoryService implements MemoryBackend {
       status: "active",
       source,
     });
-    this.notifyChanged(personId, agentId, null);
+    this.notifyChanged(personId, agentId, null, "active");
     return decorateMemory(created);
   }
 
@@ -209,7 +209,7 @@ export class MemoryService implements MemoryBackend {
       this.ensureWithinLimit(current.agentId, block, settings, text, current.id, current.personId);
     }
     const updated = this.store.updateMemory(id, { block, text })!;
-    this.notifyChanged(current.personId, updated.agentId, threadIdFromSource(updated.source));
+    this.notifyChanged(current.personId, updated.agentId, threadIdFromSource(updated.source), updated.status);
     return decorateMemory(updated);
   }
 
@@ -218,7 +218,7 @@ export class MemoryService implements MemoryBackend {
     if (!current || current.personId !== personId) throw new ChatError(404, "That memory entry does not exist.");
     this.store.deleteMemory(id);
     const threadId = current.status === "proposed" ? threadIdFromSource(current.source) : null;
-    this.notifyChanged(current.personId, current.agentId, threadId);
+    this.notifyChanged(current.personId, current.agentId, threadId, current.status);
   }
 
   approveProposal(id: string, edit: ApproveMemoryRequest = {}, personId = DEFAULT_PERSON_ID): MemoryEntry | null {
@@ -235,7 +235,7 @@ export class MemoryService implements MemoryBackend {
     if (action === "remove") {
       if (proposal.targetId) this.store.deleteMemory(proposal.targetId);
       this.store.deleteMemory(proposal.id);
-      this.notifyChanged(proposal.personId, proposal.agentId, threadId);
+      this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
       return null;
     }
 
@@ -252,7 +252,7 @@ export class MemoryService implements MemoryBackend {
         this.ensureWithinLimit(proposal.agentId, block, settings, text, target.id, proposal.personId);
         const updated = this.store.updateMemory(target.id, { block, text })!;
         this.store.deleteMemory(proposal.id);
-        this.notifyChanged(proposal.personId, proposal.agentId, threadId);
+        this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
         return decorateMemory(updated);
       }
     }
@@ -266,7 +266,7 @@ export class MemoryService implements MemoryBackend {
       proposedAction: null,
       targetId: null,
     })!;
-    this.notifyChanged(proposal.personId, proposal.agentId, threadId);
+    this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
     return decorateMemory(promoted);
   }
 
@@ -277,7 +277,7 @@ export class MemoryService implements MemoryBackend {
       throw new ChatError(409, "Only pending proposals can be rejected.");
     }
     this.store.deleteMemory(proposal.id);
-    this.notifyChanged(proposal.personId, proposal.agentId, threadIdFromSource(proposal.source));
+    this.notifyChanged(proposal.personId, proposal.agentId, threadIdFromSource(proposal.source), "proposed");
   }
 
   deleteForAgent(agentId: string, personId = DEFAULT_PERSON_ID): void {
@@ -358,7 +358,7 @@ export class MemoryService implements MemoryBackend {
         source,
       });
       if (run.trigger === "schedule") this.store.publishReport(run.threadId);
-      this.notifyChanged(run.personId, run.agentId, run.threadId);
+      this.notifyChanged(run.personId, run.agentId, run.threadId, "proposed");
       return {
         status: "proposed",
         message: "Saved as a memory proposal for the person to review.",
@@ -380,7 +380,7 @@ export class MemoryService implements MemoryBackend {
 
     // Announce the change, then answer with the block's new usage.
     const changed = (result: Record<string, unknown>) => {
-      this.notifyChanged(run.personId, run.agentId, null);
+      this.notifyChanged(run.personId, run.agentId, null, "active");
       return { ...result, usage: this.getSnapshot(run.agentId, run.personId).usage[block] };
     };
 
@@ -443,8 +443,8 @@ export class MemoryService implements MemoryBackend {
     }
   }
 
-  private notifyChanged(personId: string, agentId: string, threadId: string | null): void {
-    this.bus.publish({ type: "memories.changed", agentId, ...(threadId ? { threadId } : {}) }, personId);
+  private notifyChanged(personId: string, agentId: string, threadId: string | null, status: MemoryEntry["status"]): void {
+    this.bus.publish({ type: "memories.changed", agentId, activeChanged: status === "active", ...(threadId ? { threadId } : {}) }, personId);
     if (threadId) {
       const thread = this.store.getThread(threadId);
       if (thread) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);

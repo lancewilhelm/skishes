@@ -36,6 +36,7 @@ const TURN: [AvatarState, number, string][] = [
  */
 export function AvatarGallery() {
   const [state, setState] = useState<AvatarState>("idle");
+  const [replay, setReplay] = useState(0);
   const [line, setLine] = useState("");
   const [playing, setPlaying] = useState(false);
   const [looks, setLooks] = useState(SAMPLES);
@@ -61,6 +62,7 @@ export function AvatarGallery() {
   };
   const show = (next: AvatarState) => {
     stop();
+    if (state === next) setReplay((count) => count + 1);
     setState(next);
   };
   const playTurn = () => {
@@ -78,6 +80,7 @@ export function AvatarGallery() {
   };
   const restyle = (change: Partial<Look>) =>
     setLooks((current) => current.map((item, i) => (i === selected ? { ...item, ...change } : item)));
+  const sampleState = (index: number) => state === "sending" && index % 2 ? "receiving" : state;
   const info = STATE_INFO.find((item) => item.state === state)!;
 
   return (
@@ -112,7 +115,7 @@ export function AvatarGallery() {
       </p>
 
       <section className="gallery-card gallery-editor">
-        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} botStyle={look.botStyle} size={220} state={state} follow track={track} />
+        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} botStyle={look.botStyle} size={220} state={state} follow track={track} replay={replay} />
         <div className="gallery-pick">
           <h2>Shape</h2>
           <div className="avatar-shapes">
@@ -153,15 +156,15 @@ export function AvatarGallery() {
         <div className="gallery-roster">
           {looks.map((item, i) => (
             <button key={item.name} type="button" className={`gallery-person${i === selected ? " on" : ""}`} onClick={() => setSelected(i)}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={48} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={48} state={sampleState(i)} track={track} replay={replay} />
               <span>{item.name}</span>
             </button>
           ))}
         </div>
         <div className="gallery-sidebar">
-          {looks.map((item) => (
+          {looks.map((item, i) => (
             <span key={item.name}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={20} state={state} track={track} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={20} state={sampleState(i)} track={track} replay={replay} />
               {item.name}
             </span>
           ))}
@@ -204,6 +207,7 @@ function TrackedBot({
   size: number;
   state: AvatarState;
   follow?: boolean;
+  replay: number;
   track: (bot: BotAvatar | null, previous: { current: BotAvatar | null }) => void;
 }) {
   const previous = useRef<BotAvatar | null>(null);

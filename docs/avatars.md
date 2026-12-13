@@ -121,11 +121,22 @@ shows in both themes. The eyes and the mouth use a deep shade of the body's colo
 
 ## What the bot shows
 
-The web app works out each agent's state from the events that it already receives, so the
-server sends nothing extra. When several things are true, the first one in this table wins.
+The sidebar and header play these gestures once when a live event arrives. Opening an
+old conversation does not replay them. A pending request takes priority. After the
+gesture, the bot shows its current activity.
+
+- **Pass it on**. When a message reaches another Skish, the sender leans toward the
+  recipient. The recipient turns back and nods (**Received**).
+- **Filed away**. The bot looks up, closes its eyes and nods after a change to saved
+  memory. A proposal alone does not count.
+- **On the clock**. The bot stretches and looks both ways when a scheduled task starts,
+  even if the task finishes quietly.
+
+When several states apply, the first one in this table wins.
 
 | State | When | Motion |
 |---|---|---|
+| Your turn | A question is waiting for an answer. | Holds a head tilt with wide eyes. |
 | Needs you | A thread has an approval or secret request waiting. | Faces you, hops twice and wiggles, then waits, and repeats. |
 | Thinking | A reply is running, before text or a step, or while the model reasons. | The body splits into three drops that ripple. |
 | Working | A step such as a search or a command is running. | Looks down, half-lidded; quick hops and scans. |
@@ -134,7 +145,7 @@ server sends nothing extra. When several things are true, the first one in this 
 | Listening | The person is typing to this agent. | Leans in with wide eyes, nods twice, and tilts its head. |
 | Error | A reply failed in the last 10 seconds. | Sinks and shakes its head, then returns to idle. |
 | Done | A reply finished in the last 4 seconds. | Happy eyes, a hop with one spin, then idle. |
-| Asleep | No thread has changed for a day. | Eyes shut, dimmed, slow deep breaths. |
+| Asleep | No thread has changed for a day. | Thick curved eyelids, dimmed, slow deep breaths. |
 | Idle | Anything else. | Breathes, blinks, and glances a little. |
 
 The status row above the message box uses the busy states for the open conversation.

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message, PendingRequest, ThreadSummary } from "@skishes/protocol";
 import {
   agentMood,
+  gesturesFromEvent,
   ASLEEP_AFTER_MS,
   describeComposerStatus,
   phaseFromEvent,
@@ -211,7 +212,7 @@ describe("describeComposerStatus", () => {
       pendingRequests: [question],
       pendingCount: 1,
       now: NOW,
-    })).toEqual({ state: "blocked", label: "Waiting for your answers", startedAt: NOW - 3000 });
+    })).toEqual({ state: "question", label: "Waiting for your answers", startedAt: NOW - 3000 });
 
     expect(describeComposerStatus({
       ...base,
@@ -234,4 +235,33 @@ describe("describeComposerStatus", () => {
       })).toBeNull();
     },
   );
+});
+
+describe("avatar gestures", () => {
+  test("pairs the sender with the recipient only for a delivered agent message", () => {
+    const threads = [thread({ source: "agent", fromAgentId: "mail" })];
+    const sent = message({ role: "user", fromAgentId: "mail" });
+    expect(gesturesFromEvent({ type: "message.created", message: sent }, threads)).toEqual([
+      ["mail", "sending"], ["paper", "receiving"],
+    ]);
+    expect(gesturesFromEvent({ type: "message.created", message: message({ role: "user" }) }, threads)).toEqual([]);
+    expect(gesturesFromEvent({ type: "message.completed", message: sent }, threads)).toEqual([]);
+  });
+
+  test("distinguishes saved memory and task starts from proposals and task edits", () => {
+    const memory = { type: "memories.changed", agentId: "paper" } as const;
+    const task = { type: "tasks.changed", agentId: "mail" } as const;
+    expect(gesturesFromEvent({ ...memory, activeChanged: true }, [])).toEqual([["paper", "filed"]]);
+    expect(gesturesFromEvent({ ...memory, activeChanged: false }, [])).toEqual([]);
+    expect(gesturesFromEvent({ ...task, runStarted: true }, [])).toEqual([["mail", "scheduled"]]);
+    expect(gesturesFromEvent(task, [])).toEqual([]);
+  });
+
+  test("keeps questions and approvals visible ahead of short gestures", () => {
+    const options = { gesture: "filed" as const };
+    const busy = thread({ status: "running" });
+    expect(agentMood("paper", [busy], {}, NOW, options)).toBe("filed");
+    expect(agentMood("paper", [{ ...busy, pendingRequests: 1 }], {}, NOW, options)).toBe("blocked");
+    expect(agentMood("paper", [{ ...busy, pendingRequests: 1, pendingQuestion: true }], {}, NOW, options)).toBe("question");
+  });
 });

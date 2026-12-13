@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Show handoffs, memory edits, questions and scheduled work on bots
+
+Use the existing event stream to play brief gestures for delivered messages between
+agents, changes to active memory and the start of a scheduled task. A script and its
+summary count as one run. A question takes priority over a gesture and keeps the bot's
+head tilted until the person responds. Thread summaries include whether a question is
+pending so that the sidebar can show it before the person opens the conversation.
+
 ## 2026-12-13. Share one 3D body between Flat and Gummy
 
 Flat and Gummy project the same solid so that the shape and face turn together in both
