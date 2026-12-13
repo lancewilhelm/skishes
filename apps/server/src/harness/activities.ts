@@ -115,6 +115,7 @@ type StepKind = Activity["kind"];
 /** Step titles, while running and when done, for Skishes tools whose title ignores the arguments. */
 const FIXED_TITLES: Record<string, readonly [StepKind, string, string]> = {
   list_scheduled_tasks: ["tool", "Checking scheduled tasks", "Checked scheduled tasks"],
+  // Names from before create and update were merged, for steps in earlier conversations.
   update_scheduled_task: ["tool", "Updating a scheduled task", "Updated a scheduled task"],
   delete_scheduled_task: ["tool", "Deleting a scheduled task", "Deleted a scheduled task"],
   read_thread: ["search", "Reading an earlier thread", "Read an earlier thread"],
@@ -234,7 +235,24 @@ export function describeSkishesTool(
       if (action === "remove") return { kind: "note", title: running ? "Removing a memory" : "Removed a memory" };
       return { kind: "note", title: running ? "Using memory" : "Used memory" };
     }
+    case "save_scheduled_task": {
+      const name = str("name");
+      if (str("taskId")) return { kind: "tool", title: running ? "Updating a scheduled task" : "Updated a scheduled task" };
+      return {
+        kind: "tool",
+        title: running
+          ? (name ? `Creating scheduled task: ${name}` : "Creating a scheduled task")
+          : (name ? `Created scheduled task: ${name}` : "Created a scheduled task"),
+      };
+    }
+    case "fleet_save_task":
     case "fleet_create_task": {
+      if (toolName === "fleet_save_task" && str("taskId")) {
+        return {
+          kind: "tool",
+          title: running ? "Updating a scheduled task on another agent" : "Updated a scheduled task on another agent",
+        };
+      }
       const name = str("name");
       const id = str("agentId");
       return {

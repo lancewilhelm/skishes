@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Shorter tool descriptions, and one tool to create or change a scheduled task
+
+The descriptions of Skishes' own tools were rewritten to say the same facts in fewer words,
+and each pair of create and update tools for scheduled tasks became one tool:
+`save_scheduled_task` and `fleet_save_task`. Without a `taskId`, the tool creates a task, and
+with one it changes only the fields that it is given.
+
+- **Why.** Tool definitions were most of each request: 30.5 KB of a default agent's request,
+  59% of it description text. The two scheduled-task tools repeated the same 2.4 KB schema.
+  The default set is now 25.7 KB (16% less), a household agent's 34.7 KB (14% less), and every
+  tool together 46.5 KB (17% less).
+- **Facts stay.** The December 12 `brief` experiment cut descriptions to their first sentence
+  and led GPT-6.1 Terra to pass task names where IDs were needed. This rewrite kept every
+  fact that a model acts on, such as where an ID comes from, limits, defaults, and approvals.
+- **Measured.** On the benchmark's 24 tasks with household tools and its 8 harder tasks with
+  every tool on, two trials each, Sonnet 5.5 passed the same tasks as before at 6 to 7% lower
+  weighted cost and the same speed. GPT-6.1 Terra passed one more of the 24 tasks at 7% lower
+  cost, and all of the harder tasks, as before, at 15% lower cost. No tool call failed in any run.
+- **The old names still work.** Scripts and earlier conversations can still call
+  `create_scheduled_task`, `update_scheduled_task`, `fleet_create_task`, and
+  `fleet_update_task`. Skishes sends them to the merged tool, and only the new names are
+  offered to models.
+
 ## 2026-12-13. Send each message's time with the message
 
 The instructions no longer end with "The conversation started on …". Each turn's user message

@@ -59,8 +59,7 @@ describe("Native Skishes tools", () => {
       "attach_file",
       "react",
       "list_scheduled_tasks",
-      "create_scheduled_task",
-      "update_scheduled_task",
+      "save_scheduled_task",
       "delete_scheduled_task",
       "skill_view",
       "skill_manage",
@@ -232,7 +231,7 @@ describe("Native scheduled task tools", () => {
     expect(initial.data.tasks).toEqual([]);
 
     // Create a daily task and verify fast defaults to false.
-    const created = await callTool(req, "create_scheduled_task", {
+    const created = await callTool(req, "save_scheduled_task", {
       name: "Morning Intel",
       prompt: "Prepare the daily paper.",
       schedule: { type: "daily", timeOfDay: "05:30", weekdays: [1, 2, 3, 4, 5] },
@@ -248,7 +247,7 @@ describe("Native scheduled task tools", () => {
 
     // Create a one-time task using an ISO timestamp string.
     const futureIso = new Date(Date.now() + 3600_000).toISOString();
-    const onceTask = await callTool(req, "create_scheduled_task", {
+    const onceTask = await callTool(req, "save_scheduled_task", {
       name: "One-off reminder",
       prompt: "Check flights",
       schedule: { type: "once", runAt: futureIso },
@@ -258,7 +257,7 @@ describe("Native scheduled task tools", () => {
     expect(onceTask.data.task.harness).toBe("claude");
 
     // Cannot update or delete another agent's task.
-    const crossUpdate = await callTool(req, "update_scheduled_task", {
+    const crossUpdate = await callTool(req, "save_scheduled_task", {
       taskId: helperTask.id,
       enabled: false,
     });
@@ -267,9 +266,24 @@ describe("Native scheduled task tools", () => {
     expect(crossDelete.isError).toBe(true);
 
     // Can update and delete its own task.
-    const updated = await callTool(req, "update_scheduled_task", { taskId, enabled: false });
+    const updated = await callTool(req, "save_scheduled_task", { taskId, enabled: false });
     expect(updated.isError).toBe(false);
     expect(updated.data.task.enabled).toBe(false);
+
+    // Without a taskId or a name, the merged tool says how to do either.
+    const unnamed = await callTool(req, "save_scheduled_task", { prompt: "x", schedule: { type: "daily", timeOfDay: "09:00" } });
+    expect(unnamed.isError).toBe(true);
+    expect(JSON.stringify(unnamed)).toContain("pass taskId to change an existing task");
+
+    // The names from before the merge still work, for scripts and earlier conversations.
+    const oldCreate = await callTool(req, "create_scheduled_task", {
+      name: "Old name",
+      prompt: "Still works.",
+      schedule: { type: "daily", timeOfDay: "07:00" },
+    });
+    expect(oldCreate.isError).toBe(false);
+    const oldUpdate = await callTool(req, "update_scheduled_task", { taskId: oldCreate.data.task.id, name: "Renamed" });
+    expect(oldUpdate.data.task.name).toBe("Renamed");
 
     const deleted = await callTool(req, "delete_scheduled_task", { taskId });
     expect(deleted.isError).toBe(false);
@@ -1029,8 +1043,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     expect(toolNames(req)).toEqual(
       expect.arrayContaining([
         "fleet_list_tasks",
-        "fleet_create_task",
-        "fleet_update_task",
+        "fleet_save_task",
         "fleet_delete_task",
         "fleet_list_threads",
         "fleet_search_conversations",
@@ -1050,7 +1063,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
       agentName: "News Scout",
       name: "Hourly Wire Poll",
     });
-    expect((await callTool(req, "fleet_update_task", { taskId: aliceTask.id, enabled: false })).isError).toBe(true);
+    expect((await callTool(req, "fleet_save_task", { taskId: aliceTask.id, enabled: false })).isError).toBe(true);
     expect((await callTool(req, "fleet_delete_task", { taskId: aliceTask.id })).isError).toBe(true);
 
     // 2. fleet_list_threads excludes reportDraft quiet runs and excludes Alice.
@@ -1122,8 +1135,8 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     expect(mem.data.notes[0].text).toBe("Check Reuters first.");
     expect((await callTool(req, "fleet_get_memory", { agentId: "alice-bot" })).isError).toBe(true);
 
-    // 7. fleet_create_task, fleet_update_task, and fleet_delete_task manage another agent's tasks in chat.
-    const createdTask = await callTool(req, "fleet_create_task", {
+    // 7. fleet_save_task and fleet_delete_task manage another agent's tasks in chat.
+    const createdTask = await callTool(req, "fleet_save_task", {
       agentId: scout.id,
       name: "Morning Digest",
       prompt: "Top 3 stories.",
@@ -1134,7 +1147,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     expect(createdTask.data.created).toBe(true);
     const newTaskId = createdTask.data.task.id as string;
 
-    const pausedOld = await callTool(req, "fleet_update_task", {
+    const pausedOld = await callTool(req, "fleet_save_task", {
       taskId: scoutTask.id,
       enabled: false,
     });
@@ -1175,9 +1188,9 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     const schedReq = await started;
     const schedThreadId = schedReq.skishesTools!.run.threadId;
 
-    // Invalid fleet_create_task fails before opening an approval card.
+    // Invalid fleet_save_task fails before opening an approval card.
     expect(
-      (await callTool(schedReq, "fleet_create_task", {
+      (await callTool(schedReq, "fleet_save_task", {
         agentId: "missing",
         name: "Bad",
         prompt: "x",
@@ -1186,8 +1199,8 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     ).toBe(true);
     expect(app.requests.listForThread(schedThreadId)).toHaveLength(0);
 
-    // Scheduled fleet_create_task -> approved.
-    const createCall = callTool(schedReq, "fleet_create_task", {
+    // Scheduled fleet_save_task -> approved.
+    const createCall = callTool(schedReq, "fleet_save_task", {
       agentId: worker.id,
       name: "Weekly Check",
       prompt: "Check status",
@@ -1196,7 +1209,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     await Bun.sleep(20);
     const r1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
     expect(r1).toHaveLength(1);
-    expect(r1[0]).toMatchObject({ kind: "approval", toolName: "fleet_create_task", title: "Create scheduled task" });
+    expect(r1[0]).toMatchObject({ kind: "approval", toolName: "fleet_save_task", title: "Create scheduled task" });
     await client.approvePendingRequest(r1[0]!.id);
     const created = await createCall;
     expect(created.data).toMatchObject({ created: true, approved: true });
@@ -1222,7 +1235,7 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     expect((await callMcp("fleet_usage_summary")).isError).toBe(false);
     expect((await callMcp("fleet_get_memory", { agentId: worker.id })).isError).toBe(false);
     expect(
-      (await callMcp("fleet_create_task", {
+      (await callMcp("fleet_save_task", {
         agentId: worker.id,
         name: "From Script",
         prompt: "x",
