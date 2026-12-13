@@ -45,6 +45,8 @@ interface Running {
   botName: string | null;
   /** Inbound events run one at a time per connection. */
   queue: Promise<void>;
+  /** Scheduled posts that may already be visible before we receive their message IDs. */
+  deliveries: Set<Promise<void>>;
 }
 
 /** An approval card that a bot posted for a pending request. */
@@ -242,6 +244,7 @@ export class ConnectionService {
       error: null,
       botName: null,
       queue: Promise.resolve(),
+      deliveries: new Set(),
     };
     this.running.set(connection.id, run);
     if (!botToken || (connection.platform === "slack" && !appToken)) {
@@ -337,8 +340,17 @@ export class ConnectionService {
     const { store, chat } = this.options;
     let threadId: string | null = null;
     let started = false;
-    for (const key of event.continues) {
-      const found = store.findConversation(connection.id, key);
+    for (const key of [event.replyKey, event.latestKey]) {
+      if (!key) continue;
+      let found = store.findConversation(connection.id, key);
+      const run = this.running.get(connection.id);
+      if (!found && key === event.replyKey && run?.deliveries.size) {
+        // A Gateway reply can beat the HTTP receipt. Wait for the scheduled posts already
+        // in flight before falling back to another conversation or creating a thread.
+        await Promise.allSettled(run.deliveries);
+        if (this.running.get(connection.id) !== run || store.getConnection(connection.id)?.linkedUserId !== event.userId) return;
+        found = store.findConversation(connection.id, key);
+      }
       const thread = found ? store.getThread(found) : null;
       if (thread && thread.personId === connection.personId && thread.agentId === connection.agentId) {
         threadId = thread.id;
@@ -425,14 +437,21 @@ export class ConnectionService {
     const thread = this.options.store.getThread(message.threadId);
     if (!thread || thread.source !== "schedule" || thread.personId !== personId) return;
     for (const connection of this.options.store.listConnections({ personId, agentId: thread.agentId })) {
-      const adapter = this.running.get(connection.id)?.adapter;
-      if (!connection.enabled || !connection.deliverScheduled || !connection.linkedUserId || !adapter) continue;
+      const run = this.running.get(connection.id);
+      if (!connection.enabled || !connection.deliverScheduled || !connection.linkedUserId || !run) continue;
+      const { adapter } = run;
       try {
         const target = await adapter.direct(connection.linkedUserId);
         const delivery = new LiveReply(adapter, target, (posted) => {
           for (const key of posted.keys) this.options.store.bindConversation(connection.id, key, thread.id);
         });
-        await delivery.finish(`**${thread.title}**\n\n${finalText(message, adapter)}`);
+        const pending = delivery.finish(`**${thread.title}**\n\n${finalText(message, adapter)}`);
+        run.deliveries.add(pending);
+        try {
+          await pending;
+        } finally {
+          run.deliveries.delete(pending);
+        }
       } catch (error) {
         console.error(
           `Skishes could not deliver a scheduled result to ${PLATFORM_NAMES[connection.platform]}: ${error instanceof Error ? error.message : error}`,

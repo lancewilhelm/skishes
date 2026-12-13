@@ -382,7 +382,7 @@ so.
 **Send scheduled task results to Discord** (or Slack) also sends each of the agent's finished
 scheduled tasks to the bot's direct message. It is off by default, because Skishes stays quiet
 until you ask. On Discord, reply to the result to continue its thread. On Slack, reply in its
-thread.
+thread. You can reply as soon as the result appears.
 
 ## Creating and editing agents
 
