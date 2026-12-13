@@ -26,7 +26,7 @@ export type AvatarColor = AvatarPaletteColor | `#${string}` | CustomGlow;
 export type CustomGlow = `glow:${string}`;
 
 /** How a bot is drawn. Flat is the default. */
-export const AVATAR_STYLES = ["flat", "bubble", "gummy"] as const;
+export const AVATAR_STYLES = ["flat", "gummy"] as const;
 export type AvatarStyle = (typeof AVATAR_STYLES)[number];
 
 export type AgentAvatar =
@@ -84,13 +84,15 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
       const color = readAvatarColor(v.color);
       if (!(AVATAR_SHAPES as readonly unknown[]).includes(v.shape) || !color) return null;
       if (v.mouth !== undefined && typeof v.mouth !== "boolean") return null;
-      if (v.style !== undefined && !(AVATAR_STYLES as readonly unknown[]).includes(v.style)) return null;
+      // Older profiles stored the glossy style as Bubble.
+      const style = v.style === "bubble" ? "gummy" : v.style;
+      if (style !== undefined && !(AVATAR_STYLES as readonly unknown[]).includes(style)) return null;
       return {
         kind: "bot",
         shape: v.shape as AvatarShape,
         color,
         ...(v.mouth ? { mouth: true as const } : {}),
-        ...(v.style === "bubble" || v.style === "gummy" ? { style: v.style } : {}),
+        ...(style === "gummy" ? { style: "gummy" as const } : {}),
       };
     }
     case "letters": {

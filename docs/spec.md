@@ -344,8 +344,9 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   speaking, waiting on a request, done, and so on. Select the avatar in the agent's
   **Profile** to choose a shape, a style, or a color, add a smile, or use letters or a
   picture. A bot is flat by default, with eyes and a smile in the current theme's page
-  background. Bubble and Gummy turn in three dimensions. Bubble has a glossy bevel. Gummy
-  has a pale rim, a short highlight, and a soft bounce that settles after movement.
+  background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
+  silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
+  Saved Bubble avatars use Gummy.
   Reduced motion turns off the extra bounce. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Profile, Scheduled tasks, Memory, Tools,

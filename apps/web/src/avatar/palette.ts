@@ -1,14 +1,14 @@
 import { customGlowColors, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
-/** How a color paints a bot: a flat fill, or a lit body with three drifting colors inside. */
+/** How a color paints a bot: a flat fill, or a three-color glow. */
 type Paint =
   | { kind: "solid"; fill: string; letterColor: string }
   | { kind: "glow"; glow: [string, string, string]; deep: string; letterColor: string };
 
 /**
  * A glow made from a shared palette, so an avatar matches the app icon of the same name.
- * The bubble style draws its face from the top-left color to the bottom-right one, through
+ * Gummy draws its face from the top-left color to the bottom-right one, through
  * their middle. The deep tone, for the eyes and shading, is a dark version of the shade.
  */
 function paletteGlow(palette: Palette): Paint {
@@ -86,12 +86,14 @@ export function colorLabel(color: AvatarColor): string {
   return customGlowColors(color) ? "Custom glow" : `Custom ${color}`;
 }
 
-/** The colors of a bubble-style bot: a lit body, its shaded edge, a pale rim, and dark eyes. */
-interface BubbleTones {
-  /** The lit face's gradient, from the top left to the bottom right. */
+/** Use the middle stop so a glow stays one color on a Flat bot. */
+export function flatFill(color: AvatarColor): string {
+  const paint = paintFor(color);
+  return paint.kind === "solid" ? paint.fill : paint.glow[0];
+}
+
+interface GummyTones {
   face: [string, string, string];
-  /** The rounded edge's gradient: lighter than the face above, darker below. */
-  edge: [string, string, string];
   rim: string;
   eye: string;
 }
@@ -119,54 +121,28 @@ export function fromHsl(h: number, s: number, l: number): string {
   return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("")}`;
 }
 
-/**
- * The bubble style's tones for a color. A solid color's light tone leans toward yellow or
- * cyan and its deep tone leans the other way, so the body shifts hue from top to bottom. A
- * glow uses its own three colors.
- */
-export function bubbleTones(color: AvatarColor): BubbleTones {
-  const paint = paintFor(color);
-  let face: [string, string, string];
-  let eye: string;
-  if (paint.kind === "glow") {
-    face = [paint.glow[2], paint.glow[0], paint.glow[1]];
-    eye = paint.deep;
-  } else if (/^#[0-9a-f]{6}$/i.test(paint.fill)) {
-    const [h, s, l] = toHsl(paint.fill);
-    const lean = h >= 60 && h < 240 ? 1 : -1;
-    face = [
-      fromHsl((h - 16 * lean + 360) % 360, s, l + (1 - l) * 0.45),
-      paint.fill,
-      fromHsl((h + 16 * lean + 360) % 360, s, l * 0.86),
-    ];
-    eye = fromHsl(h, s * 0.85, Math.min(l * 0.36, 0.22));
-  } else {
-    // Ink follows the theme. Pull it toward gray, so the white highlight shows in dark mode too.
-    const base = mix(paint.fill, "#7c7c80", 0.4);
-    face = [mix(base, "#ffffff", 0.3), base, mix(base, "#000000", 0.2)];
-    eye = mix(base, "#000000", 0.7);
-  }
-  return {
-    face,
-    edge: [mix(face[0], "#ffffff", 0.35), mix(face[1], face[2], 0.45), mix(face[2], "#000000", 0.3)],
-    rim: mix(face[0], "#ffffff", 0.45),
-    eye,
-  };
-}
-
 /** A gummy keeps the palette's middle color, with a lighter top and a cool translucent rim. */
-export function gummyTones(color: AvatarColor): BubbleTones {
-  const tones = bubbleTones(color);
-  const [top, middle] = tones.face;
+export function gummyTones(color: AvatarColor): GummyTones {
   const paint = paintFor(color);
-  const rim = mix(middle, "#ffffff", 0.55);
-  if (paint.kind === "glow" || color === "ink") return { ...tones, rim };
-  const [h, s, l] = toHsl(middle);
+  if (paint.kind === "glow") {
+    const [middle, bottom, top] = paint.glow;
+    return { face: [top, middle, bottom], rim: mix(middle, "#ffffff", 0.55), eye: paint.deep };
+  }
+  if (color === "ink") {
+    const base = mix(paint.fill, "#7c7c80", 0.4);
+    return {
+      face: [mix(base, "#ffffff", 0.3), base, mix(base, "#000000", 0.2)],
+      rim: mix(base, "#ffffff", 0.55),
+      eye: mix(base, "#000000", 0.7),
+    };
+  }
+  const [h, s, l] = toHsl(paint.fill);
+  const lean = h >= 60 && h < 240 ? 1 : -1;
+  const top = fromHsl((h - 16 * lean + 360) % 360, s, l + (1 - l) * 0.45);
   const saturation = Math.min(1, s * 1.65);
   const hue = color === "mint" ? 175 : h;
   const lightness = Math.max(0.35, Math.min(0.7, l));
   return {
-    ...tones,
     face: [top, fromHsl(hue, saturation, lightness), fromHsl((hue + 14) % 360, saturation, lightness * 0.77)],
     rim: fromHsl((hue + 340) % 360, saturation, 0.77),
     eye: fromHsl(h, s, 0.12),

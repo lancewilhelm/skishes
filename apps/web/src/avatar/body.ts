@@ -1,12 +1,10 @@
 /**
- * Bubble and Gummy: a bot drawn as a glossy solid that turns in three dimensions. The motion
- * engine in engine.ts works out the pose for each frame, and this file draws it. The light
- * stays at the top left while the body turns, so the shading and the highlight bar stay put
- * and the body moves under them. See solid.ts for the geometry, and docs/avatars.md.
+ * Flat and Gummy share one projected solid, face, and animation. Only Gummy adds
+ * a rim, light, reflection, and shadow. See solid.ts for the geometry.
  */
 import type { AvatarColor, AvatarShape } from "@skishes/protocol";
 import type { Geometry } from "./engine.ts";
-import { bubbleTones, gummyTones } from "./palette.ts";
+import { flatFill, gummyTones } from "./palette.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, type Point, rotation, type Rotation, roundedRect, sidePath, type Solid, solidExtent } from "./solid.ts";
 
 interface Spec {
@@ -24,20 +22,20 @@ interface Spec {
 }
 
 /** Round shapes are ellipsoids, so they need no depth or edge. */
-const ROUND = { depth: 0, edge: 0, bar: [-166, -102, 0.8, 0, 0], dot: -179 } satisfies Spec;
+const ROUND = { depth: 0, edge: 0, bar: [-150.64, -117.36, 0.74, 0, 0], dot: -171 } satisfies Spec;
 
 const SPECS: Record<AvatarShape, Spec> = {
-  block: { depth: 36, edge: 24, bar: [-166, -110, 0.86, 0, 0], dot: 178 },
-  coin: { depth: 12, edge: 8, bar: [-164, -102, 0.9, 0, 0], dot: -179, ring: true },
-  capsule: { depth: 39, edge: 36, bar: [-166, -116, 0.86, 0, 0], dot: 176 },
-  tower: { depth: 35, edge: 31, bar: [-146, -104, 0.86, 0, 0], dot: -166 },
+  block: { depth: 36, edge: 24, bar: [-152.56, -123.44, 0.8, 0, 0], dot: -171 },
+  coin: { depth: 12, edge: 8, bar: [-149.12, -116.88, 0.84, 0, 0], dot: -169, ring: true },
+  capsule: { depth: 39, edge: 36, bar: [-154, -128, 0.8, 0, 0], dot: -171 },
+  tower: { depth: 35, edge: 31, bar: [-135.92, -114.08, 0.8, 0, 0], dot: -151 },
   sphere: ROUND,
   egg: ROUND,
-  drop: { depth: 31, edge: 24, bar: [-152, -108, 0.86, 0, 21], dot: -168 },
-  triangle: { depth: 24, edge: 15, bar: [-140, -106, 0.84, 0, 11], dot: -164 },
+  drop: { depth: 31, edge: 24, bar: [-141.44, -118.56, 0.8, 0, 21], dot: -157 },
+  triangle: { depth: 24, edge: 15, bar: [-131.84, -114.16, 0.78, 0, 11], dot: -145 },
   // The clover's highlight sits on its top left leaf.
-  clover: { depth: 29, edge: 21, bar: [-178, -80, 0.72, -38, -38], dot: 148, notched: true },
-  spark: { depth: 20, edge: 13, bar: [-128, -100, 0.84, 0, 0], dot: -160, notched: true },
+  clover: { depth: 29, edge: 21, bar: [-154.48, -103.52, 0.66, -38, -38], dot: -183, notched: true },
+  spark: { depth: 20, edge: 13, bar: [-121.28, -106.72, 0.78, 0, 0], dot: -133, notched: true },
 };
 
 const solids = new Map<AvatarShape, Solid>();
@@ -59,11 +57,11 @@ function solidFor(shape: AvatarShape, g: Geometry): Solid | null {
 const SHADOW_DROP = 22;
 
 /**
- * How far a bubble body reaches from its center when turned: to either side, upward
+ * How far a body reaches from its center when turned: to either side, upward
  * (negative), and downward. The engine sizes the view box from it. Angles are in degrees,
  * and `pitch` is positive upward, as in the engine.
  */
-export function bubbleExtent(shape: AvatarShape, g: Geometry, yaw: number, pitch: number, roll: number): { x: number; top: number; bottom: number } {
+export function bodyExtent(shape: AvatarShape, g: Geometry, yaw: number, pitch: number, roll: number): { x: number; top: number; bottom: number } {
   const r = rotation(yaw, -pitch, roll);
   const solid = solidFor(shape, g);
   if (solid) return solidExtent(solid, r);
@@ -74,13 +72,13 @@ export function bubbleExtent(shape: AvatarShape, g: Geometry, yaw: number, pitch
   return { x, top: -y, bottom: y };
 }
 
-/** The room that a large bubble bot's ground shadow needs below the body's center. */
-export function bubbleShadowReach(g: Geometry): number {
+/** The room that a large Gummy bot's ground shadow needs below the body's center. */
+export function shadowReach(g: Geometry): number {
   return (g.type === "prism" ? g.h / 2 : g.ry) + SHADOW_DROP;
 }
 
 /** One frame's pose, worked out by the engine. Angles are in degrees. */
-interface BubbleFrame {
+interface BodyFrame {
   yaw: number;
   /** Positive looks up. */
   pitch: number;
@@ -107,7 +105,7 @@ interface BubbleFrame {
 }
 
 const NS = "http://www.w3.org/2000/svg";
-export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
+function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
   const node = document.createElementNS(NS, tag);
   for (const key in attrs) node.setAttribute(key, String(attrs[key]));
   parent?.appendChild(node);
@@ -130,24 +128,20 @@ for (let i = 0; i < CIRCLE; i++) {
 const DROP_SIZE = 26;
 const DROP_RADIUS = 13;
 const DROP_SPREAD = 36;
-/** The body is drawn up and to the left of a pale copy of itself, which shows as a rim at the lower right. */
-const RIM_SHIFT = "translate(-2.7 -3.8)";
-/** A round body has no face, so its lit side is the body shifted farther. */
-const ROUND_LIT_SHIFT = "translate(-7 -10)";
 
 interface EyeNodes {
   side: 1 | -1;
   group: SVGGElement;
   inner: SVGGElement;
   path: SVGPathElement;
-  lip: SVGPathElement;
+  lip: SVGPathElement | null;
   lid: SVGRectElement;
 }
 
-/** One bubble-style bot's drawing. The engine makes a new one when the shape, color, or mouth changes. */
-export class BubbleBody {
+/** One bot's drawing. The engine makes a new one when the shape, color, or mouth changes. */
+export class BotBody {
   private readonly spec: Spec;
-  private lastTurn: BubbleFrame | undefined;
+  private lastTurn: BodyFrame | undefined;
   private readonly turnThreshold: number;
   private readonly solid: Solid | null;
   private readonly bottom: number;
@@ -157,65 +151,45 @@ export class BubbleBody {
   private readonly shadow: SVGEllipseElement | null;
   private readonly slices: SVGPathElement[] = [];
   private readonly side: SVGPathElement | null = null;
-  private readonly cap: SVGPathElement | null = null;
   private readonly ball: SVGEllipseElement | null = null;
   private readonly drops: SVGCircleElement[] = [];
   private readonly ring: SVGGElement | null = null;
-  private readonly highlight: SVGGElement;
-  private readonly bar: SVGPathElement;
-  private readonly dot: SVGCircleElement | null;
+  private readonly shine: {
+    group: SVGGElement;
+    bar: SVGPathElement;
+    dot: SVGCircleElement | null;
+    xs: Float32Array;
+    ys: Float32Array;
+  } | null = null;
   private readonly eyes: EyeNodes[];
   private readonly mouthGroup: SVGGElement | null = null;
   private readonly mouthPath: SVGPathElement | null = null;
-  private readonly xs: Float32Array;
-  private readonly ys: Float32Array;
 
   constructor(svg: SVGSVGElement, id: string, shape: AvatarShape, private readonly g: Geometry, color: AvatarColor, options: { compact: boolean; mouth: boolean; gummy: boolean }) {
     const { gummy } = options;
     // A degree moves the edge of a 36 px bot by at most a third of a pixel.
     // Keep the face and squash continuous even when reusing the outline.
-    this.turnThreshold = gummy ? (options.compact ? 1 : 0.12) : 0;
-    const tones = gummy ? gummyTones(color) : bubbleTones(color);
+    this.turnThreshold = options.compact ? 1 : 0.12;
+    const tones = gummy ? gummyTones(color) : null;
     this.spec = SPECS[shape];
-    if (gummy) {
-      // Shorten the reflection around its middle, keeping it on the same lobe as the dot.
-      const [from, to, inset, x, y] = this.spec.bar;
-      const trim = (to - from) * 0.24;
-      this.spec = { ...this.spec, bar: [from + trim, to - trim, inset - 0.06, x, y], dot: from - 5 };
-    }
     this.solid = solidFor(shape, g);
     const w = g.type === "prism" ? g.w : g.rx * 2;
     const h = g.type === "prism" ? g.h : g.ry * 2;
     this.bottom = h / 2;
     this.size = Math.max(w, h);
-    const count = this.solid ? this.solid.cap.points.length / 2 : CIRCLE;
-    this.xs = new Float32Array(count);
-    this.ys = new Float32Array(count);
-
     const defs = el("defs", {}, svg);
-    const gradient = (name: string, stops: string[]) => {
-      const node = el("linearGradient", { id: `${id}${name}`, gradientUnits: "userSpaceOnUse", x1: (gummy ? -0.08 : -0.34) * this.size, y1: -0.5 * this.size, x2: (gummy ? 0.08 : 0.34) * this.size, y2: 0.5 * this.size }, defs);
-      // Colors go in `style`, because a tone can be a `color-mix()` of a theme variable.
-      stops.forEach((stop, i) => el("stop", { offset: i / (stops.length - 1), style: `stop-color:${stop}` }, node));
-    };
-    gradient("face", tones.face);
-    if (!gummy) gradient("edge", tones.edge);
     // The silhouette: every slice, the side fill, and the two drops of a morph.
     const outline = el("clipPath", { id: `${id}clip` }, defs);
-    const capClip = gummy ? null : el("clipPath", { id: `${id}cap` }, defs);
     if (this.solid) {
       for (const slice of this.solid.slices) this.slices.push(el("path", { d: slice.d }, outline));
       this.side = el("path", { d: "M0 0" }, outline);
-      if (capClip) this.cap = el("path", { d: this.solid.cap.d }, capClip);
     } else {
       this.ball = el("ellipse", {}, outline);
     }
-    for (const clip of this.solid && capClip ? [outline, capClip] : [outline]) {
-      this.drops.push(el("circle", {}, clip), el("circle", {}, clip));
-    }
+    this.drops.push(el("circle", {}, outline), el("circle", {}, outline));
 
     this.shadow = null;
-    if (!options.compact) {
+    if (gummy && !options.compact) {
       const soft = el("radialGradient", { id: `${id}shadow` }, defs);
       el("stop", { offset: 0, "stop-color": "#000", "stop-opacity": 0.38 }, soft);
       el("stop", { offset: 1, "stop-color": "#000", "stop-opacity": 0 }, soft);
@@ -225,9 +199,17 @@ export class BubbleBody {
     this.squash = el("g", {}, this.root);
     const big = { x: -300, y: -300, width: 600, height: 600 };
     const clipped = `url(#${id}clip)`;
-    el("rect", { ...big, style: `fill:${tones.rim}` }, el("g", { "clip-path": clipped }, this.squash));
-    const body = el("g", { "clip-path": clipped, transform: gummy ? "translate(-3 -7)" : RIM_SHIFT }, el("g", { "clip-path": clipped }, this.squash));
-    if (gummy) {
+    const surface = el("g", { "clip-path": clipped }, this.squash);
+    if (!tones) {
+      el("rect", { ...big, fill: flatFill(color) }, surface);
+    } else {
+      const gradient = el("linearGradient", {
+        id: `${id}face`, gradientUnits: "userSpaceOnUse",
+        x1: -0.08 * this.size, y1: -0.5 * this.size, x2: 0.08 * this.size, y2: 0.5 * this.size,
+      }, defs);
+      tones.face.forEach((stop, i) => el("stop", { offset: i / 2, style: `stop-color:${stop}` }, gradient));
+      el("rect", { ...big, style: `fill:${tones.rim}` }, surface);
+      const body = el("g", { "clip-path": clipped, transform: "translate(-3 -7)" }, surface);
       // A single wash spans the face and sides, without a hard bevel at the cap.
       el("rect", { ...big, fill: `url(#${id}face)` }, body);
       const light = el("radialGradient", { id: `${id}soft` }, defs);
@@ -240,43 +222,43 @@ export class BubbleBody {
       } else {
         el("ellipse", { cx: 0, cy: -h * 0.18, rx: w * 0.54, ry: h * 0.58, fill: `url(#${id}soft)` }, body);
       }
-    } else {
-      el("rect", { ...big, fill: `url(#${id}edge)` }, body);
-      // The face is lit. The rounded edge around it keeps the edge shading: light above, dark below.
-      const lit = this.solid ? el("g", { "clip-path": `url(#${id}cap)` }, body) : el("g", { "clip-path": clipped, transform: ROUND_LIT_SHIFT }, body);
-      el("rect", { ...big, fill: `url(#${id}face)` }, lit);
+      if (this.spec.ring) {
+        this.ring = el("g", { fill: "none", "stroke-width": 4.6 }, body);
+        const radius = (w / 2) * 0.72;
+        el("circle", { r: radius, cx: 1.2, cy: 1.8, style: `stroke:${tones.rim}`, opacity: 0.75 }, this.ring);
+        el("circle", { r: radius, cx: -0.7, cy: -1, style: `stroke:${tones.face[2]}`, opacity: 0.5 }, this.ring);
+      }
+      // At small sizes the bar is thicker and the dot is left out, so the highlight still reads.
+      const width = options.compact ? 9.5 : 7.4;
+      const group = el("g", { fill: "#fff", stroke: "#fff", opacity: 0.94, transform: "translate(3 7)" }, body);
+      const count = this.solid ? this.solid.cap.points.length / 2 : CIRCLE;
+      this.shine = {
+        group,
+        bar: el("path", { fill: "none", "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }, group),
+        dot: options.compact ? null : el("circle", { r: width * 0.52, stroke: "none" }, group),
+        xs: new Float32Array(count),
+        ys: new Float32Array(count),
+      };
     }
-    if (this.spec.ring) {
-      this.ring = el("g", { fill: "none", "stroke-width": 4.6 }, body);
-      const radius = (w / 2) * 0.72;
-      el("circle", { r: radius, cx: 1.2, cy: 1.8, style: `stroke:${tones.rim}`, opacity: 0.75 }, this.ring);
-      el("circle", { r: radius, cx: -0.7, cy: -1, style: `stroke:${tones.face[2]}`, opacity: 0.5 }, this.ring);
-    }
-    // At small sizes the bar is thicker and the dot is left out, so the highlight still reads.
-    const width = options.compact ? 9.5 : 7.4;
-    this.highlight = el("g", { fill: "#fff", stroke: "#fff", opacity: 0.94 }, body);
-    if (gummy) this.highlight.setAttribute("transform", "translate(3 7)");
-    this.bar = el("path", { fill: "none", "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }, this.highlight);
-    this.dot = options.compact ? null : el("circle", { r: width * 0.52, stroke: "none" }, this.highlight);
 
-    const faceWrap = gummy ? el("g", { "clip-path": clipped }, this.squash) : el("g", {}, body);
+    const eyeColor = tones?.eye ?? "var(--bg)";
     this.eyes = ([-1, 1] as const).map((side) => {
-      const group = el("g", {}, faceWrap);
+      const group = el("g", {}, surface);
       const lidClip = el("clipPath", { id: `${id}lid${side}` }, defs);
       const lid = el("rect", { x: -40, width: 80, height: 80 }, lidClip);
       const inner = el("g", { "clip-path": `url(#${id}lid${side})`, fill: "none", "stroke-linecap": "round" }, group);
       // A pale copy just below each eye makes it look set into the body.
-      const lip = el("path", { style: `stroke:${tones.rim}`, opacity: gummy ? 0.3 : 0.6, transform: "translate(0 2.4)" }, inner);
-      const path = el("path", { style: `stroke:${tones.eye}` }, inner);
+      const lip = tones ? el("path", { style: `stroke:${tones.rim}`, opacity: 0.3, transform: "translate(0 2.4)" }, inner) : null;
+      const path = el("path", { style: `stroke:${eyeColor}` }, inner);
       return { side, group, inner, path, lip, lid };
     });
     if (options.mouth) {
-      this.mouthGroup = el("g", {}, faceWrap);
-      this.mouthPath = el("path", { style: `fill:${tones.eye};stroke:${tones.eye}`, "stroke-width": 7, "stroke-linecap": "round", "stroke-linejoin": "round" }, this.mouthGroup);
+      this.mouthGroup = el("g", {}, surface);
+      this.mouthPath = el("path", { style: `fill:${eyeColor};stroke:${eyeColor}`, "stroke-width": 7, "stroke-linecap": "round", "stroke-linejoin": "round" }, this.mouthGroup);
     }
   }
 
-  render(f: BubbleFrame): void {
+  render(f: BodyFrame): void {
     const m = f.morph < 0.0001 ? 0 : f.morph;
     const shown = clamp(1 - m * 1.8);
     // In a morph the body shrinks to the middle drop.
@@ -308,9 +290,9 @@ export class BubbleBody {
       const k = -eye.side;
       const d = `M${face[0]! * k} ${face[1]} Q${face[2]! * k} ${face[3]} ${face[4]! * k} ${face[5]}`;
       eye.path.setAttribute("d", d);
-      eye.lip.setAttribute("d", d);
+      eye.lip?.setAttribute("d", d);
       eye.path.setAttribute("stroke-width", String(face[6]));
-      eye.lip.setAttribute("stroke-width", String(face[6]));
+      eye.lip?.setAttribute("stroke-width", String(face[6]));
       eye.inner.setAttribute("transform", `scale(1 ${1 - 0.9 * f.blink})`);
       eye.lid.setAttribute("y", String(top + clamp(f.lids) * (low - top)));
       this.place(eye.group, r, eye.side, -f.eyeLift, q, oy, shown);
@@ -321,8 +303,8 @@ export class BubbleBody {
     }
   }
 
-  private project(f: BubbleFrame, r: Rotation, q: number, oy: number, shown: number): void {
-    const { solid, spec, g } = this;
+  private project(f: BodyFrame, r: Rotation, q: number, oy: number, shown: number): void {
+    const { solid, spec, g, shine } = this;
     const m = f.morph < 0.0001 ? 0 : f.morph;
     this.drops.forEach((drop, i) => {
       const right = i % 2 === 1;
@@ -340,10 +322,9 @@ export class BubbleBody {
         node.setAttribute("transform", matrix(q * r.r00, q * r.r10, q * r.r01, q * r.r11, q * r.r02 * z, q * r.r12 * z + oy));
       });
       this.side!.setAttribute("d", sidePath(solid, r, q, oy) || "M0 0");
-      // Whichever face points at the viewer is the lit one.
+      if (!shine) return;
       const cz = solid.cap.z * front;
       const tx = q * r.r02 * cz, ty = q * r.r12 * cz + oy;
-      this.cap?.setAttribute("transform", matrix(q * r.r00, q * r.r10, q * r.r01, q * r.r11, tx, ty));
       // Nearly edge-on, the face is a sliver, so its highlight and ring fade out.
       const edgeOn = clamp((Math.abs(r.r22) - 0.12) * 5);
       barFade *= edgeOn;
@@ -354,13 +335,13 @@ export class BubbleBody {
       const p = solid.cap.points;
       const count = p.length / 2;
       for (let i = 0; i < count; i++) {
-        this.xs[i] = q * (r.r00 * p[i * 2]! + r.r01 * p[i * 2 + 1]!) + tx;
-        this.ys[i] = q * (r.r10 * p[i * 2]! + r.r11 * p[i * 2 + 1]!) + ty;
+        shine.xs[i] = q * (r.r00 * p[i * 2]! + r.r01 * p[i * 2 + 1]!) + tx;
+        shine.ys[i] = q * (r.r10 * p[i * 2]! + r.r11 * p[i * 2 + 1]!) + ty;
       }
       // From behind, the body is mirrored, so mirror the center to keep the bar at the upper left.
       const bx = spec.bar[3] * front, by = spec.bar[4];
       found = barFade > 0.01
-        ? highlightBar(this.xs, this.ys, count, q * (r.r00 * bx + r.r01 * by) + tx, q * (r.r10 * bx + r.r11 * by) + ty, spec.bar[0], spec.bar[1], spec.bar[2], spec.dot)
+        ? highlightBar(shine.xs, shine.ys, count, q * (r.r00 * bx + r.r01 * by) + tx, q * (r.r10 * bx + r.r11 * by) + ty, spec.bar[0], spec.bar[1], spec.bar[2], spec.dot)
         : null;
     } else {
       if (g.type !== "round") return;
@@ -369,22 +350,23 @@ export class BubbleBody {
       this.ball!.setAttribute("rx", e.rx.toFixed(2));
       this.ball!.setAttribute("ry", e.ry.toFixed(2));
       this.ball!.setAttribute("transform", `translate(0 ${oy.toFixed(2)}) rotate(${e.angle.toFixed(2)})`);
+      if (!shine) return;
       const c = Math.cos((e.angle * Math.PI) / 180), s = Math.sin((e.angle * Math.PI) / 180);
       for (let i = 0; i < CIRCLE; i++) {
         const x = e.rx * circleX[i]!, y = e.ry * circleY[i]!;
-        this.xs[i] = x * c - y * s;
-        this.ys[i] = x * s + y * c + oy;
+        shine.xs[i] = x * c - y * s;
+        shine.ys[i] = x * s + y * c + oy;
       }
-      found = barFade > 0.01 ? highlightBar(this.xs, this.ys, CIRCLE, 0, oy, spec.bar[0], spec.bar[1], spec.bar[2], spec.dot) : null;
+      found = barFade > 0.01 ? highlightBar(shine.xs, shine.ys, CIRCLE, 0, oy, spec.bar[0], spec.bar[1], spec.bar[2], spec.dot) : null;
     }
     if (found) {
-      this.highlight.removeAttribute("display");
-      this.highlight.setAttribute("opacity", (0.94 * barFade).toFixed(3));
-      this.bar.setAttribute("d", found.d);
-      this.dot?.setAttribute("cx", found.dot[0].toFixed(2));
-      this.dot?.setAttribute("cy", found.dot[1].toFixed(2));
+      shine.group.removeAttribute("display");
+      shine.group.setAttribute("opacity", (0.94 * barFade).toFixed(3));
+      shine.bar.setAttribute("d", found.d);
+      shine.dot?.setAttribute("cx", found.dot[0].toFixed(2));
+      shine.dot?.setAttribute("cy", found.dot[1].toFixed(2));
     } else {
-      this.highlight.setAttribute("display", "none");
+      shine.group.setAttribute("display", "none");
     }
   }
 

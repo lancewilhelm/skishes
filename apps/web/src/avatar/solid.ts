@@ -1,5 +1,5 @@
 /**
- * Solid bodies for the bubble style. A body is a 2D outline with depth and a rounded edge.
+ * Solid bodies for both bot styles. A body is a 2D outline with depth and a rounded edge.
  * It is stored as a stack of flat slices from back to front, where each slice is the outline
  * moved inward by however far the rounded edge has curved in at that depth. A flat slice of
  * a turned body projects to the same path under an affine transform, so turning the body

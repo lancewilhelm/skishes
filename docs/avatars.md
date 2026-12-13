@@ -45,23 +45,18 @@ was written by hand without one, get a random bot when Skishes starts.
 
 ### Style
 
-All three styles support every shape, state, and action.
+Both styles use the same 3D shapes. A bot turns to show its sides and back, then jiggles
+as it settles after a hop. Reduced motion disables the extra jiggle. Try **Spin** and
+**Bounce** at `/avatars` to compare the two styles.
 
-- **Flat** (the default): one color with cutout eyes. The body's outline widens or narrows
-  as it turns, as the table above describes.
-- **Bubble**: a glossy solid that turns in three dimensions, so you see its side and its
-  back when it spins. The light stays at the top left. The front face is lit, and the
-  rounded edge around it is lighter above and darker below. A white bar of highlight follows
-  the part of the face's outline that faces the light, and slides along it as the body
-  turns. A pale rim shows along the lower right. Large bots have a soft shadow on the ground
-  and a dot beside the bar. Bots under 64 pixels leave both out and draw a thicker bar.
-  The Coin also has a raised ring on its face.
+- **Flat** (the default) draws the silhouette in one color with cutout eyes and an optional
+  mouth. There is no shading, highlight, rim, or shadow. A glow uses its middle color.
+  Switching back to Gummy restores the full glow.
+- **Gummy** adds a short white shine and a pale lower rim. Large bots also have a soft
+  ground shadow and a dot beside the shine. The Coin has a raised ring.
 
-- **Gummy**: a jelly body with a short white shine and a pale lower rim. It turns like
-  Bubble and jiggles as it settles after a hop. Reduced motion disables the extra jiggle.
-  Try **Gummy** and **Bounce** at `/avatars` to see the difference.
-
-In Bubble and Gummy, **Thinking** shrinks the body into the middle one of three drops.
+Older profiles that used Bubble now show Gummy with the same shape, color, and mouth.
+In both styles, **Thinking** shrinks the body into the middle one of three drops.
 
 ### Mouth
 
@@ -85,8 +80,7 @@ the state:
 ### Colors
 
 Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and seven glows
-(Bubblegum, Lagoon, Marigold, Grape, Lime, Aurora, and Mono). A glow lights the body from
-the top left and drifts three colors inside it. Ink is dark in light mode and light in dark
+(Bubblegum, Lagoon, Marigold, Grape, Lime, Aurora, and Mono). A glow stores three colors. Ink is dark in light mode and light in dark
 mode. The swatch after the solids picks a custom solid color, and the swatch after the glows
 makes a custom glow.
 
@@ -120,9 +114,9 @@ accent for each theme. A custom glow uses its top-left color.
 A flat bot's eyes and mouth always use the theme's page background, so changing the body
 color gives the face the same cutout look. Letters use a contrasting color for readability.
 
-A bubble bot shades its color. A solid color's light tone leans toward yellow or cyan and
+A Gummy bot shades its color. A solid color's light tone leans toward yellow or cyan and
 its deep tone leans the other way, so the body shifts hue from top to bottom. A glow uses
-its own three colors, without the drift. Ink is pulled toward gray, so the white highlight
+its own three colors. Ink is pulled toward gray, so the white highlight
 shows in both themes. The eyes and the mouth use a deep shade of the body's color.
 
 ## What the bot shows
@@ -162,7 +156,7 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   the custom glow format, validation, and the random pick. Its glows are the palettes in
   `packages/protocol/src/palette.ts`, whose colors are in `apps/web/src/brand.ts`. The server and the web app share it.
 - The server stores the avatar in `agent.json` as `avatar` (a bot with a smile has
-  `"mouth": true`, and a 3D bot has `"style": "bubble"` or `"style": "gummy"`), and a picture as
+  `"mouth": true`, and a Gummy bot has `"style": "gummy"`), and a picture as
   `avatar.png`, `avatar.jpg`, `avatar.webp`, or `avatar.gif` beside it. The agent cannot
   write either. `POST /api/agents/:id/avatar` uploads a picture (up to 512 KB, checked by
   its first bytes), and `GET /api/agents/:id/avatar?v=<version>` serves it.
@@ -177,17 +171,16 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
 - The body's outline clips the eyes and the glow, so neither can leave the body. Each
   shape's view box is sized from the farthest that any state or action carries it, so no
   pose is cut off. A test checks both.
-- `apps/web/src/avatar/bubble.ts` draws Bubble and Gummy from the same poses, still with
+- `apps/web/src/avatar/body.ts` draws Flat and Gummy from the same poses, still with
   SVG and no dependencies, filters, or WebGL. `apps/web/src/avatar/solid.ts` holds its
   geometry. A body is its outline with depth and a rounded edge, stored as a stack of flat
   slices from back to front. A flat slice of a turned body projects to the same path under
   one transform, so the slices together make the true silhouette at any angle. One more
   polygon fills the body's side, where the slices alone would leave gaps. Round shapes are
-  ellipsoids, whose outline is always an ellipse. The silhouette is a clip path, and the
-  shading, the highlight, and the face are painted inside it. When the body turns, Bubble updates about 30
-  transforms and rebuilds two short paths. Gummy reuses the last outline until the turn
-  exceeds one degree for a small avatar or 0.12 degrees for a large one. The eyes, mouth,
-  and squash still update on every frame.
+  ellipsoids, whose outline is always an ellipse. The silhouette clips the face
+  and the fill. Flat skips the lighting and reflection calculations. Both styles reuse
+  the last outline until the turn exceeds one degree for a small avatar or 0.12 degrees
+  for a large one. The eyes, mouth, and squash still update on every frame.
 - `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
   derives the state and label for the composer status row.
 
