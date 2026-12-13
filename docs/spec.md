@@ -630,7 +630,8 @@ Each slice is used live before the next one starts.
      `--safe-mode` ignores `--mcp-config`), and ACP, plus the first Skishes tools
      (`attach_file` for workspace-to-reply attachment delivery, agent-scoped scheduled
      task tools `list_scheduled_tasks`, `create_scheduled_task`, `update_scheduled_task`,
-     and `delete_scheduled_task`, and SQLite FTS5 `conversation_search`). Done.
+     and `delete_scheduled_task`, and SQLite FTS5 `conversation_search`). Done. Create and
+     update were later merged into `save_scheduled_task`.
    - 3b: per-agent memory v1 as designed in [memory.md](memory.md), with `notes` and
      `profile` blocks in `skishes.db`, per-agent character limits and reminder intervals
      (`nudgeInterval`), prompt-injection scanning at both write time and prompt rendering,
@@ -1269,8 +1270,9 @@ before the next:
 3. **Fleet audits and meta-agent tooling. Built.** Bundled under the same opt-in
    `manage_agents` capability (so granting an agent permission to manage your staff gives
    it both provisioning and auditing tools, all scoped to your person ID):
-   - **Cross-agent scheduled tasks:** `fleet_list_tasks`, `fleet_create_task`,
-     `fleet_update_task`, and `fleet_delete_task` let a granted agent inspect, attach,
+   - **Cross-agent scheduled tasks:** `fleet_list_tasks`, `fleet_save_task` (which creates
+     a task without a `taskId` and changes one with it), and `fleet_delete_task` let a
+     granted agent inspect, attach,
      tune, or remove scheduled tasks on any of the person's agents. Writes apply
      immediately in interactive chat, wait for an approval card during scheduled runs, and
      are blocked in background scripts.

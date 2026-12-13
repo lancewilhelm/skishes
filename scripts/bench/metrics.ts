@@ -2,7 +2,7 @@
 // They have no I/O, so the tests can check them without a host or a model.
 
 export interface ToolUse {
-  /** Function calls that the model made, by name. */
+  /** Function calls that the model made, by name, and Skishes tools that its commands ran with `skishes tool`. */
   calls: Record<string, number>;
   /** Tool results that report an error or a nonzero exit code. */
   failedResults: number;
@@ -20,6 +20,9 @@ export function toolUse(items: readonly unknown[]): ToolUse {
     const item = raw as Record<string, unknown>;
     if (item.type === "function_call" && typeof item.name === "string") {
       use.calls[item.name] = (use.calls[item.name] ?? 0) + 1;
+      if (item.name === "terminal" && typeof item.arguments === "string") {
+        for (const name of commandTools(item.arguments)) use.calls[name] = (use.calls[name] ?? 0) + 1;
+      }
       if ((use.trace ??= []).length < 30) use.trace.push(`${item.name} ${typeof item.arguments === "string" ? item.arguments.slice(0, 200) : ""}`);
     } else if (item.type === "function_call_output" && typeof item.output === "string") {
       if (item.output.startsWith("Error:") || /\bExit code [1-9]\d*\b/.test(item.output)) {
@@ -29,6 +32,18 @@ export function toolUse(items: readonly unknown[]): ToolUse {
     }
   }
   return use;
+}
+
+/** The tools that one terminal command runs with `skishes tool <name>`, leaving out `list` and `help`. */
+function commandTools(rawArguments: string): string[] {
+  let command: unknown;
+  try {
+    command = (JSON.parse(rawArguments) as { command?: unknown }).command;
+  } catch {
+    return [];
+  }
+  if (typeof command !== "string") return [];
+  return [...command.matchAll(/\bskishes tool ([a-z0-9_]+)/g)].map((match) => match[1]!).filter((name) => name !== "list" && name !== "help");
 }
 
 /** The start and end of a long output, since a terminal error is often at the end. */
@@ -56,6 +71,8 @@ export interface TrialResult {
   modelRequests?: number;
   inputTokens?: number;
   cachedInputTokens?: number;
+  /** Input tokens written to the prompt cache. Anthropic charges more for these than for plain input. */
+  cacheCreationTokens?: number;
   outputTokens?: number;
   reasoningTokens?: number;
   /** Bytes of the last request: instructions, tool definitions, and conversation. */
@@ -78,6 +95,7 @@ interface Summary {
   passAll: number;
   inputTokens: Stat;
   uncachedInputTokens: Stat;
+  cacheCreationTokens: Stat;
   outputTokens: Stat;
   modelRequests: Stat;
   durationMs: Stat;
@@ -131,6 +149,7 @@ export function summarize(results: readonly TrialResult[]): Summary[] {
       inputTokens: numbers((result) => result.inputTokens),
       uncachedInputTokens: numbers((result) =>
         result.inputTokens === undefined ? undefined : result.inputTokens - (result.cachedInputTokens ?? 0)),
+      cacheCreationTokens: numbers((result) => result.cacheCreationTokens),
       outputTokens: numbers((result) => result.outputTokens),
       modelRequests: numbers((result) => result.modelRequests),
       durationMs: numbers((result) => result.durationMs),
@@ -222,9 +241,9 @@ export function renderReport(results: readonly TrialResult[], meta: Record<strin
     "",
     "## Summary",
     "",
-    "| Arm | Tools | Trials | Errors | Pass | Pass every trial | Input tokens (median) | Uncached input (median) | Output tokens (median) | Model requests (mean) | Time (median s) |",
-    "|---|---|---|---|---|---|---|---|---|---|---|",
-    ...summaries.map((s) => `| ${s.arm} | ${s.toolset} | ${s.trials} | ${s.errors} | ${pct(s.passRate)} | ${pct(s.passAll)} | ${fmt(s.inputTokens.median)} | ${fmt(s.uncachedInputTokens.median)} | ${fmt(s.outputTokens.median)} | ${fmt(s.modelRequests.mean, 1)} | ${fmt(s.durationMs.median / 1000, 1)} |`),
+    "| Arm | Tools | Trials | Errors | Pass | Pass every trial | Input tokens (median) | Uncached input (median) | Written to cache (median) | Output tokens (median) | Model requests (mean) | Time (median s) |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ...summaries.map((s) => `| ${s.arm} | ${s.toolset} | ${s.trials} | ${s.errors} | ${pct(s.passRate)} | ${pct(s.passAll)} | ${fmt(s.inputTokens.median)} | ${fmt(s.uncachedInputTokens.median)} | ${fmt(s.cacheCreationTokens.median)} | ${fmt(s.outputTokens.median)} | ${fmt(s.modelRequests.mean, 1)} | ${fmt(s.durationMs.median / 1000, 1)} |`),
     "",
     "## Tool use",
     "",

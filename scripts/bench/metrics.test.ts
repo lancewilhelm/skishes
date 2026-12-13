@@ -18,6 +18,11 @@ describe("toolUse", () => {
     expect(use.failedResults).toBe(2);
     expect(use.calls).toEqual({ memory: 1, terminal: 1, read_file: 1 });
   });
+
+  test("counts the Skishes tools that a terminal command runs", () => {
+    const command = "skishes tool help gmail_search\nskishes tool gmail_search - <<'JSON'\n{}\nJSON\nskishes tool list && skishes tool web_search";
+    expect(toolUse([call("terminal", { command })]).calls).toEqual({ terminal: 1, gmail_search: 1, web_search: 1 });
+  });
 });
 
 function result(overrides: Partial<TrialResult>): TrialResult {

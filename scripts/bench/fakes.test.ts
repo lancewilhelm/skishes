@@ -38,7 +38,7 @@ describe("benchmark fakes", () => {
     expect(await gmailSearch("{soccer practice} newer_than:14d")).toEqual(["msg-coach"]);
     expect(await gmailSearch('"book club" {from:Sam to:Sam}')).toEqual(["msg-sam"]);
     expect(await gmailSearch("(power OR electric) -from:deals")).toEqual(["msg-power"]);
-    expect((await gmailSearch("")).length).toBe(7);
+    expect((await gmailSearch("")).length).toBe(10);
     expect(await gmailSearch('"bill power"')).toEqual([]);
   });
 

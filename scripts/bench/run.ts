@@ -4,6 +4,7 @@
 //
 //   bun scripts/bench/run.ts --model gpt-5.5 --trials 3
 //   bun scripts/bench/run.ts --fake --trials 1            # checks the runner without a model
+//   bun scripts/bench/run.ts --kinds complex --toolsets all # the harder tasks, with every tool on
 //   bun scripts/bench/run.ts --resume bench-results/<run> # finishes an interrupted run
 //   bun scripts/bench/run.ts --report bench-results/<run> # rewrites report.md only
 
@@ -25,9 +26,11 @@ import { renderReport, shuffled, toolUse, type TrialResult } from "./metrics.ts"
 import { TASKS, type Task } from "./tasks.ts";
 
 const INSTRUCTIONS = "# Assistant\n\nYou are a helpful assistant for a household. Keep replies short.\n";
-const ARMS = new Map([
-  ["tools", INSTRUCTIONS],
-  ["tools-look-before-asking", INSTRUCTIONS + "When the person refers to something that may be in their email, calendar, or earlier chats, look there before asking.\n"],
+const LOOK_FIRST = "When the person refers to something that may be in their email, calendar, or earlier chats, look there before asking.\n";
+/** Each arm is an agent's instructions. */
+const ARMS = new Map<string, { instructions: string }>([
+  ["tools", { instructions: INSTRUCTIONS }],
+  ["tools-look-before-asking", { instructions: INSTRUCTIONS + LOOK_FIRST }],
 ]);
 
 /**
@@ -74,7 +77,11 @@ function parseArgs(argv: string[]): Options | { report: string } {
     if (given !== undefined) return parse(given);
     return fromSaved === undefined ? fallback : fromSaved as T;
   };
-  const taskIds = list("--tasks", (saved.tasks as string[] | undefined) ?? TASKS.map((task) => task.id));
+  // Without --tasks or --kinds, the harder "complex" tasks stay out, so runs stay comparable with
+  // the runs from before they existed.
+  const kinds = value("--kinds")?.split(",").map((item) => item.trim());
+  const byKind = TASKS.filter((task) => (kinds ? kinds.includes(task.kind) : task.kind !== "complex")).map((task) => task.id);
+  const taskIds = list("--tasks", (saved.tasks as string[] | undefined) ?? byKind);
   const unknownTask = taskIds.find((id) => !TASKS.some((task) => task.id === id));
   if (unknownTask) throw new Error(`Unknown task ${unknownTask}. Tasks: ${TASKS.map((task) => task.id).join(", ")}`);
   const arms = list("--arms", (saved.arms as string[] | undefined) ?? ["tools"]);
@@ -219,7 +226,7 @@ async function runTrial(
       model: options.model,
       effort: options.effort,
       fast: false,
-      instructions: ARMS.get(trial.arm)!,
+      instructions: ARMS.get(trial.arm)!.instructions,
       tools: TOOLSETS[trial.toolset]!,
     });
     const workspace = join(host.home, "people", "default", "agents", agent.id, "workspace");
@@ -227,34 +234,52 @@ async function runTrial(
     const agentId = agent.id;
     if (trial.task.exclusive) fakes.reset();
     const say = async (text: string) => (await converse(api, agentId, text, options.timeoutMs)).message;
-    const context = { api, agent, workspace, fakes, say };
+    const context = { api, hostUrl: host.url, agent, workspace, fakes, say };
     await trial.task.setup?.(context);
-    const { message: answer, threadId, approvals } = await converse(api, agentId, trial.task.prompt, options.timeoutMs);
-    const thread = { id: threadId };
-    const detail = await api.getThread(thread.id);
+    // The first message starts a thread, and each follow-up continues it after the last answer.
+    const first = await converse(api, agentId, trial.task.prompt, options.timeoutMs);
+    const threadId = first.threadId;
+    let approvals = first.approvals;
+    const answerIds = [first.message.id];
+    for (const text of trial.task.followUps ?? []) {
+      const next = await converse(api, agentId, text, options.timeoutMs, threadId);
+      approvals += next.approvals;
+      answerIds.push(next.message.id);
+      if (next.message.status === "failed") break;
+    }
+    const detail = await api.getThread(threadId);
     const question = detail.messages.find((message) => message.role === "user") as Message;
-    const finished = detail.messages.find((message) => message.id === answer.id) ?? answer;
-    const use = toolUse(loopItems(db, thread.id));
+    const answers = answerIds.map((id) => detail.messages.find((message) => message.id === id)).filter((message): message is Message => message !== undefined);
+    const finished = answers.at(-1) ?? first.message;
+    const use = toolUse(loopItems(db, threadId));
+    // A conversation's numbers are the sums over its answers, except the last request's sizes.
+    const sum = (read: (message: Message) => number | undefined) => {
+      const values = answers.map(read).filter((value): value is number => value !== undefined);
+      return values.length > 0 ? values.reduce((total, value) => total + value, 0) : undefined;
+    };
+    const optional = <K extends string>(key: K, value: number | undefined) => (value === undefined ? {} : { [key]: value } as Record<K, number>);
     const stats = finished.stats;
     const measured = {
       answer: finished.text,
-      durationMs: stats?.durationMs ?? Date.now() - startedAt,
-      ...(stats?.firstTokenMs !== undefined ? { firstTokenMs: stats.firstTokenMs } : {}),
-      ...(stats?.turns !== undefined ? { modelRequests: stats.turns } : {}),
-      ...(stats?.usage?.inputTokens !== undefined ? { inputTokens: stats.usage.inputTokens } : {}),
-      ...(stats?.usage?.cachedInputTokens !== undefined ? { cachedInputTokens: stats.usage.cachedInputTokens } : {}),
-      ...(stats?.usage?.outputTokens !== undefined ? { outputTokens: stats.usage.outputTokens } : {}),
-      ...(stats?.usage?.reasoningTokens !== undefined ? { reasoningTokens: stats.usage.reasoningTokens } : {}),
+      durationMs: sum((message) => message.stats?.durationMs) ?? Date.now() - startedAt,
+      ...optional("firstTokenMs", answers[0]?.stats?.firstTokenMs),
+      ...optional("modelRequests", sum((message) => message.stats?.turns)),
+      ...optional("inputTokens", sum((message) => message.stats?.usage?.inputTokens)),
+      ...optional("cachedInputTokens", sum((message) => message.stats?.usage?.cachedInputTokens)),
+      ...optional("cacheCreationTokens", sum((message) => message.stats?.usage?.cacheCreationTokens)),
+      ...optional("outputTokens", sum((message) => message.stats?.usage?.outputTokens)),
+      ...optional("reasoningTokens", sum((message) => message.stats?.usage?.reasoningTokens)),
       ...(stats?.lastModelRequest ? { lastRequestBytes: stats.lastModelRequest.bodyBytes } : {}),
       approvals,
-      steps: finished.activities.length,
-      failedSteps: finished.activities.filter((activity) => activity.status === "failed").length,
+      steps: answers.reduce((total, message) => total + message.activities.length, 0),
+      failedSteps: answers.reduce((total, message) => total + message.activities.filter((activity) => activity.status === "failed").length, 0),
       use,
     };
-    if (finished.status === "failed") {
-      return { ...base, ...measured, status: "error", pass: false, detail: "turn failed", error: finished.error ?? "The turn failed." };
+    const failed = answers.find((message) => message.status === "failed");
+    if (failed) {
+      return { ...base, ...measured, status: "error", pass: false, detail: "turn failed", error: failed.error ?? "The turn failed." };
     }
-    const check = await trial.task.check({ ...context, answer: finished, question, use });
+    const check = await trial.task.check({ ...context, answer: finished, answers, question, use });
     return { ...base, ...measured, status: "ok", pass: check.pass, detail: check.detail };
   } catch (error) {
     return { ...base, ...empty, durationMs: Date.now() - startedAt, status: "error", pass: false, detail: "run failed", error: error instanceof Error ? error.message : String(error) };
@@ -264,12 +289,14 @@ async function runTrial(
 }
 
 /**
- * Sends one message in a new thread and waits for the answer. Approval cards, such as sending
+ * Sends one message, in a new thread unless one is given, and waits for the answer. Approval cards, such as sending
  * an email or adding a calendar event, are approved as soon as they appear, as a person would.
  * Secret requests are cancelled, because no task needs one.
  */
-async function converse(api: SkishesClient, agentId: string, text: string, timeoutMs: number): Promise<{ message: Message; threadId: string; approvals: number }> {
-  const thread = await api.createThread({ agentId });
+async function converse(
+  api: SkishesClient, agentId: string, text: string, timeoutMs: number, threadId?: string,
+): Promise<{ message: Message; threadId: string; approvals: number }> {
+  const thread = threadId ? { id: threadId } : await api.createThread({ agentId });
   const timeout = AbortSignal.timeout(timeoutMs);
   let approvals = 0;
   let stopped = false;

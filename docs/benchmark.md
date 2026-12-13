@@ -26,7 +26,8 @@ bun run bench -- --fake --tasks chat-only --trials 1
 | --- | --- | --- |
 | `--arms` | `tools` | Comma-separated arms. Use `tools,tools-look-before-asking` to compare instructions. |
 | `--toolsets` | `household` | `household` enables the usual tools plus Gmail and Google Calendar. `all` enables every Skishes tool. |
-| `--tasks` | All tasks | Comma-separated task IDs. |
+| `--tasks` | All tasks except `complex` | Comma-separated task IDs. |
+| `--kinds` | | Comma-separated kinds of task, such as `complex`, in place of `--tasks`. |
 | `--trials` | `3` | Trials of each task in each arm and tool set. |
 | `--harness`, `--model`, `--effort` | `chatgpt`, the provider's default model, `medium` | Provider and model settings for each agent. |
 | `--concurrency` | `2` | Trials that can run at once. |
@@ -65,7 +66,8 @@ synthetic inbox. The other tasks check recall from an earlier chat and a request
   including reminders, events, reactions, or attachments. An error is reported separately
   from a completed turn that failed the task.
 - The report includes completed trials, pass rate, input tokens, input tokens outside
-  the prompt cache, model requests, and time. The JSON lines also record tool names and
+  the prompt cache, input tokens written to the cache, model requests, and time. Anthropic
+  charges more for cache writes than for plain input, so Claude runs report them separately. The JSON lines also record tool names and
   excerpts of arguments and errors. Results stay in the local `bench-results` folder.
 
 ## Tasks
@@ -101,6 +103,29 @@ Tasks live in `scripts/bench/tasks.ts`. Each has a prompt, an optional setup, an
 
 The `none`, `single`, and `multi` tasks say what to do. The `vague` tasks do not name a tool,
 so the agent must find the right one, such as searching mail before it adds an event.
+
+### Harder tasks
+
+The `complex` tasks each need many calls across several tools, or several messages in one
+conversation. They run only with `--kinds complex` (or `--tasks`), so that runs without it stay
+comparable with earlier runs. Run them with every tool on:
+
+```sh
+bun run bench -- --kinds complex --toolsets all --trials 2
+```
+
+| Task | Checks that |
+| --- | --- |
+| `inbox-triage` | "Go through this week's email…" New events start at the potluck's 6 PM and at Grandma's arrival, and the groceries app has ice, a salad, and cookies. |
+| `groceries-filter` | Of 60 groceries, exactly the produce under $3 is now done, every record keeps its other fields, and the answer gives the total of what is not done. |
+| `piano-reschedule` | "My piano teacher emailed about a lesson change…" The lesson moved to the new day at 5 PM, and the one-time reminder moved to that day, before 5 PM. |
+| `conversation` | Five messages in one thread: the calendar, moving the team call to 3 PM, an email to Sam, a preference to remember, and a list of the changes. Each one happened, and the last answer lists the moved call. |
+| `bill-to-budget` | A one-time reminder runs the day before the power bill is due, and the budget app has one expense with the payee and $84.12. |
+| `week-plan-file` | The reply attaches `week.md`, which mentions the dentist, book club, and something from email. |
+| `inbox-cleanup` | Exactly the two promotional emails left the inbox, and the piano teacher's email is read. |
+| `schedule-audit` | Of ten tasks, those that run more often than daily are paused, those before 7 AM run at 7 AM, and the rest did not change. The task that runs every 24 hours may stay or move to 7 AM. |
+
+A conversation's tokens, requests, and time are the sums over its answers.
 
 To add a task, add an entry with a check that reads Skishes' state, or the fakes' state, through
 the API. Mark a task `exclusive` when it changes the fake Gmail or Calendar.
