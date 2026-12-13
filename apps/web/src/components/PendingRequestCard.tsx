@@ -46,6 +46,15 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
 
       {request.summary && <p className="proposal-text">{request.summary}</p>}
 
+      {request.link && (
+        <p className="proposal-text">
+          <a className="button proposal-btn request-open-link" href={request.link.url} target="_blank" rel="noopener noreferrer">
+            {request.link.label}
+            <Icon name="external" size={12} />
+          </a>
+        </p>
+      )}
+
       {request.details.length > 0 && (
         <dl className="request-details">
           {request.details.map((row, index) => (
@@ -65,10 +74,10 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
           onClick={() => void decide(true)}
         >
           <Icon name="check" size={13} />
-          Approve
+          {request.link ? "Done" : "Approve"}
         </button>
         <button type="button" className="button proposal-btn" disabled={busy} onClick={() => void decide(false)}>
-          Reject
+          {request.link ? "Decline" : "Reject"}
         </button>
       </div>
     </article>

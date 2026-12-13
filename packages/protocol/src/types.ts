@@ -417,6 +417,8 @@ export interface ApprovalPendingRequest extends PendingRequestBase {
   kind: "approval";
   summary: string;
   details: ApprovalDetailRow[];
+  /** An HTTPS page that the request asks the person to open, such as an MCP server's sign-in step. */
+  link?: { url: string; label: string } | null;
 }
 
 export interface SecretPendingRequest extends PendingRequestBase {

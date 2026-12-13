@@ -3509,7 +3509,13 @@ function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
     kind: "approval",
     summary: typeof payload.summary === "string" ? payload.summary : "",
     details: Array.isArray(payload.details) ? (payload.details as ApprovalDetailRow[]) : [],
+    ...(isLink(payload.link) ? { link: payload.link } : {}),
   };
+}
+
+function isLink(value: unknown): value is { url: string; label: string } {
+  return typeof value === "object" && value !== null && typeof (value as { url?: unknown }).url === "string"
+    && typeof (value as { label?: unknown }).label === "string";
 }
 
 function toMemory(row: MemoryRow): StoredMemoryEntry {

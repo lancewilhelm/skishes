@@ -283,7 +283,7 @@ test("command servers stay off until the host owner allows them, refresh on tool
   expect((await client.updateMcpHostSettings({ commandsAllowed: true })).commandsAllowed).toBe(true);
   await expect(client.connectMcp({ ...input, command: { ...input.command, env: [{ name: "PATH", value: "/tmp" }] } })).rejects.toMatchObject({ status: 400 });
   const connection = await connected(client, input);
-  expect(connection).toMatchObject({ transport: "stdio", envNames: ["FIXTURE_SECRET"], tools: [{ name: "pid" }, { name: "add_tool" }] });
+  expect(connection).toMatchObject({ transport: "stdio", envNames: ["FIXTURE_SECRET"], tools: [{ name: "pid" }, { name: "add_tool" }, { name: "sign_up" }, { name: "open_page" }] });
   expect(JSON.stringify(await client.mcpSettings())).not.toContain("stdio-secret");
   expect(readFileSync(paths.secrets, "utf8")).toContain("stdio-secret");
   const folder = join(paths.people, "default", "mcp", connection.id);
@@ -295,14 +295,72 @@ test("command servers stay off until the host owner allows them, refresh on tool
   await client.approvePendingRequest((await pending(client, thread.id)).id);
   await app.chat.idle();
   let tools = connection.tools;
-  for (let attempt = 0; attempt < 100 && tools.length === 2; attempt++) {
+  for (let attempt = 0; attempt < 100 && tools.length === 4; attempt++) {
     await Bun.sleep(30);
     tools = (await client.mcpSettings()).connections[0]!.tools;
   }
-  expect(tools.map(({ name }) => name)).toEqual(["pid", "add_tool", "extra_2"]);
+  expect(tools.map(({ name }) => name)).toEqual(["pid", "add_tool", "sign_up", "open_page", "extra_4"]);
   expect((await client.mcpSettings()).connections[0]!.errorOutput).toContain("FIXTURE_SECRET=set");
 
   await client.disconnectMcp(connection.id);
   expect(existsSync(folder)).toBe(false);
   expect(readFileSync(paths.secrets, "utf8")).not.toContain("stdio-secret");
+});
+
+test("a server's requests for input become question and link cards, and only the answers go back", async () => {
+  const { app, client, paths } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  mkdirSync(join(paths.people, "default"), { recursive: true });
+  writeFileSync(join(paths.people, "default", "command-access.json"), JSON.stringify({ fullAccess: true }));
+  const connection = await connected(client, { name: "Accounts", endpoint: "", command: {
+    command: process.execPath, args: [join(import.meta.dir, "fixtures", "mcp-stdio-server.ts")], env: [{ name: "FIXTURE_SECRET", value: "x" }] } });
+  expect((await client.mcpSettings()).connections[0]!.errorOutput).toContain('"elicitation":{"form":{},"url":{}}');
+  await client.setMcpGrants("default", connection.id, ["sign_up", "open_page"]);
+  const alias = (name: string) => connection.tools.find((tool) => tool.name === name)!.alias;
+  const thread = await client.createThread({ agentId: "default" });
+  const lastReply = async () => (await client.getThread(thread.id)).messages.at(-1)!.text;
+  async function card(kind: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const next = (await client.getThread(thread.id)).pendingRequests?.find((request) => request.status === "pending" && request.kind === kind);
+      if (next) return next;
+      await Bun.sleep(20);
+    }
+    throw new Error(`No ${kind} card opened.`);
+  }
+
+  await send(client, thread.id, alias("sign_up"));
+  await client.approvePendingRequest((await card("approval")).id);
+  const form = await card("question");
+  if (form.kind !== "question") throw new Error("Expected questions.");
+  expect(form.title).toBe("Accounts asks: Create your account.");
+  expect(form.questions.map(({ id, options }) => [id, options.map(({ label }) => label)])).toEqual([
+    ["email", []], ["plan", ["Free", "Pro"]], ["seats", []], ["newsletter", ["Yes", "No"]]]);
+  await client.answerQuestions(form.id, { answers: {
+    email: { selected: [], text: "not an address" }, plan: { selected: [1], text: null }, seats: { selected: [], text: "3" } } });
+  const again = await card("question");
+  if (again.kind !== "question") throw new Error("Expected questions.");
+  expect(again.questions.map(({ id }) => id)).toEqual(["email"]);
+  expect(again.questions[0]!.question).toContain("enter an email address");
+  await client.answerQuestions(again.id, { answers: { email: { selected: [], text: "ana@example.com" } } });
+  await app.chat.idle();
+  expect(await lastReply()).toContain(JSON.stringify(`elicited ${JSON.stringify({ action: "accept", content: { plan: "pro", seats: 3, newsletter: false, email: "ana@example.com" } })}`).slice(1, -1));
+
+  await send(client, thread.id, alias("sign_up"));
+  await client.approvePendingRequest((await card("approval")).id);
+  await client.answerQuestions((await card("question")).id, { answers: {} });
+  await app.chat.idle();
+  expect(await lastReply()).toContain('{\\"action\\":\\"decline\\"}');
+
+  await send(client, thread.id, alias("open_page"));
+  await client.approvePendingRequest((await card("approval")).id);
+  const page = await card("approval");
+  if (page.kind !== "approval") throw new Error("Expected a link card.");
+  expect(page).toMatchObject({ title: "Accounts asks you to open a page",
+    link: { url: "https://accounts.example/link?session=abc", label: "Open accounts.example" } });
+  await client.approvePendingRequest(page.id);
+  await app.chat.idle();
+  expect(await lastReply()).toContain('{\\"action\\":\\"accept\\"}');
+  await client.disconnectMcp(connection.id);
 });

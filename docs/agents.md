@@ -321,6 +321,14 @@ the server reports progress. Skishes stores tokens with your
 account in its local secret store. A full-access agent runs as the host's OS
 user, which can read that store.
 
+Some servers ask you for more during a call, such as an account detail or a sign-in step.
+A form shows up as questions above your message box: choose an option or type the answer.
+Skishes checks each answer and asks again if one does not fit, such as an email address
+without an `@`. Skip every question to decline. When a server asks you to open a page, the
+card shows an **Open** link for the page's address. Open it, finish there, and click
+**Done**, or click **Decline**. Your answers go only to that server. Stopping the turn cancels
+the request.
+
 If the owner pauses MCP, your saved connections and grants are available when
 access returns. When a tool's definition changes, refresh the connection and review
 the tool before granting it again. To replace a token or server URL, disconnect

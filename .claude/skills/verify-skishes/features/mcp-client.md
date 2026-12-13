@@ -59,6 +59,16 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    switch off stops it, and **Disconnect** removes `home/people/default/mcp/<id>`. A command
    that the sandbox cannot run fails with its error output and a hint about readable folders.
 
+10. **Requests for input.** Give the owner full command access for this run
+    (`echo '{"fullAccess": true}' > $SKISHES_VERIFY_RUN/home/people/default/command-access.json`),
+    copy `apps/server/test/fixtures/mcp-stdio-server.ts` somewhere outside the repo, and add it
+    as a command server run by `bun`. Grant `sign_up` and `open_page`. Call `sign_up` in a new
+    thread and approve it: four questions dock on the message box (Email, Plan, Seats,
+    Newsletter). Type a bad email, choose **Pro**, type `3`, and skip Newsletter. The dock asks
+    again for the email only. Type a real address: the reply shows `accept` with
+    `plan: "pro"`, `seats: 3`, `newsletter: false`, and the email. Call `open_page`: the card
+    shows **Open accounts.example** with **Done** and **Decline**. **Decline** returns `decline`.
+
 Save before-and-after accessibility snapshots for setup, grant, and call under
 `$SKISHES_VERIFY_RUN/evidence/mcp-client/`. Run `$V down` when finished. It preserves
 the fixture request log, which contains method names and synthetic account names.

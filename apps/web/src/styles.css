@@ -8898,3 +8898,10 @@ button.link {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.request-open-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}

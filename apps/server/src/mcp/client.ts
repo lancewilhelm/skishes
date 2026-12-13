@@ -22,6 +22,7 @@ import {
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { resolvePublicAddress } from "../command-proxy.ts";
 import { VERSION } from "../config.ts";
+import { readElicitation, type McpElicitation, type McpElicitationResult } from "./elicitation.ts";
 
 export interface McpConnectionTarget {
   endpoint: string;
@@ -64,6 +65,8 @@ export interface McpAttachment {
 
 export interface McpCallOptions {
   onProgress?: (progress: { progress: number; total?: number; message?: string }) => void;
+  /** Asks the person when the server needs input during the call. Without it, Skishes cancels the request. */
+  onElicit?: (request: McpElicitation, signal: AbortSignal) => Promise<McpElicitationResult>;
 }
 
 export interface McpTransport {
@@ -202,7 +205,20 @@ interface RequestContext {
   error?: unknown;
 }
 
+/** A tool call in progress on a session, which a server's request for input belongs to. */
+interface ActiveCall {
+  state: RequestContext | undefined;
+  elicit?: McpCallOptions["onElicit"];
+  /** How many times the call went out, and how many server requests it had answered by the last time. */
+  sent: number;
+  answers: number;
+  answeredBefore: number;
+  pause(): void;
+  resume(): void;
+}
+
 interface Session {
+  calls: Set<ActiveCall>;
   client: Client;
   transport: Transport;
   fingerprint: string;
@@ -235,11 +251,12 @@ export interface McpStdioServer {
  * session between requests and closes it after five idle minutes, which keeps a stdio server's
  * process and an older server's session alive. A target without one gets a session for one request.
  */
-export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number }): McpTransport {
+export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; quietMs?: number }): McpTransport {
   const sessions = new Map<string, Session>();
   const opening = new Map<string, Promise<Session>>();
   const context = new AsyncLocalStorage<RequestContext>();
   const idleMs = options?.idleMs ?? SESSION_IDLE_MS;
+  const quietMs = options?.quietMs ?? CALL_TIMEOUT_MS;
   const api: McpTransport = { list, call, close, closeAll };
 
   function fingerprintOf(target: McpConnectionTarget): string {
@@ -295,14 +312,57 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
     };
   }
 
-  function createClient(key: string | undefined): Client {
-    return new Client({ name: "Skishes", version: VERSION }, {
+  function createClient(key: string | undefined, calls: Set<ActiveCall>): Client {
+    const client = new Client({ name: "Skishes", version: VERSION }, {
+      capabilities: { elicitation: { form: {}, url: {} } },
       logger: {},
-      inputRequired: { autoFulfill: false },
+      inputRequired: { autoFulfill: true, maxRounds: 5 },
       versionNegotiation: { mode: "auto" },
       listMaxPages: MAX_TOOL_PAGES,
       ...(key ? { listChanged: { tools: { autoRefresh: false, debounceMs: 0, onChanged: () => api.onToolsChanged?.(key) } } } : {}),
     });
+    client.setRequestHandler("elicitation/create", async (request, ctx) => {
+      // A request that arrives on a call's own stream carries that call's context. A shared
+      // stream, such as a command's output, can only be matched when one call is active.
+      const active = [...calls];
+      const store = context.getStore();
+      const call = active.find((entry) => entry.state === store) ?? (active.length === 1 ? active[0] : undefined);
+      if (!call) return { action: "cancel" };
+      call.answers += 1;
+      if (!call.elicit) return { action: "cancel" };
+      const elicitation = readElicitation(request.params);
+      if ("error" in elicitation) return { action: "decline" };
+      call.pause();
+      try {
+        return await call.elicit(elicitation, ctx.mcpReq.signal);
+      } finally {
+        call.resume();
+      }
+    });
+    return client;
+  }
+
+  /**
+   * A modern server continues a call by asking Skishes to send it again with the person's
+   * answers. Any other repeat of an approved call stops before it leaves the host.
+   */
+  function guardRepeats(transport: Transport, calls: Set<ActiveCall>): void {
+    const send = transport.send.bind(transport);
+    transport.send = async (message, options) => {
+      const call = "method" in message && message.method === "tools/call"
+        ? [...calls].find((entry) => entry.state !== undefined && entry.state === context.getStore())
+        : undefined;
+      if (call) {
+        const params = (message as { params?: { inputResponses?: unknown } }).params;
+        const answered = typeof params?.inputResponses === "object" && params.inputResponses !== null && Object.keys(params.inputResponses).length > 0;
+        if (call.sent > 0 && (!answered || call.answers === call.answeredBefore)) {
+          throw new McpClientError("The MCP server asked Skishes to repeat an approved call without asking for input.");
+        }
+        call.sent += 1;
+        call.answeredBefore = call.answers;
+      }
+      return send(message, options);
+    };
   }
 
   function httpTransport(target: McpConnectionTarget, url: URL, kind: "http" | "sse"): Transport {
@@ -329,7 +389,9 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
       const { argv, env, cwd, onStderr, close: release } = await target.stdio.prepare();
       const transport = new StdioClientTransport({ command: argv[0]!, args: argv.slice(1), env, cwd, stderr: "pipe", maxBufferSize: MAX_STREAM_BYTES });
       transport.stderr?.on("data", (chunk: Buffer) => onStderr?.(chunk.toString("utf8")));
-      const client = createClient(key);
+      const calls = new Set<ActiveCall>();
+      const client = createClient(key, calls);
+      guardRepeats(transport, calls);
       try {
         await client.connect(transport, request);
       } catch (error) {
@@ -337,7 +399,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
         release?.();
         throw error;
       }
-      return { client, transport, fingerprint, busy: 0, closed: false, ...(release ? { release } : {}) };
+      return { calls, client, transport, fingerprint, busy: 0, closed: false, ...(release ? { release } : {}) };
     }
     const url = new URL(validateMcpEndpoint(target.endpoint, target.allowLocal));
     if (target.token && (target.token.length > 8_192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(target.token))) {
@@ -347,11 +409,13 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
     let lastError: unknown;
     for (const kind of kinds) {
       const transport = httpTransport(target, url, kind);
-      const client = createClient(key);
+      const calls = new Set<ActiveCall>();
+      const client = createClient(key, calls);
+      guardRepeats(transport, calls);
       try {
         await client.connect(transport, request);
         if (!target.transport) target.detected?.(kind);
-        return { client, transport, fingerprint, busy: 0, closed: false };
+        return { calls, client, transport, fingerprint, busy: 0, closed: false };
       } catch (error) {
         await client.close().catch(() => {});
         lastError = context.getStore()?.error ?? error;
@@ -415,8 +479,12 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
   }
 
   async function run<T>(target: McpConnectionTarget, timeoutMs: number,
-    operation: (client: Client, request: RequestOptions) => Promise<T>, extra: Partial<RequestOptions> = {}): Promise<T> {
-    const deadline = AbortSignal.timeout(timeoutMs + REQUEST_TIMEOUT_MS);
+    operation: (client: Client, request: RequestOptions, session: Session) => Promise<T>,
+    { stalled, ...extra }: Partial<RequestOptions> & { stalled?: AbortSignal } = {}): Promise<T> {
+    // The overall limit covers a long call that keeps reporting progress, and `stalled` ends a
+    // call that goes quiet for too long.
+    const limit = AbortSignal.timeout((extra.maxTotalTimeout ?? timeoutMs) + REQUEST_TIMEOUT_MS);
+    const deadline = stalled ? AbortSignal.any([limit, stalled]) : limit;
     const signal = target.signal ? AbortSignal.any([target.signal, deadline]) : deadline;
     const authorize = () => {
       signal.throwIfAborted();
@@ -442,7 +510,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
           opened.session.busy += 1;
           clearTimeout(opened.session.idle);
           state.authorize();
-          const result = await operation(opened.session.client, request);
+          const result = await operation(opened.session.client, request, opened.session);
           if (state.error) throw state.error;
           return result;
         } catch (error) {
@@ -498,18 +566,51 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number })
     // automatically refreshing a changed definition and retrying the call.
     const definition = specTypeSchemas.Tool["~standard"].validate({ name, inputSchema: inputSchema ?? { type: "object" } });
     if (definition.issues) throw new McpClientError("The MCP tool definition is invalid.");
-    return run(target, CALL_TIMEOUT_MS, async (client, request) => {
-      const result = await client.callTool({ name, arguments: args }, { ...request, toolDefinition: definition.value });
-      const output = normalizeResult(result);
-      if (Buffer.byteLength(checkForSecrets(output.data, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
-        throw new McpClientError("The MCP tool result is too large to show.");
-      }
-      return output;
-    }, {
-      resetTimeoutOnProgress: true,
-      maxTotalTimeout: MAX_CALL_MS,
-      onprogress: (progress) => callOptions?.onProgress?.(progress),
-    });
+    // Skishes times a quiet call itself, so that the clock stops while the person answers the server.
+    const stalled = new AbortController();
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let asking = 0;
+    const arm = () => {
+      clearTimeout(quiet);
+      if (asking > 0) return;
+      quiet = setTimeout(() => stalled.abort(), quietMs);
+      quiet.unref?.();
+    };
+    arm();
+    try {
+      return await run(target, CALL_TIMEOUT_MS, async (client, request, session) => {
+        const entry: ActiveCall = {
+          state: context.getStore(),
+          ...(callOptions?.onElicit ? { elicit: callOptions.onElicit } : {}),
+          sent: 0,
+          answers: 0,
+          answeredBefore: 0,
+          pause: () => { asking += 1; clearTimeout(quiet); },
+          resume: () => { asking -= 1; arm(); },
+        };
+        session.calls.add(entry);
+        try {
+          const result = await client.callTool({ name, arguments: args }, { ...request, toolDefinition: definition.value });
+          const output = normalizeResult(result);
+          if (Buffer.byteLength(checkForSecrets(output.data, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
+            throw new McpClientError("The MCP tool result is too large to show.");
+          }
+          return output;
+        } finally {
+          session.calls.delete(entry);
+        }
+      }, {
+        timeout: MAX_CALL_MS,
+        maxTotalTimeout: MAX_CALL_MS,
+        stalled: stalled.signal,
+        onprogress: (progress) => {
+          arm();
+          callOptions?.onProgress?.(progress);
+        },
+      });
+    } finally {
+      clearTimeout(quiet);
+    }
   }
 
   return api;

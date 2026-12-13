@@ -1651,9 +1651,20 @@ or a command's environment other than the server's own.
    session, and stops it after five idle minutes, on disconnect, when the owner turns the
    setting off, and when Skishes stops. Disconnecting removes the server's folder. Settings
    shows the end of the server's error output, and a server that fails to start reports it.
-6. **Elicitation.** When a server asks for input during a call, Skishes shows the person a
-   question card for a form request, or a link card for a URL request, and sends back only
-   what the person entered. Declining or closing the card cancels that request.
+6. **Elicitation.** Done. When a server asks for input during an approved call, Skishes shows
+   the person what it asked, in the person's own chat, and sends back only their answer.
+   Skishes handles both the 2025 `elicitation/create` request and the 2026 `input_required`
+   result, through the same path. A form with up to eight fields becomes questions on the
+   message box. Choices and yes-or-no fields become options, and text, numbers, and dates are
+   typed. Skishes checks each answer against the form and asks again, up to twice, for the
+   fields that do not fit. Skipping every field, or a required one without a default,
+   declines the request. A URL request must use HTTPS. It becomes a card with an **Open
+   <host>** link and **Done** and **Decline** buttons. Stopping the turn cancels the request,
+   and so does a scheduled run or a contacted agent, because no person is there to answer.
+   The call's 60-second quiet limit pauses while the person answers, within the 10-minute
+   limit for each call. A 2026 server continues a call by asking Skishes to send it again
+   with the answers. Skishes refuses any other repeat of an approved call. The
+   `URLElicitationRequiredError` (-32042) error is not handled yet; the agent sees the error.
 
 Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 

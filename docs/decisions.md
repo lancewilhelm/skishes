@@ -21,6 +21,12 @@ system folders and the server's own folder. Skishes does not open other folders 
 so a person who wants to run a server that they wrote needs full command access or can serve
 it over HTTP as a local server. A failed start shows the server's error output with that hint.
 
+Requests for input go to the person's own chat as question or link cards, and only the
+person's answers go back to the server. A 2026 server continues a call by having it sent
+again with those answers, so Skishes allows a repeat of an approved call only when it carries
+answers that Skishes just collected. Each call's 60-second quiet limit pauses while the person
+answers.
+
 ## 2026-12-13. Show handoffs, memory edits, questions and scheduled work on bots
 
 Use the existing event stream to play brief gestures for delivered messages between

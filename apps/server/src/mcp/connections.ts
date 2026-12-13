@@ -18,6 +18,7 @@ import {
   McpClientError,
   validateMcpEndpoint,
   validateMcpHeaders,
+  type McpCallOptions,
   type McpConnectionTarget,
   type McpToolDefinition,
   type McpTransport,
@@ -403,7 +404,7 @@ export class McpConnections {
     return allowed;
   }
 
-  invoke(run: RunContext, prepared: ReturnType<McpConnections["prepareCall"]>, args: Record<string, unknown>) {
+  invoke(run: RunContext, prepared: ReturnType<McpConnections["prepareCall"]>, args: Record<string, unknown>, options?: McpCallOptions) {
     const beforeSend = () => {
       const current = this.prepareCall(run, prepared.tool.alias);
       if (current.tool.fingerprint !== prepared.tool.fingerprint || current.connection.revision !== prepared.connection.revision) {
@@ -413,7 +414,7 @@ export class McpConnections {
     beforeSend();
     const { connection, tool } = prepared;
     return this.withServer(run.personId, connection, { signal: run.signal, beforeSend },
-      (target) => this.transport.call(target, tool.name, args, tool.inputSchema));
+      (target) => this.transport.call(target, tool.name, args, tool.inputSchema, options));
   }
 
   private requireEnabled(personId: string): void {

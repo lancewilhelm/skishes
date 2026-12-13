@@ -470,7 +470,7 @@ test("a stdio server keeps one process per session and announces tool changes", 
     },
   };
   try {
-    expect((await transport.list(target)).map(({ name }) => name)).toEqual(["pid", "add_tool"]);
+    expect((await transport.list(target)).map(({ name }) => name)).toEqual(["pid", "add_tool", "sign_up", "open_page"]);
     const first = (await transport.call(target, "pid", {})).data.text;
     const second = (await transport.call(target, "pid", {})).data.text;
     expect(first).toMatch(/^pid \d+$/);
@@ -486,4 +486,56 @@ test("a stdio server keeps one process per session and announces tool changes", 
     await transport.closeAll?.();
   }
   expect(released).toBe(2);
+});
+
+test("a modern server's input request reaches the call that asked, and the call clock waits for the person", async () => {
+  const serverInfo = { name: "modern-input", version: "1" };
+  const calls: Array<Record<string, unknown>> = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const message = await request.json() as { id?: unknown; method: string; params?: Record<string, unknown> };
+      const reply = (result: Record<string, unknown>) => Response.json({ jsonrpc: "2.0", id: message.id ?? null, result: {
+        resultType: "complete", ...result, _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } } });
+      if (message.method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "private" });
+      if (message.method === "tools/call" && message.params?.name === "stall") {
+        await Bun.sleep(400);
+        return reply({ content: [{ type: "text", text: "late" }] });
+      }
+      if (message.method === "tools/call") {
+        calls.push(message.params ?? {});
+        const responses = message.params?.inputResponses as Record<string, { action: string; content?: unknown }> | undefined;
+        if (!responses) {
+          return reply({ resultType: "input_required", requestState: "state-1", inputRequests: { pick: { method: "elicitation/create", params: {
+            mode: "form", message: "Pick a color.", requestedSchema: { type: "object", properties: { color: { type: "string", enum: ["red", "blue"] } }, required: ["color"] } } } } });
+        }
+        return reply({ content: [{ type: "text", text: `got ${JSON.stringify(responses.pick)}` }] });
+      }
+      return Response.json({ jsonrpc: "2.0", id: message.id ?? null, error: { code: -32601, message: "Method not found." } });
+    },
+  });
+  try {
+    const transport = createMcpTransport({ quietMs: 100 });
+    const target = { endpoint: `http://127.0.0.1:${server.port}/mcp`, allowLocal: true, sessionKey: "person:modern" };
+    const asked: unknown[] = [];
+    const output = await transport.call(target, "paint", {}, undefined, {
+      onElicit: async (request) => {
+        asked.push(request);
+        await Bun.sleep(300);
+        return { action: "accept", content: { color: "blue" } };
+      },
+    });
+    expect(asked).toEqual([{ kind: "form", message: "Pick a color.", fields: [
+      { name: "color", label: "color", required: true, type: "choice", options: [{ value: "red", label: "red" }, { value: "blue", label: "blue" }] }] }]);
+    expect(output.data.text).toBe('got {"action":"accept","content":{"color":"blue"}}');
+    expect(calls[1]).toMatchObject({ requestState: "state-1" });
+    // A call without a way to ask the person cancels the request.
+    expect((await transport.call(target, "paint", {})).data.text).toBe('got {"action":"cancel"}');
+    // A server that goes quiet without asking still times out.
+    await expect(transport.call(target, "stall", {})).rejects.toMatchObject({ message: "The MCP request timed out.", status: 504 });
+    await transport.closeAll?.();
+  } finally {
+    server.stop(true);
+  }
 });
