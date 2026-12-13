@@ -880,10 +880,46 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        if (body.token !== undefined && typeof body.token !== "string") throw new McpClientError("Provide a token as text.", 400);
-        return json(await options.mcpConnections.connect(ctx.person.id, { name: body.name, endpoint: body.endpoint, token: body.token },
-          { signal: req.signal }), 201);
+        for (const field of ["token", "oauthClientId", "oauthClientSecret"] as const) {
+          if (body[field] !== undefined && typeof body[field] !== "string") throw new McpClientError("Provide credentials as text.", 400);
+        }
+        const clientId = typeof body.oauthClientId === "string" ? body.oauthClientId.trim() : "";
+        const clientSecret = typeof body.oauthClientSecret === "string" ? body.oauthClientSecret.trim() : "";
+        if (clientId.length > 512 || clientSecret.length > 2048) throw new McpClientError("The OAuth client ID or secret is too long.", 400);
+        if (clientSecret && !clientId) throw new McpClientError("Enter the OAuth client ID that goes with the secret.", 400);
+        const result = await options.mcpConnections.connect(ctx.person.id, {
+          name: body.name,
+          endpoint: body.endpoint,
+          token: body.token as string | undefined,
+          ...(clientId ? { oauthClient: { clientId, ...(clientSecret ? { clientSecret } : {}) } } : {}),
+        }, { signal: req.signal, origin: requestOrigin(req) });
+        return json(result, result.status === "connected" ? 201 : 200);
       }),
+    },
+    "/api/integrations/mcp/oauth/callback": {
+      GET: async (req: Bun.BunRequest) => {
+        const rejected = checkRequest(req, allowedHosts, options.auth);
+        if (rejected) return rejected;
+        const url = new URL(req.url);
+        try {
+          const connection = await options.mcpConnections.finishSignIn({
+            state: url.searchParams.get("state"),
+            code: url.searchParams.get("code"),
+            iss: url.searchParams.get("iss"),
+            error: url.searchParams.get("error"),
+            errorDescription: url.searchParams.get("error_description"),
+          });
+          return oauthHtmlPage("MCP server connected",
+            `${connection.name} is connected to Skishes with ${connection.tools.length} ${connection.tools.length === 1 ? "tool" : "tools"}. You can close this tab and return to Skishes.`, true);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Could not connect the MCP server.";
+          return oauthHtmlPage("MCP sign-in failed", message, false);
+        }
+      },
+    },
+    "/api/integrations/mcp/:id/sign-in": {
+      POST: api(async (req, _server, ctx) =>
+        json({ signInUrl: await options.mcpConnections.signInAgain(ctx.person.id, req.params.id!, requestOrigin(req)) })),
     },
     "/api/integrations/mcp/:id/refresh": {
       POST: api(async (req, _server, ctx) => json(await options.mcpConnections.refresh(ctx.person.id, req.params.id!, req.signal))),

@@ -277,11 +277,21 @@ Enter a bearer token in its private field if the server requires one. Skishes te
 the connection and lists the tools that the server offers. You can also connect,
 refresh, or disconnect a server in **Settings → Integrations**.
 
+Many hosted servers use OAuth instead of a token. Leave the token empty, and Skishes
+opens the server's sign-in page: Settings shows a **Sign in** button, and in chat the
+agent gives you the link. Skishes saves the connection when you finish signing in. The
+link works once and expires after 10 minutes. Skishes registers itself with the server
+automatically. If the server does not allow that, click **Use my own OAuth client** and
+enter the client ID (and secret, if any) that you registered with the server, with the
+callback URL `<your Skishes address>/api/integrations/mcp/oauth/callback`. Skishes
+refreshes the access token on its own. If the server revokes the sign-in, the
+connection shows **Sign-in needed**. Click **Sign in again**, and your grants stay.
+
 Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
 grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
-Skishes chats. The first release supports public HTTPS servers that use Streamable HTTP,
-either without authentication or with a bearer token. Skishes stores the token with
-your account in its local secret store. A full-access agent runs as the host's OS
+Skishes chats. Skishes supports public HTTPS servers that use Streamable HTTP, without
+authentication, with a bearer token, or with OAuth. Skishes stores tokens with your
+account in its local secret store. A full-access agent runs as the host's OS
 user, which can read that store.
 
 If the owner pauses MCP, your saved connections and grants are available when

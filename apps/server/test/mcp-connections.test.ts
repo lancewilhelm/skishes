@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { SkishesClient } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
+import { MCP_OAUTH_ENDPOINT, serveMcpOAuthFixture } from "./fixtures/mcp-oauth.ts";
 import { createTestApp, testHosts } from "./fixtures/test-app.ts";
 
 const { defer, start } = testHosts();
@@ -28,6 +29,12 @@ async function pending(client: SkishesClient, threadId: string) {
   throw new Error("The agent did not open a card.");
 }
 
+async function connected(client: SkishesClient, input: Parameters<SkishesClient["connectMcp"]>[0]) {
+  const result = await client.connectMcp(input);
+  if (result.status !== "connected") throw new Error("The fixture asked for a sign-in.");
+  return result.connection;
+}
+
 function send(client: SkishesClient, thread: string, tool: string, args: Record<string, unknown> = {}) {
   return client.sendMessage(thread, `fake mcp ${tool} ${JSON.stringify(args)}`);
 }
@@ -51,8 +58,8 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
     await owner.setMcpPersonEnabled("default", true);
     await owner.setMcpPersonEnabled(person.id, true);
 
-    const alice = await owner.connectMcp({ ...setup, token: MCP_FIXTURE_ALICE_TOKEN });
-    const bob = await member.connectMcp({ ...setup, token: MCP_FIXTURE_BOB_TOKEN });
+    const alice = await connected(owner, { ...setup, token: MCP_FIXTURE_ALICE_TOKEN });
+    const bob = await connected(member, { ...setup, token: MCP_FIXTURE_BOB_TOKEN });
     expect((await member.mcpSettings()).connections).toEqual([bob]);
     await expect(member.refreshMcpConnection(alice.id)).rejects.toMatchObject({ status: 404 });
     const memberAgent = await member.createAgent({ name: "Assistant", harness: "fake", model: null, effort: null, fast: false, instructions: "", memory: { nudgeInterval: 0 } });
@@ -157,5 +164,66 @@ test("chat setup tests private credentials and grants only after the person's de
     await client.disconnectMcp(connection!.id);
     expect(await client.mcpGrants("default")).toEqual([]);
     expect(readFileSync(paths.secrets, "utf8")).not.toContain(MCP_FIXTURE_ALICE_TOKEN);
+  });
+});
+
+test("OAuth servers sign in through the callback, refresh tokens, and sign in again without losing grants", async () => {
+  const oauth = serveMcpOAuthFixture();
+  defer(() => oauth.close());
+  const { app, client, paths } = start({ harnessOverride: "fake", mcpTransport: oauth.transport, mcpOAuthFetch: oauth.oauthFetch });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+
+  const started = await client.connectMcp({ name: "OAuth fixture", endpoint: MCP_OAUTH_ENDPOINT });
+  if (started.status !== "sign-in") throw new Error("The server should ask for a sign-in.");
+  const signIn = new URL(started.signInUrl);
+  expect(signIn.origin + signIn.pathname).toBe("https://auth-oauth.example/authorize");
+  expect(signIn.searchParams.get("redirect_uri")).toBe(`${app.url.origin}/api/integrations/mcp/oauth/callback`);
+  expect(signIn.searchParams.get("resource")).toBe(MCP_OAUTH_ENDPOINT);
+  expect((await client.mcpSettings()).connections).toEqual([]);
+
+  const callback = oauth.authorize(started.signInUrl);
+  const page = await fetch(callback);
+  expect(await page.text()).toContain("OAuth fixture is connected to Skishes with 1 tool.");
+  expect(await (await fetch(callback)).text()).toContain("This sign-in link expired or was already used.");
+  const [connection] = (await client.mcpSettings()).connections;
+  expect(connection).toMatchObject({ id: started.connectionId, auth: "oauth", signInRequired: false, tools: [{ name: "whoami" }] });
+  const secrets = readFileSync(paths.secrets, "utf8");
+  expect(secrets).toContain("refresh-");
+  expect(JSON.stringify(await client.mcpSettings())).not.toMatch(/access-|refresh-/);
+
+  const tool = connection!.tools[0]!;
+  await client.setMcpGrants("default", connection!.id, [tool.name]);
+  const thread = await client.createThread();
+  async function callTool() {
+    await send(client, thread.id, tool.alias);
+    await client.approvePendingRequest((await pending(client, thread.id)).id);
+    await app.chat.idle();
+    return (await client.getThread(thread.id)).messages.at(-1)?.text ?? "";
+  }
+  expect(await callTool()).toContain("Signed in as the fixture account.");
+
+  oauth.expireAccessTokens();
+  expect(await callTool()).toContain("Signed in as the fixture account.");
+  expect(oauth.log.filter((line) => line === "POST /token")).toHaveLength(2);
+
+  oauth.revokeAll();
+  await expect(client.refreshMcpConnection(connection!.id)).rejects.toMatchObject({ status: 422 });
+  expect((await client.mcpSettings()).connections[0]?.signInRequired).toBe(true);
+  const again = await client.signInToMcp(connection!.id);
+  expect(await (await fetch(oauth.authorize(again.signInUrl))).text()).toContain("OAuth fixture is connected");
+  expect((await client.mcpSettings()).connections[0]?.signInRequired).toBe(false);
+  expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection!.id, tools: [tool.name] }]);
+  expect(oauth.log.filter((line) => line === "POST /register")).toHaveLength(1);
+
+  await client.disconnectMcp(connection!.id);
+  expect(readFileSync(paths.secrets, "utf8")).not.toContain("refresh-");
+});
+
+test("a rejected bearer token does not start an OAuth sign-in", async () => {
+  await withFixture(async (_fixture, client) => {
+    await client.setMcpHostEnabled(true);
+    await client.setMcpPersonEnabled("default", true);
+    await expect(client.connectMcp({ ...setup, token: "wrong-token" })).rejects.toMatchObject({ status: 422 });
   });
 });

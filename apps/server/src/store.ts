@@ -51,7 +51,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 35;
+export const SCHEMA_VERSION = 36;
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -508,6 +508,29 @@ export class Store {
     if (version < 33) this.migrateToV33();
     if (version < 34) this.migrateToV34();
     if (version < 35) this.migrateToV35();
+    if (version < 36) this.migrateToV36();
+  }
+
+  /**
+   * Describes how Skishes reaches each MCP server and signs in to it. `transport` is `http`
+   * (Streamable HTTP), `sse` (the 2024 transport), or `stdio`. `auth` is `none`, `bearer`, or
+   * `oauth`. `config` holds settings that are not secret, such as header and variable names.
+   */
+  private migrateToV36(): void {
+    this.db.transaction(() => {
+      const columns = new Set(this.db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('mcp_connections')").all()
+        .map(({ name }) => name));
+      for (const [name, definition] of [
+        ["transport", "TEXT NOT NULL DEFAULT 'http'"],
+        ["auth", "TEXT NOT NULL DEFAULT 'none'"],
+        ["config", "TEXT NOT NULL DEFAULT '{}'"],
+        ["sign_in_required", "INTEGER NOT NULL DEFAULT 0"],
+      ] as const) {
+        if (!columns.has(name)) this.db.run(`ALTER TABLE mcp_connections ADD COLUMN ${name} ${definition}`);
+      }
+      this.db.run("UPDATE mcp_connections SET auth = 'bearer' WHERE authenticated = 1 AND auth = 'none'");
+      this.db.run("PRAGMA user_version = 36");
+    })();
   }
 
   /**

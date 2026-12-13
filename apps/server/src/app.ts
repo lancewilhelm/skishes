@@ -29,7 +29,8 @@ import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
-import { createMcpTransport, type McpTransport } from "./mcp/client.ts";
+import type { FetchLike } from "@modelcontextprotocol/client";
+import { createMcpTransport, createOAuthFetch, type McpTransport } from "./mcp/client.ts";
 import { McpConnections } from "./mcp/connections.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
@@ -82,6 +83,8 @@ export interface AppOptions {
   slackApiBase?: string | null;
   /** The disposable verification host supplies a local MCP transport. */
   mcpTransport?: McpTransport;
+  /** The fetch for MCP OAuth sign-in requests. Tests and the verification host route it to a fixture. */
+  mcpOAuthFetch?: FetchLike;
   /** How often a bot may edit a streaming answer. Tests shorten it. */
   messagingEditIntervalMs?: number;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
@@ -135,7 +138,10 @@ export function createApp(options: AppOptions): App {
   }
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
-  const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus);
+  const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus, {
+    oauthFetch: options.mcpOAuthFetch ?? createOAuthFetch(),
+    getServerOrigin: () => getExternalOrigin() ?? "http://127.0.0.1:4280",
+  });
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
   const chatGptImageGen = new ChatGptImageGen({
     auth: chatGptAuth,

@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Grow the MCP client to cover common servers
+
+Skishes stays its own MCP client instead of adding a gateway such as Executor or MetaMCP. A
+gateway would hold a second copy of each person's credentials and approvals, and the official
+SDK already provides OAuth, the older SSE transport, and stdio. The client grows in six slices
+(see the spec): OAuth, local servers and custom headers, lasting sessions and richer results,
+SSE, command servers, and elicitation. Local and command servers each start behind a host
+setting that is off, because they reach the host's network or run code on the host.
+
+OAuth sign-ins that wait for the person's browser live in memory, so a restart cancels them.
+Skishes saves the registered client and tokens per connection in the secret store, and a
+failed refresh marks the connection **Sign-in needed** instead of deleting its grants.
+
 ## 2026-12-13. Show handoffs, memory edits, questions and scheduled work on bots
 
 Use the existing event stream to play brief gestures for delivered messages between

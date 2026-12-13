@@ -8,6 +8,7 @@ import {
   openSettings,
   refreshMcpConnection,
   saveMcpHostAccess,
+  signInToMcp,
   useMcpSettings,
   useStore,
 } from "../store.ts";
@@ -19,10 +20,17 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signInLinks, setSignInLinks] = useState<Record<string, string>>({});
 
   useEffect(() => {
     void loadMcpSettings();
   }, []);
+
+  // A finished sign-in changes the connection list, and its link works only once.
+  const connections = settings?.connections;
+  useEffect(() => {
+    setSignInLinks({});
+  }, [connections]);
 
   if (!settings) {
     return (
@@ -47,6 +55,18 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
       const failure = await action();
       setError(failure);
       return failure === null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signInAgain(connection: McpConnectionSummary) {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await signInToMcp(connection.id);
+      setError(result.error);
+      if (result.url) setSignInLinks((links) => ({ ...links, [connection.id]: result.url! }));
     } finally {
       setBusy(false);
     }
@@ -101,12 +121,37 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
             <div key={connection.id} className="integration-service">
               <div className="integration-service-head">
                 <span className="integration-service-name mcp-wrap">{connection.name}</span>
-                <span className="status neutral">
-                  {connection.tools.length} {connection.tools.length === 1 ? "tool" : "tools"}
-                </span>
+                {connection.signInRequired ? (
+                  <span className="status warn">Sign-in needed</span>
+                ) : (
+                  <span className="status neutral">
+                    {connection.tools.length} {connection.tools.length === 1 ? "tool" : "tools"}
+                  </span>
+                )}
               </div>
-              <p className="field-note mcp-wrap">{connection.endpoint}</p>
+              <p className="field-note mcp-wrap">
+                {connection.endpoint}
+                {connection.auth === "oauth" ? " · Signed in with OAuth" : connection.auth === "bearer" ? " · Bearer token" : ""}
+              </p>
+              {signInLinks[connection.id] && (
+                <p className="field-note">
+                  <a className="link" href={signInLinks[connection.id]} target="_blank" rel="noopener noreferrer">
+                    Open the sign-in page for {connection.name}
+                  </a>. The link expires in 10 minutes.
+                </p>
+              )}
               <div className="integration-actions">
+                {connection.auth === "oauth" && (
+                  <button
+                    type="button"
+                    className="button proposal-btn"
+                    disabled={!canConnect || busy}
+                    aria-label={`Sign in to ${connection.name} again`}
+                    onClick={() => void signInAgain(connection)}
+                  >
+                    Sign in again
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button proposal-btn"
@@ -132,7 +177,13 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
       )}
 
       {canConnect && (adding ? (
-        <McpConnectionForm busy={busy} onCancel={() => { setAdding(false); setError(null); }} change={change} />
+        <McpConnectionForm
+          busy={busy}
+          setBusy={setBusy}
+          setError={setError}
+          connections={settings.connections}
+          onDone={() => { setAdding(false); setError(null); }}
+        />
       ) : (
         <div className="integration-actions">
           <button type="button" className="button" disabled={busy} onClick={() => setAdding(true)}>
@@ -144,24 +195,65 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function McpConnectionForm({ busy, change, onCancel }: {
+function McpConnectionForm({ busy, setBusy, setError, connections, onDone }: {
   busy: boolean;
-  change: (action: () => Promise<string | null>) => Promise<boolean>;
-  onCancel: () => void;
+  setBusy: (busy: boolean) => void;
+  setError: (error: string | null) => void;
+  connections: McpConnectionSummary[];
+  onDone: () => void;
 }) {
   const [name, setName] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [token, setToken] = useState("");
+  const [showClient, setShowClient] = useState(false);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [signIn, setSignIn] = useState<{ connectionId: string; url: string } | null>(null);
+
+  // Skishes saves the connection when the person finishes signing in, in the other tab.
+  const signedIn = signIn ? connections.some((connection) => connection.id === signIn.connectionId) : false;
+  useEffect(() => {
+    if (signedIn) onDone();
+  }, [signedIn, onDone]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !name.trim() || !endpoint.trim()) return;
-    const connected = await change(() => connectMcp({
-      name: name.trim(),
-      endpoint: endpoint.trim(),
-      ...(token.trim() ? { token: token.trim() } : {}),
-    }));
-    if (connected) onCancel();
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await connectMcp({
+        name: name.trim(),
+        endpoint: endpoint.trim(),
+        ...(token.trim() ? { token: token.trim() } : {}),
+        ...(showClient && clientId.trim() ? { oauthClientId: clientId.trim() } : {}),
+        ...(showClient && clientId.trim() && clientSecret.trim() ? { oauthClientSecret: clientSecret.trim() } : {}),
+      });
+      setError(result.error);
+      if (result.signIn) setSignIn(result.signIn);
+      else if (!result.error) onDone();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (signIn) {
+    return (
+      <div className="secret-add-form">
+        <p className="field-note">
+          {name.trim()} uses OAuth. Sign in on its page, and Skishes adds the server when you finish.
+          The link works once and expires in 10 minutes.
+        </p>
+        <div className="proposal-actions">
+          <a className="button primary" href={signIn.url} target="_blank" rel="noopener noreferrer">
+            Sign in to {name.trim()}
+          </a>
+          <button type="button" className="button" onClick={onDone}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -193,11 +285,34 @@ function McpConnectionForm({ busy, change, onCancel }: {
           onChange={(event) => setToken(event.target.value)}
         />
       </label>
+      <p className="field-note">Leave the token empty for a server that uses OAuth. Skishes then opens its sign-in page.</p>
+      {showClient ? (
+        <>
+          <label className="secret-field">
+            <span className="secret-field-label">OAuth client ID</span>
+            <input value={clientId} autoComplete="off" spellCheck={false} disabled={busy} onChange={(event) => setClientId(event.target.value)} />
+          </label>
+          <label className="secret-field">
+            <span className="secret-field-label">OAuth client secret (optional)</span>
+            <input
+              type="password"
+              autoComplete="off"
+              value={clientSecret}
+              disabled={busy}
+              onChange={(event) => setClientSecret(event.target.value)}
+            />
+          </label>
+        </>
+      ) : (
+        <button type="button" className="link" disabled={busy} onClick={() => setShowClient(true)}>
+          Use my own OAuth client
+        </button>
+      )}
       <div className="proposal-actions">
         <button type="submit" className="button primary" disabled={busy || !name.trim() || !endpoint.trim()}>
           {busy ? "Connecting…" : "Connect server"}
         </button>
-        <button type="button" className="button" disabled={busy} onClick={onCancel}>
+        <button type="button" className="button" disabled={busy} onClick={onDone}>
           Cancel
         </button>
       </div>

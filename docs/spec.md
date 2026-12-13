@@ -196,9 +196,12 @@ call. Both the host and person settings apply before discovery and each call.
 Pausing access preserves that person's connections and grants. A refresh revokes
 grants for tools that were removed or whose definitions changed.
 
-The outbound client uses Streamable HTTP and supports public and bearer-token
-connections. Skishes uses the host secret store for tokens and keeps them outside the
-model, agent workspace, and command environment. Direct chat in Skishes is the supported
+The outbound client uses Streamable HTTP and supports public, bearer-token, and OAuth
+connections. For OAuth, Skishes uses the official SDK's flow (discovery, dynamic client
+registration or a client that the person enters, PKCE, and refresh) and returns to
+`/api/integrations/mcp/oauth/callback`. Sign-in requests go only to public HTTPS
+addresses and follow no redirects. Skishes uses the host secret store for tokens and keeps
+them outside the model, agent workspace, and command environment. Direct chat in Skishes is the supported
 entry point. See [MCP servers](agents.md#mcp-servers) for setup.
 
 ## Interface
@@ -1587,6 +1590,51 @@ call. The process uses the installed models offline, loads each voice the first 
 someone uses it, and listens on loopback. Skishes
 stores the same text that it stores for a typed conversation. The browser and speech
 process hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
+
+### MCP client for common servers
+
+Goal: a person can connect most MCP servers in common use, including hosted servers that
+use OAuth, servers on the host or the local network, servers that run as a command, and
+servers that still use the 2024 HTTP+SSE transport. Each slice keeps the current rules:
+the host owner and the person both turn MCP on, the person grants each tool to each agent,
+the person approves each call, and credentials never reach the model, an agent's workspace,
+or a command's environment other than the server's own.
+
+1. **OAuth sign-in.** Done. When a server answers with an OAuth challenge, Skishes signs in with
+   the official SDK's flow: protected-resource and authorization-server discovery, dynamic
+   client registration (or a client ID and secret that the person enters), PKCE, and token
+   refresh. Settings opens the sign-in page in a new tab. The callback at
+   `/api/integrations/mcp/oauth/callback` checks a single-use state that expires after
+   10 minutes, saves the tokens and the registered client in the secret store, lists the
+   tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
+   grants. In chat, `mcp_connect` returns the sign-in link for the person.
+2. **Local servers and custom headers.** A host setting, **Allow local MCP servers**, starts
+   off. When the owner turns it on, a server URL may use HTTP or HTTPS and may resolve to
+   loopback, a private network, or a Tailscale (CGNAT) address. Skishes still dials the
+   address that it checked. A connection may send up to eight custom headers, such as
+   `X-API-Key`, whose values are stored like tokens.
+3. **Lasting sessions and richer results.** Skishes keeps one client session for each
+   connection and closes it after five idle minutes. A call can run for up to 10 minutes
+   while the server reports progress. A tool-list change from the server refreshes the
+   connection, which removes grants for changed tools. Images and audio in a result become
+   attachments on the reply, and resource links and embedded text resources come through as
+   text.
+4. **The older HTTP+SSE transport.** When a server rejects Streamable HTTP, Skishes tries
+   the 2024 SSE transport at the same URL and remembers which transport worked. The SSE
+   message endpoint must have the same origin as the server URL.
+5. **Command (stdio) servers.** A host setting, **Allow command MCP servers**, starts off.
+   With it on, a person can enter a command, its arguments, and environment variables (whose
+   values are stored as secrets). The server runs in the sandbox that agents' commands use,
+   with its own folder under the person's folder as its home and working directory, and
+   with network access through the host's proxy and the person's local-network grants. A
+   person whose command access is full access (`command-access.json`) runs it outside the
+   sandbox, which is how a person runs a server that they wrote. Skishes keeps the process
+   while the session lasts, and Settings shows the end of its error output.
+6. **Elicitation.** When a server asks for input during a call, Skishes shows the person a
+   question card for a form request, or a link card for a URL request, and sends back only
+   what the person entered. Declining or closing the card cancels that request.
+
+Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 
 ### Product backlog
 

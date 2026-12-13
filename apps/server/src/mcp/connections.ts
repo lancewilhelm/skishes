@@ -1,9 +1,26 @@
 import { createHash } from "node:crypto";
-import type { ConnectMcpInput, McpConnectionSummary, McpGrant, McpSettings, McpToolSummary } from "@skishes/protocol";
+import type { FetchLike } from "@modelcontextprotocol/client";
+import type {
+  ConnectMcpInput,
+  McpAuthKind,
+  McpConnectionSummary,
+  McpConnectResult,
+  McpGrant,
+  McpSettings,
+  McpToolSummary,
+} from "@skishes/protocol";
 import type { EventBus } from "../bus.ts";
-import type { SecretStore } from "../secrets.ts";
+import type { McpOAuthCredentials, SecretStore } from "../secrets.ts";
 import { DEFAULT_PERSON_ID, type Store } from "../store.ts";
-import { McpClientError, validateMcpEndpoint, type McpToolDefinition, type McpTransport } from "./client.ts";
+import {
+  McpAuthRequiredError,
+  McpClientError,
+  validateMcpEndpoint,
+  type McpConnectionTarget,
+  type McpToolDefinition,
+  type McpTransport,
+} from "./client.ts";
+import { accessTokenOf, McpOAuth, McpSignInRequiredError, type ManualOAuthClient } from "./oauth.ts";
 import type { RunContext } from "./tokens.ts";
 
 type ChatScope = Pick<RunContext, "personId" | "agentId"> & Partial<Pick<RunContext, "threadId" | "trigger">>;
@@ -14,9 +31,18 @@ interface ConnectionRow {
   name: string;
   endpoint: string;
   authenticated: number;
+  auth: McpAuthKind;
+  sign_in_required: number;
   tools: string;
   revision: number;
 }
+
+/** What to do when a person finishes signing in on the server's page. */
+type SignIn =
+  | { kind: "new"; id: string; name: string }
+  | { kind: "again"; id: string; revision: number };
+
+export const MCP_OAUTH_CALLBACK_PATH = "/api/integrations/mcp/oauth/callback";
 
 interface GrantRow {
   connection_id: string;
@@ -27,12 +53,17 @@ interface GrantRow {
 export const MCP_TOOL_PREFIX = "mcp_remote_";
 
 export class McpConnections {
+  private readonly oauth: McpOAuth<SignIn>;
+
   constructor(
     private readonly store: Store,
     private readonly secrets: SecretStore,
     private readonly transport: McpTransport,
     private readonly bus: EventBus,
-  ) {}
+    private readonly options: { oauthFetch: FetchLike; getServerOrigin: () => string },
+  ) {
+    this.oauth = new McpOAuth(options.oauthFetch);
+  }
 
   hostEnabled(): boolean {
     return this.store.db.query<{ value: string }, []>("SELECT value FROM host_settings WHERE key = 'mcp_client'")
@@ -76,8 +107,16 @@ export class McpConnections {
     if (!this.available(scope)) throw new McpClientError("MCP is unavailable in this conversation.", 403);
   }
 
-  async connect(personId: string, input: { name: unknown; endpoint: unknown; token?: string },
-    options: { signal?: AbortSignal; checkSetupAccess?: () => void } = {}): Promise<McpConnectionSummary> {
+  /**
+   * Tests a server and saves the connection. A server that asks for OAuth instead returns a
+   * sign-in link, and Skishes saves the connection when the person finishes signing in.
+   */
+  async connect(personId: string, input: {
+    name: unknown;
+    endpoint: unknown;
+    token?: string;
+    oauthClient?: ManualOAuthClient;
+  }, options: { signal?: AbortSignal; checkSetupAccess?: () => void; origin?: string | null } = {}): Promise<McpConnectResult> {
     const beforeSend = () => {
       options.signal?.throwIfAborted();
       this.requireEnabled(personId);
@@ -89,27 +128,61 @@ export class McpConnections {
     if (token && (token.length > 8192 || !/^[a-zA-Z0-9._~+/-]+=*$/u.test(token))) {
       throw new McpClientError("Enter a valid bearer token.", 400);
     }
-    const disclosed = await this.transport.list({ endpoint, token, signal: options.signal, beforeSend });
-    beforeSend();
     const id = crypto.randomUUID();
-    const tools = catalog(id, disclosed);
-    if (token) this.secrets.setMcpToken(personId, id, token);
+    let disclosed: McpToolDefinition[];
     try {
-      this.store.db.run(`INSERT INTO mcp_connections (id, person_id, name, endpoint, authenticated, tools)
-        VALUES (?, ?, ?, ?, ?, ?)`, [id, personId, name, endpoint, token ? 1 : 0, JSON.stringify(tools)]);
+      disclosed = await this.transport.list({ endpoint, token, signal: options.signal, beforeSend });
     } catch (error) {
-      if (token) this.secrets.deleteMcpToken(personId, id);
-      throw error;
+      if (token || !(error instanceof McpAuthRequiredError)) throw error;
+      beforeSend();
+      const signInUrl = await this.startSignIn(personId, endpoint, options.origin, { kind: "new", id, name }, {
+        ...(input.oauthClient ? { client: input.oauthClient } : {}),
+        ...(error.resourceMetadataUrl ? { resourceMetadataUrl: error.resourceMetadataUrl } : {}),
+        ...(error.scope ? { scope: error.scope } : {}),
+      }, error);
+      return { status: "sign-in", connectionId: id, signInUrl };
     }
+    beforeSend();
+    this.save(personId, { id, name, endpoint, auth: token ? "bearer" : "none", tools: catalog(id, disclosed) }, token ? { token } : null);
+    return { status: "connected", connection: summary(this.connection(personId, id)) };
+  }
+
+  /** Opens a new sign-in for a connection whose OAuth sign-in stopped working. Grants stay. */
+  async signInAgain(personId: string, id: string, origin?: string | null): Promise<string> {
+    this.requireEnabled(personId);
+    const connection = this.connection(personId, id);
+    if (connection.auth !== "oauth") throw new McpClientError("This MCP connection does not use sign-in.", 400);
+    return this.startSignIn(personId, connection.endpoint, origin, { kind: "again", id, revision: connection.revision }, {
+      previous: this.secrets.getMcpCredentials(personId, id)?.oauth,
+    });
+  }
+
+  /** Handles the browser's return from the server's sign-in page. */
+  async finishSignIn(params: { state: string | null; code: string | null; iss?: string | null; error?: string | null; errorDescription?: string | null }):
+    Promise<McpConnectionSummary> {
+    const { personId, endpoint, credentials, payload } = await this.oauth.finish(params);
+    this.requireEnabled(personId);
+    const token = accessTokenOf(credentials)!;
+    if (payload.kind === "new") {
+      const disclosed = await this.transport.list({ endpoint, token, beforeSend: () => this.requireEnabled(personId) });
+      this.requireEnabled(personId);
+      this.save(personId, { id: payload.id, name: payload.name, endpoint, auth: "oauth", tools: catalog(payload.id, disclosed) },
+        { oauth: credentials });
+      return summary(this.connection(personId, payload.id));
+    }
+    const connection = this.connection(personId, payload.id);
+    if (connection.revision !== payload.revision) throw new McpClientError("The MCP connection changed. Start signing in again.", 409);
+    this.secrets.updateMcpCredentials(personId, payload.id, (current) => ({ ...current, oauth: credentials }));
+    this.store.db.run("UPDATE mcp_connections SET sign_in_required = 0 WHERE person_id = ? AND id = ?", [personId, payload.id]);
     this.changed(personId);
-    return summary(this.connection(personId, id));
+    return this.refresh(personId, payload.id);
   }
 
   async refresh(personId: string, id: string, signal?: AbortSignal): Promise<McpConnectionSummary> {
     this.requireEnabled(personId);
     const connection = this.connection(personId, id);
     const beforeSend = () => this.requireCurrent(personId, connection);
-    const disclosed = await this.transport.list({ endpoint: connection.endpoint, token: this.token(personId, connection), signal, beforeSend });
+    const disclosed = await this.withServer(personId, connection, { signal, beforeSend }, (target) => this.transport.list(target));
     signal?.throwIfAborted();
     const tools = catalog(id, disclosed);
     this.store.db.transaction(() => {
@@ -130,8 +203,9 @@ export class McpConnections {
   }
 
   disconnect(personId: string, id: string): void {
-    const connection = this.connection(personId, id);
-    if (connection.authenticated) this.secrets.deleteMcpToken(personId, id);
+    this.connection(personId, id);
+    this.oauth.cancel((owner, payload) => owner === personId && payload.id === id);
+    this.secrets.setMcpCredentials(personId, id, null);
     this.store.db.run("DELETE FROM mcp_connections WHERE person_id = ? AND id = ?", [personId, id]);
     this.changed(personId);
   }
@@ -193,8 +267,8 @@ export class McpConnections {
     };
     beforeSend();
     const { connection, tool } = prepared;
-    return this.transport.call({ endpoint: connection.endpoint, token: this.token(run.personId, connection), signal: run.signal, beforeSend },
-      tool.name, args, tool.inputSchema);
+    return this.withServer(run.personId, connection, { signal: run.signal, beforeSend },
+      (target) => this.transport.call(target, tool.name, args, tool.inputSchema));
   }
 
   private requireEnabled(personId: string): void {
@@ -213,16 +287,90 @@ export class McpConnections {
   }
 
   private connection(personId: string, id: string): ConnectionRow {
-    const row = this.store.db.query<ConnectionRow, [string, string]>("SELECT * FROM mcp_connections WHERE person_id = ? AND id = ?").get(personId, id);
+    const row = this.findConnection(personId, id);
     if (!row) throw new McpClientError("That MCP connection does not exist.", 404);
     return row;
   }
 
+  /**
+   * Runs one request with the connection's credentials. An OAuth connection refreshes an expired
+   * access token first, and refreshes and retries once when the server rejects the token.
+   */
+  private async withServer<T>(personId: string, connection: ConnectionRow, options: Pick<McpConnectionTarget, "signal" | "beforeSend">,
+    send: (target: McpConnectionTarget) => Promise<T>): Promise<T> {
+    const target = { endpoint: connection.endpoint, ...options };
+    if (connection.auth !== "oauth") return send({ ...target, token: this.token(personId, connection) });
+    const first = await this.oauthCredentials(personId, connection, false);
+    try {
+      return await send({ ...target, token: accessTokenOf(first) });
+    } catch (error) {
+      if (!(error instanceof McpAuthRequiredError)) throw error;
+      const second = await this.oauthCredentials(personId, connection, true);
+      return send({ ...target, token: accessTokenOf(second) });
+    }
+  }
+
+  private async oauthCredentials(personId: string, connection: ConnectionRow, force: boolean): Promise<McpOAuthCredentials> {
+    const saved = this.secrets.getMcpCredentials(personId, connection.id)?.oauth;
+    try {
+      if (!saved) throw new McpSignInRequiredError();
+      const current = await this.oauth.current(`${personId}:${connection.id}`, connection.endpoint, saved, { force });
+      // The connection may have been removed while the refresh ran.
+      if (current !== saved && this.findConnection(personId, connection.id)) {
+        this.secrets.updateMcpCredentials(personId, connection.id, (credentials) => ({ ...credentials, oauth: current }));
+      }
+      return current;
+    } catch (error) {
+      if (error instanceof McpSignInRequiredError && this.findConnection(personId, connection.id)) {
+        this.store.db.run("UPDATE mcp_connections SET sign_in_required = 1 WHERE person_id = ? AND id = ?", [personId, connection.id]);
+        this.changed(personId);
+        throw new McpSignInRequiredError(`Sign in to ${connection.name} again in Settings → Integrations.`);
+      }
+      throw error;
+    }
+  }
+
   private token(personId: string, connection: ConnectionRow): string | null {
-    if (!connection.authenticated) return null;
-    const token = this.secrets.getMcpToken(personId, connection.id);
+    if (connection.auth !== "bearer") return null;
+    const token = this.secrets.getMcpCredentials(personId, connection.id)?.token;
     if (!token) throw new McpClientError("The token for this MCP connection is missing. Connect the server again.", 409);
     return token;
+  }
+
+  private async startSignIn(personId: string, endpoint: string, origin: string | null | undefined, payload: SignIn, options: {
+    previous?: McpOAuthCredentials;
+    client?: ManualOAuthClient;
+    resourceMetadataUrl?: string;
+    scope?: string;
+  }, challenge?: McpClientError): Promise<string> {
+    const base = (origin || this.options.getServerOrigin()).replace(/\/$/u, "");
+    try {
+      return await this.oauth.start({ personId, endpoint, redirectUrl: `${base}${MCP_OAUTH_CALLBACK_PATH}`, payload, ...options });
+    } catch (error) {
+      // A server without OAuth metadata wants a token that the person enters.
+      if (challenge && error instanceof McpClientError && error.status === 502) {
+        throw new McpClientError(`The MCP server requires a bearer token, and it does not offer an OAuth sign-in that Skishes can use. ${error.message}`, 401);
+      }
+      throw error;
+    }
+  }
+
+  /** Saves a new connection with its credentials, removing the credentials if the row fails. */
+  private save(personId: string, row: { id: string; name: string; endpoint: string; auth: McpAuthKind; tools: Tool[] },
+    credentials: { token?: string; oauth?: McpOAuthCredentials } | null): void {
+    if (credentials) this.secrets.setMcpCredentials(personId, row.id, credentials);
+    try {
+      this.store.db.run(`INSERT INTO mcp_connections (id, person_id, name, endpoint, authenticated, auth, tools)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`, [row.id, personId, row.name, row.endpoint, row.auth === "none" ? 0 : 1, row.auth, JSON.stringify(row.tools)]);
+    } catch (error) {
+      if (credentials) this.secrets.setMcpCredentials(personId, row.id, null);
+      throw error;
+    }
+    this.changed(personId);
+  }
+
+  private findConnection(personId: string, id: string): ConnectionRow | null {
+    return this.store.db.query<ConnectionRow, [string, string]>("SELECT * FROM mcp_connections WHERE person_id = ? AND id = ?").get(personId, id);
   }
 
   private grantRows(personId: string, agentId: string): GrantRow[] {
@@ -301,6 +449,8 @@ function summary(row: ConnectionRow): McpConnectionSummary {
     name: row.name,
     endpoint: row.endpoint,
     authenticated: row.authenticated === 1,
+    auth: row.auth,
+    signInRequired: row.sign_in_required === 1,
     tools: toolsOf(row).map(({ name, description, alias }) => ({ name, description, alias })),
   };
 }

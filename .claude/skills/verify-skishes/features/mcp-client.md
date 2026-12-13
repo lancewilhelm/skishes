@@ -1,7 +1,8 @@
 # MCP servers
 
-Feature ID `mcp-client`. Start with `$V up --mcp`. This starts Skishes with an MCP server
-fixture. Skishes maps only `https://mcp-fixture.example/mcp` to the fixture in this run.
+Feature ID `mcp-client`. Start with `$V up --mcp`. This starts Skishes with two MCP server
+fixtures. Skishes maps only `https://mcp-fixture.example/mcp` (bearer tokens) and
+`https://mcp-oauth.example/mcp` (OAuth) to them in this run.
 Run `$V up --real --mcp` to test model tool selection with a verification sign-in.
 
 1. Open **Settings → Integrations** and turn on **Enable MCP for this host**. Check
@@ -22,6 +23,18 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
 5. Ask for the same call again. With the card open, turn off MCP for the person or
    host, return to the card, and approve it. The fixture log should record no new tool
    call. Re-enable access and check that the connection and selected tools are still there.
+
+6. **OAuth.** In **Integrations**, click **Add MCP server**, enter `https://mcp-oauth.example/mcp`
+   with no token, and click **Connect server**. The form shows **Sign in to <name>**. A browser
+   cannot open the fixture's sign-in page, so play it: read the link's `href` with
+   `$V browser eval 'document.querySelector("a.button.primary").href'`, then request
+   `<approve page><encoded href>` with curl, where the approve page is the last line of
+   `evidence/mcp-oauth-approve.txt`. It redirects to Skishes' callback. Request that URL with
+   curl too. The open Settings page then shows the connection with **Signed in with OAuth**.
+   Click **Sign in again** and repeat with the link that appears. The connection and its
+   grants stay. A `restart` restarts the fixture, which forgets its clients and tokens, so do
+   this before any restart. In chat, `fake mcp mcp_connect {"name":"Chat OAuth","endpoint":"https://mcp-oauth.example/mcp"}`
+   with an empty token returns `sign_in_required` and the link.
 
 Save before-and-after accessibility snapshots for setup, grant, and call under
 `$SKISHES_VERIFY_RUN/evidence/mcp-client/`. Run `$V down` when finished. It preserves
