@@ -8,7 +8,11 @@
 import type { AvatarColor, AvatarShape, AvatarStyle } from "@skishes/protocol";
 import { BotBody, bodyExtent, shadowReach, clamp } from "./body.ts";
 
+export type AvatarGesture = "sending" | "receiving" | "filed" | "scheduled";
+
 export type AvatarState =
+  | AvatarGesture
+  | "question"
   | "idle"
   | "listening"
   | "ack"
@@ -57,6 +61,37 @@ const CLIPS = {
     ],
   },
   ack: { d: 0.8, keys: [[0, {}], [0.3, { pitch: -20, dy: 4, sy: -0.07, sx: 0.04 }], [0.65, { pitch: 6, dy: -6, sy: 0.05 }], [1, {}]] },
+  sending: {
+    d: 1.5,
+    keys: [[0, {}], [0.5, { yaw: 35, pitch: 5, roll: 10, dx: 12, sy: 0.05, sx: -0.03 }], [1, {}]],
+  },
+  receiving: {
+    d: 1.9,
+    keys: [
+      [0, {}], [0.21, {}],
+      [0.54, { yaw: -33, roll: -7, dx: -8 }],
+      [0.66, { yaw: -34, roll: -7, dx: -8, pitch: -21, sy: -0.09, sx: 0.05 }],
+      [0.78, { yaw: -21, roll: -4, dx: -5 }], [1, {}],
+    ],
+  },
+  filed: {
+    d: 1.5,
+    keys: [
+      [0, {}], [0.35, { pitch: 24, yaw: -15, sy: 0.08, sx: -0.05 }],
+      [0.48, { pitch: 16, yaw: -10, sy: 0.05 }],
+      [0.67, { pitch: -23, bl: 1, sy: -0.15, sx: 0.09 }],
+      [0.88, { sy: 0.055, sx: -0.03 }], [1, {}],
+    ],
+  },
+  scheduled: {
+    d: 2.3,
+    keys: [
+      [0, {}], [0.09, { bl: 1, sy: -0.1, sx: 0.06 }],
+      [0.26, { pitch: 17, sy: 0.16, sx: -0.096, dy: -9 }],
+      [0.42, {}], [0.53, { yaw: -32, roll: -6 }], [0.67, {}],
+      [0.82, { yaw: 32, pitch: -10, roll: 6 }], [1, {}],
+    ],
+  },
   think: { d: 2.6, keys: [[0, {}], [0.5, { dy: -4 }], [1, {}]] },
   workTap: {
     d: 1.1,
@@ -122,7 +157,7 @@ const FACES = {
   focused: [0, -6, 0, 0, 0, 6, 15],
   happy: [-8, 3, 0, -12, 8, 3, 8],
   sad: [-6, 3, 0, -1, 6, -4, 9],
-  sleep: [-8, -1, 0, 6, 8, -1, 6],
+  sleep: [-8, -1, 0, 6, 8, -1, 10],
 } satisfies Record<string, Eye>;
 type Face = keyof typeof FACES;
 
@@ -180,6 +215,11 @@ const STATES: Record<AvatarState, StateDef> = {
   working: { face: "focused", pose: { pitch: -12, lids: 0.3 }, clips: ["workTap", "workScan", "workTap", "workShift"], shuffle: true },
   speaking: { face: "neutral", clips: ["speak"], amp: true, gaze: 0.8 },
   waiting: { face: "neutral", pose: { lids: 0.38 }, clips: ["waitGlance", "waitSway"] },
+  question: { face: "open", pose: { roll: 18, pitch: 6, dy: -4 }, clips: ["breathe"] },
+  sending: { face: "neutral", clips: ["sending"], next: "idle" },
+  receiving: { face: "neutral", clips: ["receiving"], next: "idle" },
+  filed: { face: "neutral", clips: ["filed"], next: "idle", noBlink: true },
+  scheduled: { face: "neutral", clips: ["scheduled"], next: "idle", noBlink: true },
   blocked: { face: "open", clips: ["attention"] },
   done: { face: "happy", clips: ["celebrate"], next: "idle", hold: 1.6 },
   error: { face: "sad", pose: { dy: 7, pitch: -14, sy: -0.04 }, clips: ["shake", "still", "still"], next: "idle", hold: 0 },
@@ -195,11 +235,20 @@ export const STATE_INFO: { state: AvatarState; label: string; trigger: string; m
   { state: "working", label: "Working", trigger: "A tool or command is running.", motion: "Looks down, half-lidded; quick hops and scans." },
   { state: "speaking", label: "Speaking", trigger: "The reply's text is streaming.", motion: "Stretches and settles with the words, with small nods." },
   { state: "waiting", label: "Waiting", trigger: "One step has run for over 30 seconds.", motion: "Patient: looks away, sways, glances back." },
+  { state: "sending", label: "Pass it on", trigger: "A message reaches another Skish.", motion: "Leans toward the recipient." },
+  { state: "receiving", label: "Received", trigger: "Another Skish sent a message.", motion: "Turns back and nods." },
+  { state: "filed", label: "Filed away", trigger: "An edit to active memory succeeds.", motion: "Looks up, closes its eyes and nods." },
+  { state: "question", label: "Your turn", trigger: "A question needs your answer.", motion: "Tilts its head until you answer." },
+  { state: "scheduled", label: "On the clock", trigger: "A scheduled task starts.", motion: "Stretches and looks both ways." },
   { state: "blocked", label: "Needs you", trigger: "An approval or secret request waits.", motion: "Faces you, hops twice and wiggles, then waits." },
   { state: "done", label: "Done", trigger: "A reply finished.", motion: "Happy eyes, a hop with one spin, then idle." },
   { state: "error", label: "Error", trigger: "A reply failed.", motion: "Sinks and shakes its head, then recovers." },
   { state: "asleep", label: "Asleep", trigger: "No activity for a day.", motion: "Eyes shut, dimmed, slow deep breaths." },
 ];
+
+export function gestureDurationMs(gesture: AvatarGesture): number {
+  return CLIPS[gesture].d * 1000;
+}
 
 export const ACTIONS: { action: AvatarAction; label: string }[] = [
   { action: "blink", label: "Blink" },

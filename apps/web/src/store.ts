@@ -58,7 +58,8 @@ import {
   type UpdateStatus,
   type UserPreferences,
 } from "@skishes/protocol";
-import { phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
+import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
+import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest } from "./transcript.ts";
@@ -165,6 +166,7 @@ interface State {
   error: string | null;
   /** What each thread's latest reply is doing, which drives the agents' avatars. */
   avatarSignals: Record<string, ThreadSignal>;
+  avatarGestures: Record<string, { gesture: AvatarGesture }>;
   /** The agent that the person is typing to, if any. Its avatar listens. */
   composingTo: string | null;
 }
@@ -328,6 +330,7 @@ let state: State = {
   },
   settings: takeReopenedSettings(),
   avatarSignals: {},
+  avatarGestures: {},
   composingTo: null,
 };
 const listeners = new Set<() => void>();
@@ -1695,7 +1698,22 @@ function upsertActivity(activities: Activity[], activity: Activity): Activity[] 
   return next;
 }
 
+// Keep the full gesture visible even if the reply immediately changes phase.
+function showGesture(agentId: string, gesture: AvatarGesture): void {
+  if (state.avatarGestures[agentId]?.gesture === gesture) return;
+  const cue = { gesture };
+  set({ avatarGestures: { ...state.avatarGestures, [agentId]: cue } });
+  window.setTimeout(() => {
+    if (state.avatarGestures[agentId] !== cue) return;
+    const { [agentId]: _finished, ...avatarGestures } = state.avatarGestures;
+    set({ avatarGestures });
+  }, gestureDurationMs(gesture));
+}
+
 function apply(event: StreamEvent): void {
+  if (event.type === "message.created" || event.type === "memories.changed" || event.type === "tasks.changed") {
+    for (const [agentId, gesture] of gesturesFromEvent(event, state.threads)) showGesture(agentId, gesture);
+  }
   const change = phaseFromEvent(event);
   if (change) {
     const next = recordPhase(state.avatarSignals, change.threadId, change.phase, Date.now());

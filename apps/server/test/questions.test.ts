@@ -48,7 +48,7 @@ describe("ask_questions", () => {
     expect(request.title).toBe("3 questions");
     expect(request.questions.map((question) => question.id)).toEqual(["q1", "q2", "q3"]);
     expect(request.questions[2]!.multiSelect).toBe(true);
-    expect((await client.getThread(thread.id)).thread.pendingRequests).toBe(1);
+    expect((await client.getThread(thread.id)).thread).toMatchObject({ pendingRequests: 1, pendingQuestion: true });
 
     const answered = await client.answerQuestions(request.id, {
       answers: {
@@ -77,6 +77,7 @@ describe("ask_questions", () => {
 
     const after = await client.getThread(thread.id);
     expect(after.thread.pendingRequests ?? 0).toBe(0);
+    expect(after.thread.pendingQuestion).toBeUndefined();
     const record = after.pendingRequests?.find((item) => item.id === request.id);
     expect(record?.status).toBe("submitted");
 

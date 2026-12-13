@@ -57,7 +57,10 @@ function LiveBot({
   // A running reply can turn into "waiting" with no new event, so check it more often.
   const now = useNow(running ? 5_000 : 60_000);
   const mood = useStore((s) =>
-    agentMood(agent.id, s.threads, s.avatarSignals, Math.max(now, Date.now()), { composing: s.composingTo === agent.id }),
+    agentMood(agent.id, s.threads, s.avatarSignals, Math.max(now, Date.now()), {
+      composing: s.composingTo === agent.id,
+      gesture: s.avatarGestures[agent.id]?.gesture,
+    }),
   );
   return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={mood} follow={follow} className={className} />;
 }
@@ -70,6 +73,7 @@ export function BotFigure({
   botStyle = "flat",
   size,
   state = "idle",
+  replay = 0,
   follow = false,
   still = false,
   className,
@@ -85,6 +89,8 @@ export function BotFigure({
   follow?: boolean;
   still?: boolean;
   className?: string | undefined;
+  /** Increment to repeat a finished gesture in the gallery. */
+  replay?: number;
   onBot?: (bot: BotAvatar | null) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -105,7 +111,7 @@ export function BotFigure({
   }, [compact, follow, still]);
 
   useEffect(() => bot.current?.configure(shape, color, mouth, botStyle), [shape, color, mouth, botStyle]);
-  useEffect(() => bot.current?.setState(state), [state]);
+  useEffect(() => bot.current?.setState(state), [state, replay, compact, follow, still]);
 
   return (
     <svg

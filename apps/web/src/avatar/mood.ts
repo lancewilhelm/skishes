@@ -1,5 +1,5 @@
 import type { Activity, Message, PendingRequest, StreamEvent, ThreadSummary } from "@skishes/protocol";
-import type { AvatarState } from "./engine.ts";
+import type { AvatarGesture, AvatarState } from "./engine.ts";
 
 /** What a thread's latest reply is doing, from the live events. */
 export type ReplyPhase = "thinking" | "working" | "speaking" | "done" | "error";
@@ -19,7 +19,7 @@ const ERROR_FOR_MS = 10_000;
 export const ASLEEP_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export interface ComposerStatus {
-  state: "thinking" | "working" | "waiting" | "speaking" | "blocked";
+  state: "thinking" | "working" | "waiting" | "speaking" | "blocked" | "question";
   label: string;
   startedAt: number;
 }
@@ -43,7 +43,7 @@ export function describeComposerStatus(input: {
   const pending = pendingRequests.findLast((request) => request.status === "pending");
   if (pending?.kind === "question") {
     return {
-      state: "blocked",
+      state: "question",
       label: pending.questions.length === 1 ? "Waiting for your answer" : "Waiting for your answers",
       startedAt,
     };
@@ -72,6 +72,17 @@ export function describeComposerStatus(input: {
     return { state: "speaking", label: "Typing…", startedAt };
   }
   return { state: "thinking", label: "Thinking…", startedAt };
+}
+
+/** Only live events play gestures. Loading a conversation must not replay its history. */
+export function gesturesFromEvent(event: StreamEvent, threads: readonly ThreadSummary[]): [string, AvatarGesture][] {
+  if (event.type === "tasks.changed" && event.runStarted) return [[event.agentId, "scheduled"]];
+  if (event.type === "memories.changed" && event.activeChanged) return [[event.agentId, "filed"]];
+  if (event.type !== "message.created" || event.message.role !== "user") return [];
+  const { threadId, fromAgentId } = event.message;
+  if (!fromAgentId) return [];
+  const target = threads.find((thread) => thread.id === threadId)?.agentId;
+  return target ? [[fromAgentId, "sending"], [target, "receiving"]] : [];
 }
 
 /**
@@ -136,10 +147,13 @@ export function agentMood(
   threads: readonly ThreadSummary[],
   signals: Readonly<Record<string, ThreadSignal>>,
   now: number,
-  options: { composing?: boolean } = {},
+  options: { composing?: boolean; gesture?: AvatarGesture | undefined } = {},
 ): AvatarState {
   const mine = threads.filter((thread) => thread.agentId === agentId);
+  if (mine.some((thread) => thread.pendingQuestion)) return "question";
   if (mine.some((thread) => (thread.pendingRequests ?? 0) > 0)) return "blocked";
+
+  if (options.gesture) return options.gesture;
 
   let busy: ThreadSignal | null = null;
   for (const thread of mine) {

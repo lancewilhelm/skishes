@@ -347,6 +347,9 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
   silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
   Saved Bubble avatars use Gummy.
+  Bots turn toward each other when one messages another, nod after a saved memory edit,
+  and stretch when a scheduled task starts. A bot tilts its head while it waits for an
+  answer. Approvals and secret requests keep their separate attention cue.
   Reduced motion turns off the extra bounce. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
 - **Agent settings window** (slice 2–3): Profile, Scheduled tasks, Memory, Tools,

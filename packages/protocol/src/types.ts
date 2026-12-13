@@ -48,6 +48,8 @@ export interface ThreadSummary {
   pendingProposals?: number;
   /** Number of pending approvals, secret requests, or questions waiting on the person. */
   pendingRequests?: number;
+  /** True if a question is waiting for an answer, even in an unopened thread. */
+  pendingQuestion?: boolean;
   /** The agent that started a thread whose source is "agent". Older threads may have none. */
   fromAgentId?: string;
   status: ThreadStatus;
@@ -1056,15 +1058,15 @@ export type StreamEvent =
   /** A person's preferences changed. */
   | { type: "preferences.changed"; preferences: UserPreferences }
   /** Scheduled tasks for an agent were added, changed, removed, or ran. */
-  | { type: "tasks.changed"; agentId: string }
+  | { type: "tasks.changed"; agentId: string; runStarted?: boolean }
   /** An agent's apps were added, changed, or restored. */
   | { type: "apps.changed"; agentId: string }
   /** A record in one of an agent's apps was written or deleted, by its page or by the agent. */
   | { type: "app.records.changed"; agentId: string; slug: string; collection: string }
   /** A skill in the person's library was added, changed, or removed. */
   | { type: "skills.changed" }
-  /** Active memories or memory proposals changed for an agent. */
-  | { type: "memories.changed"; agentId: string; threadId?: string | null }
+  /** Active memories or memory proposals changed. Only edits to saved entries set activeChanged. */
+  | { type: "memories.changed"; agentId: string; activeChanged?: boolean; threadId?: string | null }
   /** Interactive approvals or secret requests were created or resolved. `requests` holds them as they are now. */
   | { type: "requests.changed"; threadId: string; agentId: string; requests: PendingRequest[] }
   /** Person-scoped secrets saved on the host changed. */
