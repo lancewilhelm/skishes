@@ -774,16 +774,9 @@ const TOOL_GUIDANCE: [tools: SkishesToolId[], text: string][] = [
  */
 export function chatInstructions(
   agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<SkishesToolId, boolean>> },
-  now = new Date(),
   memoryBlock = "",
   options?: { imageGenerationAvailable?: boolean },
 ): string {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const date = now.toLocaleString("en-US", {
-    dateStyle: "full",
-    timeStyle: "short",
-    timeZone: zone,
-  });
   const enabledTools = resolveEnabledTools(agent.tools);
   const parts = [
     "You are running inside Skishes, a personal assistant for a household. You are not working on a software project unless the person asks for one.",
@@ -818,7 +811,16 @@ export function chatInstructions(
   if (own) parts.push(`The agent's own instructions follow.\n\n${own}`);
   const mem = memoryBlock.trim();
   if (mem) parts.push(mem);
-  // Put the timestamp after the shared prefix so the provider can reuse it across conversations.
-  parts.push(`The conversation started on ${date} (${zone}).`);
   return parts.join("\n\n");
+}
+
+/**
+ * The time that a person sent a message, which goes with that message rather than in the
+ * instructions. Instructions that stay the same across conversations let the provider reuse
+ * its cache of them.
+ */
+export function sentAtNote(at: Date): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const date = at.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: zone });
+  return `[Skishes: sent on ${date} (${zone}).]`;
 }

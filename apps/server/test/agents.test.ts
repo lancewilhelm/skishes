@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS, MEMORY_GUIDANCE } from "../src/agents.ts";
+import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS, MEMORY_GUIDANCE, sentAtNote } from "../src/agents.ts";
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "skishes-agents-"));
@@ -110,25 +110,19 @@ describe("Agents", () => {
     expect(agents.get("../etc")).toBeNull();
   });
 
-  test("keeps the instructions and memory ahead of the changing start time", () => {
+  test("ends with the instructions and memory, and leaves the time to each message", () => {
     const agent = { instructions: "Speak like a pirate." };
     const memory = "The person likes sailing.";
-    const time1 = new Date("2026-12-07T12:00:00Z");
-    const time2 = new Date("2026-12-08T12:00:00Z");
-    const text1 = chatInstructions(agent, time1, memory);
-    const text2 = chatInstructions(agent, time2, memory);
-    const prefix = text1.slice(0, text1.lastIndexOf("\n\n") + 2);
-    expect(prefix).toContain("running inside Skishes");
-    expect(prefix).toEndWith(`Speak like a pirate.\n\n${memory}\n\n`);
-    expect(text2).toStartWith(prefix);
-    expect(text1.slice(prefix.length)).toStartWith("The conversation started on ");
-    expect(text2.slice(prefix.length)).toStartWith("The conversation started on ");
-    expect(text1).not.toBe(text2);
+    const text = chatInstructions(agent, memory);
+    expect(text).toContain("running inside Skishes");
+    expect(text).toEndWith(`Speak like a pirate.\n\n${memory}`);
+    expect(text).not.toMatch(/started on|sent on/);
+    expect(sentAtNote(new Date("2026-12-07T12:00:00Z"))).toMatch(/^\[Skishes: sent on .*2026.* \(.+\)\.\]$/);
     expect(chatInstructions({ instructions: "  " })).not.toContain("own instructions");
   });
 
   test("keeps always-on instructions lean while preserving first-turn app and records contracts", () => {
-    const text = chatInstructions({ instructions: "" }, new Date("2026-12-07T12:00:00Z"), "", {
+    const text = chatInstructions({ instructions: "" }, "", {
       imageGenerationAvailable: true,
     });
     expect(text).toContain("attach_file");

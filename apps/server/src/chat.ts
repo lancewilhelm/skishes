@@ -13,7 +13,7 @@ import type {
   ThreadSummary,
   UpdateThreadRequest,
 } from "@skishes/protocol";
-import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, type Agents } from "./agents.ts";
+import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, sentAtNote, type Agents } from "./agents.ts";
 import { APP_SLUG, type Apps, versionNote } from "./apps.ts";
 import {
   deliverAttachments,
@@ -1235,7 +1235,7 @@ export class ChatService {
       cwd: agent.workspace,
       access: agent.access,
       instructions: [
-        chatInstructions(agent, new Date(sessionStartedAt), memorySnapshot ?? "", {
+        chatInstructions(agent, memorySnapshot ?? "", {
           imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
         }),
         ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent))] : []),
@@ -1472,6 +1472,7 @@ export class ChatService {
               },
             },
             input: input.input,
+            sentAt: sentAtNote(new Date(input.turnStartedAt)),
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
             ...(input.seedHistory ? { seedHistory: input.seedHistory } : {}),
             ...(contextCue ? { contextCue } : {}),

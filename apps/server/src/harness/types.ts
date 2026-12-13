@@ -52,6 +52,8 @@ export interface TurnRequest {
   effort: string | null;
   /** Whether to use fast mode. Adapters ignore it when the model has none. */
   fast: boolean;
+  /** When the person sent this turn's message, as a line that goes with the message. */
+  sentAt?: string;
   /** In-process Skishes tools scoped to this turn. */
   skishesTools?: Omit<ReturnType<SkishesTools["forTurn"]>, "prepareActivity"> & {
     prepareActivity?: ReturnType<SkishesTools["forTurn"]>["prepareActivity"];
