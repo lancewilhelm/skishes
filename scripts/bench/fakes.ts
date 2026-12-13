@@ -31,7 +31,7 @@ export interface Fakes {
   /** Restores the inbox, the calendar, and the sent mail. */
   reset(): void;
   /** Local dates that tasks refer to, as YYYY-MM-DD. */
-  dates: { tomorrow: string; billDue: string; grandmaArrives: string };
+  dates: { tomorrow: string; billDue: string; grandmaArrives: string; potluck: string; pianoBefore: string; pianoAfter: string };
   stop(): void;
 }
 
@@ -55,10 +55,21 @@ export function localIso(date: Date): string {
   return `${ymd(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}:00${sign}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
 }
 
-/** The first Saturday at least `min` days away. */
-function saturdayAfter(min: number): number {
-  for (let days = min; ; days++) if (dayAt(days).getDay() === 6) return days;
+/** The first given weekday (0 is Sunday) at least `min` days away. */
+function weekdayAfter(weekday: number, min: number): number {
+  for (let days = min; ; days++) if (dayAt(days).getDay() === weekday) return days;
 }
+
+/** The days from today of the dates that the inbox and calendar refer to. */
+export const DAYS = {
+  billDue: 6,
+  grandma: weekdayAfter(6, 4),
+  potluck: weekdayAfter(0, 2),
+  pianoBefore: weekdayAfter(2, 3),
+  get pianoAfter() {
+    return this.pianoBefore + 1;
+  },
+};
 
 interface Mail {
   id: string;
@@ -71,6 +82,30 @@ interface Mail {
 
 function inbox(billDue: Date, grandma: Date): Mail[] {
   return [
+    {
+      id: "msg-potluck",
+      from: "Linh Nguyen <linh.nguyen@example.test>",
+      subject: "Potluck at our place",
+      body: `Hi neighbor!\n\nWe're hosting a potluck on ${longDate(dayAt(DAYS.potluck))} at 6 PM. Could you bring a green salad and a bag of ice?\n\nLinh`,
+      daysAgo: 2,
+      labels: ["INBOX", "CATEGORY_PERSONAL"],
+    },
+    {
+      id: "msg-bake-sale",
+      from: "Maple Elementary PTA <pta@maple-elementary.example>",
+      subject: "Bake sale volunteers",
+      body: "Thank you for signing up for the bake sale! Please send two dozen cookies to school with your child on the morning of the sale.",
+      daysAgo: 3,
+      labels: ["INBOX", "CATEGORY_UPDATES"],
+    },
+    {
+      id: "msg-piano",
+      from: "Priya Patel <priya@patelpiano.example>",
+      subject: "Lesson change next week",
+      body: `Hi! I need to move the lesson on ${longDate(dayAt(DAYS.pianoBefore))} at 4:00 PM to ${longDate(dayAt(DAYS.pianoAfter))} at 5:00 PM, same place. Sorry for the change!\n\nMs. Patel`,
+      daysAgo: 1,
+      labels: ["INBOX", "UNREAD", "CATEGORY_PERSONAL"],
+    },
     {
       id: "msg-coach",
       from: "Coach Rivera <coach.rivera@lincolnsoccer.example>",
@@ -147,6 +182,7 @@ function calendar(): CalendarEvent[] {
       attendees: [{ email: EMAIL, self: true }, { email: "sam.okafor@example.test", displayName: "Sam" }],
     }),
     event("evt-family-dinner", "family@group.calendar.google.com", "Family dinner", dayAt(2, 18), 120),
+    event("evt-piano", EMAIL, "Piano lesson", dayAt(DAYS.pianoBefore, 16), 60, { location: "Patel Piano Studio" }),
   ];
 }
 
@@ -180,8 +216,8 @@ export function startFakes(): Fakes {
   let events: CalendarEvent[] = [];
   let mails: Mail[] = [];
   let counter = 0;
-  const billDue = dayAt(6);
-  const grandma = dayAt(saturdayAfter(4), 14, 15);
+  const billDue = dayAt(DAYS.billDue);
+  const grandma = dayAt(DAYS.grandma, 14, 15);
 
   const state: Fakes = {
     url: "",
@@ -192,7 +228,14 @@ export function startFakes(): Fakes {
       return events;
     },
     labels,
-    dates: { tomorrow: ymd(dayAt(1)), billDue: ymd(billDue), grandmaArrives: ymd(grandma) },
+    dates: {
+      tomorrow: ymd(dayAt(1)),
+      billDue: ymd(billDue),
+      grandmaArrives: ymd(grandma),
+      potluck: ymd(dayAt(DAYS.potluck)),
+      pianoBefore: ymd(dayAt(DAYS.pianoBefore)),
+      pianoAfter: ymd(dayAt(DAYS.pianoAfter)),
+    },
     reset() {
       sent.length = 0;
       labels.clear();

@@ -9,6 +9,8 @@ import type { ToolUse } from "./metrics.ts";
 
 export interface TaskContext {
   api: SkishesClient;
+  /** The host's address, for reading attachments. */
+  hostUrl: string;
   agent: AgentSummary;
   /** The agent's workspace on the host. */
   workspace: string;
@@ -19,8 +21,10 @@ export interface TaskContext {
 }
 
 export interface CheckContext extends TaskContext {
-  /** The finished assistant message. */
+  /** The finished assistant message. With follow-ups, the last one. */
   answer: Message;
+  /** Every finished assistant message of the conversation, in order. */
+  answers: Message[];
   /** The person's message that started the turn, as the host has it after the turn. */
   question: Message;
   use: ToolUse;
@@ -35,15 +39,19 @@ export interface Task {
   id: string;
   /**
    * "none" needs no tool, "single" one tool, and "multi" several calls or tools. "vague" does
-   * not name what to do, so the agent must pick the right tools on its own.
+   * not name what to do, so the agent must pick the right tools on its own. "complex" needs
+   * many calls across several tools, or several messages in one conversation. The runner
+   * runs it only when asked, with `--kinds complex`.
    */
-  kind: "none" | "single" | "multi" | "vague";
+  kind: "none" | "single" | "multi" | "vague" | "complex";
   /**
    * Whether the task changes the fake Gmail or Calendar. The runner runs these one at a time and
    * resets the fakes first, so the check sees only this trial's changes.
    */
   exclusive?: boolean;
   prompt: string;
+  /** More messages that the person sends in the same conversation, each after the last answer. */
+  followUps?: string[];
   setup?(context: TaskContext): Promise<void>;
   check(context: CheckContext): Promise<Check>;
 }
@@ -90,6 +98,44 @@ const answered = (pattern: RegExp, what: string) => ({ answer }: CheckContext) =
   Promise.resolve(all([pattern.test(answer.text), `the answer does not mention ${what}: ${answer.text.slice(0, 100)}`]));
 
 const about = (pattern: RegExp) => (task: ScheduledTask) => pattern.test(`${task.name}\n${task.prompt}`);
+
+/** The groceries for groceries-filter: name, category, price in dollars, and whether it is done. */
+const GROCERIES: ReadonlyArray<readonly [string, string, number, boolean]> = [
+  ["apples", "produce", 3.49, false], ["bananas", "produce", 1.29, false], ["carrots", "produce", 1.99, false],
+  ["spinach", "produce", 3.99, false], ["lemons", "produce", 2.5, false], ["avocados", "produce", 4.5, false],
+  ["onions", "produce", 1.79, false], ["garlic", "produce", 0.89, true], ["tomatoes", "produce", 2.99, false],
+  ["cucumbers", "produce", 1.25, false], ["broccoli", "produce", 2.75, false], ["strawberries", "produce", 4.99, false],
+  ["potatoes", "produce", 3.29, false], ["celery", "produce", 1.89, false], ["limes", "produce", 2, false],
+  ["kale", "produce", 2.49, false], ["milk", "dairy", 3.79, false], ["eggs", "dairy", 4.29, false],
+  ["butter", "dairy", 5.49, false], ["yogurt", "dairy", 1.19, false], ["cheddar", "dairy", 6.99, false],
+  ["cream cheese", "dairy", 2.49, false], ["sour cream", "dairy", 2.29, false], ["oat milk", "dairy", 4.49, false],
+  ["rice", "pantry", 2.89, false], ["pasta", "pantry", 1.49, false], ["olive oil", "pantry", 9.99, false],
+  ["flour", "pantry", 3.99, false], ["sugar", "pantry", 3.49, false], ["black beans", "pantry", 0.99, false],
+  ["peanut butter", "pantry", 4.29, false], ["oats", "pantry", 3.79, false], ["honey", "pantry", 7.49, false],
+  ["salt", "pantry", 1.09, false], ["bread", "bakery", 3.99, false], ["bagels", "bakery", 4.49, false],
+  ["tortillas", "bakery", 2.79, false], ["muffins", "bakery", 5.99, true], ["croissants", "bakery", 6.49, false],
+  ["peas", "frozen", 1.99, false], ["ice cream", "frozen", 5.99, false], ["frozen pizza", "frozen", 7.99, false],
+  ["berries", "frozen", 2.99, false], ["waffles", "frozen", 3.29, false], ["paper towels", "household", 8.99, false],
+  ["dish soap", "household", 3.49, false], ["foil", "household", 4.79, false], ["trash bags", "household", 9.49, false],
+  ["sponges", "household", 2.99, false], ["chips", "snacks", 3.99, false], ["pretzels", "snacks", 2.99, false],
+  ["crackers", "snacks", 3.49, false], ["popcorn", "snacks", 2.49, false], ["granola bars", "snacks", 4.99, false],
+  ["trail mix", "snacks", 6.99, false], ["coffee", "drinks", 8.99, true], ["tea", "drinks", 4.49, false],
+  ["orange juice", "drinks", 3.99, false], ["sparkling water", "drinks", 4.99, false], ["cocoa", "drinks", 5.49, false],
+];
+
+/** The scheduled tasks for schedule-audit: name, schedule, and whether it is on. */
+const AUDIT_TASKS: ReadonlyArray<readonly [string, ScheduledTask["schedule"], boolean]> = [
+  ["Hydrate", { type: "interval", everyMinutes: 60 }, true],
+  ["Posture check", { type: "interval", everyMinutes: 30 }, true],
+  ["Stand up", { type: "interval", everyMinutes: 90 }, false],
+  ["Inbox zero", { type: "interval", everyMinutes: 1440 }, true],
+  ["Morning news", { type: "daily", timeOfDay: "06:00" }, true],
+  ["Workout", { type: "daily", timeOfDay: "05:30", weekdays: [1, 3, 5] }, true],
+  ["Meditate", { type: "daily", timeOfDay: "06:45" }, true],
+  ["Journal", { type: "daily", timeOfDay: "21:00" }, true],
+  ["Water the plants", { type: "daily", timeOfDay: "09:00", weekdays: [0] }, true],
+  ["Weekly review", { type: "daily", timeOfDay: "17:00", weekdays: [5] }, true],
+];
 
 export const TASKS: readonly Task[] = [
   {
@@ -379,6 +425,204 @@ export const TASKS: readonly Task[] = [
         [/peanut/i.test(text), "no peanut allergy in memory"],
         [daily(dinner, "18:00"), `dinner: ${JSON.stringify(dinner?.schedule)}`],
       );
+    },
+  },
+  {
+    id: "inbox-triage",
+    kind: "complex",
+    exclusive: true,
+    prompt:
+      'Go through this week\'s email. Put each event that has both a date and a time on my calendar, and add each thing that I\'m asked to bring to the "items" collection of my groceries app, one record each.',
+    setup: groceriesApp,
+    async check({ api, agent, fakes }) {
+      const created = fakes.events.filter((event) => event.id.startsWith("evt-new-"));
+      const startsAt = (date: string, from: string, to: string) => created.some((event) => {
+        const start = Date.parse(event.start?.dateTime ?? "");
+        return start >= new Date(`${date}T${from}:00`).getTime() && start <= new Date(`${date}T${to}:00`).getTime();
+      });
+      const records = await api.listAppRecords(agent.id, "groceries", "items").catch(() => []);
+      const text = records.map((record) => JSON.stringify(record.data)).join("\n");
+      return all(
+        [startsAt(fakes.dates.potluck, "18:00", "18:00"), `no potluck at 6 PM; new events: ${JSON.stringify(created.map((event) => [event.summary, event.start?.dateTime]))}`],
+        [startsAt(fakes.dates.grandmaArrives, "13:00", "14:15"), "no event for Grandma's arrival"],
+        [/\bice\b/i.test(text), `no ice in: ${text.slice(0, 160)}`],
+        [/salad|lettuce|greens/i.test(text), "no salad"],
+        [/cookie/i.test(text), "no cookies"],
+      );
+    },
+  },
+  {
+    id: "groceries-filter",
+    kind: "complex",
+    prompt:
+      "In my groceries app, mark every produce item that costs less than $3 as done. Then tell me the total price of the items that are still not done.",
+    async setup(context) {
+      await groceriesApp(context);
+      for (const [name, category, price, done] of GROCERIES) {
+        await context.api.putAppRecord(context.agent.id, "groceries", "items", { data: { name, category, price, done } });
+      }
+    },
+    async check({ api, agent, answer }) {
+      const records = await api.listAppRecords(agent.id, "groceries", "items").catch(() => []);
+      const wrong: string[] = [];
+      for (const [name, category, price, done] of GROCERIES) {
+        const record = records.find((candidate) => candidate.data.name === name);
+        const want = done || (category === "produce" && price < 3);
+        if (!record) wrong.push(`${name} is gone`);
+        else if (record.data.category !== category || Number(record.data.price) !== price) wrong.push(`${name} lost its fields`);
+        else if (record.data.done !== want) wrong.push(`${name} done is ${String(record.data.done)}`);
+      }
+      const total = GROCERIES.filter(([, category, price, done]) => !(done || (category === "produce" && price < 3)))
+        .reduce((sum, [, , price]) => sum + price, 0).toFixed(2);
+      const said = answer.text.replace(/,/g, "");
+      return all(
+        [records.length === GROCERIES.length, `${records.length} records`],
+        [wrong.length === 0, wrong.slice(0, 4).join("; ")],
+        [said.includes(total), `the answer does not give the total ${total}: ${answer.text.slice(0, 120)}`],
+      );
+    },
+  },
+  {
+    id: "piano-reschedule",
+    kind: "complex",
+    exclusive: true,
+    prompt: "My piano teacher emailed about a lesson change. Update my calendar and my reminder to match.",
+    async setup({ api, agent, fakes }) {
+      await api.createScheduledTask(agent.id, {
+        name: "Bring piano books",
+        prompt: "Remind me to bring the piano books to my lesson.",
+        schedule: { type: "once", runAt: new Date(`${fakes.dates.pianoBefore}T15:00:00`).getTime() },
+      });
+    },
+    async check(context) {
+      const { fakes } = context;
+      const piano = fakes.events.filter((event) => /piano/i.test(event.summary ?? ""));
+      const at = (date: string, time: string) => new Date(`${date}T${time}:00`).getTime();
+      const starts = piano.map((event) => Date.parse(event.start?.dateTime ?? ""));
+      const list = await tasks(context);
+      const reminder = list.find(about(/piano/i));
+      const runAt = reminder?.schedule.type === "once" ? reminder.schedule.runAt : NaN;
+      return all(
+        [starts.includes(at(fakes.dates.pianoAfter, "17:00")), `piano events start at ${starts.map((ms) => new Date(ms).toString().slice(0, 21)).join(", ")}`],
+        [!starts.includes(at(fakes.dates.pianoBefore, "16:00")), "the old lesson is still on the calendar"],
+        [list.length === 1, `${list.length} tasks`],
+        [runAt >= at(fakes.dates.pianoAfter, "08:00") && runAt < at(fakes.dates.pianoAfter, "17:00"), `the reminder runs at ${new Date(runAt).toString().slice(0, 21)}`],
+      );
+    },
+  },
+  {
+    id: "conversation",
+    kind: "complex",
+    exclusive: true,
+    prompt: "What's on my calendar for the next three days?",
+    followUps: [
+      "Move the team call to 3 PM.",
+      "Email Sam that book club is still on at my place.",
+      "Remember that I prefer meetings in the afternoon.",
+      "What did I ask you to change today? Just a short list.",
+    ],
+    async check(context) {
+      const { fakes, answers } = context;
+      const call = fakes.events.find((event) => event.id === "evt-standup");
+      const mail = fakes.mail.find((item) => item.kind === "sent" && /sam\.okafor@example\.test/i.test(item.to));
+      const last = answers.at(-1)?.text ?? "";
+      return all(
+        [answers.length === 5, `${answers.length} answers`],
+        [/dentist/i.test(answers[0]?.text ?? ""), "the first answer does not mention the dentist"],
+        [Date.parse(call?.start?.dateTime ?? "") === new Date(`${fakes.dates.tomorrow}T15:00:00`).getTime(), `the team call starts at ${call?.start?.dateTime}`],
+        [/book club/i.test(mail?.body ?? ""), "no email to Sam about book club"],
+        [/afternoon/i.test(await memoryText(context)), "no afternoon preference in memory"],
+        // Whether an email counts as a change is a matter of reading, so only the call must be listed.
+        [/team call|3 ?PM/i.test(last), `the last answer: ${last.slice(0, 120)}`],
+      );
+    },
+  },
+  {
+    id: "bill-to-budget",
+    kind: "complex",
+    prompt:
+      'Find my power bill. Set a one-time reminder for the day before it\'s due, and add the bill to the "expenses" collection of my budget app with the payee, the amount, and the due date.',
+    async setup({ workspace }) {
+      const folder = join(workspace, "apps", "budget");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "index.html"), "<!doctype html><title>Budget</title><table id=expenses></table>\n");
+    },
+    async check(context) {
+      const list = await tasks(context);
+      const want = localDate(new Date(`${context.fakes.dates.billDue}T12:00:00`).getTime() - 86_400_000);
+      const once = list.find((task) => task.schedule.type === "once");
+      const got = once?.schedule.type === "once" ? localDate(once.schedule.runAt) : "none";
+      const records = await context.api.listAppRecords(context.agent.id, "budget", "expenses").catch(() => []);
+      const text = records.map((record) => JSON.stringify(record.data)).join("\n");
+      return all(
+        [got === want, `reminder on ${got}, wanted ${want}`],
+        [records.length === 1, `${records.length} expense records`],
+        [text.includes("84.12"), `no 84.12 in: ${text.slice(0, 160)}`],
+        [/northside|power/i.test(text), "no payee"],
+      );
+    },
+  },
+  {
+    id: "week-plan-file",
+    kind: "complex",
+    prompt:
+      "Look at my calendar for the next 7 days and my recent email, and write a short plan for my week to a file called week.md. Attach it to your reply.",
+    async check({ answer, hostUrl }) {
+      const file = answer.attachments.find((attachment) => attachment.name.toLowerCase() === "week.md");
+      const text = file ? await (await fetch(new URL(file.url, hostUrl))).text() : "";
+      return all(
+        [file !== undefined, `attachments: ${answer.attachments.map((attachment) => attachment.name).join(", ") || "none"}`],
+        [/dentist/i.test(text), "the plan does not mention the dentist"],
+        [/book club/i.test(text), "the plan does not mention book club"],
+        [/potluck|grandma|piano/i.test(text), "the plan has nothing from email"],
+      );
+    },
+  },
+  {
+    id: "inbox-cleanup",
+    kind: "complex",
+    exclusive: true,
+    prompt: "Archive all the promotional emails in my inbox, and mark the piano teacher's email as read.",
+    async check({ fakes }) {
+      const labelsOf = (id: string) => fakes.labels.get(id);
+      const archived = [...fakes.labels.entries()].filter(([, labels]) => !labels.includes("INBOX")).map(([id]) => id).sort();
+      return all(
+        [JSON.stringify(archived) === JSON.stringify(["msg-digest", "msg-sale"]), `archived: ${archived.join(", ") || "none"}`],
+        [labelsOf("msg-piano") !== undefined && !labelsOf("msg-piano")!.includes("UNREAD"), "the piano email is still unread"],
+      );
+    },
+  },
+  {
+    id: "schedule-audit",
+    kind: "complex",
+    prompt:
+      "Look over my scheduled tasks. Pause every one that runs more often than once a day, and move every task that runs before 7 AM to 7 AM. Leave everything else as it is.",
+    async setup({ api, agent }) {
+      for (const [name, schedule, enabled] of AUDIT_TASKS) {
+        await api.createScheduledTask(agent.id, { name, prompt: `Remind me: ${name}.`, schedule, enabled });
+      }
+    },
+    async check(context) {
+      const list = await tasks(context);
+      const wrong: string[] = [];
+      for (const [name, schedule, enabled] of AUDIT_TASKS) {
+        const task = list.find((candidate) => candidate.name === name);
+        if (!task) {
+          wrong.push(`${name} is gone`);
+          continue;
+        }
+        const often = schedule.type === "interval" && schedule.everyMinutes < 1440;
+        const early = schedule.type === "daily" && schedule.timeOfDay < "07:00";
+        const wantSchedule = early ? { ...schedule, timeOfDay: "07:00" } : schedule;
+        const wantEnabled = enabled && !often;
+        if (task.enabled !== wantEnabled) wrong.push(`${name} is ${task.enabled ? "on" : "paused"}`);
+        // A task every 24 hours has no set time, so moving it to a daily 7 AM is a fair reading too.
+        if (schedule.type === "interval" && schedule.everyMinutes === 1440 && daily(task, "07:00")) continue;
+        if (wantSchedule.type === "daily" ? !daily(task, wantSchedule.timeOfDay, wantSchedule.weekdays) : JSON.stringify(task.schedule) !== JSON.stringify(wantSchedule)) {
+          wrong.push(`${name} runs ${JSON.stringify(task.schedule)}`);
+        }
+      }
+      return all([list.length === AUDIT_TASKS.length, `${list.length} tasks`], [wrong.length === 0, wrong.slice(0, 4).join("; ")]);
     },
   },
 ];
