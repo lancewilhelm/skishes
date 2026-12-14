@@ -208,8 +208,8 @@ MCP servers**, which also admits HTTP or HTTPS on loopback, private networks, an
 Tailscale's CGNAT range. A connection may send up to eight custom headers, whose values are
 stored with its other credentials.
 
-Skishes keeps one client session for each person's connection, closes it after five idle
-minutes, and opens a new one once if the server expired it. A call may run for a minute
+Skishes keeps one client session for each person's connection and closes it after five idle
+minutes. A call may run for a minute
 without progress and for up to 10 minutes while the server reports progress. When a server
 with an open session says that its tools changed, Skishes refreshes the connection. Images,
 audio, and binary resources in a result (up to eight files and 20 MB) become attachments on
@@ -222,7 +222,39 @@ entry point. An inactive restored copy contacts no MCP server: no calls, refresh
 or token refreshes, because the host that it was copied from may still use the same
 connections, and a token refresh could use up a refresh token that the other host still
 needs. Its saved connections and grants work once the owner activates it. See
-[MCP servers](agents.md#mcp-servers) for setup.
+[Connecting MCP servers](mcp-servers.md) for setup.
+
+**Each approved call reaches the server at most once.**
+
+- **Delivery is counted on the call.** Skishes counts each time a `tools/call` may have
+  reached the server, across every session that the call tries. A request that Skishes
+  stopped before it left, or that the server refused with an HTTP 4xx status such as a 404
+  for an expired session or a 401, does not count.
+- **Reconnecting is separate from repeating.** A reused session that turns out to be gone
+  (an HTTP 404 for its session, or a connection that is closed or not connected) gets a new
+  session, once. A tool call goes out on it only if it never reached the server. Listing
+  tools has no side effects, so it may always try once more.
+- **An unknown outcome is not an error from the server.** A call that reached the server and
+  then lost its connection, timed out, or was cancelled fails with "the outcome is unknown".
+  The agent is told that the call may have run and not to retry on its own. The next approval
+  card for that tool in the same conversation says that an earlier attempt may have run
+  (Skishes remembers this in memory, so a restart forgets it). A JSON-RPC error from the
+  server is the server's answer: the agent sees the server's message, and Skishes does not
+  repeat the call.
+- **New credentials drain the old session.** When a connection's token or headers change,
+  such as after an OAuth refresh, new requests open a new session, and the old one closes when
+  its last request ends. Turning MCP, local servers, or command servers off, and disconnecting,
+  still close sessions at once, which can leave a running call's outcome unknown.
+- **OAuth retries only refused calls.** When the server answers a call with 401, Skishes
+  refreshes the token and sends the call once more, because a 401 means that the server did
+  not run it.
+
+**What leaves the host.** Skishes connects only to MCP servers that a person in the household
+configured, and to the authorization servers that those servers name for OAuth, and only after
+a person acts: adding, refreshing, or signing in to a connection, approving a call, or
+answering a server's request for input. A server's notice that its tools changed starts a
+refresh only on a session that a person's request opened. Command servers reach the network
+through the host's proxy, with the person's local-network grants.
 
 ## Interface
 
@@ -1746,8 +1778,10 @@ or a command's environment other than the server's own.
    client registration (or a client ID and secret that the person enters), PKCE, and token
    refresh. Settings opens the sign-in page in a new tab. The callback at
    `/api/integrations/mcp/oauth/callback` checks a single-use state that expires after
-   10 minutes, saves the tokens and the registered client in the secret store, lists the
-   tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
+   10 minutes and that belongs to the person who started the sign-in. The browser must be
+   signed in to Skishes as that person. Otherwise the state is used up, the code is never
+   exchanged, and nothing is saved. The callback then saves the tokens and the registered
+   client in the secret store, lists the tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
    grants. In chat, `mcp_connect` returns the sign-in link for the person.
 2. **Local servers and custom headers.** Done. A host setting, **Allow local MCP servers**, starts
    off. When the owner turns it on, a server URL may use HTTP or HTTPS and may resolve to
@@ -1755,7 +1789,8 @@ or a command's environment other than the server's own.
    address that it checked. A connection may send up to eight custom headers, such as
    `X-API-Key`, whose values are stored like tokens.
 3. **Lasting sessions and richer results.** Done. Skishes keeps one client session for each
-   connection and closes it after five idle minutes. A call can run for up to 10 minutes
+   connection and closes it after five idle minutes. A call reaches the server at most once
+   (see [MCP connections for agents](#mcp-connections-for-agents)). A call can run for up to 10 minutes
    while the server reports progress. A tool-list change from the server refreshes the
    connection, which removes grants for changed tools. Images and audio in a result become
    attachments on the reply, and resource links and embedded text resources come through as

@@ -90,13 +90,22 @@ export class McpOAuth<T> {
     return provider.authorizationUrl.href;
   }
 
-  /** Exchanges the authorization code from the callback for tokens. The state works once. */
-  async finish(input: { state: string | null; code: string | null; iss?: string | null; error?: string | null; errorDescription?: string | null }):
-    Promise<{ personId: string; endpoint: string; credentials: McpOAuthCredentials; payload: T }> {
+  /**
+   * Exchanges the authorization code from the callback for tokens. The state works once, and
+   * only for `signedIn`, the person who started the sign-in. Any other caller uses it up without
+   * exchanging the code, so the code never reaches the token endpoint.
+   */
+  async finish(input: { state: string | null; code: string | null; iss?: string | null; error?: string | null; errorDescription?: string | null },
+    signedIn: string | null): Promise<{ personId: string; endpoint: string; credentials: McpOAuthCredentials; payload: T }> {
     this.prune();
     const pending = input.state ? this.pending.get(input.state) : undefined;
     if (!pending || !input.state) throw new McpClientError("This sign-in link expired or was already used. Start again in Skishes.", 400);
     this.pending.delete(input.state);
+    if (signedIn !== pending.personId) {
+      throw new McpClientError(signedIn
+        ? "This sign-in was started by someone else in Skishes, so it was not saved. Start signing in again from your own Skishes account."
+        : "Sign in to Skishes in this browser, then start signing in to the MCP server again.", 403);
+    }
     if (input.error) {
       const detail = input.errorDescription?.slice(0, 300) || input.error.slice(0, 100);
       throw new McpClientError(`The MCP server did not complete sign-in: ${detail}`, 400);

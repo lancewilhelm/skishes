@@ -8,6 +8,9 @@ import { checkServerIdentity } from "node:tls";
 import {
   Client,
   InsufficientScopeError,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
   SdkHttpError,
   SSEClientTransport,
   StreamableHTTPClientTransport,
@@ -89,6 +92,18 @@ export class McpClientError extends Error {
   constructor(message: string, readonly status = 502) {
     super(message);
     this.name = "McpClientError";
+  }
+}
+
+/**
+ * A tool call reached the server, and Skishes got no answer: the connection closed, the call
+ * timed out, or it was cancelled. The server may have run it. Skishes never sends such a call
+ * again on its own, so only a new approval from the person can repeat it.
+ */
+export class McpOutcomeUnknownError extends McpClientError {
+  constructor(reason: string) {
+    super(`${reason} The MCP server may have run the call anyway. Skishes did not send it again.`, 504);
+    this.name = "McpOutcomeUnknownError";
   }
 }
 
@@ -203,21 +218,30 @@ type Fetch = (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof
 interface RequestContext {
   authorize: () => void;
   error?: unknown;
+  /** Skishes stopped the request before it left, or the server refused it before running it. */
+  refused?: boolean;
 }
 
-/** A tool call in progress on a session, which a server's request for input belongs to. */
+/**
+ * One tool call, across the sessions that it may try. A server's request for input belongs to
+ * it, and it counts how many times the call may have reached the server.
+ */
 interface ActiveCall {
   state: RequestContext | undefined;
   elicit?: McpCallOptions["onElicit"];
-  /** How many times the call went out, and how many server requests it had answered by the last time. */
+  /** How many times the call may have reached the server. A request refused before it ran does not count. */
   sent: number;
+  /** How many server requests it answered in all, and by the time that it was last sent. */
   answers: number;
   answeredBefore: number;
+  /** The server sent the call's result. */
+  answered?: boolean;
   pause(): void;
   resume(): void;
 }
 
 interface Session {
+  key: string | undefined;
   calls: Set<ActiveCall>;
   client: Client;
   transport: Transport;
@@ -225,6 +249,8 @@ interface Session {
   busy: number;
   idle?: ReturnType<typeof setTimeout>;
   closed: boolean;
+  /** New requests go to a newer session, and this one closes when its last request ends. */
+  stale?: boolean;
   release?: () => void;
 }
 
@@ -252,7 +278,10 @@ export interface McpStdioServer {
  * process and an older server's session alive. A target without one gets a session for one request.
  */
 export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; quietMs?: number }): McpTransport {
+  /** The current session for each key, which new requests use. */
   const sessions = new Map<string, Session>();
+  /** Every open session, including stale ones that still finish a request. */
+  const live = new Set<Session>();
   const opening = new Map<string, Promise<Session>>();
   const context = new AsyncLocalStorage<RequestContext>();
   const idleMs = options?.idleMs ?? SESSION_IDLE_MS;
@@ -269,18 +298,21 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
     return async (destination, init) => {
       // Streams read the body later, so keep this request's context for errors found then.
       const state = context.getStore();
-      const fail = (message: string, status?: number): never => {
+      const fail = (message: string, status?: number, refused = false): never => {
         const error = new McpClientError(message, status);
-        if (state) state.error = error;
+        if (state) {
+          state.error = error;
+          if (refused) state.refused = true;
+        }
         throw error;
       };
       const authorize = () => state?.authorize();
       const address = new URL(destination instanceof Request ? destination.url : String(destination));
       if (sameOriginOnly ? address.origin !== url.origin : address.href !== url.href) {
-        fail("The server tried to change to a different MCP endpoint.");
+        fail("The server tried to change to a different MCP endpoint.", undefined, true);
       }
       if (typeof init?.body === "string" && Buffer.byteLength(init.body) > MAX_REQUEST_BYTES) {
-        fail("The MCP request is too large to send.", 400);
+        fail("The MCP request is too large to send.", 400, true);
       }
       const signals = init?.signal ? [init.signal] : [];
       if (init?.method === "DELETE") signals.push(AbortSignal.timeout(SESSION_CLOSE_TIMEOUT_MS));
@@ -292,19 +324,22 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
       } else {
         pinnedAddress ??= resolveMcpAddress(url, target.allowLocal === true);
         const pinned = await pinnedAddress.catch((error) =>
-          fail(error instanceof McpClientError ? error.message : "The MCP endpoint must resolve to a reachable public address.", 400));
+          fail(error instanceof McpClientError ? error.message : "The MCP endpoint must resolve to a reachable public address.", 400, true));
         authorize();
         response = await fetchPinned(address, pinned, request);
       }
       if (response.status >= 300 && response.status < 400) {
         void response.body?.cancel().catch(() => {});
-        fail("The MCP endpoint redirects. Use its final URL.", 400);
+        fail("The MCP endpoint redirects. Use its final URL.", 400, true);
       }
       if (response.status === 401) {
         void response.body?.cancel().catch(() => {});
         const challenge = extractWWWAuthenticateParams(response);
         const error = new McpAuthRequiredError(challenge.resourceMetadataUrl?.href, challenge.scope);
-        if (state) state.error = error;
+        if (state) {
+          state.error = error;
+          state.refused = true;
+        }
         throw error;
       }
       const stream = response.headers.get("content-type")?.includes("text/event-stream");
@@ -343,25 +378,34 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
   }
 
   /**
-   * A modern server continues a call by asking Skishes to send it again with the person's
-   * answers. Any other repeat of an approved call stops before it leaves the host.
+   * Counts each time an approved call may reach the server. A modern server continues a call by
+   * asking Skishes to send it again with the person's answers. Any other repeat stops before it
+   * leaves the host. The count lives on the call, so a new session does not reset it.
    */
   function guardRepeats(transport: Transport, calls: Set<ActiveCall>): void {
     const send = transport.send.bind(transport);
     transport.send = async (message, options) => {
+      const state = context.getStore();
       const call = "method" in message && message.method === "tools/call"
-        ? [...calls].find((entry) => entry.state !== undefined && entry.state === context.getStore())
+        ? [...calls].find((entry) => entry.state !== undefined && entry.state === state)
         : undefined;
-      if (call) {
-        const params = (message as { params?: { inputResponses?: unknown } }).params;
-        const answered = typeof params?.inputResponses === "object" && params.inputResponses !== null && Object.keys(params.inputResponses).length > 0;
-        if (call.sent > 0 && (!answered || call.answers === call.answeredBefore)) {
-          throw new McpClientError("The MCP server asked Skishes to repeat an approved call without asking for input.");
-        }
-        call.sent += 1;
-        call.answeredBefore = call.answers;
+      if (!call) return send(message, options);
+      const params = (message as { params?: { inputResponses?: unknown } }).params;
+      const answered = typeof params?.inputResponses === "object" && params.inputResponses !== null && Object.keys(params.inputResponses).length > 0;
+      if (call.sent > 0 && (!answered || call.answers === call.answeredBefore)) {
+        // The server answered the first request by asking for the call again, so it did not run it.
+        call.answered = true;
+        throw new McpClientError("The MCP server asked Skishes to repeat an approved call without asking for input.");
       }
-      return send(message, options);
+      call.sent += 1;
+      call.answeredBefore = call.answers;
+      try {
+        return await send(message, options);
+      } catch (error) {
+        // A request that never left, or that the server refused with an HTTP error, did not run.
+        if (refusedBeforeRun(error, state)) call.sent -= 1;
+        throw error;
+      }
     };
   }
 
@@ -399,7 +443,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
         release?.();
         throw error;
       }
-      return { calls, client, transport, fingerprint, busy: 0, closed: false, ...(release ? { release } : {}) };
+      return { key, calls, client, transport, fingerprint, busy: 0, closed: false, ...(release ? { release } : {}) };
     }
     const url = new URL(validateMcpEndpoint(target.endpoint, target.allowLocal));
     if (target.token && (target.token.length > 8_192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(target.token))) {
@@ -415,7 +459,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
       try {
         await client.connect(transport, request);
         if (!target.transport) target.detected?.(kind);
-        return { calls, client, transport, fingerprint, busy: 0, closed: false };
+        return { key, calls, client, transport, fingerprint, busy: 0, closed: false };
       } catch (error) {
         await client.close().catch(() => {});
         lastError = context.getStore()?.error ?? error;
@@ -429,6 +473,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
   }
 
   async function end(session: Session): Promise<void> {
+    live.delete(session);
     if (session.closed) return;
     session.closed = true;
     clearTimeout(session.idle);
@@ -440,35 +485,56 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
     session.release?.();
   }
 
+  /** Closes a key's sessions now, even with a request running, such as when a connection is removed. */
   async function close(key: string): Promise<void> {
-    const session = sessions.get(key);
     sessions.delete(key);
-    if (session) await end(session);
+    await Promise.all([...live].filter((session) => session.key === key).map(end));
   }
 
+  /** Closes every session now, such as when the host owner turns MCP off. */
   async function closeAll(): Promise<void> {
-    const all = [...sessions.values()];
     sessions.clear();
-    await Promise.all(all.map(end));
+    await Promise.all([...live].map(end));
+  }
+
+  /**
+   * Stops sending new requests to a session, such as after its credentials changed. A session
+   * that is running a request finishes it first, because closing it could leave a call's outcome
+   * unknown.
+   */
+  function retire(key: string, session: Session): void {
+    if (sessions.get(key) === session) sessions.delete(key);
+    session.stale = true;
+    if (session.busy === 0) void end(session);
   }
 
   async function session(target: McpConnectionTarget, request: RequestOptions): Promise<{ session: Session; reused: boolean }> {
     const key = target.sessionKey;
-    if (!key) return { session: await connect(target, undefined, request), reused: false };
+    const fingerprint = fingerprintOf(target);
+    if (!key) {
+      const opened = await connect(target, undefined, request);
+      live.add(opened);
+      return { session: opened, reused: false };
+    }
     const existing = sessions.get(key);
-    if (existing && !existing.closed && existing.fingerprint === fingerprintOf(target)) return { session: existing, reused: true };
-    if (existing) await close(key);
-    // Requests that arrive together share one new session.
-    let pending = opening.get(key);
+    if (existing && !existing.closed && existing.fingerprint === fingerprint) return { session: existing, reused: true };
+    if (existing) retire(key, existing);
+    // Requests with the same settings that arrive together share one new session.
+    const pendingKey = `${key}\n${fingerprint}`;
+    let pending = opening.get(pendingKey);
     if (!pending) {
-      pending = connect(target, key, request).finally(() => opening.delete(key));
-      opening.set(key, pending);
+      pending = connect(target, key, request).finally(() => opening.delete(pendingKey));
+      opening.set(pendingKey, pending);
     }
     const opened = await pending;
-    if (!sessions.has(key) && !opened.closed) {
+    if (!opened.closed && !live.has(opened)) {
+      live.add(opened);
+      const current = sessions.get(key);
+      if (current && current !== opened) retire(key, current);
       sessions.set(key, opened);
       opened.client.onclose = () => {
         if (sessions.get(key) === opened) sessions.delete(key);
+        live.delete(opened);
         if (!opened.closed) {
           opened.closed = true;
           opened.release?.();
@@ -478,9 +544,19 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
     return { session: opened, reused: false };
   }
 
+  /**
+   * Runs one request on the target's session. When a reused session turns out to be gone, it
+   * opens a new one and tries once more, but only if `mayRetry` agrees. For a tool call, that
+   * means that the call never reached the server. `mapFailure` turns other errors into the
+   * message that the caller sees.
+   */
   async function run<T>(target: McpConnectionTarget, timeoutMs: number,
     operation: (client: Client, request: RequestOptions, session: Session) => Promise<T>,
-    { stalled, ...extra }: Partial<RequestOptions> & { stalled?: AbortSignal } = {}): Promise<T> {
+    { stalled, mayRetry = sessionGone, mapFailure, ...extra }: Partial<RequestOptions> & {
+      stalled?: AbortSignal;
+      mayRetry?: (cause: unknown) => boolean;
+      mapFailure?: (mapped: unknown, cause: unknown, deadline: AbortSignal) => unknown;
+    } = {}): Promise<T> {
     // The overall limit covers a long call that keeps reporting progress, and `stalled` ends a
     // call that goes quiet for too long.
     const limit = AbortSignal.timeout((extra.maxTotalTimeout ?? timeoutMs) + REQUEST_TIMEOUT_MS);
@@ -516,18 +592,20 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
         } catch (error) {
           const cause = state.error ?? error;
           // A reused session may have expired on the server. Open a new one once.
-          if (retry && opened?.reused && sessionGone(cause) && target.sessionKey) {
-            await close(target.sessionKey);
+          if (retry && opened?.reused && target.sessionKey && !target.signal?.aborted && !deadline.aborted && mayRetry(cause)) {
+            const key = target.sessionKey;
+            if (sessions.get(key) === opened.session) sessions.delete(key);
+            opened.session.stale = true;
             return attempt(false);
           }
           // Access checks and Skishes' own network errors keep their messages.
-          if (state.error) throw state.error;
-          throw mapError(cause, target, deadline);
+          const mapped = state.error ?? mapError(cause, target, deadline);
+          throw mapFailure ? mapFailure(mapped, cause, deadline) : mapped;
         } finally {
           if (opened) {
             const current = opened.session;
             current.busy -= 1;
-            if (!target.sessionKey) {
+            if (!target.sessionKey || (current.stale && current.busy === 0)) {
               await end(current);
             } else if (current.busy === 0 && !current.closed) {
               clearTimeout(current.idle);
@@ -576,21 +654,24 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
       quiet = setTimeout(() => stalled.abort(), quietMs);
       quiet.unref?.();
     };
+    // One record for the whole call, so that a second session cannot send it again.
+    const entry: ActiveCall = {
+      state: undefined,
+      ...(callOptions?.onElicit ? { elicit: callOptions.onElicit } : {}),
+      sent: 0,
+      answers: 0,
+      answeredBefore: 0,
+      pause: () => { asking += 1; clearTimeout(quiet); },
+      resume: () => { asking -= 1; arm(); },
+    };
     arm();
     try {
       return await run(target, CALL_TIMEOUT_MS, async (client, request, session) => {
-        const entry: ActiveCall = {
-          state: context.getStore(),
-          ...(callOptions?.onElicit ? { elicit: callOptions.onElicit } : {}),
-          sent: 0,
-          answers: 0,
-          answeredBefore: 0,
-          pause: () => { asking += 1; clearTimeout(quiet); },
-          resume: () => { asking -= 1; arm(); },
-        };
+        entry.state = context.getStore();
         session.calls.add(entry);
         try {
           const result = await client.callTool({ name, arguments: args }, { ...request, toolDefinition: definition.value });
+          entry.answered = true;
           const output = normalizeResult(result);
           if (Buffer.byteLength(checkForSecrets(output.data, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
             throw new McpClientError("The MCP tool result is too large to show.");
@@ -603,6 +684,30 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
         timeout: MAX_CALL_MS,
         maxTotalTimeout: MAX_CALL_MS,
         stalled: stalled.signal,
+        // Only a call that never reached the server may go out on a new session.
+        mayRetry: (cause) => entry.sent === 0 && sessionGone(cause),
+        mapFailure: (mapped, cause, deadline) => {
+          if (entry.sent === 0) return mapped;
+          // The server answered with an error, so the outcome is known.
+          if (cause instanceof ProtocolError) {
+            const detail = cause.message.replace(/^MCP error -?\d+:\s*/u, "").slice(0, 300);
+            try {
+              checkForSecrets(detail, secretsOf(target));
+            } catch (error) {
+              return error;
+            }
+            return new McpClientError(`The MCP server answered with an error: ${detail}`);
+          }
+          // The server answered, and Skishes refused to show the result or could not read it.
+          if (entry.answered || (cause instanceof SdkError && cause.code === SdkErrorCode.InvalidResult)) return mapped;
+          if (target.signal?.aborted) return new McpOutcomeUnknownError("The MCP call was cancelled after Skishes sent it.");
+          if (deadline.aborted || (mapped instanceof McpClientError && mapped.status === 504)) {
+            return new McpOutcomeUnknownError("The MCP call timed out before the server answered.");
+          }
+          return new McpOutcomeUnknownError(target.stdio
+            ? "The MCP server command stopped before it answered the call."
+            : "The connection to the MCP server ended before it answered the call.");
+        },
         onprogress: (progress) => {
           arm();
           callOptions?.onProgress?.(progress);
@@ -621,8 +726,22 @@ function rejectsStreamableHttp(error: unknown): boolean {
   return error instanceof SdkHttpError && (error.status === 400 || error.status === 404 || error.status === 405);
 }
 
+/**
+ * Whether a reused session seems gone: the server answered 404 for its session, or the
+ * connection was closed or not connected. Use it alone only for requests without side effects,
+ * such as listing tools. A tool call also needs proof that it never reached the server.
+ */
 function sessionGone(error: unknown): boolean {
-  return (error instanceof SdkHttpError && error.status === 404) || (error instanceof Error && /closed|not connected/i.test(error.message));
+  if (error instanceof SdkHttpError) return error.status === 404;
+  if (error instanceof SdkError) return error.code === SdkErrorCode.NotConnected || error.code === SdkErrorCode.ConnectionClosed;
+  return false;
+}
+
+/** Whether a request never ran: Skishes stopped it before it left, or the server refused it with an HTTP error. */
+function refusedBeforeRun(error: unknown, state: RequestContext | undefined): boolean {
+  if (state?.refused) return true;
+  if (error instanceof SdkHttpError) return typeof error.status === "number" && error.status >= 400 && error.status < 500;
+  return error instanceof SdkError && error.code === SdkErrorCode.NotConnected;
 }
 
 function mapError(error: unknown, target: McpConnectionTarget, deadline: AbortSignal): unknown {

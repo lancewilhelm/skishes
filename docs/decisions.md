@@ -3,6 +3,52 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Send each approved MCP call at most once, and bind OAuth sign-ins to the person
+
+The review of the MCP client branch reproduced an approved call that reached the server twice:
+a command server that exited during the call was started again and got the call again, new
+credentials during a call closed its session and the call was sent again, and a server error
+whose text contained "closed" was taken for a closed session. The client retried any failure on
+a reused session that looked like a closed connection, and the guard against repeats started
+from zero on each new session.
+
+**Decided.**
+
+- Skishes counts deliveries on the call, not on the session. A call may go out on a new session
+  only if it never reached the server: Skishes stopped it before it left, or the server refused
+  it with an HTTP 4xx status. The MCP transport spec asks for a new session after a 404 for an
+  expired one, and says that a disconnect is not a cancellation, so a call that was sent and
+  then lost its connection may have run.
+- Such a call fails as "the outcome is unknown", which is different from the server's own error.
+  The agent is told not to retry it, and the next approval card for that tool in the
+  conversation says that the earlier attempt may have run. Only the person's new approval can
+  send it again.
+- When a connection's credentials change, the session that is running a call finishes it, and
+  new requests use a new session.
+- The OAuth callback checks that the browser is signed in as the person who started the
+  sign-in. A household member who opens someone else's link, or a browser that is not signed
+  in, uses up the state without exchanging the code. Before, the callback trusted the state
+  alone, so a link sent to another person could save that person's account in the sender's
+  Skishes account.
+
+**Why not keep the retry for "safe" tools.** A server's `readOnlyHint` is untrusted, and Skishes
+cannot tell which tools are safe to repeat. People see more approval cards after a crash, which
+is the intended cost.
+
+**How MCP connections fit the network rule.** AGENTS.md allows only two kinds of network calls
+that Skishes starts on its own: the update check and skill installs. MCP connections are not a
+third kind, because Skishes never starts one on its own: it contacts only servers that a person
+configured, and the authorization servers that they name, when a person adds, refreshes, or
+signs in to a connection, approves a call, or answers a server during a call. A tool-change
+notice refreshes only a session that a person's request opened, and an inactive restored copy
+contacts no server. They are the person's own traffic to services that they chose, like a chat
+message sent to their model provider. Nothing about the household, other than what the person
+sends in an approved call, goes with them. The network settings review that AGENTS.md plans
+should include them.
+
+**Not done here.** The Gmail and Calendar callback has the same unbound state. It is listed in
+open-questions.md.
+
 ## 2026-12-14. Command MCP servers always run in the sandbox, and a restored copy contacts no MCP server
 
 Merging the MCP client branch with main needed two decisions.

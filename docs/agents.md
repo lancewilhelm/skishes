@@ -268,75 +268,12 @@ for every agent.
 
 ## MCP servers
 
-MCP servers provide tools that your agents can use to work with other services.
-The host owner turns on **Enable MCP for this host** in **Settings → Integrations**
-and turns on **MCP access** for your account in **Settings → People**.
-
-To connect, ask your agent in Skishes chat. For example, say “Connect my issue tracker
-at this MCP URL so you can search tickets.” Confirm the address in the setup card.
-Enter a bearer token in its private field if the server requires one. Skishes tests
-the connection and lists the tools that the server offers. You can also connect,
-refresh, or disconnect a server in **Settings → Integrations**.
-
-Many hosted servers use OAuth instead of a token. Leave the token empty, and Skishes
-opens the server's sign-in page: Settings shows a **Sign in** button, and in chat the
-agent gives you the link. Skishes saves the connection when you finish signing in. The
-link works once and expires after 10 minutes. Skishes registers itself with the server
-automatically. If the server does not allow that, click **Use my own OAuth client** and
-enter the client ID (and secret, if any) that you registered with the server, with the
-callback URL `<your Skishes address>/api/integrations/mcp/oauth/callback`. Skishes
-refreshes the access token on its own. If the server revokes the sign-in, the
-connection shows **Sign-in needed**. Click **Sign in again**, and your grants stay.
-
-Some servers want an API key in a header such as `X-API-Key` instead of a bearer token.
-Click **Add a custom header** in the form. You can add up to eight headers. Skishes
-stores their values like tokens and shows only the header names.
-
-To connect a server on the host, your local network, or Tailscale (for example
-`http://127.0.0.1:8080/mcp` or `http://192.168.1.20:3000/mcp`), the host owner first turns
-on **Allow local MCP servers** in **Settings → Integrations**. Plain HTTP is accepted only
-for those addresses. Turning the setting off stops every local connection until it is on
-again.
-
-Some servers run as a command instead of at a URL, for example `npx -y @scope/server` or
-`uvx some-server`. The host owner first turns on **Allow command MCP servers** in
-**Settings → Integrations**. Then click **Add MCP server**, choose **Command**, and enter
-the command, one argument per line, and any environment variables that the server needs,
-such as an API key. Skishes stores the variable values like tokens and shows only their
-names. The server runs in the same sandbox as your agents' commands, with its own folder,
-and reaches the network through Skishes' proxy. In the sandbox it can read only system
-folders, such as `/usr` and `/opt/homebrew`, and its own folder, so install the command
-there or use a package runner. A command server always runs in the sandbox, even when one of
-your agents has host access, because every agent that you grant its tools to shares it. To
-run a server that you wrote and that needs more of the computer, serve it over HTTP on the
-host and add it as a local server. Skishes starts the process for the first tool call and
-stops it, with any process that it started, after five idle minutes or when you disconnect,
-which also removes its folder. If the server
-writes errors, Settings shows them under **Error output**.
-
-Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
-grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
-Skishes chats. Skishes supports servers that use Streamable HTTP, the older HTTP+SSE transport
-(Settings marks those **Older SSE transport**), or a command, without authentication, with a bearer
-token, with custom headers, or with OAuth. Images, audio, and files that a tool returns
-appear as attachments on the agent's reply. A tool call may run for up to 10 minutes while
-the server reports progress. Skishes stores tokens with your
-account in its local secret store. A full-access agent runs as the host's OS
-user, which can read that store.
-
-Some servers ask you for more during a call, such as an account detail or a sign-in step.
-A form shows up as questions above your message box: choose an option or type the answer.
-Skishes checks each answer and asks again if one does not fit, such as an email address
-without an `@`. Skip every question to decline. When a server asks you to open a page, the
-card shows an **Open** link for the page's address. Open it, finish there, and click
-**Done**, or click **Decline**. Your answers go only to that server. Stopping the turn cancels
-the request.
-
-If the owner pauses MCP, your saved connections and grants are available when
-access returns. A restored copy of a host contacts no MCP server until the owner activates
-it, and then the saved connections work again. When a tool's definition changes, refresh the connection and review
-the tool before granting it again. To replace a token or server URL, disconnect
-and reconnect so that you can review the grants for the new connection.
+MCP servers provide tools that your agents can use to work with other services. The host
+owner turns MCP on for the host and for your account. Then ask your agent to connect a server,
+or add one in **Settings → Integrations**. Grant each tool to each agent in its **Tools** tab,
+and approve each call. Skishes sends an approved call at most once, and tells you when a call
+may have run without an answer. [Connecting MCP servers](mcp-servers.md) covers OAuth sign-in,
+local and command servers, requests for input, and what leaves the host.
 
 ## Discord and Slack
 

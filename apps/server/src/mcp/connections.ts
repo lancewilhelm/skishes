@@ -313,10 +313,14 @@ export class McpConnections {
     });
   }
 
-  /** Handles the browser's return from the server's sign-in page. */
-  async finishSignIn(params: { state: string | null; code: string | null; iss?: string | null; error?: string | null; errorDescription?: string | null }):
+  /**
+   * Handles the browser's return from the server's sign-in page. `signedIn` is the person whom
+   * the browser is signed in to Skishes as. Only the person who started the sign-in can finish it,
+   * so a sign-in link that someone else opens saves nothing, and the link stops working.
+   */
+  async finishSignIn(signedIn: string | null, params: { state: string | null; code: string | null; iss?: string | null; error?: string | null; errorDescription?: string | null }):
     Promise<McpConnectionSummary> {
-    const { personId, endpoint, credentials, payload } = await this.oauth.finish(params);
+    const { personId, endpoint, credentials, payload } = await this.oauth.finish(params, signedIn);
     this.requireEnabled(personId);
     const token = accessTokenOf(credentials)!;
     if (payload.kind === "new") {

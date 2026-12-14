@@ -962,7 +962,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (rejected) return rejected;
         const url = new URL(req.url);
         try {
-          const connection = await options.mcpConnections.finishSignIn({
+          // The browser that returns must be signed in as the person who started the sign-in.
+          const signedIn = options.auth.authenticate(req)?.person.id ?? null;
+          const connection = await options.mcpConnections.finishSignIn(signedIn, {
             state: url.searchParams.get("state"),
             code: url.searchParams.get("code"),
             iss: url.searchParams.get("iss"),

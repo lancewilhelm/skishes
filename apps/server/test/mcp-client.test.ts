@@ -112,8 +112,9 @@ test("a protocol header mismatch cannot refresh or replay an approved call", asy
     : undefined,
   });
   try {
+    // The server answered with an error, which echoes the token, so Skishes shows neither.
     await expect(fixture.transport.call(target, "account", { account: "test" }, schema)).rejects.toMatchObject({
-      message: "The server did not complete the MCP request.",
+      message: "The MCP server returned private connection information.",
     });
     expect(fixture.requests.map(({ method }) => method)).toEqual(["server/discover", "tools/call"]);
   } finally {
@@ -201,7 +202,7 @@ test("cancellation stops the connection without replaying a call that reached th
   } });
   try {
     await expect(fixture.transport.call({ ...target, signal: controller.signal }, "account", {})).rejects.toMatchObject({
-      status: 409, message: "The MCP request was cancelled.",
+      name: "McpOutcomeUnknownError", status: 504, message: expect.stringContaining("The MCP call was cancelled after Skishes sent it."),
     });
     expect(fixture.requests.filter(({ method }) => method === "tools/call")).toHaveLength(1);
   } finally {
@@ -532,8 +533,10 @@ test("a modern server's input request reaches the call that asked, and the call 
     expect(calls[1]).toMatchObject({ requestState: "state-1" });
     // A call without a way to ask the person cancels the request.
     expect((await transport.call(target, "paint", {})).data.text).toBe('got {"action":"cancel"}');
-    // A server that goes quiet without asking still times out.
-    await expect(transport.call(target, "stall", {})).rejects.toMatchObject({ message: "The MCP request timed out.", status: 504 });
+    // A server that goes quiet without asking still times out, and the call may have run.
+    await expect(transport.call(target, "stall", {})).rejects.toMatchObject({
+      name: "McpOutcomeUnknownError", status: 504, message: expect.stringContaining("timed out before the server answered"),
+    });
     await transport.closeAll?.();
   } finally {
     server.stop(true);

@@ -71,6 +71,7 @@ import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
+import { McpOutcomeUnknownError } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import {
   elicitationQuestions,
@@ -1087,8 +1088,18 @@ const success = (data: Record<string, unknown>, activity?: Partial<Activity>): T
 class ToolInputError extends Error {}
 
 /** Owns the built-in tools and their permissions for turns and scheduled scripts. */
+/** How many MCP calls with an unknown outcome Skishes remembers, to warn on their next approval. */
+const MAX_UNKNOWN_OUTCOMES = 200;
+
 export class SkishesTools {
   constructor(private readonly deps: SkishesToolsDeps) {}
+
+  /**
+   * MCP calls that reached the server without an answer, by person, thread, and tool. The next
+   * approval card for that tool in that thread tells the person that the earlier attempt may
+   * have run. Memory only: a restart forgets them.
+   */
+  private readonly unknownOutcomes = new Map<string, { args: string }>();
 
   /** The effective access of an agent, or of an agent with a different network setting. */
   private accessOf(agent: AccessSubject, network = agent.access.network): EffectiveAccess {
@@ -1384,17 +1395,40 @@ export class SkishesTools {
     const prepared = mcp.prepareCall(run, alias);
     const shownArgs = JSON.stringify(args);
     if (shownArgs.length > 4000) throw new ToolInputError("Use fewer arguments so the person can review the MCP call.");
+    const outcomeKey = `${run.personId}:${run.threadId}:${alias}`;
+    const earlier = this.unknownOutcomes.get(outcomeKey);
     const decision = await this.deps.requests.requestApproval(run, {
       toolName: alias,
       title: `Run ${prepared.tool.name} on ${prepared.connection.name}`,
-      summary: `Send these arguments to ${prepared.connection.endpoint}.`,
-      details: [{ label: "Arguments", value: shownArgs }],
+      summary: earlier
+        ? `An earlier ${earlier.args === shownArgs ? "attempt of this same call" : `call of ${prepared.tool.name}`} in this conversation reached ${prepared.connection.name}, and Skishes got no answer. It may have run. Approve only if running it again is safe. Send these arguments to ${prepared.connection.endpoint}.`
+        : `Send these arguments to ${prepared.connection.endpoint}.`,
+      details: [
+        { label: "Connection", value: `${prepared.connection.name}, your own connection` },
+        { label: "Tool", value: prepared.tool.name },
+        { label: "Arguments", value: shownArgs },
+        ...(earlier ? [{ label: "Earlier attempt", value: "May have run. Skishes did not get an answer." }] : []),
+      ],
     });
     if (decision.decision !== "approved") throw new ToolInputError("The person did not approve this MCP call.");
     run.signal?.throwIfAborted();
-    const result = await mcp.invoke(run, prepared, args, {
-      onElicit: (request, signal) => this.elicit(run, prepared.connection.name, alias, request, signal),
-    });
+    let result: Awaited<ReturnType<McpConnections["invoke"]>>;
+    try {
+      result = await mcp.invoke(run, prepared, args, {
+        onElicit: (request, signal) => this.elicit(run, prepared.connection.name, alias, request, signal),
+      });
+      this.unknownOutcomes.delete(outcomeKey);
+    } catch (error) {
+      if (!(error instanceof McpOutcomeUnknownError)) throw error;
+      this.unknownOutcomes.delete(outcomeKey);
+      this.unknownOutcomes.set(outcomeKey, { args: shownArgs });
+      if (this.unknownOutcomes.size > MAX_UNKNOWN_OUTCOMES) this.unknownOutcomes.delete(this.unknownOutcomes.keys().next().value!);
+      return {
+        kind: "error",
+        message: `Outcome unknown. ${error.message} Tell the person that it may have run. Do not call this tool again to retry unless the person asks. A new call needs their approval again, and Skishes warns them about this attempt.`,
+        activity: { title: `${prepared.tool.name} on ${prepared.connection.name}: outcome unknown` },
+      };
+    }
     // Images, audio, and files from the server go on the reply, where the person can see them.
     const attached = (result.attachments ?? []).map((file) => this.deps.chat.attachToMessage(
       run.threadId, run.messageId, { name: file.name, mimeType: file.mimeType, bytes: file.bytes }, run.personId, true,

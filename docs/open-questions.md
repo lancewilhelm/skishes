@@ -156,3 +156,54 @@ Hermes Agent reached everyday quality with its own loop.
 
 **What settles it.** Comparing Skishes' answers and tool use with separate Codex and Hermes Agent runs on the
 same everyday tasks.
+
+## Can a scheduled task or an app call an MCP tool when nobody is there?
+
+**Why it matters.** People build their own scheduled tasks and app pages, and many of them
+would want a connected service, such as a tracker or a notes app. Today MCP works only in a
+direct chat, because each call needs the person's approval.
+
+**What we know.** A server's `readOnlyHint` and other annotations are untrusted, so they cannot
+decide which calls may run alone. A call whose outcome is unknown must never repeat without a
+person. The options are: no unattended calls; only tools that the person marked as safe to run
+unattended, with a log and a daily cap; or an approval card that the task waits for.
+
+**What settles it.** A household use case that needs it, and a design for what happens when
+nobody can approve a call, which the scheduling review asked for.
+
+## Should the Google sign-in be bound to the person who started it?
+
+**Why it matters.** The MCP OAuth callback now saves a sign-in only when the browser is signed
+in to Skishes as the person who started it. The Gmail and Calendar callback
+(`/api/plugins/gmail/callback`) still trusts its state alone, so a sign-in link that one
+household member sends to another could connect the second person's Google account to the
+first person's Skishes account.
+
+**What settles it.** Applying the same check to the Google callback, with a test like the MCP
+one. It was left out of the MCP change to keep that change to MCP.
+
+## Should Skishes publish an OAuth client metadata document for MCP servers?
+
+**Why it matters.** The 2026-07-28 MCP spec deprecates dynamic client registration and says
+that clients should support Client ID Metadata Documents. A server that drops registration
+would then need a client that the person registers by hand.
+
+**What we know.** The document must be at an HTTPS URL, which a private host often lacks. One
+fixed document for the project would have to list every callback URL that a household might
+use, on a LAN or a tailnet. Skishes also lacks step-up for more scopes and does not revoke
+tokens at the server on disconnect.
+
+**What settles it.** A server in household use that needs one, and a decision on where the
+document lives and which callback URLs it lists.
+
+## Should command MCP servers be able to read more folders?
+
+**Why it matters.** A command server reads only system folders and its own folder, so a server
+that a person wrote, or one installed in their home folder, does not start.
+
+**What we know.** Host access is per agent, and a connection serves all of a person's agents,
+so host access cannot apply to a server. A server that needs more of the computer can run over
+HTTP as a local server instead.
+
+**What settles it.** The host owner decides whether to let a person pick readable folders for a
+command server, like an agent's writable folders.

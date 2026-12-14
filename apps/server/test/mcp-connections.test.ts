@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SkishesClient } from "@skishes/protocol";
+import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
 import { MCP_OAUTH_ENDPOINT, serveMcpOAuthFixture } from "./fixtures/mcp-oauth.ts";
@@ -222,6 +222,47 @@ test("OAuth servers sign in through the callback, refresh tokens, and sign in ag
   expect(readFileSync(paths.secrets, "utf8")).not.toContain("refresh-");
 });
 
+test("an OAuth callback saves the account only for the person who started the sign-in, and only once", async () => {
+  const oauth = serveMcpOAuthFixture();
+  defer(() => oauth.close());
+  const { client: local, app } = start({ harnessOverride: "fake", mcpTransport: oauth.transport, mcpOAuthFetch: oauth.oauthFetch });
+  await local.updateAccount({ newPassword: password });
+  const login = async (username: string) => (await local.login({ username, password, mode: "cli" })).token;
+  const ownerToken = await login("owner");
+  const owner = new SkishesClient(app.url.origin, undefined, { token: ownerToken });
+  await owner.createPerson({ name: "Bob", username: "bob", password });
+  const bobToken = await login("bob");
+  const bob = new SkishesClient(app.url.origin, undefined, { token: bobToken });
+  await owner.setMcpHostEnabled(true);
+  await owner.setMcpPersonEnabled("default", true);
+  const open = async (url: string, token?: string) =>
+    (await fetch(url, token ? { headers: { authorization: `Bearer ${token}` } } : {})).text();
+  const begin = async () => {
+    const started = await owner.connectMcp({ name: "OAuth fixture", endpoint: MCP_OAUTH_ENDPOINT });
+    if (started.status !== "sign-in") throw new Error("The server should ask for a sign-in.");
+    return oauth.authorize(started.signInUrl);
+  };
+  const tokenRequests = () => oauth.log.filter((line) => line === "POST /token").length;
+
+  // The owner sends the sign-in link to Bob, and Bob finishes it while signed in as himself.
+  const sentToBob = await begin();
+  expect(await open(sentToBob, bobToken)).toContain("This sign-in was started by someone else in Skishes, so it was not saved.");
+  // Replaying the same callback, even as the owner, finds the sign-in used up.
+  expect(await open(sentToBob, ownerToken)).toContain("This sign-in link expired or was already used.");
+  // A browser that is not signed in to Skishes cannot finish a sign-in either.
+  expect(await open(await begin())).toContain("Sign in to Skishes in this browser");
+  // None of these exchanged the code or saved anything for anyone.
+  expect(tokenRequests()).toBe(0);
+  expect((await owner.mcpSettings()).connections).toEqual([]);
+  expect((await bob.mcpSettings()).connections).toEqual([]);
+
+  // The person who started the sign-in finishes it, and the account is theirs alone.
+  expect(await open(await begin(), ownerToken)).toContain("OAuth fixture is connected to Skishes with 1 tool.");
+  expect(tokenRequests()).toBe(1);
+  expect((await owner.mcpSettings()).connections).toHaveLength(1);
+  expect((await bob.mcpSettings()).connections).toEqual([]);
+});
+
 test("a rejected bearer token does not start an OAuth sign-in", async () => {
   await withFixture(async (_fixture, client) => {
     await client.setMcpHostEnabled(true);
@@ -372,6 +413,39 @@ test("a server's requests for input become question and link cards, and only the
   await app.chat.idle();
   expect(await lastReply()).toContain('{\\"action\\":\\"accept\\"}');
   await client.disconnectMcp(connection.id);
+});
+
+test("an approved call to a command server that exits reaches it once, and the next card warns that it may have run", async () => {
+  const { app, client, paths } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  // The fixture logs each call that reaches it in its own folder, then exits before it answers.
+  const connection = await connected(client, { name: "Payments", endpoint: "", command: stdioFixture(
+    [{ name: "CHARGE_LOG", value: "calls.log" }, { name: "CHARGE_MODE", value: "crash" }], "mcp-stdio-charge.ts") });
+  const log = join(paths.people, "default", "mcp", connection.id, "calls.log");
+  const deliveries = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").length : 0;
+  await client.setMcpGrants("default", connection.id, ["charge"]);
+  const alias = connection.tools[0]!.alias;
+  const thread = await client.createThread({ agentId: "default" });
+
+  await send(client, thread.id, alias, { amount: 5 });
+  const first = await pending(client, thread.id) as ApprovalPendingRequest;
+  expect(first.summary).not.toContain("may have run");
+  expect(first.details).toEqual(expect.arrayContaining([{ label: "Connection", value: "Payments, your own connection" }, { label: "Tool", value: "charge" }]));
+  await client.approvePendingRequest(first.id);
+  await app.chat.idle();
+  expect(deliveries()).toBe(1);
+  expect((await client.getThread(thread.id)).messages.at(-1)!.text).toContain("Outcome unknown.");
+
+  // Asking again needs a new approval, and the card says that the first attempt may have run.
+  await send(client, thread.id, alias, { amount: 5 });
+  const second = await pending(client, thread.id) as ApprovalPendingRequest;
+  expect(second.summary).toContain("An earlier attempt of this same call in this conversation reached Payments, and Skishes got no answer. It may have run.");
+  expect(second.details).toContainEqual({ label: "Earlier attempt", value: "May have run. Skishes did not get an answer." });
+  await client.rejectPendingRequest(second.id);
+  await app.chat.idle();
+  expect(deliveries()).toBe(1);
 });
 
 test("an inactive restored copy sends nothing to MCP servers until the host owner activates it", async () => {
