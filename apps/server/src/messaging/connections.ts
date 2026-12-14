@@ -578,7 +578,7 @@ function approvalText(request: Extract<PendingRequest, { kind: "approval" }>): s
 }
 
 function settledText(request: PendingRequest): string {
-  const status = { approved: "Approved", rejected: "Rejected", cancelled: "Cancelled", submitted: "Answered", pending: "Pending" }[
+  const status = { approved: "Approved", rejected: "Rejected", cancelled: "Cancelled", expired: "Expired, nobody answered", submitted: "Answered", pending: "Pending" }[
     request.status
   ];
   return [`${status} · ${request.title}`, request.kind === "approval" ? request.summary : ""].filter(Boolean).join("\n");

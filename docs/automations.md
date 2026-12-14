@@ -51,6 +51,70 @@ card records a successful run. A quiet run can send a recovery notice but never 
 reply to the agent's feed as a report card and delivers it according to your notification settings. Requests
 and proposals that need your input still appear while the run is in progress.
 
+A run in which an approval was rejected, cancelled, or expired never finishes quietly, even if
+the agent answers that there is nothing to report. Skishes adds a **Not done in this run** list
+to the report, so that an incomplete check never reads as an all-clear. A card that you
+approved has already shown you the run, so if the agent then answers that there is nothing to
+report, the report lists what was done in its place. See
+[Approvals in a scheduled run](#approvals-in-a-scheduled-run).
+
+### When an agent changes its own tasks
+
+An agent with the **Scheduled tasks** tool can create, change, pause, and delete its own
+tasks with `save_scheduled_task` and `delete_scheduled_task`. In a chat with you, a change
+applies at once. Anywhere else, such as in a scheduled run or in a message from another
+Skish, the change waits for your approval. Profile changes and the **Manage other Skishes**
+tools follow the same rule.
+
+The approval card names the task, shows each change as old → new (such as "Weekdays at
+4:30 PM → Every 15 minutes"), and says what the agent was doing when it asked, such as "The
+scheduled run of Train alerts" or "A message from Planner". When another Skish started the
+turn from your chat, the card appears in that chat, so a change that you asked for costs one
+click.
+
+You can let an agent make three kinds of change without asking. Open the agent's **Tools**,
+and under **Scheduled tasks**, turn on any of these. Each one starts off.
+
+- **Pause or resume its tasks.** The change may only pause or resume, and nothing else.
+- **Move a task to another time.** The change may only move the time, and the task must not
+  run more often:
+  - **Daily / Weekly**: the task keeps the same days or fewer of them, and its next run is not
+    on the same day as its last run. So moving a check later on a day that it already ran
+    still asks.
+  - **Every N…**: the new interval is the same length or longer.
+  - **One time**: the task still runs once. A one-time task that already ran always asks,
+    because moving or resuming it would run it again.
+  - A change from one kind of schedule to another always asks.
+- **Add a one-time task up to 7 days ahead.** The task has no script, and it uses the agent's
+  own provider, model, and reasoning level. It uses fast mode only if the agent does.
+
+Everything else still asks outside a chat: a recurring task, a task that runs more often, a
+new or changed script, a different provider, model, or fast mode, a new prompt, name, or
+reporting choice, and any deletion. A change that combines two kinds, such as a pause and a rename, also asks.
+The choices are stored in the agent's `agent.json` as `taskPreauthorization`. Only a signed-in
+person changes them, so on a host with no password, set one in **Settings → Account** first,
+as for **Internet for commands**. The agent's own tools cannot change them.
+
+A scheduled script cannot show a card. When a script calls `save_scheduled_task` or
+`delete_scheduled_task`, a change that you allowed applies, and any other change fails with an
+error.
+
+### Approvals in a scheduled run
+
+Nobody may be there to answer a card in a scheduled run, so each approval in the run expires
+at the sooner of 30 minutes or the task's next scheduled time. The card shows when it will
+expire. This covers every approval in the run, such as an email, a calendar change, a profile
+change, or a schedule change, and approvals that a coworker raises in a turn that the run
+started.
+
+When a card expires, the agent learns that nobody answered and that nothing was done, and the
+next scheduled time no longer waits behind the run. The card shows **Expired, nobody
+answered**. The run's report always lists what did not happen.
+
+If Skishes stops or restarts while a card is open, the card is cancelled, the run is recorded
+as interrupted, and nothing changes. The card already made the run's conversation visible, so
+you can see what was asked.
+
 ### Check whether a task ran
 
 Open the agent's **Scheduled tasks** and expand **Run history** on a task. The newest
@@ -146,6 +210,9 @@ Because scheduled scripts run unattended with no active chat thread:
   `calendar_delete_event`. If a script detects something that needs a reply, a label, or a calendar
   change, print a summary to stdout so that the agent wakes up in a scheduled run and asks
   for your approval there.
+- `save_scheduled_task` and `delete_scheduled_task` apply only the changes that you allowed
+  in the agent's settings, and fail for any other change. See
+  [When an agent changes its own tasks](#when-an-agent-changes-its-own-tasks).
 - A run lasts at most 60 seconds. Each script starts in its own process group and carries a
   mark for its run. When the command exits, or when the 60 seconds run out, Skishes stops
   every process in that group and every process with the run's mark, ends the run's tool

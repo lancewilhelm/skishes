@@ -9,6 +9,7 @@ import {
   isLocalSpeechVoice,
   isSkishesToolId,
   MAX_MEMORY_LIMIT,
+  NO_TASK_PREAUTHORIZATION,
   MAX_NUDGE_INTERVAL,
   MIN_MEMORY_LIMIT,
   resolveEnabledTools,
@@ -21,6 +22,7 @@ import {
   type HostAccessGrant,
   type LocalSpeechVoice,
   type SkishesToolId,
+  type TaskPreauthorization,
 } from "@skishes/protocol";
 import type { Paths } from "./config.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
@@ -53,6 +55,11 @@ interface AgentSettings {
   memory: AgentMemorySettings;
   /** Per-agent overrides for built-in Skishes MCP tools (omitted entries use Skishes' default). */
   tools: Partial<Record<SkishesToolId, boolean>>;
+  /**
+   * The schedule changes that the agent may make outside a chat without approval. Only the
+   * opt-ins that are on are saved, and a missing key means none.
+   */
+  taskPreauthorization: TaskPreauthorization;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
   /** How the agent looks. Skishes picks a random bot when it is missing. */
@@ -87,6 +94,8 @@ export interface Agent {
   memory: AgentMemorySettings;
   /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
   tools: Record<SkishesToolId, boolean>;
+  /** The changes to its own scheduled tasks that the agent may make outside a chat without approval. */
+  taskPreauthorization: TaskPreauthorization;
   computer: boolean;
   access: AgentAccess;
   /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
@@ -127,6 +136,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   writableFolders: [],
   memory: { ...DEFAULT_MEMORY_SETTINGS },
   tools: {},
+  taskPreauthorization: NO_TASK_PREAUTHORIZATION,
   computer: false,
   skills: [],
 };
@@ -148,6 +158,8 @@ export interface AgentEdit {
   computer?: boolean;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<SkishesToolId, boolean>>;
+  /** Only a signed-in person sets it, in the agent's Scheduled tasks settings. Agent tools never do. */
+  taskPreauthorization?: Partial<TaskPreauthorization>;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
@@ -329,6 +341,7 @@ export class Agents {
       fast: settings.fast,
       memory: settings.memory,
       tools: resolveEnabledTools(settings.tools),
+      taskPreauthorization: settings.taskPreauthorization,
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
@@ -605,6 +618,12 @@ function applyEditToRaw(
     if (Object.keys(merged).length > 0) raw.tools = merged;
     else delete raw.tools;
   }
+  if (edit.taskPreauthorization !== undefined) {
+    const merged = { ...current.taskPreauthorization, ...edit.taskPreauthorization };
+    const on = Object.fromEntries(Object.entries(merged).filter(([, allowed]) => allowed === true));
+    if (Object.keys(on).length > 0) raw.taskPreauthorization = on;
+    else delete raw.taskPreauthorization;
+  }
   if (edit.avatar !== undefined) {
     if (edit.avatar.kind === "image" && current.avatar.kind !== "image") {
       throw new AgentInputError("Upload a picture to use one.");
@@ -680,6 +699,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
+    taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
     skills: field("skills", isStringList, "a list of skill names"),
     ...parseHostAccess(id, value.hostAccess),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.
@@ -703,6 +723,26 @@ function parseHostAccess(id: string, raw: unknown): { hostAccess?: HostAccessGra
     }
   }
   throw new AgentConfigError(id, '"hostAccess" must be true, false, or the grant that Skishes saved.');
+}
+
+/**
+ * Reads `taskPreauthorization`, such as `{ "pauseResume": true }`. A missing key allows nothing.
+ * Any other shape is a problem with the settings, so that a typo never allows a change silently.
+ */
+function parseTaskPreauthorization(id: string, raw: unknown): TaskPreauthorization {
+  if (raw === undefined) return NO_TASK_PREAUTHORIZATION;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new AgentConfigError(id, '"taskPreauthorization" must be a JSON object such as { "pauseResume": true }.');
+  }
+  const result = { ...NO_TASK_PREAUTHORIZATION };
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(key in result)) {
+      throw new AgentConfigError(id, `unknown change "${key}" in "taskPreauthorization". Use pauseResume, changeTime, or oneTime.`);
+    }
+    if (typeof val !== "boolean") throw new AgentConfigError(id, `"taskPreauthorization.${key}" must be true or false.`);
+    result[key as keyof TaskPreauthorization] = val;
+  }
+  return result;
 }
 
 function parseToolsSettings(id: string, raw: unknown): Partial<Record<SkishesToolId, boolean>> {

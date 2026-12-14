@@ -4,7 +4,7 @@
 import type { AgentAvatar } from "./avatar.ts";
 import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
-import type { GoogleServiceId, SkishesToolId } from "./tools.ts";
+import type { GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
 
@@ -401,7 +401,8 @@ export interface SecretRequestField {
   saveAs?: string | null;
 }
 
-export type PendingRequestStatus = "pending" | "approved" | "rejected" | "submitted" | "cancelled";
+/** "expired" means that nobody answered an approval in a scheduled run before its time ran out. */
+export type PendingRequestStatus = "pending" | "approved" | "rejected" | "submitted" | "cancelled" | "expired";
 
 interface PendingRequestBase {
   id: string;
@@ -422,6 +423,8 @@ export interface ApprovalPendingRequest extends PendingRequestBase {
   details: ApprovalDetailRow[];
   /** An HTTPS page that the request asks the person to open, such as an MCP server's sign-in step. */
   link?: { url: string; label: string } | null;
+  /** When an approval in a scheduled run expires if nobody answers it, in Unix milliseconds. */
+  expiresAt?: number | null;
 }
 
 export interface SecretPendingRequest extends PendingRequestBase {
@@ -724,6 +727,8 @@ export interface AgentSummary {
   computerEnabled?: boolean;
   /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
   tools: Record<SkishesToolId, boolean>;
+  /** The changes to its own scheduled tasks that the agent may make outside a chat without approval. */
+  taskPreauthorization: TaskPreauthorization;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Extra writable folders, which the host owner edits in agent.json. */
@@ -750,6 +755,8 @@ export interface AgentInput {
   avatar?: AgentAvatar;
   memory?: Partial<AgentMemorySettings>;
   tools?: Partial<Record<SkishesToolId, boolean>>;
+  /** Requires a signed-in session. The agent's own tools cannot change it, and a new agent has none. */
+  taskPreauthorization?: Partial<TaskPreauthorization>;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** The names of the person's skills to turn on for this agent. */

@@ -47,6 +47,7 @@ import {
   type SetSecretRequest,
   type LocalSpeechVoice,
   type SkishesToolId,
+  type TaskPreauthorization,
   type QuestionAnswer,
   SkishesApiError,
   SkishesClient,
@@ -1458,6 +1459,16 @@ export function saveAgentTools(
 ): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { tools });
+    await loadAgents();
+  });
+}
+
+export function saveAgentTaskPreauthorization(
+  agentId: string,
+  taskPreauthorization: Partial<TaskPreauthorization>,
+): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { taskPreauthorization });
     await loadAgents();
   });
 }

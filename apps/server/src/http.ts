@@ -15,6 +15,7 @@ import {
   isFollowUpMode,
   isMemoryBlock,
   isSkishesToolId,
+  NO_TASK_PREAUTHORIZATION,
   isReaction,
   isReleaseChannel,
   isPalette,
@@ -30,6 +31,7 @@ import {
   type HarnessInfo,
   type HealthInfo,
   type SkishesToolId,
+  type TaskPreauthorization,
   type StreamEvent,
   type UpdateMemoryRequest,
   type UpdatePreferencesRequest,
@@ -1293,6 +1295,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
+      taskPreauthorization: agent.taskPreauthorization,
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
@@ -1330,6 +1333,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     if (body.tools !== undefined) {
       edit.tools = readToolsPatch(body.tools);
+    }
+    if (body.taskPreauthorization !== undefined) {
+      if (ctx.sessionId === null) throw new AuthError(403, "Sign in to choose which schedule changes a Skish may make on its own.");
+      edit.taskPreauthorization = readTaskPreauthorizationPatch(body.taskPreauthorization);
     }
     if (body.avatar !== undefined) {
       const avatar = parseAvatar(body.avatar);
@@ -1565,6 +1572,17 @@ function readToolsPatch(raw: unknown): Partial<Record<SkishesToolId, boolean>> {
     if (!isSkishesToolId(key)) throw new ChatError(400, `Unknown Skishes tool "${key}".`);
     if (typeof val !== "boolean") throw new ChatError(400, `Tool "${key}" must be true or false.`);
     patch[key] = val;
+  }
+  return patch;
+}
+
+function readTaskPreauthorizationPatch(raw: unknown): Partial<TaskPreauthorization> {
+  if (!isRecord(raw)) throw new ChatError(400, "taskPreauthorization must be an object such as { \"pauseResume\": true }.");
+  const patch: Partial<TaskPreauthorization> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!(key in NO_TASK_PREAUTHORIZATION)) throw new ChatError(400, `Unknown schedule change "${key}". Use pauseResume, changeTime, or oneTime.`);
+    if (typeof val !== "boolean") throw new ChatError(400, `"${key}" must be true or false.`);
+    patch[key as keyof TaskPreauthorization] = val;
   }
   return patch;
 }

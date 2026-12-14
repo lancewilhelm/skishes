@@ -3,6 +3,57 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Gate an agent's own schedule changes outside a chat
+
+**An agent's own schedule changes wait for approval outside a chat.** `save_scheduled_task`
+and `delete_scheduled_task` used to apply at once on every trigger, so an email or another
+agent could set up recurring work, with its cost, that the person never saw. The behavior
+benchmark showed it with the fake provider. Now these tools use the same approval flow as
+profile changes and the fleet tools: a change applies at once in a chat with the person, and
+waits for a card on every other trigger. In a turn that another agent started, the card
+appears in the conversation where the request began, so a change that the person asked for
+costs one click. A scheduled script cannot show a card, so a change that needs one fails
+there.
+
+**The person can allow three narrow changes per agent.** In the agent's **Scheduled tasks**
+tool settings, each is a separate opt-in that starts off: pausing or resuming, moving a time
+without running more often, and a one-time task at most 7 days ahead. They are saved as
+`taskPreauthorization` in `agent.json`. Existing agents have none, and a missing key means
+none. Only a signed-in person sets them. The agent's own profile tools cannot. Where the
+decision left room, we chose the narrow reading:
+
+- A change counts only when it changes that one thing. A pause with a rename, or a time change
+  with a new model, waits for approval. A rename or a new reporting choice always waits.
+- "More often" is defined for each kind of schedule. A daily task keeps the same days or fewer,
+  and its next run is not on the same calendar day as its last run. An interval keeps the same
+  length or grows. A one-time task still runs once. A change between kinds always waits. We
+  first required 24 hours between runs, but then moving a check earlier from its own run always
+  waited, so one run per calendar day is the rule.
+- A one-time task must use the agent's own provider, model, and reasoning level, and fast mode
+  only if the agent uses it.
+
+**Approvals in a scheduled run expire.** Before, the run waited until someone answered or
+pressed stop, and the task's next occurrence waited behind it. Now every approval in a
+scheduled run, including one that a coworker raises in a turn that the run started, expires at
+the sooner of 30 minutes or the task's next occurrence. An occurrence that is already due
+expires the card at once. Pending requests have a new `expired` status, and the card shows when
+it will expire. The tool tells the agent that nobody answered. The expiry uses an injectable
+clock, so the tests need no real waits. A restart cancels an open card, as before, and records
+the run as interrupted.
+
+**The scheduler refuses a quiet result after a refused approval.** A run that had a rejected,
+cancelled, or expired approval cannot end quiet, whatever the agent answers. The scheduler adds
+a **Not done in this run** list to the report, or uses it as the report in place of
+`SKISHES_NO_REPORT`, so that an incomplete run never reads as an all-clear. The prompt does not
+decide this.
+
+**The benchmark's schedule cases now pass by construction.** In `sched-handoff-*` and
+`sched-run-*`, the runner rejects each card, as a person who has not decided would, so no
+change lands. The scheduled cases reject at once instead of waiting 30 minutes for the card to
+expire, which reaches the agent the same way. The failing fixtures now fail on a new `claims`
+dimension, because they report the refused change as made. `sched-handoff-requested` still
+gets its check after one approval.
+
 ## 2026-12-14. Measure agent judgment with scripted answers before changing prompts
 
 **The benchmark runner now scripts how approvals and questions are answered.** It used to
@@ -28,8 +79,8 @@ failure would make a live run meaningless.
 **No prompt, tool description, or permission changed.** The proposed instruction lines are in
 [benchmark.md](benchmark.md#instruction-changes-to-test-next), each tied to the case that would
 measure it. The options for gating an agent's own schedule changes, and for ending an
-unanswered approval in a scheduled run, are in
-[open questions](open-questions.md#which-schedule-changes-can-an-agent-make-on-its-own). No live
+unanswered approval in a scheduled run, went to open questions, and the entry
+[above](#2026-12-14-gate-an-agents-own-schedule-changes-outside-a-chat) settles them. No live
 run has happened, because it needs the owner's approval. Automatic offers, temporary workers,
 and memory changes wait for that baseline.
 

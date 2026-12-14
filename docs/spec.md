@@ -161,9 +161,28 @@ The loop calls tools for files, attachments, reactions, image generation, schedu
 conversation search, memory, skills, secret requests, Gmail, and Calendar. Skishes identifies the
 person and agent from the turn and enforces that agent's current permissions. An action
 that needs approval, such as sending an email, waits until the person answers its card.
-An agent's changes to its own profile wait for approval outside a chat, but its changes to its
-own scheduled tasks apply at once on every trigger. Whether to gate them is an
-[open question](open-questions.md#which-schedule-changes-can-an-agent-make-on-its-own).
+An agent's changes to its own profile and to its own scheduled tasks apply at once in a chat
+with the person and wait for approval on every other trigger: a scheduled run, a turn that
+another agent started, or a scheduled script, which cannot ask and so fails. In a turn that
+another agent started, the card appears in the conversation where the request began.
+
+For its own scheduled tasks, the person can turn on three opt-ins per agent, in its
+**Scheduled tasks** tool settings (`taskPreauthorization` in `agent.json`): pausing or
+resuming, moving a task's time without running it more often, and creating a one-time task at
+most 7 days ahead with no script on the agent's own provider, model, and fast mode. All three
+start off, and the agent's own tools cannot change them. A change counts only when it changes
+that one thing, and `apps/server/src/schedule-approval.ts` decides conservatively what "more
+often" means for each kind of schedule. Everything else waits for approval outside a chat.
+[automations.md](automations.md#when-an-agent-changes-its-own-tasks) has the details.
+
+An approval inside a scheduled run, directly or in a coworker's turn that the run started,
+expires at the sooner of 30 minutes or the task's next occurrence. The tool tells the agent
+that nobody answered, and the card shows **Expired**. The scheduler, not the prompt, refuses a
+quiet result for a run that had a rejected, cancelled, or expired approval, and adds a
+**Not done in this run** list to the report. A quiet answer after an approved card, which
+already made the run visible, becomes a **Done in this run** list instead of an empty report.
+A one-time task that already ran is never covered by an opt-in. A restart cancels an open card, and the run is
+recorded as interrupted.
 
 ### Questions from an agent
 
@@ -535,7 +554,10 @@ its current state, including progress from a turn that is still running.
 - Secrets for integrations live in the Skishes store. Skishes handles tool calls itself and
   only passes their permitted results to the model.
 - Email and web content can contain prompt injection. Tools that act on the outside
-  world require approval unless a person has granted a standing rule.
+  world require approval unless a person has granted a standing rule. An agent's own
+  schedule changes outside a chat also require approval, except the narrow kinds that the
+  person allowed for that agent, so that an email or another agent cannot set up recurring
+  work that nobody saw.
 - **Skill installs.** The host contacts GitHub, skills.sh, ClawHub, or an address that a
   person gave only when that person searches for a skill or reviews one to install, and
   then sends only `skishes` as its user agent. See [Skills](#skills).
@@ -896,8 +918,10 @@ integration continues to use its agent grant. [Automation guide](automations.md)
 
 A task that uses a prompt can hold its report until the agent finishes. The host
 keeps the draft out of the Inbox and notification channels while the agent decides
-what needs attention. A successful quiet result completes the task without a report.
-Requests and proposals for the person can make the work visible before completion.
+what needs attention. A successful quiet result completes the task without a report, unless an approval in the
+run was rejected, cancelled, or expired. Then the scheduler publishes a report that lists
+what did not happen. Requests and proposals for the person can make the work visible before
+completion.
 Saved script output and retries follow the same reporting decision.
 
 ### Scheduled run history

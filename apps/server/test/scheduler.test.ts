@@ -467,7 +467,10 @@ describe("optional scheduled reports", () => {
       expect(messages.at(-1)).toMatchObject({ text: "", activities: [] });
       await client.approvePendingRequest(pendingRequests[0]!.id);
       await app.scheduler.idle();
-      expect((await client.getThread(thread!.id)).messages.at(-1)).toMatchObject({ text: "", status: "complete" });
+      // The card already showed the run, so the quiet answer becomes a list of what was done.
+      expect((await client.getThread(thread!.id)).messages.at(-1)).toMatchObject({
+        text: "Done in this run:\n- Approve a change: you approved it.", status: "complete",
+      });
       expect((await client.listScheduledTasks("default"))[0]!.lastRunThreadId).toBe(thread!.id);
       app.chat.createThread("default", { title: boundary });
     });

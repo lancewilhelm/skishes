@@ -30,6 +30,11 @@ export interface RunContext {
   surfaceAgentId?: string;
   /** Ordered agent IDs in the active delegation chain (prevents cycles and bounds depth). */
   delegationChain?: readonly string[];
+  /**
+   * The scheduled task whose run started this turn through messages between agents. A turn with
+   * the "schedule" trigger uses `taskId` instead. Approvals in a scheduled run expire.
+   */
+  scheduledTaskId?: string | null;
 }
 
 /**
