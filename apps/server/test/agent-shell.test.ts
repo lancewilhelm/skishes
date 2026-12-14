@@ -210,3 +210,45 @@ describe("AgentShell output spilling and tempMount access", () => {
     }
   });
 });
+
+describe("AgentShell read-only folders", () => {
+  test.if(CONFINED)("lets commands and file tools read a granted folder but not change it, except a writable folder inside it", async () => {
+    const { root, workspace, home } = makeFolders();
+    const vault = join(root, "vault");
+    const inbox = join(vault, "Inbox");
+    mkdirSync(inbox, { recursive: true });
+    writeFileSync(join(vault, "note.md"), "remote note\n");
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.md"), "not granted\n");
+    const shell = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [inbox], readable: [vault], network: false });
+    defer(() => shell.close());
+
+    const result = await shell.run(
+      `cat ${vault}/note.md; (echo agent >> ${vault}/note.md) 2>/dev/null && echo "changed note" || echo "note is read-only"; ` +
+      `echo draft > ${inbox}/draft.md && echo "wrote inbox"; cat ${outside}/secret.md 2>/dev/null || echo "outside is hidden"`,
+      { timeoutMs: 5_000, signal: new AbortController().signal },
+    );
+    expect(result.output).toBe("remote note\nnote is read-only\nwrote inbox\noutside is hidden\n");
+    expect(readFileSync(join(vault, "note.md"), "utf8")).toBe("remote note\n");
+    expect(readFileSync(join(inbox, "draft.md"), "utf8")).toBe("draft\n");
+
+    const folders = shell.paths();
+    expect(folders.readable).toEqual([vault]);
+    const context: ToolContext = {
+      shell,
+      roots: [folders.workspace, folders.home, folders.temp, ...folders.writable],
+      readOnlyRoots: folders.readable,
+      home: folders.home,
+      tempDir: folders.temp,
+      tempMount: TEST_SCRIPT_RUNNER.kind === "bubblewrap" ? "/tmp" : undefined,
+      signal: new AbortController().signal,
+    };
+    expect((await runTool("read_file", { path: join(vault, "note.md") }, context)).output).toContain("remote note");
+    const refused = await runTool("write_file", { path: join(vault, "note.md"), content: "overwritten" }, context);
+    expect(refused.output).toContain("read but not change");
+    expect(readFileSync(join(vault, "note.md"), "utf8")).toBe("remote note\n");
+    expect((await runTool("write_file", { path: join(inbox, "file-tool.md"), content: "ok" }, context)).output).not.toContain("read but not change");
+    expect(readFileSync(join(inbox, "file-tool.md"), "utf8")).toBe("ok");
+  });
+});

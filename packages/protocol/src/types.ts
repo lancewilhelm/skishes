@@ -691,6 +691,8 @@ export interface EffectiveAccess {
   lan: string[];
   /** Folders that commands may write besides the workspace and home folder. With host access, commands can write anything that the host user can. */
   writableFolders: string[];
+  /** Folders that commands and file tools may read but not change, which the host owner grants. With host access, commands can read anything that the host user can. */
+  readOnlyFolders: string[];
   hostAccess: HostAccessGrant | null;
 }
 
@@ -733,6 +735,8 @@ export interface AgentSummary {
   network: boolean;
   /** Extra writable folders, which the host owner edits in agent.json. */
   writableFolders: string[];
+  /** Read-only folders, which the host owner edits in agent.json. */
+  readOnlyFolders: string[];
   /** Where the agent's commands run and what they can reach. */
   access: EffectiveAccess;
   /** The voice that reads this agent's replies in a local voice call. */

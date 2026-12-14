@@ -359,7 +359,7 @@ export function resolvePath(context: ToolContext, input: string, mode: "read" | 
   if (!inside(context.roots)) {
     if (mode === "read" && inside(context.readOnlyRoots ?? [])) return real;
     if (inside(context.readOnlyRoots ?? [])) {
-      throw new ToolError(`${input} is read-only for file tools. Change skills with skill_manage.`);
+      throw new ToolError(`${input} is in a folder that you may read but not change. Change skills with skill_manage.`);
     }
     throw new ToolError(`${input} is outside the folders that you can use: ${context.roots.join(", ")}.`);
   }

@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Run persistent services beside Skishes, and add read-only folder grants
+
+**A service that should keep running is the host owner's own launchd agent or systemd user
+service. Skishes does not get its own supervisor.** Milestone 7 asked whether Skishes needs
+one, with a sync service for an Obsidian vault as the acceptance case. A disposable heartbeat
+service ran as a launchd agent on macOS and as a systemd user unit in a Debian 13 guest. On
+both, stopping, restarting, and updating Skishes left it running with the same PID, run
+cleanup and the host's sweep left it alone, a sandboxed agent could not stop it, an explicit
+stop and start worked without Skishes, a restored backup could not start a second copy, and
+the service cost one small process. The evidence is in
+[research/owner-managed-services.md](research/owner-managed-services.md). A supervisor would
+add a sandbox for the service and a Skishes page for it. The acceptance case needs neither,
+and a supervisor would restart every service on each Skishes update.
+
+**The host owner can grant an agent folders that it may read but not change.**
+`readOnlyFolders` in `agent.json` works like `writableFolders`: only the host owner sets it,
+each folder must exist and must not overlap the data folder, the agent's **Access** rows show
+it, and the sandbox enforces it, along with the file tools. A read-only folder inside a
+writable one is refused, because it could change there anyway. A writable folder inside a
+read-only one is allowed, so that an agent can read a vault and write only to its inbox. The
+sandbox already supported read-only folders for the person's skills, so this adds only the
+grant. We chose a separate list over a mode on each `writableFolders` entry, so that every
+existing `agent.json` keeps its meaning and an older Skishes ignores the new field instead of
+reading a vault as writable.
+
+**Health is the service's job.** launchd and systemd both reported a hung process as running.
+The guide asks a service to write the time of its last progress to a file that agents can
+read. Whether Skishes should read such a file itself, and whether scheduled scripts may read
+granted folders, are open questions.
+
 ## 2026-12-14. Gate an agent's own schedule changes outside a chat
 
 **An agent's own schedule changes wait for approval outside a chat.** `save_scheduled_task`

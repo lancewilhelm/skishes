@@ -92,7 +92,8 @@ that agent and opens it.
 
 **`agent.json` and `AGENTS.md` sit outside the workspace on purpose.** Skishes'
 file tools and command sandbox prevent direct file edits to these files so that an agent
-cannot corrupt its JSON settings or add host folders to `writableFolders`. When an agent
+cannot corrupt its JSON settings or add host folders to `writableFolders` or
+`readOnlyFolders`. When an agent
 has the **Edit own profile** (`self_profile`) tool enabled, it can read and update its
 profile safely through `get_my_profile` and `update_my_profile`.
 
@@ -112,6 +113,7 @@ defaults shown.
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
+| `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
 | `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Host access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
 | `memory` | `{ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 }` | Character limits for the agent's **About you** (`profile`) and **Skish notes** (`notes`) memory blocks, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. Editable in the agent panel's **Memory** tab or with `skishes memory limits`. |
@@ -184,8 +186,9 @@ When the conversation nears the model's context limit, **ChatGPT** can condense
 the context that it receives. Skishes keeps the full conversation visible.
 
 Skishes applies the same scope to commands and files for each provider. Tools can use the
-agent's workspace, home, and the writable folders that you grant. The agent's command
-networking setting controls whether sandboxed commands reach the network.
+agent's workspace, home, and the writable folders that you grant, and can read the read-only
+folders that you grant. The agent's command networking setting controls whether sandboxed
+commands reach the network.
 
 ### Writable folders
 
@@ -199,6 +202,25 @@ somewhere else, such as a builder agent that edits a project:
   "writableFolders": ["~/projects/Skishes"]
 }
 ```
+
+### Read-only folders
+
+A folder in `readOnlyFolders` follows the same rules, and the agent's commands and file tools
+can read it but not change it. A read-only folder cannot sit inside one of the agent's
+writable folders, because it could change there anyway. A writable folder inside a read-only
+one is fine, so you can grant a notes vault read-only and its `Inbox` writable:
+
+```json
+{
+  "name": "Notes",
+  "readOnlyFolders": ["~/Vaults/Household"],
+  "writableFolders": ["~/Vaults/Household/Inbox"]
+}
+```
+
+The agent's **Profile → Access** lists both kinds. A folder that is missing, such as an
+unmounted disk, keeps the agent from loading until the folder is back. An agent with host
+access can read every folder anyway.
 
 ## Agent computers
 
@@ -411,11 +433,13 @@ Host access**](deployment.md#host-access). An agent cannot turn host access on f
 or for an agent that it creates, and a coworker that it messages keeps its own access.
 
 Each command's processes end when the command ends, including ones that it starts in the
-background. A long-running service needs its own setup outside Skishes for now, such as a
-systemd user service or a launchd agent. The service manager starts those processes itself,
-so they carry no mark of the command and keep running.
+background. A long-running service, such as a sync client for a notes vault, runs as a
+systemd user service or a launchd agent that the host owner sets up next to Skishes. The
+service manager starts those processes itself, so they carry no mark of the command and keep
+running. See [Running a service next to Skishes](deployment.md#running-a-service-next-to-skishes).
 
-The host owner can set `network`, `writableFolders`, and `hostAccess` in `agent.json`.
+The host owner can set `network`, `writableFolders`, `readOnlyFolders`, and `hostAccess` in
+`agent.json`.
 
 You can also create an agent by hand:
 

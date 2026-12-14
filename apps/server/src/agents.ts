@@ -45,6 +45,8 @@ interface AgentSettings {
   network: boolean;
   /** Extra folders that the agent may write to, besides its workspace. */
   writableFolders: string[];
+  /** Folders that the agent may read but not change. Only the host owner sets them, in agent.json. */
+  readOnlyFolders: string[];
   /**
    * The host owner's permission for the agent's commands to run on the host instead of in the
    * sandbox. Only the host owner sets it, in Settings → Host access or by editing agent.json.
@@ -77,7 +79,12 @@ export interface AgentAccess {
   network: boolean;
   /** Absolute paths. */
   writableFolders: string[];
-  /** Absolute paths that the agent's commands and file tools may read but not change, such as the person's skills. */
+  /** The host owner's read-only grants from agent.json, as absolute paths. */
+  readOnlyFolders?: string[];
+  /**
+   * Absolute paths that the agent's commands and file tools may read but not change: the
+   * person's skills and the read-only grants.
+   */
   readableFolders?: string[];
 }
 
@@ -134,6 +141,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   fast: false,
   network: true,
   writableFolders: [],
+  readOnlyFolders: [],
   memory: { ...DEFAULT_MEMORY_SETTINGS },
   tools: {},
   taskPreauthorization: NO_TASK_PREAUTHORIZATION,
@@ -314,8 +322,17 @@ export class Agents {
     }
     const settings = parseSettings(id, raw);
     const writableFolders = settings.writableFolders.map((folder) =>
-      this.checkFolder(id, folder),
+      this.checkFolder(id, folder, "writableFolders"),
     );
+    const readOnlyFolders = settings.readOnlyFolders.map((folder) => {
+      const target = this.checkFolder(id, folder, "readOnlyFolders");
+      // A folder inside a writable one would be writable anyway, so the grant would mislead.
+      const writable = writableFolders.find((parent) => target === parent || target.startsWith(join(parent, sep)));
+      if (writable) {
+        throw new AgentConfigError(id, `"${folder}" is in readOnlyFolders, but it is inside the writable folder ${writable}. Remove it from one of the lists.`);
+      }
+      return target;
+    });
 
     const workspace = join(dir, "workspace");
     const canonicalDir = realpathSync(dir);
@@ -347,7 +364,8 @@ export class Agents {
         hostCommands: settings.hostAccess !== undefined,
         network: settings.network,
         writableFolders,
-        readableFolders: [this.skillsFolder(personId)],
+        readOnlyFolders,
+        readableFolders: [this.skillsFolder(personId), ...readOnlyFolders],
       },
       hostAccess: settings.hostAccess ?? null,
       dir,
@@ -524,11 +542,11 @@ export class Agents {
     return target;
   }
 
-  /** Expands `~`, and refuses folders that would let the agent change Skishes' own data. */
-  private checkFolder(id: string, folder: string): string {
+  /** Expands `~`, and refuses folders that would let the agent read or change Skishes' own data. */
+  private checkFolder(id: string, folder: string, field: "writableFolders" | "readOnlyFolders"): string {
     const expanded = folder === "~" ? homedir() : folder.replace(/^~(?=\/)/, homedir());
     if (!isAbsolute(expanded)) {
-      throw new AgentConfigError(id, `writableFolders must be absolute paths, not "${folder}".`);
+      throw new AgentConfigError(id, `${field} must be absolute paths, not "${folder}".`);
     }
     const path = resolve(expanded);
     const home = resolve(this.skishesHome);
@@ -697,6 +715,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     network: field("network", isBoolean, "true or false"),
     computer: field("computer", isBoolean, "true or false"),
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
+    readOnlyFolders: field("readOnlyFolders", isStringList, "a list of folder paths"),
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),

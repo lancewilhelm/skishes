@@ -661,7 +661,7 @@ const SKISHES_TOOLS = [
   {
     name: "update_my_profile",
     description:
-      "Change this agent's own profile. Only the fields that you include change. It cannot set extra writable folders or grant manage_agents. Changes apply at once in chat; in a scheduled run, they wait for the person's approval.",
+      "Change this agent's own profile. Only the fields that you include change. It cannot set extra writable or read-only folders, or grant manage_agents. Changes apply at once in chat; in a scheduled run, they wait for the person's approval.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema([], PROFILE_FIELD_PROPERTIES),
   },
@@ -717,7 +717,7 @@ const SKISHES_TOOLS = [
   {
     name: "create_agent",
     description:
-      "Create an agent for this person. It cannot set writableFolders or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
+      "Create an agent for this person. It cannot set writableFolders or readOnlyFolders, or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["name"], {
       id: {
@@ -730,7 +730,7 @@ const SKISHES_TOOLS = [
   {
     name: "update_agent",
     description:
-      "Change one of this person's agents. Only the fields that you include change. It cannot set writableFolders or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
+      "Change one of this person's agents. Only the fields that you include change. It cannot set writableFolders or readOnlyFolders, or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["agentId"], {
       agentId: { type: "string", description: "The agent's ID, from list_agents." },
@@ -1596,7 +1596,7 @@ export class SkishesTools {
     const readRoots = [
       workspaceReal,
       ...(existsSync(homeDir) ? [realpathSync(homeDir)] : []),
-      ...agent.access.writableFolders.filter((dir) => existsSync(dir)).map((dir) => realpathSync(dir)),
+      ...[...agent.access.writableFolders, ...(agent.access.readOnlyFolders ?? [])].filter((dir) => existsSync(dir)).map((dir) => realpathSync(dir)),
     ];
 
     const rawSources = [...(imageUrl ? [imageUrl] : []), ...referenceImageUrls];
@@ -2857,6 +2857,7 @@ export class SkishesTools {
       memory: agent.memory,
       tools: agent.tools,
       writableFolders: agent.access.writableFolders,
+      readOnlyFolders: agent.access.readOnlyFolders ?? [],
     };
   }
 
@@ -3385,8 +3386,10 @@ function describeAvatar(avatar: NonNullable<AgentEdit["avatar"]>): string {
 }
 
 function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; changedFields: string[] } {
-  if (args.writableFolders !== undefined) {
-    throw new ToolInputError("writableFolders cannot be changed through update_my_profile; only the host owner can set it in agent.json.");
+  for (const key of ["writableFolders", "readOnlyFolders"]) {
+    if (args[key] !== undefined) {
+      throw new ToolInputError(`${key} cannot be changed through update_my_profile; only the host owner can set it in agent.json.`);
+    }
   }
   if (["hostAccess", "hostCommands", "fullAccess"].some((key) => args[key] !== undefined)) {
     throw new ToolInputError("Only the host owner can let an agent run commands on the host, in Settings → Host access.");

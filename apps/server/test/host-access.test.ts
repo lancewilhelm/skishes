@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SkishesApiError, SkishesClient, type HostAccessEntry } from "@skishes/protocol";
+import { accessRows, describeAccess, SkishesApiError, SkishesClient, type HostAccessEntry } from "@skishes/protocol";
 import { CODEX, testHosts } from "./fixtures/test-app.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
@@ -272,6 +272,36 @@ describe("the move from full access to per-agent host access", () => {
   });
 });
 
+describe("read-only folders", () => {
+  test("a grant in agent.json reaches the next answer, shows in the agent's access, and its removal applies to the answer after", async () => {
+    const harness = new RecordingHarness();
+    const { app, home, aliceClient, alice } = await household(harness);
+    app.agents.create({ name: "Alice Notes", ...CODEX, instructions: "" }, alice.id, "notes");
+    const vault = realpathSync(tempHome());
+    const file = join(home, "people", alice.id, "agents", "notes", "agent.json");
+    // The host owner edits agent.json by hand, as for writableFolders.
+    writeFileSync(file, JSON.stringify({ ...agentJson(home, alice.id, "notes"), readOnlyFolders: [vault] }));
+
+    const summary = (await aliceClient.listAgents()).find((agent) => agent.id === "notes")!;
+    expect(summary.readOnlyFolders).toEqual([vault]);
+    expect(accessRows(summary.access)).toContainEqual({ label: "Read-only folders", value: vault });
+    await aliceClient.sendMessage((await aliceClient.createThread({ agentId: "notes" })).id, "Read the vault");
+    await app.chat.idle();
+    expect(harness.last("notes").access.readableFolders).toContain(vault);
+    expect(harness.last("notes").access.writableFolders).toEqual([]);
+
+    // The person cannot widen or move the grant through a profile edit.
+    await aliceClient.updateAgent("notes", { name: "Notes", readOnlyFolders: ["/"] } as never);
+    expect(agentJson(home, alice.id, "notes").readOnlyFolders).toEqual([vault]);
+
+    const { readOnlyFolders: _removed, ...rest } = agentJson(home, alice.id, "notes");
+    writeFileSync(file, JSON.stringify(rest));
+    await aliceClient.sendMessage((await aliceClient.createThread({ agentId: "notes" })).id, "Read it again");
+    await app.chat.idle();
+    expect(harness.last("notes").access.readableFolders).not.toContain(vault);
+  });
+});
+
 describe("effective access", () => {
   const sandbox = { kind: "mac-sandbox" } as const;
   const none = { kind: "refused", reason: "No sandbox." } as const;
@@ -287,5 +317,19 @@ describe("effective access", () => {
     expect(effectiveAccess(agent(false, true), [], sandbox as never)).toMatchObject({ commands: "host", network: "off" });
     expect(effectiveAccess(agent(true, false), [], none as never)).toMatchObject({ commands: "unavailable" });
     expect(effectiveAccess(agent(false, true), [], none as never)).toMatchObject({ commands: "unavailable", unavailableReason: expect.stringContaining("bubblewrap") });
+  });
+
+  test("shows read-only folders as their own row only when the host owner granted some", () => {
+    const vault = { ...agent(false, false), access: { ...agent(false, false).access, readOnlyFolders: ["/vault"] } };
+    const access = effectiveAccess(vault, [], sandbox as never);
+    expect(access).toMatchObject({ writableFolders: ["/data"], readOnlyFolders: ["/vault"] });
+    expect(accessRows(access)).toContainEqual({ label: "Read-only folders", value: "/vault" });
+    expect(describeAccess(access)).toContain("read-only: /vault");
+    // A host-access agent's commands read every folder anyway, and the row says so.
+    const host = effectiveAccess({ ...vault, hostAccess: { source: "owner", grantedAt: null }, access: { ...vault.access, hostCommands: true } }, [], sandbox as never);
+    expect(accessRows(host)).toContainEqual({ label: "Read-only folders", value: "Every folder that the host user can read" });
+    const plain = effectiveAccess(agent(false, false), [], sandbox as never);
+    expect(plain.readOnlyFolders).toEqual([]);
+    expect(accessRows(plain).map((row) => row.label)).toEqual(["Commands run", "Network for commands", "Writable folders"]);
   });
 });
