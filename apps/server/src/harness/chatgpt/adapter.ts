@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
+import type { RunScopes } from "../../run-scope.ts";
 import {
   estimateItemsTokens,
   isOverflowErrorMessage,
@@ -118,6 +119,8 @@ type LoopOptions = {
   /** The sandbox for the agent's commands. By default, the one that scheduled scripts use. */
   sandbox?: ScriptRunner;
   commandAccess?: (personId: string) => CommandAccess | undefined;
+  /** Marks and sweeps the processes of each command. A temporary folder for the process by default. */
+  runScopes?: RunScopes;
   /** Maximum requests in a single turn. Defaults to 60. */
   maxRounds?: number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -306,7 +309,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         writable: request.access.writableFolders,
         readable: request.access.readableFolders ?? [],
         network: request.access.network,
-      }, access);
+        hostCommands: request.access.hostCommands,
+      }, access, undefined, this.options.runScopes);
       const target = await this.target(request.model, request.signal);
       const { modelInfo, apiModel } = target;
       const allowTools = apiModel?.tools ?? (this.options.provider?.id === "local" ? target.configuration?.tools === true : true);
@@ -334,14 +338,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         }
       }
       const folders = shell.paths();
-      const fullAccess = access?.fullAccess === true && folders.network;
       const tools: ToolContext = {
         shell,
         roots: [folders.workspace, folders.home, folders.temp, ...folders.writable],
         readOnlyRoots: folders.readable,
         home: folders.home,
         tempDir: folders.temp,
-        tempMount: this.sandbox().kind === "bubblewrap" && !fullAccess ? "/tmp" : undefined,
+        tempMount: this.sandbox().kind === "bubblewrap" && !folders.hostCommands ? "/tmp" : undefined,
         signal: request.signal,
       };
       const answer = new AnswerText(request.emit);
@@ -362,7 +365,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            environment(folders, fullAccess),
+            environment(folders),
             ...(this.options.web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
@@ -1133,8 +1136,12 @@ function answerEveryCall(turn: Item[]): Item[] {
 }
 
 /** The folders and limits of the agent's sandbox, as instructions for the model. */
-function environment(folders: ShellPaths, fullAccess: boolean): string {
+function environment(folders: ShellPaths): string {
   const system = process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : process.platform;
+  const host = folders.hostCommands;
+  const network = host
+    ? folders.network ? "the host's own network" : "off"
+    : folders.network ? "public HTTP and HTTPS through Skishes' proxy" : "off";
   return [
     "# Your computer",
     "",
@@ -1144,10 +1151,10 @@ function environment(folders: ShellPaths, fullAccess: boolean): string {
     `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
     ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
     ...(folders.readable.length ? [`- Folders that you may read but not change: ${folders.readable.join(", ")}`] : []),
-    `- Network: ${fullAccess ? "full host access" : folders.network ? "public HTTP and HTTPS through Skishes' proxy" : "off"}.`,
-    "- The temporary folder ($TMPDIR) and any processes end with this turn.",
-    fullAccess
-      ? "- Commands have the host user's full access. File tools are scoped to the workspace, home folder, and granted folders."
+    `- Network for commands: ${network}.`,
+    "- Each command's processes end when that command ends, including ones that it starts in the background. The temporary folder ($TMPDIR) lasts for this turn.",
+    host
+      ? "- The host owner lets your commands run directly on the host, with the host user's access to its files. File tools are scoped to the workspace, home folder, and granted folders."
       : "- Commands and file tools are sandboxed. Other files on the host are outside your access.",
   ].join("\n");
 }

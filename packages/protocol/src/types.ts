@@ -662,6 +662,41 @@ export interface UpdateMemoryRequest {
 
 export type ApproveMemoryRequest = UpdateMemoryRequest;
 
+/** Who gave an agent host access: the host owner in Settings, the move from person-wide full access, or a hand edit of agent.json. */
+export type HostAccessSource = "owner" | "fullAccess" | "file";
+
+/** The host owner's permission for one agent to run commands directly on the host. */
+export interface HostAccessGrant {
+  source: HostAccessSource;
+  /** ISO time of the grant, or null for a hand edit without one. */
+  grantedAt: string | null;
+}
+
+/** What an agent's commands can reach, as Skishes runs them on this host. */
+export interface EffectiveAccess {
+  /** Where commands run: Skishes' sandbox, directly on the host, or nowhere because no sandbox works here. */
+  commands: "sandbox" | "host" | "unavailable";
+  /** Why commands cannot run, when `commands` is "unavailable". */
+  unavailableReason?: string;
+  /** Off; public HTTP and HTTPS through Skishes' proxy; or the host's own network. */
+  network: "off" | "proxy" | "direct";
+  /** Private addresses that the person's grant lets proxied commands reach. */
+  lan: string[];
+  /** Folders that commands may write besides the workspace and home folder. With host access, commands can write anything that the host user can. */
+  writableFolders: string[];
+  hostAccess: HostAccessGrant | null;
+}
+
+/** One agent in the host owner's list of host access. */
+export interface HostAccessEntry {
+  personId: string;
+  personName: string;
+  agentId: string;
+  agentName: string;
+  avatar: AgentAvatar;
+  access: EffectiveAccess;
+}
+
 export interface AgentSummary {
   id: string;
   name: string;
@@ -689,6 +724,8 @@ export interface AgentSummary {
   network: boolean;
   /** Extra writable folders, which the host owner edits in agent.json. */
   writableFolders: string[];
+  /** Where the agent's commands run and what they can reach. */
+  access: EffectiveAccess;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
   /** The names of the person's skills that are turned on for this agent. */

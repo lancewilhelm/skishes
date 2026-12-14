@@ -244,12 +244,25 @@ export interface BuiltInToolCapability {
 }
 
 /** The loop's tools and their availability under the agent's access settings. */
-export function builtInToolsForAgent(agent: { network: boolean; writableFolders: string[] }): BuiltInToolCapability[] {
+export function builtInToolsForAgent(agent: { network: boolean; writableFolders: string[]; hostCommands?: boolean }): BuiltInToolCapability[] {
   const extraFolders = agent.writableFolders.length;
   const folderNote =
     extraFolders > 0
       ? `Workspace, home folder, and ${extraFolders} extra writable folder${extraFolders === 1 ? "" : "s"}.`
       : "Confined to this agent's workspace and home folder.";
+  const shell = agent.hostCommands
+    ? {
+        description: agent.network
+          ? "Runs commands directly on the host, with the host user's files and network. The host owner allowed this."
+          : "Runs commands directly on the host, with the host user's files and no network. The host owner allowed this.",
+        statusLabel: agent.network ? "On the host" : "On the host, offline",
+      }
+    : {
+        description: agent.network
+          ? "Runs commands in Skishes' sandbox with internet access. Packages that it installs stay in the agent's home folder."
+          : "Runs commands in Skishes' sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
+        statusLabel: agent.network ? "Internet on" : "Offline only",
+      };
   return [
     {
       id: "web",
@@ -262,12 +275,10 @@ export function builtInToolsForAgent(agent: { network: boolean; writableFolders:
     {
       id: "shell",
       name: "Shell commands",
-      description: agent.network
-        ? "Runs commands in Skishes' sandbox with internet access. Packages that it installs stay in the agent's home folder."
-        : "Runs commands in Skishes' sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
+      description: shell.description,
       names: ["terminal"],
       status: agent.network ? "enabled" : "limited",
-      statusLabel: agent.network ? "Internet on" : "Offline only",
+      statusLabel: shell.statusLabel,
     },
     {
       id: "files",

@@ -58,6 +58,7 @@ import {
   type UpdateSettingsPatch,
   type UpdateStatus,
   type UserPreferences,
+  type HostAccessEntry,
 } from "@skishes/protocol";
 import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
 import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
@@ -201,6 +202,7 @@ export type SettingsView =
   | { section: "voice" }
   | { section: "labs" }
   | { section: "people" }
+  | { section: "hostAccess" }
   | { section: "updates" }
   | { section: "conversations" }
   | { section: "logs" }
@@ -898,6 +900,17 @@ export function refreshMcpConnection(connectionId: string): Promise<string | nul
 
 export function disconnectMcp(connectionId: string): Promise<string | null> {
   return changeMcp(() => api.disconnectMcp(connectionId), loadMcpSettings);
+}
+
+/** Every person's agents with their host access, for the host owner's settings. Returns null when the list failed to load. */
+export function fetchHostAccess(): Promise<HostAccessEntry[] | null> {
+  return attemptOrNull(() => api.listHostAccess());
+}
+
+/** Lets one agent run commands directly on the host, or takes that away. Returns the new entry, or null when it failed. */
+export function saveHostAccess(personId: string, agentId: string, enabled: boolean): Promise<HostAccessEntry | null> {
+  set({ error: null });
+  return attemptOrNull(() => api.setHostAccess(personId, agentId, enabled));
 }
 
 export function saveMcpPersonAccess(personId: string, enabled: boolean): Promise<string | null> {

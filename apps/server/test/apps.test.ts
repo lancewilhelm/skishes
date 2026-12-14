@@ -12,6 +12,9 @@ import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
 import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
+import { AppError, Apps } from "../src/apps.ts";
+import { EventBus } from "../src/bus.ts";
+import { lstatSync, renameSync, unlinkSync } from "node:fs";
 
 const hosts = testHosts();
 
@@ -340,6 +343,83 @@ async function replyWithPage(app: App, client: SkishesClient, html: string, name
   const reply = (await client.getThread(thread.id)).messages.find((message) => message.role === "assistant")!;
   return client.uploadAttachment(thread.id, new Blob([html], { type }), name, reply.id);
 }
+
+describe("app folders that change during a write", () => {
+  /** Apps on their own store, with a hook that runs while a write holds the app's folder open. */
+  function setup(duringWrite: (folder: string) => void) {
+    const root = mkdtempSync(join(tmpdir(), "skishes-app-race-"));
+    const workspace = join(root, "agent", "workspace");
+    const outside = join(root, "outside");
+    mkdirSync(workspace, { recursive: true });
+    mkdirSync(outside);
+    writeFileSync(join(outside, "index.html"), "precious");
+    const store = new Store(join(root, "skishes.db"));
+    const apps = new Apps(store, new EventBus(), { duringWrite });
+    const agent = { id: "default", personId: "default", workspace };
+    writeApp(workspace, "budget", BUDGET_1);
+    apps.snapshot(agent, "Build a budget");
+    writeApp(workspace, "budget", BUDGET_2);
+    apps.snapshot(agent, "Make it blue");
+    return { root, workspace, outside, apps, agent, close: () => { store.close(); rmSync(root, { recursive: true, force: true }); } };
+  }
+
+  test("a folder swapped for a link during a restore cannot move the page outside the workspace", () => {
+    let outside = "";
+    const host = setup((folder) => {
+      renameSync(folder, `${folder}-moved`);
+      symlinkSync(outside, folder);
+    });
+    outside = host.outside;
+    try {
+      host.apps.restore(host.agent, "budget", 1);
+      expect(readFileSync(join(host.outside, "index.html"), "utf8")).toBe("precious");
+      // The page went into the folder that Skishes opened, wherever the agent moved it.
+      expect(readFileSync(join(host.workspace, "apps", "budget-moved", "index.html"), "utf8")).toBe(BUDGET_1);
+    } finally {
+      host.close();
+    }
+  });
+
+  test("a link put in the page's place is refused, and the file that it names is unchanged", () => {
+    let outside = "";
+    const host = setup((folder) => {
+      unlinkSync(join(folder, "index.html"));
+      symlinkSync(join(outside, "index.html"), join(folder, "index.html"));
+    });
+    outside = host.outside;
+    try {
+      expect(() => host.apps.restore(host.agent, "budget", 1)).toThrow(AppError);
+      expect(readFileSync(join(host.outside, "index.html"), "utf8")).toBe("precious");
+      expect(lstatSync(join(host.workspace, "apps", "budget", "index.html")).isSymbolicLink()).toBe(true);
+      // No temporary file is left beside the workspace.
+      expect(readdirSync(join(host.root, "agent"))).toEqual(["workspace"]);
+    } finally {
+      host.close();
+    }
+  });
+
+  test("a page that the agent deletes during a restore is written again", () => {
+    const host = setup((folder) => unlinkSync(join(folder, "index.html")));
+    try {
+      expect(host.apps.restore(host.agent, "budget", 1)).toMatchObject({ slug: "budget", version: 3 });
+      expect(readFileSync(join(host.workspace, "apps", "budget", "index.html"), "utf8")).toBe(BUDGET_1);
+    } finally {
+      host.close();
+    }
+  });
+
+  test("a folder put in the page's place is refused", () => {
+    const host = setup((folder) => {
+      unlinkSync(join(folder, "index.html"));
+      mkdirSync(join(folder, "index.html"));
+    });
+    try {
+      expect(() => host.apps.restore(host.agent, "budget", 1)).toThrow(AppError);
+    } finally {
+      host.close();
+    }
+  });
+});
 
 describe("editing apps", () => {
   test("a thread about an app keeps its slug, and its turns tell the agent where the app is", async () => {

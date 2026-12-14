@@ -42,7 +42,7 @@ test("other systems run scheduled scripts only when the owner opts in", () => {
 });
 
 test("an agent's Linux sandbox exposes the proxy and keeps its own network namespace", () => {
-  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/skishes-turn-1", writable: ["/media/photos"], readable: ["/s/skills"], network: false };
+  const paths = { workspace: "/s/agents/a/workspace", home: "/s/agents/a/home", temp: "/tmp/skishes-turn-1", writable: ["/media/photos"], readable: ["/s/skills"], network: false, hostCommands: false };
   const offline = bubblewrapShellCommand("/usr/bin/bwrap", paths, paths.workspace, "ls");
   const pairs = (flag: string) => offline.flatMap((value, index) => (value === flag ? [`${offline[index + 1]} -> ${offline[index + 2]}`] : []));
 
@@ -90,7 +90,7 @@ test.if(process.platform === "darwin")("the proxy reserves its port on both macO
 
 const runner = resolveScriptRunner();
 test.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")(
-  "a local service stays offline in the sandbox and works with an explicit full access grant",
+  "a local service stays out of reach in the sandbox, and host access follows the agent's grant and network setting",
   async () => {
     const root = mkdtempSync(join(tmpdir(), "skishes-egress-test-"));
     const workspace = join(root, "workspace");
@@ -102,8 +102,9 @@ test.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")(
       return new Response("fixture");
     } });
     const online = new AgentShell(runner, { workspace, home, writable: [], network: true });
-    const offline = new AgentShell(runner, { workspace, home, writable: [], network: false }, { fullAccess: true, lan: [] });
-    const full = new AgentShell(runner, { workspace, home, writable: [], network: true }, { fullAccess: true, lan: [] });
+    const offline = new AgentShell(runner, { workspace, home, writable: [], network: false });
+    const hostOffline = new AgentShell(runner, { workspace, home, writable: [], network: false, hostCommands: true });
+    const host = new AgentShell(runner, { workspace, home, writable: [], network: true, hostCommands: true });
     const options = { signal: new AbortController().signal, timeoutMs: 5000 };
     try {
       const direct = await online.run(`curl -sS --noproxy '*' --max-time 2 http://127.0.0.1:${local.port}`, options);
@@ -111,13 +112,16 @@ test.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")(
       const throughProxy = await online.run(`curl -sS --max-time 2 http://127.0.0.1:${local.port}`, options);
       expect(throughProxy).toMatchObject({ exitCode: 0, output: "That network destination is outside this agent's access." });
       expect((await offline.run(`curl -sS --max-time 2 http://127.0.0.1:${local.port}`, options)).exitCode).not.toBe(0);
+      // Host access with networking off reaches the host's files but not the network.
+      const users = process.platform === "darwin" ? "/Users" : "/home";
+      expect((await offline.run(`ls ${users} >/dev/null`, options)).exitCode).not.toBe(0);
+      expect((await hostOffline.run(`ls ${users} >/dev/null`, options)).exitCode).toBe(0);
+      expect((await hostOffline.run(`curl -sS --noproxy '*' --max-time 2 http://127.0.0.1:${local.port}`, options)).exitCode).not.toBe(0);
       expect(requests).toBe(0);
-      expect(await full.run(`curl -fsS --max-time 2 http://127.0.0.1:${local.port}`, options)).toMatchObject({ exitCode: 0, output: "fixture" });
+      expect(await host.run(`curl -fsS --max-time 2 http://127.0.0.1:${local.port}`, options)).toMatchObject({ exitCode: 0, output: "fixture" });
       expect(requests).toBe(1);
     } finally {
-      online.close();
-      offline.close();
-      full.close();
+      for (const shell of [online, offline, hostOffline, host]) shell.close();
       await local.stop(true);
       rmSync(root, { recursive: true, force: true });
     }

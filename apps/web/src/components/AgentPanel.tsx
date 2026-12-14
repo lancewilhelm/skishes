@@ -1,4 +1,4 @@
-import { randomAvatar, type AgentAvatar as Avatar, type AgentSummary } from "@skishes/protocol";
+import { accessRows, randomAvatar, type AgentAvatar as Avatar, type AgentSummary } from "@skishes/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   type AgentPanelSection,
@@ -372,7 +372,7 @@ function AgentProfileForm({
               to change this here.
             </p>
           )}
-          {agent && <AccessSummary agent={agent} />}
+          {agent && <AccessSummary agent={agent} isOwner={auth?.person?.role !== "member"} />}
         </details>
         {clearError && <p className="field-note error" role="alert">{clearError}</p>}
       </div>
@@ -398,15 +398,32 @@ function AgentProfileForm({
   );
 }
 
-function AccessSummary({ agent }: { agent: AgentSummary }) {
-  const folders = agent.writableFolders.length ? agent.writableFolders.join(", ") : "None";
+function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boolean }) {
   return (
     <>
-      <dl>
-        <dt>Extra writable folders</dt>
-        <dd>{folders}</dd>
+      <p className="field-note">What this Skish&apos;s commands can reach now:</p>
+      <dl className="access-rows">
+        {accessRows(agent.access).map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
       </dl>
-      <p className="field-note">Set extra folders in the Skish’s <code>agent.json</code> file.</p>
+      <p className="field-note">
+        {isOwner ? (
+          <>
+            Choose which Skishes may run commands on the host in{" "}
+            <button type="button" className="link" onClick={() => openSettings({ section: "hostAccess" })}>
+              Settings → Host access
+            </button>
+            .
+          </>
+        ) : (
+          "Only the host owner can let a Skish run commands on the host."
+        )}{" "}
+        Set extra folders in the Skish’s <code>agent.json</code> file.
+      </p>
     </>
   );
 }

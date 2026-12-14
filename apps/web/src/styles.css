@@ -4094,6 +4094,50 @@ button.link {
   margin: 0;
 }
 
+/* Effective access: labeled rows in the agent panel and in Settings → Host access. */
+dl.access-rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+dl.access-rows > div {
+  display: contents;
+}
+
+dl.access-rows dt {
+  color: var(--muted);
+}
+
+dl.access-rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.host-access-person h4 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.host-access-row {
+  align-items: flex-start;
+}
+
+.host-access-row .secret-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-access-row .connection-switch {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .spacer {
   flex: 1;
 }

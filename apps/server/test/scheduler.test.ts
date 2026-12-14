@@ -273,6 +273,32 @@ describe("script limits", () => {
     await expectStopped(workspace);
   }, 15_000);
 
+  // A daemon-like child forks, leaves the script's group and session with setsid(), and counts
+  // in `beat`. The process group kill alone does not reach it.
+  const DETACHED_CHILD =
+    `perl -MPOSIX -e 'if (fork) { select undef, undef, undef, 0.02 until -e "beat"; exit } ` +
+    `POSIX::setsid(); for (my $i = 0;; $i++) { open my $h, ">", "beat.tmp"; print $h $i; close $h; rename "beat.tmp", "beat"; select undef, undef, undef, 0.03 }'`;
+
+  test.if(CONFINED)("a process that a script detaches from its session stops when the script ends", async () => {
+    const { client, workspace } = startSchedulerApp();
+    const task = await client.createScheduledTask("default", { name: "Detached check", script: DETACHED_CHILD, schedule });
+
+    const run = await client.runScheduledTask(task.id);
+
+    expect(run.task.lastRunStatus).toBe("complete");
+    await expectStopped(workspace);
+  }, 15_000);
+
+  test.if(CONFINED)("a timeout stops a process that the script detached from its session", async () => {
+    const { client, workspace } = startSchedulerApp({ scriptTimeoutMs: 800 });
+    const task = await client.createScheduledTask("default", { name: "Detached hang", script: `${DETACHED_CHILD}; sleep 30`, schedule });
+
+    const run = await client.runScheduledTask(task.id);
+
+    expect(run.task.lastRunError).toContain("timed out");
+    await expectStopped(workspace);
+  }, 15_000);
+
   test("retained output stays small while a script prints a lot", async () => {
     const { app, client, codex } = startSchedulerApp();
     const warmUp = await client.createScheduledTask("default", { name: "Warm up", script: "true", schedule });

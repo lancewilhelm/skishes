@@ -56,6 +56,7 @@ import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { ConfettiLab } from "./ConfettiLab.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
+import { HostAccessPane } from "./HostAccessPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
 import { SkillsPane } from "./SkillsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
@@ -79,6 +80,7 @@ const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconNa
   { id: "labs", label: "Labs", icon: "flask" },
   { id: "conversations", label: "Conversations", icon: "chat", owner: true },
   { id: "people", label: "People", icon: "users", owner: true },
+  { id: "hostAccess", label: "Host access", icon: "shield", owner: true },
   { id: "updates", label: "Updates", icon: "download", owner: true },
   { id: "logs", label: "Logs", icon: "logs", owner: true },
   { id: "account", label: "Account", icon: "user" },
@@ -137,6 +139,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
             {activeSection === "labs" && <LabsPane isOwner={isOwner} />}
             {activeSection === "people" && isOwner && <PeoplePane />}
+            {activeSection === "hostAccess" && isOwner && <HostAccessPane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "logs" && isOwner && <LogsPane />}
             {activeSection === "conversations" && isOwner && <ConversationsPane />}

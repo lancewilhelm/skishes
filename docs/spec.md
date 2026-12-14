@@ -129,10 +129,11 @@ built files, and the host serves them itself (`apps/server/src/web-assets.ts`):
 ├─ backups/before-<version>/ the database as it was before each update
 ├─ auth/                    ChatGPT sign-in and API provider settings
 ├─ logs/                    the host log (host.jsonl) and the service's output (skishes.log)
+├─ runs/                    marker files that tie each running command to its processes
 └─ people/<person-id>/
    ├─ skills/<name>/        the person's skill library; agents read it, and change it with skill_manage
    └─ agents/<agent-id>/
-      ├─ agent.json         settings; outside the sandbox, edited via Skishes or `update_my_profile`
+      ├─ agent.json         settings, including the owner's host access grant; outside the sandbox
       ├─ AGENTS.md          instructions; outside the sandbox, edited via Skishes or `update_my_profile`
       ├─ avatar.<ext>       the agent's uploaded picture, if it has one
       └─ workspace/         the agent's working folder: notes, scripts, outputs
@@ -430,7 +431,17 @@ its current state, including progress from a turn that is still running.
   edits within the approved destination and operation.
 - The host listens on loopback by default. Remote access requires a password and
   an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
-- Commands run in Skishes' sandbox. The agent's settings and instructions sit outside
+- **Process cleanup.** When a command or a scheduled script finishes, times out, or is
+  stopped, Skishes stops every process that belongs to that run, including ones that
+  left its process group or session. It stops a process only with evidence that the
+  process belongs to the run: on Linux, bubblewrap's process namespace for sandboxed
+  commands and a run-scoped `SKISHES_RUN` environment mark for host commands; on macOS, a
+  run-scoped pair of marker files in the run's sandbox profile, which Skishes reads with
+  `sandbox_check`. At startup and at shutdown, the host stops what its earlier runs left
+  behind, using the same evidence for its own folder. It leaves every other process
+  alone. On macOS, a host command with networking on runs without a sandbox, so only its
+  process group ties its processes to the run.
+- Commands run in Skishes' sandbox unless the host owner gave the agent host access. The agent's settings and instructions sit outside
   the workspace so that shell commands and file tools cannot alter `agent.json` (which
   holds `writableFolders`) or corrupt settings. An agent with `self_profile` enabled can
   change its own profile fields through Skishes' validated `update_my_profile` tool;
@@ -998,9 +1009,16 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    routes their commands through a proxy that allows public internet access and
    blocks private, loopback, and host interface addresses. A signed-in person can take
    their agent's commands offline in **Profile → Access**. The host owner can grant a
-   private address and port through `command-access.json` in a person's folder. The
-   owner can also grant full command access there after reviewing its effect. An agent
-   with full access runs commands as the host user whenever its network is on.
+   private address and port through `command-access.json` in a person's folder. In
+   **Settings → Host access**, the host owner can let a chosen agent run commands
+   directly on the host as the host user. Host access and networking are separate: an
+   agent with host access and networking off runs host commands in a sandbox that only
+   blocks the network. Only a signed-in host owner can change host access. An agent
+   cannot change it in chat, give it to an agent that it creates, or pass it to a
+   coworker, and a scheduled run uses the agent's access at the time of the run. The
+   agent's **Access** section and approval cards that change networking show the
+   effective access: where commands run, what network they reach, and which folders they
+   can change.
 6. **More providers.** Done. The host owner can configure OpenAI, Anthropic, and OpenRouter
    API keys and an OpenAI-compatible local model server under **Settings → Providers**.
    They use the same Skishes loop for streaming, history, and tool calls. Skishes sends keys to
@@ -1718,9 +1736,11 @@ These ideas have no assigned slice or release date.
 
 ## Known gaps
 
-- In Skishes' own loop on macOS, a command that starts a process in a new session (such as
-  `setsid` or a daemon) can leave that process running after the command ends. On Linux,
-  bubblewrap's process namespace stops it.
+- On macOS, a host command with networking on runs without a sandbox, so a process that
+  it moves to a new session (such as with `setsid` or a daemon) can outlive it. Sandboxed
+  commands, offline host commands, and scheduled scripts do not have this gap.
+- Nothing yet keeps an owner-approved service running after the command that started it.
+  Milestone 7 covers persistent services.
 - Claude Subscription needs Claude Code on the host. Setup on a fresh headless server
   still needs testing.
 

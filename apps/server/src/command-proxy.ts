@@ -3,8 +3,8 @@ import { createServer, request, type IncomingHttpHeaders } from "node:http";
 import { BlockList, connect, createServer as createTcpServer, isIP, type Server, type Socket } from "node:net";
 import { networkInterfaces } from "node:os";
 
+/** A person's grants for proxied commands. Host access is a separate grant on each agent. */
 export interface CommandAccess {
-  fullAccess: boolean;
   lan: readonly string[];
 }
 

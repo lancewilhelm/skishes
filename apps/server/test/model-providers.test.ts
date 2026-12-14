@@ -34,7 +34,7 @@ function turnRequest(overrides: Partial<TurnRequest> & Pick<TurnRequest, "input"
     model: null,
     effort: null,
     fast: false,
-    access: { network: false, writableFolders: [] },
+    access: { hostCommands: false, network: false, writableFolders: [] },
     signal: new AbortController().signal,
     emit: () => {},
     ...overrides,
@@ -556,7 +556,7 @@ test("API providers retry transient 529 and rate-limit 429, skip retries on quot
   const anthropicLoop = new ChatGptLoopAdapter({ provider: anthropic, history: store, sleep: instantSleep });
   const turnReq = (overrides: Partial<TurnRequest> = {}): TurnRequest => ({
     sessionId: null, input: "Hi", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
+    access: { hostCommands: false, network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
     ...overrides,
   });
   expect(await anthropicLoop.runTurn(turnReq())).toMatchObject({ status: "completed" });
@@ -705,7 +705,7 @@ test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_detail
   const firstEvents: HarnessEvent[] = [];
   const req = (sessionId: string | null, input: string, emit: (e: HarnessEvent) => void = () => {}): TurnRequest => ({
     sessionId, input, cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { network: false, writableFolders: [] }, signal: new AbortController().signal, emit,
+    access: { hostCommands: false, network: false, writableFolders: [] }, signal: new AbortController().signal, emit,
   });
   expect((await anthropicLoop.runTurn(req(null, "Turn 1", (e) => firstEvents.push(e)))).status).toBe("completed");
   const anthropicSession = firstEvents.find((e) => e.type === "session")!.sessionId;
@@ -1015,7 +1015,7 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
         model: null,
         effort: null,
         fast: false,
-        access: { network: false, writableFolders: [] },
+        access: { hostCommands: false, network: false, writableFolders: [] },
         signal: new AbortController().signal,
         emit: () => {},
       })
@@ -1121,7 +1121,7 @@ test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing ea
     model: null,
     effort: null,
     fast: false,
-    access: { network: false, writableFolders: [] },
+    access: { hostCommands: false, network: false, writableFolders: [] },
     signal: new AbortController().signal,
     emit: () => {},
   });

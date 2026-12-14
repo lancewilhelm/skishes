@@ -34,7 +34,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const coreTools = SKISHES_TOOL_CATALOG.filter((tool) => !tool.integration);
   const integrationTools = SKISHES_TOOL_CATALOG.filter((tool) => Boolean(tool.integration));
   const hasCustom = SKISHES_TOOL_CATALOG.some((tool) => agent.tools[tool.id] !== tool.defaultEnabled);
-  const builtIn = builtInToolsForAgent(agent);
+  const builtIn = builtInToolsForAgent({ ...agent, hostCommands: agent.access.commands === "host" });
   const google = integrations?.google ?? null;
   const chatGptUnavailable =
     harnesses.length > 0 && !harnesses.some((harness) => harness.id === "chatgpt" && harness.ready);

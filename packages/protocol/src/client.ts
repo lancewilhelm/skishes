@@ -8,6 +8,7 @@ import type {
   AgentInput,
   AgentMemorySnapshot,
   AgentSummary,
+  HostAccessEntry,
   ApiErrorBody,
   AppSource,
   AppSummary,
@@ -239,6 +240,16 @@ export class SkishesClient {
 
   listPeople(): Promise<PersonSummary[]> {
     return this.request("GET", "/api/people");
+  }
+
+  /** Every person's agents and where their commands run. The host owner only. */
+  listHostAccess(): Promise<HostAccessEntry[]> {
+    return this.request("GET", "/api/host-access");
+  }
+
+  /** Lets one agent run commands directly on the host, or takes that away. The host owner only. */
+  setHostAccess(personId: string, agentId: string, enabled: boolean): Promise<HostAccessEntry> {
+    return this.request("PUT", `/api/host-access/${encodeURIComponent(personId)}/${encodeURIComponent(agentId)}`, { enabled });
   }
 
   setMcpPersonEnabled(personId: string, enabled: boolean): Promise<{ enabled: boolean }> {

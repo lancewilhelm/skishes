@@ -88,6 +88,15 @@ export function bubblewrapShellCommand(
   ];
 }
 
+/**
+ * The command that runs a host command without network on Linux: the host's own root, files,
+ * and processes, in a new network namespace that has only loopback. The command dies with
+ * Skishes.
+ */
+export function bubblewrapHostOfflineCommand(bwrap: string, cwd: string, command: string): string[] {
+  return [bwrap, "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--chdir", cwd, "--", "/bin/sh", "-c", command];
+}
+
 /** A computer has its own filesystem, process, and network namespaces. Chromium sets up
  * a nested user namespace for its renderer sandbox. No Skishes data is mounted except the
  * agent's computer profile and the sockets used to drive and watch the browser.

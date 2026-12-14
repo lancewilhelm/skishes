@@ -1,6 +1,12 @@
 import type { ShellPaths } from "./agent-shell.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
+/** Seatbelt rules that mark a run's processes (see run-scope.ts), added at the end of a profile. */
+export interface SeatbeltMarks {
+  rules: string;
+  params: string[];
+}
+
 // Paths supplied by the host are bound as parameters, never interpolated as policy text.
 // dyld-support is the OS profile for loading system executables and shared libraries.
 const PROFILE = `
@@ -34,7 +40,7 @@ export const MAC_SCRIPT_PATH = [
 ];
 
 /** The command that runs a script under Apple's sandbox. */
-export function macSandboxCommand(paths: ConfinedPaths, script: string): string[] {
+export function macSandboxCommand(paths: ConfinedPaths, script: string, marks?: SeatbeltMarks): string[] {
   const params = {
     WORKSPACE: paths.workspace,
     RUNTIME: paths.runtime,
@@ -43,7 +49,7 @@ export function macSandboxCommand(paths: ConfinedPaths, script: string): string[
     SOCKET: paths.socket,
   };
   const bindings = Object.entries(params).flatMap(([key, value]) => ["-D", `${key}=${value}`]);
-  return ["/usr/bin/sandbox-exec", ...bindings, "-p", PROFILE, "/bin/sh", "-c", script];
+  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", PROFILE + (marks?.rules ?? ""), "/bin/sh", "-c", script];
 }
 
 /**
@@ -70,7 +76,7 @@ const SHELL_PROFILE = `
 `;
 
 /** The command that runs one of an agent's own commands under Apple's sandbox. */
-export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: number): string[] {
+export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: number, marks?: SeatbeltMarks): string[] {
   const folders = [paths.workspace, paths.home, paths.temp, ...paths.writable];
   const names = folders.map((_, index) => `F${index}`);
   const policy =
@@ -87,5 +93,23 @@ export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: 
     ...folders.flatMap((folder, index) => ["-D", `${names[index]}=${folder}`]),
     ...paths.readable.flatMap((folder, index) => ["-D", `${readable[index]}=${folder}`]),
   ];
-  return ["/usr/bin/sandbox-exec", ...bindings, "-p", policyWithReads, "/bin/sh", "-c", command];
+  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", policyWithReads + (marks?.rules ?? ""), "/bin/sh", "-c", command];
+}
+
+/**
+ * A profile for an agent with host access whose network is off: everything that the host user
+ * may do, except network connections other than local sockets. Tools that start their own
+ * sandbox, such as Homebrew's build sandbox, fail inside it, because macOS does not nest them.
+ */
+const HOST_OFFLINE_PROFILE = `
+(version 1)
+(allow default)
+(deny network-outbound (remote ip))
+(deny network-inbound (local ip))
+(deny network-bind (local ip))
+`;
+
+/** The command that runs a host command without network on macOS. */
+export function macHostOfflineCommand(command: string, marks?: SeatbeltMarks): string[] {
+  return ["/usr/bin/sandbox-exec", ...(marks?.params ?? []), "-p", HOST_OFFLINE_PROFILE + (marks?.rules ?? ""), "/bin/sh", "-c", command];
 }
