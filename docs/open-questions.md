@@ -171,17 +171,6 @@ unattended, with a log and a daily cap; or an approval card that the task waits 
 **What settles it.** A household use case that needs it, and a design for what happens when
 nobody can approve a call, which the scheduling review asked for.
 
-## Should the Google sign-in be bound to the person who started it?
-
-**Why it matters.** The MCP OAuth callback now saves a sign-in only when the browser is signed
-in to Skishes as the person who started it. The Gmail and Calendar callback
-(`/api/plugins/gmail/callback`) still trusts its state alone, so a sign-in link that one
-household member sends to another could connect the second person's Google account to the
-first person's Skishes account.
-
-**What settles it.** Applying the same check to the Google callback, with a test like the MCP
-one. It was left out of the MCP change to keep that change to MCP.
-
 ## Should Skishes publish an OAuth client metadata document for MCP servers?
 
 **Why it matters.** The 2026-07-28 MCP spec deprecates dynamic client registration and says

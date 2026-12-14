@@ -50,6 +50,10 @@ function createFakeGoogle() {
     releaseHeld(res: Response) {
       held.shift()!.release(res);
     },
+    /** How many token requests Google answered. */
+    get tokenRequests() {
+      return tokenCount;
+    },
   };
 }
 
@@ -73,7 +77,7 @@ function stateOf(url: string): string {
 
 async function connect(account: GoogleAccount): Promise<void> {
   const { url } = account.startConnect(["gmail"]);
-  await account.handleCallback({ code: "code", state: stateOf(url) });
+  await account.handleCallback({ code: "code", state: stateOf(url), signedIn: "default" });
 }
 
 /**
@@ -91,6 +95,21 @@ async function heldRefresh() {
   return { ...context, request };
 }
 
+describe("Google sign-in callback", () => {
+  test("only the person who started a sign-in can finish it, and any other attempt uses it up", async () => {
+    for (const signedIn of [null, "someone-else"]) {
+      const { account, google, secrets } = setup();
+      const { url } = account.startConnect(["gmail"]);
+      await expect(account.handleCallback({ code: "code", state: stateOf(url), signedIn })).rejects.toThrow(/signed in to Skishes as the person/);
+      // The right person cannot finish it afterwards either, so a replay saves nothing.
+      await expect(account.handleCallback({ code: "code", state: stateOf(url), signedIn: "default" })).rejects.toThrow(/expired/);
+      expect(google.tokenRequests).toBe(0);
+      expect(secrets.getValue("gmail.oauth_tokens")).toBeNull();
+      expect(account.getStatus().connected).toBe(false);
+    }
+  });
+});
+
 describe("Gmail disconnect with requests in flight", () => {
   test("disconnect invalidates a sign-in that has not returned yet", async () => {
     const { account } = setup();
@@ -98,7 +117,7 @@ describe("Gmail disconnect with requests in flight", () => {
 
     account.disconnect();
 
-    await expect(account.handleCallback({ code: "code", state: stateOf(url) })).rejects.toThrow(/expired/);
+    await expect(account.handleCallback({ code: "code", state: stateOf(url), signedIn: "default" })).rejects.toThrow(/expired/);
     expect(account.getStatus().connected).toBe(false);
   });
 
@@ -106,7 +125,7 @@ describe("Gmail disconnect with requests in flight", () => {
     const { account, google } = setup();
     const { url } = account.startConnect(["gmail"]);
     google.holdNextTokenRequest();
-    const callback = account.handleCallback({ code: "code", state: stateOf(url) });
+    const callback = account.handleCallback({ code: "code", state: stateOf(url), signedIn: "default" });
     expect(await google.waitForHeld()).toBe("authorization_code");
 
     account.disconnect();

@@ -1034,6 +1034,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const url = new URL(req.url);
         try {
           const result = await options.google.handleCallback({
+            // The browser that returns must be signed in as the person who started the sign-in.
+            signedIn: options.auth.authenticate(req)?.person.id ?? null,
             code: url.searchParams.get("code"),
             state: url.searchParams.get("state"),
             error: url.searchParams.get("error"),

@@ -442,9 +442,20 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
       clientId: "test-household-oauth-id-1234",
       clientSecret: "test-household-oauth-sec-9876",
     });
+    // Google sends the person's own browser back, so the callback carries that browser's session.
+    const finishGoogle = (browser: ReturnType<typeof browserClient>, code: string, start: { url: string }) =>
+      fetch(`${url}/api/plugins/gmail/callback?code=${code}&state=${encodeURIComponent(new URL(start.url).searchParams.get("state")!)}`, {
+        headers: { cookie: [...browser.cookies].map(([name, value]) => `${name}=${value}`).join("; ") },
+      });
+
+    // A sign-in link that the owner started cannot connect Google for the owner from Alex's browser.
+    const stolen = await owner.client.startGoogleConnect();
+    expect(await (await finishGoogle(alex, "code-alex", stolen)).text()).toContain("signed in to Skishes as the person");
+    expect((await owner.client.getIntegrations()).google.connected).toBe(false);
+    expect((await alex.client.getIntegrations()).google.connected).toBe(false);
+
     const ownerStart = await owner.client.startGoogleConnect();
-    const ownerState = new URL(ownerStart.url).searchParams.get("state")!;
-    await fetch(`${url}/api/plugins/gmail/callback?code=code-owner&state=${encodeURIComponent(ownerState)}`);
+    await finishGoogle(owner, "code-owner", ownerStart);
 
     expect((await owner.client.getIntegrations()).google).toMatchObject({
       configured: true,
@@ -465,8 +476,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
 
     // Alex connects their own Gmail using the shared household OAuth client.
     const alexStart = await alex.client.startGoogleConnect();
-    const alexState = new URL(alexStart.url).searchParams.get("state")!;
-    await fetch(`${url}/api/plugins/gmail/callback?code=code-alex&state=${encodeURIComponent(alexState)}`);
+    await finishGoogle(alex, "code-alex", alexStart);
 
     expect((await alex.client.getIntegrations()).google).toMatchObject({
       connected: true,

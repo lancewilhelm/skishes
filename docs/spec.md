@@ -238,7 +238,7 @@ needs. Its saved connections and grants work once the owner activates it. See
   then lost its connection, timed out, or was cancelled fails with "the outcome is unknown".
   The agent is told that the call may have run and not to retry on its own. The next approval
   card for that tool in the same conversation says that an earlier attempt may have run
-  (Skishes remembers this in memory, so a restart forgets it). A JSON-RPC error from the
+  (Skishes saves the 200 newest of these in its host settings, so a restart keeps them). A JSON-RPC error from the
   server is the server's answer: the agent sees the server's message, and Skishes does not
   repeat the call.
 - **New credentials drain the old session.** When a connection's token or headers change,

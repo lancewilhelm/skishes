@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Save "may have run" warnings, and bind the Google sign-in to the person
+
+**The warning that an MCP call may have run now survives a restart.** When an approved MCP
+call reaches the server and Skishes gets no answer, the next approval card for that tool in
+the same conversation says that the earlier attempt may have run. Skishes kept that note in
+memory, so a restart dropped it, and the person could approve a repeat without the warning.
+The 200 newest notes now live in `host_settings`, which needs no schema change. A fresh
+approval was always required, so this changes only what the card says.
+
+**The Gmail and Calendar sign-in is bound to the person who started it.** Like the MCP
+callback, `/api/plugins/gmail/callback` now saves a sign-in only when the returning browser is
+signed in to Skishes as the person who started it. Any other browser uses the sign-in up
+before Skishes exchanges the code, so a sign-in link that one household member sends to
+another can no longer connect the second person's Google account to the first person. On a
+host without a password, a local browser counts as the owner, as everywhere else.
+
+**AGENTS.md now names MCP connections.** Its network rule listed two exceptions. The
+2026-12-14 MCP entry explains why connections to servers that a person configured are not a
+third, but the rules file did not say so, so a future change could read MCP as a violation.
+
 ## 2026-12-14. Steer or queue messages sent during an answer, and keep return for new lines on phones
 
 **A message sent during an answer steers it by default, and a person can choose a queue

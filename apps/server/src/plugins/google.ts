@@ -271,11 +271,17 @@ export class GoogleAccount {
   }
 
   /** Handles Google's OAuth2 callback, exchanges the code for tokens, and stores them privately. */
+  /**
+   * Finishes a sign-in. `signedIn` is the person whose Skishes session the returning browser
+   * carries. Only the person who started the sign-in can finish it. Any other caller uses the
+   * sign-in up, so that a stolen or replayed callback saves nothing.
+   */
   async handleCallback(params: {
     code?: string | null;
     state?: string | null;
     error?: string | null;
     errorDescription?: string | null;
+    signedIn: string | null;
   }): Promise<{ email: string | null; services: GoogleServiceId[] }> {
     this.pruneStates();
     if (params.error) {
@@ -292,6 +298,12 @@ export class GoogleAccount {
       throw new ChatError(400, "That Google sign-in session expired or was already used. Start connecting again.");
     }
     this.pendingStates.delete(state);
+    if (params.signedIn !== pending.personId) {
+      throw new ChatError(
+        403,
+        "Open the Google sign-in in a browser that is signed in to Skishes as the person who started it. Start connecting again.",
+      );
+    }
 
     const personId = pending.personId;
     const { clientId, clientSecret } = this.resolveClientCredentials(personId);

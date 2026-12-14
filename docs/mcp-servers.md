@@ -100,7 +100,8 @@ so Skishes does not send the call again on its own. The agent is told that the o
 unknown and that it should tell you.
 
 If the agent asks to run the same tool again in that conversation, the approval card says
-that an earlier attempt reached the server and may have run. Approve it only if running it
+that an earlier attempt reached the server and may have run, even after Skishes restarts.
+Approve it only if running it
 twice is safe, such as a search. Check the service first for anything that changes data,
 such as a payment or a sent message.
 
