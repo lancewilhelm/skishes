@@ -143,6 +143,17 @@ function marker(path: string): string {
  */
 function stopMatching(match: (pid: number) => boolean): number {
   const signaled = new Set<number>();
+  try {
+    sweepPasses(match, signaled);
+  } catch (error) {
+    // Cleanup must never keep the host from starting or turn a finished command into an error.
+    // The macOS calls are not a documented API, so a failure there lands in the host log instead.
+    console.error("Skishes could not look for processes that a run left behind:", error);
+  }
+  return signaled.size;
+}
+
+function sweepPasses(match: (pid: number) => boolean, signaled: Set<number>): void {
   for (let pass = 0; pass < 20; pass++) {
     let fresh = 0;
     for (const pid of livePids()) {
@@ -160,7 +171,6 @@ function stopMatching(match: (pid: number) => boolean): number {
     if (fresh === 0) break;
     Bun.sleepSync(5);
   }
-  return signaled.size;
 }
 
 function livePids(): Iterable<number> {

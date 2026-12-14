@@ -422,7 +422,9 @@ Host access**](deployment.md#host-access). An agent cannot turn host access on f
 or for an agent that it creates, and a coworker that it messages keeps its own access.
 
 Each command's processes end when the command ends, including ones that it starts in the
-background. A long-running service needs its own setup outside Skishes for now.
+background. A long-running service needs its own setup outside Skishes for now, such as a
+systemd user service or a launchd agent. The service manager starts those processes itself,
+so they carry no mark of the command and keep running.
 
 The host owner can set `network`, `writableFolders`, and `hostAccess` in `agent.json`.
 
