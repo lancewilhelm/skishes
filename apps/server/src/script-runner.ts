@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { LEGACY, withLegacyScriptEnv } from "./legacy.ts";
 import { join } from "node:path";
 import { bubblewrapCommand, LINUX_SCRIPT_PATH, probeBubblewrap, type BubblewrapProbe } from "./linux-script-runner.ts";
@@ -60,6 +60,8 @@ export interface ConfinedPaths {
   temp: string;
   /** The Unix socket that answers `skishes tool` calls for this run. */
   socket: string;
+  /** The agent's read-only folders, which the script may read but not change. */
+  readable: string[];
 }
 
 type HandleMessage = McpServer["handleMessage"];
@@ -94,6 +96,8 @@ export async function startConfinedScript(
     personId: string;
     agentId: string;
     script: string;
+    /** The agent's read-only grants. Scripts get no writable grants. */
+    readOnlyFolders: readonly string[];
     token: string;
     handleMessage: HandleMessage;
     /** Rules that mark the script's processes on macOS, so that Skishes can stop each one. */
@@ -151,7 +155,7 @@ export async function startConfinedScript(
         }
       },
     });
-    const paths: ConfinedPaths = { workspace, runtime, run: runDir, temp, socket };
+    const paths: ConfinedPaths = { workspace, runtime, run: runDir, temp, socket, readable: existingFolders(input.readOnlyFolders) };
     const mac = runner.kind === "mac-sandbox";
     return {
       command: mac ? macSandboxCommand(paths, input.script, input.marks) : bubblewrapCommand(runner.bwrap, paths, input.script),
@@ -169,4 +173,19 @@ export async function startConfinedScript(
     await close();
     throw error;
   }
+}
+
+/**
+ * The read-only folders that still exist, as real paths. The agent does not load while a granted
+ * folder is missing, but a disk can go away after that. The script then runs without that
+ * folder, so it fails to read it as it would any missing path.
+ */
+function existingFolders(folders: readonly string[]): string[] {
+  return folders.flatMap((folder) => {
+    try {
+      return statSync(folder).isDirectory() ? [realpathSync(folder)] : [];
+    } catch {
+      return [];
+    }
+  });
 }

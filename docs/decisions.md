@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Let scheduled scripts read the agent's read-only folders
+
+**A scheduled script can read its agent's `readOnlyFolders`, and it gets none of the agent's
+`writableFolders`.** A quiet check, such as "is the sync service still making progress?", should
+run as a script without a model turn, by reading a health file in a granted folder. Before, a
+script saw only the agent's workspace, so the check needed the model. Scripts run without anyone
+watching, so they get read access only.
+
+- There is no switch for each task. The host owner already granted the folder to the agent, so
+  every scheduled script of that agent can read it. Agents still cannot grant folders to
+  themselves.
+- The sandbox uses the same rules as the agent's commands: a read rule in the Seatbelt profile
+  on macOS, and `--ro-bind` in bubblewrap on Linux. Because scripts get no writable grants, a
+  writable folder such as an `Inbox` inside a read-only vault stays read-only for scripts.
+- An agent with host access still runs its scheduled scripts in the sandbox, so its scripts
+  also read these folders and cannot change them. Its **Access** row describes its commands,
+  which are not protected, and stays true.
+- An agent whose granted folder is missing does not load, so its scripts do not run, as before.
+  If a folder goes away after the agent loads, the script runs without that folder and fails to
+  read it as it would any missing path. Whether such an agent should load at all stays an open
+  question.
+
 ## 2026-12-14. Run persistent services beside Skishes, and add read-only folder grants
 
 **A service that should keep running is the host owner's own launchd agent or systemd user

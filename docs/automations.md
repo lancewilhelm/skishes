@@ -177,6 +177,13 @@ workspace files, schedule, and integration grants.
   Skishes checks the agent's integration permissions on each call. Scripts can read
   their workspace and the runtime files needed by the command. The sandbox blocks
   direct connections to the web, LAN, and local Skishes web interface.
+- Scripts can also read the agent's [read-only folders](agents.md#read-only-folders), at
+  their usual paths, but cannot change them. They do not get the agent's writable folders,
+  so a writable `Inbox` inside a read-only vault is read-only for scripts. This holds for an
+  agent with host access too, because host access does not apply to scripts. A quiet check can
+  read a health file there without calling a model. In a script, `~` is the workspace, so
+  write the folder's full path, such as
+  `test -n "$(find /Users/you/Vaults/logs/last-sync -mmin -30)"`.
 - If Python is missing or the sandbox cannot start, check the task's last error in
   **Scheduled tasks**. Skishes records a failure. An integration check that needs Gmail
   should use `skishes tool gmail_search`. **Planned:** per-job network destinations.

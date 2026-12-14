@@ -453,7 +453,7 @@ export class Scheduler {
 
       if (start.kind === "fresh" && task.script) {
         record({ lastRunAt: now, lastRunThreadId: null, lastRunStatus: "running", lastRunError: null });
-        const outcome = await this.runWorkspaceScript(personId, agent.id, agent.workspace, task.id, task.script);
+        const outcome = await this.runWorkspaceScript(personId, agent, task.id, task.script);
         if (outcome.status !== "complete") {
           return finishWithoutThread(outcome.status, outcome.error, outcome.status);
         }
@@ -653,11 +653,11 @@ export class Scheduler {
 
   private async runWorkspaceScript(
     personId: string,
-    agentId: string,
-    workspace: string,
+    agent: Pick<Agent, "id" | "workspace" | "access">,
     taskId: string,
     script: string,
   ): Promise<ScriptOutcome> {
+    const { id: agentId, workspace } = agent;
     const runner = this.scriptRunner;
     if (runner.kind === "refused") return { status: "failed", error: runner.reason };
     let tokenHandle: { token: string; end: () => void } | null = null;
@@ -673,6 +673,7 @@ export class Scheduler {
         }
         confined = await startConfinedScript(runner, {
           workspace, skishesHome, personId, agentId, script,
+          readOnlyFolders: agent.access.readOnlyFolders ?? [],
           token: tokenHandle.token, handleMessage,
           ...(runner.kind === "mac-sandbox" ? { marks: scope.seatbelt() } : {}),
         });

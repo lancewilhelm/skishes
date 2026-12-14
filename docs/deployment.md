@@ -540,12 +540,13 @@ The service runs with your account's access. Agents see only what you grant in t
 }
 ```
 
-- `readOnlyFolders` lets the agent's commands and file tools read a folder, but not change it.
-  Start a vault here.
+- `readOnlyFolders` lets the agent's commands, file tools, and scheduled scripts read a folder,
+  but not change it. Start a vault here.
 - `writableFolders` lets the agent change a folder. Move the vault here only when you want the
   agent to edit it, because a remote device can change the same note at the same time. You can
   also grant one subfolder, such as `~/Vaults/Household/Inbox`, as writable inside a read-only
-  vault.
+  vault. Scheduled scripts never get writable folders, so for them that subfolder stays
+  read-only.
 - Neither list may overlap Skishes' data folder, and a read-only folder cannot sit inside a
   writable one. Each folder must exist. An agent whose folder is missing does not load, and it
   disappears from the list until the folder is back.
@@ -566,9 +567,21 @@ syncing. Check its progress too:
   the agent can read, and compare that time with how often it should change. A file that is
   older than a few intervals means the service is stuck.
 
-You can ask an agent with the folder granted to check it, or to read the log. Scheduled
-scripts cannot read granted folders yet, so a quiet scheduled check of the file needs the
-model for now.
+A scheduled script can do this check without a model, because scripts can read the agent's
+read-only folders. Suppose that the service touches `~/Vaults/logs/last-sync` each time it
+makes progress. Add a scheduled task to the agent with this **Workspace script** and no
+prompt, every 15 minutes:
+
+```sh
+test -n "$(find /Users/you/Vaults/logs/last-sync -mmin -30)"
+```
+
+In a script, `~` is the agent's workspace, so write the full path. The script fails when the
+file is older than 30 minutes or missing, and the agent's feed shows a notice when the check
+starts to fail and when it works again. A quiet check costs no AI tokens. To have the agent
+look into it, add a prompt and make the script print what it found only when something is
+wrong (see [Scheduled tasks](automations.md)). You can also ask an agent with the folder
+granted to check the file or read the log in a chat.
 
 ## Updating Skishes
 
