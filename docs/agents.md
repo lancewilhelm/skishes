@@ -223,6 +223,11 @@ unmounted disk, keeps the agent from loading until the folder is back. Read-only
 enforced only in Skishes' sandbox. An agent with host access can read and change every folder
 that the host user can, including these, and its **Access** row says so.
 
+The agent's [scheduled scripts](automations.md#calling-skishes-tools-from-scripts-skishes-tool)
+can read its read-only folders too, but they get none of its writable folders. In the example
+above, a script can read the vault and its `Inbox`, and it cannot change either. Host access
+does not apply to scripts, so this holds for an agent with host access too.
+
 ## Agent computers
 
 When the host owner has set up Agent computers in Labs, open your agent's **Tools**

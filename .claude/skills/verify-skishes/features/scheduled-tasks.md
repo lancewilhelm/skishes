@@ -51,7 +51,7 @@ Preconditions:
   - `$V browser select --role combobox --name "Interval unit" --value minutes`
   - `$V browser fill --role textbox --name "<script field>" --value "echo run >> runs.log; if [ ! -f seen ]; then touch seen; echo 'New mail: Your flight tomorrow (<run id>)'; fi"`,
     where `<script field>` is the field's whole accessible name, which includes its note:
-    `Workspace script (optional) Command that runs inside Skishes' workspace with access to skishes tool. Leave Prompt empty to run only the script, or include a Prompt to wake the agent only when the script prints output.`
+    `Workspace script (optional) Command that runs inside <agent name>'s workspace with access to skishes tool. Leave Prompt empty to run only the script, or include a Prompt to wake the agent only when the script prints output.`
   - `$V browser fill --role textbox --name "Prompt (optional when a script is set)" --value "Summarize the new mail."`
 - **Create.** Run `$V browser click --role button --name "Create task"`, then
   `$V browser wait --text "Every 5 minutes"`. The card shows `heading: Mail tracker`, and

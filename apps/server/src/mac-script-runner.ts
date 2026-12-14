@@ -39,17 +39,29 @@ export const MAC_SCRIPT_PATH = [
   "/bin",
 ];
 
-/** The command that runs a script under Apple's sandbox. */
+/**
+ * The command that runs a script under Apple's sandbox. The agent's read-only folders are added
+ * as reads, with metadata for their parents so that the script can resolve their paths. Nothing
+ * adds a write rule for them, so a writable folder inside one stays read-only for scripts.
+ */
 export function macSandboxCommand(paths: ConfinedPaths, script: string, marks?: SeatbeltMarks): string[] {
-  const params = {
+  const params: Record<string, string> = {
     WORKSPACE: paths.workspace,
     RUNTIME: paths.runtime,
     RUN: paths.run,
     TEMP: paths.temp,
     SOCKET: paths.socket,
   };
+  const readable = paths.readable.map((folder, index) => {
+    params[`R${index}`] = folder;
+    return `(param "R${index}")`;
+  });
+  const reads = readable.length
+    ? `(allow file-read-metadata (path-ancestors ${readable.join(" ")}))\n` +
+      `(allow file-read* file-map-executable (subpath ${readable.join(" ")}))\n`
+    : "";
   const bindings = Object.entries(params).flatMap(([key, value]) => ["-D", `${key}=${value}`]);
-  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", PROFILE + (marks?.rules ?? ""), "/bin/sh", "-c", script];
+  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", PROFILE + reads + (marks?.rules ?? ""), "/bin/sh", "-c", script];
 }
 
 /**

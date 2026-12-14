@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { AgentShell } from "../src/agent-shell.ts";
 import { lanAuthority, startCommandProxy } from "../src/command-proxy.ts";
-import { bubblewrapShellCommand } from "../src/linux-script-runner.ts";
-import { resolveScriptRunner } from "../src/script-runner.ts";
+import { bubblewrapCommand, bubblewrapShellCommand } from "../src/linux-script-runner.ts";
+import { macSandboxCommand } from "../src/mac-script-runner.ts";
+import { resolveScriptRunner, startConfinedScript, type ConfinedPaths } from "../src/script-runner.ts";
 
 const working = () => ({ ok: true as const, bwrap: "/usr/bin/bwrap" });
 const missing = () => ({ ok: false as const, reason: "the bwrap command is not installed" });
@@ -62,6 +63,62 @@ test("an agent's Linux sandbox exposes the proxy and keeps its own network names
   });
   expect(online).not.toContain("--share-net");
   expect(online.slice(-4)).toEqual(["--", "/usr/bin/bun", "relay.js", "ls"]);
+});
+
+const scriptPaths: ConfinedPaths = {
+  workspace: "/s/agents/a/workspace", runtime: "/usr/bin/bun", run: "/tmp/skishes-job-1",
+  temp: "/tmp/skishes-job-1/tmp", socket: "/tmp/skishes-job-1/tools.sock", readable: ["/tmp", "/srv/vault"],
+};
+
+test("a scheduled script's Linux sandbox binds the read-only folders read-only, before the run's own folders", () => {
+  const command = bubblewrapCommand("/usr/bin/bwrap", scriptPaths, "cat /srv/vault/health.json");
+  const pairs = (flag: string) => command.flatMap((value, index) => (value === flag ? [`${command[index + 1]} -> ${command[index + 2]}`] : []));
+  expect(pairs("--ro-bind")).toContain("/tmp -> /tmp");
+  expect(pairs("--ro-bind")).toContain("/srv/vault -> /srv/vault");
+  // Only the workspace and the run's temporary folder are writable.
+  expect(pairs("--bind")).toEqual(["/tmp/skishes-job-1/tmp -> /tmp/skishes-job-1/tmp", "/s/agents/a/workspace -> /s/agents/a/workspace"]);
+  // A grant of /tmp must not hide the run folder that holds the tool socket.
+  const position = (flag: string, path: string) => command.findIndex((value, index) => value === flag && command[index + 1] === path);
+  expect(position("--ro-bind", "/tmp")).toBeLessThan(position("--ro-bind", scriptPaths.run));
+  expect(position("--ro-bind", "/srv/vault")).toBeLessThan(position("--bind", scriptPaths.workspace));
+  expect(bubblewrapCommand("/usr/bin/bwrap", { ...scriptPaths, readable: [] }, "true")).not.toContain("/srv/vault");
+});
+
+test("a scheduled script's macOS profile lets it read the read-only folders and write none of them", () => {
+  const command = macSandboxCommand(scriptPaths, "cat /srv/vault/health.json");
+  const profile = command[command.indexOf("-p") + 1]!;
+  expect(command).toContain("R0=/tmp");
+  expect(command).toContain("R1=/srv/vault");
+  expect(profile).toContain('(allow file-read* file-map-executable (subpath (param "R0") (param "R1")))');
+  expect(profile).toContain('(allow file-read-metadata (path-ancestors (param "R0") (param "R1")))');
+  // The only write rule names the workspace and the run's temporary folder.
+  const writes = profile.split("\n").filter((line) => line.includes("file-write"));
+  expect(writes).toEqual([
+    '(allow file-read* file-write* file-map-executable (subpath (param "WORKSPACE") (param "TEMP")))',
+    '(allow file-write-data (literal "/dev/null" "/dev/zero"))',
+  ]);
+  const plain = macSandboxCommand({ ...scriptPaths, readable: [] }, "true");
+  expect(plain.join(" ")).not.toContain("R0");
+});
+
+test("a read-only folder that disappeared after the agent loaded is left out of the script's sandbox", async () => {
+  const home = mkdtempSync(join(tmpdir(), "skishes-script-paths-"));
+  const vault = join(home, "vault");
+  const workspace = join(home, "people", "default", "agents", "a", "workspace");
+  mkdirSync(vault);
+  mkdirSync(workspace, { recursive: true });
+  const confined = await startConfinedScript({ kind: "bubblewrap", bwrap: "/usr/bin/bwrap" }, {
+    workspace, skishesHome: home, personId: "default", agentId: "a", script: "true",
+    readOnlyFolders: [vault, join(home, "unmounted")], token: "t", handleMessage: async () => null,
+  });
+  try {
+    const binds = confined.command.flatMap((value, index) => (value === "--ro-bind" ? [confined.command[index + 1]] : []));
+    expect(binds).toContain(realpathSync(vault));
+    expect(binds.some((path) => path?.endsWith("unmounted"))).toBe(false);
+  } finally {
+    await confined.close();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("LAN grants are exact private destinations", () => {

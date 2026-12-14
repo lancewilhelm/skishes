@@ -527,8 +527,10 @@ its current state, including progress from a turn that is still running.
 
 - **Scheduled scripts.** Skishes uses the native sandbox on macOS and bubblewrap on
   Linux. Scripts can use system tools, keep state in the agent's workspace, and use
-  a private temporary directory. Direct network access is blocked. A private socket
-  lets each script call its agent's enabled integrations. A quiet poll finishes
+  a private temporary directory. They can read the agent's `readOnlyFolders`, but they get
+  none of its `writableFolders`, so a writable folder inside a read-only one stays read-only
+  for them. An agent's host access does not apply to its scripts. Direct network access is
+  blocked. A private socket lets each script call its agent's enabled integrations. A quiet poll finishes
   without calling a model. A sandbox setup failure records a failed task.
 - **Planned.** A person can approve a public network destination for a job. The
   host owner chooses which home-network services people can grant. Grants survive
@@ -549,13 +551,15 @@ its current state, including progress from a turn that is still running.
   `writableFolders`, which its commands and file tools can change, and `readOnlyFolders`,
   which they can only read. Both refuse any overlap with the data folder, and a read-only
   folder cannot sit inside a writable one. The sandbox enforces them (Seatbelt rules on macOS,
-  bind mounts on Linux), and the agent's **Access** rows show them.
+  bind mounts on Linux), and the agent's **Access** rows show them. Scheduled scripts get the
+  read-only folders only.
 - **Persistent services run beside Skishes, not inside it.** Work that should keep running,
   such as a sync client for a notes vault, runs as the host owner's own launchd agent or
   systemd user service. Skishes does not start, supervise, or back it up, and run cleanup
   leaves it alone because it carries no run's mark. Agents reach its folders through folder
-  grants, and only an agent with host access can stop it. The milestone 7 experiment found no
-  need for a Skishes supervisor; see
+  grants, and only an agent with host access can stop it. A scheduled script can check the
+  service's health file in a read-only folder without calling a model. The milestone 7
+  experiment found no need for a Skishes supervisor; see
   [research/owner-managed-services.md](research/owner-managed-services.md) and the
   [deployment guide](deployment.md#running-a-service-next-to-skishes).
 - Commands run in Skishes' sandbox unless the host owner gave the agent host access. The agent's settings and instructions sit outside
@@ -917,7 +921,8 @@ records the commit and the check for each one. In short:
   and a systemd user unit on Linux. Both restart Skishes after a crash. On Linux,
   enable lingering to start at boot and keep running after logout.
 - **Scheduled scripts on Linux.** Bubblewrap gives a script its own filesystem and
-  network namespaces. It can write to its workspace and use a temporary folder.
+  network namespaces. It can write to its workspace, read the agent's read-only folders, and
+  use a temporary folder.
   Skishes exposes its allowed tools through a socket for that run. Skishes otherwise blocks
   scheduled scripts unless the host owner explicitly allows unsandboxed scripts.
 

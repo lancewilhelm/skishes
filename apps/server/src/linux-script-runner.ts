@@ -39,8 +39,11 @@ function systemMounts(): string[] {
 /**
  * The command that runs a script under bubblewrap. The script starts in an empty root with
  * the system folders read-only. Nothing from the home folder is there except its own
- * workspace, which it can write, its run folder, which holds the tool socket, and the
- * runtime that `skishes tool` needs. Each appears at its host path.
+ * workspace, which it can write, the agent's read-only folders, its run folder, which holds
+ * the tool socket, and the runtime that `skishes tool` needs. Each appears at its host path.
+ * The read-only folders come before the run's own folders, so that a grant such as /tmp
+ * cannot cover them, and a writable folder inside one stays read-only because scripts get no
+ * writable grants.
  */
 export function bubblewrapCommand(bwrap: string, paths: ConfinedPaths, script: string): string[] {
   return [
@@ -49,6 +52,7 @@ export function bubblewrapCommand(bwrap: string, paths: ConfinedPaths, script: s
     "--tmpfs", "/tmp",
     ...systemMounts(),
     "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+    ...paths.readable.flatMap((path) => ["--ro-bind", path, path]),
     "--ro-bind", paths.runtime, paths.runtime,
     "--ro-bind", paths.run, paths.run,
     "--bind", paths.temp, paths.temp,

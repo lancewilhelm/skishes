@@ -71,23 +71,11 @@ works well for the other cases, but Apple does not document it.
 **What would settle it.** A drill with common host tools under an allow-all marking profile,
 or a supported way to tag processes on macOS, such as an Endpoint Security client.
 
-## Should scheduled scripts read an agent's read-only folders?
-
-**Why it matters.** A quiet check that a sync service is still making progress could run as a
-script, without a model, if the script could read the service's health file. Today a
-scheduled script sees only the agent's workspace, so the check needs a model turn.
-
-**What we know.** An agent's commands in a turn already read `readOnlyFolders` and change
-`writableFolders`, and the same sandbox rules would work for scripts. Scripts run without
-anyone watching, so a writable grant there has more room for damage than a read-only one.
-
-**What would settle it.** The host owner decides whether scripts get the read-only folders
-only, both kinds, or neither, and whether that is a per-task choice.
-
 ## Should Skishes show a service's health itself?
 
 **Why it matters.** launchd and systemd report a hung service as running. Only the service's
-own progress marker tells healthy from stuck, and today an agent or a person has to read it.
+own progress marker tells healthy from stuck, and today an agent, a person, or a scheduled
+script has to read it.
 
 **What we know.** A service can write the time of its last progress to a file in a granted
 folder (see [Running a service next to Skishes](deployment.md#running-a-service-next-to-skishes)).
@@ -96,7 +84,7 @@ expected interval. It needs somewhere for the host owner to name the file and th
 such as `agent.json`, and it should never start, stop, or contact the service.
 
 **What would settle it.** A few weeks of a real sync service on the host, to see whether
-reading the file through an agent is enough.
+reading the file with a scheduled script or an agent is enough.
 
 ## Should an agent with a missing granted folder still load?
 

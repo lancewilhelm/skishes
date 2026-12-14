@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatScheduleSummary, SkishesClient, type StreamEvent } from "@skishes/protocol";
@@ -178,6 +178,46 @@ test.if(CONFINED)("confined Python jobs keep workspace state and reach only thei
   expect(scheduled?.lastRunStatus).toBe("complete");
   expect(readFileSync(join(workspace, "state.txt"), "utf8")).toBe("xx");
   expect(hostFiles()).toEqual(before);
+  expect(codex.requests).toHaveLength(0);
+});
+
+test.if(CONFINED)("confined scripts read the agent's read-only folders and change none of its granted folders", async () => {
+  const { client, paths, workspace, codex } = startSchedulerApp();
+  // Granted folders sit outside Skishes' data folder.
+  const outside = realpathSync(tempHome());
+  const vault = join(outside, "vault");
+  const inbox = join(vault, "Inbox");
+  const photos = join(outside, "photos");
+  for (const folder of [inbox, photos]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(vault, "health.json"), '{"progress":42}');
+  writeFileSync(join(photos, "private.txt"), "photos");
+  const settings = join(paths.people, "default", "agents", "default", "agent.json");
+  const agent = JSON.parse(readFileSync(settings, "utf8"));
+  writeFileSync(settings, JSON.stringify({ ...agent, readOnlyFolders: [vault], writableFolders: [inbox, photos] }));
+  const files = () => [vault, inbox, photos].map((folder) => readdirSync(folder).sort().join(","));
+  const before = files();
+
+  const denied = (command: string) => `if ${command} 2>/dev/null; then echo "unexpected: ${command}"; exit 1; fi`;
+  const task = await client.createScheduledTask("default", {
+    name: "Sync health",
+    schedule: { type: "interval", everyMinutes: 15 },
+    script: [
+      `cat '${vault}/health.json' > seen.json`,
+      `ls '${vault}' >/dev/null`,
+      denied(`echo x >> '${vault}/health.json'`),
+      denied(`echo x > '${vault}/new.txt'`),
+      // A writable grant inside a read-only folder stays read-only for scripts.
+      denied(`echo x > '${inbox}/note.md'`),
+      denied(`cat '${photos}/private.txt'`),
+      denied(`echo x > '${photos}/new.txt'`),
+    ].join("\n"),
+  });
+  const run = await client.runScheduledTask(task.id);
+  expect(run.task.lastRunError).toBeNull();
+  expect(run.task.lastRunStatus).toBe("complete");
+  expect(readFileSync(join(vault, "health.json"), "utf8")).toBe('{"progress":42}');
+  expect(files()).toEqual(before);
+  expect(readFileSync(join(workspace, "seen.json"), "utf8")).toBe('{"progress":42}');
   expect(codex.requests).toHaveLength(0);
 });
 
