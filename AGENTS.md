@@ -21,7 +21,7 @@ bun run baseline       # measure check times, sizes, startup, memory, and hot pa
   platform-neutral API client. It must not import Bun or Node modules.
 - `apps/server`: the host, the agent loop, the model providers, the updater, and the CLI.
 - `apps/web`: the React web app. Bun bundles it, and the binary embeds it.
-- `scripts/`: `bench/` (the tool benchmark, `bun run bench`), `memory-bench/` (the memory
+- `scripts/`: `bench/` (the tool and behavior benchmark, `bun run bench`), `memory-bench/` (the memory
   benchmarks, `bun run memory-bench`), `baseline.ts` (the numbers that an efficiency change has to
   move, `bun run baseline`), `build.ts` (every build, with its version baked in),
   `release-manifest.ts` (signs a release), `release-key.sh` (makes the signing key once), `icons.ts`

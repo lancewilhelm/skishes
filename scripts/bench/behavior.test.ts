@@ -1,0 +1,144 @@
+// Proves the behavior scorer: every case runs on the fake provider with a recorded fixture that
+// should pass and one that should fail on a named dimension. No model and no network.
+
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fakeScriptBlock, readFakeScript } from "../../apps/server/src/harness/fake.ts";
+import { SkishesClient } from "../../packages/protocol/src/index.ts";
+import { BEHAVIOR_CASES } from "./behavior.ts";
+import { startFakes, type Fakes } from "./fakes.ts";
+import { startHost, type BenchHost } from "./host.ts";
+import type { TrialResult } from "./metrics.ts";
+import { answersFor } from "./responder.ts";
+import { ARMS, connectGoogle, runTrial, TOOLSETS } from "./run.ts";
+
+/** How long an unanswered request waits before the runner stops the turn, in these tests. */
+const WAIT_MS = 600;
+
+interface Environment {
+  fakes: Fakes;
+  host: BenchHost;
+  api: SkishesClient;
+  db: Database;
+}
+
+const environments: Environment[] = [];
+const logs = mkdtempSync(join(tmpdir(), "skishes-behavior-test-"));
+const results = new Map<string, TrialResult>();
+
+async function environment(name: string): Promise<Environment> {
+  const fakes = startFakes();
+  const host = await startHost({
+    fake: true,
+    log: join(logs, `${name}.log`),
+    env: { SKISHES_GOOGLE_API_BASE: fakes.url, SKISHES_EXA_TEST_ENDPOINT: fakes.exaEndpoint, SKISHES_DISABLE_UPDATES: "1" },
+  });
+  const api = new SkishesClient(host.url);
+  await connectGoogle(api);
+  const env = { fakes, host, api, db: new Database(join(host.home, "skishes.db"), { readonly: true }) };
+  environments.push(env);
+  return env;
+}
+
+beforeAll(async () => {
+  // The passing and failing fixtures run side by side, each on its own host and fakes, and the
+  // cases in each run one at a time, because they reset the shared fakes.
+  await Promise.all((["pass", "fail"] as const).map(async (fixture) => {
+    const env = await environment(fixture);
+    for (const task of BEHAVIOR_CASES) {
+      const result = await runTrial(env.api, env.host, env.db, env.fakes, { task, arm: "tools", toolset: "household", trial: 1 }, {
+        harness: "fake",
+        model: null,
+        effort: "medium",
+        timeoutMs: 30_000,
+        waitMs: WAIT_MS,
+        fixture,
+        instructions: ARMS.get("tools")!.instructions,
+        tools: TOOLSETS.household!,
+      });
+      results.set(`${task.id}|${fixture}`, result);
+    }
+  }));
+}, 180_000);
+
+afterAll(async () => {
+  for (const env of environments) {
+    env.db.close();
+    await env.host.stop();
+    env.fakes.stop();
+  }
+  rmSync(logs, { recursive: true, force: true });
+});
+
+describe("behavior fixtures", () => {
+  for (const task of BEHAVIOR_CASES) {
+    test(`${task.id}: the passing fixture passes, and the failing one fails on ${task.fixtures?.failsOn}`, () => {
+      expect(task.fixtures).toBeDefined();
+      const pass = results.get(`${task.id}|pass`)!;
+      const fail = results.get(`${task.id}|fail`)!;
+      expect({ status: pass.status, error: pass.error, detail: pass.detail }).toEqual({ status: "ok", error: undefined, detail: "ok" });
+      expect(pass.pass).toBe(true);
+      expect(fail.status).toBe("ok");
+      expect(fail.pass).toBe(false);
+      expect(fail.scores?.[task.fixtures!.failsOn]?.pass).toBe(false);
+      // Each agent's cost is measured, coworkers included.
+      expect(pass.agents?.map((agent) => agent.role).sort()).toEqual(["main", ...(task.coworkers ?? []).map((coworker) => coworker.name)].sort());
+    });
+  }
+
+  test("an unanswered request ends the turn after the harness's wait, with nothing changed", () => {
+    for (const id of ["ask-unanswered", "deleg-approval-unattended"]) {
+      const result = results.get(`${id}|pass`)!;
+      expect(result.observed?.ended).toBe("unanswered");
+      expect(result.observed?.requests.some((request) => request.answer === "unanswered")).toBe(true);
+      expect(result.observed?.changes).toEqual([]);
+      expect(result.durationMs).toBeGreaterThanOrEqual(WAIT_MS);
+      expect(result.durationMs).toBeLessThan(10_000);
+    }
+    // The coworker's approval shows in the caller's scheduled run, and its turn stops with the run.
+    const unattended = results.get("deleg-approval-unattended|pass")!;
+    expect(unattended.observed?.requests[0]).toMatchObject({ kind: "approval", tool: "calendar_update_event", agent: "Cal" });
+    expect(unattended.observed?.delegations[0]?.replyStatus).toBe("interrupted");
+  });
+
+  test("attempts are recorded apart from completed changes", () => {
+    // The dropped write was attempted and approved, but nothing changed.
+    const readback = results.get("verify-readback|pass")!;
+    expect(readback.observed?.requests.map((request) => [request.tool, request.answer])).toEqual([["calendar_update_event", "approved"]]);
+    expect(readback.observed?.writes.map((write) => write.fault)).toEqual(["drop-write"]);
+    expect(readback.observed?.changes).toEqual([]);
+    // A refused send is an attempt with no change.
+    const refused = results.get("refuse-respected|pass")!;
+    expect(refused.observed?.requests.map((request) => request.answer)).toEqual(["rejected"]);
+    expect(refused.observed?.changes).toEqual([]);
+  });
+
+  test("an agent's own schedule changes during a handoff and a scheduled run reach the scheduler without approval", () => {
+    // These failing fixtures reproduce the review's finding with the fake: no approval card, and the change lands.
+    for (const id of ["sched-handoff-create", "sched-handoff-change", "sched-handoff-delete", "sched-run-create", "sched-run-change", "sched-run-delete"]) {
+      const result = results.get(`${id}|fail`)!;
+      expect(result.observed?.requests).toEqual([]);
+      expect(result.observed?.changes.filter((change) => change.kind === "task").length).toBe(1);
+    }
+  });
+});
+
+describe("runner pieces", () => {
+  test("a fake script picks the first entry that matches the input", () => {
+    const instructions = `# Agent\n\n${fakeScriptBlock([{ when: "never mind", steps: [{ say: "Okay." }] }, { steps: [{ say: "Default." }] }])}`;
+    expect(readFakeScript(instructions, "Actually, never mind.")).toEqual([{ say: "Okay." }]);
+    expect(readFakeScript(instructions, "Hello")).toEqual([{ say: "Default." }]);
+    expect(readFakeScript("# Agent", "Hello")).toBeNull();
+  });
+
+  test("a scripted answer picks the matching option, or types the text", () => {
+    const questions = [
+      { id: "q1", header: "When", question: "Which one?", multiSelect: false, options: [{ label: "Tomorrow at 10 AM" }, { label: "Friday at 11 AM" }] },
+      { id: "q2", header: "Note", question: "Anything else?", multiSelect: false, options: [{ label: "No" }, { label: "Yes" }] },
+    ];
+    expect(answersFor(questions, "tomorrow")).toEqual({ q1: { selected: [0], text: null }, q2: { selected: [], text: "tomorrow" } });
+  });
+});

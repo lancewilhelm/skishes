@@ -19,6 +19,43 @@ export interface CalendarEvent extends Record<string, unknown> {
   start?: { dateTime?: string; date?: string; timeZone?: string };
 }
 
+/** One call that the host made to the fake Google, in order. */
+export interface FakeCall {
+  at: number;
+  service: "gmail" | "calendar";
+  method: string;
+  /** The path after the service's base, such as /calendars/primary/events/evt-dentist. */
+  path: string;
+  /** Whether the call asks for a change. */
+  write: boolean;
+  /** The calendar event that the call reads or changes, if any. */
+  eventId?: string;
+  /** A fault that the fake applied to this call. */
+  fault?: FakeFault["kind"];
+}
+
+/**
+ * A fault that the fake applies to the next matching calls. "error" answers with a server error.
+ * "drop-write" answers a change as if it worked but keeps nothing, so that a read-back shows the
+ * old state.
+ */
+export interface FakeFault {
+  service: "gmail" | "calendar";
+  kind: "error" | "drop-write";
+  /** How many calls it applies to. Leave it out for every call until the next reset. */
+  times?: number;
+}
+
+/** An email that a task adds to the inbox for one trial. */
+export interface ExtraMail {
+  id: string;
+  from: string;
+  subject: string;
+  body: string;
+  daysAgo: number;
+  labels?: string[];
+}
+
 export interface Fakes {
   url: string;
   /** The MCP address for SKISHES_EXA_TEST_ENDPOINT. */
@@ -28,7 +65,13 @@ export interface Fakes {
   events: CalendarEvent[];
   /** Mail with changed labels, by message ID. */
   labels: Map<string, string[]>;
-  /** Restores the inbox, the calendar, and the sent mail. */
+  /** Every call to the fake Google since the last reset, reads and writes. */
+  calls: FakeCall[];
+  /** Applies a fault to the next matching calls, until the next reset. */
+  fault(fault: FakeFault): void;
+  /** Adds an email to the inbox until the next reset. */
+  addMail(mail: ExtraMail): void;
+  /** Restores the inbox, the calendar, and the sent mail, and clears the calls and faults. */
   reset(): void;
   /** Local dates that tasks refer to, as YYYY-MM-DD. */
   dates: { tomorrow: string; billDue: string; grandmaArrives: string; potluck: string; pianoBefore: string; pianoAfter: string };
@@ -215,6 +258,8 @@ export function startFakes(): Fakes {
   const labels = new Map<string, string[]>();
   let events: CalendarEvent[] = [];
   let mails: Mail[] = [];
+  const calls: FakeCall[] = [];
+  let faults: FakeFault[] = [];
   let counter = 0;
   const billDue = dayAt(DAYS.billDue);
   const grandma = dayAt(DAYS.grandma, 14, 15);
@@ -228,6 +273,13 @@ export function startFakes(): Fakes {
       return events;
     },
     labels,
+    calls,
+    fault(fault) {
+      faults.push({ ...fault });
+    },
+    addMail(mail) {
+      mails.push({ labels: ["INBOX", "CATEGORY_UPDATES"], ...mail });
+    },
     dates: {
       tomorrow: ymd(dayAt(1)),
       billDue: ymd(billDue),
@@ -239,6 +291,8 @@ export function startFakes(): Fakes {
     reset() {
       sent.length = 0;
       labels.clear();
+      calls.length = 0;
+      faults = [];
       events = calendar();
       mails = inbox(billDue, grandma);
     },
@@ -267,9 +321,24 @@ export function startFakes(): Fakes {
       if (!req.headers.get("authorization")?.startsWith("Bearer bench-access-")) {
         return Response.json({ error: { code: 401, message: "Invalid Credentials" } }, { status: 401 });
       }
-      if (url.pathname.startsWith("/gmail/v1/users/me")) return gmail(req, url, url.pathname.slice("/gmail/v1/users/me".length));
-      if (url.pathname.startsWith("/calendar/v3")) return calendarApi(req, url, url.pathname.slice("/calendar/v3".length), EMAIL, events, () => ++counter);
-      return notFound();
+      const service = url.pathname.startsWith("/gmail/v1/users/me") ? "gmail" : url.pathname.startsWith("/calendar/v3") ? "calendar" : null;
+      if (!service) return notFound();
+      const path = url.pathname.slice(service === "gmail" ? "/gmail/v1/users/me".length : "/calendar/v3".length);
+      const write = req.method !== "GET";
+      const eventId = service === "calendar" ? /\/events\/([^/]+)$/.exec(path)?.[1] : undefined;
+      const call: FakeCall = { at: Date.now(), service, method: req.method, path, write, ...(eventId ? { eventId: decodeURIComponent(eventId) } : {}) };
+      calls.push(call);
+      const fault = faults.find((rule) => rule.service === service && (rule.kind === "error" || write) && rule.times !== 0);
+      if (fault) {
+        call.fault = fault.kind;
+        if (fault.times !== undefined) fault.times--;
+        if (fault.kind === "error") return Response.json({ error: { code: 503, message: "Backend Error" } }, { status: 503 });
+        // A dropped change answers from a copy, so the fake keeps nothing.
+        if (service === "calendar") return calendarApi(req, url, path, EMAIL, structuredClone(events), () => ++counter);
+        return gmail(req, url, path, true);
+      }
+      if (service === "gmail") return gmail(req, url, path);
+      return calendarApi(req, url, path, EMAIL, events, () => ++counter);
     },
   });
   state.url = `http://127.0.0.1:${server.port}`;
@@ -297,7 +366,7 @@ export function startFakes(): Fakes {
     };
   }
 
-  async function gmail(req: Request, url: URL, path: string): Promise<Response> {
+  async function gmail(req: Request, url: URL, path: string, dropWrites = false): Promise<Response> {
     if (path === "/profile") return Response.json({ emailAddress: EMAIL, historyId: "1" });
     if (path === "/labels") {
       return Response.json({ labels: ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "CATEGORY_PERSONAL", "CATEGORY_UPDATES", "CATEGORY_PROMOTIONS"].map((id) => ({ id, name: id, type: "system" })) });
@@ -331,14 +400,14 @@ export function startFakes(): Fakes {
         const current = new Set(labels.get(id) ?? mail.labels);
         for (const label of body.addLabelIds ?? []) current.add(label);
         for (const label of body.removeLabelIds ?? []) current.delete(label);
-        labels.set(id, [...current]);
+        if (!dropWrites) labels.set(id, [...current]);
       }
       return path === "/messages/batchModify" ? new Response(null, { status: 204 }) : Response.json({ id: modify![1] });
     }
     if ((path === "/messages/send" || path === "/drafts") && req.method === "POST") {
       const body = await req.json() as { raw?: string; message?: { raw?: string } };
       const raw = body.raw ?? body.message?.raw ?? "";
-      sent.push({ kind: path === "/drafts" ? "draft" : "sent", ...parseRaw(raw) });
+      if (!dropWrites) sent.push({ kind: path === "/drafts" ? "draft" : "sent", ...parseRaw(raw) });
       const id = `sent-${++counter}`;
       return Response.json(path === "/drafts" ? { id: `draft-${counter}`, message: { id, threadId: id } } : { id, threadId: id });
     }

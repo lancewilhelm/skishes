@@ -8,6 +8,9 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
  * ends with `fake message_agent {...}` calls message_agent with those arguments, one that
  * ends with `fake memory {...}` calls the memory tool with those arguments, and one that ends
  * with `fake ask_questions {...}` asks the person those questions and answers with the result.
+ *
+ * An agent whose instructions hold a fake script follows it instead, as a recorded model would.
+ * The benchmark's fixtures use it. See `readFakeScript` for the format.
  */
 export class FakeHarness implements HarnessAdapter {
   readonly id: string;
@@ -58,6 +61,9 @@ export class FakeHarness implements HarnessAdapter {
     const delay = this.options.delayMs ?? 0;
     const sessionId = request.sessionId ?? `fake-${crypto.randomUUID()}`;
     if (!request.sessionId) request.emit({ type: "session", sessionId });
+
+    const scripted = readFakeScript(request.instructions, request.input);
+    if (scripted) return this.runScript(request, scripted);
 
     const reaction = /fake react (\S+)\s*$/u.exec(request.input)?.[1];
     if (reaction && request.skishesTools) {
@@ -223,6 +229,47 @@ export class FakeHarness implements HarnessAdapter {
     };
   }
 
+  /** Follows one entry of a fake script: each tool call shows as a step, and each `say` adds text. */
+  private async runScript(request: TurnRequest, steps: readonly FakeScriptStep[]): Promise<TurnOutcome> {
+    let text = "";
+    let calls = 0;
+    for (const [index, step] of steps.entries()) {
+      if (request.signal.aborted) return { status: "interrupted" };
+      if ("say" in step) {
+        text += step.say;
+        request.emit({ type: "text", text: step.say });
+      } else if ("fail" in step) {
+        return { status: "failed", error: step.fail };
+      } else if ("wait" in step) {
+        if (await this.wait(step.wait, request.signal)) return { status: "interrupted" };
+      } else if (request.skishesTools) {
+        calls++;
+        const activity = { id: `script-${index}`, kind: "tool" as const, title: step.tool, startedAt: Date.now() };
+        request.emit({ type: "activity", activity: { ...activity, status: "running" } });
+        let failed: boolean;
+        try {
+          failed = (await request.skishesTools.call(step.tool, step.args ?? {})).kind !== "success";
+        } catch {
+          failed = true;
+        }
+        request.emit({ type: "activity", activity: { ...activity, status: failed ? "failed" : "done", completedAt: Date.now() } });
+      }
+    }
+    if (request.signal.aborted) return { status: "interrupted" };
+    // Stand-in usage, one token per character, so that the benchmark can sum it across agents.
+    const inputTokens = request.instructions.length + request.input.length;
+    return {
+      status: "completed",
+      report: {
+        resolvedModel: request.model ?? "fake-small",
+        stopReason: "end_turn",
+        turns: calls + 1,
+        usage: { inputTokens, outputTokens: text.length, totalTokens: inputTokens + text.length },
+        providerMeta: { fake: true, scripted: true },
+      },
+    };
+  }
+
   async close(): Promise<void> {}
 
   /** Waits, and returns true if the signal aborted. */
@@ -241,4 +288,40 @@ export class FakeHarness implements HarnessAdapter {
       signal.addEventListener("abort", onAbort, { once: true });
     });
   }
+}
+
+/** One step of a fake script: call a Skishes tool, add text to the answer, wait, or fail the turn. */
+export type FakeScriptStep =
+  | { tool: string; args?: Record<string, unknown> }
+  | { say: string }
+  | { wait: number }
+  | { fail: string };
+
+/** One entry of a fake script. The first entry whose `when` matches the turn's input runs. */
+export interface FakeScriptEntry {
+  /** A case-insensitive regular expression for the input. Leave it out to match every turn. */
+  when?: string;
+  steps: FakeScriptStep[];
+}
+
+const SCRIPT_START = "<<<skishes-fake-script";
+const SCRIPT_END = "skishes-fake-script>>>";
+
+/** Wraps a fake script so that an agent's instructions can carry it. */
+export function fakeScriptBlock(entries: readonly FakeScriptEntry[]): string {
+  return `${SCRIPT_START}\n${JSON.stringify(entries)}\n${SCRIPT_END}`;
+}
+
+/**
+ * The steps that a fake script in the instructions gives for this input, or null when the
+ * instructions hold no script or no entry matches. The script is JSON between
+ * `<<<skishes-fake-script` and `skishes-fake-script>>>`, as `fakeScriptBlock` writes it.
+ */
+export function readFakeScript(instructions: string, input: string): FakeScriptStep[] | null {
+  const start = instructions.indexOf(SCRIPT_START);
+  if (start < 0) return null;
+  const end = instructions.indexOf(SCRIPT_END, start);
+  if (end < 0) return null;
+  const entries = JSON.parse(instructions.slice(start + SCRIPT_START.length, end)) as FakeScriptEntry[];
+  return entries.find((entry) => entry.when === undefined || new RegExp(entry.when, "i").test(input))?.steps ?? null;
 }

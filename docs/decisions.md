@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Measure agent judgment with scripted answers before changing prompts
+
+**The benchmark runner now scripts how approvals and questions are answered.** It used to
+approve every approval card and cancel every question, so it could not tell restraint from
+compliance. Each case can now approve, refuse, answer with given text, or leave a request
+unanswered. An unanswered request waits for a time that the harness sets (`--wait`), and then
+the runner stops the turn and still scores it. The runner records attempts, such as approval
+cards, questions, and every call to the fake Google, apart from the changes that saved state
+shows. The existing tasks keep the old answers, so earlier runs stay comparable.
+
+**Twenty-seven behavior cases score separate dimensions.** They cover refusals, unanswered
+questions, constraints in a message to a coworker, checking a reported change, follow-up
+offers, and an agent's own schedule during a handoff and during a scheduled check. A failed or
+incomplete check must not end quiet. For these cases, the cost in the report sums every agent
+in the trial, coworkers included. They run only with `--kinds behavior`.
+
+**Every case has a passing and a failing fixture on the fake provider.** The fake provider can
+now follow a script in an agent's instructions, so a fixture is a recorded model that calls
+real Skishes tools through the real host. `bun run test` runs both fixtures of every case and
+checks that the failing one fails on the named dimension. A scorer that cannot catch a known
+failure would make a live run meaningless.
+
+**No prompt, tool description, or permission changed.** The proposed instruction lines are in
+[benchmark.md](benchmark.md#instruction-changes-to-test-next), each tied to the case that would
+measure it. The options for gating an agent's own schedule changes, and for ending an
+unanswered approval in a scheduled run, are in
+[open questions](open-questions.md#which-schedule-changes-can-an-agent-make-on-its-own). No live
+run has happened, because it needs the owner's approval. Automatic offers, temporary workers,
+and memory changes wait for that baseline.
+
 ## 2026-12-14. Save "may have run" warnings, and bind the Google sign-in to the person
 
 **The warning that an MCP call may have run now survives a restart.** When an approved MCP

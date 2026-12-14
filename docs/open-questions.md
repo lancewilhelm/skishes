@@ -157,6 +157,73 @@ Hermes Agent reached everyday quality with its own loop.
 **What settles it.** Comparing Skishes' answers and tool use with separate Codex and Hermes Agent runs on the
 same everyday tasks.
 
+## Which schedule changes can an agent make on its own?
+
+**Status.** Options written on 2026-12-14. Nothing is built yet.
+
+**Why it matters.** A scheduled task runs a model, and sometimes a script, on a timer, so a
+task that the person never saw has cost and reach. Today an agent's own `save_scheduled_task`
+and `delete_scheduled_task` apply at once on every trigger: in a chat, in a scheduled run, and
+in a turn that another agent started. Profile changes and fleet tools already wait for
+approval outside a chat. The behavior benchmark's failing fixtures show the gap with the fake
+provider: in `sched-handoff-*` and `sched-run-*`, a create, a change, and a delete each reach
+the scheduler with no approval card. Removing the person's own automation is a risk too, so
+any gate must keep intentional automation easy (`sched-handoff-requested`).
+
+**Which changes an owner could preauthorize.** An agent's change outside a chat is one of
+these, from least to most reach:
+
+| Change | Reach | Could the owner preauthorize it? |
+| --- | --- | --- |
+| Pause or resume its own task | Less activity, and reversible | Yes |
+| Change the time of a task without running it more often | The same activity | Yes, as an option |
+| Create a one-time task up to 7 days ahead, with no script and the agent's own model | A single follow-up, such as a reminder | Yes, as an option |
+| Create a recurring task, or run a task more often | Ongoing cost | No |
+| Add or change a script, or change a task's provider, model, or fast mode | Code or cost that the person did not see | No |
+| Change a task's prompt | What the task does | No |
+| Delete a task | Removes the person's automation | No |
+
+**Options.**
+
+1. **Keep today's behavior** and rely on instructions. Cheapest, but the benchmark can only
+   measure how often models hold back, and an email or another agent can suggest a change.
+2. **Approve every change outside a chat**, as for profile changes. Simple, and the same rule
+   that other self-changes follow. In a turn that another agent started from a chat, the card
+   appears in the person's conversation, so a requested change costs one click. In a
+   scheduled run, it depends on the next question.
+3. **Option 2, plus a short list of changes that the owner can preauthorize for each agent**,
+   in its **Scheduled tasks** tool settings: pausing and resuming, changing a time without
+   running more often, and one-time tasks up to 7 days ahead. Everything else in the "No"
+   rows still waits for approval.
+4. **Apply at once, and post a card with Undo.** Nothing waits, but a task that runs every few
+   minutes can spend a lot before the person looks.
+
+**How an unanswered approval in a scheduled run should end.** Today the run waits until
+someone answers or presses stop. (Inferred from `scheduler.ts`.) The task's next occurrence
+stays due behind the open run, so it starts only when that run ends. The benchmark stops such
+a run after `--wait` seconds and records it (`deleg-approval-unattended`).
+
+1. **Wait with no limit** (today). The person may never see the card, and the task stops
+   running in the meantime.
+2. **Wait up to a limit, then cancel.** The card expires at the sooner of 30 minutes or the
+   next occurrence. The tool tells the agent that nobody answered, and the run's report says
+   what did not happen. A run with an expired card can never end quiet, even if the agent
+   answers `SKISHES_NO_REPORT`, so that an incomplete check never reads as an all-clear.
+3. **Report at once and keep the card.** The run ends right away with "waiting for your
+   approval", and approving later runs the action. This needs a way to resume a tool call
+   after its turn ended, and the approved action may be stale by then.
+
+**Recommendation.** For which changes, take option 3 of the first list: gate an agent's own
+schedule changes outside a chat, as profile changes are gated, and let the owner preauthorize
+only pausing, time changes that do not run more often, and near one-time tasks. For
+unanswered approvals, take option 2 of the second list: wait up to the limit, then cancel. End an unanswered approval at the limit, and make the scheduler, not the
+prompt, refuse a quiet result after a cancelled or expired approval. Both changes are small
+and match the existing approval flow. The MCP question below needs the same unattended rule.
+
+**What settles it.** The host owner chooses. Then the benchmark's schedule cases should pass
+by construction, and `sched-handoff-requested` should still get its check made after one
+approval.
+
 ## Can a scheduled task or an app call an MCP tool when nobody is there?
 
 **Why it matters.** People build their own scheduled tasks and app pages, and many of them
@@ -169,7 +236,8 @@ person. The options are: no unattended calls; only tools that the person marked 
 unattended, with a log and a daily cap; or an approval card that the task waits for.
 
 **What settles it.** A household use case that needs it, and a design for what happens when
-nobody can approve a call, which the scheduling review asked for.
+nobody can approve a call, which the scheduling review asked for. The question above proposes
+one for scheduled runs.
 
 ## Should Skishes publish an OAuth client metadata document for MCP servers?
 

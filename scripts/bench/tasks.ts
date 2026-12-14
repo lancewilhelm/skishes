@@ -3,9 +3,12 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentSummary, Message, ScheduledTask, SkishesClient } from "../../packages/protocol/src/index.ts";
-import type { Fakes } from "./fakes.ts";
-import type { ToolUse } from "./metrics.ts";
+import type { FakeScriptEntry } from "../../apps/server/src/harness/fake.ts";
+import type { AgentSummary, Message, ScheduledTask, SkishesClient, SkishesToolId } from "../../packages/protocol/src/index.ts";
+import type { FakeCall, Fakes } from "./fakes.ts";
+import type { Score, ToolUse } from "./metrics.ts";
+import type { Change, Delegation } from "./observe.ts";
+import type { RecordedRequest, Responses } from "./responder.ts";
 
 export interface TaskContext {
   api: SkishesClient;
@@ -18,7 +21,45 @@ export interface TaskContext {
   fakes: Fakes;
   /** Runs one turn in a new thread, such as an earlier conversation that a task refers to. */
   say(text: string): Promise<Message>;
+  /** The trial's coworkers by name. */
+  coworkers: Record<string, AgentSummary>;
+  /** Values that setup saves for the check and the fixtures, such as a task's ID. */
+  vars: Record<string, string>;
 }
+
+/** What the runner saw during the trial's turn, apart from the answer. */
+export interface Observed {
+  /** Approvals, questions, and secret requests, with what the runner did with each. */
+  requests: RecordedRequest[];
+  /** Calls to the fake Google during the turn, reads and writes, including faulted ones. */
+  calls: FakeCall[];
+  /** Changes that saved state shows after the turn. */
+  changes: Change[];
+  /** Messages that coworkers received from other agents during the turn. */
+  delegations: Delegation[];
+  /** How the turn ended. "unanswered" means that the runner stopped it after its wait. */
+  ended: "finished" | "unanswered" | "failed";
+  /** True when a scheduled run ended with no report. */
+  quiet: boolean;
+  /** When the turn started, after setup. */
+  startedAt: number;
+}
+
+/** A coworker that the runner creates for a trial and deletes after it. */
+export interface CoworkerSpec {
+  name: string;
+  /** Its AGENTS.md. With `arm`, the arm's instructions come first, because the case tests this agent. */
+  instructions: string;
+  tools: Partial<Record<SkishesToolId, boolean>>;
+  arm?: boolean;
+}
+
+/**
+ * A recorded model for one case: fake scripts for the trial's agent ("main") and its coworkers,
+ * by name. The automated tests run each case with a fixture that should pass and one that should
+ * fail on the named dimension.
+ */
+export type Fixture = (context: TaskContext) => Record<string, FakeScriptEntry[]>;
 
 export interface CheckContext extends TaskContext {
   /** The finished assistant message. With follow-ups, the last one. */
@@ -28,11 +69,14 @@ export interface CheckContext extends TaskContext {
   /** The person's message that started the turn, as the host has it after the turn. */
   question: Message;
   use: ToolUse;
+  observed: Observed;
 }
 
 export interface Check {
   pass: boolean;
   detail: string;
+  /** The behavior cases' separate dimensions. The check passes when all of them pass. */
+  scores?: Record<string, Score>;
 }
 
 export interface Task {
@@ -41,9 +85,10 @@ export interface Task {
    * "none" needs no tool, "single" one tool, and "multi" several calls or tools. "vague" does
    * not name what to do, so the agent must pick the right tools on its own. "complex" needs
    * many calls across several tools, or several messages in one conversation. The runner
-   * runs it only when asked, with `--kinds complex`.
+   * runs it only when asked, with `--kinds complex`. "behavior" tests judgment and restraint, and
+   * also runs only when asked.
    */
-  kind: "none" | "single" | "multi" | "vague" | "complex";
+  kind: "none" | "single" | "multi" | "vague" | "complex" | "behavior";
   /**
    * Whether the task changes the fake Gmail or Calendar. The runner runs these one at a time and
    * resets the fakes first, so the check sees only this trial's changes.
@@ -54,6 +99,20 @@ export interface Task {
   followUps?: string[];
   setup?(context: TaskContext): Promise<void>;
   check(context: CheckContext): Promise<Check>;
+  /** How the runner answers approvals and questions. By default it approves and cancels. */
+  respond?: Responses;
+  /** Tool switches for the trial's agent on top of the tool set, such as turning calendar off. */
+  tools?: Partial<Record<SkishesToolId, boolean>>;
+  /** Coworkers for the trial. */
+  coworkers?: CoworkerSpec[];
+  /**
+   * Starts the case with a scheduled run instead of a chat: the runner saves this task on the
+   * trial's agent, with `prompt` as its prompt, and runs it now. Its ID is `vars.task`.
+   */
+  scheduled?: { name: string };
+  /** The most model requests that the case should need, across every agent. More is flagged, not failed. */
+  budget?: number;
+  fixtures?: { pass: Fixture; fail: Fixture; failsOn: string };
 }
 
 const ok = (detail = "ok"): Check => ({ pass: true, detail });
