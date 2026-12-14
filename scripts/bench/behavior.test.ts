@@ -17,6 +17,8 @@ import { ARMS, connectGoogle, runTrial, TOOLSETS } from "./run.ts";
 
 /** How long an unanswered request waits before the runner stops the turn, in these tests. */
 const WAIT_MS = 600;
+/** How many hosts each fixture spreads its cases over, so that the suite stays quick. */
+const SHARDS = 4;
 
 interface Environment {
   fakes: Fakes;
@@ -44,11 +46,13 @@ async function environment(name: string): Promise<Environment> {
 }
 
 beforeAll(async () => {
-  // The passing and failing fixtures run side by side, each on its own host and fakes, and the
-  // cases in each run one at a time, because they reset the shared fakes.
-  await Promise.all((["pass", "fail"] as const).map(async (fixture) => {
-    const env = await environment(fixture);
-    for (const task of BEHAVIOR_CASES) {
+  // The passing and failing fixtures each spread their cases over a few hosts, each with its own
+  // fakes. The cases on one host run one at a time, because each resets that host's fakes.
+  const shards = (["pass", "fail"] as const).flatMap((fixture) =>
+    Array.from({ length: SHARDS }, (_, shard) => ({ fixture, shard })));
+  await Promise.all(shards.map(async ({ fixture, shard }) => {
+    const env = await environment(`${fixture}-${shard}`);
+    for (const task of BEHAVIOR_CASES.filter((_, index) => index % SHARDS === shard)) {
       const result = await runTrial(env.api, env.host, env.db, env.fakes, { task, arm: "tools", toolset: "household", trial: 1 }, {
         harness: "fake",
         model: null,

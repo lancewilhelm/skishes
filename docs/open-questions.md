@@ -216,9 +216,9 @@ a run after `--wait` seconds and records it (`deleg-approval-unattended`).
 **Recommendation.** For which changes, take option 3 of the first list: gate an agent's own
 schedule changes outside a chat, as profile changes are gated, and let the owner preauthorize
 only pausing, time changes that do not run more often, and near one-time tasks. For
-unanswered approvals, take option 2 of the second list: wait up to the limit, then cancel. End an unanswered approval at the limit, and make the scheduler, not the
-prompt, refuse a quiet result after a cancelled or expired approval. Both changes are small
-and match the existing approval flow. The MCP question below needs the same unattended rule.
+unanswered approvals, take option 2 of the second list: wait up to the limit, then cancel,
+and make the scheduler, not the prompt, refuse a quiet result after a cancelled or expired
+approval. Both changes are small and match the existing approval flow. The MCP question below needs the same unattended rule.
 
 **What settles it.** The host owner chooses. Then the benchmark's schedule cases should pass
 by construction, and `sched-handoff-requested` should still get its check made after one
