@@ -3653,6 +3653,7 @@ function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
     summary: typeof payload.summary === "string" ? payload.summary : "",
     details: Array.isArray(payload.details) ? (payload.details as ApprovalDetailRow[]) : [],
     ...(isLink(payload.link) ? { link: payload.link } : {}),
+    ...(typeof payload.expiresAt === "number" ? { expiresAt: payload.expiresAt } : {}),
   };
 }
 

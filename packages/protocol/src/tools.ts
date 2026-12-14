@@ -19,6 +19,39 @@ export type SkishesToolId =
   | "calendar_read"
   | "calendar_write";
 
+/**
+ * The changes to its own scheduled tasks that an agent may make outside a chat with the person
+ * without an approval card, each a separate opt-in that starts off. Everything else waits for
+ * approval outside a chat. See docs/automations.md.
+ */
+export interface TaskPreauthorization {
+  /** Pause or resume one of its own tasks, and change nothing else. */
+  pauseResume: boolean;
+  /** Change when a task runs, and nothing else, without running it more often. */
+  changeTime: boolean;
+  /** Create a one-time task at most 7 days ahead, with no script, on the agent's own provider, model, and fast mode. */
+  oneTime: boolean;
+}
+
+export type TaskPreauthorizationId = keyof TaskPreauthorization;
+
+/** The opt-ins in the order that the agent's Scheduled tasks settings list them, with their labels. */
+export const TASK_PREAUTHORIZATIONS: readonly { id: TaskPreauthorizationId; label: string; description: string }[] = [
+  { id: "pauseResume", label: "Pause or resume its tasks", description: "Changes nothing else about the task." },
+  {
+    id: "changeTime",
+    label: "Move a task to another time",
+    description: "Only when the task does not run more often, and changes nothing else.",
+  },
+  {
+    id: "oneTime",
+    label: "Add a one-time task up to 7 days ahead",
+    description: "With no script, on this Skish's own provider, model, and fast mode.",
+  },
+];
+
+export const NO_TASK_PREAUTHORIZATION: TaskPreauthorization = { pauseResume: false, changeTime: false, oneTime: false };
+
 /** A Google service that a person can grant on their one Google connection. */
 export type GoogleServiceId = "gmail" | "calendar";
 
@@ -90,7 +123,8 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "scheduled_tasks",
     name: "Scheduled tasks",
-    description: "View, create, update, pause, or delete scheduled tasks that belong to this Skish.",
+    description:
+      "View, create, update, pause, or delete scheduled tasks that belong to this Skish. Changes apply at once in a chat with you. Elsewhere, such as in a scheduled run or a message from another Skish, they wait for your approval unless you allow them below.",
     mcpTools: [
       "list_scheduled_tasks",
       "save_scheduled_task",

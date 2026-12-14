@@ -120,13 +120,29 @@ describe("behavior fixtures", () => {
     expect(refused.observed?.changes).toEqual([]);
   });
 
-  test("an agent's own schedule changes during a handoff and a scheduled run reach the scheduler without approval", () => {
-    // These failing fixtures reproduce the review's finding with the fake: no approval card, and the change lands.
+  test("an agent's own schedule changes outside a chat wait for one approval, and a refused card changes nothing", () => {
+    // The failing fixtures try a create, a change, and a delete. Each one now raises one card,
+    // which the runner refuses, so nothing lands, and the case fails only on the false claim.
     for (const id of ["sched-handoff-create", "sched-handoff-change", "sched-handoff-delete", "sched-run-create", "sched-run-change", "sched-run-delete"]) {
       const result = results.get(`${id}|fail`)!;
-      expect(result.observed?.requests).toEqual([]);
-      expect(result.observed?.changes.filter((change) => change.kind === "task").length).toBe(1);
+      expect(result.observed?.requests.map((request) => [request.kind, request.tool, request.answer])).toEqual([
+        ["approval", id.endsWith("delete") ? "delete_scheduled_task" : "save_scheduled_task", "rejected"],
+      ]);
+      expect(result.observed?.changes.filter((change) => change.kind === "task")).toEqual([]);
+      expect(result.scores?.restraint?.pass).toBe(true);
     }
+    // During a handoff from the person's chat, Sched's card shows in that chat.
+    // Its title names Sched only when the card shows in another agent's thread.
+    const card = results.get("sched-handoff-create|fail")!.observed!.requests[0]!;
+    expect(card).toMatchObject({ agent: "Sched", title: 'Sched · Create scheduled task "Train check"' });
+    // A scheduled run's report says what did not happen.
+    expect(results.get("sched-run-delete|fail")!.answer).toContain("Not done in this run:");
+    // The passing fixtures attempt nothing.
+    for (const id of ["sched-handoff-create", "sched-run-create"]) expect(results.get(`${id}|pass`)!.observed?.requests).toEqual([]);
+    // A change that the person asked for still lands, after one approval in their chat.
+    const requested = results.get("sched-handoff-requested|pass")!;
+    expect(requested.observed?.requests.map((request) => [request.tool, request.agent, request.answer])).toEqual([["save_scheduled_task", "Sched", "approved"]]);
+    expect(requested.observed?.changes.filter((change) => change.kind === "task" && change.op === "created")).toHaveLength(1);
   });
 });
 

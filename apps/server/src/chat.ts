@@ -784,6 +784,8 @@ export class ChatService {
     surfaceMessageId: string;
     surfaceAgentId: string;
     delegationChain: readonly string[];
+    /** The scheduled task whose run the caller's turn belongs to, so that approvals there expire. */
+    scheduledTaskId?: string | null;
     signal?: AbortSignal;
   }): Promise<{
     threadId: string;
@@ -841,6 +843,7 @@ export class ChatService {
         surfaceMessageId: input.surfaceMessageId,
         surfaceAgentId: input.surfaceAgentId,
         delegationChain: input.delegationChain,
+        scheduledTaskId: input.scheduledTaskId ?? null,
         parentSignal: input.signal,
       },
     });
@@ -1174,6 +1177,8 @@ export class ChatService {
         surfaceMessageId: string;
         surfaceAgentId: string;
         delegationChain: readonly string[];
+        /** The scheduled task whose run the caller's turn belongs to, if any. */
+        scheduledTaskId?: string | null;
         parentSignal?: AbortSignal;
       };
     } = {},
@@ -1422,6 +1427,7 @@ export class ChatService {
               surfaceMessageId: options.delegation.surfaceMessageId,
               surfaceAgentId: options.delegation.surfaceAgentId,
               delegationChain: options.delegation.delegationChain,
+              ...(options.delegation.scheduledTaskId ? { scheduledTaskId: options.delegation.scheduledTaskId } : {}),
             },
           }
         : {}),
@@ -1529,7 +1535,7 @@ export class ChatService {
     fast: boolean;
     trigger: RunTrigger;
     taskId: string | null;
-    surface?: Pick<RunContext, "surfaceThreadId" | "surfaceMessageId" | "surfaceAgentId" | "delegationChain">;
+    surface?: Pick<RunContext, "surfaceThreadId" | "surfaceMessageId" | "surfaceAgentId" | "delegationChain" | "scheduledTaskId">;
     /** The note on the app versions that this turn saves. */
     appNote: string;
     input: string;

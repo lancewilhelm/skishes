@@ -26,6 +26,7 @@ import {
   type ScheduledTask,
   type SecretRequestField,
   type SkishesToolId,
+  type TaskPreauthorizationId,
   type TaskSchedule,
   type ThreadSource,
   type UpdateScheduledTaskRequest,
@@ -66,7 +67,8 @@ import {
 } from "./plugins/calendar.ts";
 import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "./plugins/gmail.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
-import type { PendingRequestService } from "./requests.ts";
+import { scheduledTaskOf, type PendingRequestService } from "./requests.ts";
+import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, type TaskFields } from "./schedule-approval.ts";
 import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillLibrary } from "./skills.ts";
@@ -375,7 +377,8 @@ const SKISHES_TOOLS = [
     name: "save_scheduled_task",
     description:
       "Create or change one of this agent's scheduled tasks. Leave out taskId to create a task, which needs name and schedule. With taskId, only the fields that you include change. " +
-      "A task runs a prompt in a scheduled thread, a workspace script with `skishes tool` access and no model calls, or both: the script first, then the agent only if the script prints output.",
+      "A task runs a prompt in a scheduled thread, a workspace script with `skishes tool` access and no model calls, or both: the script first, then the agent only if the script prints output. " +
+      "In a chat with the person, changes apply at once. Elsewhere, such as in a scheduled run or a message from another agent, a change waits for the person's approval unless they allowed that kind of change for you.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema([], {
       taskId: { type: "string", description: "The task to change, from list_scheduled_tasks. Leave it out to create a task." },
@@ -384,7 +387,7 @@ const SKISHES_TOOLS = [
   },
   {
     name: "delete_scheduled_task",
-    description: "Delete one of this agent's scheduled tasks.",
+    description: "Delete one of this agent's scheduled tasks. Outside a chat with the person, it waits for their approval.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: objectSchema(["taskId"], {
       taskId: { type: "string", description: "The task's ID, from list_scheduled_tasks." },
@@ -1234,9 +1237,9 @@ export class SkishesTools {
         case "list_scheduled_tasks":
           return success({ tasks: this.deps.scheduler.listTasks(run.agentId, run.personId).map(formatTaskForTool) });
         case "save_scheduled_task":
-          return success(isNewTask(args) ? this.createScheduledTask(run, args) : this.updateScheduledTask(run, args));
+          return success(isNewTask(args) ? await this.createScheduledTask(run, args) : await this.updateScheduledTask(run, args));
         case "delete_scheduled_task":
-          return success(this.deleteScheduledTask(run, args));
+          return success(await this.deleteScheduledTask(run, args));
         case "conversation_search":
           return success(this.conversationSearch(run, args));
         case "read_thread":
@@ -1695,24 +1698,117 @@ export class SkishesTools {
     );
   }
 
-  private createScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+  /*
+   * An agent's changes to its own scheduled tasks apply at once in a chat with the person. On any
+   * other trigger, such as a scheduled run or a message from another agent, a change waits for
+   * the person's approval, unless the person turned on the opt-in that covers it in the agent's
+   * Scheduled tasks settings. See docs/automations.md.
+   */
+
+  private async createScheduledTask(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const input = parseCreateTaskArgs(args);
+    const fields = this.deps.scheduler.validateCreateTask(run.agentId, input, Date.now(), run.personId);
+    const gate = await this.gateTaskChange(run, isPreauthorizedOneTime(fields, fields.agent, Date.now()) ? "oneTime" : null, "created", {
+      title: `Create scheduled task "${fields.name}"`,
+      summary: `${fields.agent.name} wants to create a new scheduled task, "${fields.name}".`,
+      details: describeOwnTaskCreate(fields),
+    });
+    if ("refused" in gate) return gate.refused;
     const task = this.deps.scheduler.createTask(run.agentId, input, Date.now(), run.personId);
-    return { task: formatTaskForTool(task) };
+    return { ...gate.applied, task: formatTaskForTool(task) };
   }
 
-  private updateScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
-    const { taskId } = this.taskArg(run, args, "update", false);
-
+  private async updateScheduledTask(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { taskId, existing } = this.taskArg(run, args, "update", false);
     const patch = parseUpdateTaskArgs(args);
+    const next = { ...this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId), reporting: patch.reporting };
+    const kind = preauthorizationForUpdate(existing, next, Date.now());
+    const agentName = this.deps.agents.get(run.agentId, run.personId)?.name ?? run.agentId;
+    const gate = await this.gateTaskChange(run, kind, "updated", {
+      title: `Change scheduled task "${existing.name}"`,
+      summary: `${agentName} wants to change its scheduled task "${existing.name}".`,
+      details: describeOwnTaskUpdate(existing, next),
+    });
+    if ("refused" in gate) return gate.refused;
     const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
-    return { task: formatTaskForTool(updated) };
+    return { ...gate.applied, task: formatTaskForTool(updated) };
   }
 
-  private deleteScheduledTask(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
-    const { taskId } = this.taskArg(run, args, "delete", false);
+  private async deleteScheduledTask(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { taskId, existing } = this.taskArg(run, args, "delete", false);
+    const agentName = this.deps.agents.get(run.agentId, run.personId)?.name ?? run.agentId;
+    const gate = await this.gateTaskChange(run, null, "deleted", {
+      title: `Delete scheduled task "${existing.name}"`,
+      summary: `${agentName} wants to delete its scheduled task "${existing.name}".`,
+      details: [
+        { label: "Task", value: existing.name },
+        { label: "Schedule", value: formatScheduleSummary(existing.schedule) },
+        ...(existing.prompt ? [{ label: "Prompt", value: preview(existing.prompt) }] : []),
+        ...(existing.script ? [{ label: "Script", value: existing.script }] : []),
+      ],
+    });
+    if ("refused" in gate) return gate.refused;
+    if (!this.deps.store.getScheduledTask(taskId)) throw new ToolInputError("That scheduled task no longer exists.");
     this.deps.scheduler.deleteTask(taskId, run.personId);
-    return { deleted: true, taskId };
+    return { ...gate.applied, deleted: true, taskId };
+  }
+
+  /**
+   * Lets a change to the agent's own scheduled tasks through: at once in a chat, at once when the
+   * person preauthorized its kind, and otherwise after the person approves a card. A scheduled
+   * script cannot show a card, so a change that needs one fails there.
+   */
+  private async gateTaskChange(
+    run: RunContext,
+    kind: TaskPreauthorizationId | "none" | null,
+    doneKey: "created" | "updated" | "deleted",
+    card: { title: string; summary: string; details: ApprovalDetailRow[] },
+  ): Promise<{ applied: Record<string, unknown> } | { refused: Record<string, unknown> }> {
+    if (run.trigger === "chat" || kind === "none") return { applied: {} };
+    const agent = this.existingAgent(run.agentId, run.personId);
+    if (kind && agent.taskPreauthorization[kind]) return { applied: { preauthorized: true } };
+    if (isScriptRun(run)) {
+      throw new ToolInputError(
+        "This schedule change needs the person's approval, and a scheduled script cannot ask for it. Print what you would change, so that the agent can raise it in a thread.",
+      );
+    }
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: doneKey === "deleted" ? "delete_scheduled_task" : "save_scheduled_task",
+      title: card.title,
+      summary: card.summary,
+      details: [...card.details, { label: "Asked during", value: this.describeTrigger(run) }],
+    });
+    if (decision.decision !== "approved") {
+      const what = doneKey === "created" ? "The task was not created" : doneKey === "deleted" ? "The task was not deleted" : "The task was not changed";
+      const why = decision.decision === "expired" ? "Nobody answered the approval in time"
+        : decision.decision === "rejected" ? "The person rejected this change" : "The approval was cancelled";
+      return {
+        refused: {
+          [doneKey]: false,
+          approved: false,
+          decision: decision.decision,
+          reason: `${why}. ${what}.${decision.note ? ` ${decision.note}` : ""}`,
+          note: "Nothing changed. Say in your reply or report that this change did not happen, and do not try it another way.",
+        },
+      };
+    }
+    this.requireToolAccess(run, doneKey === "deleted" ? "delete_scheduled_task" : "save_scheduled_task");
+    return { applied: { approved: true } };
+  }
+
+  /** Names what started this turn, for an approval card. */
+  private describeTrigger(run: RunContext): string {
+    const taskId = scheduledTaskOf(run);
+    const task = taskId ? this.deps.store.getScheduledTask(taskId) : null;
+    const scheduled = task ? `the scheduled run of "${task.name}"` : "a scheduled run";
+    if (run.trigger === "agent") {
+      const chain = run.delegationChain ?? [];
+      const callerId = chain.length >= 2 ? chain[chain.length - 2]! : run.surfaceAgentId;
+      const caller = callerId ? (this.deps.agents.get(callerId, run.personId)?.name ?? callerId) : "another Skish";
+      return taskId ? `A message from ${caller}, during ${scheduled}` : `A message from ${caller}`;
+    }
+    if (isScriptRun(run)) return `The script of ${scheduled}`;
+    return scheduled.charAt(0).toUpperCase() + scheduled.slice(1);
   }
 
   /** The scheduled task that args.taskId names. Outside the fleet tools, it must belong to this agent. */
@@ -2091,6 +2187,7 @@ export class SkishesTools {
       surfaceMessageId: run.surfaceMessageId ?? run.messageId,
       surfaceAgentId: run.surfaceAgentId ?? run.agentId,
       delegationChain: [...chain, target.id],
+      scheduledTaskId: scheduledTaskOf(run),
       signal: run.signal,
     });
 
@@ -3145,6 +3242,43 @@ function parseTaskSettings(args: Record<string, unknown>) {
     ...(effort !== undefined ? { effort } : {}),
     ...(fast !== undefined ? { fast } : {}),
   };
+}
+
+/** Rows for an approval card about a task that an agent wants to create for itself. */
+function describeOwnTaskCreate(task: TaskFields): ApprovalDetailRow[] {
+  const rows: ApprovalDetailRow[] = [
+    { label: "Task", value: task.name },
+    { label: "Schedule", value: formatScheduleSummary(task.schedule) },
+  ];
+  if (!task.enabled) rows.push({ label: "Starts", value: "Paused" });
+  if (task.prompt) rows.push({ label: "Prompt", value: preview(task.prompt) });
+  if (task.script) rows.push({ label: "Script", value: task.script });
+  if (task.harness !== null || task.model !== null) rows.push({ label: "Model", value: formatTaskModel(task) });
+  if (task.fast) rows.push({ label: "Fast mode", value: "On, which costs more" });
+  return rows;
+}
+
+/** Rows for an approval card about a change to an agent's own task: each changed field, old → new. */
+function describeOwnTaskUpdate(current: TaskFields, next: TaskFields): ApprovalDetailRow[] {
+  const rows: ApprovalDetailRow[] = [{ label: "Task", value: current.name }];
+  const changed = new Set(changedTaskFields(current, next));
+  const change = (before: string, after: string) => `${before} → ${after}`;
+  if (changed.has("name")) rows.push({ label: "Name", value: change(current.name, next.name) });
+  if (changed.has("schedule")) rows.push({ label: "Schedule", value: change(formatScheduleSummary(current.schedule), formatScheduleSummary(next.schedule)) });
+  if (changed.has("enabled")) rows.push({ label: "Status", value: next.enabled ? "Paused → Resumed" : "Running → Paused" });
+  if (changed.has("prompt")) rows.push({ label: "New prompt", value: next.prompt ? preview(next.prompt) : "(cleared)" });
+  if (changed.has("script")) rows.push({ label: "New script", value: next.script ?? "(removed)" });
+  if (changed.has("harness") || changed.has("model") || changed.has("effort")) {
+    rows.push({ label: "Model", value: change(formatTaskModel(current), formatTaskModel(next)) });
+  }
+  if (changed.has("fast")) rows.push({ label: "Fast mode", value: next.fast ? "Off → On, which costs more" : "On → Off" });
+  if (changed.has("reporting")) rows.push({ label: "Reporting", value: change(current.reporting ?? "always", next.reporting ?? "always") });
+  return rows;
+}
+
+function formatTaskModel(task: Pick<TaskFields, "harness" | "model" | "effort">): string {
+  const parts = [task.harness ?? "The Skish's provider", task.model ?? "default model", ...(task.effort ? [task.effort] : [])];
+  return parts.join(" · ");
 }
 
 function describeFleetTaskCreate(target: Agent, input: CreateScheduledTaskRequest): ApprovalDetailRow[] {

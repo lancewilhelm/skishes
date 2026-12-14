@@ -43,7 +43,7 @@ import { Calendar } from "./plugins/calendar.ts";
 import { Gmail } from "./plugins/gmail.ts";
 import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
 import { PushService } from "./push.ts";
-import { PendingRequestService } from "./requests.ts";
+import { PendingRequestService, type Clock } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
 import { resolveScriptRunner, type ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
@@ -98,6 +98,8 @@ export interface AppOptions {
   pushTimeoutMs?: number;
   /** How often the scheduler looks for due tasks. Tests shorten it. */
   schedulerTickMs?: number;
+  /** The time source for approvals that expire in scheduled runs. Tests pass a fake one. */
+  approvalClock?: Clock;
   /** How long a scheduled script may run. Tests shorten it. */
   scriptTimeoutMs?: number;
   /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and SKISHES_ALLOW_UNSANDBOXED_SCRIPTS allow. */
@@ -282,7 +284,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   });
   const requests = new PendingRequestService(store, secrets, bus, (request, personId) => {
     void push.notifyPendingRequest(personId, request);
-  });
+  }, options.approvalClock);
   let serverUrl: string | null = null;
   const getExternalOrigin = () => publicUrl ?? serverUrl;
   const google = new GoogleAccount({

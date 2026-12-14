@@ -46,6 +46,14 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
 
       {request.summary && <p className="proposal-text">{request.summary}</p>}
 
+      {request.expiresAt && (
+        <p className="field-note">
+          If nobody answers by{" "}
+          {new Date(request.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}, this
+          expires and nothing is done.
+        </p>
+      )}
+
       {request.link && (
         <p className="proposal-text">
           <a className="button proposal-btn request-open-link" href={request.link.url} target="_blank" rel="noopener noreferrer">
@@ -227,6 +235,9 @@ function ResolvedRequestBanner({ request }: { request: PendingRequest }) {
     const keys = request.kind === "secret" && request.savedKeys?.length ? ` (${request.savedKeys.join(", ")})` : "";
     label = request.toolName === "mcp_connect" ? "Connection request submitted" : `Saved privately · ${request.title}${keys}`;
     tone = "ok";
+  } else if (request.status === "expired") {
+    label = `Expired, nobody answered · ${request.title}`;
+    tone = "muted";
   } else {
     label = `Cancelled · ${request.title}`;
     tone = "muted";

@@ -11,9 +11,31 @@ import type { RunContext } from "./mcp/tokens.ts";
 import { isValidSecretKey, SecretError, type SecretStore } from "./secrets.ts";
 import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredPendingRequest } from "./store.ts";
 
-interface ApprovalDecision {
-  decision: "approved" | "rejected" | "cancelled";
+export interface ApprovalDecision {
+  /** "expired" means that nobody answered an approval in a scheduled run in time. */
+  decision: "approved" | "rejected" | "cancelled" | "expired";
   note?: string | null;
+}
+
+/** The time source for approval expiry. Tests pass a fake one instead of waiting. */
+export interface Clock {
+  now(): number;
+  setTimeout(callback: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const SYSTEM_CLOCK: Clock = {
+  now: () => Date.now(),
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** The longest that an approval inside a scheduled run waits for an answer. */
+export const UNATTENDED_APPROVAL_MS = 30 * 60_000;
+
+/** The scheduled task whose run a turn belongs to, directly or through messages between agents. */
+export function scheduledTaskOf(run: Pick<RunContext, "trigger" | "taskId" | "scheduledTaskId">): string | null {
+  return run.scheduledTaskId ?? (run.trigger === "schedule" ? run.taskId : null);
 }
 
 interface SecretRequestOutcome {
@@ -71,6 +93,7 @@ export class PendingRequestService {
     private readonly secrets: SecretStore,
     private readonly bus: EventBus,
     private readonly onCreated?: (request: PendingRequest, personId: string) => void,
+    private readonly clock: Clock = SYSTEM_CLOCK,
   ) {}
 
   listForThread(threadId: string): PendingRequest[] {
@@ -84,7 +107,9 @@ export class PendingRequestService {
 
   /**
    * Creates a pending approval request for an active tool call and pauses until the person
-   * approves or rejects it, or until the thread is interrupted/deleted or Skishes stops.
+   * approves or rejects it, or until the thread is interrupted/deleted or Skishes stops. Inside a
+   * scheduled run, nobody may be there, so the request also expires at the sooner of 30 minutes
+   * or the task's next occurrence, which then no longer waits behind this run.
    */
   requestApproval(
     run: RunContext,
@@ -108,6 +133,8 @@ export class PendingRequestService {
       ...(delegated ? [{ label: "Requested by", value: requesterLabel }] : []),
       ...(input.details ?? []),
     ].slice(0, 16);
+    const now = this.clock.now();
+    const expiry = this.expiryFor(run, now);
     const created = this.store.createPendingRequest({
       id,
       personId: run.personId,
@@ -121,7 +148,9 @@ export class PendingRequestService {
         summary: input.summary.trim(),
         details,
         ...(input.link ? { link: { url: validateHttpsUrl(input.link.url), label: input.link.label } } : {}),
+        ...(expiry ? { expiresAt: expiry.at } : {}),
       },
+      createdAt: now,
     });
     this.store.publishReport(surfaceThreadId);
     this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, [created]);
@@ -134,15 +163,35 @@ export class PendingRequestService {
         this.finishWaiter(id, { decision: "cancelled", note: "The turn was stopped." } satisfies ApprovalDecision);
         this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, cancelled ? [cancelled] : []);
       };
+      const onExpire = () => {
+        if (!this.waiters.has(id)) return;
+        const note = `Nobody answered ${expiry!.reason}, so it expired and nothing was done.`;
+        const expired = this.store.resolvePendingRequest(id, { status: "expired", resolutionNote: note, resolvedAt: this.clock.now() });
+        this.finishWaiter(id, { decision: "expired", note } satisfies ApprovalDecision);
+        this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, expired ? [expired] : []);
+      };
       if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
+      const timer = expiry ? this.clock.setTimeout(onExpire, Math.max(0, expiry.at - now)) : null;
       this.waiters.set(id, {
         kind: "approval",
         resolve: (value: unknown) => {
           if (run.signal) run.signal.removeEventListener("abort", onAbort);
+          if (timer !== null) this.clock.clearTimeout(timer);
           resolve(value as ApprovalDecision);
         },
       });
     });
+  }
+
+  /** When an approval in a scheduled run expires, and why then. Null outside a scheduled run. */
+  private expiryFor(run: RunContext, now: number): { at: number; reason: string } | null {
+    const taskId = scheduledTaskOf(run);
+    if (!taskId) return null;
+    const limit = now + UNATTENDED_APPROVAL_MS;
+    const next = this.store.getScheduledTask(taskId)?.nextRunAt ?? null;
+    // An occurrence that is already due waits behind this run, so the card expires at once.
+    if (next !== null && next < limit) return { at: Math.max(now, next), reason: "before the task's next run" };
+    return { at: limit, reason: "within 30 minutes" };
   }
 
   /**

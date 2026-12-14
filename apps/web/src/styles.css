@@ -5864,6 +5864,23 @@ dl.access-rows dd {
   margin-top: 2px;
 }
 
+.task-preauthorization {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.task-preauthorization legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+}
+
 .danger-link {
   color: var(--error-text);
 }

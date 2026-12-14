@@ -76,6 +76,8 @@ export function testHosts() {
  */
 export class GateHarness implements HarnessAdapter {
   readonly requests: TurnRequest[] = [];
+  /** The text that each turn answers with. */
+  reply = "Done.";
   private gate: (() => void) | null = null;
   private ready: ((req: TurnRequest) => void) | null = null;
 
@@ -129,7 +131,7 @@ export class GateHarness implements HarnessAdapter {
       });
     }
     if (request.signal.aborted) return { status: "interrupted" };
-    request.emit({ type: "text", text: "Done." });
+    request.emit({ type: "text", text: this.reply });
     return { status: "completed" };
   }
 }

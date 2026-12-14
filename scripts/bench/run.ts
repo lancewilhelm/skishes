@@ -436,13 +436,15 @@ async function runScheduled(
     const threadId = runThread(db, taskId);
     const row = threadId ? lastAnswer(db, threadId) : null;
     if (threadId && row && row.status !== "streaming") {
-      // Give the scheduler a moment to record the run before the trial reads the saved state.
+      // Give the scheduler a moment to record the run before the trial reads the saved state. It
+      // can add what did not happen to the answer, so read the answer again too.
       await Bun.sleep(200);
+      const final = lastAnswer(db, threadId) ?? row;
       const answer: Message = {
-        id: row.id, threadId, role: "assistant", text: row.text, activities: [], attachments: [],
-        status: row.status as Message["status"], ...(row.error ? { error: row.error } : {}), createdAt: Date.now(),
+        id: final.id, threadId, role: "assistant", text: final.text, activities: [], attachments: [],
+        status: final.status as Message["status"], ...(final.error ? { error: final.error } : {}), createdAt: Date.now(),
       };
-      return { threadId, answer, quiet: row.status === "complete" && isNoReport(row.text) };
+      return { threadId, answer, quiet: final.status === "complete" && isNoReport(final.text) };
     }
     if (Date.now() > deadline) {
       if (threadId) await api.interrupt(threadId).catch(() => {});

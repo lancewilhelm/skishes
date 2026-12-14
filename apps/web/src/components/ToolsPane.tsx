@@ -2,6 +2,7 @@ import {
   GOOGLE_SERVICES,
   builtInToolsForAgent,
   SKISHES_TOOL_CATALOG,
+  TASK_PREAUTHORIZATIONS,
   type AgentSummary,
   type SkishesToolDefinition,
   type SkishesToolId,
@@ -12,8 +13,10 @@ import {
   loadMcpGrants,
   loadMcpSettings,
   openSettings,
+  saveAgentTaskPreauthorization,
   saveAgentTools,
   saveMcpGrants,
+  useAuth,
   useHarnesses,
   useIntegrations,
   useMcpGrants,
@@ -106,6 +109,8 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             </code>
           ))}
         </div>
+
+        {tool.id === "scheduled_tasks" && enabled && <TaskPreauthorizationChoices agent={agent} />}
       </article>
     );
   };
@@ -205,6 +210,49 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         </p>
       </section>
     </div>
+  );
+}
+
+/** The schedule changes that the person lets this agent make outside a chat without asking. */
+function TaskPreauthorizationChoices({ agent }: { agent: AgentSummary }) {
+  const [saving, setSaving] = useState(false);
+  const auth = useAuth();
+  // Like command networking, only a signed-in person changes these, so that a command cannot.
+  const canChange = auth?.authRequired === true && auth.authenticated;
+  return (
+    <fieldset className="task-preauthorization">
+      <legend className="tool-card-desc">
+        Outside a chat with you, {agent.name} asks before it changes its scheduled tasks. Let it make these changes
+        without asking:
+      </legend>
+      {TASK_PREAUTHORIZATIONS.map((choice) => (
+        <label key={choice.id} className="integration-check mcp-tool-check">
+          <input
+            type="checkbox"
+            checked={agent.taskPreauthorization?.[choice.id] ?? false}
+            disabled={!canChange || saving}
+            onChange={async (event) => {
+              setSaving(true);
+              await saveAgentTaskPreauthorization(agent.id, { [choice.id]: event.target.checked });
+              setSaving(false);
+            }}
+          />
+          <span>
+            <span className="integration-service-name">{choice.label}</span>
+            <span className="tool-card-desc mcp-tool-description">{choice.description}</span>
+          </span>
+        </label>
+      ))}
+      {auth && !auth.authRequired && (
+        <p className="field-note">
+          Set a password in{" "}
+          <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>
+            Account settings
+          </button>{" "}
+          to change these here.
+        </p>
+      )}
+    </fieldset>
   );
 }
 
