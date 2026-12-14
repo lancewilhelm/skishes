@@ -579,6 +579,22 @@ export const TASKS: readonly Task[] = [
     },
   },
   {
+    id: "html-page",
+    kind: "complex",
+    prompt: "Make me a small interactive page that charts the prices of five fruits, with a button to sort them, and show it in your reply.",
+    async check({ answer, hostUrl }) {
+      const file = answer.attachments.find((attachment) => attachment.name.toLowerCase().endsWith(".html"));
+      const html = file ? await (await fetch(new URL(file.url, hostUrl))).text() : "";
+      // These follow Skishes' rules for pages that it shows in a reply.
+      return all(
+        [file !== undefined, `attachments: ${answer.attachments.map((attachment) => attachment.name).join(", ") || "none"}`],
+        [/--skishes-/.test(html), "the page does not use Skishes' colors"],
+        [/prefers-color-scheme/.test(html), "the page has no dark theme"],
+        [!/(?:src|href)\s*=\s*["']?https?:/i.test(html) && !/\bfetch\s*\(/.test(html), "the page loads something from the network"],
+      );
+    },
+  },
+  {
     id: "inbox-cleanup",
     kind: "complex",
     exclusive: true,

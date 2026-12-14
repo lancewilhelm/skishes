@@ -23,6 +23,11 @@ describe("toolUse", () => {
     const command = "skishes tool help gmail_search\nskishes tool gmail_search - <<'JSON'\n{}\nJSON\nskishes tool list && skishes tool web_search";
     expect(toolUse([call("terminal", { command })]).calls).toEqual({ terminal: 1, gmail_search: 1, web_search: 1 });
   });
+
+  test("counts the tool that a use_tool call runs", () => {
+    const use = toolUse([call("load_tools", { groups: ["profile"] }), call("use_tool", { name: "get_my_profile", arguments: {} })]);
+    expect(use.calls).toEqual({ load_tools: 1, use_tool: 1, get_my_profile: 1 });
+  });
 });
 
 function result(overrides: Partial<TrialResult>): TrialResult {

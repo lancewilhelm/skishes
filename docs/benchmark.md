@@ -122,6 +122,7 @@ bun run bench -- --kinds complex --toolsets all --trials 2
 | `conversation` | Five messages in one thread: the calendar, moving the team call to 3 PM, an email to Sam, a preference to remember, and a list of the changes. Each one happened, and the last answer lists the moved call. |
 | `bill-to-budget` | A one-time reminder runs the day before the power bill is due, and the budget app has one expense with the payee and $84.12. |
 | `week-plan-file` | The reply attaches `week.md`, which mentions the dentist, book club, and something from email. |
+| `html-page` | The reply attaches an .html page that uses Skishes' colors, has a dark theme, and loads nothing from the network, as Skishes' page rules ask. |
 | `inbox-cleanup` | Exactly the two promotional emails left the inbox, and the piano teacher's email is read. |
 | `schedule-audit` | Of ten tasks, those that run more often than daily are paused, those before 7 AM run at 7 AM, and the rest did not change. The task that runs every 24 hours may stay or move to 7 AM. |
 
