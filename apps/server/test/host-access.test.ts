@@ -325,9 +325,9 @@ describe("effective access", () => {
     expect(access).toMatchObject({ writableFolders: ["/data"], readOnlyFolders: ["/vault"] });
     expect(accessRows(access)).toContainEqual({ label: "Read-only folders", value: "/vault" });
     expect(describeAccess(access)).toContain("read-only: /vault");
-    // A host-access agent's commands read every folder anyway, and the row says so.
+    // A host-access agent's commands can change the granted folders, and the row says so.
     const host = effectiveAccess({ ...vault, hostAccess: { source: "owner", grantedAt: null }, access: { ...vault.access, hostCommands: true } }, [], sandbox as never);
-    expect(accessRows(host)).toContainEqual({ label: "Read-only folders", value: "Every folder that the host user can read" });
+    expect(accessRows(host)).toContainEqual({ label: "Read-only folders", value: "Not protected: commands on the host can change /vault" });
     const plain = effectiveAccess(agent(false, false), [], sandbox as never);
     expect(plain.readOnlyFolders).toEqual([]);
     expect(accessRows(plain).map((row) => row.label)).toEqual(["Commands run", "Network for commands", "Writable folders"]);

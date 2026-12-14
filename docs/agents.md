@@ -219,8 +219,9 @@ one is fine, so you can grant a notes vault read-only and its `Inbox` writable:
 ```
 
 The agent's **Profile → Access** lists both kinds. A folder that is missing, such as an
-unmounted disk, keeps the agent from loading until the folder is back. An agent with host
-access can read every folder anyway.
+unmounted disk, keeps the agent from loading until the folder is back. Read-only folders are
+enforced only in Skishes' sandbox. An agent with host access can read and change every folder
+that the host user can, including these, and its **Access** row says so.
 
 ## Agent computers
 

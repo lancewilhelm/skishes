@@ -27,7 +27,8 @@ export function describeWritableFolders(access: EffectiveAccess): string {
 /** Which extra folders an agent may read but not change, in words for a person. */
 export function describeReadOnlyFolders(access: EffectiveAccess): string {
   if (access.commands === "unavailable") return "None";
-  if (access.commands === "host") return "Every folder that the host user can read";
+  // On the host, nothing stops a command from changing a granted folder, so say so.
+  if (access.commands === "host") return `Not protected: commands on the host can change ${access.readOnlyFolders.length ? access.readOnlyFolders.join(", ") : "every folder that the host user can"}`;
   return access.readOnlyFolders.length ? access.readOnlyFolders.join(", ") : "None";
 }
 
