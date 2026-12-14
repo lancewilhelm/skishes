@@ -125,11 +125,21 @@ export interface App {
 }
 
 export function createApp(options: AppOptions): App {
-  const { paths } = options;
-  mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  mkdirSync(options.paths.home, { recursive: true, mode: 0o700 });
   // Nothing may touch the data folder's state before this host owns it, not even the recovery
   // of interrupted work, because that work may belong to a host that is still running.
-  const hostLock = options.hostLock ?? HostLock.take(paths.home);
+  const hostLock = options.hostLock ?? HostLock.take(options.paths.home);
+  try {
+    return startApp(options, hostLock);
+  } catch (error) {
+    // A host that failed to start must not keep the folder from the next attempt in this process.
+    hostLock.release();
+    throw error;
+  }
+}
+
+function startApp(options: AppOptions, hostLock: HostLock): App {
+  const { paths } = options;
   mkdirSync(paths.people, { recursive: true, mode: 0o700 });
   mkdirSync(paths.attachments, { recursive: true, mode: 0o700 });
   migrateLegacyAgentsLayout(paths);
@@ -277,7 +287,6 @@ export function createApp(options: AppOptions): App {
 
   if (!isLoopbackHost(options.hostname) && !auth.isAuthRequired()) {
     store.close();
-    hostLock.release();
     throw new Error(
       `Refusing to listen on ${options.hostname} without a password. Start Skishes locally on 127.0.0.1 first, set a password in Settings -> Account, and then restart with SKISHES_HOST=${options.hostname}.`,
     );

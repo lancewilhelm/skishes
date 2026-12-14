@@ -42,6 +42,18 @@ const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 /** The wait before the attempt after `attempts` earlier ones. */
 const retryDelay = (attempts: number) => RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)]!;
 
+/**
+ * The complete answer to the latest attempt of a saved batch, if one exists. Each attempt sends
+ * the batch's message again, so the answer is the first assistant message after its last copy.
+ * In a visible thread the person may have replied after a failed attempt, so the last message
+ * in the thread is not necessarily the summary.
+ */
+function savedAnswer(messages: readonly Message[], prompt: string): Message | undefined {
+  const sent = messages.findLastIndex((message) => message.role === "user" && message.text === prompt.trim());
+  const answer = sent < 0 ? undefined : messages.slice(sent + 1).find((message) => message.role === "assistant");
+  return answer?.status === "complete" ? answer : undefined;
+}
+
 const gaveUp = (error: string | null) =>
   `${error ?? "The summary failed."} Skishes stopped trying after ${MAX_SUMMARY_ATTEMPTS} attempts. The script output is in the thread.`;
 
@@ -408,10 +420,11 @@ export class Scheduler {
       })();
       if (start.kind === "retry") {
         const threadId = start.batch.threadId;
-        const draft = threadId ? this.store.getThread(threadId)?.reportDraft : false;
-        const last = draft && threadId ? this.store.listMessages(threadId).at(-1) : undefined;
-        if (threadId && last?.role === "assistant" && last.status === "complete") {
-          this.finishRun(task, runId, threadId, last, start.batch);
+        // Skishes may have stopped after the summary was saved but before the batch was marked
+        // delivered. Record that answer instead of asking for a second one.
+        const answered = threadId ? savedAnswer(this.store.listMessages(threadId), start.batch.message) : undefined;
+        if (threadId && answered) {
+          this.finishRun(task, runId, threadId, answered, start.batch);
           return noThread(this.store.getScheduledTask(task.id)!);
         }
         if (start.batch.attempts >= MAX_SUMMARY_ATTEMPTS) {

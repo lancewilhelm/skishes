@@ -97,6 +97,15 @@ describe("one host per data folder", () => {
     expect((await spawnHolder("try", home)).line).toBe("held");
   });
 
+  test("a host that fails to start releases the lock", async () => {
+    const home = tempHome();
+    // The database path is a folder, so the host fails after it has taken the lock.
+    const paths = resolvePaths({ SKISHES_HOME: home });
+    expect(() => createApp({ paths: { ...paths, db: home }, hostname: "127.0.0.1", port: 0 })).toThrow();
+    HostLock.take(home).release();
+    expect((await spawnHolder("try", home)).line).toBe("held");
+  });
+
   test("a clean shutdown releases the lock for the next host", async () => {
     const home = tempHome();
     const { proc } = await spawnHolder("hold", home);
