@@ -106,6 +106,19 @@ async function serve(): Promise<number> {
     web,
     development: process.env.NODE_ENV !== "production",
   });
+  // A stop request after this point runs a clean shutdown. The handlers are in place before
+  // the "running" line, so whoever waits for that line can stop the host cleanly.
+  let stopping = false;
+  const shutdown = async () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    process.stdout.write("Stopping Skishes…\n");
+    app.log.record("info", "host", "Skishes is stopping.");
+    await app.stop();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
   captureConsole(app.log);
   for (const line of moved) app.log.record("info", "host", line);
   app.log.record("info", "host", `${versionText()} started at ${app.url}`);
@@ -120,17 +133,6 @@ async function serve(): Promise<number> {
     );
   }
 
-  let stopping = false;
-  const shutdown = async () => {
-    if (stopping) process.exit(1);
-    stopping = true;
-    process.stdout.write("Stopping Skishes…\n");
-    app.log.record("info", "host", "Skishes is stopping.");
-    await app.stop();
-    process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
   return new Promise<number>(() => {});
 }
 
