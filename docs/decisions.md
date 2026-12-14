@@ -3,6 +3,20 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Load MCP tools per connection through load_tools
+
+Granted MCP tools skipped the tool router, so each one sent its full definition in every
+request. Each of the person's connections that an agent has grants from is now one
+`load_tools` group, named `mcp_` plus a slug of the connection's name, with a summary that
+quotes the name that the person chose. A server's own description never appears in the
+summary, because it is untrusted text that would sit in every request.
+
+Routing changes only where the definitions appear. `use_tool` unwraps to the tool's alias,
+which goes through the same grant, connection, person, and approval checks as a direct call.
+The router's input is rebuilt each round from the current grants, so revoking a grant removes
+the tool from the group, and a name that the model loaded earlier is refused. Clients of
+Skishes' own MCP server, such as scripts, get the definitions without the group field.
+
 ## 2026-12-14. Send each approved MCP call at most once, and bind OAuth sign-ins to the person
 
 The review of the MCP client branch reproduced an approved call that reached the server twice:

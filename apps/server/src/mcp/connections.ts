@@ -411,9 +411,11 @@ export class McpConnections {
     return this.grants(run.personId, run.agentId);
   }
 
-  list(scope: ChatScope): Tool[] {
+  /** The tools that this agent may call here, each with the connection that it comes from. */
+  list(scope: ChatScope): Array<Tool & { connection: { id: string; name: string } }> {
     if (!this.available(scope)) return [];
-    return this.allowedTools(scope.personId, scope.agentId).map(({ tool }) => tool);
+    return this.allowedTools(scope.personId, scope.agentId)
+      .map(({ connection, tool }) => ({ ...tool, connection: { id: connection.id, name: connection.name } }));
   }
 
   prepareCall(run: RunContext, alias: string) {

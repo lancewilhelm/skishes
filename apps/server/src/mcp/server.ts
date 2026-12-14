@@ -68,7 +68,8 @@ export class McpServer {
       case "ping":
         return rpcResult(id, {});
       case "tools/list":
-        return rpcResult(id, { tools: this.tools.list(run) });
+        // The load_tools group is for Skishes' own agent loop, so other clients get plain definitions.
+        return rpcResult(id, { tools: this.tools.list(run).map(({ group: _group, ...tool }) => tool) });
       case "tools/call": {
         const name = typeof req.params?.name === "string" ? req.params.name : "";
         const rawArgs = req.params?.arguments;

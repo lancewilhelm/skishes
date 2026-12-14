@@ -406,8 +406,14 @@ through the host's proxy, with the person's local-network grants.
   - **What stays out.** The groups apply only to the chat loop's definitions. Scripts that run
     `skishes tool`, and other clients of Skishes' MCP server, see every enabled tool with its
     full description.
-  - **Planned:** a group for each MCP connection, so that many integrations cost one line each
-    until the model loads one.
+  - **A group for each MCP connection.** The tools that an agent was granted from one of the
+    person's connections form one group, `mcp_<connection name>`, such as `mcp_work_tracker`.
+    Its summary names the connection as the person named it, never with the server's text, so
+    many integrations cost one line each until the model loads one. Loading returns the
+    server's descriptions and schemas, marked as untrusted. The group holds only granted tools
+    and is built again each round, so a revoked grant drops the tool at once. `use_tool` runs
+    an MCP tool through the same path as a direct call: the grant, connection, and person
+    checks, and the approval card. Other clients of Skishes' MCP server get plain definitions.
 - **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,

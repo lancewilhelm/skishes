@@ -53,4 +53,13 @@ describe("tools that load on request", () => {
     }
     expect(unwrapUseTool({ call_id: "c3", name: "memory", arguments: "{}" }).name).toBe("memory");
   });
+
+  test("routes tools that bring their own group, such as one for each MCP connection", () => {
+    const mcp = (name: string, id: string) => ({ ...tool(name), group: { id, summary: `tools from ${id}` } });
+    const route = routeTools([tool("memory"), mcp("mcp_remote_a", "mcp_tracker"), mcp("mcp_remote_b", "mcp_tracker"), mcp("mcp_remote_c", "mcp_mail"), mcp("mcp_remote_d", "profile")]);
+    expect(route.offered.map((t) => t.name)).toEqual(["memory", "mcp_remote_d", "load_tools", "use_tool"]);
+    expect([...route.routed].sort()).toEqual(["mcp_remote_a", "mcp_remote_b", "mcp_remote_c"]);
+    expect(route.offered.find((t) => t.name === "load_tools")!.description).toContain("mcp_tracker (tools from mcp_tracker); mcp_mail (tools from mcp_mail)");
+    expect(JSON.parse(route.load({ groups: ["mcp_tracker"] }).output).loaded[0].tools.map((t: { name: string }) => t.name)).toEqual(["mcp_remote_a", "mcp_remote_b"]);
+  });
 });

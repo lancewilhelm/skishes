@@ -79,6 +79,10 @@ tab, or ask that agent to propose a grant in chat and approve it. Each agent see
 tools that you granted it, from your own connections. Another person's connection to the same
 server is theirs, with their own account and grants.
 
+An agent sees one line for each of your connections that it has tools from, named after the
+connection, and loads that connection's tools when it needs them. Many connections therefore
+cost little in each request. Loading a connection's tools sends nothing to the server.
+
 Skishes asks you to approve each call. The approval card shows the connection, the tool, and
 the arguments that will be sent. Setup and tool calls work in direct Skishes chats. Scheduled
 tasks, scripts, and messages between agents cannot use MCP tools.
