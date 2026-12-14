@@ -348,6 +348,21 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         signal: request.signal,
       };
       const answer = new AnswerText(request.emit);
+      // The person's steering messages join the turn between rounds, and each starts a new answer.
+      const steering = (): Item[] => {
+        const messages = request.takeSteering?.() ?? [];
+        if (messages.length === 0) return [];
+        answer.restart();
+        return messages.map((message) => ({
+          type: "message",
+          role: "user",
+          content: [
+            { type: "input_text", text: message.input },
+            ...(message.sentAt ? [{ type: "input_text", text: message.sentAt }] : []),
+            ...message.imageIds.map(imageReference),
+          ],
+        }));
+      };
       const maxRounds = this.maxRounds;
       let continuations = 0;
       let continuingText = false;
@@ -584,6 +599,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             compactedThisRound ? null : nextContextCue(contextTokens, skishesTools),
           ].filter((note): note is string => Boolean(note));
           if (notes.length > 0) turn.push(userTextItem(notes.join("\n")));
+          turn.push(...steering());
           continue;
         }
         if (response.truncated === "tool_call" && response.calls.length === 0) {
@@ -608,6 +624,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             !compactedThisRound && response.truncated === "tool_call" ? nextContextCue(contextTokens, skishesTools) : null,
           ].filter((note): note is string => Boolean(note));
           turn.push(userTextItem(notes.join("\n")));
+          continue;
+        }
+        // A message that the person sent during the answer keeps the turn going.
+        const steered = steering();
+        if (steered.length > 0) {
+          turn.push(...steered);
           continue;
         }
         // The last request shows how full the model's context is, which decides when Skishes compacts.

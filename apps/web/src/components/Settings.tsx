@@ -78,7 +78,7 @@ const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconNa
   { id: "appearance", label: "Appearance", icon: "appearance" },
   { id: "voice", label: "Voice", icon: "audio" },
   { id: "labs", label: "Labs", icon: "flask" },
-  { id: "conversations", label: "Conversations", icon: "chat", owner: true },
+  { id: "conversations", label: "Conversations", icon: "chat" },
   { id: "people", label: "People", icon: "users", owner: true },
   { id: "hostAccess", label: "Host access", icon: "shield", owner: true },
   { id: "updates", label: "Updates", icon: "download", owner: true },
@@ -142,7 +142,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "hostAccess" && isOwner && <HostAccessPane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "logs" && isOwner && <LogsPane />}
-            {activeSection === "conversations" && isOwner && <ConversationsPane />}
+            {activeSection === "conversations" && <ConversationsPane isOwner={isOwner} />}
             {activeSection === "account" && <AccountPane />}
           </div>
         </div>

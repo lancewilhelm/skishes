@@ -12,6 +12,7 @@ import {
   isVoiceInterruption,
   CONFETTI_INTENSITY,
   isConfettiIntensity,
+  isFollowUpMode,
   isMemoryBlock,
   isSkishesToolId,
   isReaction,
@@ -1119,8 +1120,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           if (typeof voiceCallId !== "string" || !VOICE_CALL_ID.test(voiceCallId)) throw new ChatError(400, "Invalid voice call ID.");
           if (!options.store.getPreferences(ctx.person.id).localVoice) throw new ChatError(403, "Enable Local voice calls in Settings → Labs.");
         }
+        if (body.followUp !== undefined) {
+          if (!isFollowUpMode(body.followUp)) throw new ChatError(400, 'followUp must be "steer" or "queue".');
+          if (voiceCallId !== undefined) throw new ChatError(400, "A voice call message cannot be a follow-up.");
+          return json(chat.sendFollowUp(req.params.id!, body.text, attachmentIds, body.followUp, ctx.person.id), 201);
+        }
         return json(chat.send(req.params.id!, body.text, attachmentIds, { personId: ctx.person.id, voiceCallId }), 201);
       }),
+    },
+    "/api/threads/:id/follow-ups/:followUpId": {
+      PATCH: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        if (!isFollowUpMode(body.mode)) throw new ChatError(400, 'mode must be "steer" or "queue".');
+        return json(chat.updateFollowUp(req.params.id!, req.params.followUpId!, body.mode, ctx.person.id));
+      }),
+      DELETE: noContentApi((req, ctx) => chat.removeFollowUp(req.params.id!, req.params.followUpId!, ctx.person.id)),
     },
     "/api/threads/:id/voice-calls/:callId": {
       GET: api((req, _server, ctx) => json(chat.getVoiceTranscript(req.params.id!, req.params.callId!, ctx.person.id))),
@@ -1690,6 +1704,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     isConfettiIntensity,
     `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
   );
+  readField(body, patch, "followUp", isFollowUpMode, 'followUp must be "steer" or "queue".');
   if (body.newAgentModel !== undefined) {
     const value = body.newAgentModel;
     if (value === null) {

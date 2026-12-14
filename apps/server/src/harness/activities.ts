@@ -42,6 +42,11 @@ export class AnswerText {
     this.emit({ type: "text", text });
   }
 
+  /** Starts a new, empty answer, such as after the person steers the turn. It emits nothing. */
+  restart(): void {
+    this.visible = "";
+  }
+
   /** Separates a new block of text from the previous one with a blank line. */
   separate(): void {
     if (this.visible.trim() && !this.visible.endsWith("\n\n")) {

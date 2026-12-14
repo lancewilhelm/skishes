@@ -427,6 +427,44 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
   return { outcome, events, outputs, request, requests };
 }
 
+describe("steering a turn", () => {
+  test("adds the person's steering after a round's tool calls and before the turn ends", async () => {
+    const { adapter, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) =>
+        sse(call === 1 ? callTool("read_file", { path: "notes.txt" }) : call === 2 ? answer("Pasta.") : answer("Soup.")),
+    });
+    const waiting = [
+      [{ input: "Make it vegetarian.", sentAt: "Sent at noon.", imageIds: [] }],
+      [{ input: "Actually, something warm.", imageIds: [] }],
+    ];
+    let asked = 0;
+    const { request, events } = turn({
+      takeSteering: () => {
+        asked++;
+        return waiting.shift() ?? [];
+      },
+    });
+    const outcome = await adapter.runTurn(request);
+
+    expect(outcome.status).toBe("completed");
+    expect(asked).toBe(3);
+    const userTexts = (input: Array<{ type: string; role?: string; content?: Array<{ text?: string }> }>) =>
+      input.filter((item) => item.type === "message" && item.role === "user").map((item) => item.content!.map((part) => part.text).join(" | "));
+    // The steering after the tool call goes after its output, in the next request.
+    const second = calls[1]!.body.input as Array<{ type: string; role?: string; content?: Array<{ text?: string }> }>;
+    expect(second.at(-1)).toMatchObject({ type: "message", role: "user" });
+    expect(userTexts(second).at(-1)).toBe("Make it vegetarian. | Sent at noon.");
+    expect(second.at(-2)).toMatchObject({ type: "function_call_output" });
+    // A message that waits until the answer is done keeps the turn going for one more request.
+    const third = calls[2]!.body.input as Array<{ type: string; role?: string; content?: Array<{ text?: string }> }>;
+    expect(userTexts(third).at(-1)).toBe("Actually, something warm.");
+    expect(calls).toHaveLength(3);
+    // Each steering message starts a new answer, so the text does not run on from the last one.
+    const texts = events.filter((event) => event.type === "text").map((event) => event.text).join("");
+    expect(texts).toContain("Pasta.Soup.");
+  });
+});
+
 describe("Skishes' agent loop tools", () => {
   test("runs independent reads concurrently and waits for a write before the next read", async () => {
     const { adapter, calls } = setup({

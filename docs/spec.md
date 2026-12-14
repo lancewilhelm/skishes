@@ -224,6 +224,30 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   of a current agent with the same avatar and name, so the conversation matches the
   composer. The web app finds these by name, so a renamed agent's old mentions stay plain
   text.
+- **The return key.** On a device without a precise pointer, such as a phone, the return key
+  in the web composer starts a new line, and only the send button sends. Elsewhere, Enter
+  sends and Shift+Enter starts a new line. ⌘+Enter or Ctrl+Enter always sends.
+- **Steering and queuing.** The web app can send a message while the agent is still
+  answering (`POST /api/threads/:id/messages` with `followUp: "steer" | "queue"`). An idle
+  thread starts a turn at once. A running one keeps the message as a pending follow-up, and
+  `thread.followups` events and `ThreadDetail.followUps` show it. Each person chooses the
+  mode in **Settings → Conversations**, and **Steer** is the default.
+  - **Steer.** The agent loop asks for steering messages after each round's tool calls and
+    before it ends the turn. When it takes any, Skishes closes the answer so far as a complete
+    message, saves the person's messages, and opens a new streaming answer after them. The
+    same turn goes on with the person's messages as new user input. The closed part keeps its
+    own steps and timing, and the last part carries the turn's usage. Only a turn that
+    answers the person's own typed message takes steering. During a scheduled run, a
+    delegated message, or a voice call, steering messages wait like queued ones.
+  - **Queue.** After a turn ends, Skishes sends the oldest pending follow-up as its own turn,
+    after any feed summary that the turn started. This includes a steering message that the
+    turn ended before taking. Stopping an answer therefore sends the next waiting message.
+  - The person can switch a pending follow-up's mode (`PATCH
+    /api/threads/:id/follow-ups/:followUpId`) or take it back (`DELETE`). A thread holds at
+    most 10. Uploads that go with a follow-up stay reserved for it. Pending follow-ups live
+    only in memory, like the turn that they wait for, so a host restart drops them. Deleting
+    the thread drops them too. Clients that send no `followUp`, such as the CLI and the bots,
+    still get 409 while an answer runs.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon

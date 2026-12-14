@@ -150,31 +150,46 @@ export class FakeHarness implements HarnessAdapter {
         activity: { id: "note-1", kind: "note", title: "Let me look.", status: "done", startedAt: Date.now() },
       });
     }
-    const startedAt = Date.now();
-    const query = request.input.slice(0, 60);
-    const activity = {
-      id: "search-1",
-      kind: "search" as const,
-      title: `Searching: ${query}`,
-      status: "running" as const,
-      startedAt,
-    };
-    request.emit({ type: "activity", activity });
-    if (await this.wait(delay, request.signal)) return { status: "interrupted" };
-    request.emit({
-      type: "activity",
-      activity: { ...activity, title: `Searched: ${query}`, status: "done", completedAt: Date.now() },
-    });
-
-    if (this.options.fail) return { status: "failed", error: this.options.fail };
-
-    // An agent whose answer goes to the person ends it with a note to the agent that asked.
-    const note = request.instructions.includes("SKISHES_NOTE_TO_AGENT") ? "\n\nSKISHES_NOTE_TO_AGENT\nSent the person my answer." : "";
-    const answer = `You said: **${request.input}**${note}`;
-    const words = answer.split(/(?<= )/);
-    for (const word of words) {
+    // Like the loop, the fake takes steering messages after its step and before it ends. Each one
+    // starts a new answer that echoes it.
+    let input = request.input;
+    let answer = "";
+    let words: string[] = [];
+    for (let round = 1; ; round++) {
+      const startedAt = Date.now();
+      const query = input.slice(0, 60);
+      const activity = {
+        id: `search-${round}`,
+        kind: "search" as const,
+        title: `Searching: ${query}`,
+        status: "running" as const,
+        startedAt,
+      };
+      request.emit({ type: "activity", activity });
       if (await this.wait(delay, request.signal)) return { status: "interrupted" };
-      request.emit({ type: "text", text: word });
+      request.emit({
+        type: "activity",
+        activity: { ...activity, title: `Searched: ${query}`, status: "done", completedAt: Date.now() },
+      });
+
+      if (this.options.fail) return { status: "failed", error: this.options.fail };
+      const steered = request.takeSteering?.() ?? [];
+      if (steered.length) {
+        input = steered.map((message) => message.input).join("\n");
+        continue;
+      }
+
+      // An agent whose answer goes to the person ends it with a note to the agent that asked.
+      const note = request.instructions.includes("SKISHES_NOTE_TO_AGENT") ? "\n\nSKISHES_NOTE_TO_AGENT\nSent the person my answer." : "";
+      answer = `You said: **${input}**${note}`;
+      words = answer.split(/(?<= )/);
+      for (const word of words) {
+        if (await this.wait(delay, request.signal)) return { status: "interrupted" };
+        request.emit({ type: "text", text: word });
+      }
+      const late = request.takeSteering?.() ?? [];
+      if (late.length === 0) break;
+      input = late.map((message) => message.input).join("\n");
     }
     // Like a real session, the context holds every earlier turn, one token per character here.
     const priorContext = this.context.get(sessionId) ?? 0;
