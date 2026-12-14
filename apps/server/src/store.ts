@@ -6,6 +6,7 @@ import {
   DEFAULT_PREFERENCES,
   isVoiceInterruption,
   isConfettiIntensity,
+  isFollowUpMode,
   readNewAgentModel,
   isPalette,
   isThemePreference,
@@ -269,7 +270,7 @@ interface AttachmentRow {
   created_at: number;
 }
 
-interface StoredAttachment extends Attachment {
+export interface StoredAttachment extends Attachment {
   /** Path relative to the host's attachments folder. */
   storagePath: string;
 }
@@ -2758,6 +2759,7 @@ export class Store {
       voiceProgress: patch.voiceProgress ?? current.voiceProgress,
       confetti: patch.confetti ?? current.confetti,
       confettiIntensity: patch.confettiIntensity ?? current.confettiIntensity,
+      followUp: patch.followUp ?? current.followUp,
       newAgentModel: patch.newAgentModel !== undefined ? patch.newAgentModel : current.newAgentModel,
     };
     this.db
@@ -3412,6 +3414,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     voiceProgress: typeof data.voiceProgress === "boolean" ? data.voiceProgress : DEFAULT_PREFERENCES.voiceProgress,
     confetti: typeof data.confetti === "boolean" ? data.confetti : DEFAULT_PREFERENCES.confetti,
     confettiIntensity: isConfettiIntensity(data.confettiIntensity) ? data.confettiIntensity : DEFAULT_PREFERENCES.confettiIntensity,
+    followUp: isFollowUpMode(data.followUp) ? data.followUp : DEFAULT_PREFERENCES.followUp,
     newAgentModel: readNewAgentModel(data.newAgentModel),
   };
 }

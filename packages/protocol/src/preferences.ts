@@ -1,5 +1,5 @@
 import { DEFAULT_PALETTE } from "./palette.ts";
-import type { FontPreference, NewAgentModel, ThemePreference, UserPreferences } from "./types.ts";
+import type { FollowUpMode, FontPreference, NewAgentModel, ThemePreference, UserPreferences } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 export const FONT_PREFERENCES: readonly FontPreference[] = [
@@ -54,8 +54,15 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   voiceProgress: true,
   confetti: false,
   confettiIntensity: 8,
+  followUp: "steer",
   newAgentModel: null,
 };
+
+export const FOLLOW_UP_MODES: readonly FollowUpMode[] = ["steer", "queue"];
+
+export function isFollowUpMode(value: unknown): value is FollowUpMode {
+  return value === "steer" || value === "queue";
+}
 
 /** The steps of the confetti intensity bar. */
 export const CONFETTI_INTENSITY = { min: 1, max: 20 } as const;

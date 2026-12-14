@@ -32,6 +32,15 @@ export type TurnOutcome =
   | { status: "interrupted"; report?: TurnUsageReport }
   | { status: "failed"; error: string; report?: TurnUsageReport };
 
+/** A message that the person sent during a turn, for the loop to add before its next model request. */
+export interface SteeringInput {
+  input: string;
+  /** When the person sent it, as a line that goes with the message. */
+  sentAt?: string;
+  /** Image uploads in this message, which `TurnRequest.images.file` can find. */
+  imageIds: readonly string[];
+}
+
 export interface TurnRequest {
   /** The household member who owns the agent. */
   personId?: string;
@@ -84,6 +93,13 @@ export interface TurnRequest {
     /** Feed compaction settings when automatic feed compaction is enabled for this thread. */
     compaction?: CompactionSettings;
   };
+  /**
+   * Takes the messages that the person sent to steer this turn, oldest first. The loop asks
+   * after each round's tool calls and before it ends the turn. When it hands any over, Skishes
+   * closes the answer so far and starts a new one after them, so the loop starts its answer
+   * text again empty. Absent when the turn cannot be steered.
+   */
+  takeSteering?: () => SteeringInput[];
   /** Aborting the signal interrupts the turn. */
   signal: AbortSignal;
   emit: (event: HarnessEvent) => void;

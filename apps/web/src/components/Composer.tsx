@@ -63,8 +63,18 @@ type MentionPicker = { query: MentionQuery; activeId: string | null };
 
 type PickerOption = { id: string; agent: MentionAgent; skill?: undefined } | { id: string; skill: MentionSkill; agent?: undefined };
 
+/** Whether the device has no precise pointer, such as a phone, so that typing uses a touch keyboard. */
+function touchKeyboard(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(pointer: fine)").matches;
+}
+
+function insertNewline(editor: EditorView | null): void {
+  editor?.dispatch(editor.state.tr.insertText("\n").scrollIntoView());
+}
+
 export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory, question = null }: Props) {
   const isPhone = usePhoneLayout();
+  const followUp = useStore((s) => s.preferences.followUp);
   // Each piece of dock state names its request, so a new question starts fresh in the same render.
   const [dockEntry, setDockEntry] = useState<{ id: string; state: DockState } | null>(null);
   const [minimizedId, setMinimizedId] = useState<string | null>(null);
@@ -202,7 +212,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
     }
     const editor = editorRef.current;
     const value = (editor?.state.doc.textContent ?? "").trim();
-    if ((!value && files.length === 0) || running) return;
+    if (!value && files.length === 0) return;
     celebrateThanks(value, getState().preferences, form.current);
     onSend(value, files);
     drafts.delete(draftKey);
@@ -240,6 +250,8 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
 
   const onEnter = () => {
     if (openPicker && active) choose(active);
+    // A touch keyboard's return key starts a new line, and only the send button sends.
+    else if (touchKeyboard()) insertNewline(editorRef.current);
     else submit();
   };
 
@@ -301,6 +313,13 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   };
 
   const canSend = text.trim().length > 0 || files.length > 0;
+  // During an answer, a sent message steers it or waits, as the person chose in Settings.
+  const sendLabel = !running ? "Send" : followUp === "steer" ? "Steer the answer" : "Queue the message";
+  const editorPlaceholder = asking
+    ? "Type your own answer…"
+    : running
+      ? followUp === "steer" ? "Steer the answer…" : "Queue a message…"
+      : placeholder;
   const canAnswer = asking && !sendingAnswers && (text.trim().length > 0 || canAdvance(dock, question.questions));
 
   return (
@@ -421,7 +440,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
         </button>
         <ComposerEditor
           editorRef={editorRef}
-          placeholder={asking ? "Type your own answer…" : placeholder}
+          placeholder={editorPlaceholder}
           empty={text.length === 0}
           onEdit={onEdit}
           onKeyDown={onKeyDown}
@@ -436,14 +455,24 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
           <button type="submit" className="composer-button" disabled={!canAnswer} aria-label="Answer the question">
             <Icon name="send" size={18} />
           </button>
-        ) : running ? (
-          <button type="button" className="composer-button stop" onClick={onStop} aria-label="Stop the answer">
-            <Icon name="stop" size={16} />
-          </button>
         ) : (
-          <button type="submit" className="composer-button" disabled={!canSend} aria-label="Send">
-            <Icon name="send" size={18} />
-          </button>
+          <>
+            {running && (
+              <button
+                type="button"
+                className={`composer-button stop${canSend ? " beside" : ""}`}
+                onClick={onStop}
+                aria-label="Stop the answer"
+              >
+                <Icon name="stop" size={16} />
+              </button>
+            )}
+            {(!running || canSend) && (
+              <button type="submit" className="composer-button" disabled={!canSend} aria-label={sendLabel} title={running ? sendLabel : undefined}>
+                <Icon name="send" size={18} />
+              </button>
+            )}
+          </>
         )}
       </div>
     </form>

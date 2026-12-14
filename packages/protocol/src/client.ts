@@ -25,6 +25,7 @@ import type {
   CreatePersonResponse,
   CreateScheduledTaskRequest,
   CreateThreadRequest,
+  FollowUpMode,
   GoogleIntegrationStatus,
   HarnessInfo,
   HealthInfo,
@@ -36,6 +37,7 @@ import type {
   ModelInfo,
   ProviderUsage,
   ModelProviderConfiguration,
+  PendingFollowUp,
   PendingRequest,
   PendingRequestDecisionInput,
   PersonInviteInfo,
@@ -54,6 +56,7 @@ import type {
   SpeechSetup,
   Message,
   MessagePage,
+  SendFollowUpResponse,
   SendMessageResponse,
   SetSecretRequest,
   StartGoogleConnectRequest,
@@ -685,6 +688,28 @@ export class SkishesClient {
       text,
       ...(attachmentIds?.length ? { attachmentIds } : {}),
     });
+  }
+
+  /**
+   * Sends a message that may arrive while the agent is still answering. An idle thread starts a
+   * turn at once. A running one keeps the message as a follow-up that steers the answer or waits.
+   */
+  sendFollowUp(threadId: string, text: string, mode: FollowUpMode, attachmentIds?: string[]): Promise<SendFollowUpResponse> {
+    return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/messages`, {
+      text,
+      followUp: mode,
+      ...(attachmentIds?.length ? { attachmentIds } : {}),
+    });
+  }
+
+  /** Changes whether a pending follow-up steers the running answer or waits for it to end. */
+  updateFollowUp(threadId: string, followUpId: string, mode: FollowUpMode): Promise<PendingFollowUp> {
+    return this.request("PATCH", `/api/threads/${encodeURIComponent(threadId)}/follow-ups/${encodeURIComponent(followUpId)}`, { mode });
+  }
+
+  /** Takes back a pending follow-up before the agent receives it. */
+  removeFollowUp(threadId: string, followUpId: string): Promise<void> {
+    return this.request("DELETE", `/api/threads/${encodeURIComponent(threadId)}/follow-ups/${encodeURIComponent(followUpId)}`);
   }
 
   sendVoiceMessage(threadId: string, input: { text: string; voiceCallId: string }): Promise<SendMessageResponse> {

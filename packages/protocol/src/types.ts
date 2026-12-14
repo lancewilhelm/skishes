@@ -362,6 +362,8 @@ export interface ThreadDetail {
   proposals?: MemoryEntry[];
   /** The requests that belong with `messages`, as in `MessagePage`. Older pages bring their own. */
   pendingRequests?: PendingRequest[];
+  /** Messages that the person sent during the running answer and that the agent has not received yet. */
+  followUps?: PendingFollowUp[];
 }
 
 export type SecretSource = "settings" | "request_secret" | "oauth";
@@ -888,6 +890,29 @@ export interface SendMessageResponse {
   assistantMessage: Message;
 }
 
+/**
+ * What happens to a message that the person sends while the agent is still answering. "steer"
+ * gives it to the running answer at the next step, and "queue" sends it after the answer ends.
+ */
+export type FollowUpMode = "steer" | "queue";
+
+/** A message that the person sent during an answer, which the agent has not received yet. */
+export interface PendingFollowUp {
+  id: string;
+  text: string;
+  mode: FollowUpMode;
+  /** The names of the files that go with it. */
+  attachmentNames: string[];
+  /** Unix time in milliseconds. */
+  createdAt: number;
+}
+
+/**
+ * The answer to a message that may arrive during a run: the new turn when the thread was idle,
+ * or the pending follow-up when an answer was still running.
+ */
+export type SendFollowUpResponse = SendMessageResponse | { followUp: PendingFollowUp };
+
 export type ThemePreference = "system" | "light" | "dark";
 export type FontPreference =
   | "sans"
@@ -925,6 +950,8 @@ export interface UserPreferences {
   confetti: boolean;
   /** How much confetti a thank-you throws, from 1 (a pinch) to 20 (everything). */
   confettiIntensity: number;
+  /** What a message sent during an answer does: steer it (the default) or wait in a queue. */
+  followUp: FollowUpMode;
   /**
    * The provider, model, reasoning level, and fast mode that the New agent window and the
    * first-run walkthrough start with. Null lets Skishes choose the first ready provider,
@@ -1101,6 +1128,8 @@ export type StreamEvent =
   | { type: "message.activity"; threadId: string; messageId: string; activity: Activity }
   | { type: "message.attachment"; threadId: string; messageId: string; attachment: Attachment }
   | { type: "message.completed"; message: Message; notify?: false }
+  /** A thread's pending follow-ups changed. `followUps` holds them as they are now. */
+  | { type: "thread.followups"; threadId: string; followUps: PendingFollowUp[] }
   /** A message's reaction was set, changed, or removed (null). */
   | { type: "message.reaction"; threadId: string; messageId: string; reaction: string | null }
   /** Agents were added, changed, or removed. */
