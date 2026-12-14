@@ -52,6 +52,11 @@ bun run baseline       # measure check times, sizes, startup, memory, and hot pa
     gave, with the user agent `skishes` and no cookies, tokens, or IDs. The only text from the
     household that leaves the host is the search words or the address that the person
     typed. Every skill is scanned and shown to the person before it is installed.
+- A person's own connections are not exceptions, because Skishes never starts them on its
+  own. Model providers, integrations such as Gmail, and MCP servers (`apps/server/src/mcp/`)
+  are contacted only at addresses that the person configured, and only for that person's
+  request, sign-in, or approved call. Do not add background traffic to them, such as polling
+  or catalog lookups, and see the 2026-12-14 MCP entry in `docs/decisions.md`.
 - The release workflow signs each `manifest.json` with Ed25519. Do not ship an updater path
   that skips the signature, size, or SHA-256 checks.
 - Use fakes or recorded provider responses in automated tests.

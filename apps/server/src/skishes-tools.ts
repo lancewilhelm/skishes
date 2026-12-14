@@ -1119,7 +1119,6 @@ export class SkishesTools {
    * approval card for that tool in that thread tells the person that the earlier attempt may
    * have run. Memory only: a restart forgets them.
    */
-  private readonly unknownOutcomes = new Map<string, { args: string }>();
 
   /** The effective access of an agent, or of an agent with a different network setting. */
   private accessOf(agent: AccessSubject, network = agent.access.network): EffectiveAccess {
@@ -1419,7 +1418,7 @@ export class SkishesTools {
     const shownArgs = JSON.stringify(args);
     if (shownArgs.length > 4000) throw new ToolInputError("Use fewer arguments so the person can review the MCP call.");
     const outcomeKey = `${run.personId}:${run.threadId}:${alias}`;
-    const earlier = this.unknownOutcomes.get(outcomeKey);
+    const earlier = this.deps.store.mcpUnknownOutcome(outcomeKey);
     const decision = await this.deps.requests.requestApproval(run, {
       toolName: alias,
       title: `Run ${prepared.tool.name} on ${prepared.connection.name}`,
@@ -1440,12 +1439,10 @@ export class SkishesTools {
       result = await mcp.invoke(run, prepared, args, {
         onElicit: (request, signal) => this.elicit(run, prepared.connection.name, alias, request, signal),
       });
-      this.unknownOutcomes.delete(outcomeKey);
+      this.deps.store.forgetMcpUnknownOutcome(outcomeKey);
     } catch (error) {
       if (!(error instanceof McpOutcomeUnknownError)) throw error;
-      this.unknownOutcomes.delete(outcomeKey);
-      this.unknownOutcomes.set(outcomeKey, { args: shownArgs });
-      if (this.unknownOutcomes.size > MAX_UNKNOWN_OUTCOMES) this.unknownOutcomes.delete(this.unknownOutcomes.keys().next().value!);
+      this.deps.store.rememberMcpUnknownOutcome(outcomeKey, shownArgs, MAX_UNKNOWN_OUTCOMES);
       return {
         kind: "error",
         message: `Outcome unknown. ${error.message} Tell the person that it may have run. Do not call this tool again to retry unless the person asks. A new call needs their approval again, and Skishes warns them about this attempt.`,

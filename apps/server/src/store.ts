@@ -54,6 +54,8 @@ import {
 } from "@skishes/protocol";
 
 export const SCHEMA_VERSION = 37;
+/** The host setting that keeps MCP calls whose outcome is unknown. */
+const MCP_UNKNOWN_OUTCOMES = "mcp-unknown-outcomes";
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -2797,6 +2799,42 @@ export class Store {
         updatedAt: Date.now(),
       });
     return next;
+  }
+
+  /**
+   * The arguments of an MCP call whose outcome is unknown, so that the next approval of the same
+   * tool in the same conversation warns that it may have run. Saved, so a restart keeps the warning.
+   */
+  mcpUnknownOutcome(key: string): { args: string } | null {
+    const entry = this.mcpUnknownOutcomes().find(([saved]) => saved === key);
+    return entry ? { args: entry[1] } : null;
+  }
+
+  /** Remembers an MCP call whose outcome is unknown. Only the newest `max` are kept. */
+  rememberMcpUnknownOutcome(key: string, args: string, max: number): void {
+    const kept = this.mcpUnknownOutcomes().filter(([saved]) => saved !== key);
+    kept.push([key, args]);
+    this.saveHostSetting(MCP_UNKNOWN_OUTCOMES, kept.slice(-max));
+  }
+
+  forgetMcpUnknownOutcome(key: string): void {
+    const saved = this.mcpUnknownOutcomes();
+    const kept = saved.filter(([entry]) => entry !== key);
+    if (kept.length !== saved.length) this.saveHostSetting(MCP_UNKNOWN_OUTCOMES, kept);
+  }
+
+  private mcpUnknownOutcomes(): Array<[string, string]> {
+    const value = this.hostSetting(MCP_UNKNOWN_OUTCOMES);
+    if (value === null) return [];
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return Array.isArray(parsed)
+        ? parsed.filter((entry): entry is [string, string] =>
+          Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string")
+        : [];
+    } catch {
+      return [];
+    }
   }
 
   /** Whether a one-time host step, such as a settings migration, already ran. */

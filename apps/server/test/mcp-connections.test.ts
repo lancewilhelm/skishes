@@ -10,7 +10,7 @@ import { routeTools, unwrapUseTool } from "../src/harness/chatgpt/tool-router.ts
 import type { TurnRequest } from "../src/harness/types.ts";
 import { writeRestoredMarker } from "../src/restored.ts";
 
-const { defer, start } = testHosts();
+const { apps, defer, start } = testHosts();
 
 const setup = { name: "Account fixture", endpoint: MCP_FIXTURE_ENDPOINT };
 const password = "fixture-household-password";
@@ -417,8 +417,10 @@ test("a server's requests for input become question and link cards, and only the
   await client.disconnectMcp(connection.id);
 });
 
-test("an approved call to a command server that exits reaches it once, and the next card warns that it may have run", async () => {
-  const { app, client, paths } = start({ harnessOverride: "fake" });
+test("an approved call to a command server that exits reaches it once, and the next card warns that it may have run, even after a restart", async () => {
+  const host = start({ harnessOverride: "fake" });
+  let { app, client } = host;
+  const { paths, home } = host;
   await client.setMcpHostEnabled(true);
   await client.setMcpPersonEnabled("default", true);
   await client.updateMcpHostSettings({ commandsAllowed: true });
@@ -439,6 +441,11 @@ test("an approved call to a command server that exits reaches it once, and the n
   await app.chat.idle();
   expect(deliveries()).toBe(1);
   expect((await client.getThread(thread.id)).messages.at(-1)!.text).toContain("Outcome unknown.");
+
+  // The warning is saved, so a restart keeps it.
+  apps.splice(apps.indexOf(app), 1);
+  await app.stop();
+  ({ app, client } = start({ harnessOverride: "fake" }, home));
 
   // Asking again needs a new approval, and the card says that the first attempt may have run.
   await send(client, thread.id, alias, { amount: 5 });
