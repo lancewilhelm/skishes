@@ -3,6 +3,55 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Back up offline, and restore into a copy that starts inactive
+
+The documented backup was "stop Skishes and copy the folder", with nothing to check the copy
+and nothing to stop a restored copy from running beside the original. Now `skishes backup
+create` writes a tar file with a manifest of sizes and SHA-256 hashes, `backup verify` and
+`backup restore` check every byte against it, and a restored folder starts inactive until the
+host owner activates it.
+
+- **Offline only.** A backup takes the folder's host lock for as long as it reads, so it
+  refuses while a host runs, and no host can start until it finishes. `VACUUM INTO` would give
+  a consistent database from a running host, but the workspaces and attachments beside it
+  would not match it. An online backup waits for a drill with concurrent writers that proves
+  a consistent restore. `skishes service stop` and `start` were added for this.
+- **A plain tar file and a manifest, without a new dependency.** `tar.ts` writes and reads the
+  POSIX format, so any `tar` can list or unpack an archive. The manifest is the archive's last
+  entry. Restore reads the whole archive and checks it before it writes anything, then checks
+  each file again as it writes it into a hidden folder inside the target, and moves the result
+  into place only after the database passes SQLite's integrity check. An altered or truncated
+  archive changes nothing. The manifest detects damage and edits. It is not signed, so it does
+  not prove who made the archive.
+- **What an archive holds.** The database (one snapshot without `-wal` or `-shm`), `people/`
+  (agents, instructions, workspaces, apps, skills, and command grants), and `attachments/`.
+  `--include-credentials` adds `secrets.json` (integration tokens, bot tokens, saved secrets,
+  and the push key), `auth/` (provider sign-ins and API keys), and each agent's browser
+  profile (`computer/`). `--include-agent-homes` adds the agents' home folders. Never included:
+  `host.lock` and `host.json` (live state of the host that made the backup), `cli-session.json`
+  (one machine's CLI token), `restored.json`, logs, updates, older backups, speech models, and
+  trash. Restore refuses an archive that holds any of these, or credentials that its manifest
+  does not declare.
+- **Credentials are left out by default.** Archives travel, and one with credentials equals
+  the household's sign-ins. A copied ChatGPT refresh token can also fight with the original
+  host's, because the provider rotates it, and a copied bot token connects the same bot twice.
+  Every archive is still private, so it is written with mode `0600`: the database holds
+  messages, password hashes, and session hashes. Encryption is left to the owner's disk or
+  backup tool, so that Skishes needs no passphrase flow or dependency.
+- **A restored copy starts inactive, and stays so across restarts.** Restore writes
+  `restored.json`. While it exists, the host starts no scheduler, summary retries, bots, push,
+  or automatic update checks, and Run now and test notifications refuse. People can still
+  open the copy and chat with it. The owner activates it from a banner in the web app or with
+  `skishes backup activate`, which works on a stopped folder and on a running host. Activation
+  deletes the marker first and then starts the scheduler, which records missed times in the
+  same way as after downtime: one Missed entry per recurring task, a missed one-time task
+  turned off, and nothing more than five minutes overdue run. A damaged marker still holds the
+  host.
+- **Where it lives.** Create, verify, and restore are CLI commands, because they need a stopped
+  host and the files of the machine that they run on, and a page that the host serves cannot
+  run while the host is stopped. Activation is in both places, because the owner first sees
+  the restored copy in the web app.
+
 ## 2026-12-13. Allow one host per data folder with an operating system lock
 
 A second `skishes serve` on the same `SKISHES_HOME` used to start normally. Both hosts then
@@ -22,8 +71,7 @@ Saved summary retries are also claimed with a compare-and-set, like fresh schedu
   that a second process changes nothing. The CLI talks to the running host over HTTP, so
   it is unaffected.
 - **Limits.** It protects a local disk only. A copy of the folder, such as a restored backup,
-  has its own lock. Holding schedules and bots in a restored copy belongs to the backup
-  and restore slice.
+  has its own lock. A restored copy now starts inactive (see the entry above).
 
 ## 2026-12-13. Keep a short history for each scheduled task
 

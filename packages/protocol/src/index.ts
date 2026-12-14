@@ -16,3 +16,4 @@ export { SseParser, SkishesApiError, SkishesClient } from "./client.ts";
 export * from "./computers.ts";
 export * from "./mcp.ts";
 export * from "./skills.ts";
+export * from "./host.ts";

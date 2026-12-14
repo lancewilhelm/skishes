@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { usePhoneLayout } from "../hooks.ts";
 import {
+  activateRestoredCopy,
   dismissError,
   loadAuthStatus,
   openAgent,
@@ -229,6 +230,7 @@ function Notices() {
   const isOwner = auth?.person?.role !== "member";
   const connection = useStore((s) => s.connection);
   const error = useStore((s) => s.error);
+  const restoredCopy = useStore((s) => s.hostState?.restoredCopy ?? null);
   // Only the harness that the next answer uses matters here; the others show in Settings.
   const blocked = useStore((s) => {
     const thread = s.threads.find((t) => t.id === openConversation(s));
@@ -240,6 +242,24 @@ function Notices() {
   return (
     <div className="notices">
       {connection === "offline" && <div className="pill">Reconnecting to Skishes…</div>}
+      {restoredCopy && (
+        <div className="notice warn restored-copy" role="status">
+          <div className="restored-copy-text">
+            <Icon name="alert" size={16} />
+            <span>
+              This is a restored copy
+              {restoredCopy.backupCreatedAt !== null && ` of a backup from ${new Date(restoredCopy.backupCreatedAt).toLocaleString()}`}.
+              Scheduled tasks, bots, and notifications are off until{" "}
+              {isOwner ? "you activate it." : "the host owner activates it."}
+            </span>
+          </div>
+          {isOwner && (
+            <button type="button" className="primary" onClick={() => void activateRestoredCopy()}>
+              Activate
+            </button>
+          )}
+        </div>
+      )}
       {blocked && (
         <details className="notice warn">
           <summary>

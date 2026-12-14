@@ -36,6 +36,11 @@ interface ConnectionServiceOptions {
   slackApiBase?: string | null;
   /** Overrides each platform's edit interval. Tests shorten it. */
   editIntervalMs?: number;
+  /**
+   * True while this host is a restored copy that the owner has not activated. No bot connects
+   * then, because the same bot may still run on the host that the copy came from.
+   */
+  held?: () => boolean;
 }
 
 interface Running {
@@ -198,7 +203,9 @@ export class ConnectionService {
       linkedUserId: connection.linkedUserId,
       deliverScheduled: connection.deliverScheduled,
       state: run?.state ?? "off",
-      error: run?.error ?? null,
+      error: run?.error ?? (connection.enabled && this.options.held?.()
+        ? "Offline until the host owner activates this restored copy."
+        : null),
       botName: run?.botName ?? null,
       linkCode,
       createdAt: connection.createdAt,
@@ -226,6 +233,7 @@ export class ConnectionService {
   }
 
   private launch(connection: StoredConnection): void {
+    if (this.options.held?.()) return;
     const [botKey, appKey] = tokenKeys(connection.id);
     const botToken = this.options.secrets.getValue(botKey, connection.personId);
     const appToken = this.options.secrets.getValue(appKey, connection.personId);

@@ -75,6 +75,22 @@ have no `openat` with `O_NOFOLLOW` on every part of a path.
 inode before and after the read, or moving the app files out of the agent's workspace so
 that the agent changes them only through Skishes' tools.
 
+## Should backups be encrypted, scheduled, or taken from a running host?
+
+**Why it matters.** Backups are offline, unencrypted tar files that the owner starts by hand.
+An owner who wants nightly backups must stop the service, which stops scheduled tasks for
+that time, and must encrypt the archive with another tool.
+
+**What we know.** A SQLite snapshot of a running host is consistent, but workspaces and
+attachments can change while they are read, and an agent's detached process can write after
+its turn. Encryption needs a passphrase flow and maybe a dependency. A restored copy now
+starts inactive, so a stale copy cannot run jobs by accident.
+
+**What would settle it.** A drill with concurrent writers (a streaming turn, a running
+script, and an app save) that restores a consistent copy from a running host. For
+encryption, whether owners already keep backups on an encrypted disk or in a tool such as
+restic or age.
+
 ## Where do scheduled runs belong?
 
 **Why it matters.** Each scheduled run is a thread, so a task that runs often creates many

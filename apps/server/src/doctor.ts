@@ -4,6 +4,7 @@ import { CLAUDE_QUIET_ENV } from "./harness/chatgpt/claude-subscription.ts";
 import { resolvePaths, resolvePort, resolvePublicUrl } from "./config.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
 import { adoptLegacyEnv } from "./legacy.ts";
+import { readRestoredMarker } from "./restored.ts";
 import { installedServiceEnvironment, lingering, serviceOptions, serviceState } from "./service.ts";
 
 /** What each working script runner reports. */
@@ -30,6 +31,13 @@ export async function doctor(): Promise<number> {
   );
 
   const lines = [`Skishes data: ${paths.home}`];
+  const restored = readRestoredMarker(paths.home);
+  if (restored) {
+    lines.push(
+      "Restored copy: inactive. Scheduled tasks, bots, and push stay off until you activate it in Skishes or with " +
+        "`skishes backup activate`. Stop the host that the backup came from first.",
+    );
+  }
   if (supportedService) {
     const state = serviceState(options);
     lines.push(

@@ -22,6 +22,7 @@ import {
   type CreateScheduledTaskRequest,
   type GoogleServiceId,
   type HarnessInfo,
+  type HostState,
   type IntegrationsSummary,
   type LoginStart,
   type McpGrant,
@@ -91,6 +92,8 @@ interface State {
   inviteToken: string | null;
   /** Household members list (loaded for the host owner). */
   people: PersonSummary[];
+  /** Host-wide state, such as a restored copy that is still inactive. */
+  hostState: HostState | null;
   /** Update status and active check/install state for the host owner. Always null for members. */
   updateStatus: UpdateStatus | null;
   updateChecking: boolean;
@@ -276,6 +279,7 @@ const initialView = viewFromPath(location.pathname, readSavedAgent());
 function emptySession() {
   return {
     people: [],
+    hostState: null,
     updateStatus: null,
     updateChecking: false,
     updateSaving: false,
@@ -1856,6 +1860,9 @@ function apply(event: StreamEvent): void {
     case "updates.changed":
       if (state.auth?.person?.role === "owner") void loadUpdateStatus();
       return;
+    case "host.changed":
+      void loadHostState();
+      return;
     case "push.changed":
       if (state.settings?.section === "notifications" || state.push !== null) {
         void loadPushStatus();
@@ -2019,6 +2026,33 @@ function errorMessage(error: unknown): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Loads host-wide state. A failure keeps the last state, because the banner is not essential. */
+export async function loadHostState(): Promise<void> {
+  try {
+    set({ hostState: await api.hostState() });
+  } catch {
+    // The next reconnect loads it again.
+  }
+}
+
+/** Asks the owner to confirm, then activates a restored copy so that its jobs, bots, and notifications start. */
+export async function activateRestoredCopy(): Promise<void> {
+  const confirmed = await confirmAction({
+    title: "Activate this restored copy?",
+    body:
+      "Scheduled tasks, summary retries, Discord and Slack bots, push notifications, and automatic update checks " +
+      "start now. A task that is more than five minutes overdue does not catch up. Its missed times are recorded once. " +
+      "Stop the host that this backup came from first, or both will do the same work.",
+    confirmLabel: "Activate",
+  });
+  if (!confirmed) return;
+  try {
+    set({ hostState: await api.activateHost() });
+  } catch (error) {
+    report(error);
+  }
 }
 
 /** Loads the host's update status. Background loads leave the sidebar quiet on failure. */
@@ -2188,6 +2222,7 @@ function loadEverything(): void {
   void loadSkills();
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
+  void loadHostState();
   reloadMcp();
   if (state.auth?.person?.role === "owner") {
     void loadPeople().catch(() => {});

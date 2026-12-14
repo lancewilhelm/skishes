@@ -10,6 +10,7 @@ import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config
 import { doctor } from "./doctor.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 import { update } from "./cli/update.ts";
+import { backup } from "./cli/backup.ts";
 import { service } from "./service.ts";
 import { adoptLegacyEnv, migrateLegacyData } from "./legacy.ts";
 
@@ -20,8 +21,14 @@ const HELP = `${versionText()}: a personal agent host
 
 Usage:
   skishes serve                 Run the host and the web app
-  skishes service [install|uninstall|status]
+  skishes service [install|uninstall|start|stop|status]
                              Keep the host running with launchd (macOS) or systemd (Linux)
+  skishes backup create [--out <file>] [--include-credentials] [--include-agent-homes]
+                             Back up the data folder of a stopped host into a tar file
+  skishes backup verify <file>  Check a backup against its manifest without changing anything
+  skishes backup restore <file> [--home <empty folder>]
+                             Restore a backup into a new folder that starts inactive
+  skishes backup activate       Let a restored copy run its scheduled tasks, bots, and push
   skishes update [status|check|apply|rollback] [--channel dev|stable]
                              Check for a new build, install it and restart, or go back to
                              the previous build (the host owner turns updates on in Settings)
@@ -132,6 +139,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<number>> = {
   serve: () => serve(),
   service: (args) => service(args),
   update,
+  backup,
   doctor: () => doctor(),
   ask,
   chat,

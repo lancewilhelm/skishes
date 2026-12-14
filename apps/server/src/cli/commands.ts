@@ -46,13 +46,13 @@ function clearCliToken(): void {
   if (existsSync(path)) rmSync(path, { force: true });
 }
 
-function client(): SkishesClient {
-  return new SkishesClient(resolveServerUrl(), undefined, { token: readSavedCliToken() });
+function client(url = resolveServerUrl()): SkishesClient {
+  return new SkishesClient(url, undefined, { token: readSavedCliToken() });
 }
 
 /** Fails with a helpful message when the host is not running. */
-export async function connect(): Promise<SkishesClient> {
-  const api = client();
+export async function connect(url?: string): Promise<SkishesClient> {
+  const api = client(url);
   try {
     await api.health();
   } catch (error) {

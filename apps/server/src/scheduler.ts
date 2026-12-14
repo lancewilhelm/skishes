@@ -65,6 +65,8 @@ interface SchedulerScriptOptions {
   scriptTimeoutMs?: number;
   /** Defaults to what this platform, bubblewrap, and SKISHES_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
+  /** True while this host is a restored copy that the owner has not activated. Run now refuses then. */
+  held?: () => boolean;
 }
 
 /** A run starts at a scheduled time or from Run now, or it retries a batch that a run saved. */
@@ -299,6 +301,9 @@ export class Scheduler {
   runNow(id: string, now = Date.now(), personId = DEFAULT_PERSON_ID): Promise<RunScheduledTaskResponse> {
     const task = this.store.getScheduledTask(id);
     if (!task || task.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
+    if (this.scriptOptions.held?.()) {
+      throw new ChatError(409, "This host is a restored copy that is not active yet, so it runs no scheduled tasks. The host owner can activate it.");
+    }
     return this.track(this.executeTask(task, now, { kind: "fresh", occurrenceAt: now }));
   }
 

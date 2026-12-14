@@ -3337,6 +3337,26 @@ button.activity-head:hover {
   font-size: 13px;
 }
 
+.notice.warn.restored-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.restored-copy-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.restored-copy-text svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 @keyframes shimmer {
   from {
     background-position: 100% 0;
