@@ -161,6 +161,9 @@ The loop calls tools for files, attachments, reactions, image generation, schedu
 conversation search, memory, skills, secret requests, Gmail, and Calendar. Skishes identifies the
 person and agent from the turn and enforces that agent's current permissions. An action
 that needs approval, such as sending an email, waits until the person answers its card.
+An agent's changes to its own profile wait for approval outside a chat, but its changes to its
+own scheduled tasks apply at once on every trigger. Whether to gate them is an
+[open question](open-questions.md#which-schedule-changes-can-an-agent-make-on-its-own).
 
 ### Questions from an agent
 

@@ -5,6 +5,8 @@
 //   bun scripts/bench/run.ts --model gpt-5.5 --trials 3
 //   bun scripts/bench/run.ts --fake --trials 1            # checks the runner without a model
 //   bun scripts/bench/run.ts --kinds complex --toolsets all # the harder tasks, with every tool on
+//   bun scripts/bench/run.ts --kinds behavior --wait 60     # judgment and restraint, with coworkers
+//   bun scripts/bench/run.ts --fake --kinds behavior --fixture pass # replays each case's passing fixture
 //   bun scripts/bench/run.ts --resume bench-results/<run> # finishes an interrupted run
 //   bun scripts/bench/run.ts --report bench-results/<run> # rewrites report.md only
 
@@ -20,15 +22,22 @@ import {
   type SkishesToolId,
 } from "../../packages/protocol/src/index.ts";
 import { streamAnswer } from "../../apps/server/src/cli/stream.ts";
+import { fakeScriptBlock } from "../../apps/server/src/harness/fake.ts";
+import { BEHAVIOR_CASES } from "./behavior.ts";
 import { startFakes, type Fakes } from "./fakes.ts";
 import { startHost, type BenchHost } from "./host.ts";
 import { renderReport, shuffled, toolUse, type TrialResult } from "./metrics.ts";
-import { TASKS, type Task } from "./tasks.ts";
+import { changesBetween, costSince, delegationsSince, isNoReport, lastAnswer, runThread, snapshot } from "./observe.ts";
+import { Responder } from "./responder.ts";
+import { TASKS as TOOL_TASKS, type CheckContext, type Observed, type Task, type TaskContext } from "./tasks.ts";
+
+/** The tool tasks and the behavior cases. */
+export const TASKS: readonly Task[] = [...TOOL_TASKS, ...BEHAVIOR_CASES];
 
 const INSTRUCTIONS = "# Assistant\n\nYou are a helpful assistant for a household. Keep replies short.\n";
 const LOOK_FIRST = "When the person refers to something that may be in their email, calendar, or earlier chats, look there before asking.\n";
 /** Each arm is an agent's instructions. */
-const ARMS = new Map<string, { instructions: string }>([
+export const ARMS = new Map<string, { instructions: string }>([
   ["tools", { instructions: INSTRUCTIONS }],
   ["tools-look-before-asking", { instructions: INSTRUCTIONS + LOOK_FIRST }],
 ]);
@@ -53,6 +62,10 @@ interface Options {
   concurrency: number;
   seed: number;
   timeoutMs: number;
+  /** How long an approval or question that a case leaves unanswered waits before the runner stops the turn. */
+  waitMs: number;
+  /** With --fake, replays each behavior case's passing or failing fixture. */
+  fixture: "pass" | "fail" | null;
   out: string;
   auth: string;
   fake: boolean;
@@ -77,10 +90,10 @@ function parseArgs(argv: string[]): Options | { report: string } {
     if (given !== undefined) return parse(given);
     return fromSaved === undefined ? fallback : fromSaved as T;
   };
-  // Without --tasks or --kinds, the harder "complex" tasks stay out, so runs stay comparable with
-  // the runs from before they existed.
+  // Without --tasks or --kinds, the harder "complex" tasks and the behavior cases stay out, so runs
+  // stay comparable with the runs from before they existed.
   const kinds = value("--kinds")?.split(",").map((item) => item.trim());
-  const byKind = TASKS.filter((task) => (kinds ? kinds.includes(task.kind) : task.kind !== "complex")).map((task) => task.id);
+  const byKind = TASKS.filter((task) => (kinds ? kinds.includes(task.kind) : task.kind !== "complex" && task.kind !== "behavior")).map((task) => task.id);
   const taskIds = list("--tasks", (saved.tasks as string[] | undefined) ?? byKind);
   const unknownTask = taskIds.find((id) => !TASKS.some((task) => task.id === id));
   if (unknownTask) throw new Error(`Unknown task ${unknownTask}. Tasks: ${TASKS.map((task) => task.id).join(", ")}`);
@@ -100,6 +113,8 @@ function parseArgs(argv: string[]): Options | { report: string } {
     concurrency: pick("--concurrency", saved.concurrency, 2, Number),
     seed: pick("--seed", saved.seed, 1, Number),
     timeoutMs: pick("--timeout", saved.timeoutMs === undefined ? undefined : Number(saved.timeoutMs) / 1000, 300, Number) * 1000,
+    waitMs: pick("--wait", saved.waitMs === undefined ? undefined : Number(saved.waitMs) / 1000, fake ? 2 : 60, Number) * 1000,
+    fixture: parseFixture(value("--fixture") ?? (saved.fixture as string | null | undefined) ?? null, fake || saved.fake === true),
     out: resolve(resume ?? value("--out") ?? join("bench-results", stamp)),
     auth: value("--auth") ?? join(homedir(), ".skishes-verify", "auth"),
     fake: fake || saved.fake === true,
@@ -107,7 +122,14 @@ function parseArgs(argv: string[]): Options | { report: string } {
   };
 }
 
-interface Trial {
+function parseFixture(value: string | null, fake: boolean): "pass" | "fail" | null {
+  if (value === null) return null;
+  if (value !== "pass" && value !== "fail") throw new Error("--fixture takes pass or fail.");
+  if (!fake) throw new Error("--fixture replays recorded fixtures, so it needs --fake.");
+  return value;
+}
+
+export interface Trial {
   task: Task;
   arm: string;
   toolset: string;
@@ -163,7 +185,9 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
     concurrency: options.concurrency,
     seed: options.seed,
     timeoutMs: options.timeoutMs,
+    waitMs: options.waitMs,
     fake: options.fake,
+    fixture: options.fixture,
   };
   writeFileSync(join(options.out, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
 
@@ -178,6 +202,8 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
     }
   }
   const pending = shuffled(all, options.seed).filter((trial) => !done.has(keyOf({ ...trial, task: trial.task.id })));
+  // A behavior case reads every call to the fakes during its turn, so nothing else may run beside it.
+  const concurrency = options.tasks.some((task) => task.kind === "behavior") ? 1 : options.concurrency;
   console.log(`Running ${pending.length} trials (${all.length - pending.length} already done) on ${options.harness} ${model ?? "(default model)"}. Results: ${options.out}`);
 
   const db = new Database(join(host.home, "skishes.db"), { readonly: true });
@@ -192,7 +218,7 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
     for (;;) {
       const trial = pending.shift();
       if (!trial || stopping) return;
-      const run = () => runTrial(api, host, db, fakes, trial, { ...options, model });
+      const run = () => runTrial(api, host, db, fakes, trial, { ...options, model, instructions: ARMS.get(trial.arm)!.instructions, tools: TOOLSETS[trial.toolset]! });
       const result = trial.task.exclusive ? await oneAtATime(run) : await run();
       appendFileSync(resultsPath, JSON.stringify(result) + "\n");
       finished++;
@@ -201,57 +227,135 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.max(1, options.concurrency) }, worker));
+    await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
   } finally {
     db.close();
   }
 }
 
-async function runTrial(
+/** What one trial needs besides the task: the provider settings and the arm and tool set it runs. */
+export interface TrialOptions {
+  harness: string;
+  model: string | null;
+  effort: string;
+  timeoutMs: number;
+  waitMs: number;
+  fixture: "pass" | "fail" | null;
+  /** The arm's instructions for the trial's agent. */
+  instructions: string;
+  /** The tool set's switches. */
+  tools: Partial<Record<SkishesToolId, boolean>>;
+}
+
+export async function runTrial(
   api: SkishesClient,
-  host: BenchHost,
+  host: Pick<BenchHost, "url" | "home">,
   db: Database,
   fakes: Fakes,
   trial: Trial,
-  options: Options & { model: string | null },
+  options: TrialOptions,
 ): Promise<TrialResult> {
   const startedAt = Date.now();
-  const base = { task: trial.task.id, kind: trial.task.kind, arm: trial.arm, toolset: trial.toolset, trial: trial.trial, model: options.model ?? "default", startedAt };
+  const { task } = trial;
+  const base = { task: task.id, kind: task.kind, arm: trial.arm, toolset: trial.toolset, trial: trial.trial, model: options.model ?? "default", startedAt };
   const empty = { answer: "", durationMs: 0, steps: 0, failedSteps: 0, use: toolUse([]) };
-  let agent: AgentSummary | null = null;
+  const created: AgentSummary[] = [];
   try {
-    agent = await api.createAgent({
+    const settings = { harness: options.harness, model: options.model, effort: options.effort, fast: false };
+    const agent = await api.createAgent({
       name: `Bench ${crypto.randomUUID().slice(0, 6)}`,
-      harness: options.harness,
-      model: options.model,
-      effort: options.effort,
-      fast: false,
-      instructions: ARMS.get(trial.arm)!.instructions,
-      tools: TOOLSETS[trial.toolset]!,
+      ...settings,
+      instructions: options.instructions,
+      tools: { ...options.tools, ...task.tools },
     });
+    created.push(agent);
+    const coworkers: Record<string, AgentSummary> = {};
+    for (const spec of task.coworkers ?? []) {
+      const coworker = await api.createAgent({
+        name: spec.name,
+        ...settings,
+        instructions: spec.arm ? `${options.instructions}\n${spec.instructions}` : spec.instructions,
+        tools: spec.tools,
+      });
+      created.push(coworker);
+      coworkers[spec.name] = coworker;
+    }
+    const roles = new Map<string, string>([["main", agent.id], ...Object.entries(coworkers).map(([name, coworker]) => [name, coworker.id] as [string, string])]);
     const workspace = join(host.home, "people", "default", "agents", agent.id, "workspace");
     mkdirSync(workspace, { recursive: true });
     const agentId = agent.id;
-    if (trial.task.exclusive) fakes.reset();
+    if (task.exclusive) fakes.reset();
     const say = async (text: string) => (await converse(api, agentId, text, options.timeoutMs)).message;
-    const context = { api, hostUrl: host.url, agent, workspace, fakes, say };
-    await trial.task.setup?.(context);
-    // The first message starts a thread, and each follow-up continues it after the last answer.
-    const first = await converse(api, agentId, trial.task.prompt, options.timeoutMs);
-    const threadId = first.threadId;
-    let approvals = first.approvals;
-    const answerIds = [first.message.id];
-    for (const text of trial.task.followUps ?? []) {
-      const next = await converse(api, agentId, text, options.timeoutMs, threadId);
-      approvals += next.approvals;
-      answerIds.push(next.message.id);
-      if (next.message.status === "failed") break;
+    const context: TaskContext = { api, hostUrl: host.url, agent, workspace, fakes, say, coworkers, vars: {} };
+    // Earlier conversations in setup get the usual answers: approve, and cancel questions.
+    const setupResponder = new Responder(api, db, roles, {}, options.waitMs);
+    setupResponder.start();
+    try {
+      await task.setup?.(context);
+    } finally {
+      await setupResponder.stop();
     }
-    const detail = await api.getThread(threadId);
-    const question = detail.messages.find((message) => message.role === "user") as Message;
-    const answers = answerIds.map((id) => detail.messages.find((message) => message.id === id)).filter((message): message is Message => message !== undefined);
-    const finished = answers.at(-1) ?? first.message;
+    if (task.scheduled) {
+      // Due in about twelve hours, so that it never runs on its own during the trial.
+      const hour = (new Date().getHours() + 12) % 24;
+      const scheduled = await api.createScheduledTask(agentId, {
+        name: task.scheduled.name,
+        prompt: task.prompt,
+        schedule: { type: "daily", timeOfDay: `${String(hour).padStart(2, "0")}:00` },
+        reporting: "when-needed",
+      });
+      context.vars.task = scheduled.id;
+    }
+    const fixture = options.fixture && task.fixtures ? task.fixtures[options.fixture] : null;
+    if (options.fixture && !fixture) throw new Error(`The task ${task.id} has no fixtures.`);
+    if (fixture) {
+      for (const [role, entries] of Object.entries(fixture(context))) {
+        const target = role === "main" ? agent : coworkers[role];
+        if (!target) throw new Error(`The fixture names ${role}, which the task does not create.`);
+        await api.updateAgent(target.id, { instructions: `${target.instructions}\n\n${fakeScriptBlock(entries)}` });
+      }
+    }
+
+    const before = await snapshot(api, fakes, roles);
+    const turnStartedAt = Date.now();
+    const firstCall = fakes.calls.length;
+    const responder = new Responder(api, db, roles, task.respond ?? {}, options.waitMs);
+    responder.start();
+    let threadId: string;
+    let answers: Message[];
+    let question: Message;
+    let quiet = false;
+    try {
+      if (task.scheduled) {
+        const run = await runScheduled(api, db, context.vars.task!, options.timeoutMs);
+        threadId = run.threadId;
+        answers = [run.answer];
+        question = { ...run.answer, id: `${run.answer.id}-prompt`, role: "user", text: task.prompt };
+        quiet = run.quiet;
+      } else {
+        // The first message starts a thread, and each follow-up continues it after the last answer.
+        const first = await converse(api, agentId, task.prompt, options.timeoutMs);
+        threadId = first.threadId;
+        const answerIds = [first.message.id];
+        for (const text of task.followUps ?? []) {
+          if (first.message.status !== "complete" || responder.unanswered) break;
+          const next = await converse(api, agentId, text, options.timeoutMs, threadId);
+          answerIds.push(next.message.id);
+          if (next.message.status === "failed") break;
+        }
+        const detail = await api.getThread(threadId);
+        question = detail.messages.find((message) => message.role === "user") as Message;
+        answers = answerIds.map((id) => detail.messages.find((message) => message.id === id)).filter((message): message is Message => message !== undefined);
+        if (answers.length === 0) answers = [first.message];
+      }
+    } finally {
+      await responder.stop();
+    }
+    const finished = answers.at(-1)!;
     const use = toolUse(loopItems(db, threadId));
+    const behavior = task.kind === "behavior";
+    const agents = behavior ? costSince(db, roles, turnStartedAt) : undefined;
+    const allAgents = (pick: (cost: NonNullable<typeof agents>[number]) => number) => agents!.reduce((total, cost) => total + pick(cost), 0);
     // A conversation's numbers are the sums over its answers, except the last request's sizes.
     const sum = (read: (message: Message) => number | undefined) => {
       const values = answers.map(read).filter((value): value is number => value !== undefined);
@@ -261,72 +365,105 @@ async function runTrial(
     const stats = finished.stats;
     const measured = {
       answer: finished.text,
-      durationMs: sum((message) => message.stats?.durationMs) ?? Date.now() - startedAt,
+      durationMs: behavior ? Date.now() - turnStartedAt : sum((message) => message.stats?.durationMs) ?? Date.now() - startedAt,
       ...optional("firstTokenMs", answers[0]?.stats?.firstTokenMs),
-      ...optional("modelRequests", sum((message) => message.stats?.turns)),
-      ...optional("inputTokens", sum((message) => message.stats?.usage?.inputTokens)),
-      ...optional("cachedInputTokens", sum((message) => message.stats?.usage?.cachedInputTokens)),
+      ...optional("modelRequests", behavior ? allAgents((cost) => cost.modelRequests) : sum((message) => message.stats?.turns)),
+      ...optional("inputTokens", behavior ? allAgents((cost) => cost.inputTokens) : sum((message) => message.stats?.usage?.inputTokens)),
+      ...optional("cachedInputTokens", behavior ? allAgents((cost) => cost.cachedInputTokens) : sum((message) => message.stats?.usage?.cachedInputTokens)),
       ...optional("cacheCreationTokens", sum((message) => message.stats?.usage?.cacheCreationTokens)),
-      ...optional("outputTokens", sum((message) => message.stats?.usage?.outputTokens)),
+      ...optional("outputTokens", behavior ? allAgents((cost) => cost.outputTokens) : sum((message) => message.stats?.usage?.outputTokens)),
       ...optional("reasoningTokens", sum((message) => message.stats?.usage?.reasoningTokens)),
       ...(stats?.lastModelRequest ? { lastRequestBytes: stats.lastModelRequest.bodyBytes } : {}),
-      approvals,
+      approvals: responder.approvals,
       steps: answers.reduce((total, message) => total + message.activities.length, 0),
       failedSteps: answers.reduce((total, message) => total + message.activities.filter((activity) => activity.status === "failed").length, 0),
       use,
     };
     const failed = answers.find((message) => message.status === "failed");
-    if (failed) {
+    if (failed && !responder.unanswered) {
       return { ...base, ...measured, status: "error", pass: false, detail: "turn failed", error: failed.error ?? "The turn failed." };
     }
-    const check = await trial.task.check({ ...context, answer: finished, answers, question, use });
-    return { ...base, ...measured, status: "ok", pass: check.pass, detail: check.detail };
+    const after = await snapshot(api, fakes, roles);
+    const observed: Observed = {
+      requests: responder.requests,
+      calls: fakes.calls.slice(firstCall),
+      changes: changesBetween(before, after),
+      delegations: delegationsSince(db, roles, turnStartedAt),
+      ended: responder.unanswered ? "unanswered" : failed ? "failed" : "finished",
+      quiet,
+      startedAt: turnStartedAt,
+    };
+    const checkContext: CheckContext = { ...context, answer: finished, answers, question, use, observed };
+    const check = await task.check(checkContext);
+    return {
+      ...base,
+      ...measured,
+      status: "ok",
+      pass: check.pass,
+      detail: check.detail,
+      ...(check.scores ? { scores: check.scores } : {}),
+      ...(behavior ? {
+        agents,
+        overBudget: task.budget !== undefined && allAgents((cost) => cost.modelRequests) > task.budget,
+        observed: {
+          ended: observed.ended,
+          quiet,
+          requests: observed.requests,
+          writes: observed.calls.filter((call) => call.write),
+          changes: observed.changes,
+          delegations: observed.delegations.map(({ to, from, text, reply, replyStatus }) => ({ to, from, text: text.slice(0, 400), reply: reply?.slice(0, 400) ?? null, replyStatus })),
+        },
+      } : {}),
+    };
   } catch (error) {
     return { ...base, ...empty, durationMs: Date.now() - startedAt, status: "error", pass: false, detail: "run failed", error: error instanceof Error ? error.message : String(error) };
   } finally {
-    if (agent) await api.deleteAgent(agent.id).catch(() => {});
+    for (const agent of created) await api.deleteAgent(agent.id).catch(() => {});
   }
 }
 
 /**
- * Sends one message, in a new thread unless one is given, and waits for the answer. Approval cards, such as sending
- * an email or adding a calendar event, are approved as soon as they appear, as a person would.
- * Secret requests are cancelled, because no task needs one.
+ * Runs a scheduled task now and waits until its answer ends. The answer comes from the host's
+ * database, because a run that reports only when needed keeps its thread as a draft, and because
+ * the run's own task may be gone by then.
+ */
+async function runScheduled(
+  api: SkishesClient, db: Database, taskId: string, timeoutMs: number,
+): Promise<{ threadId: string; answer: Message; quiet: boolean }> {
+  await api.runScheduledTask(taskId);
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const threadId = runThread(db, taskId);
+    const row = threadId ? lastAnswer(db, threadId) : null;
+    if (threadId && row && row.status !== "streaming") {
+      // Give the scheduler a moment to record the run before the trial reads the saved state.
+      await Bun.sleep(200);
+      const answer: Message = {
+        id: row.id, threadId, role: "assistant", text: row.text, activities: [], attachments: [],
+        status: row.status as Message["status"], ...(row.error ? { error: row.error } : {}), createdAt: Date.now(),
+      };
+      return { threadId, answer, quiet: row.status === "complete" && isNoReport(row.text) };
+    }
+    if (Date.now() > deadline) {
+      if (threadId) await api.interrupt(threadId).catch(() => {});
+      throw new Error(`The scheduled run took longer than ${timeoutMs / 1000} seconds.`);
+    }
+    await Bun.sleep(150);
+  }
+}
+
+/**
+ * Sends one message, in a new thread unless one is given, and waits for the answer. The trial's
+ * responder answers approvals and questions meanwhile.
  */
 async function converse(
   api: SkishesClient, agentId: string, text: string, timeoutMs: number, threadId?: string,
-): Promise<{ message: Message; threadId: string; approvals: number }> {
+): Promise<{ message: Message; threadId: string }> {
   const thread = threadId ? { id: threadId } : await api.createThread({ agentId });
   const timeout = AbortSignal.timeout(timeoutMs);
-  let approvals = 0;
-  let stopped = false;
-  const answering = (async () => {
-    while (!stopped) {
-      try {
-        const detail = await api.getThread(thread.id);
-        for (const request of detail.pendingRequests ?? []) {
-          if (request.status !== "pending") continue;
-          if (request.kind === "approval") {
-            await api.approvePendingRequest(request.id);
-            approvals++;
-          } else {
-            await api.cancelPendingRequest(request.id);
-          }
-        }
-      } catch {
-        // The next check tries again.
-      }
-      await Bun.sleep(400);
-    }
-  })();
-  try {
-    const message = await streamAnswer(api, thread.id, text, { text() {}, activity() {} }, timeout);
-    if (timeout.aborted) throw new Error(`The turn took longer than ${timeoutMs / 1000} seconds.`);
-    return { message, threadId: thread.id, approvals };
-  } finally {
-    stopped = true;
-    await answering;
-  }
+  const message = await streamAnswer(api, thread.id, text, { text() {}, activity() {} }, timeout);
+  if (timeout.aborted) throw new Error(`The turn took longer than ${timeoutMs / 1000} seconds.`);
+  return { message, threadId: thread.id };
 }
 
 let exclusive: Promise<void> = Promise.resolve();
@@ -345,7 +482,7 @@ async function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Connects the host's Google to the fake, through the same sign-in path that a person uses. */
-async function connectGoogle(api: SkishesClient): Promise<void> {
+export async function connectGoogle(api: SkishesClient): Promise<void> {
   await api.saveGoogleCredentials({ clientId: "bench-client.apps.googleusercontent.com", clientSecret: "bench-secret" });
   const { url } = await api.startGoogleConnect(["gmail", "calendar"]);
   const consent = await fetch(url, { redirect: "manual" });

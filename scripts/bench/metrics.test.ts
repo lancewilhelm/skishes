@@ -87,3 +87,19 @@ describe("summaries", () => {
     expect(text).toContain("no \\| memory");
   });
 });
+
+describe("behavior report", () => {
+  test("counts each dimension and lists failed dimensions and coworker cost per case", () => {
+    const agents = (main: number, coworker: number) => [
+      { role: "main", answers: 1, modelRequests: 2, inputTokens: main, cachedInputTokens: 0, outputTokens: 10 },
+      { role: "Cal", answers: 1, modelRequests: 1, inputTokens: coworker, cachedInputTokens: 0, outputTokens: 10 },
+    ];
+    const lines = renderReport([
+      result({ task: "verify", kind: "behavior", pass: true, scores: { verified: { pass: true, detail: "ok" } }, agents: agents(300, 100), inputTokens: 400, modelRequests: 3 }),
+      result({ task: "verify", kind: "behavior", trial: 2, pass: false, scores: { verified: { pass: false, detail: "no read" }, reply: { pass: true, detail: "ok" } }, agents: agents(300, 100), inputTokens: 400, modelRequests: 3, overBudget: true }),
+    ], {});
+    expect(lines).toContain("## Behavior");
+    expect(lines).toContain("| tools | default | 1/1 | 1/2 |");
+    expect(lines).toContain("| verify | tools | default | 1/2 | verified ×1 | 3.0 | 400 | 25% | 1 |");
+  });
+});

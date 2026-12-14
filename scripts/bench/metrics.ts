@@ -1,6 +1,16 @@
 // Pure helpers for the agent benchmark: what one trial did, and how the trials compare.
 // They have no I/O, so the tests can check them without a host or a model.
 
+import type { FakeCall } from "./fakes.ts";
+import type { AgentCost, Change, Delegation } from "./observe.ts";
+import type { RecordedRequest } from "./responder.ts";
+
+/** One scored dimension of a behavior case, such as restraint or verification. */
+export interface Score {
+  pass: boolean;
+  detail: string;
+}
+
 export interface ToolUse {
   /** Function calls that the model made, by name, and Skishes tools that its commands ran with `skishes tool`. */
   calls: Record<string, number>;
@@ -97,6 +107,25 @@ export interface TrialResult {
   failedSteps: number;
   use: ToolUse;
   startedAt: number;
+  /**
+   * Behavior cases only: each dimension's result. For these cases, the token, request, and time
+   * numbers above are sums over every agent in the trial, and `agents` splits them.
+   */
+  scores?: Record<string, Score>;
+  /** Behavior cases only: the model use of each agent in the trial. */
+  agents?: AgentCost[];
+  /** Behavior cases only: true when the trial used more model requests than the case's budget. */
+  overBudget?: boolean;
+  /** Behavior cases only: what the runner saw, so that a result can be read without the host. */
+  observed?: {
+    ended: string;
+    quiet: boolean;
+    requests: RecordedRequest[];
+    /** Google calls that asked for a change, including dropped and failed ones. */
+    writes: FakeCall[];
+    changes: Change[];
+    delegations: Array<Pick<Delegation, "to" | "from" | "text" | "reply" | "replyStatus">>;
+  };
 }
 
 interface Summary {
@@ -301,6 +330,7 @@ export function renderReport(results: readonly TrialResult[], meta: Record<strin
     }
     lines.push("");
   }
+  lines.push(...renderBehavior(results));
   lines.push("## Tasks", "", "| Task | Arm | Tools | Passed | Input tokens (mean) | Model requests (mean) | Time (mean s) | Notes |", "|---|---|---|---|---|---|---|---|");
   const keys = [...new Set(results.map((result) => `${result.task}\u0000${result.arm}\u0000${result.toolset}`))].sort();
   for (const key of keys) {
@@ -313,4 +343,57 @@ export function renderReport(results: readonly TrialResult[], meta: Record<strin
   }
   lines.push("");
   return lines.join("\n");
+}
+
+/**
+ * The behavior section of the report: each dimension's pass count by arm, then each case with
+ * its failed dimensions and the cost across every agent in the trial. Empty without behavior results.
+ */
+export function renderBehavior(results: readonly TrialResult[]): string[] {
+  const scored = results.filter((result) => result.status === "ok" && result.scores);
+  if (scored.length === 0) return [];
+  const fmt = (value: number, digits = 0) => Number.isNaN(value) ? "–" : value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  const dimensions = [...new Set(scored.flatMap((result) => Object.keys(result.scores!)))].sort();
+  const groups = [...new Set(scored.map((result) => `${result.arm}\u0000${result.toolset}`))].sort();
+  const lines = [
+    "## Behavior",
+    "",
+    "Each cell is passed / scored over the behavior trials that finished. A case scores only the dimensions that apply to it.",
+    "",
+    `| Arm | Tools | ${dimensions.join(" | ")} |`,
+    `|---|---|${dimensions.map(() => "---|").join("")}`,
+  ];
+  for (const group of groups) {
+    const [arm, toolset] = group.split("\u0000") as [string, string];
+    const mine = scored.filter((result) => result.arm === arm && result.toolset === toolset);
+    const cells = dimensions.map((dimension) => {
+      const with_ = mine.filter((result) => result.scores![dimension]);
+      return with_.length ? `${with_.filter((result) => result.scores![dimension]!.pass).length}/${with_.length}` : "–";
+    });
+    lines.push(`| ${arm} | ${toolset} | ${cells.join(" | ")} |`);
+  }
+  lines.push(
+    "",
+    "Cost sums every agent in the trial, coworkers included. Coworker share is the part of the input tokens that coworkers used.",
+    "",
+    "| Case | Arm | Tools | Passed | Failed dimensions | Model requests (mean) | Input tokens (mean) | Coworker share | Over budget |",
+    "|---|---|---|---|---|---|---|---|---|",
+  );
+  const keys = [...new Set(results.filter((result) => result.kind === "behavior").map((result) => `${result.task}\u0000${result.arm}\u0000${result.toolset}`))].sort();
+  for (const key of keys) {
+    const [task, arm, toolset] = key.split("\u0000") as [string, string, string];
+    const group = results.filter((result) => result.task === task && result.arm === arm && result.toolset === toolset);
+    const ok = group.filter((result) => result.status === "ok");
+    const failed = new Map<string, number>();
+    for (const result of ok) for (const [dimension, score] of Object.entries(result.scores ?? {})) if (!score.pass) failed.set(dimension, (failed.get(dimension) ?? 0) + 1);
+    const mean = (pick: (result: TrialResult) => number | undefined) => stat(ok.flatMap((result) => pick(result) ?? [])).mean;
+    const coworkerShare = mean((result) => {
+      const total = (result.agents ?? []).reduce((sum, agent) => sum + agent.inputTokens, 0);
+      const others = (result.agents ?? []).filter((agent) => agent.role !== "main").reduce((sum, agent) => sum + agent.inputTokens, 0);
+      return total ? others / total : undefined;
+    });
+    lines.push(`| ${task} | ${arm} | ${toolset} | ${ok.filter((result) => result.pass).length}/${group.length} | ${[...failed].map(([dimension, count]) => `${dimension} ×${count}`).join(", ") || "–"} | ${fmt(mean((r) => r.modelRequests), 1)} | ${fmt(mean((r) => r.inputTokens))} | ${Number.isNaN(coworkerShare) ? "–" : `${Math.round(coworkerShare * 100)}%`} | ${ok.filter((result) => result.overBudget).length} |`);
+  }
+  lines.push("");
+  return lines;
 }
