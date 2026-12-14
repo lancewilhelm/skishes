@@ -211,6 +211,34 @@ describe("AgentShell output spilling and tempMount access", () => {
   });
 });
 
+describe("file tools and granted folders under the temporary mount", () => {
+  test("keep a granted folder under tempMount at its host path, as bubblewrap mounts it", () => {
+    // The test folder stands in for the host's /tmp: it holds the turn's temporary folder and
+    // the granted folders, the way they sit under /tmp on a Linux host.
+    const { root, workspace, home } = makeFolders();
+    const temp = join(root, "turn");
+    const vault = join(root, "vault");
+    const inbox = join(root, "inbox");
+    for (const folder of [temp, vault, inbox]) mkdirSync(folder);
+    const context: ToolContext = {
+      shell: undefined as never,
+      roots: [workspace, home, temp, inbox],
+      readOnlyRoots: [vault],
+      home,
+      tempDir: temp,
+      tempMount: root,
+      signal: new AbortController().signal,
+    };
+
+    expect(resolvePath(context, join(root, "spill.txt"), "read")).toBe(join(temp, "spill.txt"));
+    expect(resolvePath(context, join(root, "vault-copy", "note.md"))).toBe(join(temp, "vault-copy", "note.md"));
+    expect(resolvePath(context, join(vault, "note.md"), "read")).toBe(join(vault, "note.md"));
+    expect(() => resolvePath(context, join(vault, "note.md"))).toThrow("read but not change");
+    expect(resolvePath(context, join(inbox, "draft.md"))).toBe(join(inbox, "draft.md"));
+    expect(resolvePath(context, join(workspace, "plan.md"))).toBe(join(workspace, "plan.md"));
+  });
+});
+
 describe("AgentShell read-only folders", () => {
   test.if(CONFINED)("lets commands and file tools read a granted folder but not change it, except a writable folder inside it", async () => {
     const { root, workspace, home } = makeFolders();

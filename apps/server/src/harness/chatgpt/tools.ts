@@ -330,6 +330,7 @@ export function resolvePath(context: ToolContext, input: string, mode: "read" | 
     context.tempDir !== undefined && (input === context.tempDir || input.startsWith(context.tempDir + sep));
   if (
     !alreadyTempDir &&
+    !inGrantedFolder(context, expanded) &&
     context.tempMount &&
     context.tempDir &&
     (input === context.tempMount || input.startsWith(context.tempMount + "/"))
@@ -364,6 +365,20 @@ export function resolvePath(context: ToolContext, input: string, mode: "read" | 
     throw new ToolError(`${input} is outside the folders that you can use: ${context.roots.join(", ")}.`);
   }
   return real;
+}
+
+/**
+ * Whether an absolute path is inside the workspace, the home folder, or a granted folder.
+ * Bubblewrap mounts these at their host paths after it mounts the turn's temporary folder as
+ * /tmp, so a granted folder such as /tmp/vault covers that part of /tmp. File tools then use
+ * the host path, as the agent's commands do, rather than a path in the temporary folder.
+ */
+function inGrantedFolder(context: ToolContext, path: string): boolean {
+  if (!path.startsWith("/")) return false;
+  const normalized = resolve(path);
+  return [...context.roots, ...(context.readOnlyRoots ?? [])].some(
+    (root) => root !== context.tempDir && (normalized === root || normalized.startsWith(root + sep)),
+  );
 }
 
 /** A path as the model should see it: relative to the workspace when it is inside. */
