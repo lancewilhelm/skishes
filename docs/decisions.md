@@ -3,6 +3,32 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Executor cannot run offline, so gateways stay unsupported
+
+The roadmap asked for an evaluation of a self-hosted Executor gateway, with analytics off and
+no new network calls. Executor 2.0.0-beta.90 (npm `executor`, with its macOS arm64 runtime
+checked against the SHA-256 pinned in the launcher) was run under a macOS sandbox profile
+that allows only loopback connections, with `DO_NOT_TRACK=1`, `EXECUTOR_DISABLE_ANALYTICS=1`,
+and its keys in a file instead of the OS keychain.
+
+**Found.**
+
+- `executor serve` fails at startup. It installs an `apps` package (0.0.1-beta.153) from the
+  npm registry on first start, and it stops when that request is blocked. Running it would
+  need either that network call or a local npm registry with the package and its
+  dependencies.
+- The runtime has an OpenTelemetry exporter, which tried to send logs and traces even with
+  analytics off. It also has an update check (`EXECUTOR_NO_UPDATE_CHECK`), a hosted catalog
+  at `catalog.executor.sh`, and the hosted `api.executor.sh` and `mcp.executor.sh`.
+- Its `execute` tool runs code that calls many tools. A Skishes approval of `execute` would
+  see the code, not each action that the code takes or the account that each action uses.
+
+**Decided.** Skishes does not add gateway support now, and the AGENTS.md network rule does
+not change. A gateway connected as an ordinary MCP server gets no special trust: its tools
+start ungranted, and the guide tells people not to grant a tool such as `execute`. The
+requirements and the test plan for gateway support are in the spec (MCP client slice 7,
+**Planned**). Unattended gateway access is deferred with unattended MCP calls.
+
 ## 2026-12-14. Load MCP tools per connection through load_tools
 
 Granted MCP tools skipped the tool router, so each one sent its full definition in every

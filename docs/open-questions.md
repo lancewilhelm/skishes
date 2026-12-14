@@ -207,3 +207,17 @@ HTTP as a local server instead.
 
 **What settles it.** The host owner decides whether to let a person pick readable folders for a
 command server, like an agent's writable folders.
+
+## Should Skishes support an MCP gateway such as Executor?
+
+**Why it matters.** A gateway holds many accounts behind one MCP connection, which could save
+people from connecting each service by hand.
+
+**What we know.** Executor 2.0.0-beta.90 cannot start without downloading packages from the
+npm registry, and it has an OpenTelemetry exporter, an update check, and a hosted catalog.
+Its `execute` tool runs code that calls many tools, so one Skishes approval cannot cover
+each action. The spec lists what gateway support needs (MCP client slice 7).
+
+**What settles it.** A gateway that starts with no network access other than the connected
+services, and that tells a client which account and operation each call uses. The host owner
+also decides who may connect a gateway, since it holds a second copy of people's credentials.

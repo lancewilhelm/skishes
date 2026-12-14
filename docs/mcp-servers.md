@@ -132,6 +132,15 @@ If the owner pauses MCP, your saved connections and grants are available when ac
 A restored copy of a host contacts no MCP server until the owner activates it, because the host
 that it was copied from may still use the same sign-ins. Then the saved connections work again.
 
+## Gateways
+
+**Planned.** Skishes does not support MCP gateways yet. A gateway, such as Executor, is one
+server that holds several of your accounts. If you connect one, Skishes treats it like any
+other server, and the approval card cannot tell you which account behind the gateway a call
+will use. Do not grant a gateway tool that runs code or chains other tools, such as
+`execute`, because one approval would cover every action that the code takes. Executor's own
+analytics, update check, and hosted catalog also send requests from your network.
+
 ## What leaves the host
 
 Skishes connects only to the MCP servers that people in the household configured, and only

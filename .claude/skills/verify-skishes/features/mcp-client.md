@@ -72,6 +72,39 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
     `plan: "pro"`, `seats: 3`, `newsletter: false`, and the email. Call `open_page`: the card
     shows **Open accounts.example** with **Done** and **Decline**. **Decline** returns `decline`.
 
+11. **One delivery for each approval.** Start the counter server:
+    `COUNTER_LOG=$SKISHES_VERIFY_RUN/evidence/mcp-client/counter.jsonl PORT=48711 bun .claude/skills/verify-skishes/scripts/mcp-counter.ts`.
+    With **Allow local MCP servers** on, add `http://127.0.0.1:48711/mcp` as "Billing" and
+    grant `charge` and `drop` on the agent's **Tools** tab. In a new thread, send
+    `fake mcp <charge alias> {"amount":5}`. Before you approve, the log has no `tools/call`, and
+    the card shows **Connection**, **Tool**, and **Arguments**. After you approve, it has exactly
+    one. Send `fake mcp <drop alias> {}` and approve: the log has one `drop` call, and after
+    about a minute (the quiet limit) the reply says **Outcome unknown**. Send the same `drop`
+    call again: the card warns that an earlier attempt may have run. **Reject** it, and the
+    log still has one `drop` call.
+12. **A command server that stops mid-call.** Add `apps/server/test/fixtures/mcp-stdio-charge.ts`
+    through the API, the way that step 10 adds its fixture, with the variables
+    `CHARGE_MODE=crash` and `CHARGE_LOG=charge.log`. Grant `charge`, call it, and approve: the
+    reply says **Outcome unknown**, and `home/people/default/mcp/<id>/charge.log` has one line.
+    The next card for the same call shows the warning. After you reject it, the log still has
+    one line, and `ps` shows no process from the server.
+13. **OAuth sign-in for another person.** Run this last, because it sets a password. Set the
+    owner's password in **Settings → Account**, and create a second person, Bob, through the
+    API. Start an OAuth sign-in as the owner (step 6) and keep the callback URL. Sign in as Bob
+    with curl and request the callback: it answers "started by someone else", and Bob's
+    connections stay empty. Requesting it again as the owner answers "expired or already used",
+    and a callback with no Skishes session asks the browser to sign in to Skishes. Start
+    again as the owner and finish in the signed-in browser: the connection is saved.
+14. **Restored copy.** Write `home/restored.json` (see `writeRestoredMarker` in `apps/server/src/restored.ts`)
+    and `restart`. `/api/integrations/mcp` reports `held: true`, a refresh answers 403,
+    **Integrations** says that the copy contacts no MCP server, and the counter log gets no
+    new request.
+
+Routing through `load_tools` needs a model that loads tools, so the fake cannot show it. In
+real mode, grant tools from two connections and check that the request lists one
+`mcp_<name>` group for each connection, and that `use_tool` on a loaded tool still shows the
+approval card.
+
 Save before-and-after accessibility snapshots for setup, grant, and call under
 `$SKISHES_VERIFY_RUN/evidence/mcp-client/`. Run `$V down` when finished. It preserves
 the fixture request log, which contains method names and synthetic account names.

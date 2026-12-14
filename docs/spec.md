@@ -1839,6 +1839,27 @@ or a command's environment other than the server's own.
    limit for each call. A 2026 server continues a call by asking Skishes to send it again
    with the answers. Skishes refuses any other repeat of an approved call. The
    `URLElicitationRequiredError` (-32042) error is not handled yet; the agent sees the error.
+7. **Gateways.** **Planned.** A gateway, such as a self-hosted Executor, is one MCP server
+   that holds many accounts and offers their actions as tools. Skishes treats it like any
+   other connection today: no tool is granted until the person grants it, and each call
+   needs approval. Skishes does not yet show which account behind the gateway a call uses.
+   Gateway support needs these, in order:
+   - The approval card shows the account that the gateway will use, the operation, and the
+     arguments, read from the call and not from the gateway's description of itself.
+   - A tool that runs code or chains other tools, such as Executor's `execute`, stays off
+     unless each action that it starts goes through a Skishes approval of its own.
+   - A gateway must run with its analytics, update check, and hosted catalog turned off, and
+     it must start with no network access other than the services that the person
+     connected.
+   - Unattended (scheduled) gateway access is deferred to the open question about
+     unattended MCP calls.
+
+   The test plan, with fakes only: a fake gateway that serves two fake accounts and a fake
+   `execute` tool. Tests should check that a call names the right account on the card and
+   reaches only that account, that a mismatch between the card and the call is refused, that
+   `execute` cannot be granted, that one approval delivers one action, and that a gateway
+   under the loopback-only sandbox makes no outside requests. The 2026-12-14 evaluation of
+   Executor 2.0.0-beta.90 found that it cannot start offline (see the decisions).
 
 Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 
