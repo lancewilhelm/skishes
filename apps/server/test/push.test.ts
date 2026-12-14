@@ -3,6 +3,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 import { SkishesClient } from "@skishes/protocol";
 import { type AppOptions } from "../src/app.ts";
 import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { buildVapidAuthHeader, encryptWebPushPayload, generateVapidKeyPair } from "../src/push.ts";
 
@@ -254,6 +255,37 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     expect(await client.testPush()).toEqual({ sent: 0, failed: 1, removed: 0 });
   });
 
+  test("a summary sends no failure push until the final attempt, then one recovery", async () => {
+    const sent: CapturedPush[] = [];
+    const { app, client } = startPushApp({
+      harnesses: [new FakeHarness({ fail: "Try later" })],
+      scriptRunner: TEST_SCRIPT_RUNNER,
+      pushFetch: capturePushes(sent),
+    });
+    const keys = makeSubscriberKeys();
+    await client.subscribePush({
+      endpoint: "https://fcm.googleapis.com/task",
+      keys: { p256dh: keys.p256dh, auth: keys.auth },
+      label: "Phone",
+    });
+    const runAt = Date.now() + 60_000;
+    const task = await client.createScheduledTask("default", {
+      name: "Monitor", script: "echo match", prompt: "Summarize", schedule: { type: "once", runAt },
+    });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await app.scheduler.tick(runAt + attempt * 3_600_000);
+      await app.scheduler.idle();
+      if (attempt < 3) expect(sent).toHaveLength(0);
+    }
+    await until(() => sent.length === 1);
+    expect(await client.scheduledRuns(task.id)).toMatchObject([{ attempts: 4, status: "failed" }]);
+    await client.updateScheduledTask(task.id, { script: "true", prompt: "" });
+    await client.runScheduledTask(task.id);
+    await until(() => sent.length === 2);
+    const recovery = JSON.parse(decryptAes128Gcm(sent[1]!.body, keys.ecdh, keys.authBuf));
+    expect(recovery.body).toContain("working again");
+  });
+
   test("delivers scheduled, reply, and approval pushes strictly to the owning person according to preferences", async () => {
     const sent: CapturedPush[] = [];
 
@@ -325,6 +357,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
       schedule: { type: "daily", timeOfDay: "09:00" },
     });
     await samClient.runScheduledTask(task.id);
+    await expect(ownerClient.scheduledRuns(task.id)).rejects.toMatchObject({ status: 404 });
     await Bun.sleep(80);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe("https://fcm.googleapis.com/sam-device");

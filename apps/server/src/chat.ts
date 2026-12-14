@@ -306,8 +306,7 @@ export class ChatService {
 
   /**
    * Posts a card into the person's feed with an agent. The card is part of the feed's history,
-   * and the next feed turn tells the model about it. It sends no push notification and never
-   * reaches Discord or Slack, because those react only to finished answers.
+   * and the next feed turn tells the model about it. Task health notices also reach subscribers.
    */
   postCard(agentId: string, personId: string, card: MessageCard, text: string): Message {
     const feed = this.feedFor(agentId, personId);
@@ -1562,6 +1561,8 @@ export class ChatService {
         this.bus.publish({
           type: "message.completed",
           message: finished,
+          // Only the scheduler knows whether a failure is final or a retry is due.
+          ...(input.trigger === "schedule" && finished.status !== "complete" ? { notify: false } : {}),
           ...((stripMarker || reactionOnly || input.trigger === "agent") && outcome.status === "completed" ? { notify: false } : {}),
         }, personId);
       }
@@ -1664,6 +1665,7 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
   ];
   const updates = cards.map((message) => {
     const card = message.card;
+    if (card?.kind === "task-notice") return `- Task update at ${when(message.createdAt)}: ${clip(message.text)}`;
     if (card?.kind === "thread-started") {
       return `- ${SOURCE_NAMES[card.platform]} conversation started: ${titleOf(card.threadId)}, at ${when(message.createdAt)}.`;
     }

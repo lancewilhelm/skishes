@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { SkishesClient, type ConnectionSummary, type ThreadSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { FakeDiscord } from "./fixtures/fake-discord.ts";
@@ -63,6 +64,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
     discordApiBase: discord.apiBase,
     slackApiBase: slack.apiBase,
     messagingEditIntervalMs: 40,
+    scriptRunner: TEST_SCRIPT_RUNNER,
   });
   if (harness instanceof ApprovingHarness) harness.app = app;
   return { app, client, discord, slack, harness };
@@ -366,6 +368,21 @@ describe("delivery is idempotent", () => {
 });
 
 describe("scheduled task results", () => {
+  test("a bot receives one failure notice and one recovery for a script", async () => {
+    const ctx = start();
+    const created = await linkDiscord(ctx);
+    await ctx.client.updateConnection(created.id, { deliverScheduled: true });
+    const task = await ctx.client.createScheduledTask("default", {
+      name: "Monitor", script: "exit 3", schedule: { type: "interval", everyMinutes: 10 },
+    });
+    await ctx.client.runScheduledTask(task.id);
+    await ctx.client.runScheduledTask(task.id);
+    await ctx.client.updateScheduledTask(task.id, { script: "true" });
+    await ctx.client.runScheduledTask(task.id);
+    await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.includes("working again")));
+    expect(ctx.discord.botMessages().filter((m) => m.content.includes("Monitor failed"))).toHaveLength(1);
+  });
+
   test("go to the bot only after the person turns that on, and a reply continues the run's thread", async () => {
     const ctx = start();
     const created = await linkDiscord(ctx);

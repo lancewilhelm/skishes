@@ -9,6 +9,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import type {
+  Message,
   PendingRequest,
   PushPreferences,
   PushStatus,
@@ -208,6 +209,12 @@ export class PushService {
     if (this.unsubscribeBus) return;
     this.unsubscribeBus = this.options.bus.subscribeAll((event, personId) => {
       if (!personId) return;
+      if (event.type === "message.created" && event.message.role === "card") {
+        const card = event.message.card;
+        if (card?.kind === "task-notice" || (card?.kind === "report" && card.outcome === "failed")) {
+          void this.handleMessageCompleted(personId, event.message);
+        }
+      }
       if (event.type === "message.completed" && event.notify !== false) {
         void this.handleMessageCompleted(personId, event.message);
       }
@@ -409,14 +416,15 @@ export class PushService {
 
   private async handleMessageCompleted(
     personId: string,
-    message: { threadId: string; role: string; status: string; text: string; error?: string | null },
+    message: Message,
   ): Promise<void> {
-    if (message.role !== "assistant") return;
+    const notice = message.role === "card";
+    if (!notice && message.role !== "assistant") return;
     if (message.status !== "complete" && message.status !== "failed") return;
-    const thread = this.options.store.getThread(message.threadId);
+    const thread = this.options.store.getThread(message.card?.kind === "report" ? message.card.threadId : message.threadId);
     if (!thread || thread.personId !== personId) return;
 
-    const kind: PushNotificationKind = thread.source === "schedule" ? "scheduled" : "reply";
+    const kind: PushNotificationKind = notice || thread.source === "schedule" ? "scheduled" : "reply";
     const agentName = this.options.agents.get(thread.agentId, personId)?.name ?? "Skishes";
     const title = thread.title ? `${agentName} · ${thread.title}` : agentName;
     const body =
@@ -429,7 +437,7 @@ export class PushService {
       body,
       url: `/t/${encodeURIComponent(thread.id)}`,
       threadId: thread.id,
-      tag: `skishes-thread-${thread.id}`,
+      tag: message.card?.kind === "task-notice" ? `skishes-task-${message.card.taskId}` : `skishes-thread-${thread.id}`,
       urgency: "normal",
     });
   }

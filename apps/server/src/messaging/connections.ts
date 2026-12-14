@@ -81,6 +81,13 @@ export class ConnectionService {
         case "message.text":
           this.turns.get(event.threadId)?.reply.replace(event.text);
           return;
+        case "message.created": {
+          const card = event.message.card;
+          if (card?.kind === "task-notice" || (card?.kind === "report" && card.outcome === "failed")) {
+            void this.onCompleted(event.message, personId);
+          }
+          return;
+        }
         case "message.completed":
           if (event.notify !== false) void this.onCompleted(event.message, personId);
           return;
@@ -433,9 +440,10 @@ export class ConnectionService {
       if (adapter) await turn.reply.finish(finalText(message, adapter));
       return;
     }
-    if (!personId || message.role !== "assistant" || (message.status !== "complete" && message.status !== "failed")) return;
-    const thread = this.options.store.getThread(message.threadId);
-    if (!thread || thread.source !== "schedule" || thread.personId !== personId) return;
+    if (!personId || (message.role !== "assistant" && message.role !== "card") || (message.status !== "complete" && message.status !== "failed")) return;
+    const notice = message.card?.kind === "task-notice";
+    const thread = this.options.store.getThread(message.card?.kind === "report" ? message.card.threadId : message.threadId);
+    if (!thread || (!notice && thread.source !== "schedule") || thread.personId !== personId) return;
     for (const connection of this.options.store.listConnections({ personId, agentId: thread.agentId })) {
       const run = this.running.get(connection.id);
       if (!connection.enabled || !connection.deliverScheduled || !connection.linkedUserId || !run) continue;
@@ -443,9 +451,9 @@ export class ConnectionService {
       try {
         const target = await adapter.direct(connection.linkedUserId);
         const delivery = new LiveReply(adapter, target, (posted) => {
-          for (const key of posted.keys) this.options.store.bindConversation(connection.id, key, thread.id);
+          if (!notice) for (const key of posted.keys) this.options.store.bindConversation(connection.id, key, thread.id);
         });
-        const pending = delivery.finish(`**${thread.title}**\n\n${finalText(message, adapter)}`);
+        const pending = delivery.finish(notice ? message.text : `**${thread.title}**\n\n${finalText(message, adapter)}`);
         run.deliveries.add(pending);
         try {
           await pending;

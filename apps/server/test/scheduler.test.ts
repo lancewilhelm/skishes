@@ -26,6 +26,93 @@ function startSchedulerApp(
 }
 
 
+describe("scheduled run history", () => {
+  const schedule = { type: "interval", everyMinutes: 30 } as const;
+
+  test("quiet checks stay private, and only changes in health create notices", async () => {
+    const { client, app, codex } = startSchedulerApp();
+    const task = await client.createScheduledTask("default", {
+      name: "Vault", script: "true", prompt: "Keep this private", schedule,
+    });
+    await client.runScheduledTask(task.id);
+    await client.runScheduledTask(task.id);
+    const success = (await client.listScheduledTasks("default"))[0]!.lastSuccessAt;
+    expect(success).toBeNumber();
+    expect((await client.getFeed("default")).messages).toHaveLength(0);
+    await client.updateScheduledTask(task.id, { script: "echo private >&2; exit 3" });
+    await client.runScheduledTask(task.id);
+    await client.runScheduledTask(task.id);
+    expect((await client.listScheduledTasks("default"))[0]!.lastSuccessAt).toBe(success);
+    await client.updateScheduledTask(task.id, { script: "true" });
+    await client.runScheduledTask(task.id);
+    await client.runScheduledTask(task.id);
+    const rows = await client.scheduledRuns(task.id);
+    expect(rows.map((run) => run.status)).toEqual(["quiet", "quiet", "failed", "failed", "quiet", "quiet"]);
+    expect(rows.every((run) => run.threadId === null && run.trigger === "manual")).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain("private");
+    const feed = (await client.getFeed("default")).messages;
+    expect(feed.map((m) => m.text)).toEqual(["Vault failed. Check Scheduled tasks for details.", "Vault is working again."]);
+    expect(codex.requests).toHaveLength(0);
+    await client.updateScheduledTask(task.id, { notifyFailures: false, script: "exit 1" });
+    await client.runScheduledTask(task.id);
+    expect((await client.getFeed("default")).messages).toHaveLength(2);
+    expect((await client.scheduledRuns(task.id))[0]!.status).toBe("failed");
+    await client.deleteScheduledTask(task.id);
+    expect(app.store.scheduledRuns(task.id)).toEqual([]);
+    await expect(client.scheduledRuns(task.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("startup groups missed slots, announces a missed reminder once and respects the grace period", async () => {
+    const { app, client } = startSchedulerApp();
+    const recurring = await client.createScheduledTask("default", { name: "Poll", script: "true", schedule });
+    const now = recurring.nextRunAt! + 61 * 60_000;
+    const reminder = (name: string, minutes: number) => client.createScheduledTask("default", {
+      name, script: "true", schedule: { type: "once", runAt: now - minutes * 60_000 },
+    });
+    const missed = await reminder("Appointment", 6);
+    const due = await reminder("Soon", 5);
+    app.scheduler.reconcileOnStart(now);
+    app.scheduler.reconcileOnStart(now);
+    expect(await client.scheduledRuns(recurring.id)).toMatchObject([
+      { status: "missed", occurrenceAt: recurring.nextRunAt, missedCount: 3, attempts: 0 },
+    ]);
+    expect(await client.scheduledRuns(missed.id)).toMatchObject([{ status: "missed", missedCount: 1 }]);
+    expect(await client.scheduledRuns(due.id)).toHaveLength(0);
+    expect((await client.getFeed("default")).messages.map((m) => m.text)).toEqual([
+      "Appointment missed its scheduled time and did not run.",
+    ]);
+    await app.scheduler.tick(now);
+    expect(await client.scheduledRuns(due.id)).toMatchObject([{ status: "complete", trigger: "schedule" }]);
+    expect((await client.listScheduledTasks("default")).find((t) => t.id === missed.id)).toMatchObject({
+      enabled: false, recentStatus: "missed",
+    });
+  });
+
+  test("after a crash only runs with saved work wait for a retry", async () => {
+    const { app, client } = startSchedulerApp();
+    const task = await client.createScheduledTask("default", { name: "Check", script: "true", schedule });
+    const store = app.store;
+    store.startScheduledRun(task.id, 1, "schedule");
+    const runId = store.startScheduledRun(task.id, 2, "manual");
+    const batch = store.createScheduledBatch({ taskId: task.id, occurrenceAt: 2, message: "private", now: Date.now() + 60_000 });
+    store.trackSummary(runId, batch);
+    store.recoverInterrupted();
+    expect(await client.scheduledRuns(task.id)).toMatchObject([
+      { status: "retrying", attempts: 0 }, { status: "interrupted", attempts: 1 },
+    ]);
+  });
+
+  test("history keeps the latest 500 occurrences", async () => {
+    const { app, client } = startSchedulerApp();
+    const task = await client.createScheduledTask("default", { name: "Poll", script: "true", schedule });
+    app.store.db.transaction(() => {
+      for (let at = 1; at <= 505; at++) app.store.startScheduledRun(task.id, at, "schedule", 1);
+    })();
+    expect(app.store.db.query("SELECT COUNT(*) AS n FROM scheduled_runs").get()).toEqual({ n: 500 });
+    expect((await client.scheduledRuns(task.id)).at(-1)?.occurrenceAt).toBe(6);
+  });
+});
+
 test("scheduled scripts receive a workspace home and an explicit environment", async () => {
   const { client } = startSchedulerApp();
   const task = await client.createScheduledTask("default", {
@@ -245,6 +332,7 @@ describe("script limits", () => {
     expect((await tick).map((run) => run.lastRunStatus)).toEqual(["interrupted"]);
     const store = new Store(paths.db);
     expect(store.getScheduledTask(task.id)?.lastRunStatus).toBe("interrupted");
+    expect(store.scheduledRuns(task.id)).toMatchObject([{ status: "interrupted", trigger: "schedule" }]);
     store.close();
   }, 15_000);
 });
@@ -291,6 +379,7 @@ describe("optional scheduled reports", () => {
       expect(batch).toMatchObject({ status: "delivered", nextAttemptAt: null });
       await expect(client.getThread(batch!.threadId!)).rejects.toMatchObject({ status: 404 });
       expect(app.store.searchMessages("default", "Routine mail sample")).toEqual([]);
+      expect(await client.scheduledRuns(task.id)).toMatchObject([{ status: "quiet", threadId: null }]);
       app.chat.createThread("default", { title: boundary });
     });
 
@@ -418,6 +507,7 @@ describe("saved batches", () => {
     await host.app.scheduler.tick(occurrence);
     await host.app.scheduler.idle();
     expect(failing.requests).toHaveLength(1);
+    expect(await host.client.scheduledRuns(task.id)).toMatchObject([{ status: "retrying", attempts: 1 }]);
 
     const working = new FakeHarness({ id: "codex" });
     host = await restart(host, home, working);
@@ -431,6 +521,10 @@ describe("saved batches", () => {
     const { messages } = await host.client.getThread(threads[0]!.id);
     expect(messages.at(-1)).toMatchObject({ role: "assistant", status: "complete" });
     expect((await host.client.listScheduledTasks("default"))[0]!.lastRunStatus).toBe("complete");
+
+    expect(await host.client.scheduledRuns(task.id)).toMatchObject([
+      { status: "reported", attempts: 2, threadId: threads[0]!.id, occurrenceAt: task.nextRunAt },
+    ]);
 
     // The next poll finds nothing new, so it stays quiet.
     const next = (await host.client.listScheduledTasks("default"))[0]!.nextRunAt!;
@@ -517,7 +611,7 @@ describe("saved batches", () => {
     const store = new Store(path);
     expect(store.db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(store.db.query("SELECT * FROM scheduled_tasks ORDER BY id").all()).toEqual(
-      before.map((task) => ({ ...task, reporting: "always" })),
+      before.map((task) => ({ ...task, reporting: "always", notify_failures: 1, failing: 0, last_success_at: task.last_run_at })),
     );
     expect(store.listAllScheduledTasks().map((task) => [task.id, task.enabled, task.nextRunAt])).toEqual([
       ["mail", true, 5000],

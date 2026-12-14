@@ -3,10 +3,12 @@ import {
   type AgentSummary,
   type CreateScheduledTaskRequest,
   type ScheduledTask,
+  type ScheduledRun,
   type TaskSchedule,
 } from "@skishes/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  api,
   closeAgentPanel,
   loadAgentTasks,
   loadModels,
@@ -129,14 +131,18 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                       <span>Active</span>
                     )
                   ) : (
-                    <span>Paused</span>
+                    <span>{task.schedule.type === "once" && task.recentStatus === "missed" ? "Missed" : "Paused"}</span>
                   )}
+                  {task.enabled && task.recentStatus === "missed" && <span className="field-note error">Missed while offline</span>}
                   {task.lastRunStatus === "running" && <span className="task-status live">Running…</span>}
                   {task.lastRunStatus && task.lastRunStatus !== "running" && task.lastRunAt && (
                     <span>
                       Last run: {formatTimestamp(task.lastRunAt)}
-                      {task.lastRunStatus === "failed" ? " (failed)" : task.lastRunStatus === "interrupted" ? " (stopped)" : ""}
+                      {task.recentStatus === "retrying" ? " (retry pending)" : task.lastRunStatus === "failed" ? " (failed)" : task.lastRunStatus === "interrupted" ? " (stopped)" : ""}
                     </span>
+                  )}
+                  {task.lastSuccessAt && task.lastRunStatus !== "complete" && (
+                    <span>Last success: {formatTimestamp(task.lastSuccessAt)}</span>
                   )}
                   {task.lastRunThreadId && (
                     <button
@@ -151,6 +157,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
 
                 {task.lastRunError && <p className="field-note error task-error">{task.lastRunError}</p>}
 
+                <RunHistory task={task} openRunThread={openRunThread} />
                 <div className="task-actions">
                   <button
                     type="button"
@@ -192,6 +199,58 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
   );
 }
 
+const RUN_LABEL: Record<ScheduledRun["status"], string> = {
+  running: "Running", retrying: "Retry pending", reported: "Reported", quiet: "Quiet",
+  complete: "Completed", failed: "Failed", interrupted: "Interrupted", missed: "Missed",
+};
+
+function RunHistory({ task, openRunThread }: { task: ScheduledTask; openRunThread: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [runs, setRuns] = useState<ScheduledRun[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [limit, setLimit] = useState(20);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setFailed(false);
+    void api.scheduledRuns(task.id).then(
+      (rows) => { if (active) setRuns(rows); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [task, open]);
+
+  return (
+    <details className="task-history" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Run history</summary>
+      {failed ? <p role="alert">Could not load history. Close and reopen to try again.</p>
+        : !runs ? <p>Loading…</p>
+        : !runs.length ? <p>No runs recorded yet.</p>
+        : <>
+          <ol>
+            {runs.slice(0, limit).map((run) => (
+              <li key={run.id}>
+                <span className="run-outcome" data-status={run.status}>
+                  {RUN_LABEL[run.status]}{run.missedCount > 1 ? ` × ${run.missedCount}` : ""}
+                </span>
+                <span>
+                  {formatTimestamp(run.occurrenceAt)}
+                  {run.trigger === "manual" && " · Manual"}
+                  {run.attempts > 1 && ` · ${run.attempts} attempts`}
+                </span>
+                {run.threadId && (
+                  <button type="button" className="link" onClick={() => openRunThread(run.threadId!)}>Open run</button>
+                )}
+              </li>
+            ))}
+          </ol>
+          {runs.length > limit && <button type="button" className="link" onClick={() => setLimit(limit + 20)}>Show older runs</button>}
+        </>}
+    </details>
+  );
+}
+
 function TaskForm({
   agent,
   task,
@@ -207,6 +266,7 @@ function TaskForm({
   const [name, setName] = useState(task?.name ?? "");
   const [script, setScript] = useState(task?.script ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
+  const [notifyFailures, setNotifyFailures] = useState(task?.notifyFailures ?? true);
   const [reportWhenNeeded, setReportWhenNeeded] = useState(task?.reporting === "when-needed");
   const [scheduleType, setScheduleType] = useState<TaskSchedule["type"]>(task?.schedule.type ?? "daily");
   const [timeOfDay, setTimeOfDay] = useState(
@@ -323,6 +383,7 @@ function TaskForm({
       script: script.trim() || null,
       schedule,
       enabled: task?.enabled ?? true,
+      notifyFailures,
       reporting: reportWhenNeeded ? "when-needed" : "always",
       harness: isScriptOnly || useAgentDefault ? null : harness,
       model: isScriptOnly || useAgentDefault ? null : model,
@@ -487,6 +548,11 @@ function TaskForm({
             }
             required={!hasScript}
           />
+        </label>
+
+        <label className="task-override-row">
+          <input type="checkbox" checked={notifyFailures} onChange={(event) => setNotifyFailures(event.target.checked)} />
+          Tell me when this task fails or recovers
         </label>
 
         {!isScriptOnly && (

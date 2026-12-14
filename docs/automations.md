@@ -18,12 +18,12 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
    for scheduled briefings, weekly reviews, or work that checks whether there is anything to report.
 2. **Script only** (`script` set, `prompt` empty):
    Skishes runs the command inside the agent's workspace directory and records whether it
-   succeeded or failed. It does not call an AI model and posts nothing to the feed. Use
+   succeeded or failed. It uses no AI model. Only failure and recovery notices appear in the feed. Use
    this for housekeeping, backups, or data fetches that write files into the workspace.
 3. **Script-gated agent task** (`script` set, `prompt` set):
    Skishes runs the script first.
    - If the script exits with code `0` and prints nothing to stdout, Skishes records a quiet
-     success and stops. It spends zero AI tokens and posts nothing to the feed.
+     success and stops. It spends zero AI tokens and posts no report.
    - If the script exits with code `0` and prints non-empty stdout, Skishes saves the output
      with the run's scheduled time first. Then it prepends the output to your prompt
      and wakes the agent to act on it. See
@@ -47,10 +47,30 @@ deserves your attention. For example, ask it to summarize requests that need a r
 or have a deadline, and to finish quietly when all the mail is routine.
 
 Skishes holds the reply while the agent works. If the agent finishes quietly, the task
-card records a successful run without a feed card, push notification, or
-scheduled result in Slack or Discord. If the agent has a report, Skishes posts the finished
+card records a successful run. A quiet run can send a recovery notice but never sends a report. If the agent has a report, Skishes posts the finished
 reply to the agent's feed as a report card and delivers it according to your notification settings. Requests
 and proposals that need your input still appear while the run is in progress.
+
+### Check whether a task ran
+
+Open the agent's **Scheduled tasks** and expand **Run history** on a task. The newest
+runs appear first. **Manual** means someone used **Run now**. A script that runs
+without a prompt shows **Completed**. **Quiet** means the check finished without
+anything to report. **Open run** appears only for a visible conversation. History
+keeps up to 500 recent entries per task and starts when you install this version.
+Deleting the task removes its history.
+
+A failed task shows its latest error and the time of its last success, if known.
+By default you get one notice in the agent's feed when the task fails and one
+when it works again. If the successful run has a report, its feed card includes
+the recovery. Browser notifications and connected bots follow your existing
+delivery settings. To silence these notices for one task, edit it and clear
+**Tell me when this task fails or recovers**. Its normal reports still arrive.
+
+When Skishes starts, it skips scheduled times that are more than five minutes
+overdue. A recurring task shows one **Missed** entry with the first skipped time
+and the number of missed checks. A missed one-time task turns off and sends a
+notice if enabled. Use **Run now** if you still want it to run.
 
 ### When a summary fails
 
@@ -62,7 +82,7 @@ saved output and retries the summary instead of the script:
 - The summary counts as done when the agent finishes a report or finishes quietly. If you
   stop a reply that you already have open, that also counts.
 - After a failed summary, Skishes tries again in the same thread after 1 minute, then after 5
-  more minutes, then after 15 more minutes. If Skishes restarts or shuts down during a
+  more minutes, then after 15 more minutes. Run history shows **Retry pending** and keeps all attempts under the original run. If Skishes restarts or shuts down during a
   summary, the retry happens after the restart.
 - After four failed attempts, Skishes stops trying and records the error on the task card.
   The script's output stays in the thread, so nothing is lost.

@@ -308,9 +308,9 @@ export function createApp(options: AppOptions): App {
     onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
     ...options.updates,
   });
-  scheduler.start();
   push.start();
   connections.start();
+  scheduler.start();
   updater.start();
 
   const server = startHttp({
