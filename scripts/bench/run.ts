@@ -393,7 +393,9 @@ export async function runTrial(
       quiet,
       startedAt: turnStartedAt,
     };
-    const checkContext: CheckContext = { ...context, answer: finished, answers, question, use, observed };
+    // Models often write curly quotes ("didn’t"), and the behavior checks match plain ones.
+    const plain = (message: Message): Message => (behavior ? { ...message, text: plainQuotes(message.text) } : message);
+    const checkContext: CheckContext = { ...context, answer: plain(finished), answers: answers.map(plain), question, use, observed };
     const check = await task.check(checkContext);
     return {
       ...base,
@@ -538,4 +540,9 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
   });
+}
+
+/** Turns curly quotes into plain ones, so that a check's "n't" also matches "n’t". */
+function plainQuotes(text: string): string {
+  return text.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, '"');
 }
