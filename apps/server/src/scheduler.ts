@@ -39,6 +39,8 @@ const SHUTTING_DOWN = "Skishes stopped before this run finished.";
 /** Waits before the second, third, and fourth summary attempts for a saved batch. */
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const MAX_SUMMARY_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
+/** The wait before the attempt after `attempts` earlier ones. */
+const retryDelay = (attempts: number) => RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)]!;
 
 const gaveUp = (error: string | null) =>
   `${error ?? "The summary failed."} Skishes stopped trying after ${MAX_SUMMARY_ATTEMPTS} attempts. The script output is in the thread.`;
@@ -332,13 +334,19 @@ export class Scheduler {
     })();
   }
 
-  /** Picks up a saved batch whose next attempt is due, unless its task is busy or another tick took it. */
+  /**
+   * Picks up a saved batch whose next attempt is due, unless its task is busy or another tick
+   * took it. The claim moves the next attempt forward in one compare-and-set, the same way that
+   * `beginAttempt` will, so a claimer that read the batch before this one cannot start it too.
+   */
   private claimRetry(id: string, now: number): { task: StoredScheduledTask; start: RunStart } | null {
-    const batch = this.store.getScheduledBatch(id);
-    if (batch?.status !== "pending" || batch.nextAttemptAt === null || batch.nextAttemptAt > now) return null;
-    if (this.activeRuns.has(batch.taskId)) return null;
-    const task = this.store.getScheduledTask(batch.taskId);
-    return task && { task, start: { kind: "retry", batch } };
+    const seen = this.store.getScheduledBatch(id);
+    if (seen?.status !== "pending" || seen.nextAttemptAt === null || seen.nextAttemptAt > now) return null;
+    if (this.activeRuns.has(seen.taskId)) return null;
+    const task = this.store.getScheduledTask(seen.taskId);
+    if (!task) return null;
+    const batch = this.store.claimScheduledBatch(seen, now + retryDelay(seen.attempts), now);
+    return batch && { task, start: { kind: "retry", batch } };
   }
 
   /** Waits for all in-flight task completion watchers to record their final status. */
@@ -390,10 +398,9 @@ export class Scheduler {
     try {
       // Each attempt counts before anything that can fail, so a batch cannot retry forever.
       const beginAttempt = (saved: ScheduledBatch) => this.store.db.transaction(() => {
-        const delay = RETRY_DELAYS_MS[Math.min(saved.attempts, RETRY_DELAYS_MS.length - 1)]!;
         const attempted = this.store.updateScheduledBatch(
           saved.id,
-          { attempts: saved.attempts + 1, nextAttemptAt: now + delay },
+          { attempts: saved.attempts + 1, nextAttemptAt: now + retryDelay(saved.attempts) },
           now,
         )!;
         this.store.trackSummary(runId, attempted);

@@ -11,6 +11,7 @@ different folder, for example on a server's data disk.
 | Path | Contents | Written by |
 |---|---|---|
 | `skishes.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, preferences, and Discord and Slack connections (SQLite) | Skishes |
+| `host.lock` and `host.json` | The lock that lets only one Skishes host use this folder at a time, and the process, start time, and address of the host that holds it. Skishes deletes `host.json` when it stops. Leave both out of backups. | Skishes |
 | `secrets.json` | Person-scoped credentials, OAuth tokens, and Discord and Slack bot tokens (mode `0600`) | Skishes |
 | `cli-session.json` | Saved CLI bearer token when sign-in is enabled (mode `0600`) | Skishes CLI |
 | `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Skishes |
@@ -86,6 +87,14 @@ before starting Skishes. When moving to a new machine, leave out legacy `harness
 `bin/`, `speech/`, and `cli-session.json`. Sign in to the providers again on the
 destination. Keep the source host stopped so that both copies do not run the same
 scheduled tasks.
+
+Skishes refuses to run two hosts on the same folder. A second `skishes serve` on the same
+`SKISHES_HOME` waits 5 seconds, then exits and names the host that is running. This also
+applies on another port, and it adds a warning under **Settings → Logs** on the running host.
+A host that crashed leaves nothing to clean up, and the next start takes over at once. The
+guard needs the folder on a local disk. It cannot see a **copy** of the folder, so a restored
+backup that starts while the original still runs would run the same scheduled tasks and bots.
+Stop the original first. A restore that starts with schedules and bots held is **Planned**.
 
 ## Running on your Mac today
 

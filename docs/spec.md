@@ -120,6 +120,7 @@ built files, and the host serves them itself (`apps/server/src/web-assets.ts`):
 ```
 ~/.skishes/                    (override with SKISHES_HOME)
 ├─ skishes.db                  SQLite: threads, messages, jobs, inbox, bot connections
+├─ host.lock, host.json     the lock that keeps one host per folder, and who holds it
 ├─ secrets.json             each person's credentials, OAuth tokens, and bot tokens (mode 0600)
 ├─ attachments/<thread-id>/ files attached to messages
 ├─ bin/skishes                 the `skishes` command on PATH during scheduled script runs
@@ -480,6 +481,38 @@ from `releases/latest/download/`.
 
 The updater is `apps/server/src/updater.ts`, and the release format is
 `apps/server/src/release.ts`. [deployment.md](deployment.md#updating-skishes) has the steps.
+
+## One host per data folder
+
+Only one Skishes process may run on a data folder. Before it opens `skishes.db`, a host
+takes an exclusive SQLite lock on `host.lock` and keeps that connection open until it
+stops. The operating system holds the lock for the life of the process, so:
+
+- **A second host stops at once.** It does not open the database, recover interrupted
+  work, run the scheduler or summary retries, connect bots, or send push. `skishes serve`
+  waits up to 5 seconds, in case the other host is still stopping, and then exits with
+  code 1. Its message names the folder, and it names the other host's process, start
+  time, and address from `host.json`. It also adds one warning to the host log, which
+  the owner sees under **Settings → Logs** on the running host. A second host on another
+  port is refused the same way.
+- **A crash frees the folder.** `kill -9`, an out-of-memory kill, or a power loss releases
+  the lock, so the next start needs no cleanup or timeout. The stale `host.json` is only
+  read for messages, and the next host replaces it. A clean stop releases the lock last,
+  after SQLite closes, and deletes `host.json`.
+- **No takeover from a live host.** A paused host (`SIGSTOP`, or a stopped container) keeps
+  the lock and resumes as the only host. Because there is no lease to expire, a host
+  that resumes can never find that another host took its work.
+- **Saved retries are claimed atomically** as a second guard. A tick claims a due summary
+  retry with a compare-and-set that moves its next attempt forward, the same way as each
+  fresh scheduled time. A claimer that read the retry earlier gets nothing.
+
+The lock is a POSIX record lock, so it protects a folder on a local disk only, as SQLite's
+WAL mode needs anyway. Closing another handle on `host.lock` inside the host would release
+it, so only `apps/server/src/host-lock.ts` opens that file. The lock does not protect a
+**copy** of the folder, such as a restored backup on another machine or in another folder.
+A copy has its own lock and would run the same scheduled tasks, bots, and push as the
+original. Holding schedules and bots in a restored copy until the owner activates it is
+**Planned** for the backup and restore slice.
 
 ## Host log
 

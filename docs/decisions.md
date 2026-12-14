@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Allow one host per data folder with an operating system lock
+
+A second `skishes serve` on the same `SKISHES_HOME` used to start normally. Both hosts then
+recovered each other's running work as interrupted, ran the scheduler, retried saved
+summaries, connected bots, and sent push. Now a host takes an exclusive SQLite lock on
+`host.lock` before it opens the database, and a second host exits after a 5-second wait.
+Saved summary retries are also claimed with a compare-and-set, like fresh scheduled times.
+
+- **A kernel lock instead of a heartbeat lease.** The research proposed a lease row with a
+  2-minute heartbeat. A lock that the operating system holds for the life of the process
+  needs no heartbeat, frees itself at once after a crash, and keeps a paused host as the
+  owner. So a host that resumes after a pause can never run beside one that took over,
+  and no fencing is needed. SQLite already ships with Bun, so this adds no dependency.
+- **Refuse instead of a standby web app.** A second host that served the web app without the
+  scheduler would still open and migrate the database, recover interrupted work, and run
+  agent turns, whose tools can create schedules and send messages. Refusing is the only way
+  that a second process changes nothing. The CLI talks to the running host over HTTP, so
+  it is unaffected.
+- **Limits.** It protects a local disk only. A copy of the folder, such as a restored backup,
+  has its own lock. Holding schedules and bots in a restored copy belongs to the backup
+  and restore slice.
+
 ## 2026-12-13. Keep a short history for each scheduled task
 
 A quiet check, a missed reminder and a broken script used to look alike in the feed.

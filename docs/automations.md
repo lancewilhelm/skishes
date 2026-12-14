@@ -90,6 +90,8 @@ saved output and retries the summary instead of the script:
   script as usual, and a run that prints nothing stays quiet.
 - Pausing a task stops new runs but does not cancel a saved summary. Deleting the task
   cancels it.
+- Each retry is claimed once, so it cannot start twice. Only one Skishes host can run on a
+  data folder (see [deployment](deployment.md#backups)).
 
 ## Calling Skishes tools from scripts (`skishes tool`)
 

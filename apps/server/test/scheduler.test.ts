@@ -535,6 +535,50 @@ describe("saved batches", () => {
     expect(working.requests).toHaveLength(1);
   });
 
+  test("a saved retry is claimed once, even by a claimer that read it first", async () => {
+    const home = tempHome();
+    const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });
+    const host = startHost(home, failing);
+    const task = await host.client.createScheduledTask("default", {
+      name: "Mail tracker", script: TRACKER, prompt: PROMPT, schedule: { type: "interval", everyMinutes: 15 },
+    });
+    const occurrence = task.nextRunAt! + 1000;
+    await host.app.scheduler.tick(occurrence);
+    await host.app.scheduler.idle();
+    const retryAt = occurrence + 2 * 60_000;
+
+    // Another connection to the same database reads the due retry, as a second process would.
+    const other = new Store(host.paths.db);
+    try {
+      const [seen] = other.listDueScheduledBatches(retryAt);
+      expect(seen).toMatchObject({ status: "pending", attempts: 1 });
+      await host.app.scheduler.tick(retryAt);
+      await host.app.scheduler.idle();
+      expect(failing.requests).toHaveLength(2);
+      expect(other.claimScheduledBatch(seen!, retryAt + 60_000, retryAt)).toBeNull();
+
+      // The other process claims the next retry just after this host read it, so this host
+      // must leave it alone.
+      const later = other.listScheduledBatches(task.id)[0]!.nextAttemptAt!;
+      const store = host.app.store;
+      const read = store.getScheduledBatch.bind(store);
+      let won: ReturnType<Store["claimScheduledBatch"]> = null;
+      store.getScheduledBatch = (id) => {
+        const seen = read(id);
+        if (seen && !won) won = other.claimScheduledBatch(seen, later + 15 * 60_000, later);
+        return seen;
+      };
+      await host.app.scheduler.tick(later);
+      await host.app.scheduler.idle();
+      store.getScheduledBatch = read;
+      expect(won).toMatchObject({ attempts: 2 });
+      expect(failing.requests).toHaveLength(2);
+    } finally {
+      other.close();
+    }
+    expect(countLines(host.runs)).toBe(1);
+  });
+
   test("a summary that keeps failing gets four attempts in one thread, and the script runs once", async () => {
     const home = tempHome();
     const failing = new FakeHarness({ id: "codex", fail: "The model is unavailable." });

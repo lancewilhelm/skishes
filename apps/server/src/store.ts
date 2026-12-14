@@ -2358,6 +2358,21 @@ export class Store {
     );
   }
 
+  /**
+   * Claims a due batch for one attempt by moving its next attempt to `nextAttemptAt`. The
+   * update matches only the state that the claimer read, so of two claimers that read the same
+   * batch, only one gets it back. The other gets null.
+   */
+  claimScheduledBatch(seen: ScheduledBatch, nextAttemptAt: number, now = Date.now()): ScheduledBatch | null {
+    return this.one(
+      `UPDATE scheduled_batches SET next_attempt_at = $nextAttemptAt, updated_at = $now
+       WHERE id = $id AND status = 'pending' AND attempts = $attempts AND next_attempt_at = $seenAt
+       RETURNING *`,
+      { id: seen.id, attempts: seen.attempts, seenAt: seen.nextAttemptAt, nextAttemptAt, now },
+      toScheduledBatch,
+    );
+  }
+
   updateScheduledBatch(
     id: string,
     patch: Partial<Pick<ScheduledBatch, "status" | "attempts" | "nextAttemptAt" | "threadId" | "lastError">>,

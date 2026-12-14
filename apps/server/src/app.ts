@@ -51,6 +51,7 @@ import { SkishesTools } from "./skishes-tools.ts";
 import { DEFAULT_PERSON_ID, Store } from "./store.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
 import { HostLog } from "./host-log.ts";
+import { HostLock } from "./host-lock.ts";
 
 export interface AppOptions {
   paths: Paths;
@@ -92,6 +93,11 @@ export interface AppOptions {
   scriptTimeoutMs?: number;
   /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and SKISHES_ALLOW_UNSANDBOXED_SCRIPTS allow. */
   scriptRunner?: ScriptRunner;
+  /**
+   * The lock on this data folder, when the caller took it already. Otherwise createApp takes
+   * it, and throws `HostLockedError` when another host holds it. The app releases it on stop.
+   */
+  hostLock?: HostLock;
   /** Replaces parts of the updater, such as its build, release server, and restart. Tests and checks set them. */
   updates?: Partial<Omit<UpdaterOptions, "store" | "home">>;
   web?: HTMLBundle;
@@ -121,6 +127,9 @@ export interface App {
 export function createApp(options: AppOptions): App {
   const { paths } = options;
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  // Nothing may touch the data folder's state before this host owns it, not even the recovery
+  // of interrupted work, because that work may belong to a host that is still running.
+  const hostLock = options.hostLock ?? HostLock.take(paths.home);
   mkdirSync(paths.people, { recursive: true, mode: 0o700 });
   mkdirSync(paths.attachments, { recursive: true, mode: 0o700 });
   migrateLegacyAgentsLayout(paths);
@@ -268,6 +277,7 @@ export function createApp(options: AppOptions): App {
 
   if (!isLoopbackHost(options.hostname) && !auth.isAuthRequired()) {
     store.close();
+    hostLock.release();
     throw new Error(
       `Refusing to listen on ${options.hostname} without a password. Start Skishes locally on 127.0.0.1 first, set a password in Settings -> Account, and then restart with SKISHES_HOST=${options.hostname}.`,
     );
@@ -345,6 +355,7 @@ export function createApp(options: AppOptions): App {
     development: options.development,
   });
   serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
+  hostLock.setUrl(server.url.href);
   return {
     url: server.url,
     publicUrl,
@@ -376,6 +387,7 @@ export function createApp(options: AppOptions): App {
       await speech.stop();
       await Promise.all(list.map((harness) => harness.close()));
       store.close();
+      hostLock.release();
     },
   };
 }
