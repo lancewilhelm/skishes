@@ -18,10 +18,19 @@ export function FeedCard({
   card: Exclude<MessageCard, { kind: "summary" | "agent-message" }>;
 }) {
   // The card shows the thread's current title and state, which can change after it was posted.
-  const thread = useStore((s) => s.threads.find((t) => t.id === card.threadId) ?? null);
+  const thread = useStore((s) => s.threads.find((t) => "threadId" in card && t.id === card.threadId) ?? null);
   const time = cardTime(message.createdAt);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
+
+  if (card.kind === "task-notice") {
+    return (
+      <div className="message feed-notice">
+        <Icon name={card.outcome === "recovered" ? "clock" : "alert"} size={14} />
+        <span>{message.text} <span className="feed-card-time">· {time}</span></span>
+      </div>
+    );
+  }
 
   if (card.kind === "thread-started") {
     return (

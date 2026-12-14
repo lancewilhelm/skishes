@@ -729,6 +729,20 @@ what needs attention. A successful quiet result completes the task without a rep
 Requests and proposals for the person can make the work visible before completion.
 Saved script output and retries follow the same reporting decision.
 
+### Scheduled run history
+
+Skishes records each claimed occurrence in the same SQLite transaction that advances
+its schedule. Manual runs get their own entries. Summary retries update the original
+entry, even after a restart. Each task shows its latest 500 entries, including quiet
+and interrupted runs. Pending summaries keep their entries until resolved. History
+holds no script output or draft text and links only to visible threads.
+
+At startup, missed recurring times form one entry per task. A missed one-time task
+turns off and can send a notice. The five-minute grace period still applies.
+By default a terminal failure and the next success each produce one feed update,
+subject to the task's notice setting. Intermediate attempts send no failure alerts.
+Scheduled delivery preferences apply to push and bots. See [the guide](automations.md#check-whether-a-task-ran).
+
 ### Road to daily use
 
 Both people in the household start using Skishes every day after slices 7 and 8. At that
@@ -1015,7 +1029,7 @@ Inbox and the two sidebar modes.
   person tells the agent that they saw it by reacting to the card or by replying in the
   feed's message box, and the agent learns either one on its next feed turn. The run is
   still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
-  Quiet runs post nothing.
+  Quiet runs post no report. A quiet success after a failure can send a recovery notice.
 - **Approvals and memory proposals** appear in the conversation that raised them. A
   thread that waits for the person shows the amber dot, and so does its agent. A scheduled
   run or a message from another agent runs in its own thread, which the person may never

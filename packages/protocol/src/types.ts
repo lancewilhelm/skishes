@@ -75,6 +75,7 @@ export type MessageRole = "user" | "assistant" | "card";
  * messages alone.
  */
 export type MessageCard =
+  | { kind: "task-notice"; taskId: string; outcome: "failed" | "missed" | "recovered" }
   | {
       kind: "report";
       /** The scheduled run's thread, which holds the run's steps. */
@@ -943,7 +944,20 @@ export type ScheduledTaskRunStatus = "running" | "complete" | "failed" | "interr
 
 export type ScheduledTaskReporting = "always" | "when-needed";
 
+export interface ScheduledRun {
+  id: number;
+  occurrenceAt: number;
+  trigger: "schedule" | "manual" | "legacy";
+  status: "running" | "retrying" | "quiet" | "reported" | "complete" | "failed" | "interrupted" | "missed";
+  attempts: number;
+  missedCount: number;
+  threadId: string | null;
+}
+
 export interface ScheduledTask {
+  notifyFailures?: boolean;
+  lastSuccessAt?: number | null;
+  recentStatus?: ScheduledRun["status"] | null;
   id: string;
   agentId: string;
   name: string;
@@ -972,6 +986,7 @@ export interface ScheduledTask {
 }
 
 export interface CreateScheduledTaskRequest {
+  notifyFailures?: boolean;
   name: string;
   prompt?: string;
   script?: string | null;

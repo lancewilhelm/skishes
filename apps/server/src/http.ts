@@ -968,6 +968,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: noContentApi((req, ctx) => options.scheduler.deleteTask(req.params.id!, ctx.person.id)),
     },
+    "/api/tasks/:id/runs": {
+      GET: api((req, _server, ctx) => json(options.scheduler.history(req.params.id!, ctx.person.id))),
+    },
     "/api/tasks/:id/run": {
       POST: api(async (req, _server, ctx) => json(await options.scheduler.runNow(req.params.id!, Date.now(), ctx.person.id), 201)),
     },
@@ -1459,6 +1462,7 @@ function readUpdateTask(body: Record<string, unknown>): UpdateScheduledTaskReque
   readField(body, patch, "enabled", isFlag, "Enabled must be true or false.");
   readField(body, patch, "harness", isTextOrNull, "The harness must be text or null.");
   Object.assign(patch, readModelSettings(body));
+  readField(body, patch, "notifyFailures", isFlag, "Failure notices must be on or off.");
   readField(body, patch, "reporting", (value) => value === "always" || value === "when-needed", 'Reporting must be "always" or "when-needed".');
   return patch;
 }

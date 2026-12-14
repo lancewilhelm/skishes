@@ -47,6 +47,7 @@ import type {
   SaveAppSourceRequest,
   SaveGoogleCredentialsRequest,
   ScheduledTask,
+  ScheduledRun,
   SecretSummary,
   SpeechDevice,
   SpeechSetup,
@@ -320,6 +321,10 @@ export class SkishesClient {
 
   deleteAgent(id: string): Promise<void> {
     return this.request("DELETE", `/api/agents/${encodeURIComponent(id)}`);
+  }
+
+  scheduledRuns(id: string): Promise<ScheduledRun[]> {
+    return this.request("GET", `/api/tasks/${encodeURIComponent(id)}/runs`);
   }
 
   listScheduledTasks(agentId: string): Promise<ScheduledTask[]> {

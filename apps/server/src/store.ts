@@ -38,6 +38,7 @@ import {
   type QuestionItem,
   type PushSubscriptionSummary,
   type ScheduledTask,
+  type ScheduledRun,
   type ScheduledTaskReporting,
   type ScheduledTaskRunStatus,
   type SecretRequestField,
@@ -51,7 +52,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 35;
+export const SCHEMA_VERSION = 36;
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -218,6 +219,9 @@ interface MemoryRow {
 }
 
 interface ScheduledTaskRow {
+  recent_status?: ScheduledRun["status"];
+  notify_failures: number;
+  last_success_at: number | null;
   id: string;
   person_id: string;
   agent_id: string;
@@ -508,6 +512,33 @@ export class Store {
     if (version < 33) this.migrateToV33();
     if (version < 34) this.migrateToV34();
     if (version < 35) this.migrateToV35();
+    if (version < 36) this.migrateToV36();
+  }
+
+  private migrateToV36(): void {
+    this.db.transaction(() => {
+      if (this.db.query("SELECT 1 FROM pragma_table_info('scheduled_tasks') WHERE name = 'notify_failures'").get()) {
+        this.db.run("PRAGMA user_version = 36");
+        return;
+      }
+      this.db.run("ALTER TABLE scheduled_tasks ADD COLUMN notify_failures INTEGER NOT NULL DEFAULT 1");
+      this.db.run("ALTER TABLE scheduled_tasks ADD COLUMN failing INTEGER NOT NULL DEFAULT 0");
+      this.db.run("ALTER TABLE scheduled_tasks ADD COLUMN last_success_at INTEGER");
+      this.db.run("UPDATE scheduled_tasks SET last_success_at = last_run_at WHERE last_run_status = 'complete'");
+      this.db.run(`CREATE TABLE scheduled_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES scheduled_tasks(id) ON DELETE CASCADE,
+        occurrence_at INTEGER NOT NULL,
+        trigger TEXT NOT NULL,
+        status TEXT NOT NULL,
+        attempts INTEGER NOT NULL,
+        missed_count INTEGER NOT NULL DEFAULT 0,
+        batch_id TEXT UNIQUE,
+        thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL
+      )`);
+      this.db.run("CREATE INDEX runs_by_task ON scheduled_runs(task_id, id DESC)");
+      this.db.run("PRAGMA user_version = 36");
+    })();
   }
 
   /**
@@ -1174,6 +1205,9 @@ export class Store {
          WHERE status = 'pending'`,
       )
       .run({ now });
+    this.db.run(`UPDATE scheduled_runs SET status = CASE WHEN batch_id IN
+      (SELECT id FROM scheduled_batches WHERE status = 'pending') THEN 'retrying' ELSE 'interrupted' END
+      WHERE status = 'running'`);
     const runningAgentCards = this.db
       .query(
         `SELECT id, card FROM messages
@@ -2076,6 +2110,7 @@ export class Store {
     model: string | null;
     effort: string | null;
     fast: boolean;
+    notifyFailures?: boolean;
     reporting?: ScheduledTaskReporting;
     nextRunAt: number | null;
   }): StoredScheduledTask {
@@ -2095,6 +2130,9 @@ export class Store {
       effort: input.effort,
       fast: input.fast,
       reporting: input.reporting ?? "always",
+      notifyFailures: input.notifyFailures ?? true,
+      lastSuccessAt: null,
+      recentStatus: null,
       nextRunAt: input.nextRunAt,
       lastRunAt: null,
       lastRunThreadId: null,
@@ -2106,24 +2144,71 @@ export class Store {
     this.db
       .query(
         `INSERT INTO scheduled_tasks (
-           id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast, reporting,
+           id, person_id, agent_id, name, prompt, script, schedule, enabled, harness, model, effort, fast, reporting, notify_failures,
            next_run_at, last_run_at, last_run_thread_id, last_run_status, last_run_error, created_at, updated_at
          ) VALUES (
-           $id, $personId, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast, $reporting,
+           $id, $personId, $agentId, $name, $prompt, $script, $schedule, $enabled, $harness, $model, $effort, $fast, $reporting, $notifyFailures,
            $nextRunAt, NULL, NULL, NULL, NULL, $createdAt, $updatedAt
          )`,
       )
-      .run({ ...task, schedule: JSON.stringify(task.schedule), enabled: task.enabled ? 1 : 0, fast: task.fast ? 1 : 0 });
+      .run({ ...task, notifyFailures: task.notifyFailures ? 1 : 0, schedule: JSON.stringify(task.schedule), enabled: task.enabled ? 1 : 0, fast: task.fast ? 1 : 0 });
     return task;
   }
 
+  scheduledRuns(taskId: string): ScheduledRun[] {
+    return this.db.query<ScheduledRun, [string]>(`SELECT id, occurrence_at AS occurrenceAt, trigger,
+      status, attempts, missed_count AS missedCount, thread_id AS threadId FROM scheduled_runs
+      WHERE task_id = ? ORDER BY id DESC LIMIT 500`).all(taskId);
+  }
+
+  startScheduledRun(taskId: string, at: number, trigger: ScheduledRun["trigger"], missed = 0): number {
+    const result = this.db.query(`INSERT INTO scheduled_runs
+      (task_id, occurrence_at, trigger, status, attempts, missed_count) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(taskId, at, trigger, missed ? "missed" : "running", missed ? 0 : 1, missed);
+    // A saved summary may still be pending while newer checks finish.
+    this.db.query(`DELETE FROM scheduled_runs WHERE task_id = ? AND status NOT IN ('running','retrying')
+      AND id < (SELECT id FROM scheduled_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1 OFFSET 499)`)
+      .run(taskId, taskId);
+    return Number(result.lastInsertRowid);
+  }
+
+  resumeScheduledRun(batch: ScheduledBatch): number {
+    const row = this.db.query<{ id: number }, [string]>("SELECT id FROM scheduled_runs WHERE batch_id = ?").get(batch.id);
+    // Batches saved before the history migration have no run yet.
+    if (row) return row.id;
+    const id = this.startScheduledRun(batch.taskId, batch.occurrenceAt, "legacy");
+    this.trackSummary(id, batch);
+    return id;
+  }
+
+  trackSummary(id: number, batch: ScheduledBatch): void {
+    this.db.query("UPDATE scheduled_runs SET batch_id = ?, attempts = ?, status = 'running' WHERE id = ?")
+      .run(batch.id, batch.attempts, id);
+  }
+
+  /** A task's health survives retries, pruning and host restarts. */
+  finishScheduledRun(taskId: string, id: number, status: ScheduledRun["status"], threadId: string | null = null): "failed" | "recovered" | null {
+    const updated = this.db.query("UPDATE scheduled_runs SET status = ?, thread_id = ? WHERE id = ? AND task_id = ?")
+      .run(status, threadId, id, taskId);
+    if (!updated.changes || status === "interrupted" || status === "retrying" || status === "missed" || status === "running") return null;
+    const failed = status === "failed";
+    if (!failed) {
+      this.db.query("UPDATE scheduled_tasks SET last_success_at = ? WHERE id = ?").run(Date.now(), taskId);
+    }
+    const changed = this.db.query(`UPDATE scheduled_tasks SET failing = ? WHERE id = ? AND failing != ?
+      RETURNING notify_failures`).get(Number(failed), taskId, Number(failed)) as { notify_failures: number } | null;
+    return changed?.notify_failures ? (failed ? "failed" : "recovered") : null;
+  }
+
   getScheduledTask(id: string): StoredScheduledTask | null {
-    return this.one("SELECT * FROM scheduled_tasks WHERE id = $id", { id }, toScheduledTask);
+    return this.one(`SELECT *, (SELECT status FROM scheduled_runs WHERE task_id = scheduled_tasks.id ORDER BY id DESC LIMIT 1)
+      AS recent_status FROM scheduled_tasks WHERE id = $id`, { id }, toScheduledTask);
   }
 
   listScheduledTasks(agentId?: string, personId = DEFAULT_PERSON_ID): StoredScheduledTask[] {
     return this.all(
-      `SELECT * FROM scheduled_tasks WHERE person_id = $personId AND ($agentId IS NULL OR agent_id = $agentId)
+      `SELECT *, (SELECT status FROM scheduled_runs WHERE task_id = scheduled_tasks.id ORDER BY id DESC LIMIT 1)
+         AS recent_status FROM scheduled_tasks WHERE person_id = $personId AND ($agentId IS NULL OR agent_id = $agentId)
        ORDER BY created_at, rowid`,
       { personId, agentId: agentId || null },
       toScheduledTask,
@@ -2175,6 +2260,7 @@ export class Store {
       model?: string | null;
       effort?: string | null;
       fast?: boolean;
+      notifyFailures?: boolean;
       reporting?: ScheduledTaskReporting;
       nextRunAt?: number | null;
       lastRunAt?: number | null;
@@ -2197,6 +2283,7 @@ export class Store {
       effort: patch.effort === undefined ? current.effort : patch.effort,
       fast: patch.fast ?? current.fast,
       reporting: patch.reporting ?? current.reporting,
+      notifyFailures: patch.notifyFailures ?? current.notifyFailures,
       nextRunAt: patch.nextRunAt === undefined ? current.nextRunAt : patch.nextRunAt,
       lastRunAt: patch.lastRunAt === undefined ? current.lastRunAt : patch.lastRunAt,
       lastRunThreadId: patch.lastRunThreadId === undefined ? current.lastRunThreadId : patch.lastRunThreadId,
@@ -2208,12 +2295,12 @@ export class Store {
       .query(
         `UPDATE scheduled_tasks SET
            name = $name, prompt = $prompt, script = $script, schedule = $schedule, enabled = $enabled,
-           harness = $harness, model = $model, effort = $effort, fast = $fast, reporting = $reporting,
+           harness = $harness, model = $model, effort = $effort, fast = $fast, reporting = $reporting, notify_failures = $notifyFailures,
            next_run_at = $nextRunAt, last_run_at = $lastRunAt, last_run_thread_id = $lastRunThreadId,
            last_run_status = $lastRunStatus, last_run_error = $lastRunError, updated_at = $updatedAt
          WHERE id = $id`,
       )
-      .run({ ...next, id, schedule: JSON.stringify(next.schedule), enabled: next.enabled ? 1 : 0, fast: next.fast ? 1 : 0 });
+      .run({ ...next, id, notifyFailures: next.notifyFailures ? 1 : 0, schedule: JSON.stringify(next.schedule), enabled: next.enabled ? 1 : 0, fast: next.fast ? 1 : 0 });
     return next;
   }
 
@@ -3543,6 +3630,10 @@ function parseMessageCard(raw: string | null): MessageCard | null {
   if (!raw) return null;
   try {
     const card = JSON.parse(raw) as Partial<MessageCard> | null;
+    if (card?.kind === "task-notice" && typeof card.taskId === "string" &&
+        (card.outcome === "missed" || card.outcome === "failed" || card.outcome === "recovered")) {
+      return { kind: card.kind, taskId: card.taskId, outcome: card.outcome };
+    }
     if (card?.kind === "report" && typeof card.threadId === "string") {
       return {
         kind: "report",
@@ -3652,6 +3743,9 @@ function toScheduledTask(row: ScheduledTaskRow): StoredScheduledTask {
     effort: row.effort,
     fast: row.fast === 1,
     reporting: row.reporting,
+    notifyFailures: row.notify_failures === 1,
+    recentStatus: row.recent_status ?? null,
+    lastSuccessAt: row.last_success_at,
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at,
     lastRunThreadId: row.last_run_thread_id,

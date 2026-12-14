@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Keep a short history for each scheduled task
+
+A quiet check, a missed reminder and a broken script used to look alike in the feed.
+Keep the latest 500 occurrences for each task and group retries with the original
+check. Record missed times together after downtime so that startup does not replay
+old work. Notify the person when a task first fails and when it recovers. Repeated
+errors and pending retries stay in history so that one outage does not fill the feed.
+History stores outcomes and visible thread links without copying private output.
+
 ## 2026-12-13. Load rarely used tools on request
 
 The native loop now sends full definitions only for the tools that most turns use. The rest
