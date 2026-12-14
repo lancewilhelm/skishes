@@ -89,6 +89,7 @@ export function effectiveAccess(agent: Pick<Agent, "hostAccess"> & { access: Age
   const base = {
     lan: network && !hostCommands ? [...lan] : [],
     writableFolders: [...agent.access.writableFolders],
+    readOnlyFolders: [...(agent.access.readOnlyFolders ?? [])],
     hostAccess: agent.hostAccess,
   };
   if (hostCommands && network) return { ...base, commands: "host", network: "direct" };

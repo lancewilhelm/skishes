@@ -418,6 +418,158 @@ carry the mark of one of its own runs in that folder, so services that you start
 yourself keep running. On macOS, a host command with networking on has only its process
 group as a mark, so a process that it moves into a new session can keep running.
 
+## Running a service next to Skishes
+
+Some work should keep running all the time, such as a sync client that keeps a notes vault
+up to date, a file watcher, a small local API, or an MCP server. Skishes does not start or
+supervise such a service. Run it as its own launchd agent or systemd user service, next to
+Skishes, and give agents access to its folders. Then:
+
+- Stopping, restarting, or updating Skishes leaves the service running.
+- Stopping a command, or the end of a run, leaves the service running. Skishes stops only
+  processes that carry the mark of one of its runs, and a service that launchd or systemd
+  starts carries none.
+- You stop and start the service yourself, with `launchctl` or `systemctl --user`.
+- A backup of Skishes does not include the service, so a restored copy never starts a
+  second one. After a restore on a new machine, set the service up again there.
+
+The steps below use Obsidian Headless Sync (`ob sync --continuous`) as the example. It is in
+open beta, and it is not tested with Skishes yet. Use a device without the Obsidian desktop
+app's Sync, as Obsidian asks. Install it and sign in yourself, in a terminal, before you
+make the service: `npm install -g obsidian-headless`, `ob login`, and
+`ob sync-setup --vault "<remote vault>" --path ~/Vaults/Household`.
+The checks behind this section are in
+[research/owner-managed-services.md](research/owner-managed-services.md).
+
+### Make the service
+
+On a Mac, save a launchd agent as `~/Library/LaunchAgents/com.example.vault-sync.plist`. Use
+your own label and absolute paths. launchd does not read your shell's `PATH`, so the plist
+sets one where `ob` finds Node:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.example.vault-sync</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/ob</string>
+		<string>sync</string>
+		<string>--continuous</string>
+		<string>--path</string>
+		<string>/Users/you/Vaults/Household</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>/Users/you/Vaults/logs/vault-sync.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/you/Vaults/logs/vault-sync.log</string>
+</dict>
+</plist>
+```
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.vault-sync.plist   # start
+launchctl print gui/$(id -u)/com.example.vault-sync | grep -E 'state|pid|runs'          # status
+launchctl kickstart -k gui/$(id -u)/com.example.vault-sync                             # restart
+launchctl bootout gui/$(id -u)/com.example.vault-sync                                  # stop
+```
+
+`KeepAlive` with `SuccessfulExit` set to false starts the service again after a crash, about
+10 seconds later, and leaves it stopped after a clean exit. Like Skishes, a launchd agent runs
+only while you are signed in to the Mac.
+
+On Linux, save a systemd user unit as `~/.config/systemd/user/vault-sync.service`:
+
+```ini
+[Unit]
+Description=Obsidian Headless Sync for the household vault
+
+[Service]
+ExecStart=/usr/local/bin/ob sync --continuous --path %h/Vaults/Household
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:%h/Vaults/logs/vault-sync.log
+StandardError=append:%h/Vaults/logs/vault-sync.log
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now vault-sync      # start now and at every boot
+systemctl --user status vault-sync            # status
+systemctl --user restart vault-sync           # restart
+systemctl --user disable --now vault-sync     # stop, and do not start at boot
+```
+
+Turn on lingering once (`sudo loginctl enable-linger $USER`), as for Skishes, so that the
+service runs without a login. Keep the log in a file, as above, if an agent should read it:
+commands in Skishes' sandbox cannot read the systemd journal.
+
+The service manager already runs only one copy. If your service keeps a PID file of its own,
+put it in `$XDG_RUNTIME_DIR` or `/tmp`, which a reboot clears, so that a PID from before the
+reboot cannot block the next start.
+
+### Give agents the vault
+
+The service runs with your account's access. Agents see only what you grant in their
+`agent.json`, and their own tools cannot change these fields:
+
+```json
+{
+  "name": "Notes",
+  "readOnlyFolders": ["~/Vaults/Household", "~/Vaults/logs"]
+}
+```
+
+- `readOnlyFolders` lets the agent's commands and file tools read a folder, but not change it.
+  Start a vault here.
+- `writableFolders` lets the agent change a folder. Move the vault here only when you want the
+  agent to edit it, because a remote device can change the same note at the same time. You can
+  also grant one subfolder, such as `~/Vaults/Household/Inbox`, as writable inside a read-only
+  vault.
+- Neither list may overlap Skishes' data folder, and a read-only folder cannot sit inside a
+  writable one. Each folder must exist. An agent whose folder is missing does not load, and it
+  disappears from the list until the folder is back.
+- Changes apply from the agent's next answer. The agent's **Profile → Access** lists both kinds
+  of folders. An agent with [host access](#host-access) can read and change every folder anyway.
+
+Only agents with host access can stop or restart the service. A sandboxed agent cannot reach
+launchd or the systemd user manager. On Linux, a host-access command needs
+`export XDG_RUNTIME_DIR=/run/user/$(id -u)` before `systemctl --user`.
+
+### Check that it is healthy, not only running
+
+launchd and systemd report a service as running while its process lives, even if it stopped
+syncing. Check its progress too:
+
+- Use the service's own status command, if it has one, such as `ob sync-status`.
+- Or have the service write the time of its last progress to a small file in a folder that
+  the agent can read, and compare that time with how often it should change. A file that is
+  older than a few intervals means the service is stuck.
+
+You can ask an agent with the folder granted to check it, or to read the log. Scheduled
+scripts cannot read granted folders yet, so a quiet scheduled check of the file needs the
+model for now.
+
 ## Updating Skishes
 
 Each copy of Skishes knows its version, its channel, and the commit that it was built from.

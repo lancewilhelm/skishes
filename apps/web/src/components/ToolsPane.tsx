@@ -205,8 +205,8 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         </div>
 
         <p className="field-note">
-          Command networking is under Profile → Access. Extra writable folders (<code>writableFolders</code>) are set in
-          the Skish&apos;s <code>agent.json</code>.
+          Command networking is under Profile → Access. Extra writable folders (<code>writableFolders</code>) and
+          read-only folders (<code>readOnlyFolders</code>) are set in the Skish&apos;s <code>agent.json</code>.
         </p>
       </section>
     </div>

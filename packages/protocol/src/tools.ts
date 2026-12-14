@@ -278,11 +278,17 @@ export interface BuiltInToolCapability {
 }
 
 /** The loop's tools and their availability under the agent's access settings. */
-export function builtInToolsForAgent(agent: { network: boolean; writableFolders: string[]; hostCommands?: boolean }): BuiltInToolCapability[] {
+export function builtInToolsForAgent(agent: { network: boolean; writableFolders: string[]; readOnlyFolders?: string[]; hostCommands?: boolean }): BuiltInToolCapability[] {
   const extraFolders = agent.writableFolders.length;
+  const readOnly = agent.readOnlyFolders?.length ?? 0;
+  const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const extras = [
+    ...(extraFolders > 0 ? [plural(extraFolders, "extra writable folder")] : []),
+    ...(readOnly > 0 ? [plural(readOnly, "read-only folder")] : []),
+  ];
   const folderNote =
-    extraFolders > 0
-      ? `Workspace, home folder, and ${extraFolders} extra writable folder${extraFolders === 1 ? "" : "s"}.`
+    extras.length > 0
+      ? `Workspace, home folder, and ${extras.join(" and ")}.`
       : "Confined to this agent's workspace and home folder.";
   const shell = agent.hostCommands
     ? {

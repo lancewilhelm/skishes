@@ -48,7 +48,7 @@ export interface TurnRequest {
   sessionId: string | null;
   /** The agent's workspace, used as the working directory. */
   cwd: string;
-  /** What the agent may reach: network and extra writable folders. */
+  /** What the agent may reach: network, and extra writable and read-only folders. */
   access: AgentAccess;
   /** Skishes' instructions for this run, added to the harness's own. */
   instructions: string;

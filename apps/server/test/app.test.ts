@@ -372,10 +372,11 @@ describe("agents over HTTP", () => {
       name: "Paper",
       model: "fake-large",
       writableFolders: ["/"],
+      readOnlyFolders: ["/"],
     } as never);
-    expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [] });
+    expect(edited).toMatchObject({ name: "Paper", harness: "beta", model: "fake-large", network: true, writableFolders: [], readOnlyFolders: [] });
     const saved = JSON.parse(readFileSync(join(paths.people, "default", "agents", "morning-paper", "agent.json"), "utf8"));
-    expect(saved).toMatchObject({ name: "Paper", model: "fake-large", network: true, writableFolders: [] });
+    expect(saved).toMatchObject({ name: "Paper", model: "fake-large", network: true, writableFolders: [], readOnlyFolders: [] });
 
     await expect(client.createAgent({ name: "X", harness: "nope", model: null, effort: null, fast: false, instructions: "" })).rejects.toThrow(/does not have/);
 

@@ -545,9 +545,22 @@ its current state, including progress from a turn that is still running.
   behind, using the same evidence for its own folder. It leaves every other process
   alone. On macOS, a host command with networking on runs without a sandbox, so only its
   process group ties its processes to the run.
+- **Folder grants.** The host owner can give an agent extra folders in `agent.json`:
+  `writableFolders`, which its commands and file tools can change, and `readOnlyFolders`,
+  which they can only read. Both refuse any overlap with the data folder, and a read-only
+  folder cannot sit inside a writable one. The sandbox enforces them (Seatbelt rules on macOS,
+  bind mounts on Linux), and the agent's **Access** rows show them.
+- **Persistent services run beside Skishes, not inside it.** Work that should keep running,
+  such as a sync client for a notes vault, runs as the host owner's own launchd agent or
+  systemd user service. Skishes does not start, supervise, or back it up, and run cleanup
+  leaves it alone because it carries no run's mark. Agents reach its folders through folder
+  grants, and only an agent with host access can stop it. The milestone 7 experiment found no
+  need for a Skishes supervisor; see
+  [research/owner-managed-services.md](research/owner-managed-services.md) and the
+  [deployment guide](deployment.md#running-a-service-next-to-skishes).
 - Commands run in Skishes' sandbox unless the host owner gave the agent host access. The agent's settings and instructions sit outside
   the workspace so that shell commands and file tools cannot alter `agent.json` (which
-  holds `writableFolders`) or corrupt settings. An agent with `self_profile` enabled can
+  holds `writableFolders` and `readOnlyFolders`) or corrupt settings. An agent with `self_profile` enabled can
   change its own profile fields through Skishes' validated `update_my_profile` tool;
   interactive chat applies edits immediately, scheduled runs wait for approval, and
   background scripts cannot call it.
@@ -1477,7 +1490,7 @@ before the next:
      `harness`, `model`, `effort`, `fast`, `network`, `memory`, and `tools`. Skishes
      validates every field before saving atomically, publishes `agents.changed` so that
      the web app updates at once, and resets the agent's sessions when `tools` changes.
-     `writableFolders` remains host-owner-only in `agent.json` on disk.
+     `writableFolders` and `readOnlyFolders` remain host-owner-only in `agent.json` on disk.
    - During an interactive chat, `update_my_profile` applies changes immediately. During a
      scheduled run, it opens an approval card that lists each proposed change and waits
      for the person to approve or reject it. Scheduled scripts cannot call it.
@@ -1493,7 +1506,7 @@ before the next:
    - `update_agent` edits an existing agent's profile fields, resets its sessions when
      `tools` changes, and publishes `agents.changed`.
    - Neither `create_agent`, `update_agent`, nor `update_my_profile` can set
-     `writableFolders` or grant `manage_agents` to an agent that does not already have it;
+     `writableFolders` or `readOnlyFolders`, or grant `manage_agents` to an agent that does not already have it;
      only the person can grant `manage_agents` in the **Tools** tab. Deleting agents stays
      human-only in the web app. During interactive chat, creates and edits apply
      immediately; during scheduled runs, each create or edit waits for an approval card;
@@ -1941,8 +1954,8 @@ These ideas have no assigned slice or release date.
 - On macOS, a host command with networking on runs without a sandbox, so a process that
   it moves to a new session (such as with `setsid` or a daemon) can outlive it. Sandboxed
   commands, offline host commands, and scheduled scripts do not have this gap.
-- Nothing yet keeps an owner-approved service running after the command that started it.
-  Milestone 7 covers persistent services.
+- Scheduled scripts see only their workspace, so a script cannot read an agent's granted
+  folders, such as a sync client's health file.
 - Claude Subscription needs Claude Code on the host. Setup on a fresh headless server
   still needs testing.
 

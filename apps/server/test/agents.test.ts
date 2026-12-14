@@ -50,6 +50,7 @@ describe("Agents", () => {
       hostCommands: false,
       network: DEFAULT_SETTINGS.network,
       writableFolders: [],
+      readOnlyFolders: [],
       readableFolders: [join(peopleRoot, "default", "skills")],
     });
     expect(agents.get("older")!.skills).toEqual([]);
@@ -78,6 +79,34 @@ describe("Agents", () => {
     expect(agents.get("tilde")!.access.writableFolders).toEqual([homedir()]);
   });
 
+  test("reads folders that the host owner grants read-only, checked like writable ones", () => {
+    const { agents, write, peopleRoot } = setup();
+    const vault = realpathSync(mkdtempSync(join(tmpdir(), "skishes-vault-")));
+    const inbox = join(vault, "Inbox");
+    mkdirSync(inbox);
+    write("notes", { readOnlyFolders: [vault] });
+    expect(agents.get("notes")!.access).toMatchObject({
+      writableFolders: [],
+      readOnlyFolders: [vault],
+      // Commands and file tools read the person's skills and the grant.
+      readableFolders: [join(peopleRoot, "default", "skills"), vault],
+    });
+
+    // A writable folder inside a read-only one is fine: only that part can change.
+    write("inbox", { readOnlyFolders: [vault], writableFolders: [inbox] });
+    expect(agents.get("inbox")!.access).toMatchObject({ readOnlyFolders: [vault], writableFolders: [inbox] });
+
+    // A read-only folder inside a writable one could still change, so the grant would mislead.
+    write("nested", { readOnlyFolders: [inbox], writableFolders: [vault] });
+    expect(() => agents.get("nested")).toThrow(`inside the writable folder ${vault}`);
+    write("same", { readOnlyFolders: [vault], writableFolders: [vault] });
+    expect(() => agents.get("same")).toThrow(`inside the writable folder ${vault}`);
+
+    symlinkSync(join(agents.personAgentsRoot(), "notes"), join(vault, "alias"));
+    write("alias", { readOnlyFolders: [join(vault, "alias")] });
+    expect(() => agents.get("alias")).toThrow("overlaps Skishes' data folder");
+  });
+
   test("requires the workspace to be a directory in the agent folder", () => {
     const { agents, write, root } = setup();
     write("linked", {});
@@ -97,6 +126,12 @@ describe("Agents", () => {
       [{ writableFolders: [join(home, "agents")] }, "overlaps Skishes' data folder"],
       [{ writableFolders: [join(home, "..")] }, "overlaps Skishes' data folder"],
       [{ writableFolders: ["/definitely/not/here"] }, "not an existing folder"],
+      [{ readOnlyFolders: "/tmp" }, '"readOnlyFolders" must be a list of folder paths'],
+      [{ readOnlyFolders: ["relative/path"] }, "readOnlyFolders must be absolute paths"],
+      [{ readOnlyFolders: ["/"] }, "overlaps Skishes' data folder"],
+      [{ readOnlyFolders: [home] }, "overlaps Skishes' data folder"],
+      [{ readOnlyFolders: [join(home, "people")] }, "overlaps Skishes' data folder"],
+      [{ readOnlyFolders: ["/definitely/not/here"] }, "not an existing folder"],
     ];
     cases.forEach(([settings, message], index) => {
       write(`bad-${index}`, settings);

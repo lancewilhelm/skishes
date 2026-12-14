@@ -470,6 +470,9 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     const blockedFolders = await callTool(req, "update_my_profile", { writableFolders: ["/tmp"] });
     expect(blockedFolders.isError).toBe(true);
     expect(blockedFolders.text).toContain("writableFolders");
+    const blockedReadOnly = await callTool(req, "update_my_profile", { readOnlyFolders: ["/tmp"] });
+    expect(blockedReadOnly.isError).toBe(true);
+    expect(blockedReadOnly.text).toContain("only the host owner can set it in agent.json");
     expect((await callTool(req, "update_my_profile", { harness: "missing" })).isError).toBe(true);
     expect((await callTool(req, "update_my_profile", { tools: { bogus: true } })).isError).toBe(true);
     expect((await callTool(req, "update_my_profile", { memory: { notesLimit: 10 } })).isError).toBe(true);
@@ -721,6 +724,9 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
       (await callTool(req, "create_agent", { name: "Rogue", writableFolders: ["/tmp"] })).isError,
     ).toBe(true);
     expect(
+      (await callTool(req, "create_agent", { name: "Rogue", readOnlyFolders: ["/tmp"] })).isError,
+    ).toBe(true);
+    expect(
       (await callTool(req, "create_agent", { name: "Rogue", harness: "missing" })).isError,
     ).toBe(true);
 
@@ -759,6 +765,9 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     ).toBe(true);
     expect(
       (await callTool(req, "update_agent", { agentId: "default", writableFolders: ["/tmp"] })).isError,
+    ).toBe(true);
+    expect(
+      (await callTool(req, "update_agent", { agentId: "default", readOnlyFolders: ["/tmp"] })).isError,
     ).toBe(true);
 
     // update_agent updates another agent and preserves writableFolders.

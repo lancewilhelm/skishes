@@ -1299,6 +1299,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
+      readOnlyFolders: agent.access.readOnlyFolders ?? [],
       access: options.accessFor(agent),
       voice: agent.voice,
       skills: agent.skills,
