@@ -31,7 +31,8 @@ import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
-import { createMcpTransport, type McpTransport } from "./mcp/client.ts";
+import type { FetchLike } from "@modelcontextprotocol/client";
+import { createMcpTransport, createOAuthFetch, type McpTransport } from "./mcp/client.ts";
 import { McpConnections } from "./mcp/connections.ts";
 import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
@@ -87,6 +88,8 @@ export interface AppOptions {
   slackApiBase?: string | null;
   /** The disposable verification host supplies a local MCP transport. */
   mcpTransport?: McpTransport;
+  /** The fetch for MCP OAuth sign-in requests. Tests and the verification host route it to a fixture. */
+  mcpOAuthFetch?: FetchLike;
   /** How often a bot may edit a streaming answer. Tests shorten it. */
   messagingEditIntervalMs?: number;
   /** Optional fetch implementation for Web Push delivery (used in tests). */
@@ -178,7 +181,19 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   }
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
-  const mcpConnections = new McpConnections(store, secrets, options.mcpTransport ?? createMcpTransport(), bus);
+  let mcpRunner: ScriptRunner | undefined;
+  const mcpTransport = options.mcpTransport ?? createMcpTransport();
+  const mcpConnections = new McpConnections(store, secrets, mcpTransport, bus, {
+    oauthFetch: options.mcpOAuthFetch ?? createOAuthFetch({ allowLocal: () => mcpConnections.localAllowed() }),
+    getServerOrigin: () => getExternalOrigin() ?? "http://127.0.0.1:4280",
+    stdio: {
+      runner: () => (mcpRunner ??= options.scriptRunner ?? resolveScriptRunner()),
+      access: (personId) => readCommandAccess(paths.people, personId),
+      folder: (personId, connectionId) => join(paths.people, personId, "mcp", connectionId),
+      scopes: runScopes,
+    },
+    held: () => held(),
+  });
   const chatGptAuth = new ChatGptAuth({ file: paths.chatgptAuth });
   const chatGptImageGen = new ChatGptImageGen({
     auth: chatGptAuth,
@@ -458,6 +473,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     log,
     host,
     async stop() {
+      await mcpTransport.closeAll?.();
       updater.stop();
       push.stop();
       connections.stop();

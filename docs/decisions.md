@@ -3,6 +3,49 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Command MCP servers always run in the sandbox, and a restored copy contacts no MCP server
+
+Merging the MCP client branch with main needed two decisions.
+
+**Command servers stay in the sandbox.** Before, a person with `"fullAccess": true` ran their
+command servers on the host. That grant is now per agent (Settings → Host access), and an MCP
+connection belongs to the person and serves every agent that the person grants its tools to. If
+one agent's host access applied, an agent without it could still run code on the host through
+the server. So a command server always runs in the sandbox, and a server that needs more of the
+computer can be served over HTTP as a local server. Its processes belong to a run scope, so
+closing the session stops every process that carries the scope's marks, and a starting host
+stops what an earlier host left behind.
+
+**A restored copy sends nothing to MCP servers.** While the copy waits for activation, the host
+that it was copied from may still use the same connections. A token refresh from the copy could
+use up a refresh token that the other host still needs, so the copy makes no calls, refreshes,
+sign-ins, or token refreshes until the owner activates it. People can still see their saved
+connections and grants.
+
+## 2026-12-13. Grow the MCP client to cover common servers
+
+Skishes stays its own MCP client instead of adding a gateway such as Executor or MetaMCP. A
+gateway would hold a second copy of each person's credentials and approvals, and the official
+SDK already provides OAuth, the older SSE transport, and stdio. The client grows in six slices
+(see the spec): OAuth, local servers and custom headers, lasting sessions and richer results,
+SSE, command servers, and elicitation. Local and command servers each start behind a host
+setting that is off, because they reach the host's network or run code on the host.
+
+OAuth sign-ins that wait for the person's browser live in memory, so a restart cancels them.
+Skishes saves the registered client and tokens per connection in the secret store, and a
+failed refresh marks the connection **Sign-in needed** instead of deleting its grants.
+
+Command servers run in the same sandbox as agents' commands and get the same read access:
+system folders and the server's own folder. Skishes does not open other folders for them,
+so a person who wants to run a server that they wrote needs full command access or can serve
+it over HTTP as a local server. A failed start shows the server's error output with that hint.
+
+Requests for input go to the person's own chat as question or link cards, and only the
+person's answers go back to the server. A 2026 server continues a call by having it sent
+again with those answers, so Skishes allows a repeat of an approved call only when it carries
+answers that Skishes just collected. Each call's 60-second quiet limit pauses while the person
+answers.
+
 ## 2026-12-13. Grant host access per agent, pin app folders, and stop each run's processes
 
 Three gaps from the reliability roadmap's milestone 4 are closed.

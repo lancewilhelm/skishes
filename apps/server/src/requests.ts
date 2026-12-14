@@ -36,7 +36,7 @@ export interface QuestionResult {
   skipped: boolean;
 }
 
-interface QuestionOutcome {
+export interface QuestionOutcome {
   status: "answered" | "cancelled";
   answers?: QuestionResult[];
   reason?: string;
@@ -93,6 +93,7 @@ export class PendingRequestService {
       title: string;
       summary: string;
       details?: ApprovalDetailRow[];
+      link?: { url: string; label: string };
     },
   ): Promise<ApprovalDecision> {
     run.signal?.throwIfAborted();
@@ -119,6 +120,7 @@ export class PendingRequestService {
       payload: {
         summary: input.summary.trim(),
         details,
+        ...(input.link ? { link: { url: validateHttpsUrl(input.link.url), label: input.link.label } } : {}),
       },
     });
     this.store.publishReport(surfaceThreadId);
@@ -256,7 +258,22 @@ export class PendingRequestService {
     }
     const questions = readQuestions(input.questions);
     const title = questions.length === 1 ? questions[0]!.question : `${questions.length} questions`;
+    return this.openQuestions(run, "ask_questions", title, questions);
+  }
 
+  /**
+   * Shows questions that Skishes built itself, such as a form that an MCP server asked for, and
+   * pauses until the person answers. It skips the limits on an agent's questions.
+   */
+  requestFormQuestions(run: RunContext, input: { toolName: string; title: string; questions: QuestionItem[] }): Promise<QuestionOutcome> {
+    run.signal?.throwIfAborted();
+    if (run.trigger !== "chat" || (run.surfaceThreadId ?? run.threadId) !== run.threadId) {
+      throw new ChatError(403, "Only an interactive chat with the person can show questions.");
+    }
+    return this.openQuestions(run, input.toolName, input.title, input.questions);
+  }
+
+  private openQuestions(run: RunContext, toolName: string, title: string, questions: QuestionItem[]): Promise<QuestionOutcome> {
     const id = crypto.randomUUID();
     const created = this.store.createPendingRequest({
       id,
@@ -265,7 +282,7 @@ export class PendingRequestService {
       threadId: run.threadId,
       messageId: run.messageId,
       agentId: run.agentId,
-      toolName: "ask_questions",
+      toolName,
       title,
       payload: { questions },
     });

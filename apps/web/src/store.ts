@@ -890,8 +890,26 @@ export function saveMcpHostAccess(enabled: boolean): Promise<string | null> {
   return changeMcp(() => api.setMcpHostEnabled(enabled), loadMcpSettings);
 }
 
-export function connectMcp(input: ConnectMcpInput): Promise<string | null> {
-  return changeMcp(() => api.connectMcp(input), loadMcpSettings);
+export function saveMcpHostSettings(patch: { localAllowed?: boolean; commandsAllowed?: boolean }): Promise<string | null> {
+  return changeMcp(() => api.updateMcpHostSettings(patch), loadMcpSettings);
+}
+
+/** Connects a server. A server that uses OAuth returns a sign-in link instead of a connection. */
+export async function connectMcp(input: ConnectMcpInput): Promise<{ error: string | null; signIn?: { connectionId: string; url: string } }> {
+  let signIn: { connectionId: string; url: string } | undefined;
+  const error = await changeMcp(async () => {
+    const result = await api.connectMcp(input);
+    if (result.status === "sign-in") signIn = { connectionId: result.connectionId, url: result.signInUrl };
+  }, loadMcpSettings);
+  return { error, ...(signIn ? { signIn } : {}) };
+}
+
+export async function signInToMcp(connectionId: string): Promise<{ error: string | null; url?: string }> {
+  let url: string | undefined;
+  const error = await changeMcp(async () => {
+    url = (await api.signInToMcp(connectionId)).signInUrl;
+  }, async () => {});
+  return { error, ...(url ? { url } : {}) };
 }
 
 export function refreshMcpConnection(connectionId: string): Promise<string | null> {

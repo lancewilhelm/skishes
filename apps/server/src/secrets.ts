@@ -20,7 +20,33 @@ interface StoredSecretRecord {
 interface SecretsFile {
   version: 1;
   people: Record<string, Record<string, StoredSecretRecord>>;
+  /** Bearer tokens from connections made before `mcpCredentials`. Read only. */
   mcpTokens?: Record<string, Record<string, string>>;
+  mcpCredentials?: Record<string, Record<string, McpCredentials>>;
+}
+
+/** Everything secret about one MCP connection. None of it reaches a model or an agent. */
+export interface McpCredentials {
+  /** A bearer token that the person entered. */
+  token?: string;
+  /** Custom header values, by header name. */
+  headers?: Record<string, string>;
+  /** Environment variable values for a command server, by name. */
+  env?: Record<string, string>;
+  oauth?: McpOAuthCredentials;
+}
+
+export interface McpOAuthCredentials {
+  /** The callback URL that the client was registered with. */
+  redirectUrl: string;
+  /** The client from dynamic registration, or the one that the person entered. */
+  client?: Record<string, unknown>;
+  /** True when the person entered the client, so Skishes must not register a new one. */
+  manualClient?: boolean;
+  tokens?: Record<string, unknown>;
+  /** When Skishes received `tokens`, for working out when the access token expires. */
+  obtainedAt?: number;
+  discovery?: Record<string, unknown>;
 }
 
 interface EphemeralSecret {
@@ -130,9 +156,10 @@ export class SecretStore {
   /** Removes every saved and ephemeral secret belonging to one person. */
   deletePerson(personId: string): void {
     const data = this.readFile();
-    if (personId in data.people || data.mcpTokens?.[personId]) {
+    if (personId in data.people || data.mcpTokens?.[personId] || data.mcpCredentials?.[personId]) {
       delete data.people[personId];
       if (data.mcpTokens) delete data.mcpTokens[personId];
+      if (data.mcpCredentials) delete data.mcpCredentials[personId];
       this.writeFile(data);
     }
     for (const [ref, entry] of this.ephemeral) {
@@ -140,24 +167,31 @@ export class SecretStore {
     }
   }
 
-  getMcpToken(personId: string, connectionId: string): string | null {
-    return this.readFile().mcpTokens?.[personId]?.[connectionId] ?? null;
+  getMcpCredentials(personId: string, connectionId: string): McpCredentials | null {
+    const data = this.readFile();
+    const saved = data.mcpCredentials?.[personId]?.[connectionId];
+    const legacy = data.mcpTokens?.[personId]?.[connectionId];
+    if (!saved && !legacy) return null;
+    return { ...(legacy ? { token: legacy } : {}), ...saved };
   }
 
-  setMcpToken(personId: string, connectionId: string, value: string): void {
+  /** Replaces one connection's credentials, or removes them when `value` is null. */
+  setMcpCredentials(personId: string, connectionId: string, value: McpCredentials | null): void {
     const data = this.readFile();
-    const people = (data.mcpTokens ??= {});
-    const tokens = (people[personId] ??= {});
-    tokens[connectionId] = normalizeSecretValue(value);
+    if (data.mcpTokens?.[personId]) delete data.mcpTokens[personId][connectionId];
+    const people = (data.mcpCredentials ??= {});
+    if (value) {
+      (people[personId] ??= {})[connectionId] = normalizeCredentials(value);
+    } else if (people[personId]) {
+      delete people[personId][connectionId];
+    }
     this.writeFile(data);
   }
 
-  deleteMcpToken(personId: string, connectionId: string): void {
-    const data = this.readFile();
-    const tokens = data.mcpTokens?.[personId];
-    if (!tokens?.[connectionId]) return;
-    delete tokens[connectionId];
-    this.writeFile(data);
+  updateMcpCredentials(personId: string, connectionId: string, update: (current: McpCredentials) => McpCredentials): McpCredentials {
+    const next = update(this.getMcpCredentials(personId, connectionId) ?? {});
+    this.setMcpCredentials(personId, connectionId, next);
+    return next;
   }
 
   /**
@@ -234,6 +268,20 @@ export class SecretStore {
     }
     renameSync(tmp, this.filePath);
   }
+}
+
+function normalizeCredentials(value: McpCredentials): McpCredentials {
+  const values = (record?: Record<string, string>) => record && Object.keys(record).length
+    ? Object.fromEntries(Object.entries(record).map(([name, entry]) => [name, normalizeSecretValue(entry)]))
+    : undefined;
+  const headers = values(value.headers);
+  const env = values(value.env);
+  return {
+    ...(value.token ? { token: normalizeSecretValue(value.token) } : {}),
+    ...(headers ? { headers } : {}),
+    ...(env ? { env } : {}),
+    ...(value.oauth ? { oauth: value.oauth } : {}),
+  };
 }
 
 function toSummary(record: StoredSecretRecord): SecretSummary {

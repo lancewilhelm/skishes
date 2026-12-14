@@ -52,7 +52,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 36;
+export const SCHEMA_VERSION = 37;
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -513,6 +513,7 @@ export class Store {
     if (version < 34) this.migrateToV34();
     if (version < 35) this.migrateToV35();
     if (version < 36) this.migrateToV36();
+    if (version < 37) this.migrateToV37();
   }
 
   private migrateToV36(): void {
@@ -538,6 +539,28 @@ export class Store {
       )`);
       this.db.run("CREATE INDEX runs_by_task ON scheduled_runs(task_id, id DESC)");
       this.db.run("PRAGMA user_version = 36");
+    })();
+  }
+
+  /**
+   * Describes how Skishes reaches each MCP server and signs in to it. `transport` is `http`
+   * (Streamable HTTP), `sse` (the 2024 transport), or `stdio`. `auth` is `none`, `bearer`, or
+   * `oauth`. `config` holds settings that are not secret, such as header and variable names.
+   */
+  private migrateToV37(): void {
+    this.db.transaction(() => {
+      const columns = new Set(this.db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('mcp_connections')").all()
+        .map(({ name }) => name));
+      for (const [name, definition] of [
+        ["transport", "TEXT NOT NULL DEFAULT 'http'"],
+        ["auth", "TEXT NOT NULL DEFAULT 'none'"],
+        ["config", "TEXT NOT NULL DEFAULT '{}'"],
+        ["sign_in_required", "INTEGER NOT NULL DEFAULT 0"],
+      ] as const) {
+        if (!columns.has(name)) this.db.run(`ALTER TABLE mcp_connections ADD COLUMN ${name} ${definition}`);
+      }
+      this.db.run("UPDATE mcp_connections SET auth = 'bearer' WHERE authenticated = 1 AND auth = 'none'");
+      this.db.run("PRAGMA user_version = 37");
     })();
   }
 
@@ -3588,7 +3611,13 @@ function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
     kind: "approval",
     summary: typeof payload.summary === "string" ? payload.summary : "",
     details: Array.isArray(payload.details) ? (payload.details as ApprovalDetailRow[]) : [],
+    ...(isLink(payload.link) ? { link: payload.link } : {}),
   };
+}
+
+function isLink(value: unknown): value is { url: string; label: string } {
+  return typeof value === "object" && value !== null && typeof (value as { url?: unknown }).url === "string"
+    && typeof (value as { label?: unknown }).label === "string";
 }
 
 function toMemory(row: MemoryRow): StoredMemoryEntry {
