@@ -17,12 +17,17 @@ export async function startCommandRelay(socket: string, port: number) {
   return relay;
 }
 
+/**
+ * Runs a command with the relay beside it. The command gets the relay's own stdin: an MCP
+ * command server reads its requests there, and an agent's command gets the empty stdin that
+ * Skishes gives the sandbox.
+ */
 export async function runCommandRelay(args: string[]): Promise<number> {
   const [socket, port, script] = args;
   if (!socket || !port || script === undefined) return 2;
   const relay = await startCommandRelay(socket, Number(port));
   try {
-    const command = Bun.spawn(["/bin/sh", "-c", script], { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
+    const command = Bun.spawn(["/bin/sh", "-c", script], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
     return await command.exited;
   } finally {
     relay.close();

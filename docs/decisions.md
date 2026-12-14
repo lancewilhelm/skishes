@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. File tools read granted folders under /tmp at their host paths on Linux
+
+**On Linux, a `/tmp/...` path that is inside the workspace, the home folder, or a granted folder
+means that folder to the file tools, not a path in the turn's temporary folder.** Bubblewrap
+mounts the turn's temporary folder as `/tmp` first, and then mounts each of these folders at its
+host path, so the commands already see the real folder there. The file tools mapped every
+`/tmp/...` path into the temporary folder, so a folder granted under `/tmp` could be read by a
+command but not by `read_file`, which said that the file did not exist. The release runner
+showed this because the tests make their folders under `/tmp`.
+
+- Granting a folder under `/tmp` stays allowed. Refusing it would have hidden the mismatch for
+  that case only, while the workspace and home folder of a host whose data folder is under
+  `/tmp` would have had the same problem.
+- Every other `/tmp/...` path still means the turn's temporary folder, so spilled output and
+  other temporary files work as before. macOS is unchanged, because its commands see the
+  temporary folder at its own path.
+
 ## 2026-12-14. Let scheduled scripts read the agent's read-only folders
 
 **A scheduled script can read its agent's `readOnlyFolders`, and it gets none of the agent's

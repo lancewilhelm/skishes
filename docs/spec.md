@@ -1109,8 +1109,12 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
      `npm install`) stay in its home folder or workspace between turns.
    - The file tools run in Skishes' process, within the workspace, the home folder (`~/`),
      the turn's temporary folder, and the granted folders. They resolve symbolic links first,
-     so a link cannot lead outside. `patch` replaces exact text that must be unique unless
-     `replace_all` is set.
+     so a link cannot lead outside. On Linux, the commands see the turn's temporary folder as
+     `/tmp`, so the file tools read a `/tmp/...` path in that folder too. A path inside the
+     workspace, the home folder, or a granted folder is the exception, because bubblewrap
+     mounts those at their host paths on top of `/tmp`. A folder granted at `/tmp/vault`
+     therefore means the same folder to the commands and to the file tools. `patch` replaces
+     exact text that must be unique unless `replace_all` is set.
    - If the host has no sandbox (Linux without a working bubblewrap), `terminal` refuses
      each command and says why. The file tools still work.
 3. **Skishes' tools in the loop.** Done. The loop offers attachments, scheduled tasks,
