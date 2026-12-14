@@ -22,6 +22,7 @@ import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
 import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
+import { LOAD_TOOLS, routeTools, unwrapUseTool, USE_TOOL, type ToolRoute } from "./tool-router.ts";
 
 // Skishes' own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
 // API at ChatGPT's Codex endpoint, with `store: false`, so Skishes keeps the whole history.
@@ -355,6 +356,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         request.signal.throwIfAborted();
         if (round > maxRounds) throw new Error(`Skishes stopped the turn after ${maxRounds} rounds.`);
         const skishesTools = request.skishesTools?.list() ?? [];
+        const route = routeTools(skishesTools);
         let inputItems = [...saved, ...turn];
         const modelRequest: ModelRequest = {
           model: target.model,
@@ -369,7 +371,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           tools: [
             ...TOOLS,
             ...(this.options.web ? EXA_TOOLS : []),
-            ...skishesTools.map(({ name, description, inputSchema }) => ({
+            ...route.offered.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
               description,
@@ -378,6 +380,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             })),
           ],
           allowTools,
+          ...(route.routed.size ? { callable: [...route.routed] } : {}),
           ...(target.apiModel?.maxOutputTokens ? { maxOutputTokens: target.apiModel.maxOutputTokens } : {}),
         };
         let response: ModelRound;
@@ -558,8 +561,9 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             "search_files",
             ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
             ...skishesTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
+            LOAD_TOOLS,
           ]);
-          const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web });
+          const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web, route });
           if (callOutcome.reacted) reactedThisTurn = true;
         }
         const checkpoint = compactionIndex(turn);
@@ -690,7 +694,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const { codec, configuration, modelInfo, apiModel } = target;
     const compactThreshold = compactionThreshold(modelInfo);
     const fast = options.fast && modelInfo?.service_tiers?.some((tier) => tier.id === FAST_TIER);
-    const { allowTools: _allowTools, maxOutputTokens: _maxOutputTokens, ...responsesRequest } = modelRequest;
+    const { allowTools: _allowTools, maxOutputTokens: _maxOutputTokens, callable: _callable, ...responsesRequest } = modelRequest;
     const body = codec ? codec.encode(modelRequest, {
       ...offeredSettings(apiModel?.info, options),
       ...(apiModel?.adaptiveThinking ? { adaptiveThinking: true } : {}),
@@ -819,8 +823,12 @@ async function runCalls(input: {
   tools: ToolContext;
   request: TurnRequest;
   web: ExaWeb | undefined;
+  route: ToolRoute;
 }): Promise<{ reacted: boolean }> {
-  const { calls, turn, parallelReads, tools, request, web } = input;
+  const { turn, parallelReads, tools, request, web, route } = input;
+  // A use_tool call runs, shows, and takes turns as the tool that it names. Its output keeps
+  // the call's own ID, so the history still matches what the model sent.
+  const calls = input.calls.map(unwrapUseTool);
   let reacted = false;
   for (let index = 0; index < calls.length; ) {
     request.signal.throwIfAborted();
@@ -843,7 +851,7 @@ async function runCalls(input: {
       }
     }
     const outputs = await Promise.all(calls.slice(index, end).map(async (call) => {
-      const result = await runCall(call, tools, request, web);
+      const result = await runCall(call, tools, request, web, route);
       if (call.name === "react" && !result.failed) reacted = true;
       return {
         type: "function_call_output",
@@ -1015,7 +1023,7 @@ export function contextFullnessCue(input: {
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb): Promise<{ output: string; failed: boolean }> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb, route?: ToolRoute): Promise<{ output: string; failed: boolean }> {
   const args = parseArguments(call.arguments);
   const parsedArgs = typeof args === "string" ? {} : args;
   const shown = showsAsStep(call.name);
@@ -1030,7 +1038,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
   if (shown) request.emit({ type: "activity", activity: step });
   const result = typeof args === "string"
     ? { output: `Error: ${args}`, detail: args, failed: true }
-    : await executeTool(call.name, args, context, request.skishesTools, web);
+    : await executeTool(call.name, args, context, request.skishesTools, web, route);
   if (shown) {
     const finishedDelegation = result.activity?.delegation;
     const delegation = finishedDelegation ? { ...step.delegation, ...finishedDelegation } : step.delegation;
@@ -1062,7 +1070,13 @@ async function executeTool(
   context: ToolContext,
   skishesTools: TurnRequest["skishesTools"],
   web: ExaWeb | undefined,
+  route?: ToolRoute,
 ): Promise<ToolResult & { activity?: Partial<Activity> }> {
+  if (route && name === LOAD_TOOLS) return route.load(args);
+  if (name === USE_TOOL) {
+    const detail = "use_tool needs the name of a tool that load_tools returned, and its arguments.";
+    return { output: `Error: ${detail}`, detail, failed: true };
+  }
   if (web && isExaTool(name)) {
     try {
       return { output: await web.call(name, args, context.signal), failed: false };

@@ -115,6 +115,7 @@ type StepKind = Activity["kind"];
 /** Step titles, while running and when done, for Skishes tools whose title ignores the arguments. */
 const FIXED_TITLES: Record<string, readonly [StepKind, string, string]> = {
   list_scheduled_tasks: ["tool", "Checking scheduled tasks", "Checked scheduled tasks"],
+  load_tools: ["tool", "Loading more tools", "Loaded more tools"],
   // Names from before create and update were merged, for steps in earlier conversations.
   update_scheduled_task: ["tool", "Updating a scheduled task", "Updated a scheduled task"],
   delete_scheduled_task: ["tool", "Deleting a scheduled task", "Deleted a scheduled task"],

@@ -182,7 +182,8 @@ export class ClaudeSubscription {
         const items: LoopItem[] = [];
         const round = await readAnthropicRound(claudeEvents(proc.stdout), { ...callbacks, item: (item) => items.push(item) });
         signal.throwIfAborted();
-        if (round.calls.some((call) => !input.allowTools || !input.tools.some((tool) => tool.name === call.name))) {
+        const offered = (name: string) => input.tools.some((tool) => tool.name === name) || (input.callable?.includes(name) ?? false);
+        if (round.calls.some((call) => !input.allowTools || !offered(call.name))) {
           throw new Error("Claude requested a tool that Skishes did not offer.");
         }
         for (const item of items) callbacks.item(item);

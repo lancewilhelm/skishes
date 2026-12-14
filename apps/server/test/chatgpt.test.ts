@@ -512,9 +512,9 @@ describe("Skishes' agent loop tools", () => {
     const pending = await pendingRequest();
     expect(pending).toMatchObject({ kind: "secret", title: "Test connection" });
     expect(calls).toHaveLength(2);
-    expect(calls[0]?.body.tools).toContainEqual(expect.objectContaining({
-      type: "function", name: "request_secret", parameters: expect.objectContaining({ type: "object" }),
-    }));
+    // request_secret loads on request, and a direct call by name still runs it.
+    expect(calls[0]?.body.tools.map((tool: { name: string }) => tool.name)).not.toContain("request_secret");
+    expect(JSON.stringify(calls[0]?.body.tools)).toContain('"secrets"');
     expect(calls[0]?.body.tools.map((tool: { name: string }) => tool.name)).not.toContain("conversation_search");
     expect(calls[1]?.body.input).toContainEqual({
       type: "function_call_output", call_id: "search",
@@ -1153,6 +1153,61 @@ describe("Skishes' agent loop tools", () => {
     expect(await reactOnly.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
     expect(reacted).toEqual(["👍"]);
     expect(reactOnly.calls).toHaveLength(2);
+  });
+
+  test("loads rarely used tools on request and runs them through use_tool or by name", async () => {
+    const call = (id: string, name: string, args: unknown) => sse([
+      { type: "response.output_item.added", item: { type: "function_call", call_id: id, name } },
+      { type: "response.output_item.done", item: { type: "function_call", call_id: id, name, arguments: JSON.stringify(args) } },
+      { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 5, output_tokens: 2 } } },
+    ]);
+    const routed = setup(
+      {
+        "/backend-api/codex/responses": (_body, n) =>
+          n === 1 ? call("load_1", "load_tools", { groups: ["profile"] })
+          : n === 2 ? call("use_1", "use_tool", { name: "get_my_profile", arguments: {} })
+          : n === 3 ? call("direct_1", "update_my_profile", { name: "Pat" })
+          : sse(answer("Renamed.")),
+      },
+      undefined,
+      { sleep: async () => {} },
+    );
+    const ran: Array<[string, unknown]> = [];
+    const req = turn({
+      skishesTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+        list: () => [
+          { name: "memory", description: "Memory", inputSchema: { type: "object" } },
+          { name: "attach_file", description: "Attach a file, with long rules about HTML pages.", inputSchema: { type: "object" } },
+          { name: "get_my_profile", description: "Read your profile.", inputSchema: { type: "object" } },
+          { name: "update_my_profile", description: "Change your profile.", inputSchema: { type: "object" } },
+        ],
+        call: async (name, args) => {
+          ran.push([name, args]);
+          return { kind: "success", data: { ok: true } };
+        },
+      },
+    });
+    expect(await routed.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
+
+    const first = routed.calls[0]!.body;
+    const names = (first.tools as Array<{ name: string }>).map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(["memory", "attach_file", "load_tools", "use_tool"]));
+    expect(names).not.toContain("get_my_profile");
+    expect(JSON.stringify(first.tools)).toContain("html_page");
+    expect(JSON.stringify(first.tools)).not.toContain("long rules");
+    // Skishes' own field for names that the model may call stays out of the request.
+    expect(first).not.toHaveProperty("callable");
+    // The loaded definitions come back as the result of load_tools.
+    const loadOutput = (routed.calls[1]!.body.input as Array<{ type?: string; call_id?: string; output?: string }>)
+      .find((item) => item.type === "function_call_output" && item.call_id === "load_1")!.output!;
+    expect(loadOutput).toContain('"name":"get_my_profile"');
+    expect(loadOutput).toContain("Read your profile.");
+    // use_tool runs the tool that it names, and a direct call to a loaded name works too.
+    expect(ran).toEqual([["get_my_profile", {}], ["update_my_profile", { name: "Pat" }]]);
+    // Steps show the tool that ran, not use_tool.
+    const titles = req.events.flatMap((event) => event.type === "activity" && event.activity.status === "done" ? [event.activity.title] : []);
+    expect(titles.slice(0, 3)).toEqual(["Loaded more tools", "Checked own profile", "Updated own profile"]);
   });
 
   test("strips rejected images from saved and current history on 400/422 and persists healed history in SQLite", async () => {
