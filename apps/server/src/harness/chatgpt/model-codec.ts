@@ -15,6 +15,12 @@ export interface ModelRequest {
   input: unknown[];
   tools: { name: string; description?: string; parameters: unknown }[];
   allowTools: boolean;
+  /**
+   * Tools that the request does not send as definitions but that the model may still call by
+   * name, such as the ones that load_tools offers. Skishes keeps this field out of every
+   * provider's request body.
+   */
+  callable?: string[];
   maxOutputTokens?: number;
 }
 

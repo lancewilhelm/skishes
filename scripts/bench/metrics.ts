@@ -23,6 +23,10 @@ export function toolUse(items: readonly unknown[]): ToolUse {
       if (item.name === "terminal" && typeof item.arguments === "string") {
         for (const name of commandTools(item.arguments)) use.calls[name] = (use.calls[name] ?? 0) + 1;
       }
+      if (item.name === "use_tool" && typeof item.arguments === "string") {
+        const name = routedTool(item.arguments);
+        if (name) use.calls[name] = (use.calls[name] ?? 0) + 1;
+      }
       if ((use.trace ??= []).length < 30) use.trace.push(`${item.name} ${typeof item.arguments === "string" ? item.arguments.slice(0, 200) : ""}`);
     } else if (item.type === "function_call_output" && typeof item.output === "string") {
       if (item.output.startsWith("Error:") || /\bExit code [1-9]\d*\b/.test(item.output)) {
@@ -44,6 +48,16 @@ function commandTools(rawArguments: string): string[] {
   }
   if (typeof command !== "string") return [];
   return [...command.matchAll(/\bskishes tool ([a-z0-9_]+)/g)].map((match) => match[1]!).filter((name) => name !== "list" && name !== "help");
+}
+
+/** The tool that a use_tool call runs, so a routed tool counts under its own name. */
+function routedTool(rawArguments: string): string | undefined {
+  try {
+    const name = (JSON.parse(rawArguments) as { name?: unknown }).name;
+    return typeof name === "string" && name ? name : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The start and end of a long output, since a terminal error is often at the end. */

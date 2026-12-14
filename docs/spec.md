@@ -337,7 +337,22 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
 - **Prompt order.** The instructions hold nothing that changes from one conversation to the
   next, so a provider can reuse its cache of them across an agent's conversations. The time
   that the person sent each message goes with that message, as a separate line after its text.
-  The chat loop sends the enabled tools with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
+  The chat loop sends the enabled tools that most turns use with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
+- **Tools on request.** Rarely used tools stay out of each request's definitions, in groups:
+  `profile`, `coworkers`, `images`, `secrets`, `connections`, `skill_editing`, and
+  `manage_agents`. A guide, `html_page`, holds the rules for interactive pages, and
+  `attach_file` points to it. The model calls `load_tools` with group names, and Skishes returns
+  the full definitions or the guide as the call's result. The model then runs a loaded tool
+  with `use_tool`, which Skishes runs, shows, and approves as the tool that it names. A direct
+  call by the tool's own name also works.
+  - **Why a result and not new definitions.** The definitions come first in each request. A
+    tool added to them partway through a conversation would make the provider read the whole
+    conversation again instead of from its cache. A result is added at the end, like any other.
+  - **What stays out.** The groups apply only to the chat loop's definitions. Scripts that run
+    `skishes tool`, and other clients of Skishes' MCP server, see every enabled tool with its
+    full description.
+  - **Planned:** a group for each MCP connection, so that many integrations cost one line each
+    until the model loads one.
 - **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,

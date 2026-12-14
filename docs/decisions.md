@@ -3,6 +3,34 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Load rarely used tools on request
+
+The native loop now sends full definitions only for the tools that most turns use. The rest
+are named in one `load_tools` tool, in groups: profile, coworkers, images, secrets,
+connections, skill editing, and managing other agents. `load_tools` returns a group's
+definitions as its result, and the model runs a loaded tool with `use_tool` or by its own
+name. Situational guidance moved the same way. The rules for interactive HTML pages are
+now an `html_page` guide that the model loads before it builds a page, and `attach_file`
+keeps only a pointer to the guide.
+
+- **Why.** Tool definitions were still most of each request after the shorter descriptions.
+  The default set falls from 26.2 KB to 16.4 KB (37% less), a household agent's from 35.3 KB
+  to 25.6 KB (28% less), and every tool together from 47.4 KB to 25.7 KB (46% less).
+- **A result, not new definitions.** The definitions come first in every request, so adding
+  tools partway through a conversation would end its prompt cache. A tool result is added
+  at the end, which keeps the cache.
+- **Measured.** On Sonnet 5.5, two trials each, the 24 benchmark tasks with household tools
+  passed 48 of 48 at 3% lower weighted cost. The 8 harder tasks with every tool on passed
+  16 of 16, as before, at 17% lower weighted cost and 38% less input. On GPT-6.1 Terra, the
+  24 tasks passed 45 of 48, the same tasks as before, at 8% lower cost, and the harder
+  tasks passed 16 of 16 at 19% lower cost. Both models loaded and ran routed tools correctly
+  in every trial. The new html-page task passed 3 of 3 trials on both models at the same
+  cost. Sonnet passed it only 1 of 3 times before, and Terra 3 of 3.
+- **The cost.** A turn that uses a routed tool makes one more model request, to load it.
+  Those tools are rare enough that the smaller requests on every other turn cover it.
+- **Scripts and MCP clients are unchanged.** `skishes tool` and the MCP server still list
+  every tool with its full description. Groups for each MCP connection are **Planned**.
+
 ## 2026-12-13. Shorter tool descriptions, and one tool to create or change a scheduled task
 
 The descriptions of Skishes' own tools were rewritten to say the same facts in fewer words,
