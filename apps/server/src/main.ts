@@ -2,7 +2,8 @@
 import { mkdirSync } from "node:fs";
 import web from "../../web/index.html";
 import { createApp } from "./app.ts";
-import { captureConsole } from "./host-log.ts";
+import { captureConsole, HostLog } from "./host-log.ts";
+import { HostLock, HostLockedError } from "./host-lock.ts";
 import { ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { BUILD, versionText } from "./build.ts";
 import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config.ts";
@@ -65,11 +66,28 @@ Environment:
                       against a fake Discord or Slack server
 `;
 
+/** How long `skishes serve` waits for another host on the same data folder to stop. */
+const HOST_LOCK_WAIT_MS = 5_000;
+
 async function serve(): Promise<number> {
   const moved = migrateLegacyData(process.env);
   const paths = resolvePaths();
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  const hostLock = await HostLock.acquire(paths.home, {
+    waitMs: HOST_LOCK_WAIT_MS,
+    onWait: (error) => process.stdout.write(
+      `${error.holder} Waiting up to ${HOST_LOCK_WAIT_MS / 1000} seconds for it to stop…\n`,
+    ),
+  }).catch((error: unknown) => {
+    // The running host's owner reads this under Settings → Logs. Appending one line is the only
+    // write that a refused host makes to the data folder.
+    if (error instanceof HostLockedError) {
+      new HostLog(paths.home).record("warn", "host", `A second Skishes process (${process.pid}) tried to start on this data folder and stopped.`);
+    }
+    throw error;
+  });
   const app = createApp({
+    hostLock,
     paths,
     hostname: resolveHost(),
     port: resolvePort(),

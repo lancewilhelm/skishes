@@ -83,13 +83,16 @@ saved output and retries the summary instead of the script:
   stop a reply that you already have open, that also counts.
 - After a failed summary, Skishes tries again in the same thread after 1 minute, then after 5
   more minutes, then after 15 more minutes. Run history shows **Retry pending** and keeps all attempts under the original run. If Skishes restarts or shuts down during a
-  summary, the retry happens after the restart.
+  summary, the retry happens after the restart. If the summary had already finished when
+  Skishes stopped, Skishes records that summary and does not ask for another one.
 - After four failed attempts, Skishes stops trying and records the error on the task card.
   The script's output stays in the thread, so nothing is lost.
 - The script does not run again for a retry. The task's next scheduled run still runs the
   script as usual, and a run that prints nothing stays quiet.
 - Pausing a task stops new runs but does not cancel a saved summary. Deleting the task
   cancels it.
+- Each retry is claimed once, so it cannot start twice. Only one Skishes host can run on a
+  data folder (see [deployment](deployment.md#backups)).
 
 ## Calling Skishes tools from scripts (`skishes tool`)
 
