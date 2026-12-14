@@ -71,7 +71,8 @@ function print(status: UpdateStatus): void {
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
-async function apply(api: SkishesClient, status: UpdateStatus, allowOlder: boolean): Promise<number> {
+/** Installs the offered build through the host, follows its steps, and waits for the restarted host. */
+export async function apply(api: SkishesClient, status: UpdateStatus, allowOlder: boolean): Promise<number> {
   const target = status.available;
   if (!target) return status.lastCheck?.error ? 1 : 0;
   if (target.older && !allowOlder) {
@@ -88,7 +89,15 @@ async function apply(api: SkishesClient, status: UpdateStatus, allowOlder: boole
     }
     if (phase === "restarting") break;
     await Bun.sleep(1000);
-    current = await api.getUpdates();
+    try {
+      current = await api.getUpdates();
+    } catch (error) {
+      // The host restarts half a second after it reports the last step, so a poll can miss
+      // that step and find the host gone. That is the restart, not a failure.
+      if (error instanceof SkishesApiError || !["installing", "verifying"].includes(phase)) throw error;
+      process.stdout.write(`${PHASES.restarting}…\n`);
+      break;
+    }
   }
   // The host exits and the service manager starts the new build.
   const deadline = Date.now() + 120_000;

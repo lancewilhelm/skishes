@@ -10,6 +10,8 @@ import {
   serviceOptions,
   serviceState,
   serviceStatus,
+  startService,
+  stopService,
   uninstallService,
   type ServiceOptions,
 } from "../src/service.ts";
@@ -148,6 +150,19 @@ describe("skishes service", () => {
     expect(serviceState(options).pid).toBe(101);
   });
 
+  test("stop unloads the agent and keeps its file, and start loads it again", () => {
+    const { launchd, options, plist } = setup();
+    expect(() => stopService(options)).toThrow("is not installed");
+    installService(options);
+    expect(stopService(options)).toContain("Stopped");
+    expect(launchd.loaded.size).toBe(0);
+    expect(existsSync(plist)).toBe(true);
+    expect(stopService(options)).toContain("already stopped");
+    expect(startService(options)).toContain("Started");
+    expect(serviceState(options)).toMatchObject({ installed: true, loaded: true });
+    expect(startService(options)).toContain("already running");
+  });
+
   test("uninstall unloads the agent and deletes its file", () => {
     const { launchd, options, plist } = setup();
     installService(options);
@@ -230,6 +245,13 @@ function fakeSystemd(dir: string) {
       case "restart":
         if (!known.has(unit)) return { code: 5, stdout: "", stderr: `Unit ${unit} not found.` };
         active.set(unit, { pid: nextPid++, unit: known.get(unit)! });
+        return ok();
+      case "start":
+        if (!known.has(unit)) return { code: 5, stdout: "", stderr: `Unit ${unit} not found.` };
+        if (!active.has(unit)) active.set(unit, { pid: nextPid++, unit: known.get(unit)! });
+        return ok();
+      case "stop":
+        active.delete(unit);
         return ok();
       case "disable":
         enabled.delete(unit);
@@ -342,6 +364,19 @@ WantedBy=default.target
   test("restarting a service that is not installed says how to start Skishes", () => {
     const { options } = setupLinux();
     expect(() => restartService(options)).toThrow("skishes service install");
+  });
+
+  test("stop and start keep the unit enabled", () => {
+    const { systemd, options, unit } = setupLinux();
+    installService(options);
+    expect(stopService(options)).toContain("Stopped");
+    expect(systemd.calls.at(-1)).toEqual(["--user", "stop", "skishes.service"]);
+    expect(systemd.active.size).toBe(0);
+    expect([...systemd.enabled]).toEqual(["skishes.service"]);
+    expect(existsSync(unit)).toBe(true);
+    expect(startService(options)).toContain("Started");
+    expect(systemd.calls.at(-1)).toEqual(["--user", "start", "skishes.service"]);
+    expect(serviceState(options).loaded).toBe(true);
   });
 
   test("uninstall stops and disables the unit and deletes its file", () => {

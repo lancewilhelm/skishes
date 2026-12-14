@@ -1096,7 +1096,9 @@ export type StreamEvent =
   /** An agent's Discord or Slack connection was added, changed, removed, or went on or offline. */
   | { type: "connections.changed"; agentId: string }
   /** Sent only to the host owner when an update check finishes or the update settings change. */
-  | { type: "updates.changed" };
+  | { type: "updates.changed" }
+  /** The host's own state changed, such as a restored copy that the owner activated. Sent to everyone. */
+  | { type: "host.changed" };
 
 /** Whether a connection's bot is online. */
 export type ConnectionState = "off" | "connecting" | "connected" | "error";

@@ -93,6 +93,9 @@ saved output and retries the summary instead of the script:
   cancels it.
 - Each retry is claimed once, so it cannot start twice. Only one Skishes host can run on a
   data folder (see [deployment](deployment.md#backups)).
+- A restored backup runs no tasks or retries until the host owner activates it. Then it
+  records missed times in the same way as after downtime (see
+  [Restoring](deployment.md#restoring)).
 
 ## Calling Skishes tools from scripts (`skishes tool`)
 

@@ -121,6 +121,7 @@ built files, and the host serves them itself (`apps/server/src/web-assets.ts`):
 ~/.skishes/                    (override with SKISHES_HOME)
 ├─ skishes.db                  SQLite: threads, messages, jobs, inbox, bot connections
 ├─ host.lock, host.json     the lock that keeps one host per folder, and who holds it
+├─ restored.json            present while a restored copy waits for the owner to activate it
 ├─ secrets.json             each person's credentials, OAuth tokens, and bot tokens (mode 0600)
 ├─ attachments/<thread-id>/ files attached to messages
 ├─ bin/skishes                 the `skishes` command on PATH during scheduled script runs
@@ -510,9 +511,50 @@ The lock is a POSIX record lock, so it protects a folder on a local disk only, a
 WAL mode needs anyway. Closing another handle on `host.lock` inside the host would release
 it, so only `apps/server/src/host-lock.ts` opens that file. The lock does not protect a
 **copy** of the folder, such as a restored backup on another machine or in another folder.
-A copy has its own lock and would run the same scheduled tasks, bots, and push as the
-original. Holding schedules and bots in a restored copy until the owner activates it is
-**Planned** for the backup and restore slice.
+A copy has its own lock. A copy that `skishes backup restore` wrote therefore starts
+inactive (see [Backups](#backups)). A folder that someone copies by hand has no such guard.
+
+## Backups
+
+Backups are offline. `skishes backup create` takes the folder's host lock for as long as it
+reads, so it refuses while a host runs and no host can start until it finishes. A SQLite
+snapshot of a running host would be consistent, but the files beside it would not be.
+
+- **Archive.** A plain tar file, mode `0600`, that any `tar` can read
+  (`apps/server/src/tar.ts`). It holds one snapshot of `skishes.db` (from `VACUUM INTO`,
+  with no `-wal` or `-shm`), `people/`, and `attachments/`. `--include-credentials` adds
+  `secrets.json`, `auth/`, and each agent's browser profile (`computer/`), and
+  `--include-agent-homes` adds the agents' home folders. It never holds `host.lock`,
+  `host.json`, `cli-session.json`, `restored.json`, logs, updates, older backups, speech
+  models, or trash. Symbolic links and other special files are left out and listed.
+- **Manifest.** The last entry, `skishes-backup.json`, records the format, the creation time,
+  the build, the database schema, what the archive includes, and every folder and file in
+  order, with each file's size, mode, and SHA-256. It names no host, person, or count beyond
+  what a restore needs.
+- **Verify and restore.** `backup verify` reads the whole archive, compares every entry with
+  the manifest, and runs SQLite's integrity check on the database in a private temporary
+  folder. `backup restore` does the same check before it writes anything. It refuses a folder
+  that is not empty, a database schema newer than the build reads, a path outside the
+  allowed set, and credentials that the manifest does not declare. It then takes the target
+  folder's host lock, so no host can start there until it finishes, and removes any hidden
+  staging folder that a stopped restore left. It writes into a new hidden folder inside the
+  target, checking each file's hash again, checks the database, writes `restored.json`, and
+  moves everything into place. A rejected archive changes nothing.
+- **A restored copy starts inactive.** While `restored.json` exists, the host starts no
+  scheduler, summary retries, Discord or Slack bots, push notifications, or automatic update
+  checks. Run now, test notifications, and turning a bot on all wait. The host log, `skishes
+  doctor`, and a banner in the web app say so. People can open and use the copy.
+- **Activation.** The host owner presses **Activate** in the banner, or runs `skishes backup
+  activate`, which removes the marker of a stopped folder or asks the running host to
+  activate. Activation deletes the marker first, then starts push, bots, the scheduler, and
+  update checks, in that order. The scheduler's start records missed times as after
+  downtime: one Missed entry per recurring task, and a missed one-time task turns off. A
+  task within the five-minute grace period runs. Saved summary retries that are due run once
+  each. Activation lasts across restarts.
+
+The code is `apps/server/src/backup.ts`, `apps/server/src/restored.ts`, and
+`apps/server/src/cli/backup.ts`. [deployment.md](deployment.md#backups) has the steps, and
+[the VM drill](vm-drill.md) checks the whole path on Linux.
 
 ## Host log
 

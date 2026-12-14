@@ -105,5 +105,8 @@ state, commands, and observable proof.
 - [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
   Releases from Settings → Updates, click Update and restart, see the page come back on the new
   build, and roll back from the CLI. This one needs `$V updates start`.
+- [Backups](./backups.md): refuse a backup of a running host, back up a stopped one, reject a
+  changed archive, restore into a copy that stays inactive across restarts, and activate it from
+  the banner to see missed runs recorded once.
 - [Real providers](./real-providers.md): verify a real model turn, native tool calls,
   and saved context in the CLI and web app using `$V up --real`.

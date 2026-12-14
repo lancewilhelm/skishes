@@ -12,6 +12,7 @@ different folder, for example on a server's data disk.
 |---|---|---|
 | `skishes.db` | People, sessions, invites, threads, messages, scheduled tasks, memories, pending requests, attachments metadata, preferences, and Discord and Slack connections (SQLite) | Skishes |
 | `host.lock` and `host.json` | The lock that lets only one Skishes host use this folder at a time, and the process, start time, and address of the host that holds it. Skishes deletes `host.json` when it stops. Leave both out of backups. | Skishes |
+| `restored.json` | Present while a restored copy waits for the owner to activate it. See [Restoring](#restoring). | `skishes backup restore` |
 | `secrets.json` | Person-scoped credentials, OAuth tokens, and Discord and Slack bot tokens (mode `0600`) | Skishes |
 | `cli-session.json` | Saved CLI bearer token when sign-in is enabled (mode `0600`) | Skishes CLI |
 | `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Skishes |
@@ -81,20 +82,84 @@ use.
 
 ### Backups
 
-Stop Skishes, then copy the whole `SKISHES_HOME` folder. That captures conversations, agents,
-workspaces, and integration credentials. To restore on the same machine, copy it back
-before starting Skishes. When moving to a new machine, leave out legacy `harness/` data,
-`bin/`, `speech/`, and `cli-session.json`. Sign in to the providers again on the
-destination. Keep the source host stopped so that both copies do not run the same
-scheduled tasks.
+A backup needs a stopped host, so that the database and the files in the folder match.
+`skishes backup create` refuses while a host runs on the folder, and no host can start until
+the backup finishes.
+
+```sh
+skishes service stop                      # or stop `skishes serve`
+skishes backup create                     # writes skishes-backup-<date>-<time>.tar here
+skishes service start
+skishes backup verify skishes-backup-2026-12-13-210455.tar
+```
+
+`create` takes `--out <file>`, `--include-credentials`, and `--include-agent-homes`. It writes
+the archive with mode `0600` and prints its SHA-256. The archive is a plain tar file, so
+`tar -tvf` lists it. Its last entry, `skishes-backup.json`, lists every file with its size
+and SHA-256.
+
+| In the archive | Why |
+|---|---|
+| `skishes.db`, as one consistent copy | Conversations, records, memory, schedules, run history, app versions and records, people, password and session hashes, push subscriptions, and bot settings without their tokens |
+| `people/` | Agents, instructions, workspaces (with scripts, check state, and app pages), skills, avatars, and command grants |
+| `attachments/` | Files in conversations |
+| `secrets.json`, `auth/`, and each agent's `computer/` folder, **only with `--include-credentials`** | Integration and bot tokens, saved secrets, the push key, provider sign-ins and API keys, and the browser profiles of agent computers |
+| Each agent's `home/` folder, **only with `--include-agent-homes`** | Packages that agents installed. It can be large, and tools there can keep their own sign-ins. |
+| Never | `host.lock` and `host.json` (the running host's lock), `cli-session.json` (this machine's CLI sign-in), `restored.json`, logs, `updates/`, `backups/`, `speech/`, `bin/`, `trash/`, and legacy `harness/` data. Claude Code keeps its sign-in in `~/.claude`, outside the folder. |
+
+Treat every archive as private, even without credentials: the database and workspaces hold
+the household's messages and files. An archive with credentials equals the household's
+sign-ins, and Skishes does not encrypt it. Keep it on an encrypted disk, or encrypt it with
+a tool such as `age`. Without credentials, sign in to providers, Google, and bots again after
+a restore. Browsers then need to allow notifications again, because the push key changes.
+
+#### Restoring
+
+```sh
+skishes backup restore skishes-backup-2026-12-13-210455.tar                   # into SKISHES_HOME
+skishes backup restore skishes-backup-2026-12-13-210455.tar --home /data/skishes
+```
+
+Restore checks the whole archive before it writes anything. It refuses an archive that was
+cut short or changed, a database newer than this Skishes reads, and a folder that is not
+empty, and then it changes nothing. It never restores `host.lock`, `host.json`, or
+`cli-session.json`.
+
+While it writes, restore holds the target folder's lock, so a host cannot start on that folder
+until the restore finishes, and restore refuses a folder that a running host holds. It leaves
+an empty `host.lock` behind, as any host does. If a restore was stopped partway, run it again
+on the same folder: it removes the hidden `.restoring-…` folder that the stopped restore left.
+
+**A restored copy starts inactive.** It runs no scheduled tasks, summary retries, Discord or
+Slack bots, push notifications, or automatic update checks, even after a restart, so it never
+does the same work as the host that it came from. **Run now** waits too. You can open it,
+read it, and chat with it. A banner in Skishes, the host log, and `skishes doctor` say that
+it is inactive.
+
+1. Start the restored copy and check it.
+2. Stop the host that the backup came from for good.
+3. Press **Activate** in the banner, or run `skishes backup activate`. The command works
+   while the copy runs, or on a stopped folder so that it starts active.
+
+When it activates, a task that is more than five minutes overdue does not catch up. It gets
+one **Missed** entry in its run history, as after downtime, and a missed one-time task turns
+off. A task within five minutes of its time runs, and a saved summary retry that is due runs
+once.
+
+To copy the folder by hand instead, stop Skishes and copy the whole `SKISHES_HOME`, leaving
+out `host.lock`, `host.json`, `cli-session.json`, legacy `harness/` data, `bin/`, and
+`speech/`. A copy made this way has no restore marker, so it starts active. Keep the source
+host stopped.
 
 Skishes refuses to run two hosts on the same folder. A second `skishes serve` on the same
 `SKISHES_HOME` waits 5 seconds, then exits and names the host that is running. This also
 applies on another port, and it adds a warning under **Settings → Logs** on the running host.
 A host that crashed leaves nothing to clean up, and the next start takes over at once. The
-guard needs the folder on a local disk. It cannot see a **copy** of the folder, so a restored
-backup that starts while the original still runs would run the same scheduled tasks and bots.
-Stop the original first. A restore that starts with schedules and bots held is **Planned**.
+guard needs the folder on a local disk. It cannot see a **copy** of the folder in another
+place, which is why a restored copy waits for you to activate it.
+
+The [Linux VM drill](vm-drill.md) runs install, service, reboot, upgrade, rollback, backup,
+restore, and uninstall on a clean Debian guest.
 
 ## Running on your Mac today
 
@@ -130,6 +195,8 @@ if you want to use Claude Subscription.
 ```sh
 ./dist/skishes service install     # start now, at every login, and after a crash
 ./dist/skishes service status      # installed, running, and the process ID
+./dist/skishes service stop        # stop it until `service start` or the next login
+./dist/skishes service start
 ./dist/skishes service uninstall   # stop it and remove the launchd file
 ```
 
@@ -170,6 +237,8 @@ and `SKISHES_LAUNCHCTL` (default `/bin/launchctl`).
 ```sh
 skishes service install     # start now, at boot when lingering is on, and after a crash
 skishes service status      # installed, running, the process ID, and lingering
+skishes service stop        # stop it until `service start` or the next boot
+skishes service start
 skishes service uninstall   # stop it and remove the unit file
 ```
 

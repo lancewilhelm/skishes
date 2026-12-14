@@ -76,6 +76,8 @@ interface PushServiceOptions {
   fetchImpl?: FetchLike;
   /** How long one delivery may take before Skishes gives up on it. */
   timeoutMs?: number;
+  /** True while this host is a restored copy that the owner has not activated. Nothing is sent then. */
+  held?: () => boolean;
 }
 
 /** Generates a fresh P-256 VAPID keypair in uncompressed base64url public + JWK private form. */
@@ -307,6 +309,9 @@ export class PushService {
   }
 
   async sendTest(personId: string): Promise<TestPushResponse> {
+    if (this.options.held?.()) {
+      throw new ChatError(409, "This host is a restored copy that is not active yet, so it sends no notifications. Activate it first.");
+    }
     return this.notify(personId, "test", {
       title: "Skishes notifications are on",
       body: "This device will now receive alerts from your Skishes host.",
@@ -342,6 +347,8 @@ export class PushService {
     kind: PushNotificationKind,
     payload: PushNotificationPayload,
   ): Promise<TestPushResponse> {
+    // A restored copy that is not active must not alert the devices of the host that it copies.
+    if (this.options.held?.()) return { sent: 0, failed: 0, removed: 0 };
     if (kind !== "test") {
       const prefs = this.options.store.getPushPreferences(personId);
       const wanted = { scheduled: prefs.scheduled, approval: prefs.approvals, reply: prefs.replies }[kind];

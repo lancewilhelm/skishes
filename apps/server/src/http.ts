@@ -74,6 +74,7 @@ import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
+import type { HostControl } from "./app.ts";
 import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
@@ -103,6 +104,8 @@ interface HttpOptions {
   mcpConnections: McpConnections;
   updater: Updater;
   log: HostLog;
+  /** Whether this host is a restored copy that is still inactive, and the switch to activate it. */
+  host: HostControl;
   skills: SkillLibrary;
   skillInstaller: SkillInstaller;
   computers: ComputerService;
@@ -304,6 +307,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         // The provider account belongs to the host owner, so other people see readiness only.
         return json(ctx.person.role === "owner" ? list : list.map(({ account: _account, configuration: _configuration, ...rest }) => rest));
       }),
+    },
+    "/api/host": {
+      GET: api(() => json(options.host.state())),
+    },
+    "/api/host/activate": {
+      POST: ownerApi(() => json(options.host.activate())),
     },
     "/api/updates": {
       GET: ownerApi(() => json(options.updater.status())),

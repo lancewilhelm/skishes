@@ -148,6 +148,10 @@ interface ServiceManager {
   unload(): void;
   /** Stops the running service and starts it again from its file. */
   restart(): void;
+  /** Stops the service and keeps its file. */
+  stop(): void;
+  /** Starts a stopped service from its file. */
+  start(): void;
   state(): ServiceState;
   /** Status lines beyond the common ones, such as whether lingering is on. */
   notes(): string[];
@@ -235,6 +239,29 @@ export function restartService(given: ServiceOptions): string {
   return `Restarted the Skishes service "${options.label}".`;
 }
 
+/** Stops the installed service and keeps its file, so that `start` or the next login or boot starts it again. */
+export function stopService(given: ServiceOptions): string {
+  const options = installedOptions(given);
+  const manager = serviceManager(options);
+  const state = manager.state();
+  if (!state.installed) throw new CliError(`The Skishes service "${options.label}" is not installed.`);
+  if (!state.loaded) return `The Skishes service "${options.label}" is already stopped.`;
+  manager.stop();
+  return `Stopped the Skishes service "${options.label}". Start it again with \`skishes service start\`. ` +
+    `It also starts at the next ${options.platform === "darwin" ? "login" : "boot or login"}.`;
+}
+
+/** Starts the installed service from its file. */
+export function startService(given: ServiceOptions): string {
+  const options = installedOptions(given);
+  const manager = serviceManager(options);
+  const state = manager.state();
+  if (!state.installed) throw new CliError(`The Skishes service "${options.label}" is not installed. Run \`skishes service install\`.`);
+  if (state.loaded) return `The Skishes service "${options.label}" is already running.`;
+  manager.start();
+  return `Started the Skishes service "${options.label}".`;
+}
+
 /** Stops the service and deletes its file. */
 export function uninstallService(given: ServiceOptions): string {
   const options = installedOptions(given);
@@ -302,6 +329,13 @@ function launchd(options: ServiceOptions): ServiceManager {
       }
     },
     unload,
+    stop: unload,
+    start() {
+      const result = options.launchctl(["bootstrap", `gui/${options.uid}`, file]);
+      if (result.code !== 0) {
+        throw new CliError(`launchctl could not load ${file}: ${(result.stderr || result.stdout).trim()}`);
+      }
+    },
     restart() {
       const result = options.launchctl(["kickstart", "-k", target]);
       if (result.code !== 0) {
@@ -405,6 +439,12 @@ function systemd(options: ServiceOptions): ServiceManager {
     restart() {
       systemctl("restart", unit);
     },
+    stop() {
+      systemctl("stop", unit);
+    },
+    start() {
+      systemctl("start", unit);
+    },
     state() {
       const shown = options.systemctl(["--user", "show", unit, "--property=ActiveState,MainPID"]);
       const property = (name: string) => new RegExp(`^${name}=(.*)$`, "m").exec(shown.stdout)?.[1]?.trim();
@@ -496,11 +536,17 @@ export async function service(args: string[], options = serviceOptions()): Promi
     case "uninstall":
       output = uninstallService(options);
       break;
+    case "stop":
+      output = stopService(options);
+      break;
+    case "start":
+      output = startService(options);
+      break;
     case "status":
       output = serviceStatus(options);
       break;
     default:
-      throw new CliError(`Unknown service command "${action}". Use install, uninstall, or status.`);
+      throw new CliError(`Unknown service command "${action}". Use install, uninstall, start, stop, or status.`);
   }
   process.stdout.write(`${output}\n`);
   return 0;

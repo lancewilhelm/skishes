@@ -52,6 +52,8 @@ import { DEFAULT_PERSON_ID, Store } from "./store.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
 import { HostLog } from "./host-log.ts";
 import { HostLock } from "./host-lock.ts";
+import { clearRestoredMarker, readRestoredMarker } from "./restored.ts";
+import type { HostState } from "@skishes/protocol";
 
 export interface AppOptions {
   paths: Paths;
@@ -89,6 +91,8 @@ export interface AppOptions {
   pushFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** How long one push delivery may take. Tests shorten it. */
   pushTimeoutMs?: number;
+  /** How often the scheduler looks for due tasks. Tests shorten it. */
+  schedulerTickMs?: number;
   /** How long a scheduled script may run. Tests shorten it. */
   scriptTimeoutMs?: number;
   /** How scheduled scripts run. It defaults to what this platform, bubblewrap, and SKISHES_ALLOW_UNSANDBOXED_SCRIPTS allow. */
@@ -121,7 +125,15 @@ export interface App {
   runTokens: RunTokenStore;
   /** The host log, which the owner reads under Settings → Logs. */
   log: HostLog;
+  /** Whether this host is a restored copy that is still inactive, and the owner's switch to activate it. */
+  host: HostControl;
   stop(): Promise<void>;
+}
+
+export interface HostControl {
+  state(): HostState;
+  /** Starts the scheduler, bots, push, and update checks of a restored copy, and forgets that it was held. */
+  activate(): HostState;
 }
 
 export function createApp(options: AppOptions): App {
@@ -145,6 +157,10 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   migrateLegacyAgentsLayout(paths);
 
   const log = new HostLog(paths.home);
+  // A restored copy starts inactive and stays so across restarts until the owner activates it,
+  // because the host that it was copied from may still run the same tasks, bots, and push.
+  let restoredCopy = readRestoredMarker(paths.home);
+  const held = () => restoredCopy !== null;
   const store = new Store(paths.db);
   store.recoverInterrupted();
   if (!store.hostStepDone("memory-defaults-2026-12-10")) {
@@ -220,6 +236,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     agents,
     bus,
     getPublicUrl: () => publicUrl,
+    held,
     ...(options.pushFetch ? { fetchImpl: options.pushFetch } : {}),
     ...(options.pushTimeoutMs ? { timeoutMs: options.pushTimeoutMs } : {}),
   });
@@ -259,6 +276,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     runTokens,
     getServerUrl: () => serverUrl,
     skishesHome: paths.home,
+    held,
     ...(options.scriptRunner ? { scriptRunner: options.scriptRunner } : {}),
     ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
@@ -271,6 +289,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     bus,
     discordApiBase: options.discordApiBase ?? null,
     slackApiBase: options.slackApiBase ?? null,
+    held,
     ...(options.messagingEditIntervalMs !== undefined ? { editIntervalMs: options.messagingEditIntervalMs } : {}),
   });
   const auth = new AuthService({
@@ -327,10 +346,37 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
     ...options.updates,
   });
-  push.start();
-  connections.start();
-  scheduler.start();
-  updater.start();
+  // Push and bots start before the scheduler, so that they deliver the notices of missed runs.
+  const startBackgroundWork = () => {
+    push.start();
+    connections.start();
+    scheduler.start(options.schedulerTickMs);
+    updater.start();
+  };
+  if (restoredCopy) {
+    log.record(
+      "warn",
+      "host",
+      "This data folder is a restored copy that is not active yet. Scheduled tasks, summary retries, bots, push " +
+        "notifications, and automatic update checks stay off until the host owner activates it.",
+    );
+  } else {
+    startBackgroundWork();
+  }
+  const host: HostControl = {
+    state: () => ({ restoredCopy }),
+    activate() {
+      if (!restoredCopy) return { restoredCopy };
+      // Deleting the marker first means that a crash right after activating still starts active.
+      clearRestoredMarker(paths.home);
+      restoredCopy = null;
+      log.record("info", "host", "The host owner activated this restored copy. Scheduled tasks, bots, and notifications start now.");
+      // Missed times during the inactive period are recorded once per task, as after downtime.
+      startBackgroundWork();
+      bus.publish({ type: "host.changed" });
+      return { restoredCopy };
+    },
+  };
 
   const server = startHttp({
     providerSettings,
@@ -357,6 +403,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     speech,
     updater,
     log,
+    host,
     skills,
     skillInstaller,
     allowedHosts,
@@ -381,6 +428,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     agents,
     runTokens,
     log,
+    host,
     async stop() {
       updater.stop();
       push.stop();

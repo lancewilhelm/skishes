@@ -75,6 +75,7 @@ import type {
 } from "./types.ts";
 import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
+import type { HostState } from "./host.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
@@ -150,6 +151,16 @@ export class SkishesClient {
 
   acceptInvite(token: string, input: AcceptInviteRequest): Promise<LoginResponse> {
     return this.request("POST", `/api/auth/invite/${encodeURIComponent(token)}`, input);
+  }
+
+  /** Host-wide state, such as whether this host is a restored copy that is still inactive. */
+  hostState(): Promise<HostState> {
+    return this.request("GET", "/api/host");
+  }
+
+  /** Activates a restored copy, so that its scheduled tasks, bots, and notifications start. Owner only. */
+  activateHost(): Promise<HostState> {
+    return this.request("POST", "/api/host/activate");
   }
 
   /** The host owner's view of this build, the update settings, and any update in progress. */
