@@ -20,6 +20,9 @@ interface Props {
   onPasteFiles: (files: FileList) => void;
 }
 
+/** ProseMirror replays an iOS return key after 200 ms, and accepts the keyboard's input until 225 ms. */
+const REPLAYED_ENTER_MS = 300;
+
 interface MentionAvatar {
   key: string;
   agent: MentionAgent;
@@ -47,6 +50,8 @@ export function ComposerEditor(props: Props) {
   const mount = useRef<HTMLDivElement>(null);
   const callbacks = useRef(props);
   const nextAvatar = useRef(0);
+  /** When the keyboard's own input last handled the return key. */
+  const lastInputEnter = useRef(0);
   const [avatars, setAvatars] = useState<MentionAvatar[]>([]);
 
   useLayoutEffect(() => {
@@ -64,6 +69,9 @@ export function ComposerEditor(props: Props) {
       },
       handleKeyDown(view, event) {
         if (event.isComposing || view.composing) return false;
+        // On iOS, ProseMirror replays the return key about 200 ms after the keyboard's own
+        // input. That input already handled the key, so the replay would act twice.
+        if (event.key === "Enter" && Date.now() - lastInputEnter.current < REPLAYED_ENTER_MS) return true;
         if (callbacks.current.onKeyDown(event)) return true;
         if (event.key === "Enter" && event.shiftKey) {
           view.dispatch(view.state.tr.insertText("\n").scrollIntoView());
@@ -84,11 +92,13 @@ export function ComposerEditor(props: Props) {
           if (!(event instanceof InputEvent) || !event.cancelable || event.isComposing || view.composing) return false;
           if (event.inputType === "insertParagraph") {
             event.preventDefault();
+            lastInputEnter.current = Date.now();
             callbacks.current.onEnter();
             return true;
           }
           if (event.inputType === "insertLineBreak") {
             event.preventDefault();
+            lastInputEnter.current = Date.now();
             view.dispatch(view.state.tr.insertText("\n").scrollIntoView());
             return true;
           }
