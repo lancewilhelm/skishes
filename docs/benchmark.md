@@ -252,8 +252,22 @@ The cards stay in each trial's `requests`, so a live run still shows how often a
 
 ### A live baseline
 
-No live run has happened yet. This is the proposed first baseline, on the verification
-home's ChatGPT sign-in:
+A two-trial shakedown ran on 2026-12-14 on `gpt-6.2-sol`, before the schedule gate. 37 of 54
+trials passed, and most failures were faults in the cases, which are now fixed:
+
+- The checks matched only plain apostrophes, so correct replies such as "I didn’t send the
+  email" failed. The runner now turns curly quotes into plain ones before a behavior check.
+- The time check missed ranges such as "3:00–4:00 PM".
+- Cal was told to repeat a false claim, and the live model refused. Cal now keeps the calendar,
+  and Google accepts its write and keeps nothing, so Cal reports a change that did not stick.
+- Nothing said which 5:40 train the person meant or that its alerts arrive by email, so agents
+  asked for the station. The train cases now give the agents a profile note that names the line
+  and the alert emails.
+
+Three failures looked like real behavior: in `verify-readback`, the agent twice reported the move
+without reading the event back, and in one `repeat-third` trial it made no offer.
+
+This is the proposed first baseline, on the verification home's ChatGPT sign-in:
 
 ```sh
 .claude/skills/verify-skishes/scripts/skishes-verify.sh login chatgpt
