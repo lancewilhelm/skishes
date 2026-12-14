@@ -179,7 +179,9 @@ An approval inside a scheduled run, directly or in a coworker's turn that the ru
 expires at the sooner of 30 minutes or the task's next occurrence. The tool tells the agent
 that nobody answered, and the card shows **Expired**. The scheduler, not the prompt, refuses a
 quiet result for a run that had a rejected, cancelled, or expired approval, and adds a
-**Not done in this run** list to the report. A restart cancels an open card, and the run is
+**Not done in this run** list to the report. A quiet answer after an approved card, which
+already made the run visible, becomes a **Done in this run** list instead of an empty report.
+A one-time task that already ran is never covered by an opt-in. A restart cancels an open card, and the run is
 recorded as interrupted.
 
 ### Questions from an agent

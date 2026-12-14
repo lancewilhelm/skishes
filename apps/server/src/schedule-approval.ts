@@ -45,6 +45,8 @@ export function preauthorizationForUpdate(
   const changed = changedTaskFields(current, next);
   if (changed.length === 0) return "none";
   if (changed.length !== 1) return null;
+  // A one-time task that already ran would run again, possibly with a script or another model.
+  if (current.schedule.type === "once" && current.lastRunAt !== null) return null;
   if (changed[0] === "enabled") return "pauseResume";
   if (changed[0] === "schedule" && !runsMoreOften(current, next.schedule, now)) return "changeTime";
   return null;

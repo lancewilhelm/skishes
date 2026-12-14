@@ -565,8 +565,10 @@ export class Scheduler {
       answer?.status === "complete" ? "complete" : answer?.status === "interrupted" ? "interrupted" : "failed";
     // A run in which an approval was refused, cancelled, or expired is never quiet, and its report
     // says what did not happen, so that an incomplete run never reads as an all-clear.
-    const notDone = answer && status === "complete" ? this.unapprovedRequests(threadId, answer.id) : [];
-    const final = answer && notDone.length ? this.reportNotDone(thread, answer, notDone) : answer;
+    const approvals = answer && status === "complete" ? this.approvalsFor(threadId, answer.id) : [];
+    const notDone = approvals.filter((request) => request.status === "rejected" || request.status === "cancelled" || request.status === "expired");
+    const done = approvals.filter((request) => request.status === "approved");
+    const final = answer ? this.reportApprovals(thread, answer, notDone, done) : answer;
     const interruptedByPerson = status === "interrupted" && !thread?.reportDraft && !this.stopping.signal.aborted;
     const quiet = thread?.reportDraft && status === "complete" && notDone.length === 0 && final !== undefined && final !== null && isMarker(final.text.trim(), NO_SCHEDULED_REPORT);
     const delivered = status === "complete" || interruptedByPerson;
@@ -624,20 +626,25 @@ export class Scheduler {
     }
   }
 
-  /** The approvals that a run's answer raised and that did not go through. */
-  private unapprovedRequests(threadId: string, messageId: string): StoredPendingRequest[] {
-    return this.store.listPendingRequestsForThread(threadId).filter((request) =>
-      request.kind === "approval" && request.messageId === messageId
-      && (request.status === "rejected" || request.status === "cancelled" || request.status === "expired"));
+  /** The approvals that a run's answer raised. */
+  private approvalsFor(threadId: string, messageId: string): StoredPendingRequest[] {
+    return this.store.listPendingRequestsForThread(threadId).filter((request) => request.kind === "approval" && request.messageId === messageId);
   }
 
-  /** Adds what did not happen to a run's answer, in place of a quiet result or after the report. */
-  private reportNotDone(thread: StoredThread | null, answer: Message, notDone: StoredPendingRequest[]): Message {
-    const outcome = (request: StoredPendingRequest) => request.status === "expired" ? "nobody answered in time"
-      : request.status === "rejected" ? "you rejected it" : "it was cancelled";
-    const note = ["Not done in this run:", ...notDone.map((request) => `- ${request.title}: ${outcome(request)}.`)].join("\n");
+  /**
+   * Adds what did not happen to a run's answer, in place of a quiet result or after the report.
+   * An approval card already showed the run to the person, so a quiet answer after an approved
+   * change says what was done instead of leaving an empty report.
+   */
+  private reportApprovals(thread: StoredThread | null, answer: Message, notDone: StoredPendingRequest[], done: StoredPendingRequest[]): Message {
     const text = answer.text.trim();
     const quiet = !text || isMarker(text, NO_SCHEDULED_REPORT);
+    if (notDone.length === 0 && (done.length === 0 || !quiet)) return answer;
+    const outcome = (request: StoredPendingRequest) => request.status === "expired" ? "nobody answered in time"
+      : request.status === "rejected" ? "you rejected it" : "it was cancelled";
+    const doneNote = done.length ? ["Done in this run:", ...done.map((request) => `- ${request.title}: you approved it.`)].join("\n") : null;
+    const notDoneNote = notDone.length ? ["Not done in this run:", ...notDone.map((request) => `- ${request.title}: ${outcome(request)}.`)].join("\n") : null;
+    const note = (quiet ? [doneNote, notDoneNote] : [notDoneNote]).filter((part) => part !== null).join("\n\n");
     const updated = this.store.updateMessage(answer.id, { text: quiet ? note : `${answer.text.trimEnd()}\n\n${note}` }) ?? answer;
     // A visible thread already showed the answer, so show the new text too, without a second notification.
     if (thread && !thread.reportDraft) this.bus.publish({ type: "message.completed", message: updated, notify: false }, thread.personId);

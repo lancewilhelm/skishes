@@ -76,6 +76,12 @@ describe("which schedule changes an opt-in covers", () => {
     expect(preauthorizationForUpdate(current, fields(daily("07:30")), now)).toBe("changeTime");
     expect(preauthorizationForUpdate(current, fields({ type: "interval", everyMinutes: 15 }), now)).toBeNull();
     expect(preauthorizationForUpdate(current, fields(daily("07:30"), { enabled: false }), now)).toBeNull();
+    // A one-time task that already ran would run again, so moving or resuming it waits.
+    const ranOnce = { ...fields({ type: "once", runAt: now - HOUR }, { enabled: false }), lastRunAt: now - HOUR };
+    expect(preauthorizationForUpdate(ranOnce, fields({ type: "once", runAt: now + DAY }, { enabled: false }), now)).toBeNull();
+    expect(preauthorizationForUpdate(ranOnce, fields({ type: "once", runAt: now - HOUR }), now)).toBeNull();
+    const notYet = { ...fields({ type: "once", runAt: now + HOUR }), lastRunAt: null };
+    expect(preauthorizationForUpdate(notYet, fields({ type: "once", runAt: now + DAY }), now)).toBe("changeTime");
     expect(preauthorizationForUpdate(current, fields(daily("09:00"), { prompt: "Something else." }), now)).toBeNull();
     expect(preauthorizationForUpdate(current, fields(daily("09:00"), { script: "./check.sh" }), now)).toBeNull();
     expect(preauthorizationForUpdate(current, fields(daily("09:00"), { model: "bigger" }), now)).toBeNull();
@@ -372,6 +378,21 @@ describe("approvals in a scheduled run expire", () => {
     expect(run!.status).toBe("reported");
     const feed = (await client.getFeed("default")).messages;
     expect(feed.at(-1)!.text).toBe(answer.text);
+  });
+
+  test("an approved change in a run that then ends quiet reports what was done, not an empty card", async () => {
+    const { app, client, codex, task, req, threadId } = await scheduledRun({ task: { reporting: "when-needed" } });
+    codex.reply = "SKISHES_NO_REPORT";
+    const { card, call } = await cardFor(app, threadId, callTool(req, "save_scheduled_task", { taskId: task.id, prompt: "Check the train and the bus." }));
+    await client.approvePendingRequest(card.id);
+    await call;
+    codex.release();
+    await app.scheduler.idle();
+
+    const answer = (await client.getThread(threadId)).messages.at(-1)!;
+    expect(answer.text).toBe('Done in this run:\n- Change scheduled task "Train alerts": you approved it.');
+    expect((await client.scheduledRuns(task.id))[0]!.status).toBe("reported");
+    expect((await client.getFeed("default")).messages.at(-1)!.text).toBe(answer.text);
   });
 
   test("a restart while a card is open cancels it, records the run as interrupted, and changes nothing", async () => {

@@ -53,7 +53,9 @@ and proposals that need your input still appear while the run is in progress.
 
 A run in which an approval was rejected, cancelled, or expired never finishes quietly, even if
 the agent answers that there is nothing to report. Skishes adds a **Not done in this run** list
-to the report, so that an incomplete check never reads as an all-clear. See
+to the report, so that an incomplete check never reads as an all-clear. A card that you
+approved has already shown you the run, so if the agent then answers that there is nothing to
+report, the report lists what was done in its place. See
 [Approvals in a scheduled run](#approvals-in-a-scheduled-run).
 
 ### When an agent changes its own tasks
@@ -80,7 +82,8 @@ and under **Scheduled tasks**, turn on any of these. Each one starts off.
     on the same day as its last run. So moving a check later on a day that it already ran
     still asks.
   - **Every N…**: the new interval is the same length or longer.
-  - **One time**: the task still runs once.
+  - **One time**: the task still runs once. A one-time task that already ran always asks,
+    because moving or resuming it would run it again.
   - A change from one kind of schedule to another always asks.
 - **Add a one-time task up to 7 days ahead.** The task has no script, and it uses the agent's
   own provider, model, and reasoning level. It uses fast mode only if the agent does.
