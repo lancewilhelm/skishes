@@ -93,7 +93,7 @@ function turn(overrides: Partial<TurnRequest> = {}) {
   const request: TurnRequest = {
     sessionId: null,
     cwd: agentWorkspace(),
-    access: { network: true, writableFolders: [] },
+    access: { hostCommands: false, network: true, writableFolders: [] },
     instructions: "Be brief.",
     model: "gpt-test",
     effort: null,

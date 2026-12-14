@@ -16,6 +16,7 @@ import { withLegacyScriptEnv } from "./legacy.ts";
 import type { McpServer } from "./mcp/server.ts";
 import { computeNextRunAt, formatRunThreadTitle, validateSchedule } from "./schedule.ts";
 import { resolveScriptRunner, startConfinedScript, type ScriptRunner } from "./script-runner.ts";
+import { RunScopes } from "./run-scope.ts";
 import {
   DEFAULT_PERSON_ID,
   publicScheduledTask,
@@ -67,6 +68,8 @@ interface SchedulerScriptOptions {
   scriptRunner?: ScriptRunner;
   /** True while this host is a restored copy that the owner has not activated. Run now refuses then. */
   held?: () => boolean;
+  /** Marks and sweeps each script's processes. A temporary folder for the process by default. */
+  runScopes?: RunScopes;
 }
 
 /** A run starts at a scheduled time or from Run now, or it retries a batch that a run saved. */
@@ -627,6 +630,7 @@ export class Scheduler {
     let tokenHandle: { token: string; end: () => void } | null = null;
     let confined: Awaited<ReturnType<typeof startConfinedScript>> | undefined;
     const { runTokens, getServerUrl, skishesHome, handleScriptTool: handleMessage } = this.scriptOptions;
+    const scope = (this.scriptOptions.runScopes ?? RunScopes.forProcess()).start();
     try {
       const serverUrl = getServerUrl?.() ?? null;
       tokenHandle = runTokens && serverUrl ? runTokens.beginScriptRun({ personId, agentId, taskId }) : null;
@@ -637,6 +641,7 @@ export class Scheduler {
         confined = await startConfinedScript(runner, {
           workspace, skishesHome, personId, agentId, script,
           token: tokenHandle.token, handleMessage,
+          ...(runner.kind === "mac-sandbox" ? { marks: scope.seatbelt() } : {}),
         });
       }
       const binDir = !confined && skishesHome ? ensureSkishesBinShim(skishesHome) : null;
@@ -648,12 +653,15 @@ export class Scheduler {
         stderr: "pipe",
         // The script leads a new process group, so one signal reaches every process it starts.
         detached: true,
-        env: confined?.env ?? withLegacyScriptEnv({
-          HOME: workspace,
-          PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
-          ...(serverUrl ? { SKISHES_URL: serverUrl } : {}),
-          ...(tokenHandle ? { SKISHES_RUN_TOKEN: tokenHandle.token } : {}),
-        }),
+        env: {
+          ...scope.env,
+          ...(confined?.env ?? withLegacyScriptEnv({
+            HOME: workspace,
+            PATH: binDir ? `${binDir}:${executablePath}` : executablePath,
+            ...(serverUrl ? { SKISHES_URL: serverUrl } : {}),
+            ...(tokenHandle ? { SKISHES_RUN_TOKEN: tokenHandle.token } : {}),
+          })),
+        },
       });
       const stdout = capture(proc.stdout, MAX_SCRIPT_OUTPUT);
       const stderr = capture(proc.stderr, ERROR_DETAIL.whole);
@@ -663,7 +671,8 @@ export class Scheduler {
         ended ??= reason;
         tokenHandle?.end();
         killProcessGroup(proc.pid);
-        // A process outside the group can still hold a pipe open, so stop reading too.
+        scope.end();
+        // A process that no sweep can find can still hold a pipe open, so stop reading too.
         stdout.cancel();
         stderr.cancel();
       };
@@ -676,8 +685,10 @@ export class Scheduler {
       let err: Captured;
       try {
         exitCode = await proc.exited;
-        // The run ends with its command. Stop anything it left running in the background.
+        // The run ends with its command. Stop anything it left running in the background: its
+        // group, and then any process that left the group but carries the run's marks.
         killProcessGroup(proc.pid);
+        scope.end();
         [out, err] = await Promise.all([stdout.done, stderr.done]);
       } finally {
         clearTimeout(timer);
@@ -706,6 +717,7 @@ export class Scheduler {
       };
     } finally {
       tokenHandle?.end();
+      scope.end();
       await confined?.close();
     }
   }

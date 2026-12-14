@@ -146,10 +146,11 @@ Because scheduled scripts run unattended with no active chat thread:
   `calendar_delete_event`. If a script detects something that needs a reply, a label, or a calendar
   change, print a summary to stdout so that the agent wakes up in a scheduled run and asks
   for your approval there.
-- A run lasts at most 60 seconds. Each script starts in its own process group. When the
-  command exits, or when the 60 seconds run out, Skishes stops every process in that group,
-  ends the run's tool token, and stops reading the run's output. So a process that the
-  script leaves in the background does not outlive the run.
+- A run lasts at most 60 seconds. Each script starts in its own process group and carries a
+  mark for its run. When the command exits, or when the 60 seconds run out, Skishes stops
+  every process in that group and every process with the run's mark, ends the run's tool
+  token, and stops reading the run's output. So a process that the script leaves in the
+  background, or moves into a new session, does not outlive the run.
 - Skishes keeps the first 32,000 bytes of stdout, followed by a truncation notice, and only
   the start and the end of stderr for the error message. It discards the rest as it
   arrives, so a script that prints a lot cannot fill the host's memory.

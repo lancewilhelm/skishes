@@ -3,6 +3,67 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-13. Grant host access per agent, pin app folders, and stop each run's processes
+
+Three gaps from the reliability roadmap's milestone 4 are closed.
+
+**Host access is per agent, and separate from networking.** Before, `"fullAccess": true` in a
+person's `command-access.json` sent every one of that person's agents to the host whenever
+its networking was on, so turning on networking quietly widened file access too. Now the
+host owner grants host access to one agent at a time in **Settings → Host access**, and it
+is stored as `hostAccess` in that agent's `agent.json`.
+
+- **Networking stays its own switch.** A host command with networking off runs in a sandbox
+  that blocks only the network (Seatbelt on macOS, `bwrap --unshare-net` on Linux). Without
+  bubblewrap on Linux, such an agent's commands refuse to run, rather than run online.
+- **Only a signed-in owner can grant it.** The routes need the owner role and a password
+  session, like command networking. `hostAccess` is not part of the fields that the agent
+  API or the profile tools accept: the tools refuse `hostAccess`, `hostCommands`, and
+  `fullAccess` by name, `create_agent` never copies it, and a coworker or a scheduled run
+  answers with the agent's own grant at the time of the run. The tools also cannot turn on
+  networking for an agent with host access, because that would move its commands onto the
+  host's network. A person can still do that in the agent's settings.
+- **The migration keeps everyone's access as it was.** On the first start, each agent whose
+  networking was on gets a grant marked `fullAccess`, because those were the agents that ran
+  commands on the host. Agents with networking off stayed in the sandbox before, so they get
+  nothing. The grants are written before `fullAccess` is removed from the file, so a crash
+  repeats the conversion instead of losing it. The host log names each converted agent, and
+  the settings list marks them.
+- **Effective access is shown where it matters.** The agent's **Access** section, the host
+  access list, `get_my_profile`, and approval cards that create an agent or change its
+  networking show where commands run, what network they reach, and which folders they can
+  change. The wording lives in the protocol package, so every surface says the same thing.
+
+**Saved apps open their folder once and work inside it.** Reading or restoring
+`apps/<slug>/index.html` used to check the path for links and then open it by name, so a
+command that swapped the folder in between could redirect the read or the write. Now Skishes
+opens `apps` and then the app's folder with `O_NOFOLLOW` and works relative to those open
+folders: `openat` and `renameat` on macOS through `bun:ffi`, and `/proc/self/fd` on Linux. A
+new page is written outside the workspace and moved in with one rename. A link or a folder in
+the page's place is refused. First saves and the restore of a deleted page still work.
+
+**Each run's processes end with the run, by evidence rather than by age or parent.** Every
+command and scheduled script gets a run scope. The host stops a process only when it can show
+that the process belongs to the run:
+
+- Sandboxed commands on Linux run in bubblewrap's process namespace, which ends with them.
+- On macOS, each run's sandbox profile allows reading one marker file and denies another,
+  both unique to the run. `sandbox_check` from libSystem, called through `bun:ffi`, asks each
+  process's sandbox about those files, so only processes under that run's profile match,
+  even after `setsid`. Environment marks cannot work on macOS, because it does not show other
+  processes' environments. This avoids a new dependency: `bun:ffi` and libSystem ship with
+  Bun and macOS. `sandbox_check` is not a documented public API. If a macOS update changes it,
+  the process cleanup tests fail.
+- Host commands with networking on run with a `SKISHES_RUN=<host>:<run>` mark in their
+  environment. Linux shows it in `/proc/<pid>/environ`. On macOS, these commands have only
+  their process group, which is recorded as a known gap.
+- Host-wide markers let a starting host stop what a host that was killed in the same folder
+  left behind, and only that. The host also sweeps them when it stops. The marker files live
+  in `runs/`, which backups leave out.
+
+Persistent services are out of scope until milestone 7. The run scope keeps room for them:
+a service would run under a scope that the host keeps instead of ending it with the command.
+
 ## 2026-12-13. Back up offline, and restore into a copy that starts inactive
 
 The documented backup was "stop Skishes and copy the folder", with nothing to check the copy

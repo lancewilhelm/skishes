@@ -47,6 +47,7 @@ describe("Agents", () => {
     const { agents, write, peopleRoot } = setup();
     write("older", { name: "Older", harness: "codex", model: null });
     expect(agents.get("older")!.access).toEqual({
+      hostCommands: false,
       network: DEFAULT_SETTINGS.network,
       writableFolders: [],
       readableFolders: [join(peopleRoot, "default", "skills")],

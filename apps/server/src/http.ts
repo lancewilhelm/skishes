@@ -22,6 +22,8 @@ import {
   parseAvatar,
   type AgentMemorySettings,
   type AgentSummary,
+  type EffectiveAccess,
+  type HostAccessEntry,
   type CreateMemoryRequest,
   type CreateScheduledTaskRequest,
   type HarnessInfo,
@@ -74,6 +76,7 @@ import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
+import type { AccessSubject } from "./skishes-tools.ts";
 import type { HostControl } from "./app.ts";
 import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
@@ -108,6 +111,8 @@ interface HttpOptions {
   host: HostControl;
   skills: SkillLibrary;
   skillInstaller: SkillInstaller;
+  /** Where an agent's commands run and what they reach. */
+  accessFor: (agent: AccessSubject) => EffectiveAccess;
   computers: ComputerService;
   speech: SpeechWorker;
   /** Additional Host headers allowed besides loopback (for private reverse proxies such as Tailscale Serve). */
@@ -443,6 +448,38 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           200,
           { "set-cookie": options.auth.replaceBrowserSession(result.token, req) },
         );
+      }),
+    },
+    "/api/host-access": {
+      GET: ownerApi((_req, _server, ctx) => json(options.auth.listPeople(ctx.person).flatMap((person) => hostAccessEntries(person)))),
+    },
+    "/api/host-access/:personId/:agentId": {
+      PUT: ownerApi(async (req, _server, ctx) => {
+        // Like command networking, this needs a signed-in owner, not just a local request.
+        if (ctx.sessionId === null) throw new AuthError(403, "Sign in as the host owner to change host access.");
+        const body = await readJson(req);
+        if (typeof body.enabled !== "boolean") throw new ChatError(400, "enabled must be true or false.");
+        const person = options.auth.listPeople(ctx.person).find((item) => item.id === req.params.personId);
+        const agent = person ? options.agents.get(req.params.agentId!, person.id) : null;
+        if (!person || !agent) throw new ChatError(404, "There is no such agent.");
+        let updated = agent;
+        if (body.enabled !== (agent.hostAccess !== null)) {
+          updated = options.agents.setHostAccess(
+            agent.id,
+            body.enabled ? { source: "owner", grantedAt: new Date().toISOString() } : null,
+            person.id,
+          );
+          options.log.record(
+            body.enabled ? "warn" : "info",
+            "host",
+            body.enabled
+              ? `The host owner let ${agent.name} (${person.name}) run commands on the host. It applies from the agent's next answer.`
+              : `The host owner moved ${agent.name}'s commands (${person.name}) back into the sandbox. It applies from the agent's next answer.`,
+          );
+          bus.publish({ type: "agents.changed" }, person.id);
+          if (person.id !== ctx.person.id) bus.publish({ type: "agents.changed" }, ctx.person.id);
+        }
+        return json(hostAccessEntry(person, updated));
       }),
     },
     "/api/people": {
@@ -1160,6 +1197,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return agent;
   }
 
+  function hostAccessEntries(person: { id: string; name: string }): HostAccessEntry[] {
+    return options.agents.list(person.id).map((agent) => hostAccessEntry(person, agent));
+  }
+
+  function hostAccessEntry(person: { id: string; name: string }, agent: Agent): HostAccessEntry {
+    return {
+      personId: person.id,
+      personName: person.name,
+      agentId: agent.id,
+      agentName: agent.name,
+      avatar: agent.avatar,
+      access: options.accessFor(agent),
+    };
+  }
+
   function summary(agent: Agent): AgentSummary {
     return {
       id: agent.id,
@@ -1176,6 +1228,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       writableFolders: agent.access.writableFolders,
+      access: options.accessFor(agent),
       voice: agent.voice,
       skills: agent.skills,
     };

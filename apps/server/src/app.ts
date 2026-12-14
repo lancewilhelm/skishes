@@ -9,7 +9,9 @@ import { SkillInstaller } from "./skill-install.ts";
 import { type SkillFetch, SkillSources } from "./skill-sources.ts";
 import { SkillLibrary } from "./skills.ts";
 import { AuthService } from "./auth.ts";
-import { readCommandAccess } from "./command-access.ts";
+import { effectiveAccess, migrateFullAccess, readCommandAccess } from "./command-access.ts";
+import { RunScopes } from "./run-scope.ts";
+import type { AccessSubject } from "./skishes-tools.ts";
 import { EventBus } from "./bus.ts";
 import { ChatService } from "./chat.ts";
 import {
@@ -42,7 +44,7 @@ import { GoogleAccount, googleEndpoints } from "./plugins/google.ts";
 import { PushService } from "./push.ts";
 import { PendingRequestService } from "./requests.ts";
 import { Scheduler } from "./scheduler.ts";
-import type { ScriptRunner } from "./script-runner.ts";
+import { resolveScriptRunner, type ScriptRunner } from "./script-runner.ts";
 import { SecretStore } from "./secrets.ts";
 import { SpeechWorker } from "./speech-setup.ts";
 import { BUILD, RELEASE_KEY } from "./build.ts";
@@ -157,6 +159,12 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   migrateLegacyAgentsLayout(paths);
 
   const log = new HostLog(paths.home);
+  // Processes that a run of this folder's last host left behind, such as after a crash, stop
+  // before anything new starts. This host holds the folder's lock, so none of them is live work.
+  const runScopes = new RunScopes(join(paths.home, "runs"));
+  const leftovers = runScopes.sweepHost();
+  if (leftovers) log.record("warn", "host", `Stopped ${leftovers} process${leftovers === 1 ? "" : "es"} that commands or scripts left running before the last stop.`);
+  const scriptRunner = options.scriptRunner ?? resolveScriptRunner();
   // A restored copy starts inactive and stays so across restarts until the owner activates it,
   // because the host that it was copied from may still run the same tasks, bots, and push.
   let restoredCopy = readRestoredMarker(paths.home);
@@ -178,11 +186,13 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     ...(options.chatgptImageFetch ? { fetch: options.chatgptImageFetch } : {}),
   });
   const providerSettings = new ModelProviderSettings(`${dirname(paths.chatgptAuth)}/providers.json`);
+  const commandAccess = (personId: string) => readCommandAccess(paths.people, personId);
   const loopOptions = {
     history: store,
-    commandAccess: (personId: string) => readCommandAccess(paths.people, personId),
+    commandAccess,
+    runScopes,
     web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID), testEndpoint: options.exaTestEndpoint }),
-    ...(options.scriptRunner ? { sandbox: options.scriptRunner } : {}),
+    sandbox: scriptRunner,
   };
 
   const publicUrl =
@@ -226,6 +236,21 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
   moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
   agents.assignMissingAvatars();
+  for (const { personId, agentIds } of migrateFullAccess(paths.people, agents)) {
+    log.record(
+      "warn",
+      "host",
+      `Moved full command access for ${personId} to each agent that had it: ${agentIds.length ? agentIds.join(", ") : "none, because networking was off for all of them"}. Review it in Settings → Host access.`,
+    );
+  }
+  /** Where an agent's commands run and what they reach, for settings and approval cards. */
+  const accessFor = (agent: AccessSubject) => {
+    let lan: readonly string[] = [];
+    try {
+      lan = commandAccess(agent.personId)?.lan ?? [];
+    } catch {}
+    return effectiveAccess(agent, lan, scriptRunner);
+  };
   const computers = new ComputerService(store, agents);
   const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
@@ -277,7 +302,8 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     getServerUrl: () => serverUrl,
     skishesHome: paths.home,
     held,
-    ...(options.scriptRunner ? { scriptRunner: options.scriptRunner } : {}),
+    scriptRunner,
+    runScopes,
     ...(options.scriptTimeoutMs !== undefined ? { scriptTimeoutMs: options.scriptTimeoutMs } : {}),
   });
   const connections = new ConnectionService({
@@ -329,6 +355,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     computers,
     mcpConnections,
     skills,
+    accessFor,
   });
   const mcp = new McpServer(runTokens, skishesTools);
   const updater = new Updater({
@@ -406,6 +433,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     host,
     skills,
     skillInstaller,
+    accessFor,
     allowedHosts,
     web: options.web,
     development: options.development,
@@ -443,6 +471,9 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       await server.stop(true);
       await speech.stop();
       await Promise.all(list.map((harness) => harness.close()));
+      // Every command and script swept its own processes when it stopped. This catches any
+      // that slipped through, while this host still holds the folder.
+      runScopes.sweepHost();
       store.close();
       hostLock.release();
     },

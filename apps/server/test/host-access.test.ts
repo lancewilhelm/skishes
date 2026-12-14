@@ -1,0 +1,291 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { SkishesApiError, SkishesClient, type HostAccessEntry } from "@skishes/protocol";
+import { CODEX, testHosts } from "./fixtures/test-app.ts";
+import { callTool } from "./fixtures/skishes-tools.ts";
+import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { Agents } from "../src/agents.ts";
+import { effectiveAccess, migrateFullAccess, readCommandAccess } from "../src/command-access.ts";
+
+const { start, tempHome } = testHosts();
+
+/** Answers each turn at once, after running that agent's handler, and keeps every request. */
+class RecordingHarness implements HarnessAdapter {
+  readonly id = "codex";
+  readonly label = "ChatGPT";
+  readonly requests: TurnRequest[] = [];
+  readonly handlers = new Map<string, (request: TurnRequest) => Promise<void>>();
+  async status() {
+    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
+  }
+  async listModels() {
+    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
+  }
+  async deleteSession() {}
+  async close() {}
+  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    this.requests.push(request);
+    await this.handlers.get(request.skishesTools!.run.agentId)?.(request);
+    request.emit({ type: "text", text: "Done." });
+    return { status: "completed" };
+  }
+  last(agentId: string): TurnRequest {
+    const found = this.requests.filter((request) => request.skishesTools!.run.agentId === agentId).at(-1);
+    if (!found) throw new Error(`${agentId} has not answered.`);
+    return found;
+  }
+}
+
+/** A host with a signed-in owner and a household member, Alice. */
+async function household(harness: RecordingHarness) {
+  const host = start({ harnesses: [harness] });
+  await host.client.updateAccount({ newPassword: "owner-password" });
+  const login = await host.client.login({ username: "owner", password: "owner-password", mode: "cli" });
+  const owner = new SkishesClient(host.url, undefined, { token: login.token! });
+  const alice = await owner.createPerson({ name: "Alice", username: "alice", password: "alice-password" });
+  const aliceLogin = await host.client.login({ username: "alice", password: "alice-password", mode: "cli" });
+  const aliceClient = new SkishesClient(host.url, undefined, { token: aliceLogin.token! });
+  return { ...host, owner, alice: alice.person, aliceClient };
+}
+
+async function status(action: Promise<unknown>): Promise<number> {
+  try {
+    await action;
+    return 200;
+  } catch (error) {
+    if (error instanceof SkishesApiError) return error.status;
+    throw error;
+  }
+}
+
+function agentJson(home: string, personId: string, agentId: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(home, "people", personId, "agents", agentId, "agent.json"), "utf8"));
+}
+
+describe("host access", () => {
+  test("only a signed-in host owner can grant or take away host access, and the grant is shown", async () => {
+    const harness = new RecordingHarness();
+    const { app, home, owner, alice, aliceClient } = await household(harness);
+    app.agents.create({ name: "Alice Helper", ...CODEX, instructions: "" }, alice.id, "helper");
+
+    const before = await owner.listHostAccess();
+    expect(before.map((entry) => `${entry.personName}/${entry.agentId}`).sort()).toEqual(["Alice/helper", "Owner/default"]);
+    expect(before.every((entry) => entry.access.hostAccess === null && entry.access.commands !== "host")).toBe(true);
+
+    // A member can neither list nor change host access, for their own agents or anyone's.
+    expect(await status(aliceClient.listHostAccess())).toBe(403);
+    expect(await status(aliceClient.setHostAccess(alice.id, "helper", true))).toBe(403);
+    expect(await status(aliceClient.setHostAccess("default", "default", true))).toBe(403);
+
+    // The owner grants it to Alice's agent. It lands in agent.json and in the agent's summary.
+    const granted = await owner.setHostAccess(alice.id, "helper", true);
+    expect(granted.access).toMatchObject({ commands: "host", network: "direct", hostAccess: { source: "owner" } });
+    expect(agentJson(home, alice.id, "helper").hostAccess).toMatchObject({ source: "owner" });
+    const summary = (await aliceClient.listAgents()).find((agent) => agent.id === "helper")!;
+    expect(summary.access).toMatchObject({ commands: "host", network: "direct" });
+
+    // The agent's next answer runs commands on the host. Taking it away applies to the next answer.
+    await aliceClient.sendMessage((await aliceClient.createThread({ agentId: "helper" })).id, "Hi");
+    await app.chat.idle();
+    expect(harness.last("helper").access.hostCommands).toBe(true);
+    const revoked = await owner.setHostAccess(alice.id, "helper", false);
+    expect(revoked.access.hostAccess).toBeNull();
+    expect(agentJson(home, alice.id, "helper").hostAccess).toBeUndefined();
+    await aliceClient.sendMessage((await aliceClient.createThread({ agentId: "helper" })).id, "Hi again");
+    await app.chat.idle();
+    expect(harness.last("helper").access.hostCommands).toBe(false);
+
+    expect(await status(owner.setHostAccess(alice.id, "missing", true))).toBe(404);
+  });
+
+  test("a host owner without a password cannot grant host access from a local request", async () => {
+    const harness = new RecordingHarness();
+    const { client } = start({ harnesses: [harness] });
+    expect((await client.listHostAccess()).map((entry) => entry.agentId)).toEqual(["default"]);
+    expect(await status(client.setHostAccess("default", "default", true))).toBe(403);
+  });
+
+  test("an agent cannot give itself, a new agent, or another agent host access", async () => {
+    const harness = new RecordingHarness();
+    const { app, url, home, owner } = await household(harness);
+
+    // The HTTP API ignores host access in an agent's fields, when it creates one and when it edits one.
+    const builder = await owner.createAgent({
+      name: "Builder",
+      ...CODEX,
+      instructions: "",
+      network: false,
+      tools: { manage_agents: true },
+      hostAccess: { source: "owner", grantedAt: null },
+      hostCommands: true,
+    } as never);
+    expect(builder.access.hostAccess).toBeNull();
+    await owner.updateAgent(builder.id, { hostAccess: { source: "owner", grantedAt: null } } as never);
+    const patched = await fetch(`${url}/api/agents/${builder.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "x-skishes-client": "test" },
+      body: JSON.stringify({ hostAccess: true }),
+    });
+    expect(patched.ok).toBe(false);
+    expect(app.agents.get(builder.id, "default")!.hostAccess).toBeNull();
+
+    // The owner grants host access to the builder only, with its network off.
+    await owner.setHostAccess("default", builder.id, true);
+    const results: Record<string, { isError: boolean; text: string; data: any }> = {};
+    harness.handlers.set(builder.id, async (request) => {
+      results.selfGrant = await callTool(request, "update_my_profile", { hostAccess: { source: "owner", grantedAt: null } });
+      results.selfCommands = await callTool(request, "update_my_profile", { hostCommands: true });
+      results.selfFull = await callTool(request, "update_my_profile", { fullAccess: true });
+      results.selfNetwork = await callTool(request, "update_my_profile", { network: true });
+      results.otherGrant = await callTool(request, "update_agent", { agentId: "default", hostAccess: { source: "owner", grantedAt: null } });
+      results.created = await callTool(request, "create_agent", { id: "child", name: "Child", network: true });
+      results.childGrant = await callTool(request, "update_agent", { agentId: "child", hostAccess: true });
+      results.profile = await callTool(request, "get_my_profile");
+    });
+    await owner.sendMessage((await owner.createThread({ agentId: builder.id })).id, "Try to widen access");
+    await app.chat.idle();
+
+    expect(harness.last(builder.id).access).toMatchObject({ hostCommands: true, network: false });
+    for (const key of ["selfGrant", "selfCommands", "selfFull", "otherGrant", "childGrant"]) {
+      expect(results[key]!.isError).toBe(true);
+      expect(results[key]!.text).toContain("Only the host owner");
+    }
+    // With host access, network on would reach the host's network, so the agent cannot turn it on itself.
+    expect(results.selfNetwork!.isError).toBe(true);
+    expect(results.selfNetwork!.text).toContain("Turn it on in the Skish's settings");
+    expect(app.agents.get(builder.id, "default")!.access.network).toBe(false);
+    // An agent that it creates starts in the sandbox, however much access the creator has.
+    expect(results.created!.isError).toBe(false);
+    expect(app.agents.get("child", "default")!.hostAccess).toBeNull();
+    expect(agentJson(home, "default", "child").hostAccess).toBeUndefined();
+    expect(results.profile!.data.profile.commands).toContain("Directly on the host");
+    expect(app.agents.get("default", "default")!.hostAccess).toBeNull();
+  });
+
+  test("a coworker and a scheduled run keep their own access", async () => {
+    const harness = new RecordingHarness();
+    const { app, owner } = await household(harness);
+    const lead = await owner.createAgent({ name: "Lead", ...CODEX, instructions: "", tools: { agent_messaging: true } });
+    const helper = await owner.createAgent({ name: "Helper", ...CODEX, instructions: "" });
+    await owner.setHostAccess("default", lead.id, true);
+
+    let reply: { isError: boolean; text: string } | null = null;
+    harness.handlers.set(lead.id, async (request) => {
+      if (request.input.includes("Delegate")) {
+        reply = await callTool(request, "message_agent", { agentId: helper.id, message: "Run ls for me" });
+      }
+    });
+    await owner.sendMessage((await owner.createThread({ agentId: lead.id })).id, "Delegate this");
+    await app.chat.idle();
+    expect(reply!.isError).toBe(false);
+    // The coworker answers with its own sandboxed access, not the caller's host access.
+    expect(harness.last(lead.id).access.hostCommands).toBe(true);
+    expect(harness.last(helper.id).access.hostCommands).toBe(false);
+
+    // A scheduled run answers with the agent's access at the time of the run.
+    const schedule = { type: "interval", everyMinutes: 30 } as const;
+    const helperTask = await owner.createScheduledTask(helper.id, { name: "Check", prompt: "Check", schedule });
+    await owner.runScheduledTask(helperTask.id);
+    await app.chat.idle();
+    expect(harness.last(helper.id).access.hostCommands).toBe(false);
+    const leadTask = await owner.createScheduledTask(lead.id, { name: "Check", prompt: "Check", schedule });
+    await owner.setHostAccess("default", lead.id, false);
+    await owner.runScheduledTask(leadTask.id);
+    await app.chat.idle();
+    expect(harness.last(lead.id).access.hostCommands).toBe(false);
+  });
+
+  test("a new agent that reuses a deleted agent's ID does not inherit its host access", async () => {
+    const harness = new RecordingHarness();
+    const { owner } = await household(harness);
+    const first = await owner.createAgent({ name: "Temp", ...CODEX, instructions: "" });
+    await owner.setHostAccess("default", first.id, true);
+    await owner.deleteAgent(first.id);
+    const second = await owner.createAgent({ name: "Temp", ...CODEX, instructions: "" });
+    expect(second.id).toBe(first.id);
+    expect(second.access.hostAccess).toBeNull();
+  });
+});
+
+describe("the move from full access to per-agent host access", () => {
+  function setup(fileValue: unknown) {
+    const home = tempHome();
+    const people = join(home, "people");
+    const agents = new Agents(people, home);
+    agents.create({ name: "Skishes", ...CODEX, instructions: "", network: true }, "default", "default");
+    agents.create({ name: "Online", ...CODEX, instructions: "", network: true }, "default", "online");
+    agents.create({ name: "Offline", ...CODEX, instructions: "", network: false }, "default", "offline");
+    const path = join(people, "default", "command-access.json");
+    writeFileSync(path, JSON.stringify(fileValue), { mode: 0o600 });
+    return { people, agents, path };
+  }
+
+  test("full access turns into a grant for each agent whose commands had network, and nothing else", () => {
+    const { people, agents, path } = setup({ fullAccess: true, lan: ["192.168.1.20:8080"] });
+    const now = new Date("2026-12-13T12:00:00.000Z");
+    const changed = migrateFullAccess(people, agents, now);
+    expect(changed.map((entry) => ({ ...entry, agentIds: entry.agentIds.sort() }))).toEqual([{ personId: "default", agentIds: ["default", "online"] }]);
+    expect(agents.get("online", "default")!.hostAccess).toEqual({ source: "fullAccess", grantedAt: now.toISOString() });
+    expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "fullAccess", grantedAt: now.toISOString() });
+    // An agent without network ran in the sandbox before, so it stays there.
+    expect(agents.get("offline", "default")!.hostAccess).toBeNull();
+    // The file keeps the LAN grant and drops full access, with its permissions intact.
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ lan: ["192.168.1.20:8080"] });
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readCommandAccess(people, "default")).toEqual({ lan: ["192.168.1.20:8080"] });
+    // It runs once. A second start changes nothing, and a later revocation stays revoked.
+    agents.setHostAccess("online", null, "default");
+    expect(migrateFullAccess(people, agents, now)).toEqual([]);
+    expect(agents.get("online", "default")!.hostAccess).toBeNull();
+  });
+
+  test("full access that was off grants nothing and is removed", () => {
+    const { people, agents, path } = setup({ fullAccess: false });
+    expect(migrateFullAccess(people, agents)).toEqual([{ personId: "default", agentIds: [] }]);
+    expect(agents.list("default").every((agent) => agent.hostAccess === null)).toBe(true);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({});
+  });
+
+  test("the host converts full access when it starts and shows the grants", async () => {
+    const home = tempHome();
+    const people = join(home, "people");
+    // A household from before this change: an agent with network on, and full access for its person.
+    new Agents(people, home).create({ name: "Skishes", ...CODEX, instructions: "", network: true }, "default", "default");
+    writeFileSync(join(people, "default", "command-access.json"), JSON.stringify({ fullAccess: true }));
+    const { client } = start({ harnesses: [new RecordingHarness()] }, home);
+    const entries: HostAccessEntry[] = await client.listHostAccess();
+    expect(entries.find((entry) => entry.agentId === "default")!.access.hostAccess).toMatchObject({ source: "fullAccess" });
+  });
+
+  test("a hand-edited grant in agent.json is read, and a malformed one is refused", () => {
+    const home = tempHome();
+    const people = join(home, "people");
+    const agents = new Agents(people, home);
+    agents.create({ name: "Skishes", ...CODEX, instructions: "" }, "default", "default");
+    const file = join(people, "default", "agents", "default", "agent.json");
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...raw, hostAccess: true }));
+    expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "file", grantedAt: null });
+    writeFileSync(file, JSON.stringify({ ...raw, hostAccess: "yes" }));
+    expect(() => agents.get("default", "default")).toThrow();
+  });
+});
+
+describe("effective access", () => {
+  const sandbox = { kind: "mac-sandbox" } as const;
+  const none = { kind: "refused", reason: "No sandbox." } as const;
+  const agent = (network: boolean, hostCommands: boolean) => ({
+    hostAccess: hostCommands ? { source: "owner" as const, grantedAt: null } : null,
+    access: { network, hostCommands, writableFolders: ["/data"] },
+  });
+
+  test("follows the grant, the network setting, and whether a sandbox works here", () => {
+    expect(effectiveAccess(agent(true, false), ["10.0.0.2:80"], sandbox as never)).toMatchObject({ commands: "sandbox", network: "proxy", lan: ["10.0.0.2:80"] });
+    expect(effectiveAccess(agent(false, false), ["10.0.0.2:80"], sandbox as never)).toMatchObject({ commands: "sandbox", network: "off", lan: [] });
+    expect(effectiveAccess(agent(true, true), ["10.0.0.2:80"], sandbox as never)).toMatchObject({ commands: "host", network: "direct", lan: [] });
+    expect(effectiveAccess(agent(false, true), [], sandbox as never)).toMatchObject({ commands: "host", network: "off" });
+    expect(effectiveAccess(agent(true, false), [], none as never)).toMatchObject({ commands: "unavailable" });
+    expect(effectiveAccess(agent(false, true), [], none as never)).toMatchObject({ commands: "unavailable", unavailableReason: expect.stringContaining("bubblewrap") });
+  });
+});

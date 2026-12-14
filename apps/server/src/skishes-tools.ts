@@ -2,7 +2,9 @@ import type { ComputerService } from "./computers/service.ts";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
+  accessRows,
   AVATAR_GLOWS,
+  describeAccess,
   AVATAR_SHAPES,
   AVATAR_SOLIDS,
   AVATAR_STYLES,
@@ -19,6 +21,7 @@ import {
   type AgentReplyDelivery,
   type ApprovalDetailRow,
   type CreateScheduledTaskRequest,
+  type EffectiveAccess,
   type MemoryBlock,
   type ScheduledTask,
   type SecretRequestField,
@@ -27,7 +30,9 @@ import {
   type ThreadSource,
   type UpdateScheduledTaskRequest,
 } from "@skishes/protocol";
-import type { Agent, AgentEdit, Agents } from "./agents.ts";
+import type { Agent, AgentAccess, AgentEdit, Agents } from "./agents.ts";
+import { effectiveAccess } from "./command-access.ts";
+import { resolveScriptRunner } from "./script-runner.ts";
 import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
@@ -217,7 +222,8 @@ const PROFILE_FIELD_PROPERTIES = {
   },
   network: {
     type: "boolean",
-    description: "Let sandboxed shell commands reach the public internet.",
+    description:
+      "Let shell commands reach the network. In the sandbox, that is the public internet through Skishes' proxy. It never moves commands out of the sandbox: only the host owner can let an agent run commands on the host.",
   },
   memory: {
     type: "object",
@@ -1049,7 +1055,12 @@ interface SkishesToolsDeps {
   computers?: ComputerService;
   mcpConnections?: McpConnections;
   skills?: SkillLibrary;
+  /** Where an agent's commands run and what they reach. Approval cards show it. */
+  accessFor?: (agent: AccessSubject) => EffectiveAccess;
 }
+
+/** What effective access depends on: the agent's own settings and its person's grants. */
+export type AccessSubject = Pick<Agent, "personId" | "hostAccess"> & { access: AgentAccess };
 
 type ToolArguments = Record<string, unknown>;
 type ToolName = (typeof SKISHES_TOOLS)[number]["name"];
@@ -1070,6 +1081,12 @@ class ToolInputError extends Error {}
 /** Owns the built-in tools and their permissions for turns and scheduled scripts. */
 export class SkishesTools {
   constructor(private readonly deps: SkishesToolsDeps) {}
+
+  /** The effective access of an agent, or of an agent with a different network setting. */
+  private accessOf(agent: AccessSubject, network = agent.access.network): EffectiveAccess {
+    const changed = { ...agent, access: { ...agent.access, network } };
+    return this.deps.accessFor?.(changed) ?? effectiveAccess(changed, [], resolveScriptRunner());
+  }
 
   /** The tools of one turn, which act for that turn's person, agent, and conversation. */
   forTurn(run: RunContext) {
@@ -2077,7 +2094,15 @@ export class SkishesTools {
         toolName: "create_agent",
         title: "Create Skish",
         summary: `Create a new Skish named "${input.name}".`,
-        details: describeAgentCreate(input, exactId),
+        details: [
+          ...describeAgentCreate(input, exactId),
+          // A new agent never has host access, whoever creates it.
+          ...accessRows(this.accessOf({
+            personId: run.personId,
+            hostAccess: null,
+            access: { hostCommands: false, network: input.network ?? true, writableFolders: [] },
+          })),
+        ],
       });
       if (refused) return refused;
       checkNonDelegableTools(undefined, input.tools);
@@ -2533,6 +2558,12 @@ export class SkishesTools {
 
     const { edit, changedFields } = parseProfileEdit(args);
     checkNonDelegableTools(current.tools, edit.tools);
+    // With host access, network on means the host's own network. Only a person in the Skish's settings may turn it on.
+    if (edit.network === true && !current.access.network && current.hostAccess !== null) {
+      throw new ToolInputError(
+        `${current.name} runs commands on the host, so its tools cannot turn on Internet for commands. Turn it on in the Skish's settings instead.`,
+      );
+    }
     if (edit.harness !== undefined) {
       this.deps.chat.checkHarness(edit.harness, null);
     }
@@ -2546,6 +2577,8 @@ export class SkishesTools {
         details: [
           ...(toolName === "update_agent" ? [{ label: "Skish", value: `${current.name} (${current.id})` }] : []),
           ...describeProfileEdit(current, edit),
+          // A network change changes what commands can reach. Show the result before approval.
+          ...(edit.network !== undefined ? accessRows(this.accessOf(current, edit.network)).map((row) => ({ ...row, label: `${row.label} after this change` })) : []),
         ],
       });
       if (refused) return refused;
@@ -2605,6 +2638,7 @@ export class SkishesTools {
       effort: agent.effort,
       fast: agent.fast,
       network: agent.access.network,
+      commands: describeAccess(this.accessOf(agent)),
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
@@ -3102,6 +3136,9 @@ function describeAvatar(avatar: NonNullable<AgentEdit["avatar"]>): string {
 function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; changedFields: string[] } {
   if (args.writableFolders !== undefined) {
     throw new ToolInputError("writableFolders cannot be changed through update_my_profile; only the host owner can set it in agent.json.");
+  }
+  if (["hostAccess", "hostCommands", "fullAccess"].some((key) => args[key] !== undefined)) {
+    throw new ToolInputError("Only the host owner can let an agent run commands on the host, in Settings → Host access.");
   }
   const allowed = new Set(Object.keys(PROFILE_FIELD_PROPERTIES));
   for (const key of Object.keys(args)) {

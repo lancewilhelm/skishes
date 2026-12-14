@@ -28,7 +28,7 @@ different folder, for example on a server's data disk.
 | `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
 | `auth/chatgpt.json` | The ChatGPT sign-in of Skishes' own agent loop (mode `0600`) | Skishes |
 | `auth/providers.json` | API keys and settings for Skishes' model providers (mode `0600`) | Skishes |
-| `people/<person-id>/command-access.json` | Optional grants for commands in Skishes' own loop | You |
+| `people/<person-id>/command-access.json` | Optional LAN grants for commands in Skishes' own loop | You |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Skishes |
 
 Skishes keeps model context in `skishes.db` and deletes it when you delete its conversation.
@@ -368,7 +368,7 @@ Skishes' own loop gives sandboxed commands public HTTP and HTTPS access through 
 when **Internet for commands** is on. The proxy blocks private networks, loopback, and
 addresses assigned to the Skishes host.
 Commands that use `HTTP_PROXY` or `HTTPS_PROXY`, such as curl and npm, can reach public
-destinations. Programs that require a direct connection need full command access.
+destinations. Programs that require a direct connection need host access.
 
 To allow an agent to reach a service on another machine in your home network, create
 `people/<person-id>/command-access.json` under `~/.skishes`. Use `default` for the host
@@ -383,11 +383,40 @@ owner's agents. List each service with its private IP address and port. For exam
 The grant applies to that person's agents when **Internet for commands** is on. An agent
 with networking off runs in the offline sandbox.
 
-**Full command access gives the person's agents the same file and network access as
-the Skishes service account.** Those commands can read or change the host's files and
-credentials, including Skishes data. If you want to grant that access, set `"fullAccess": true`
-in the person's `command-access.json`. The grant takes effect on the next turn. Existing
-shell commands keep the access under which they started.
+## Host access
+
+**Host access gives one agent the same file access as the Skishes service account.** Its
+commands can read or change the host's files and credentials, including Skishes data. With
+**Internet for commands** on, they also use the host's own network, including the local
+network and the Skishes web interface. With it off, they run offline, in a sandbox that
+blocks only the network (on Linux, this needs bubblewrap).
+
+The host owner chooses which agents have host access in **Settings → Host access**, after
+signing in with a password. The list shows every person's agents and what each one's
+commands can reach. The grant applies from the agent's next answer, and a command that is
+already running keeps the access under which it started. Skishes records each change in
+the host log. The grant is stored as `hostAccess` in the agent's `agent.json`, which the
+agent's own tools cannot change. You can also write `"hostAccess": true` there by hand.
+
+An agent cannot turn on host access for itself, give it to an agent that it creates, or
+pass it to a coworker, and its tools cannot turn on networking while it has host access.
+
+Earlier versions had a `"fullAccess": true` setting for a whole person in
+`command-access.json`. On its first start after the update, Skishes gives host access to
+each of that person's agents whose networking was on, because only those ran commands on
+the host. Then it removes `fullAccess` from the file and keeps the `lan` grants. The host
+log lists the converted agents, and **Settings → Host access** marks them **From full
+access**.
+
+### Processes that commands leave behind
+
+When a command or a scheduled script ends, Skishes stops every process that it started,
+including ones that it moved to the background or into a new session. If the host stops
+without a chance to clean up, its next start stops what its earlier runs left. Skishes
+keeps marker files for this in `runs/` under `~/.skishes`. It stops only processes that
+carry the mark of one of its own runs in that folder, so services that you started
+yourself keep running. On macOS, a host command with networking on has only its process
+group as a mark, so a process that it moves into a new session can keep running.
 
 ## Updating Skishes
 

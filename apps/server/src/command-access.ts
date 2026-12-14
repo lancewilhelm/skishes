@@ -1,19 +1,105 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { EffectiveAccess } from "@skishes/protocol";
+import type { Agent, AgentAccess, Agents } from "./agents.ts";
 import { lanAuthority, type CommandAccess } from "./command-proxy.ts";
+import type { ScriptRunner } from "./script-runner.ts";
 
-/** Read from a person's host-owned folder, outside the workspaces their agents can write. */
+/**
+ * Reads a person's grants from their host-owned folder, outside the workspaces that their
+ * agents can write. Only `lan` applies. `fullAccess` is converted when the host starts (see
+ * `migrateFullAccess`) and grants nothing on its own.
+ */
 export function readCommandAccess(people: string, personId: string): CommandAccess | undefined {
-  const path = join(people, personId, "command-access.json");
+  const value = readFile(join(people, personId, "command-access.json"));
+  if (!value) return undefined;
+  const lan = "lan" in value ? value.lan : [];
+  if (!Array.isArray(lan) || !lan.every((entry): entry is string => typeof entry === "string")) {
+    throw new Error("command-access.json expects a list of private addresses in lan.");
+  }
+  return { lan: lan.map(lanAuthority) };
+}
+
+function readFile(path: string): Record<string, unknown> | undefined {
   if (!existsSync(path)) return undefined;
   const value: unknown = JSON.parse(readFileSync(path, "utf8"));
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("command-access.json must contain an object.");
   }
-  const fullAccess = "fullAccess" in value ? value.fullAccess : false;
-  const lan = "lan" in value ? value.lan : [];
-  if (typeof fullAccess !== "boolean" || !Array.isArray(lan) || !lan.every((entry): entry is string => typeof entry === "string")) {
-    throw new Error("command-access.json expects a boolean fullAccess and a list of private addresses in lan.");
+  return value as Record<string, unknown>;
+}
+
+/**
+ * Converts a person-wide `"fullAccess": true` into host access for each of that person's agents
+ * that had it in effect: an agent whose command networking was on, because full access applied
+ * only then. Agents with networking off did not have host access and do not get it. Each grant
+ * says that it came from full access, so that the host owner can see it and take it away in
+ * Settings → Host access. `fullAccess` is then removed from the file, and `lan` stays.
+ *
+ * It runs at every start, so a `fullAccess` that someone adds by hand later is converted too.
+ * Returns what changed, for the host log.
+ */
+export function migrateFullAccess(people: string, agents: Agents, now = new Date()): Array<{ personId: string; agentIds: string[] }> {
+  if (!existsSync(people)) return [];
+  const changed: Array<{ personId: string; agentIds: string[] }> = [];
+  for (const personId of readdirSync(people)) {
+    const path = join(people, personId, "command-access.json");
+    let value: Record<string, unknown> | undefined;
+    try {
+      value = readFile(path);
+    } catch {
+      // A broken file grants nothing. Commands report the problem when they read it.
+      continue;
+    }
+    if (!value || !("fullAccess" in value)) continue;
+    const agentIds: string[] = [];
+    if (value.fullAccess === true) {
+      for (const agent of safeList(agents, personId)) {
+        if (!agent.access.network || agent.hostAccess) continue;
+        agents.setHostAccess(agent.id, { source: "fullAccess", grantedAt: now.toISOString() }, personId);
+        agentIds.push(agent.id);
+      }
+    }
+    // The grants are written first, so that a crash here converts the same agents again next time.
+    const { fullAccess: _removed, ...rest } = value;
+    const staged = `${path}.${crypto.randomUUID()}.tmp`;
+    try {
+      writeFileSync(staged, JSON.stringify(rest, null, 2) + "\n", { mode: statSync(path).mode & 0o777 });
+      renameSync(staged, path);
+    } finally {
+      rmSync(staged, { force: true });
+    }
+    changed.push({ personId, agentIds });
   }
-  return { fullAccess, lan: lan.map(lanAuthority) };
+  return changed;
+}
+
+function safeList(agents: Agents, personId: string): Agent[] {
+  try {
+    return agents.list(personId);
+  } catch {
+    return [];
+  }
+}
+
+/** Where an agent's commands run and what they reach, from its settings and the host's sandbox. */
+export function effectiveAccess(agent: Pick<Agent, "hostAccess"> & { access: AgentAccess }, lan: readonly string[], runner: ScriptRunner): EffectiveAccess {
+  const { hostCommands, network } = agent.access;
+  const sandboxed = runner.kind === "mac-sandbox" || runner.kind === "bubblewrap";
+  const base = {
+    lan: network && !hostCommands ? [...lan] : [],
+    writableFolders: [...agent.access.writableFolders],
+    hostAccess: agent.hostAccess,
+  };
+  if (hostCommands && network) return { ...base, commands: "host", network: "direct" };
+  // Taking a host command offline needs a sandbox that only blocks the network.
+  if (sandboxed) return { ...base, commands: hostCommands ? "host" : "sandbox", network: network && !hostCommands ? "proxy" : "off" };
+  return {
+    ...base,
+    commands: "unavailable",
+    unavailableReason: hostCommands
+      ? "Host commands with networking off need bubblewrap on this computer. Turn networking on, or install bubblewrap."
+      : runner.kind === "refused" ? runner.reason : "Skishes can run this agent's commands only in its sandbox.",
+    network: "off",
+  };
 }

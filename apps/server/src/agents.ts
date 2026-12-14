@@ -18,6 +18,7 @@ import {
   SKISHES_TOOL_CATALOG,
   type AgentAvatar,
   type AgentMemorySettings,
+  type HostAccessGrant,
   type LocalSpeechVoice,
   type SkishesToolId,
 } from "@skishes/protocol";
@@ -42,6 +43,12 @@ interface AgentSettings {
   network: boolean;
   /** Extra folders that the agent may write to, besides its workspace. */
   writableFolders: string[];
+  /**
+   * The host owner's permission for the agent's commands to run on the host instead of in the
+   * sandbox. Only the host owner sets it, in Settings → Host access or by editing agent.json.
+   * Profile edits, tools, and new agents never copy or set it.
+   */
+  hostAccess?: HostAccessGrant;
   /** Per-agent memory limits and reminder interval. */
   memory: AgentMemorySettings;
   /** Per-agent overrides for built-in Skishes MCP tools (omitted entries use Skishes' default). */
@@ -58,6 +65,8 @@ interface AgentSettings {
 
 /** What an agent may reach while it runs. */
 export interface AgentAccess {
+  /** Whether commands run directly on the host. Only the host owner grants this. */
+  hostCommands: boolean;
   network: boolean;
   /** Absolute paths. */
   writableFolders: string[];
@@ -80,6 +89,8 @@ export interface Agent {
   tools: Record<SkishesToolId, boolean>;
   computer: boolean;
   access: AgentAccess;
+  /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
+  hostAccess: HostAccessGrant | null;
   /** The agent's folder, which holds its settings and instructions. The agent cannot write here. */
   dir: string;
   /** The agent's working folder. Commands start here and may write here. */
@@ -320,10 +331,12 @@ export class Agents {
       tools: resolveEnabledTools(settings.tools),
       computer: settings.computer,
       access: {
+        hostCommands: settings.hostAccess !== undefined,
         network: settings.network,
         writableFolders,
         readableFolders: [this.skillsFolder(personId)],
       },
+      hostAccess: settings.hostAccess ?? null,
       dir,
       workspace,
       instructions,
@@ -379,6 +392,20 @@ export class Agents {
     if (edit.instructions !== undefined) {
       writeFileSync(join(current.dir, "AGENTS.md"), edit.instructions);
     }
+    return this.get(id, personId)!;
+  }
+
+  /**
+   * Gives the agent host access, or takes it away. Only the host owner's routes call this. It
+   * is kept apart from `update`, so that no profile edit, tool, or new agent can set it.
+   */
+  setHostAccess(id: string, grant: HostAccessGrant | null, personId = DEFAULT_PERSON_ID): Agent {
+    const current = this.get(id, personId);
+    if (!current) throw new AgentNotFoundError(id);
+    const { settingsPath, raw } = readSettings(current.dir);
+    if (grant) raw.hostAccess = grant;
+    else delete raw.hostAccess;
+    writeSettings(settingsPath, raw);
     return this.get(id, personId)!;
   }
 
@@ -654,11 +681,28 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
     skills: field("skills", isStringList, "a list of skill names"),
+    ...parseHostAccess(id, value.hostAccess),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
     // So does an unknown voice, such as one that a later Skishes removed. The agent uses Alba.
     ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
   };
+}
+
+/**
+ * Reads `hostAccess`: a grant that Skishes wrote, or `true` from a hand edit. Any other value is
+ * a problem with the settings, so that a typo never grants access or silently drops it.
+ */
+function parseHostAccess(id: string, raw: unknown): { hostAccess?: HostAccessGrant } {
+  if (raw === undefined || raw === false) return {};
+  if (raw === true) return { hostAccess: { source: "file", grantedAt: null } };
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    const { source, grantedAt } = raw as Record<string, unknown>;
+    if ((source === "owner" || source === "fullAccess" || source === "file") && (grantedAt === null || typeof grantedAt === "string")) {
+      return { hostAccess: { source, grantedAt } };
+    }
+  }
+  throw new AgentConfigError(id, '"hostAccess" must be true, false, or the grant that Skishes saved.');
 }
 
 function parseToolsSettings(id: string, raw: unknown): Partial<Record<SkishesToolId, boolean>> {

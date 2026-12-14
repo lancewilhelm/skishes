@@ -17,3 +17,4 @@ export * from "./computers.ts";
 export * from "./mcp.ts";
 export * from "./skills.ts";
 export * from "./host.ts";
+export * from "./access.ts";

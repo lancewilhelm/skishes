@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { LEGACY, withLegacyScriptEnv } from "./legacy.ts";
 import { join } from "node:path";
 import { bubblewrapCommand, LINUX_SCRIPT_PATH, probeBubblewrap, type BubblewrapProbe } from "./linux-script-runner.ts";
-import { MAC_SCRIPT_PATH, macSandboxCommand } from "./mac-script-runner.ts";
+import { MAC_SCRIPT_PATH, macSandboxCommand, type SeatbeltMarks } from "./mac-script-runner.ts";
 import type { McpServer } from "./mcp/server.ts";
 
 /**
@@ -96,6 +96,8 @@ export async function startConfinedScript(
     script: string;
     token: string;
     handleMessage: HandleMessage;
+    /** Rules that mark the script's processes on macOS, so that Skishes can stop each one. */
+    marks?: SeatbeltMarks;
   },
 ) {
   const workspace = join(
@@ -152,7 +154,7 @@ export async function startConfinedScript(
     const paths: ConfinedPaths = { workspace, runtime, run: runDir, temp, socket };
     const mac = runner.kind === "mac-sandbox";
     return {
-      command: mac ? macSandboxCommand(paths, input.script) : bubblewrapCommand(runner.bwrap, paths, input.script),
+      command: mac ? macSandboxCommand(paths, input.script, input.marks) : bubblewrapCommand(runner.bwrap, paths, input.script),
       env: withLegacyScriptEnv({
         HOME: workspace,
         TMPDIR: temp,

@@ -57,23 +57,19 @@ thread, which the policy now forbids.
 **What would settle it.** A review of what agents on the live host have saved after a few
 weeks.
 
-## Can an agent swap an app's folder while Skishes reads or writes it?
+## How should a networked host command's background processes end on macOS?
 
-**Why it matters.** Skishes' own process reads `apps/<slug>/index.html` to save versions and
-writes it to restore a version or save the source. Skishes refuses a symbolic link for the
-`apps` folder, the app's folder, and the page, but it checks the folders before it opens
-the page. An agent's command that replaces the app's folder with a link in between could
-make Skishes read a file outside the workspace into the app's versions, or write a page named
-`index.html` into another folder that Skishes can write.
+**Why it matters.** On macOS, a host command with networking on runs without a sandbox.
+Skishes stops its process group when it ends, but a process that it moves into a new session
+has no mark that Skishes can read, so it can keep running.
 
-**What we know.** The window is a few milliseconds, and the agent must win a race with
-Skishes' process. The page that Skishes writes is always an earlier version of the same app,
-and the file that Skishes reads goes into History, which only the person sees. Node and Bun
-have no `openat` with `O_NOFOLLOW` on every part of a path.
+**What we know.** macOS does not show other processes' environments, and a sandbox
+cannot be nested inside another, so wrapping every host command in an allow-all profile
+would break tools that start their own sandbox, such as Homebrew builds. `sandbox_check`
+works well for the other cases, but Apple does not document it.
 
-**What would settle it.** Opening each folder in turn and checking each one's device and
-inode before and after the read, or moving the app files out of the agent's workspace so
-that the agent changes them only through Skishes' tools.
+**What would settle it.** A drill with common host tools under an allow-all marking profile,
+or a supported way to tag processes on macOS, such as an Endpoint Security client.
 
 ## Should backups be encrypted, scheduled, or taken from a running host?
 

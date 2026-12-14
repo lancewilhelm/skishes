@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { closeSync, constants, fstatSync, mkdirSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, extname, join } from "node:path";
 import {
   APP_RECORD_COLLECTION,
   MAX_APP_NAME_LENGTH,
@@ -13,6 +13,7 @@ import {
 } from "@skishes/protocol";
 import type { Agent } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
+import { mkdirAt, openAt, openFolder, renameInto } from "./pinned-fs.ts";
 import type { AppDisposition, AppKey, LatestAppVersion, Store } from "./store.ts";
 
 export const APP_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -24,6 +25,8 @@ const MAX_RECORDS = 10_000;
 /** The most record data that one app holds, as the sum of its records' JSON, so that one list stays small. */
 const MAX_APP_DATA_BYTES = 20 * 1024 * 1024;
 const AGENT_CHANGED = "The agent changed this page while you were editing. Copy your changes, then reopen the source.";
+const UNSAFE_FOLDER = "The page's folder is gone, or something other than a folder is in its place, so Skishes did not write the page.";
+const UNREADABLE_PAGE = "Something that Skishes cannot read as a page, such as a link or a folder, is in the page's place, so Skishes did not replace it.";
 
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
@@ -67,27 +70,66 @@ export function versionNote(request: string): string {
 }
 
 /**
+ * Opens `apps/<slug>` in the workspace, refusing a symbolic link in place of either folder. The
+ * workspace itself is Skishes' own folder, which the agent cannot replace. Each later step works
+ * inside the open folder, so a folder that the agent swaps for a link afterward cannot redirect
+ * Skishes' reads or writes. Null when the slug does not match or the folder is not a real one.
+ */
+function openAppFolder(workspace: string, slug: string): number | null {
+  if (!APP_SLUG.test(slug)) return null;
+  let apps: number;
+  try {
+    apps = openFolder(join(workspace, "apps"));
+  } catch {
+    return null;
+  }
+  try {
+    return openAt(apps, slug, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  } finally {
+    closeSync(apps);
+  }
+}
+
+/**
+ * The page in an open app folder: a regular file of at most 5 MB, no page at all, or something
+ * else, such as a symbolic link, a folder, a named pipe, or a file that is too large.
+ */
+type Page = { kind: "file"; file: AppFile } | { kind: "missing" } | { kind: "unreadable" };
+
+function readPage(folder: number, slug: string): Page {
+  let fd: number;
+  try {
+    // O_NONBLOCK keeps a named pipe from holding up the server until something writes to it.
+    fd = openAt(folder, "index.html", constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "missing" } : { kind: "unreadable" };
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_APP_BYTES) return { kind: "unreadable" };
+    const bytes = readAtMost(fd, stat.size, MAX_APP_BYTES);
+    return bytes ? { kind: "file", file: appFile(slug, bytes) } : { kind: "unreadable" };
+  } catch {
+    return { kind: "unreadable" };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * Reads one app's page. A slug that does not match, a folder or page that is a symbolic
  * link, and a page that is not a regular file or is too large are not apps.
  */
 function readAppFile(workspace: string, slug: string): AppFile | null {
-  if (!APP_SLUG.test(slug)) return null;
-  const root = join(workspace, "apps");
-  const folder = join(root, slug);
+  const folder = openAppFolder(workspace, slug);
+  if (folder === null) return null;
   try {
-    if (!lstatSync(root).isDirectory() || !lstatSync(folder).isDirectory()) return null;
-    // O_NONBLOCK keeps a named pipe from holding up the server until something writes to it.
-    const fd = openSync(join(folder, "index.html"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.size > MAX_APP_BYTES) return null;
-      const bytes = readAtMost(fd, stat.size, MAX_APP_BYTES);
-      return bytes && appFile(slug, bytes);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    return null;
+    const page = readPage(folder, slug);
+    return page.kind === "file" ? page.file : null;
+  } finally {
+    closeSync(folder);
   }
 }
 
@@ -135,6 +177,8 @@ export class Apps {
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
+    /** For tests only: runs inside `write` after the app's folder is open, to change it at that moment. */
+    private readonly testHooks: { duringWrite?: (folder: string) => void } = {},
   ) {}
 
   /** The agent's apps, sorted by name. Each one has at least one saved version. */
@@ -237,17 +281,30 @@ export class Apps {
     checkPage(html);
     const root = join(agent.workspace, "apps");
     mkdirSync(root, { recursive: true });
-    if (!lstatSync(root).isDirectory()) throw new AppError(400, "The agent's apps folder is not a folder.");
+    let apps: number;
+    try {
+      apps = openFolder(root);
+    } catch {
+      throw new AppError(400, "The agent's apps folder is not a folder.");
+    }
+    try {
+      return this.keepIn(agent, apps, html, file.name);
+    } finally {
+      closeSync(apps);
+    }
+  }
+
+  private keepIn(agent: AppAgent, apps: number, html: string, fileName: string): AppSummary {
     const versioned = this.store.latestAppVersions(agent.personId, agent.id);
     const withRecords = this.store.appRecordSlugs(agent.personId, agent.id);
     const settings = this.store.appSettings(agent.personId, agent.id);
-    const base = appSlug(appName(html, "") || file.name.slice(0, file.name.length - extname(file.name).length));
+    const base = appSlug(appName(html, "") || fileName.slice(0, fileName.length - extname(fileName).length));
     for (let n = 1; ; n++) {
       const suffix = n === 1 ? "" : `-${n}`;
       const slug = `${base.slice(0, 40 - suffix.length).replace(/-+$/, "")}${suffix}`;
       if (versioned.has(slug) || withRecords.has(slug) || settings.has(slug)) continue;
       try {
-        mkdirSync(join(root, slug));
+        mkdirAt(apps, slug);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
         throw error;
@@ -333,6 +390,11 @@ export class Apps {
    * `seen` is the sha256 of the page that the caller last read, or null when there was none.
    * When the page changed since then, Skishes saves the change as the agent's version first, so
    * that it is never lost, and then either refuses the write or goes on with it.
+   *
+   * The app's folder stays open for the whole write, and the new page moves into that open
+   * folder, so a folder that the agent swaps for a link meanwhile cannot redirect the page. A
+   * missing page is fine: a first save and a restore after the agent deleted the page both write
+   * one. Anything else in the page's place that Skishes cannot read stops the write.
    */
   private write(
     agent: AppAgent,
@@ -342,22 +404,31 @@ export class Apps {
     seen: string | null,
     ifChanged: "refuse" | "continue",
   ): AppSummary {
-    const folder = join(agent.workspace, "apps", slug);
-    const temp = join(folder, `.index.html.${crypto.randomUUID()}.tmp`);
+    const folder = openAppFolder(agent.workspace, slug);
+    if (folder === null) throw new AppError(409, UNSAFE_FOLDER);
+    // The agent's own folder, beside its workspace, which only Skishes writes. It is on the same
+    // disk as the workspace, so the page moves into place in one step.
+    const temp = join(dirname(agent.workspace), `.app-${crypto.randomUUID()}.tmp`);
     try {
       writeFileSync(temp, html, { flag: "wx" });
-      const current = readAppFile(agent.workspace, slug);
-      if (current && current.sha256 !== seen) {
-        this.save(agent, current, "agent", "");
+      this.testHooks.duringWrite?.(join(agent.workspace, "apps", slug));
+      const current = readPage(folder, slug);
+      if (current.kind === "unreadable") throw new AppError(409, UNREADABLE_PAGE);
+      if (current.kind === "file" && current.file.sha256 !== seen) {
+        this.save(agent, current.file, "agent", "");
         if (ifChanged === "refuse") {
           this.changed(agent);
           throw new AppError(409, AGENT_CHANGED);
         }
       }
-      renameSync(temp, join(folder, "index.html"));
-    } catch (error) {
+      try {
+        renameInto(temp, folder, "index.html");
+      } catch {
+        throw new AppError(409, UNREADABLE_PAGE);
+      }
+    } finally {
       rmSync(temp, { force: true });
-      throw error;
+      closeSync(folder);
     }
     const file = appFile(slug, Buffer.from(html));
     const saved = this.save(agent, file, "person", note);

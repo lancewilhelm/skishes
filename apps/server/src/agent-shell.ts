@@ -1,8 +1,9 @@
 import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
-import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
-import { MAC_SCRIPT_PATH, macShellCommand } from "./mac-script-runner.ts";
+import { bubblewrapHostOfflineCommand, bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
+import { MAC_SCRIPT_PATH, macHostOfflineCommand, macShellCommand } from "./mac-script-runner.ts";
+import { RunScopes } from "./run-scope.ts";
 import { bundle, type ScriptRunner } from "./script-runner.ts";
 
 /** The folders that an agent's own commands may use. Each one is a real path. */
@@ -18,6 +19,8 @@ export interface ShellPaths {
   /** Folders that the agent may read but not change, such as the person's skills. */
   readable: string[];
   network: boolean;
+  /** Whether commands run directly on the host, which only the host owner grants. */
+  hostCommands: boolean;
 }
 
 interface CommandResult {
@@ -35,8 +38,11 @@ export const DEFAULT_MAX_SPILL_BYTES = 10 * 1024 * 1024;
 /**
  * Runs an agent's commands for one turn of Skishes' agent loop, each in the sandbox that
  * scheduled scripts use, widened to the agent's home folder, granted folders, and network.
- * Each command runs on its own: a `cd` or an exported variable does not carry over. The
- * turn's temporary folder is deleted by `close`.
+ * An agent that the host owner gave host access runs its commands on the host instead, and
+ * its network setting still decides whether they reach the network. Each command runs on its
+ * own: a `cd` or an exported variable does not carry over. When a command ends, times out, or
+ * is stopped, every process that belongs to it is stopped too (see run-scope.ts). The turn's
+ * temporary folder is deleted by `close`.
  */
 export class AgentShell {
   private prepared: ShellPaths | null = null;
@@ -44,43 +50,60 @@ export class AgentShell {
 
   constructor(
     private readonly runner: ScriptRunner,
-    private readonly folders: { workspace: string; home: string; writable: string[]; readable?: string[]; network: boolean },
+    private readonly folders: { workspace: string; home: string; writable: string[]; readable?: string[]; network: boolean; hostCommands?: boolean },
     private readonly access?: CommandAccess,
     private readonly limits?: { headChars?: number; tailChars?: number; maxSpillBytes?: number },
+    private readonly scopes: RunScopes = RunScopes.forProcess(),
   ) {}
 
   async run(command: string, options: { cwd?: string; timeoutMs: number; signal: AbortSignal }): Promise<CommandResult> {
     const runner = this.runner;
-    const fullAccess = this.access?.fullAccess === true && this.folders.network;
-    if (!fullAccess && runner.kind !== "mac-sandbox" && runner.kind !== "bubblewrap") {
-      const reason = runner.kind === "refused" ? runner.reason : "Skishes can run an agent's commands only in its sandbox.";
+    const host = this.folders.hostCommands === true;
+    const sandboxed = runner.kind === "mac-sandbox" || runner.kind === "bubblewrap";
+    // A host command with network needs no sandbox. Without network, it needs one that blocks only the network.
+    if (!sandboxed && !(host && this.folders.network)) {
+      const reason = host
+        ? "This agent's commands run on the host with networking off, which needs bubblewrap on this computer. Turn the agent's networking on, or install bubblewrap."
+        : runner.kind === "refused" ? runner.reason : "Skishes can run an agent's commands only in its sandbox.";
       return { output: reason, exitCode: null, timedOut: false };
     }
     const paths = this.paths();
     const cwd = options.cwd ?? paths.workspace;
     const fileName = `command-${++this.commandCount}-${crypto.randomUUID().slice(0, 8)}.txt`;
     const spillHostPath = join(paths.temp, fileName);
-    const spillDisplayPath = runner.kind === "bubblewrap" && !fullAccess ? `/tmp/${fileName}` : spillHostPath;
+    const spillDisplayPath = runner.kind === "bubblewrap" && !host ? `/tmp/${fileName}` : spillHostPath;
     // Join stderr to stdout, so that the output reads in order.
     const script = `exec 2>&1\n${command}`;
     const mac = runner.kind === "mac-sandbox";
-    const network = paths.network && !fullAccess ? await prepareProxy(mac, this.access?.lan ?? []) : null;
+    const scope = this.scopes.start();
+    let network: Awaited<ReturnType<typeof prepareProxy>> | null = null;
     try {
-      const argv = fullAccess ? ["/bin/sh", "-c", script] : runner.kind === "bubblewrap"
-        ? bubblewrapShellCommand(runner.bwrap, paths, cwd, script, network?.relay)
-        : macShellCommand(paths, script, network?.macPort);
-      return await this.runProcess(argv, paths, cwd, mac, network?.url, { spillHostPath, spillDisplayPath }, options);
+      network = paths.network && !host ? await prepareProxy(mac, this.access?.lan ?? []) : null;
+      const marks = mac ? scope.seatbelt() : undefined;
+      const argv = host
+        ? paths.network ? ["/bin/sh", "-c", script]
+          : runner.kind === "bubblewrap" ? bubblewrapHostOfflineCommand(runner.bwrap, cwd, script) : macHostOfflineCommand(script, marks)
+        : runner.kind === "bubblewrap"
+          ? bubblewrapShellCommand(runner.bwrap, paths, cwd, script, network?.relay)
+          : macShellCommand(paths, script, network?.macPort, marks);
+      const tmp = mac || host ? paths.temp : "/tmp";
+      return await this.runProcess(argv, paths, cwd, { mac, tmp, env: scope.env }, network?.url, { spillHostPath, spillDisplayPath }, options, () => scope.end());
     } finally {
+      // A command that failed to start still made the scope's markers.
+      scope.end();
       network?.close();
     }
   }
 
   private async runProcess(
-    argv: string[], paths: ShellPaths, cwd: string, mac: boolean, proxy: string | undefined,
+    argv: string[], paths: ShellPaths, cwd: string, setting: { mac: boolean; tmp: string; env: Record<string, string> },
+    proxy: string | undefined,
     spill: { spillHostPath: string; spillDisplayPath: string },
     options: { timeoutMs: number; signal: AbortSignal },
+    endScope: () => void,
   ): Promise<CommandResult> {
     options.signal.throwIfAborted();
+    const { mac } = setting;
     const proc = Bun.spawn(argv, {
       cwd,
       stdin: "ignore",
@@ -89,8 +112,9 @@ export class AgentShell {
       // The command leads a new process group, so one signal reaches every process it starts.
       detached: true,
       env: {
+        ...setting.env,
         HOME: paths.home,
-        TMPDIR: mac ? paths.temp : "/tmp",
+        TMPDIR: setting.tmp,
         PATH: [`${paths.home}/.local/bin`, ...(mac ? ["/opt/homebrew/bin", "/usr/local/bin", ...MAC_SCRIPT_PATH] : LINUX_SCRIPT_PATH), "/usr/sbin", "/sbin"].join(":"),
         LANG: "en_US.UTF-8",
         TERM: "dumb",
@@ -108,7 +132,8 @@ export class AgentShell {
     let timedOut = false;
     const stop = () => {
       killProcessGroup(proc.pid);
-      // A process outside the group can still hold the pipe open, so stop reading too.
+      endScope();
+      // A process that no sweep can find can still hold the pipe open, so stop reading too.
       output.cancel();
     };
     const timer = setTimeout(() => {
@@ -118,8 +143,10 @@ export class AgentShell {
     options.signal.addEventListener("abort", stop);
     try {
       const exitCode = await proc.exited;
-      // Nothing that the command started outlives it.
+      // Nothing that the command started outlives it: first its group, then any process that
+      // left the group but still carries the run's marks.
       killProcessGroup(proc.pid);
+      endScope();
       const { text, spilledOutputPath } = await output.done;
       return {
         output: text,
@@ -161,6 +188,7 @@ export class AgentShell {
       // A folder that the agent may write needs no read-only copy.
       readable: existing(this.folders.readable ?? []).filter((folder) => !writable.includes(folder)),
       network: this.folders.network,
+      hostCommands: this.folders.hostCommands === true,
     };
     return this.prepared;
   }
