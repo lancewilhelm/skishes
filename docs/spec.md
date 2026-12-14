@@ -535,9 +535,11 @@ snapshot of a running host would be consistent, but the files beside it would no
   the manifest, and runs SQLite's integrity check on the database in a private temporary
   folder. `backup restore` does the same check before it writes anything. It refuses a folder
   that is not empty, a database schema newer than the build reads, a path outside the
-  allowed set, and credentials that the manifest does not declare. It then writes into a
-  hidden folder inside the target, checking each file's hash again, checks the database,
-  writes `restored.json`, and moves everything into place. A rejected archive changes nothing.
+  allowed set, and credentials that the manifest does not declare. It then takes the target
+  folder's host lock, so no host can start there until it finishes, and removes any hidden
+  staging folder that a stopped restore left. It writes into a new hidden folder inside the
+  target, checking each file's hash again, checks the database, writes `restored.json`, and
+  moves everything into place. A rejected archive changes nothing.
 - **A restored copy starts inactive.** While `restored.json` exists, the host starts no
   scheduler, summary retries, Discord or Slack bots, push notifications, or automatic update
   checks. Run now, test notifications, and turning a bot on all wait. The host log, `skishes

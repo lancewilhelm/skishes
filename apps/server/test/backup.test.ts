@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { BackupError, createBackup, MANIFEST_NAME, restoreBackup, verifyBackup } from "../src/backup.ts";
+import { HostLock } from "../src/host-lock.ts";
 import { RESTORED_FILE } from "../src/restored.ts";
 import { SCHEMA_VERSION } from "../src/store.ts";
 import { TarWriter } from "../src/tar.ts";
@@ -100,7 +101,9 @@ describe("offline backups", () => {
     expect(files(target, "attachments")).toEqual(files(home, "attachments"));
     expect(statSync(join(target, AGENT, "workspace", "check.sh")).mode & 0o777).toBe(0o755);
     expect(existsSync(join(target, AGENT, "workspace", "empty"))).toBe(true);
-    for (const left of ["secrets.json", "auth", "cli-session.json", "host.json", "host.lock", "skishes.db-wal"]) {
+    // The restore's own lock file stays, empty. The original host's lock is never copied.
+    expect(statSync(join(target, "host.lock")).size).toBe(0);
+    for (const left of ["secrets.json", "auth", "cli-session.json", "host.json", "skishes.db-wal"]) {
       expect(existsSync(join(target, left))).toBe(false);
     }
     expect(JSON.parse(readFileSync(join(target, RESTORED_FILE), "utf8"))).toMatchObject({
@@ -171,6 +174,29 @@ describe("offline backups", () => {
     writeFileSync(join(notEmpty, "keep.txt"), "mine");
     expect(() => restoreBackup(out, notEmpty)).toThrow(/is not empty/);
     expect(readdirSync(notEmpty)).toEqual(["keep.txt"]);
+  });
+
+  test("a restore holds the target folder, and cleans up after a restore that was killed", async () => {
+    const { home } = await household();
+    const out = join(tempHome(), "household.tar");
+    createBackup({ home, out });
+
+    // A host that holds the empty target folder keeps the restore out.
+    const target = tempHome();
+    const holder = HostLock.take(target);
+    expect(() => restoreBackup(out, target)).toThrow(/Another Skishes host is already using/);
+    holder.release();
+    expect(readdirSync(target)).toEqual(["host.lock"]);
+
+    // A restore that was killed partway left its staging folder. The next restore removes it.
+    mkdirSync(join(target, ".restoring-0badf00d", "people"), { recursive: true });
+    writeFileSync(join(target, ".restoring-0badf00d", "skishes.db"), "partial");
+    restoreBackup(out, target);
+    expect(readdirSync(target).filter((name) => name.startsWith(".restoring-"))).toEqual([]);
+    expect(existsSync(join(target, RESTORED_FILE))).toBe(true);
+    expect(existsSync(join(target, "host.json"))).toBe(false);
+    // The restored folder is free for its host.
+    HostLock.take(target).release();
   });
 
   test("a restore refuses live host state and hidden credentials, even with a matching manifest", () => {

@@ -518,18 +518,28 @@ export function restoreBackup(file: string, target: string, now = Date.now()): R
   readableSchema(manifest);
 
   const existed = existsSync(home);
-  if (existed) {
-    // A link to an empty folder, such as one on a data disk, is fine.
-    if (!statSync(home).isDirectory()) throw new BackupError(`${home} is not a folder.`);
-    const present = readdirSync(home);
-    if (present.length > 0) {
-      throw new BackupError(`${home} is not empty. Restore into an empty or new folder, so that nothing there is replaced.`);
-    }
-  } else {
-    mkdirSync(home, { recursive: true, mode: 0o700 });
+  // A link to an empty folder, such as one on a data disk, is fine.
+  if (existed && !statSync(home).isDirectory()) throw new BackupError(`${home} is not a folder.`);
+  // Refuse a folder in use before writing the lock file into it. The check repeats under the lock.
+  if (existed && restorableEntries(home).other.length > 0) throw notEmpty(home);
+  if (!existed) mkdirSync(home, { recursive: true, mode: 0o700 });
+
+  // Holding the folder's lock keeps a host from starting on it while the files move in.
+  let lock: HostLock;
+  try {
+    lock = HostLock.take(home);
+  } catch (error) {
+    if (!existed) rmSync(home, { recursive: true, force: true });
+    if (error instanceof HostLockedError) throw new BackupError(`${error.holder} Stop it, or restore into another folder.`);
+    throw error;
   }
   const staging = join(home, `.restoring-${randomBytes(4).toString("hex")}`);
   try {
+    // A restore that was killed partway leaves its lock file and a hidden staging folder. Nothing
+    // else can be writing to that folder while this lock is held, so it is safe to remove.
+    const { leftovers, other } = restorableEntries(home);
+    if (other.length > 0) throw notEmpty(home);
+    for (const name of leftovers) rmSync(join(home, name), { recursive: true, force: true });
     mkdirSync(staging, { mode: 0o700 });
     extract(file, manifest, staging);
     checkDatabase(join(staging, "skishes.db"), manifest.schemaVersion);
@@ -546,10 +556,23 @@ export function restoreBackup(file: string, target: string, now = Date.now()): R
     chmodSync(home, 0o700);
   } catch (error) {
     rmSync(staging, { recursive: true, force: true });
+    lock.release();
     if (!existed) rmSync(home, { recursive: true, force: true });
     throw error;
   }
+  lock.release();
   return { home, manifest };
+}
+
+/** What a restore may find in its target folder: nothing, or what a killed restore left behind. */
+function restorableEntries(home: string): { leftovers: string[]; other: string[] } {
+  const present = readdirSync(home).filter((name) => name !== "host.lock" && name !== "host.json");
+  const leftovers = present.filter((name) => name.startsWith(".restoring-"));
+  return { leftovers, other: present.filter((name) => !name.startsWith(".restoring-")) };
+}
+
+function notEmpty(home: string): BackupError {
+  return new BackupError(`${home} is not empty. Restore into an empty or new folder, so that nothing there is replaced.`);
 }
 
 function rank(name: string): number {

@@ -125,6 +125,11 @@ cut short or changed, a database newer than this Skishes reads, and a folder tha
 empty, and then it changes nothing. It never restores `host.lock`, `host.json`, or
 `cli-session.json`.
 
+While it writes, restore holds the target folder's lock, so a host cannot start on that folder
+until the restore finishes, and restore refuses a folder that a running host holds. It leaves
+an empty `host.lock` behind, as any host does. If a restore was stopped partway, run it again
+on the same folder: it removes the hidden `.restoring-…` folder that the stopped restore left.
+
 **A restored copy starts inactive.** It runs no scheduled tasks, summary retries, Discord or
 Slack bots, push notifications, or automatic update checks, even after a restart, so it never
 does the same work as the host that it came from. **Run now** waits too. You can open it,

@@ -254,7 +254,7 @@ function Notices() {
             </span>
           </div>
           {isOwner && (
-            <button type="button" className="primary" onClick={() => void activateRestoredCopy()}>
+            <button type="button" className="button primary" onClick={() => void activateRestoredCopy()}>
               Activate
             </button>
           )}
