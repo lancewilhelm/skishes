@@ -268,27 +268,12 @@ for every agent.
 
 ## MCP servers
 
-MCP servers provide tools that your agents can use to work with other services.
-The host owner turns on **Enable MCP for this host** in **Settings → Integrations**
-and turns on **MCP access** for your account in **Settings → People**.
-
-To connect, ask your agent in Skishes chat. For example, say “Connect my issue tracker
-at this MCP URL so you can search tickets.” Confirm the address in the setup card.
-Enter a bearer token in its private field if the server requires one. Skishes tests
-the connection and lists the tools that the server offers. You can also connect,
-refresh, or disconnect a server in **Settings → Integrations**.
-
-Choose tools for each agent in its **Tools** tab, or ask that agent to propose a
-grant in chat. Skishes asks you to approve each call. Setup and tool calls work in direct
-Skishes chats. The first release supports public HTTPS servers that use Streamable HTTP,
-either without authentication or with a bearer token. Skishes stores the token with
-your account in its local secret store. A full-access agent runs as the host's OS
-user, which can read that store.
-
-If the owner pauses MCP, your saved connections and grants are available when
-access returns. When a tool's definition changes, refresh the connection and review
-the tool before granting it again. To replace a token or server URL, disconnect
-and reconnect so that you can review the grants for the new connection.
+MCP servers provide tools that your agents can use to work with other services. The host
+owner turns MCP on for the host and for your account. Then ask your agent to connect a server,
+or add one in **Settings → Integrations**. Grant each tool to each agent in its **Tools** tab,
+and approve each call. Skishes sends an approved call at most once, and tells you when a call
+may have run without an answer. [Connecting MCP servers](mcp-servers.md) covers OAuth sign-in,
+local and command servers, requests for input, and what leaves the host.
 
 ## Discord and Slack
 

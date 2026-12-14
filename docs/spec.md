@@ -199,10 +199,62 @@ call. Both the host and person settings apply before discovery and each call.
 Pausing access preserves that person's connections and grants. A refresh revokes
 grants for tools that were removed or whose definitions changed.
 
-The outbound client uses Streamable HTTP and supports public and bearer-token
-connections. Skishes uses the host secret store for tokens and keeps them outside the
-model, agent workspace, and command environment. Direct chat in Skishes is the supported
-entry point. See [MCP servers](agents.md#mcp-servers) for setup.
+The outbound client uses Streamable HTTP and supports public, bearer-token, and OAuth
+connections. For OAuth, Skishes uses the official SDK's flow (discovery, dynamic client
+registration or a client that the person enters, PKCE, and refresh) and returns to
+`/api/integrations/mcp/oauth/callback`. Sign-in requests follow no redirects.
+Every request goes to a public HTTPS address, unless the host owner turns on **Allow local
+MCP servers**, which also admits HTTP or HTTPS on loopback, private networks, and
+Tailscale's CGNAT range. A connection may send up to eight custom headers, whose values are
+stored with its other credentials.
+
+Skishes keeps one client session for each person's connection and closes it after five idle
+minutes. A call may run for a minute
+without progress and for up to 10 minutes while the server reports progress. When a server
+with an open session says that its tools changed, Skishes refreshes the connection. Images,
+audio, and binary resources in a result (up to eight files and 20 MB) become attachments on
+the reply, and text resources and resource links reach the model as text. A server that
+answers the first Streamable HTTP request with 400, 404, or 405 is tried over the 2024
+HTTP+SSE transport, whose message URL must share the server's origin, and Skishes remembers
+the transport that worked. Skishes uses the host secret store for tokens and keeps
+them outside the model, agent workspace, and command environment. Direct chat in Skishes is the supported
+entry point. An inactive restored copy contacts no MCP server: no calls, refreshes, sign-ins,
+or token refreshes, because the host that it was copied from may still use the same
+connections, and a token refresh could use up a refresh token that the other host still
+needs. Its saved connections and grants work once the owner activates it. See
+[Connecting MCP servers](mcp-servers.md) for setup.
+
+**Each approved call reaches the server at most once.**
+
+- **Delivery is counted on the call.** Skishes counts each time a `tools/call` may have
+  reached the server, across every session that the call tries. A request that Skishes
+  stopped before it left, or that the server refused with an HTTP 4xx status such as a 404
+  for an expired session or a 401, does not count.
+- **Reconnecting is separate from repeating.** A reused session that turns out to be gone
+  (an HTTP 404 for its session, or a connection that is closed or not connected) gets a new
+  session, once. A tool call goes out on it only if it never reached the server. Listing
+  tools has no side effects, so it may always try once more.
+- **An unknown outcome is not an error from the server.** A call that reached the server and
+  then lost its connection, timed out, or was cancelled fails with "the outcome is unknown".
+  The agent is told that the call may have run and not to retry on its own. The next approval
+  card for that tool in the same conversation says that an earlier attempt may have run
+  (Skishes remembers this in memory, so a restart forgets it). A JSON-RPC error from the
+  server is the server's answer: the agent sees the server's message, and Skishes does not
+  repeat the call.
+- **New credentials drain the old session.** When a connection's token or headers change,
+  such as after an OAuth refresh, new requests open a new session, and the old one closes when
+  its last request ends. Turning MCP, local servers, or command servers off, and disconnecting,
+  still close sessions at once, which can leave a running call's outcome unknown.
+- **OAuth retries only refused calls.** When the server answers a call with 401, Skishes
+  refreshes the token and sends the call once more, because a 401 means that the server did
+  not run it.
+
+**What leaves the host.** Skishes connects only to MCP servers that a person in the household
+configured, and to the authorization servers that those servers name for OAuth, and only after
+a person acts: adding, refreshing, or signing in to a connection, approving a call, or
+answering a server's request for input. A server's notice that its tools changed starts a
+refresh only on a session that a person's request opened. Command servers reach the network
+through the host's proxy, with the person's local-network grants.
 
 ## Interface
 
@@ -378,8 +430,14 @@ entry point. See [MCP servers](agents.md#mcp-servers) for setup.
   - **What stays out.** The groups apply only to the chat loop's definitions. Scripts that run
     `skishes tool`, and other clients of Skishes' MCP server, see every enabled tool with its
     full description.
-  - **Planned:** a group for each MCP connection, so that many integrations cost one line each
-    until the model loads one.
+  - **A group for each MCP connection.** The tools that an agent was granted from one of the
+    person's connections form one group, `mcp_<connection name>`, such as `mcp_work_tracker`.
+    Its summary names the connection as the person named it, never with the server's text, so
+    many integrations cost one line each until the model loads one. Loading returns the
+    server's descriptions and schemas, marked as untrusted. The group holds only granted tools
+    and is built again each round, so a revoked grant drops the tool at once. `use_tool` runs
+    an MCP tool through the same path as a direct call: the grant, connection, and person
+    checks, and the approval card. Other clients of Skishes' MCP server get plain definitions.
 - **Agent avatars:** each agent has an avatar in the sidebar, the bar above its feed, and
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
@@ -577,7 +635,7 @@ snapshot of a running host would be consistent, but the files beside it would no
   moves everything into place. A rejected archive changes nothing.
 - **A restored copy starts inactive.** While `restored.json` exists, the host starts no
   scheduler, summary retries, Discord or Slack bots, push notifications, or automatic update
-  checks. Run now, test notifications, and turning a bot on all wait. The host log, `skishes
+  checks, and it contacts no MCP server. Run now, test notifications, and turning a bot on all wait. The host log, `skishes
   doctor`, and a banner in the web app say so. People can open and use the copy.
 - **Activation.** The host owner presses **Activate** in the banner, or runs `skishes backup
   activate`, which removes the marker of a stopped folder or asks the running host to
@@ -1735,6 +1793,99 @@ call. The process uses the installed models offline, loads each voice the first 
 someone uses it, and listens on loopback. Skishes
 stores the same text that it stores for a typed conversation. The browser and speech
 process hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
+
+### MCP client for common servers
+
+Goal: a person can connect most MCP servers in common use, including hosted servers that
+use OAuth, servers on the host or the local network, servers that run as a command, and
+servers that still use the 2024 HTTP+SSE transport. Each slice keeps the current rules:
+the host owner and the person both turn MCP on, the person grants each tool to each agent,
+the person approves each call, and credentials never reach the model, an agent's workspace,
+or a command's environment other than the server's own.
+
+1. **OAuth sign-in.** Done. When a server answers with an OAuth challenge, Skishes signs in with
+   the official SDK's flow: protected-resource and authorization-server discovery, dynamic
+   client registration (or a client ID and secret that the person enters), PKCE, and token
+   refresh. Settings opens the sign-in page in a new tab. The callback at
+   `/api/integrations/mcp/oauth/callback` checks a single-use state that expires after
+   10 minutes and that belongs to the person who started the sign-in. The browser must be
+   signed in to Skishes as that person. Otherwise the state is used up, the code is never
+   exchanged, and nothing is saved. The callback then saves the tokens and the registered
+   client in the secret store, lists the tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
+   grants. In chat, `mcp_connect` returns the sign-in link for the person.
+2. **Local servers and custom headers.** Done. A host setting, **Allow local MCP servers**, starts
+   off. When the owner turns it on, a server URL may use HTTP or HTTPS and may resolve to
+   loopback, a private network, or a Tailscale (CGNAT) address. Skishes still dials the
+   address that it checked. A connection may send up to eight custom headers, such as
+   `X-API-Key`, whose values are stored like tokens.
+3. **Lasting sessions and richer results.** Done. Skishes keeps one client session for each
+   connection and closes it after five idle minutes. A call reaches the server at most once
+   (see [MCP connections for agents](#mcp-connections-for-agents)). A call can run for up to 10 minutes
+   while the server reports progress. A tool-list change from the server refreshes the
+   connection, which removes grants for changed tools. Images and audio in a result become
+   attachments on the reply, and resource links and embedded text resources come through as
+   text.
+4. **The older HTTP+SSE transport.** Done. When a server rejects Streamable HTTP, Skishes tries
+   the 2024 SSE transport at the same URL and remembers which transport worked. The SSE
+   message endpoint must have the same origin as the server URL.
+5. **Command (stdio) servers.** Done. A host setting, **Allow command MCP servers**, starts
+   off. With it on, a person can enter a command, its arguments, and up to 16 environment
+   variables, whose values are stored as secrets. Variables that the sandbox sets, such as
+   `PATH`, `HOME`, and the proxy settings, are reserved. The server runs in the sandbox that
+   agents' commands use, with its own folder under the person's folder
+   (`people/<id>/mcp/<connection-id>`) as its home and working directory, and with network
+   access through the host's proxy and the person's local-network grants. Like an agent's
+   commands, it can read system folders, such as `/usr` and `/opt/homebrew`, and its own
+   folder, so package runners such as `npx -y <package>` and `uvx <package>` work. A command
+   server always runs in the sandbox. Host access is a grant that the host owner gives to one
+   agent, and a connection belongs to the person and serves every agent that the person
+   grants its tools to, so no agent's host access applies to it. A person who wrote a server
+   that needs more of the computer can serve it over HTTP and add it as a local server.
+   Skishes lists the tools in a one-time process when the server is added. After that it
+   starts the process for the first call, keeps it for the session, and stops it after five
+   idle minutes, on disconnect, when the owner turns the setting off, and when Skishes stops.
+   The server's processes belong to a run scope, like an agent's command (see
+   `run-scope.ts`): closing the session also stops any process that left the server's
+   process group, and a starting host stops what an earlier host in the same folder left
+   behind. Disconnecting removes the server's folder. Settings
+   shows the end of the server's error output, and a server that fails to start reports it.
+6. **Elicitation.** Done. When a server asks for input during an approved call, Skishes shows
+   the person what it asked, in the person's own chat, and sends back only their answer.
+   Skishes handles both the 2025 `elicitation/create` request and the 2026 `input_required`
+   result, through the same path. A form with up to eight fields becomes questions on the
+   message box. Choices and yes-or-no fields become options, and text, numbers, and dates are
+   typed. Skishes checks each answer against the form and asks again, up to twice, for the
+   fields that do not fit. Skipping every field, or a required one without a default,
+   declines the request. A URL request must use HTTPS. It becomes a card with an **Open
+   <host>** link and **Done** and **Decline** buttons. Stopping the turn cancels the request,
+   and so does a scheduled run or a contacted agent, because no person is there to answer.
+   The call's 60-second quiet limit pauses while the person answers, within the 10-minute
+   limit for each call. A 2026 server continues a call by asking Skishes to send it again
+   with the answers. Skishes refuses any other repeat of an approved call. The
+   `URLElicitationRequiredError` (-32042) error is not handled yet; the agent sees the error.
+7. **Gateways.** **Planned.** A gateway, such as a self-hosted Executor, is one MCP server
+   that holds many accounts and offers their actions as tools. Skishes treats it like any
+   other connection today: no tool is granted until the person grants it, and each call
+   needs approval. Skishes does not yet show which account behind the gateway a call uses.
+   Gateway support needs these, in order:
+   - The approval card shows the account that the gateway will use, the operation, and the
+     arguments, read from the call and not from the gateway's description of itself.
+   - A tool that runs code or chains other tools, such as Executor's `execute`, stays off
+     unless each action that it starts goes through a Skishes approval of its own.
+   - A gateway must run with its analytics, update check, and hosted catalog turned off, and
+     it must start with no network access other than the services that the person
+     connected.
+   - Unattended (scheduled) gateway access is deferred to the open question about
+     unattended MCP calls.
+
+   The test plan, with fakes only: a fake gateway that serves two fake accounts and a fake
+   `execute` tool. Tests should check that a call names the right account on the card and
+   reaches only that account, that a mismatch between the card and the call is refused, that
+   `execute` cannot be granted, that one approval delivers one action, and that a gateway
+   under the loopback-only sandbox makes no outside requests. The 2026-12-14 evaluation of
+   Executor 2.0.0-beta.90 found that it cannot start offline (see the decisions).
+
+Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 
 ### Product backlog
 

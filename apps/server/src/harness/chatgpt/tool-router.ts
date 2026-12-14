@@ -11,6 +11,11 @@ interface SkishesTool {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations?: { readOnlyHint?: boolean };
+  /**
+   * A group that Skishes made for this tool at run time, such as one for each MCP connection.
+   * Its summary must come from Skishes or the person, never from a server.
+   */
+  group?: { id: string; summary: string };
 }
 
 interface ToolGroup {
@@ -84,11 +89,20 @@ export interface ToolRoute {
 /** Splits an agent's enabled Skishes tools into the ones sent each time and the groups that it loads on request. */
 export function routeTools(tools: readonly SkishesTool[]): ToolRoute {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
-  const groups = TOOL_GROUPS.flatMap((group) => {
+  const fixed = TOOL_GROUPS.flatMap((group) => {
     const members = group.tools.flatMap((name) => byName.get(name) ?? []);
     if (group.guide !== undefined ? group.needs !== undefined && !byName.has(group.needs) : members.length === 0) return [];
     return [{ group, members }];
   });
+  // Groups that come with the tools, one for each MCP connection, after Skishes' own.
+  const dynamic = new Map<string, { group: ToolGroup; members: SkishesTool[] }>();
+  for (const tool of tools) {
+    if (!tool.group || TOOL_GROUPS.some((group) => group.id === tool.group!.id)) continue;
+    const entry = dynamic.get(tool.group.id) ?? { group: { id: tool.group.id, summary: tool.group.summary, tools: [] }, members: [] };
+    entry.members.push(tool);
+    dynamic.set(tool.group.id, entry);
+  }
+  const groups = [...fixed, ...dynamic.values()];
   const routed = new Set(groups.flatMap(({ members }) => members.map((tool) => tool.name)));
   if (groups.length === 0) return { offered: [...tools], routed, load: () => ({ output: "Error: No tools load on request here.", failed: true }) };
   const ids = groups.map(({ group }) => group.id);

@@ -35,6 +35,135 @@ Shift+Enter, so return sent half-written messages. The composer now treats a dev
 a precise pointer (`(pointer: fine)` does not match) as a touch keyboard, where only the send
 button sends. ⌘+Enter or Ctrl+Enter still sends, for a tablet with a keyboard.
 
+## 2026-12-14. Executor cannot run offline, so gateways stay unsupported
+
+The roadmap asked for an evaluation of a self-hosted Executor gateway, with analytics off and
+no new network calls. Executor 2.0.0-beta.90 (npm `executor`, with its macOS arm64 runtime
+checked against the SHA-256 pinned in the launcher) was run under a macOS sandbox profile
+that allows only loopback connections, with `DO_NOT_TRACK=1`, `EXECUTOR_DISABLE_ANALYTICS=1`,
+and its keys in a file instead of the OS keychain.
+
+**Found.**
+
+- `executor serve` fails at startup. It installs an `apps` package (0.0.1-beta.153) from the
+  npm registry on first start, and it stops when that request is blocked. Running it would
+  need either that network call or a local npm registry with the package and its
+  dependencies.
+- The runtime has an OpenTelemetry exporter, which tried to send logs and traces even with
+  analytics off. It also has an update check (`EXECUTOR_NO_UPDATE_CHECK`), a hosted catalog
+  at `catalog.executor.sh`, and the hosted `api.executor.sh` and `mcp.executor.sh`.
+- Its `execute` tool runs code that calls many tools. A Skishes approval of `execute` would
+  see the code, not each action that the code takes or the account that each action uses.
+
+**Decided.** Skishes does not add gateway support now, and the AGENTS.md network rule does
+not change. A gateway connected as an ordinary MCP server gets no special trust: its tools
+start ungranted, and the guide tells people not to grant a tool such as `execute`. The
+requirements and the test plan for gateway support are in the spec (MCP client slice 7,
+**Planned**). Unattended gateway access is deferred with unattended MCP calls.
+
+## 2026-12-14. Load MCP tools per connection through load_tools
+
+Granted MCP tools skipped the tool router, so each one sent its full definition in every
+request. Each of the person's connections that an agent has grants from is now one
+`load_tools` group, named `mcp_` plus a slug of the connection's name, with a summary that
+quotes the name that the person chose. A server's own description never appears in the
+summary, because it is untrusted text that would sit in every request.
+
+Routing changes only where the definitions appear. `use_tool` unwraps to the tool's alias,
+which goes through the same grant, connection, person, and approval checks as a direct call.
+The router's input is rebuilt each round from the current grants, so revoking a grant removes
+the tool from the group, and a name that the model loaded earlier is refused. Clients of
+Skishes' own MCP server, such as scripts, get the definitions without the group field.
+
+## 2026-12-14. Send each approved MCP call at most once, and bind OAuth sign-ins to the person
+
+The review of the MCP client branch reproduced an approved call that reached the server twice:
+a command server that exited during the call was started again and got the call again, new
+credentials during a call closed its session and the call was sent again, and a server error
+whose text contained "closed" was taken for a closed session. The client retried any failure on
+a reused session that looked like a closed connection, and the guard against repeats started
+from zero on each new session.
+
+**Decided.**
+
+- Skishes counts deliveries on the call, not on the session. A call may go out on a new session
+  only if it never reached the server: Skishes stopped it before it left, or the server refused
+  it with an HTTP 4xx status. The MCP transport spec asks for a new session after a 404 for an
+  expired one, and says that a disconnect is not a cancellation, so a call that was sent and
+  then lost its connection may have run.
+- Such a call fails as "the outcome is unknown", which is different from the server's own error.
+  The agent is told not to retry it, and the next approval card for that tool in the
+  conversation says that the earlier attempt may have run. Only the person's new approval can
+  send it again.
+- When a connection's credentials change, the session that is running a call finishes it, and
+  new requests use a new session.
+- The OAuth callback checks that the browser is signed in as the person who started the
+  sign-in. A household member who opens someone else's link, or a browser that is not signed
+  in, uses up the state without exchanging the code. Before, the callback trusted the state
+  alone, so a link sent to another person could save that person's account in the sender's
+  Skishes account.
+
+**Why not keep the retry for "safe" tools.** A server's `readOnlyHint` is untrusted, and Skishes
+cannot tell which tools are safe to repeat. People see more approval cards after a crash, which
+is the intended cost.
+
+**How MCP connections fit the network rule.** AGENTS.md allows only two kinds of network calls
+that Skishes starts on its own: the update check and skill installs. MCP connections are not a
+third kind, because Skishes never starts one on its own: it contacts only servers that a person
+configured, and the authorization servers that they name, when a person adds, refreshes, or
+signs in to a connection, approves a call, or answers a server during a call. A tool-change
+notice refreshes only a session that a person's request opened, and an inactive restored copy
+contacts no server. They are the person's own traffic to services that they chose, like a chat
+message sent to their model provider. Nothing about the household, other than what the person
+sends in an approved call, goes with them. The network settings review that AGENTS.md plans
+should include them.
+
+**Not done here.** The Gmail and Calendar callback has the same unbound state. It is listed in
+open-questions.md.
+
+## 2026-12-14. Command MCP servers always run in the sandbox, and a restored copy contacts no MCP server
+
+Merging the MCP client branch with main needed two decisions.
+
+**Command servers stay in the sandbox.** Before, a person with `"fullAccess": true` ran their
+command servers on the host. That grant is now per agent (Settings → Host access), and an MCP
+connection belongs to the person and serves every agent that the person grants its tools to. If
+one agent's host access applied, an agent without it could still run code on the host through
+the server. So a command server always runs in the sandbox, and a server that needs more of the
+computer can be served over HTTP as a local server. Its processes belong to a run scope, so
+closing the session stops every process that carries the scope's marks, and a starting host
+stops what an earlier host left behind.
+
+**A restored copy sends nothing to MCP servers.** While the copy waits for activation, the host
+that it was copied from may still use the same connections. A token refresh from the copy could
+use up a refresh token that the other host still needs, so the copy makes no calls, refreshes,
+sign-ins, or token refreshes until the owner activates it. People can still see their saved
+connections and grants.
+
+## 2026-12-13. Grow the MCP client to cover common servers
+
+Skishes stays its own MCP client instead of adding a gateway such as Executor or MetaMCP. A
+gateway would hold a second copy of each person's credentials and approvals, and the official
+SDK already provides OAuth, the older SSE transport, and stdio. The client grows in six slices
+(see the spec): OAuth, local servers and custom headers, lasting sessions and richer results,
+SSE, command servers, and elicitation. Local and command servers each start behind a host
+setting that is off, because they reach the host's network or run code on the host.
+
+OAuth sign-ins that wait for the person's browser live in memory, so a restart cancels them.
+Skishes saves the registered client and tokens per connection in the secret store, and a
+failed refresh marks the connection **Sign-in needed** instead of deleting its grants.
+
+Command servers run in the same sandbox as agents' commands and get the same read access:
+system folders and the server's own folder. Skishes does not open other folders for them,
+so a person who wants to run a server that they wrote needs full command access or can serve
+it over HTTP as a local server. A failed start shows the server's error output with that hint.
+
+Requests for input go to the person's own chat as question or link cards, and only the
+person's answers go back to the server. A 2026 server continues a call by having it sent
+again with those answers, so Skishes allows a repeat of an approved call only when it carries
+answers that Skishes just collected. Each call's 60-second quiet limit pauses while the person
+answers.
+
 ## 2026-12-13. Grant host access per agent, pin app folders, and stop each run's processes
 
 Three gaps from the reliability roadmap's milestone 4 are closed.

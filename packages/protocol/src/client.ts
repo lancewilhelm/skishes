@@ -1,5 +1,5 @@
 import type { AgentComputer, ComputerLab } from "./computers.ts";
-import type { ConnectMcpInput, McpConnectionSummary, McpGrant, McpSettings } from "./mcp.ts";
+import type { ConnectMcpInput, McpConnectionSummary, McpConnectResult, McpGrant, McpSettings } from "./mcp.ts";
 // A small API client that works in browsers, Bun, and (later) React Native.
 
 import type {
@@ -587,8 +587,17 @@ export class SkishesClient {
     return this.request("PATCH", "/api/integrations/mcp", { enabled });
   }
 
-  connectMcp(input: ConnectMcpInput): Promise<McpConnectionSummary> {
+  /** Changes the host owner's MCP settings. Fields left out keep their values. */
+  updateMcpHostSettings(patch: { enabled?: boolean; localAllowed?: boolean; commandsAllowed?: boolean }): Promise<McpSettings> {
+    return this.request("PATCH", "/api/integrations/mcp", patch);
+  }
+
+  connectMcp(input: ConnectMcpInput): Promise<McpConnectResult> {
     return this.request("POST", "/api/integrations/mcp", input);
+  }
+
+  signInToMcp(id: string): Promise<{ signInUrl: string }> {
+    return this.request("POST", `/api/integrations/mcp/${encodeURIComponent(id)}/sign-in`);
   }
 
   refreshMcpConnection(id: string): Promise<McpConnectionSummary> {

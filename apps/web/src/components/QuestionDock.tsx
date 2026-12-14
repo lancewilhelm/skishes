@@ -96,6 +96,7 @@ export function QuestionDock({ request, state, typing, minimized, sending, phone
         {question.multiSelect && <span className="question-dock-any"> · choose any</span>}
       </p>
 
+      {question.options.length > 0 && (
       <div className={`question-dock-options${question.multiSelect ? " multi" : ""}`} role={question.multiSelect ? "group" : "radiogroup"}>
         {question.options.map((option, index) => {
           const chosen = !typing && typedAnswer === null && (state.selected[state.step] ?? []).includes(index);
@@ -118,6 +119,7 @@ export function QuestionDock({ request, state, typing, minimized, sending, phone
           );
         })}
       </div>
+      )}
 
       {typedAnswer !== null && (
         <p className="question-dock-typed">
@@ -129,7 +131,11 @@ export function QuestionDock({ request, state, typing, minimized, sending, phone
       <div className="question-dock-foot">
         {!phone && (
           <span className="question-dock-hint">
-            <kbd>1</kbd>–<kbd>{question.options.length}</kbd> to {question.multiSelect ? "toggle" : "choose"} · type your own answer
+            {question.options.length > 0 ? (
+              <>
+                <kbd>1</kbd>–<kbd>{question.options.length}</kbd> to {question.multiSelect ? "toggle" : "choose"} · type your own answer
+              </>
+            ) : "Type your answer in the message box"}
           </span>
         )}
         {state.step > 0 && (
