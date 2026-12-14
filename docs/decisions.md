@@ -3,6 +3,38 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Steer or queue messages sent during an answer, and keep return for new lines on phones
+
+**A message sent during an answer steers it by default, and a person can choose a queue
+instead.** Before, the composer had no send button while the agent worked, and the host
+refused a second message with 409. A correction then had to wait for the whole answer, or
+the person had to stop it and start again. Now the web app sends it as a follow-up. Steering
+fits the most common reason to write mid-answer, which is to correct course, so it is the
+default. Some people prefer to line up the next request without changing the current one,
+so **Settings → Conversations** offers **Queue** as a per-person preference.
+
+- **Steering joins the running turn between model requests.** Skishes' own loop asks for
+  steering after a round's tool calls and before it ends the turn. Adding the message there
+  keeps every tool call matched with its output, and it does not cut off a model request in
+  the middle. A message that arrives during the final answer keeps the turn going for one
+  more request, so it is never left unanswered.
+- **A steered answer splits into two messages.** Skishes closes the answer so far, saves the
+  person's message after it, and streams the rest into a new message. The conversation then
+  reads in the order that things happened, and each part keeps its own steps.
+- **Leftovers become queued turns.** A steering message that the turn ended before taking,
+  such as after **Stop** or a failure, is sent as the next turn. Stopping and then having
+  the message answered is usually what a person wants when they steer and then stop.
+- **Pending messages live in memory.** They wait for a turn that also lives in memory, and a
+  host restart ends that turn anyway. A table for them would add a migration for a few
+  seconds of state.
+- **Only the web app opts in.** The CLI and the bots send no mode, so they keep the 409 and
+  their current behavior.
+
+**On a touch device, the return key starts a new line.** A phone's keyboard has no easy
+Shift+Enter, so return sent half-written messages. The composer now treats a device without
+a precise pointer (`(pointer: fine)` does not match) as a touch keyboard, where only the send
+button sends. ⌘+Enter or Ctrl+Enter still sends, for a tablet with a keyboard.
+
 ## 2026-12-14. Executor cannot run offline, so gateways stay unsupported
 
 The roadmap asked for an evaluation of a self-hosted Executor gateway, with analytics off and

@@ -22,6 +22,7 @@ import { ChatPill } from "./ChatPill.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
+import { FollowUps } from "./FollowUps.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -331,6 +332,7 @@ export function Conversation({
             )}
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
+          <FollowUps threadId={emptyFeed ? null : threadId} />
           <Composer
             agentId={thread?.agentId ?? agentId}
             running={running}

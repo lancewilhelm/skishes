@@ -20,6 +20,7 @@ import {
   type CreatePersonResponse,
   type CreateThreadRequest,
   type CreateScheduledTaskRequest,
+  type FollowUpMode,
   type GoogleServiceId,
   type HarnessInfo,
   type HostState,
@@ -32,6 +33,7 @@ import {
   type Message,
   type ModelInfo,
   type ProviderUsage,
+  type PendingFollowUp,
   type PendingRequest,
   type PersonSummary,
   type PushPreferences,
@@ -119,6 +121,8 @@ interface State {
   proposals: Record<string, MemoryEntry[]>;
   /** Interactive approvals and secret requests for each thread that has been opened. */
   pendingRequests: Record<string, PendingRequest[]>;
+  /** Messages that the person sent during each thread's answer and that the agent has not received yet. */
+  followUps: Record<string, PendingFollowUp[]>;
   /** Safe metadata for person-scoped secrets saved on the host. */
   secrets: SecretSummary[];
   /** The person's skill library. Agents list the ones that are turned on for them. */
@@ -294,6 +298,7 @@ function emptySession() {
     loadingEarlier: {},
     proposals: {},
     pendingRequests: {},
+    followUps: {},
     secrets: [],
     skills: [],
     integrations: null,
@@ -389,6 +394,12 @@ export function useThreadProposals(threadId: string | null): MemoryEntry[] {
 
 export function useThreadPendingRequests(threadId: string | null): PendingRequest[] {
   return useStore((s) => (threadId ? (s.pendingRequests[threadId] ?? NO_REQUESTS) : NO_REQUESTS));
+}
+
+const NO_FOLLOW_UPS: PendingFollowUp[] = [];
+
+export function useThreadFollowUps(threadId: string | null): PendingFollowUp[] {
+  return useStore((s) => (threadId ? (s.followUps[threadId] ?? NO_FOLLOW_UPS) : NO_FOLLOW_UPS));
 }
 
 export function useSecrets(): SecretSummary[] {
@@ -640,6 +651,7 @@ function storeDetail(current: State, detail: ThreadDetail): Partial<State> {
       ...current.pendingRequests,
       [id]: requestsForNewest(current.pendingRequests[id], detail, merged.messages),
     },
+    followUps: { ...current.followUps, [id]: detail.followUps ?? [] },
   };
 }
 
@@ -1638,13 +1650,52 @@ async function createThread(input: CreateThreadRequest): Promise<ThreadSummary> 
   return thread;
 }
 
+/**
+ * Sends a message. While the agent is still answering, the host keeps it as a follow-up that
+ * steers the answer or waits, as the person's preference says.
+ */
 async function sendTo(threadId: string, text: string, files: File[]): Promise<void> {
   const attachmentIds: string[] = [];
   for (const file of files) {
     const uploaded = await api.uploadAttachment(threadId, file, file.name);
     attachmentIds.push(uploaded.id);
   }
-  await api.sendMessage(threadId, text, attachmentIds);
+  const sent = await api.sendFollowUp(threadId, text, state.preferences.followUp, attachmentIds);
+  if ("followUp" in sent) {
+    const { followUp } = sent;
+    set((current) => {
+      const list = current.followUps[threadId] ?? [];
+      // The event may have arrived first.
+      if (list.some((item) => item.id === followUp.id)) return {};
+      return { followUps: { ...current.followUps, [threadId]: [...list, followUp] } };
+    });
+  }
+}
+
+/** Changes whether a waiting message steers the running answer or waits for it to end. */
+export async function setFollowUpMode(threadId: string, followUpId: string, mode: FollowUpMode): Promise<void> {
+  await attempt(async () => {
+    const updated = await api.updateFollowUp(threadId, followUpId, mode);
+    set((current) => ({
+      followUps: {
+        ...current.followUps,
+        [threadId]: (current.followUps[threadId] ?? []).map((item) => (item.id === updated.id ? updated : item)),
+      },
+    }));
+  });
+}
+
+/** Takes back a waiting message before the agent receives it. */
+export async function removeFollowUp(threadId: string, followUpId: string): Promise<void> {
+  await attempt(async () => {
+    await api.removeFollowUp(threadId, followUpId);
+    set((current) => ({
+      followUps: {
+        ...current.followUps,
+        [threadId]: (current.followUps[threadId] ?? []).filter((item) => item.id !== followUpId),
+      },
+    }));
+  });
 }
 
 export async function renameThread(id: string, title: string): Promise<void> {
@@ -1767,11 +1818,13 @@ function apply(event: StreamEvent): void {
         const { [event.threadId]: _removed, ...messages } = current.messages;
         const { [event.threadId]: _removedProposals, ...proposals } = current.proposals;
         const { [event.threadId]: _removedRequests, ...pendingRequests } = current.pendingRequests;
+        const { [event.threadId]: _removedFollowUps, ...followUps } = current.followUps;
         return {
           threads: current.threads.filter((thread) => thread.id !== event.threadId),
           messages,
           proposals,
           pendingRequests,
+          followUps,
         };
       });
       leaveThread(event.threadId);
@@ -1857,6 +1910,9 @@ function apply(event: StreamEvent): void {
       if (event.threadId && (event.threadId === openConversation(state) || event.threadId in state.proposals)) {
         void loadThread(event.threadId);
       }
+      return;
+    case "thread.followups":
+      set((current) => ({ followUps: { ...current.followUps, [event.threadId]: event.followUps } }));
       return;
     case "requests.changed":
       // The event carries each changed request, so a card under an older message updates too.

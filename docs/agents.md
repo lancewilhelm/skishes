@@ -471,6 +471,20 @@ menu button in the top-left corner to reach the same sidebar.
 - **Follow a reply.** The agent's avatar and current status appear just above the message
   box while the agent replies or waits for you to answer a request. The details of the
   agent's steps are still in the conversation.
+- **Write a longer message on a phone.** On a phone or tablet, the return key starts a new
+  line, and only the send button sends. On a computer, Enter sends and Shift+Enter starts a
+  new line. With a keyboard on a tablet, ⌘+Enter or Ctrl+Enter sends.
+- **Steer or queue while the agent works.** You can send a message while the agent is still
+  answering. By default, the message **steers** the answer: the agent reads it at its next
+  step, such as after a search or a command, and changes course. The answer so far stays
+  above your message, and the agent goes on in a new message after it. If the agent finishes
+  before its next step, it answers your message right away in the same run. To have messages
+  wait instead, choose **Queue** in **Settings → Conversations**. A queued message is sent on
+  its own after the current answer ends. Waiting messages show above the message box, where
+  **Steer now** or **Queue instead** switches one and **×** takes it back. When you stop the
+  answer, Skishes sends the next waiting message right away. Only an answer to your own
+  message can be steered. During a scheduled run or a message from another agent, your
+  message waits until the run ends.
 - **Mention another agent.** Type `@` in the message box and enter a few letters of the
   agent's name. Use the arrow keys and Enter to select it, or click or tap its row. The
   agent's avatar and name appear in line with your text, and they stay in your message

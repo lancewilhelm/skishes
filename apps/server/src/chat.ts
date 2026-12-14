@@ -4,9 +4,12 @@ import type {
   Activity,
   AgentReplyDelivery,
   Attachment,
+  FollowUpMode,
   Message,
   MessageCard,
   MessagePage,
+  PendingFollowUp,
+  SendFollowUpResponse,
   SendMessageResponse,
   ThreadDetail,
   ThreadSource,
@@ -29,14 +32,14 @@ import {
 import type { EventBus } from "./bus.ts";
 import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
-import type { HarnessAdapter, HarnessEvent, TurnOutcome } from "./harness/types.ts";
+import type { HarnessAdapter, HarnessEvent, SteeringInput, TurnOutcome } from "./harness/types.ts";
 import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
-import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
@@ -176,6 +179,15 @@ interface RunningTurn {
   /** The turn left the feed's context over the compaction budget. */
   overBudget?: boolean;
 }
+
+/** A message that the person sent during an answer, kept until the agent receives it. */
+interface StoredFollowUp extends PendingFollowUp {
+  personId: string;
+  attachmentIds: string[];
+}
+
+/** How many messages a thread can hold while an answer runs. */
+const MAX_FOLLOW_UPS = 10;
 /** How often streamed text is written to the database while an answer runs. */
 const SAVE_INTERVAL_MS = 1000;
 
@@ -191,6 +203,13 @@ export class ChatService {
    * and whether the agent reacted to the person's message during the turn.
    */
   private readonly live = new Map<string, { text: string; activities: Activity[]; reportDraft: boolean; reacted: boolean }>();
+  /**
+   * Messages that the person sent while an answer ran, oldest first, for each thread. Steering
+   * messages join the running answer at its next step. The rest, and steering messages that the
+   * answer ended before taking, are sent one at a time after it ends. They live only in memory,
+   * like the answer that they wait for.
+   */
+  private readonly followUps = new Map<string, StoredFollowUp[]>();
 
   constructor(
     private readonly store: Store,
@@ -335,7 +354,8 @@ export class ChatService {
     const thread = this.visibleThread(id, personId);
     const page = this.pageMessages(id, { limit: MESSAGE_PAGE_SIZE })!;
     const proposals = this.memory ? this.memory.listThreadProposals(id) : [];
-    return { thread: publicThread(thread), ...page, proposals };
+    const followUps = this.publicFollowUps(id);
+    return { thread: publicThread(thread), ...page, proposals, ...(followUps.length ? { followUps } : {}) };
   }
 
   /** One page of a thread's messages: the newest ones, or the ones before the message `before`. */
@@ -426,6 +446,8 @@ export class ChatService {
     const existing = this.visibleThread(id, personId, withOwner);
     if (existing.source === "feed" && !withOwner) throw new ChatError(400, "The feed cannot be deleted.");
     this.requests?.cancelForThread(id, "The conversation was deleted.");
+    // Nothing waiting may start a new answer in a deleted thread.
+    this.followUps.delete(id);
     const run = this.running.get(id);
     if (run) {
       run.controller.abort();
@@ -992,6 +1014,149 @@ export class ChatService {
     return message.id;
   }
 
+  /**
+   * Sends the person's message, or keeps it when the thread's answer is still running. A kept
+   * message steers that answer at its next step, or waits in a queue until the answer ends,
+   * depending on `mode`. Only an answer to the person's own message can be steered. Any other
+   * answer, such as a scheduled run's, keeps steering messages until it ends.
+   */
+  sendFollowUp(
+    threadId: string,
+    rawText: string,
+    rawAttachmentIds: string[],
+    mode: FollowUpMode,
+    personId = DEFAULT_PERSON_ID,
+  ): SendFollowUpResponse {
+    if (!this.running.has(threadId)) return this.send(threadId, rawText, rawAttachmentIds, { personId });
+    const thread = this.visibleThread(threadId, personId);
+    const text = rawText.trim();
+    const attachmentIds = [...new Set(rawAttachmentIds)];
+    if (!text && attachmentIds.length === 0) throw new ChatError(400, "The message is empty.");
+    const pending = this.followUps.get(threadId) ?? [];
+    if (pending.length >= MAX_FOLLOW_UPS) {
+      throw new ChatError(409, `A conversation can hold ${MAX_FOLLOW_UPS} messages while the agent works. Wait for it to take some.`);
+    }
+    const reserved = new Set(pending.flatMap((item) => item.attachmentIds));
+    const attachments = attachmentIds.map((id) => {
+      const item = this.store.getAttachment(id);
+      if (!item || item.threadId !== threadId) throw new ChatError(404, `Attachment "${id}" was not found in this thread.`);
+      if (item.messageId !== null || reserved.has(id)) {
+        throw new ChatError(409, `Attachment "${item.name}" is already attached to a message.`);
+      }
+      return item;
+    });
+    const followUp: StoredFollowUp = {
+      id: crypto.randomUUID(),
+      text,
+      mode,
+      attachmentNames: attachments.map((item) => item.name),
+      createdAt: Date.now(),
+      personId: thread.personId,
+      attachmentIds,
+    };
+    this.followUps.set(threadId, [...pending, followUp]);
+    this.publishFollowUps(threadId, thread.personId);
+    return { followUp: publicFollowUp(followUp) };
+  }
+
+  /** Changes whether a pending follow-up steers the running answer or waits for it to end. */
+  updateFollowUp(threadId: string, followUpId: string, mode: FollowUpMode, personId = DEFAULT_PERSON_ID): PendingFollowUp {
+    const followUp = this.pendingFollowUp(threadId, followUpId, personId);
+    followUp.mode = mode;
+    this.publishFollowUps(threadId, followUp.personId);
+    return publicFollowUp(followUp);
+  }
+
+  /** Takes back a pending follow-up. Its uploads stay pending in the thread. */
+  removeFollowUp(threadId: string, followUpId: string, personId = DEFAULT_PERSON_ID): void {
+    const followUp = this.pendingFollowUp(threadId, followUpId, personId);
+    const rest = (this.followUps.get(threadId) ?? []).filter((item) => item !== followUp);
+    if (rest.length) this.followUps.set(threadId, rest);
+    else this.followUps.delete(threadId);
+    this.publishFollowUps(threadId, followUp.personId);
+  }
+
+  private pendingFollowUp(threadId: string, followUpId: string, personId: string): StoredFollowUp {
+    this.visibleThread(threadId, personId);
+    const followUp = this.followUps.get(threadId)?.find((item) => item.id === followUpId);
+    if (!followUp) throw new ChatError(404, "That message was already sent to the agent.");
+    return followUp;
+  }
+
+  private publicFollowUps(threadId: string): PendingFollowUp[] {
+    return (this.followUps.get(threadId) ?? []).map(publicFollowUp);
+  }
+
+  private publishFollowUps(threadId: string, personId: string): void {
+    this.bus.publish({ type: "thread.followups", threadId, followUps: this.publicFollowUps(threadId) }, personId);
+  }
+
+  /** Removes and returns the thread's steering messages, oldest first. */
+  private takeSteeringFollowUps(threadId: string): StoredFollowUp[] {
+    const pending = this.followUps.get(threadId);
+    const steering = pending?.filter((item) => item.mode === "steer") ?? [];
+    if (!pending || steering.length === 0) return [];
+    const rest = pending.filter((item) => item.mode !== "steer");
+    if (rest.length) this.followUps.set(threadId, rest);
+    else this.followUps.delete(threadId);
+    this.publishFollowUps(threadId, steering[0]!.personId);
+    return steering;
+  }
+
+  /**
+   * Starts the thread's oldest pending follow-up as a new turn once its answer has ended, after
+   * any feed summary that the answer started.
+   */
+  private sendNextFollowUp(threadId: string): void {
+    const pending = this.followUps.get(threadId);
+    if (!pending?.length || this.running.has(threadId)) return;
+    const compaction = this.compacting.get(threadId);
+    if (compaction) {
+      void compaction.catch(() => {}).then(() => this.sendNextFollowUp(threadId));
+      return;
+    }
+    const next = pending.shift()!;
+    if (pending.length === 0) this.followUps.delete(threadId);
+    this.publishFollowUps(threadId, next.personId);
+    try {
+      this.send(threadId, next.text, next.attachmentIds, { personId: next.personId });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.log?.record("error", "turn", `Skishes could not send a waiting message: ${detail}`, { thread: threadId, person: next.personId });
+      this.sendNextFollowUp(threadId);
+    }
+  }
+
+  /**
+   * Saves a steering message in the conversation and copies its uploads into the workspace.
+   * Returns what the running turn adds before its next model request.
+   */
+  private steeringMessage(threadId: string, followUp: StoredFollowUp): { userMessage: Message; steering: SteeringInput } {
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new ChatError(404, "That conversation does not exist.");
+    const agent = this.loadAgent(thread.agentId, thread.personId);
+    if (!agent) throw new ChatError(409, `The agent "${thread.agentId}" no longer exists.`);
+    const attachments = followUp.attachmentIds.flatMap((id) => {
+      const item = this.store.getAttachment(id);
+      return item && item.threadId === threadId && item.messageId === null ? [item] : [];
+    });
+    const workspacePaths = deliverAttachments(this.attachmentsDir, attachments, agent.workspace);
+    let input = followUp.text;
+    const invoked = this.invokedSkills(agent, followUp.text);
+    if (invoked.length) input = `${invokedSkillsNote(invoked, (name) => this.skills!.folder(agent.personId, name))}\n\n${input}`;
+    const note = attachmentsNote(attachments, workspacePaths);
+    if (note) input = input ? `${note}\n\n${input}` : note;
+    const userMessage = this.store.addUserMessage(threadId, followUp.text, attachments);
+    return {
+      userMessage,
+      steering: {
+        input,
+        sentAt: sentAtNote(new Date(userMessage.createdAt)),
+        imageIds: attachments.filter((item) => isModelImage(item.mimeType)).map((item) => item.id),
+      },
+    };
+  }
+
   send(
     threadId: string,
     rawText: string,
@@ -1054,13 +1219,8 @@ export class ChatService {
     let promptText = text;
     const invoked = this.invokedSkills(agent, text);
     if (invoked.length) promptText = `${invokedSkillsNote(invoked, (name) => this.skills!.folder(agent.personId, name))}\n\n${promptText}`;
-    if (workspacePaths.length) {
-      const files = pendingAttachments.map((item, i) =>
-        `${workspacePaths[i]} (${item.mimeType}, ${formatBytes(item.sizeBytes)})`
-      );
-      const note = `[Skishes: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
-      promptText = promptText ? `${note}\n\n${promptText}` : note;
-    }
+    const filesNote = attachmentsNote(pendingAttachments, workspacePaths);
+    if (filesNote) promptText = promptText ? `${filesNote}\n\n${promptText}` : filesNote;
     if (options.voiceCallId) promptText = `${VOICE_CALL_NOTE}\n\n${promptText}`;
     // The agent hears about the person's new reactions with their next message. Read them before it is saved.
     const reactions = this.store.reactionsSinceLastMessage(threadId);
@@ -1276,6 +1436,8 @@ export class ChatService {
       ...(seedHistory ? { seedHistory } : {}),
       imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
       message: assistantMessage,
+      // Only an answer to the person's own typed message takes their steering.
+      steerable: trigger === "chat" && !options.delegation && !options.voiceCallId,
       signal: controller.signal,
     })
       .finally(() => {
@@ -1286,6 +1448,7 @@ export class ChatService {
         if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
+        this.sendNextFollowUp(threadId);
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
@@ -1338,6 +1501,7 @@ export class ChatService {
   /** Stops every running answer and waits for them to end. */
   async stopAll(): Promise<void> {
     this.requests?.cancelAll("Skishes is shutting down.");
+    this.followUps.clear();
     for (const run of this.running.values()) run.controller.abort();
     this.closing.abort();
     await this.idle();
@@ -1373,16 +1537,20 @@ export class ChatService {
     seedHistory?: readonly unknown[];
     imageIds: string[];
     message: Message;
+    /** Whether the person's steering messages may join this turn. */
+    steerable: boolean;
     signal: AbortSignal;
   }): Promise<void> {
-    const { personId, threadId, message } = input;
+    const { personId, threadId } = input;
+    // A steering message closes the answer so far, and the turn goes on in a new one.
+    let message = input.message;
     let text = "";
-    const activities: Activity[] = [];
+    let activities: Activity[] = [];
     let firstTokenAt: number | null = null;
     let firstActivityAt: number | null = null;
     let activeSessionId = input.sessionId;
     let lastSave = Date.now();
-    const live = { text, activities, reportDraft: input.reportDraft, reacted: false };
+    let live = { text, activities, reportDraft: input.reportDraft, reacted: false };
     this.live.set(message.id, live);
 
     const save = () => {
@@ -1441,6 +1609,58 @@ export class ChatService {
       signal: input.signal,
       ...input.surface,
     };
+    const partMeta = (now: number): StoredMessageMeta => ({
+      durationMs: Math.max(0, now - message.createdAt),
+      ...(firstTokenAt !== null ? { firstTokenMs: Math.max(0, firstTokenAt - message.createdAt) } : {}),
+      ...(firstActivityAt !== null ? { firstActivityMs: Math.max(0, firstActivityAt - message.createdAt) } : {}),
+      stepCount: activities.length,
+    });
+
+    const takeSteering = (): SteeringInput[] => {
+      if (!input.steerable || input.signal.aborted) return [];
+      const taken = this.takeSteeringFollowUps(threadId);
+      const saved = taken.flatMap((followUp) => {
+        try {
+          return [this.steeringMessage(threadId, followUp)];
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          this.log?.record("error", "turn", `Skishes could not add a steering message: ${detail}`, { thread: threadId, person: personId });
+          return [];
+        }
+      });
+      if (saved.length === 0) return [];
+      const now = Date.now();
+      // Every step has ended by now, because the loop asks between model requests.
+      this.live.delete(message.id);
+      const closed = this.store.updateMessage(message.id, {
+        text,
+        activities,
+        status: "complete",
+        meta: partMeta(now),
+        completedAt: now,
+      });
+      const next = this.store.addMessage({
+        threadId,
+        role: "assistant",
+        text: "",
+        status: "streaming",
+        harness: input.harnessId,
+        model: input.model,
+      });
+      if (closed) this.bus.publish({ type: "message.completed", message: closed, notify: false }, personId);
+      for (const { userMessage } of saved) this.bus.publish({ type: "message.created", message: userMessage }, personId);
+      this.bus.publish({ type: "message.created", message: next }, personId);
+      message = next;
+      run.messageId = next.id;
+      text = "";
+      activities = [];
+      firstTokenAt = null;
+      firstActivityAt = null;
+      live = { text, activities, reportDraft: input.reportDraft, reacted: live.reacted };
+      this.live.set(message.id, live);
+      return saved.map(({ steering }) => steering);
+    };
+
     let outcome: TurnOutcome;
     try {
       const skishesTools = this.getSkishesTools?.().forTurn(run);
@@ -1475,6 +1695,7 @@ export class ChatService {
             ...(input.inputWithHistory ? { inputWithHistory: input.inputWithHistory } : {}),
             ...(input.seedHistory ? { seedHistory: input.seedHistory } : {}),
             ...(contextCue ? { contextCue } : {}),
+            ...(input.steerable ? { takeSteering } : {}),
             signal: input.signal,
             emit,
           })
@@ -1503,11 +1724,8 @@ export class ChatService {
       report?.sessionAction ??
       (input.sessionId ? "resumed" : input.inputWithHistory || input.seedHistory ? "handoff" : "new");
     const meta: StoredMessageMeta = {
-      durationMs: Math.max(0, now - message.createdAt),
-      ...(firstTokenAt !== null ? { firstTokenMs: Math.max(0, firstTokenAt - message.createdAt) } : {}),
-      ...(firstActivityAt !== null ? { firstActivityMs: Math.max(0, firstActivityAt - message.createdAt) } : {}),
+      ...partMeta(now),
       ...(report?.apiDurationMs !== undefined ? { apiDurationMs: report.apiDurationMs } : {}),
-      stepCount: activities.length,
       sessionAction,
       effort: input.effort,
       fast: input.fast,
@@ -1570,6 +1788,17 @@ export class ChatService {
     }
     this.apps?.snapshot({ id: input.agentId, personId, workspace: input.cwd }, input.appNote);
   }
+}
+
+function publicFollowUp({ personId: _personId, attachmentIds: _attachmentIds, ...followUp }: StoredFollowUp): PendingFollowUp {
+  return { ...followUp, attachmentNames: [...followUp.attachmentNames] };
+}
+
+/** Tells the agent where the person's uploads were saved in its workspace, or returns null when there are none. */
+function attachmentsNote(attachments: readonly StoredAttachment[], workspacePaths: readonly string[]): string | null {
+  if (workspacePaths.length === 0) return null;
+  const files = attachments.map((item, i) => `${workspacePaths[i]} (${item.mimeType}, ${formatBytes(item.sizeBytes)})`);
+  return `[Skishes: the person attached ${files.length === 1 ? "this file" : "these files"}, saved in your workspace: ${files.join(", ")}]`;
 }
 
 /** Adds an activity or replaces the one with the same ID, keeping its start time. */

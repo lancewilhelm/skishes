@@ -3,15 +3,67 @@ import {
   COMPACTION_PERCENT_RANGE,
   type CompactionSettings,
   type CompactionSettingsPatch,
+  type FollowUpMode,
   type TitleSettings,
   type TitleSettingsPatch,
 } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, loadHarnesses, loadModels, useHarnesses, useStore } from "../store.ts";
+import { api, loadHarnesses, loadModels, updatePreferences, useHarnesses, useStore } from "../store.ts";
 import { Switch } from "./ConnectionsPane.tsx";
 
-/** Settings → Conversations, which only the host owner sees. */
-export function ConversationsPane() {
+/**
+ * Settings → Conversations. Everyone chooses what their messages do during an answer. Only the
+ * host owner sees feed compaction and thread titles, which apply to the whole host.
+ */
+export function ConversationsPane({ isOwner }: { isOwner: boolean }) {
+  return (
+    <div className="secrets-pane">
+      <div className="secrets-intro">
+        <h3>Conversations</h3>
+      </div>
+      <FollowUpChoice />
+      {isOwner && <FeedCompaction />}
+      {isOwner && <ThreadTitles />}
+    </div>
+  );
+}
+
+const FOLLOW_UPS: { id: FollowUpMode; label: string; hint: string }[] = [
+  { id: "steer", label: "Steer", hint: "The Skish reads your message at its next step and changes course" },
+  { id: "queue", label: "Queue", hint: "Your message waits, and the Skish answers it after the current answer" },
+];
+
+/** What a message that the person sends during an answer does. */
+function FollowUpChoice() {
+  const followUp = useStore((s) => s.preferences.followUp);
+  return (
+    <section className="follow-up-settings" aria-labelledby="follow-up-settings-heading">
+      <h4 id="follow-up-settings-heading">Messages sent while a Skish works</h4>
+      <div className="theme-options follow-up-options" role="radiogroup" aria-label="Messages sent while a Skish works">
+        {FOLLOW_UPS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={followUp === option.id}
+            className={`theme-option${followUp === option.id ? " selected" : ""}`}
+            onClick={() => void updatePreferences({ followUp: option.id })}
+          >
+            <span className="theme-label">{option.label}</span>
+            <span className="theme-hint">{option.hint}</span>
+          </button>
+        ))}
+      </div>
+      <p className="field-note">
+        Waiting messages show above the message box, where you can switch one or take it back. When you stop an answer,
+        Skishes sends the next waiting message right away. This choice syncs across your devices.
+      </p>
+    </section>
+  );
+}
+
+/** When Skishes summarizes a long feed. */
+function FeedCompaction() {
   const [settings, setSettings] = useState<CompactionSettings | null>(null);
   const [percent, setPercent] = useState("");
   const [fallback, setFallback] = useState("");
@@ -51,15 +103,13 @@ export function ConversationsPane() {
   const changed = settings !== null && (percent !== String(settings.percent) || fallback !== String(settings.fallbackTokens));
 
   return (
-    <div className="secrets-pane">
-      <div className="secrets-intro">
-        <h3>Conversations</h3>
-        <p className="field-note">
+    <section className="compaction-settings" aria-labelledby="compaction-settings-heading">
+      <h4 id="compaction-settings-heading">Long feeds</h4>
+      <p className="field-note">
           When a feed reaches its context budget, Skishes can write a summary. The next reply uses that summary and the
           most recent messages. Every message stays in the feed. The model picker shows the last reply's context
           usage when the provider reports it.
-        </p>
-      </div>
+      </p>
 
       {error && (
         <p className="secret-error" role="alert">
@@ -123,9 +173,7 @@ export function ConversationsPane() {
           </form>
         </>
       )}
-
-      <ThreadTitles />
-    </div>
+    </section>
   );
 }
 

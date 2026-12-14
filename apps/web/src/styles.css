@@ -9011,3 +9011,112 @@ dl.access-rows dd {
   gap: 6px;
   text-decoration: none;
 }
+
+/* During an answer with a message typed, Stop steps back beside Send. */
+.composer-button.stop.beside {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Messages sent during an answer wait in a short list above the composer. */
+.follow-ups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.follow-up {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 6px 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13.5px;
+}
+
+.follow-up-mode {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.follow-up-mode.steer {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.follow-up-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-up-files {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.follow-up-switch {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.follow-up-remove {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.follow-up-switch:hover,
+.follow-up-remove:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.follow-up-settings .follow-up-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 10px 0 4px;
+}
+
+.follow-up-settings h4,
+.compaction-settings h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.compaction-settings {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 760px) {
+  .follow-up-settings .follow-up-options {
+    grid-template-columns: 1fr;
+  }
+}
