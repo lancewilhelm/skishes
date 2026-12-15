@@ -10,6 +10,7 @@ import {
   ProviderHttpError,
 } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
+import { ExaWeb } from "../src/harness/chatgpt/exa.ts";
 import { describeCall } from "../src/harness/chatgpt/tools.ts";
 import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
@@ -59,7 +60,7 @@ function setup(
     refresh_token: "refresh-1",
     id_token: jwt({ email: "sam@example.com" }),
   },
-  options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void> } = {},
+  options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void>; web?: ExaWeb } = {},
 ) {
   const dir = tempHome();
   const file = join(dir, "auth", "chatgpt.json");
@@ -77,6 +78,7 @@ function setup(
     fetch: openai.fetch,
     sandbox: TEST_SCRIPT_RUNNER,
     ...(options.sleep ? { sleep: options.sleep } : {}),
+    ...(options.web ? { web: options.web } : {}),
   });
   return { adapter, auth, store, file, dir, calls: openai.calls };
 }
@@ -1191,6 +1193,31 @@ describe("Skishes' agent loop tools", () => {
     expect(await reactOnly.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
     expect(reacted).toEqual(["👍"]);
     expect(reactOnly.calls).toHaveLength(2);
+  });
+
+  test("records that a turn read the web, so that its memory changes become proposals", async () => {
+    const web = new ExaWeb({
+      fetch: Object.assign(
+        async () => Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Title: Library hours\nURL: https://library.example/hours" }] } }),
+        { preconnect: fetch.preconnect },
+      ),
+    });
+    const searched = setup(
+      { "/backend-api/codex/responses": (_body, n) => sse(n === 1 ? callTool("web_search", { query: "library hours" }) : answer("It closes at 1 PM.")) },
+      undefined,
+      { sleep: async () => {}, web },
+    );
+    const marked: string[] = [];
+    const req = turn({
+      skishesTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+        list: () => [],
+        call: async () => ({ kind: "success", data: {} }),
+        markOutsideContent: (kind) => marked.push(kind),
+      },
+    });
+    expect(await searched.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
+    expect(marked).toEqual(["web"]);
   });
 
   test("loads rarely used tools on request and runs them through use_tool or by name", async () => {

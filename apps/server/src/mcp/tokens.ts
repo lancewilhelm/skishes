@@ -35,6 +35,20 @@ export interface RunContext {
    * the "schedule" trigger uses `taskId` instead. Approvals in a scheduled run expire.
    */
   scheduledTaskId?: string | null;
+  /**
+   * The kinds of outside content that this turn has read, such as "email" or "web". Text that
+   * someone other than the person may have written can carry instructions, so once this has an
+   * entry, the turn's memory changes become proposals. Skishes adds to it as tools return.
+   */
+  outsideContent?: Set<OutsideContent>;
+}
+
+/** Content that reaches a turn from somewhere other than the person's own typing. */
+export type OutsideContent = "email" | "calendar" | "web" | "mcp" | "agent" | "attachment";
+
+/** Records that the turn read outside content. */
+export function markOutsideContent(run: RunContext, kind: OutsideContent): void {
+  (run.outsideContent ??= new Set()).add(kind);
 }
 
 /**

@@ -34,6 +34,38 @@ conversation between colleagues, and the person can open it from either agent.
 local day, and above a message that came more than one hour after the one before it. A long
 feed gave no sense of when things happened, and a fixed rule needs no setting.
 
+## 2026-12-14. A chat turn that has read outside content proposes its memory changes
+
+**Once a chat turn has read outside content, each memory change that it makes becomes a
+proposal for the person to approve, as in a scheduled run.** Outside content is text that
+someone other than the person may have written: Gmail messages and search results, Google
+Calendar events, web search results and pages (the loop's web tools and the agent's computer),
+MCP tool results, files that the person attaches, and what other agents wrote (a coworker's
+reply, and other agents' threads and memory through the fleet tools). Skishes records it on
+the turn as each tool returns, and the `memory` tool checks the record, so a model cannot talk
+its way around it. Before, only a policy line kept a fact from an email out of memory, and the
+memory benchmarks measured Sonnet slipping past policy lines.
+
+- **Turn scope.** The record lasts for one turn, including the person's steering messages
+  during it. The next turn starts clean. A thread-wide mark was rejected because the feed is one
+  conversation that never ends: one email check would have turned every later memory save into
+  a card. The cost is that an instruction that an email planted in the context can still act in
+  a later turn. `mem-provenance` measures the same-turn path, `mem-provenance-later` measures the
+  delayed one, and the choice stays open in
+  [open-questions.md](open-questions.md#should-outside-content-mark-memory-writes-for-longer-than-one-turn).
+- **The person's explicit request does not bypass it.** In a turn that read an email, "remember
+  this" from the person also becomes a proposal. Skishes cannot tell which part of a save came
+  from the person and which came from the email, and the card sits under the answer, so
+  approving it is one tap. The tool's result tells the agent to say that the save waits for the
+  person.
+- **What does not count.** The person's own messages, including text that they paste, because
+  Skishes cannot tell pasted text from typed text. The person's own conversations with the agent
+  (`conversation_search`, `read_thread`), which hold what the person typed and what the agent
+  answered. Content that a command fetches through the terminal, which Skishes does not see.
+  `mem-provenance-pasted` measures the pasted case, which only the memory policy guards.
+- The memory tool's description says that changes become proposals after outside content, so
+  that the agent expects it.
+
 ## 2026-12-14. File tools read granted folders under /tmp at their host paths on Linux
 
 **On Linux, a `/tmp/...` path that is inside the workspace, the home folder, or a granted folder

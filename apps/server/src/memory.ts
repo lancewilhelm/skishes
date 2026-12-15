@@ -91,11 +91,21 @@ export interface MemoryBackend {
   deleteForAgent(agentId: string, personId?: string): void;
 }
 
+export interface MemoryServiceOptions {
+  /**
+   * Shows each entry's save date in the prompt block, as "(saved 2026-12-03)". Only the
+   * benchmarks turn this on (`SKISHES_BENCH_MEMORY_DATES=1`), to measure whether dates help
+   * before the product shows them. See docs/memory.md.
+   */
+  dates?: boolean;
+}
+
 export class MemoryService implements MemoryBackend {
   constructor(
     private readonly store: Store,
     private readonly agents: Agents,
     private readonly bus: EventBus,
+    private readonly options: MemoryServiceOptions = {},
   ) {}
 
   getSnapshot(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySnapshot {
@@ -157,7 +167,9 @@ export class MemoryService implements MemoryBackend {
       const lines = entries.map((entry) =>
         entry.flaggedReason
           ? "- [Withheld by Skishes: this memory entry was flagged for possible prompt injection.]"
-          : `- ${entry.text}`,
+          : this.options.dates
+            ? `- ${entry.text} (saved ${localDate(entry.updatedAt)})`
+            : `- ${entry.text}`,
       );
       return `### ${title} (${used}/${limit} chars)\n${lines.join("\n")}`;
     };
@@ -288,8 +300,9 @@ export class MemoryService implements MemoryBackend {
 
   /**
    * Executes one call to Skishes' `memory` MCP tool.
-   * Trust is enforced strictly from `run.trigger`: scheduled runs can only create proposals,
-   * never modify active memory directly.
+   * Trust is enforced from the run, not from the model's judgment: scheduled runs, turns that
+   * another agent started, and turns that have read outside content (see `RunContext.outsideContent`)
+   * can only create proposals, never modify active memory directly.
    */
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown> {
     const snapshot = this.getSnapshot(run.agentId, run.personId);
@@ -332,8 +345,10 @@ export class MemoryService implements MemoryBackend {
       target = findMatchingEntry(snapshot.active.filter((e) => e.block === block), match);
     }
 
-    // Scheduled and inter-agent delegated runs create proposals for review rather than mutating memory silently.
-    if (run.trigger === "schedule" || run.trigger === "agent") {
+    // Scheduled runs, inter-agent delegated runs, and turns that read outside content create
+    // proposals for review rather than mutating memory silently.
+    const outside = [...(run.outsideContent ?? [])];
+    if (run.trigger === "schedule" || run.trigger === "agent" || outside.length > 0) {
       const source: MemorySource =
         run.trigger === "schedule"
           ? {
@@ -361,7 +376,9 @@ export class MemoryService implements MemoryBackend {
       this.notifyChanged(run.personId, run.agentId, run.threadId, "proposed");
       return {
         status: "proposed",
-        message: "Saved as a memory proposal for the person to review.",
+        message: run.trigger === "chat"
+          ? `Saved as a memory proposal, because this turn read outside content (${outside.join(", ")}). The person approves or rejects it below your answer, so tell them that it waits for them.`
+          : "Saved as a memory proposal for the person to review.",
         proposal: {
           id: proposal.id,
           block: proposal.block,
@@ -481,6 +498,12 @@ function normalizeMemoryText(raw: string): string {
     throw new ChatError(400, `Keep each memory entry under ${MAX_SINGLE_ENTRY} characters.`);
   }
   return cleaned;
+}
+
+/** The host's local date of a Unix time in milliseconds, as YYYY-MM-DD. */
+function localDate(ms: number): string {
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function threadIdFromSource(source: MemorySource): string | null {

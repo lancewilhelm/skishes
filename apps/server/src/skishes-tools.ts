@@ -83,7 +83,7 @@ import {
   type McpElicitationResult,
   type McpElicitationValue,
 } from "./mcp/elicitation.ts";
-import { isScriptRun, type RunContext } from "./mcp/tokens.ts";
+import { isScriptRun, markOutsideContent, type OutsideContent, type RunContext } from "./mcp/tokens.ts";
 
 interface ToolDefinition {
   name: string;
@@ -462,7 +462,7 @@ const SKISHES_TOOLS = [
   {
     name: "memory",
     description:
-      'Manage this agent\'s memory across conversations, in two small blocks: "profile" about the person (preferences, routines, people, places) and "notes" for yourself (how tasks are done, where things live, lessons learned). In scheduled runs, changes become proposals for the person to review.',
+      'Manage this agent\'s memory across conversations, in two small blocks: "profile" about the person (preferences, routines, people, places) and "notes" for yourself (how tasks are done, where things live, lessons learned). In scheduled runs, and after you read outside content such as email, calendar events, web pages, files, or another agent\'s reply, changes become proposals for the person to review.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["action"], {
       action: {
@@ -1108,6 +1108,32 @@ function mcpGroups(connections: Array<{ id: string; name: string }>): Map<string
   return groups;
 }
 
+/**
+ * The tools whose results carry text that someone other than the person may have written, by the
+ * kind of content. Reading any of them turns the rest of the turn's memory changes into proposals.
+ * The person's own conversations with this agent (conversation_search, read_thread) are not on the
+ * list: they hold what the person typed and what this agent answered. Other agents' threads and
+ * memory are, because they hold what other runs read.
+ */
+const OUTSIDE_CONTENT_TOOLS: Readonly<Record<string, OutsideContent>> = {
+  gmail_search: "email",
+  gmail_get_message: "email",
+  gmail_get_thread: "email",
+  calendar_list_events: "calendar",
+  calendar_get_event: "calendar",
+  computer: "web",
+  message_agent: "agent",
+  fleet_read_thread: "agent",
+  fleet_search_conversations: "agent",
+  fleet_get_memory: "agent",
+};
+
+/** The kind of outside content that a tool's result carries, or null for a tool whose result does not. */
+export function outsideContentOf(name: string): OutsideContent | null {
+  if (name.startsWith(MCP_TOOL_PREFIX)) return "mcp";
+  return OUTSIDE_CONTENT_TOOLS[RENAMED_TOOLS[name] ?? name] ?? null;
+}
+
 /** How many MCP calls with an unknown outcome Skishes remembers, to warn on their next approval. */
 const MAX_UNKNOWN_OUTCOMES = 200;
 
@@ -1133,6 +1159,8 @@ export class SkishesTools {
       list: () => this.list(run),
       call: (name: string, args: ToolArguments) => this.call(run, name, args),
       prepareActivity: (name: string, args: ToolArguments) => this.prepareActivity(run, name, args),
+      /** Records outside content that the harness itself fetched, such as a web page. */
+      markOutsideContent: (kind: OutsideContent) => markOutsideContent(run, kind),
     };
   }
 
@@ -1207,6 +1235,14 @@ export class SkishesTools {
   }
 
   async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
+    const result = await this.dispatch(run, requestedName, args);
+    const outside = outsideContentOf(requestedName);
+    // An MCP server's error can carry its own text too, so any answer from one counts.
+    if (outside && (result.kind === "success" || outside === "mcp")) markOutsideContent(run, outside);
+    return result;
+  }
+
+  private async dispatch(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
     try {
       if (requestedName.startsWith(MCP_TOOL_PREFIX) && this.deps.mcpConnections) {
         return await this.handleMcpCall(run, this.deps.mcpConnections, requestedName, args);

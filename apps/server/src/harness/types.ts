@@ -64,8 +64,9 @@ export interface TurnRequest {
   /** When the person sent this turn's message, as a line that goes with the message. */
   sentAt?: string;
   /** In-process Skishes tools scoped to this turn. */
-  skishesTools?: Omit<ReturnType<SkishesTools["forTurn"]>, "prepareActivity"> & {
+  skishesTools?: Omit<ReturnType<SkishesTools["forTurn"]>, "prepareActivity" | "markOutsideContent"> & {
     prepareActivity?: ReturnType<SkishesTools["forTurn"]>["prepareActivity"];
+    markOutsideContent?: ReturnType<SkishesTools["forTurn"]>["markOutsideContent"];
   };
   /** Image uploads in this message and a lookup scoped to this conversation. */
   images?: {
