@@ -96,8 +96,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
       ) : (
         <>
           <p className="tasks-intro">
-            Files kept in <code>~/.skishes/agents/{agent.id}/workspace/</code> across runs (outputs, state, notes, and
-            scripts).
+            Files that {agent.name} keeps in its workspace across runs (outputs, state, notes, and scripts).
           </p>
           <WorkspaceBrowser agent={agent} query={query} reload={workspaceReload} onClearQuery={() => setQuery("")} />
         </>
