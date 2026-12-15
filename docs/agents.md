@@ -397,10 +397,26 @@ in the web app. Answering in either place settles both, and the bot's card chang
 "Approved" or "Rejected". A request for a secret still needs the web app, and the bot says
 so.
 
+Memory proposals reach the bot in the same way. When an answer in a bot conversation proposes a
+memory change, for example because the agent read an email first, a card follows the answer
+for each proposal. The card names the block (About you or Skish notes), says whether the change
+adds, replaces, or removes an entry, and quotes the text, with **Approve** and **Reject**
+buttons. A replacement also quotes the entry that it replaces. A very long entry is cut short on
+the card, and the web app shows all of it. Answering on the bot or in the web app settles both,
+and the bot's card changes to "Saved" or "Not saved". To edit the text before you save it, use
+the web app. One answer shows at most five cards, and a line after them says how many more wait
+in Skishes. A reply to a card continues the answer's thread.
+
+A card that Skishes posted before the host restarted still works: a press answers the proposal
+and changes that card. A proposal that a turn makes in the web app, even in a thread that
+started on a bot, shows only in the web app.
+
 **Send scheduled task results to Discord** (or Slack) also sends each of the agent's finished
 scheduled tasks to the bot's direct message. It is off by default, because Skishes stays quiet
 until you ask. On Discord, reply to the result to continue its thread. On Slack, reply in its
-thread. You can reply as soon as the result appears.
+thread. You can reply as soon as the result appears. The run's memory proposals follow the
+result as cards, like those above. A run that ends quietly, with nothing to report, sends no
+result, so its proposals show only in the web app.
 
 ## Creating and editing agents
 

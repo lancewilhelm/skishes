@@ -333,7 +333,20 @@ export class FakeDiscord extends FakeService {
     const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as any) : {};
     switch (action) {
       case "dm":
-        return Response.json(this.sendDm(String(body.userId), String(body.content), body.replyTo ? { replyTo: String(body.replyTo) } : {}));
+        return Response.json(
+          this.sendDm(String(body.userId), String(body.content), {
+            ...(body.replyTo ? { replyTo: String(body.replyTo) } : {}),
+            ...(body.attachment
+              ? {
+                  attachment: {
+                    name: String(body.attachment.name),
+                    type: String(body.attachment.type),
+                    bytes: Uint8Array.from(atob(String(body.attachment.base64)), (c) => c.charCodeAt(0)),
+                  },
+                }
+              : {}),
+          }),
+        );
       case "press":
         return Response.json({ interactionId: this.pressButton(String(body.userId), String(body.messageId), String(body.customId)) });
       case "command":

@@ -96,8 +96,11 @@ message, so a natural question such as "what degree did I graduate with" found n
 3. **Runs and turns that read outside content can only propose.** A scheduled run, a turn that
    another agent started, and a chat turn that has read outside content cannot change memory
    directly. Their changes become proposals, and the person approves, edits, or rejects them
-   on a card under the answer, or under the run's card in the feed. Skishes enforces this in
-   the tool, based on the run, not on the model's judgment. See [Outside content](#outside-content).
+   on a card under the answer, or under the run's card in the feed. When the answer went to a
+   Discord or Slack bot, or the run's result did, the bot shows a card with **Approve** and
+   **Reject** too, and answering in either place settles both. See
+   [Approvals and scheduled results](agents.md#approvals-and-scheduled-results). Skishes enforces
+   this in the tool, based on the run, not on the model's judgment. See [Outside content](#outside-content).
 4. **People edit directly** in the agent's memory view in the web app, or with
    `skishes memory`.
 5. **Entries are checked before they reach the instructions.** Like Hermes, Skishes scans
@@ -138,7 +141,7 @@ These do not count:
 
 The person's explicit "remember this" in the same turn as an email also becomes a proposal,
 because Skishes cannot tell which part of the save came from the person. The card sits under the
-answer, so approving it is one tap. Why the record lasts one turn and not the whole thread is in
+answer, in the web app and on a Discord or Slack bot, so approving it is one tap. Why the record lasts one turn and not the whole thread is in
 the [2026-12-14 decision](decisions.md#2026-12-14-a-chat-turn-that-has-read-outside-content-proposes-its-memory-changes).
 
 ## Storage
@@ -174,6 +177,8 @@ This section records where memory work stands as of 2026-12-10. The measurements
   runs that read outside content, the injection scan, and the Memory panel and CLI.
 - Proposals for chat turns that read outside content (2026-12-14). Before, only the policy line
   kept a fact from an email out of memory in a chat. See [Outside content](#outside-content).
+- Memory cards on Discord and Slack (2026-12-15). A proposal from a bot conversation, or from a
+  scheduled run whose result goes to a bot, shows a card there with Approve and Reject.
 - `conversation_search` matches any word with stemming (2026-12-08). On a 60-question
   LongMemEval-S sample with gpt-6.1-terra, recall went from 73% to 83%.
 - A memory policy in the built-in instructions (2026-12-08). Agents now save lasting facts

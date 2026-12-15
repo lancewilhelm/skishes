@@ -329,6 +329,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     agents,
     chat,
     requests,
+    memory,
     bus,
     discordApiBase: options.discordApiBase ?? null,
     slackApiBase: options.slackApiBase ?? null,

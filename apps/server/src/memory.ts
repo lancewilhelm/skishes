@@ -89,6 +89,17 @@ export interface MemoryBackend {
   rejectProposal(id: string, personId?: string): void;
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown>;
   deleteForAgent(agentId: string, personId?: string): void;
+  /** Calls `listener` each time a proposal is approved, rejected, or deleted, wherever that happens. */
+  onProposalSettled(listener: (settled: ProposalSettled) => void): () => void;
+}
+
+/** A proposal that is no longer waiting: approved (`saved`), or rejected or deleted. */
+export interface ProposalSettled {
+  /** The proposal as it was while it waited. */
+  proposal: MemoryEntry;
+  saved: boolean;
+  /** The text that was saved, which the person may have edited. Null when nothing was saved or an entry was removed. */
+  text: string | null;
 }
 
 export interface MemoryServiceOptions {
@@ -101,6 +112,8 @@ export interface MemoryServiceOptions {
 }
 
 export class MemoryService implements MemoryBackend {
+  private readonly settledListeners = new Set<(settled: ProposalSettled) => void>();
+
   constructor(
     private readonly store: Store,
     private readonly agents: Agents,
@@ -141,6 +154,22 @@ export class MemoryService implements MemoryBackend {
       active,
       proposed,
     };
+  }
+
+  onProposalSettled(listener: (settled: ProposalSettled) => void): () => void {
+    this.settledListeners.add(listener);
+    return () => this.settledListeners.delete(listener);
+  }
+
+  private settled(proposal: StoredMemoryEntry, saved: boolean, text: string | null): void {
+    const event: ProposalSettled = { proposal: decorateMemory(proposal), saved, text };
+    for (const listener of this.settledListeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error("Skishes could not pass on a settled memory proposal:", error);
+      }
+    }
   }
 
   listThreadProposals(threadId: string): MemoryEntry[] {
@@ -231,6 +260,7 @@ export class MemoryService implements MemoryBackend {
     this.store.deleteMemory(id);
     const threadId = current.status === "proposed" ? threadIdFromSource(current.source) : null;
     this.notifyChanged(current.personId, current.agentId, threadId, current.status);
+    if (current.status === "proposed") this.settled(current, false, null);
   }
 
   approveProposal(id: string, edit: ApproveMemoryRequest = {}, personId = DEFAULT_PERSON_ID): MemoryEntry | null {
@@ -248,6 +278,7 @@ export class MemoryService implements MemoryBackend {
       if (proposal.targetId) this.store.deleteMemory(proposal.targetId);
       this.store.deleteMemory(proposal.id);
       this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
+      this.settled(proposal, true, null);
       return null;
     }
 
@@ -265,6 +296,7 @@ export class MemoryService implements MemoryBackend {
         const updated = this.store.updateMemory(target.id, { block, text })!;
         this.store.deleteMemory(proposal.id);
         this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
+        this.settled(proposal, true, updated.text);
         return decorateMemory(updated);
       }
     }
@@ -279,6 +311,7 @@ export class MemoryService implements MemoryBackend {
       targetId: null,
     })!;
     this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
+    this.settled(proposal, true, promoted.text);
     return decorateMemory(promoted);
   }
 
@@ -290,6 +323,7 @@ export class MemoryService implements MemoryBackend {
     }
     this.store.deleteMemory(proposal.id);
     this.notifyChanged(proposal.personId, proposal.agentId, threadIdFromSource(proposal.source), "proposed");
+    this.settled(proposal, false, null);
   }
 
   deleteForAgent(agentId: string, personId = DEFAULT_PERSON_ID): void {

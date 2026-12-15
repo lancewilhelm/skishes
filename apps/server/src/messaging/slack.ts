@@ -1,4 +1,5 @@
 import {
+  type DecisionSubject,
   FatalConnectionError,
   type FetchLike,
   type InboundFile,
@@ -35,14 +36,15 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
     return this.send(target, text, [markdown(text)]);
   }
 
-  async postApproval(target: ReplyTarget, text: string, requestId: string): Promise<Posted> {
+  async postApproval(target: ReplyTarget, text: string, requestId: string, subject: DecisionSubject = "request"): Promise<Posted> {
+    const prefix = subject === "memory" ? "skishes_memory" : "skishes";
     return this.send(target, text, [
       markdown(text),
       {
         type: "actions",
         elements: [
-          { type: "button", text: { type: "plain_text", text: "Approve" }, style: "primary", action_id: "skishes_approve", value: requestId },
-          { type: "button", text: { type: "plain_text", text: "Reject" }, style: "danger", action_id: "skishes_reject", value: requestId },
+          { type: "button", text: { type: "plain_text", text: "Approve" }, style: "primary", action_id: `${prefix}_approve`, value: requestId },
+          { type: "button", text: { type: "plain_text", text: "Reject" }, style: "danger", action_id: `${prefix}_reject`, value: requestId },
         ],
       },
     ]);
@@ -173,14 +175,18 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
     if (payload?.type !== "block_actions") return;
     const action = Array.isArray(payload.actions) ? payload.actions[0] : null;
     // Cards sent before Staf became Skishes still carry the old action names.
-    const approve = action?.action_id === "skishes_approve" || action?.action_id === "staf_approve";
-    if (!approve && action?.action_id !== "skishes_reject" && action?.action_id !== "staf_reject") return;
+    const match = /^(?:skishes_(memory)_|(?:skishes|staf)_)(approve|reject)$/.exec(String(action?.action_id ?? ""));
+    if (!match) return;
+    const channelId = payload.container?.channel_id ?? payload.channel?.id;
+    const messageTs = payload.container?.message_ts ?? payload.message?.ts;
     this.listener?.event({
       kind: "decision",
       id: `action:${action.action_ts}`,
       userId: String(payload.user?.id ?? ""),
+      subject: match[1] ? "memory" : "request",
       requestId: String(action.value),
-      approve,
+      approve: match[2] === "approve",
+      message: channelId && messageTs ? { channelId: String(channelId), messageId: String(messageTs) } : null,
       // The envelope's acknowledgement already told Slack that the press arrived.
       acknowledge: async () => {},
     });

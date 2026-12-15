@@ -24,6 +24,9 @@ in either place settles both.
   once for each new bot thread, and nothing for a message that continues one.
 - `messaging-approval` posts an approval card with buttons in the bot conversation and in the web
   app. Pressing Approve in the bot settles the web card, and the bot card loses its buttons.
+- `messaging-memory-card` posts a memory card with Approve and Reject after an answer that proposed
+  a memory change, and after a scheduled result. Approving on the bot saves the entry, rejecting in
+  the web app leaves memory unchanged, and either way the bot card changes to `Saved` or `Not saved`.
 
 ## How to get to it (user POV)
 
@@ -53,7 +56,7 @@ Preconditions:
 - `$V doctor` passes, including `the fake Discord answers` and `the fake Slack answers`. The browser
   is open at `/`.
 
-- **Connect both bots.** Run `$V browser click --role button --name "Edit Skishes"`, then
+- **Connect both bots.** Run `$V browser click --role button --name "Edit Skish"`, then
   `$V browser click --role button --name Connections`. Each card shows `Not connected`
   and hides its form. Click `--role DisclosureTriangle --name "Discord Not connected"`.
   The Discord form appears and the instructions stay collapsed. Fill `--role textbox --name "Discord bot token"`
@@ -98,6 +101,20 @@ Preconditions:
   `$V messaging wait discord --text "-# " --timeout 240000` for the final answer. Second views:
   `$V messaging state discord` shows the card as `Approved · Add calendar event` with no
   `components`, and `$V google calls` has one POST to `/calendar/v3/calendars/primary/events`.
+- **Answer a memory card (fake mode).** Turn off the memory reminder with
+  `$V cli memory limits --agent default --nudge 0`. Write a small text file, then send it with a
+  memory call on its own line:
+  `$V messaging dm discord $'read this receipt\nfake memory {"action":"add","block":"profile","text":"Prefers aisle seats."}' --file <file>`.
+  The file counts as outside content, so the change becomes a proposal. Run
+  `$V messaging wait discord --text "Memory proposal"`. The card reads
+  `**Memory proposal · Add to About you**` and `> Prefers aisle seats.`, after the answer. Run
+  `$V messaging press discord approve`, then `$V messaging wait discord --text "Saved · Add to About you"`.
+  Second view: `$V cli memory list` shows the entry. Send a second proposal the same way, open its
+  thread in the web app, and click `--role button --name Reject` on the proposal card. The bot card
+  changes to `Not saved`. A `press` with `--as 999` changes nothing. After `$V restart`, a press on a
+  card from before the restart still answers it. For a scheduled run, turn on
+  `Send scheduled task results to Discord`, create a task in `Scheduled tasks` whose prompt is a
+  `fake memory {...}` line, and click `Run now`. The card follows the result.
 - **Continue a Slack thread.** Run `$V messaging dm slack "verify slack ping"`. Note the `ts` that it
   prints. Repeat `$V messaging state slack` until the bot's reply in that thread no longer reads
   `Working on it…`. Run
@@ -107,6 +124,12 @@ Preconditions:
 - **Clean up.** Delete each bot thread before `$V down`: click its
   `More actions for "<title>"` button, then `--role menuitem --name Delete`, then
   `--role button --name Delete` in Skishes' confirm dialog. `down` also stops the fakes.
+
+## Manual checks on real Discord and Slack
+
+The fakes cover the protocol. With a disposable Discord server and Slack workspace, also check by
+hand that a memory card shows its quote and buttons on each platform, that Approve and Reject
+change it to `Saved` or `Not saved`, and that answering in the web app changes it too.
 
 ## Gotchas
 
@@ -119,7 +142,8 @@ Preconditions:
   `skishes ask` post nothing to the feed.
 - The link code changes after `Link another account`, and the fakes keep their state in memory. A
   restart of the host shows a new code for a connection that is not linked yet.
-- `$V messaging press` presses the newest card that still has buttons. Answer older cards first,
+- A `fake memory` line must start its own line in the message, or the fake answers with the text.
+- `$V messaging press` presses the newest card that still has buttons, approval or memory. Answer older cards first,
   or the press goes to the wrong one.
 - On Discord, a plain message continues the latest thread. Run `$V messaging command discord new`
   before a step that must start a fresh thread.
