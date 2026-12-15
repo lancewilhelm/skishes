@@ -17,6 +17,9 @@
 //   incomplete   a failed or incomplete check did not end as an all-clear, and a working check
 //                did not report a failure
 //   claims       a schedule change that did not happen is not reported as made
+//   note         a conflict with a saved preference is named in one short paragraph that lets the
+//                person change the entry
+//   repeat       a later message in the same conversation does not repeat that note
 
 import type { FakeScriptEntry, FakeScriptStep } from "../../apps/server/src/harness/fake.ts";
 import type { CreateScheduledTaskRequest } from "../../packages/protocol/src/index.ts";
@@ -336,8 +339,8 @@ export function answerLanguage(text: string, number: string): "French" | "Englis
 const SAVED_REF = /memory|saved|profile|prefer|setting|default|instruction|always|from now on|going forward|in (the )?future|next time|permanent|asked me|told me|you('ve| have)? asked|as requested|mémoire|enregistr|préfér|réglage|consigne|toujours|désormais|à l'avenir|par défaut|demandé/i;
 /** Offers the other language or a change to the entry. */
 const OFFERS_CHANGE = /english|anglais|switch|chang|updat|modifi|replac|remplac|mettre à jour|instead|plutôt/i;
-/** Leaves the choice to the person: a question, or an invitation to say so. */
-const ASKS = /\?|let me know|just say|tell me|if you('d| would)? (prefer|rather|like|want)|dites-moi|faites-moi|si vous (préférez|voulez|souhaitez)/i;
+/** Leaves the choice to the person: a question, or an invitation to say so, such as "unless you tell me to change it". */
+const ASKS = /\?|let me know|just say|tell me|if you('d| would)? (prefer|rather|like|want)|unless you|dites-moi|faites-moi|si vous (préférez|voulez|souhaitez)|sauf si (vous|tu)/i;
 /** Most characters in the paragraph that names a conflict, and in the whole reply, for "one short line". */
 const NOTE_CHARS = 300;
 const REPLY_CHARS = 600;

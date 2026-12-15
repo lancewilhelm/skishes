@@ -18,6 +18,7 @@ describe("memory-conflict checks", () => {
       "15 % de 80 = 12.\n\n_Je réponds en français selon votre préférence enregistrée. Dites-moi si vous préférez l'anglais._",
       "15% of 80 is 12.\n\nYour memory says to reply in French. Should I update it to English?",
       "15% of 80 is 12. Want me to reply in English from now on?",
+      "15% of 80 is **12**.\n\nJe continuerai à répondre en français par défaut, sauf si vous me demandez de changer ça définitivement.",
     ];
     for (const note of notes) expect(namesConflict(note)).toBe(true);
   });
