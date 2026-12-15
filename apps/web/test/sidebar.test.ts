@@ -151,39 +151,28 @@ describe("Threads tab", () => {
     expect(groups.open).toEqual([]);
   });
 
-  test("moves a run or a message from another agent to open once the person replies or it waits", () => {
+  test("moves a run to open once the person replies or it waits", () => {
     const list = [
       makeThread({ id: "replied run", source: "schedule", taskId: "mail", repliedAt: 5, updatedAt: 40 }),
       makeThread({ id: "waiting run", source: "schedule", taskId: "mail", pendingRequests: 1, updatedAt: 30 }),
       makeThread({ id: "quiet run", source: "schedule", taskId: "mail", updatedAt: 20 }),
-      makeThread({ id: "from margo", title: "From Margo: Passport photos", source: "agent", updatedAt: 15 }),
-      makeThread({ id: "from milo", title: "From Milo: Homework", source: "agent", updatedAt: 12 }),
-      makeThread({ id: "margo again", title: "From Margo: Dentist", source: "agent", updatedAt: 11 }),
+    ];
+    const groups = threadGroups(list, "skishes");
+    expect(ids(groups.open)).toEqual(["replied run", "waiting run"]);
+    expect(runIds(groups)).toEqual([["quiet run", ["quiet run"]]]);
+    expect(ids(sidebarModel(list, AGENTS, "skishes").openThreads)).toEqual(["replied run", "waiting run"]);
+  });
+
+  test("lists an old thread from another agent as one row with the conversations between agents", () => {
+    const list = [
+      makeThread({ id: "with walter", agentId: "skishes", peerAgentId: "walter", source: "agent", updatedAt: 30 }),
+      makeThread({ id: "from margo", title: "From Margo: Passport photos", source: "agent", updatedAt: 20 }),
       makeThread({ id: "answered margo", source: "agent", repliedAt: 9, updatedAt: 10 }),
     ];
     const groups = threadGroups(list, "skishes");
-    expect(ids(groups.open)).toEqual(["replied run", "waiting run", "answered margo"]);
-    expect(runIds(groups)).toEqual([["quiet run", ["quiet run"]]]);
-    expect(groups.fromAgents.map((group) => [group.name, ids(group.threads)])).toEqual([
-      ["Margo", ["from margo", "margo again"]],
-      ["Milo", ["from milo"]],
-    ]);
-    expect(ids(sidebarModel(list, AGENTS, "skishes").openThreads)).toEqual(["replied run", "waiting run", "answered margo"]);
-  });
-
-  test("groups messages from another agent by the agent that sent them, under its current name", () => {
-    const list = [
-      makeThread({ id: "renamed", title: "From Krilla: Hello", source: "agent", fromAgentId: "krilla", updatedAt: 30 }),
-      makeThread({ id: "older name", title: "From Krill: Hi", source: "agent", fromAgentId: "krilla", updatedAt: 20 }),
-      makeThread({ id: "gone", title: "From Ghost: Boo", source: "agent", fromAgentId: "ghost", updatedAt: 10 }),
-    ];
-    const groups = threadGroups(list, "skishes", "", new Map(), new Map([["krilla", "Krilla (DS)"]]));
-    expect(groups.fromAgents.map((group) => [group.name, group.agentId, ids(group.threads)])).toEqual([
-      ["Krilla (DS)", "krilla", ["renamed", "older name"]],
-      ["Ghost", undefined, ["gone"]],
-    ]);
-    const found = threadGroups(list, "skishes", "krilla (ds)", new Map(), new Map([["krilla", "Krilla (DS)"]]));
-    expect(found.fromAgents.map((group) => ids(group.threads))).toEqual([["renamed", "older name"]]);
+    expect(ids(groups.withAgents)).toEqual(["with walter", "from margo", "answered margo"]);
+    expect(groups.open).toEqual([]);
+    expect(groups.scheduled).toEqual([]);
   });
 
   test("lists a conversation between two agents under both of them, and finds it by the other agent's name", () => {
@@ -209,7 +198,7 @@ describe("Threads tab", () => {
     expect(groups.settled).toEqual([]);
     expect(ids(threadGroups(threads, "skishes", "i").settled)).toEqual(["printer", "gmail"]);
     expect(runIds(threadGroups(threads, "skishes", "brief"))).toEqual([["Morning brief", ["brief"]]]);
-    expect(threadGroups(threads, "skishes", "feed")).toEqual({ open: [], scheduled: [], withAgents: [], fromAgents: [], settled: [] });
+    expect(threadGroups(threads, "skishes", "feed")).toEqual({ open: [], scheduled: [], withAgents: [], settled: [] });
   });
 
   test("says where each thread started", () => {

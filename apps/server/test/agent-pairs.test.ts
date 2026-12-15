@@ -284,4 +284,46 @@ describe("Conversations between two agents", () => {
     expect(third).toContain("<summary>\nWalter asked Nora to stop the work emails.\n</summary>");
     expect(third.length).toBeLessThan(15_000);
   });
+
+  test("deletes the threads that agents started before each pair shared one conversation", async () => {
+    const { harness, app, client, agents, chat } = await setup(["Walter Haines", "Nora Quinn"]);
+    const [walter, nora] = agents as [AgentSummary, AgentSummary];
+    harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      await callTool(req, "message_agent", { agentId: nora.id, message: "Please stop the work emails." });
+      return "Asked Nora.";
+    });
+    await chat(walter, "Ask Nora to stop the work emails.");
+    await app.chat.idle();
+    const old = app.store.createThread({
+      title: "From Walter Haines: Old question",
+      agentId: nora.id,
+      harness: "codex",
+      model: "fake-1",
+      effort: null,
+      fast: false,
+      source: "agent",
+    });
+    expect(await app.chat.deleteOldAgentThreads()).toBe(1);
+    const left = (await client.listThreads()).filter((thread) => thread.source === "agent");
+    expect(left.map((thread) => thread.id)).not.toContain(old.id);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ agentId: nora.id, peerAgentId: walter.id });
+    expect(await app.chat.deleteOldAgentThreads()).toBe(0);
+  });
+
+  test("deleting the conversation also deletes its notice in the other agent's feed", async () => {
+    const { harness, app, client, agents, chat } = await setup(["Walter Haines", "Nora Quinn"]);
+    const [walter, nora] = agents as [AgentSummary, AgentSummary];
+    harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      await callTool(req, "message_agent", { agentId: nora.id, message: "Please stop the work emails." });
+      return "Asked Nora.";
+    });
+    await chat(walter, "Ask Nora to stop the work emails.");
+    await app.chat.idle();
+    const notice = (await client.getFeed(nora.id)).messages.find((message) => message.card?.kind === "agent-message");
+    expect(notice?.card).toMatchObject({ kind: "agent-message" });
+    const pair = notice!.card!.kind === "agent-message" ? notice!.card!.threadId : "";
+    await client.deleteThread(pair);
+    expect((await client.getFeed(nora.id)).messages.some((message) => message.card?.kind === "agent-message")).toBe(false);
+  });
 });

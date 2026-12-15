@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@skishes/protocol";
-import { mergeNewest } from "../src/transcript.ts";
+import { mergeNewest, withoutThreadNotices } from "../src/transcript.ts";
 
 function message(n: number, text = `Message ${n}`): Message {
   return { id: `m${n}`, threadId: "t", role: "user", text, activities: [], attachments: [], status: "complete", createdAt: n };
@@ -33,5 +33,24 @@ describe("mergeNewest", () => {
   test("an empty page, such as a cleared feed, empties the conversation", () => {
     const loaded = { messages: range(1, 100), hasEarlier: true };
     expect(mergeNewest(loaded, { messages: [], hasEarlier: false })).toEqual({ messages: [], hasEarlier: false });
+  });
+});
+
+describe("withoutThreadNotices", () => {
+  test("drops the feed notices that link to a deleted thread and keeps everything else", () => {
+    const notice = (id: string, threadId: string) =>
+      ({
+        id,
+        role: "card",
+        text: "",
+        createdAt: 1,
+        card: { kind: "agent-message", threadId, callerAgentId: "walter", callerAgentName: "Walter", prompt: "Hi", status: "done", startedAt: 1 },
+      }) as unknown as Message;
+    const bot = { id: "bot", role: "card", text: "", createdAt: 2, card: { kind: "thread-started", threadId: "gone", platform: "discord" } } as unknown as Message;
+    const said = { id: "said", role: "user", text: "Hello", createdAt: 3 } as unknown as Message;
+    const other = [said];
+    const result = withoutThreadNotices({ feed: [notice("a", "gone"), notice("b", "kept"), bot, said], other }, "gone");
+    expect(result.feed!.map((message) => message.id)).toEqual(["b", "said"]);
+    expect(result.other).toBe(other);
   });
 });

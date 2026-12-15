@@ -605,6 +605,28 @@ export class ChatService {
     }
   }
 
+  /**
+   * Deletes the threads that other agents started before each pair of agents shared one
+   * conversation, as `deleteThread` does, and returns how many it deleted. A thread whose
+   * harness copy Skishes cannot delete stays until the next start.
+   */
+  async deleteOldAgentThreads(): Promise<number> {
+    let deleted = 0;
+    for (const thread of this.store.listOldAgentThreads()) {
+      try {
+        await this.deleteThread(thread.id, thread.personId, true);
+        deleted++;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.log?.record("warn", "host", `Skishes could not delete an old thread from another agent: ${detail}`, {
+          thread: thread.id,
+          person: thread.personId,
+        });
+      }
+    }
+    return deleted;
+  }
+
   /** Stops and deletes every conversation owned by a deleted person. */
   async deleteThreadsOfPerson(personId: string): Promise<void> {
     for (const thread of this.store.listThreadsForPerson(personId)) {

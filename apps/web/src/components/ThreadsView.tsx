@@ -13,7 +13,6 @@ import { loadAgentTasks, openThread, sendMessage, startThread, useAgentTasks, us
 import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
-import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
@@ -79,14 +78,11 @@ export function ThreadsView() {
                   ))}
                 </section>
               )}
-              {shown.withAgents.length + shown.fromAgents.length > 0 && (
+              {shown.withAgents.length > 0 && (
                 <section className="threads-group" aria-labelledby="threads-agents">
                   <h2 id="threads-agents">Other Skishes</h2>
                   {shown.withAgents.map((thread) => (
                     <ThreadsRow key={thread.id} thread={thread} now={now} />
-                  ))}
-                  {shown.fromAgents.map((group) => (
-                    <CollapsibleThreads key={group.key} group={group} now={now} expanded={searching} />
                   ))}
                 </section>
               )}
@@ -128,14 +124,12 @@ function ThreadGroup({ label, threads, now }: { label: string; threads: ThreadSu
 }
 
 /**
- * A task's runs, or one agent's threads, collapsed to a row with the thread count and the
- * newest thread's time. A search opens it, and closing the search returns it to the person's
+ * A task's runs, collapsed to a row with the run count and the newest run's time. A search opens it, and closing the search returns it to the person's
  * own choice.
  */
 function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; now: number; expanded: boolean }) {
   const { name: label, threads } = group;
   const [open, setOpen] = useState(false);
-  const sender = useStore((s) => (group.agentId ? s.agents.find((agent) => agent.id === group.agentId) : undefined));
   const newest = threads[0];
   const dot = threads.map(threadDot).find((value) => value !== null) ?? null;
   return (
@@ -150,7 +144,6 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
         <span className="thread-origin-slot threads-collapsible-chevron">
           <Icon name="chevron" size={14} />
         </span>
-        {sender && <AgentAvatar agent={sender} size={28} state="idle" />}
         <span className="thread-meta">
           <span className="thread-title">{label}</span>
           <span className="thread-origin-line">

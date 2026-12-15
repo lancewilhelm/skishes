@@ -54,7 +54,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 39;
+export const SCHEMA_VERSION = 40;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -527,6 +527,20 @@ export class Store {
     if (version < 37) this.migrateToV37();
     if (version < 38) this.migrateToV38();
     if (version < 39) this.migrateToV39();
+    if (version < 40) this.migrateToV40();
+  }
+
+  /**
+   * Removes the feed notices whose thread is gone: a message from another agent, or a new
+   * Discord or Slack conversation. Before, deleting a thread left its notice linking nowhere.
+   */
+  private migrateToV40(): void {
+    this.db.transaction(() => {
+      this.db.run(`DELETE FROM messages
+                   WHERE role = 'card' AND json_extract(card, '$.kind') IN ('agent-message', 'thread-started')
+                     AND json_extract(card, '$.threadId') NOT IN (SELECT id FROM threads)`);
+      this.db.run("PRAGMA user_version = 40");
+    })();
   }
 
   private migrateToV36(): void {
@@ -1623,6 +1637,14 @@ export class Store {
     );
   }
 
+  /**
+   * Threads that another agent started before each pair of agents shared one conversation, for
+   * every person.
+   */
+  listOldAgentThreads(): StoredThread[] {
+    return this.all("SELECT * FROM threads WHERE source = 'agent' AND peer_agent_id IS NULL", {}, toThread);
+  }
+
   listThreadsForPerson(personId: string): StoredThread[] {
     return this.all("SELECT * FROM threads WHERE person_id = $personId", { personId }, toThread);
   }
@@ -1633,6 +1655,15 @@ export class Store {
       .run({ id });
     this.db
       .query("DELETE FROM memories WHERE thread_id = $id AND status = 'proposed'")
+      .run({ id });
+    // A feed notice that only links to this thread goes with it.
+    this.db
+      .query(
+        `DELETE FROM messages
+         WHERE thread_id IN (SELECT id FROM threads WHERE source = 'feed')
+           AND role = 'card' AND json_extract(card, '$.kind') IN ('agent-message', 'thread-started')
+           AND json_extract(card, '$.threadId') = $id`,
+      )
       .run({ id });
     return this.db.query("DELETE FROM threads WHERE id = $id").run({ id }).changes > 0;
   }

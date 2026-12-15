@@ -1589,6 +1589,18 @@ and prepares the way for multi-agent group chats:
      pair keeps it to one thread. The person can read it but not write in it: the web app
      shows a note in place of the message box, and the API refuses a message or a follow-up
      with a 400 error. To ask either agent something, the person messages it in its own chat.
+   - **Old threads:** Before agents shared one conversation, every message started its own
+     `source: "agent"` thread with no `peerAgentId`. Each time the host starts, Skishes deletes
+     these threads, with their sessions and files, as a person's **Delete** does, and records
+     how many in the host log. A thread whose session Skishes cannot delete stays until the next
+     start, and the Threads tab lists it as a plain row under **Other Skishes** until then. A
+     restored copy that is not active yet deletes nothing.
+   - **Deleted conversations:** Deleting a thread also deletes the feed notices that only link
+     to it: the `Message from …` notice of another agent's message, and the notice of a new
+     Discord or Slack conversation. The person's message that an agent posted with
+     `deliver: "user"` or a report-back stays, because it holds the content. In the caller's
+     conversation, the `Messaged …` line stays, and its avatar and name no longer open
+     anything. Schema version 40 removed the notices that earlier deletes had left behind.
    - **Each turn as the agent that answers:** A turn in the shared thread runs as the agent
      that did not send the message, with that agent's own provider, model, reasoning level,
      and fast mode, and with a new model session. Its input carries the conversation so far:
