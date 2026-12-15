@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. Delete the old threads from other agents, and list agent conversations without groups
+
+**Skishes deletes the threads that agents started before each pair of agents shared one
+conversation, and the Threads tab lists conversations between agents as plain rows.** The
+2026-12-14 entry kept the old threads as they were. They filled the **Other Skishes** section
+with collapsed groups that no new message would join, and deleting them one at a time was slow.
+
+- The cleanup runs each time the host starts, through the same path as **Delete**, so it also
+  removes the harness sessions and attached files. Once it has run, nothing matches, so later
+  starts do nothing. A thread whose session cannot be deleted is kept and logged, and the next
+  start tries again.
+- A restored copy that is not active yet skips it, because the old sessions may still belong to
+  the original host.
+- With one conversation for each pair, a group would hold one row, so the groups are gone.
+  Scheduled runs keep their groups, because a task has many runs.
+- Deleting a thread now also deletes the feed notices that only link to it, for messages from
+  other agents and for new Discord or Slack conversations. Before, the notice stayed and opened
+  an error page. A one-time migration removed the notices that earlier deletes left behind.
+  Messages that an agent posted for the person stay, because they hold the content, and the
+  `Messaged …` line in the caller's conversation stays as plain text.
+
 ## 2026-12-15. The web app loads views that the first screen does not need later
 
 **The build splits the web app, and Settings, the agent settings panel, the first-run

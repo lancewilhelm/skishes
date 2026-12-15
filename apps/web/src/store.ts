@@ -67,7 +67,7 @@ import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
 import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
-import { mergeNewest } from "./transcript.ts";
+import { mergeNewest, withoutThreadNotices } from "./transcript.ts";
 import { newestFirst } from "./sidebar.ts";
 import { readStorage, writeStorage } from "./storage.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
@@ -1829,7 +1829,8 @@ function apply(event: StreamEvent): void {
       return;
     case "thread.deleted":
       set((current) => {
-        const { [event.threadId]: _removed, ...messages } = current.messages;
+        const { [event.threadId]: _removed, ...kept } = current.messages;
+        const messages = withoutThreadNotices(kept, event.threadId);
         const { [event.threadId]: _removedProposals, ...proposals } = current.proposals;
         const { [event.threadId]: _removedRequests, ...pendingRequests } = current.pendingRequests;
         const { [event.threadId]: _removedFollowUps, ...followUps } = current.followUps;

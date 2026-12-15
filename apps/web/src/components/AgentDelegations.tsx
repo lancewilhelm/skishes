@@ -108,13 +108,15 @@ export function ReceivedAgentMessage({
 
 /** An agent's avatar and name, which opens the conversation with it once Skishes knows it. */
 function AgentChip({ agent, running, threadId }: { agent: Participant; running: boolean; threadId?: string }) {
+  // A deleted conversation leaves the name, with nothing to open.
+  const exists = useStore((s) => threadId !== undefined && s.threads.some((thread) => thread.id === threadId));
   const content = (
     <>
       <AgentAvatar agent={agent} size={18} state={running ? undefined : "idle"} />
       <span className="delegation-agent-name">{agent.name}</span>
     </>
   );
-  if (!threadId) return <span className="delegation-agent-chip">{content}</span>;
+  if (!threadId || !exists) return <span className="delegation-agent-chip">{content}</span>;
   return (
     <button
       type="button"

@@ -394,6 +394,11 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   });
   // Push and bots start before the scheduler, so that they deliver the notices of missed runs.
   const startBackgroundWork = () => {
+    // Threads from before each pair of agents shared one conversation are deleted once. A
+    // restored copy waits, because their sessions may still belong to the original host.
+    void chat.deleteOldAgentThreads().then((deleted) => {
+      if (deleted > 0) log.record("info", "host", `Skishes deleted ${deleted} old ${deleted === 1 ? "thread" : "threads"} from other agents.`);
+    });
     push.start();
     connections.start();
     scheduler.start(options.schedulerTickMs);

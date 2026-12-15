@@ -1,4 +1,4 @@
-import type { MessagePage } from "@skishes/protocol";
+import type { Message, MessagePage } from "@skishes/protocol";
 
 /**
  * Joins a conversation's newest page from the host onto the messages that this tab has loaded.
@@ -10,4 +10,16 @@ export function mergeNewest(loaded: MessagePage | undefined, page: MessagePage):
   const index = first && loaded ? loaded.messages.findIndex((message) => message.id === first.id) : -1;
   if (!loaded || index < 0) return page;
   return { messages: [...loaded.messages.slice(0, index), ...page.messages], hasEarlier: loaded.hasEarlier };
+}
+
+/**
+ * The loaded messages without the feed notices that link to a deleted thread, as the host
+ * deletes them with the thread.
+ */
+export function withoutThreadNotices(messages: Record<string, Message[]>, threadId: string): Record<string, Message[]> {
+  const links = (message: Message) =>
+    (message.card?.kind === "agent-message" || message.card?.kind === "thread-started") && message.card.threadId === threadId;
+  const result: Record<string, Message[]> = {};
+  for (const [id, list] of Object.entries(messages)) result[id] = list.some(links) ? list.filter((message) => !links(message)) : list;
+  return result;
 }

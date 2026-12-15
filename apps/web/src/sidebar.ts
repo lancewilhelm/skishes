@@ -134,33 +134,24 @@ interface ThreadGroups {
   scheduled: CollapsedGroup[];
   /** The agent's conversations with other agents, one for each agent, newest first. */
   withAgents: ThreadSummary[];
-  /**
-   * Older threads that other agents started before agents shared one conversation, one group
-   * for each sending agent.
-   */
-  fromAgents: CollapsedGroup[];
   settled: ThreadSummary[];
 }
 
 /** Threads that the Threads tab collapses into one row, newest first. */
 export interface CollapsedGroup {
-  /** The task's ID, the sending agent's ID, or the name from the thread titles. */
+  /** The task's ID, or the task name from the thread titles. */
   key: string;
   name: string;
-  /** The agent that sent a group of threads from another agent, when Skishes recorded it. */
-  agentId?: string;
   threads: ThreadSummary[];
 }
 
 /**
  * The Threads tab: every thread for the agent except its feed, newest first. Open threads are
- * split into the person's conversations, scheduled runs grouped by task, and threads from
- * other agents grouped by the agent that sent them. A query keeps the threads whose title, or
- * whose sending agent's name, contains it, ignoring case. `taskNames` maps task IDs to their
- * current names. A run of a task that is not there takes its name from its title,
- * "<Task> · <Date>". `agentNames` maps agent IDs to their current names. An older thread that
- * does not record its sender, or one from an agent that is gone, takes the agent's name from
- * its title, "From <Agent>: <message>".
+ * split into the person's conversations, scheduled runs grouped by task, and the agent's
+ * conversations with other agents. A query keeps the threads whose title, or whose other
+ * agent's name, contains it, ignoring case. `taskNames` maps task IDs to their current names.
+ * A run of a task that is not there takes its name from its title, "<Task> · <Date>".
+ * `agentNames` maps agent IDs to their current names.
  */
 export function threadGroups(
   threads: ThreadSummary[],
@@ -170,12 +161,12 @@ export function threadGroups(
   agentNames: ReadonlyMap<string, string> = new Map(),
 ): ThreadGroups {
   const needle = query.trim().toLocaleLowerCase();
-  const groups: ThreadGroups = { open: [], scheduled: [], withAgents: [], fromAgents: [], settled: [] };
+  const groups: ThreadGroups = { open: [], scheduled: [], withAgents: [], settled: [] };
   const byKey = new Map<string, CollapsedGroup>();
-  const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary, agentId?: string) => {
+  const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary) => {
     let group = byKey.get(key);
     if (!group) {
-      group = { key, name, ...(agentId ? { agentId } : {}), threads: [] };
+      group = { key, name, threads: [] };
       byKey.set(key, group);
       list.push(group);
     }
@@ -186,15 +177,10 @@ export function threadGroups(
     if ((thread.agentId !== agentId && thread.peerAgentId !== agentId) || !isListedThread(thread)) continue;
     if (needle && !matches(thread, needle, agentNames, agentId)) continue;
     if (thread.settledAt !== null) groups.settled.push(thread);
-    else if (thread.peerAgentId) groups.withAgents.push(thread);
+    // An old thread from another agent, which Skishes deletes at its next start, waits here.
+    else if (thread.source === "agent") groups.withAgents.push(thread);
     else if (isConversation(thread)) groups.open.push(thread);
-    else if (thread.source === "agent") {
-      const titleName = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another Skish";
-      const sender = thread.fromAgentId;
-      const liveName = sender ? agentNames.get(sender) : undefined;
-      if (sender && liveName) addTo(groups.fromAgents, `agent:${sender}`, liveName, thread, sender);
-      else addTo(groups.fromAgents, `agent:${titleName}`, titleName, thread);
-    } else {
+    else {
       const titleName = runTaskName(thread.title);
       const name = (thread.taskId && taskNames.get(thread.taskId)) || titleName;
       addTo(groups.scheduled, `task:${thread.taskId ?? titleName}`, name, thread);
@@ -227,7 +213,7 @@ export function pairPeerId(thread: Pick<ThreadSummary, "agentId" | "peerAgentId"
 
 /** How many threads the groups hold. */
 export function threadGroupsCount(groups: ThreadGroups): number {
-  const collapsed = [...groups.scheduled, ...groups.fromAgents].reduce((sum, group) => sum + group.threads.length, 0);
+  const collapsed = groups.scheduled.reduce((sum, group) => sum + group.threads.length, 0);
   return groups.open.length + groups.withAgents.length + collapsed + groups.settled.length;
 }
 
