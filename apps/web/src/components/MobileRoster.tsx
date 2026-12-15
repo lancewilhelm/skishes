@@ -23,9 +23,12 @@ import {
   openRoot,
   openSettings,
   openThread,
+  openYou,
   useAuth,
   useStore,
 } from "../store.ts";
+import { personInitial } from "../person.ts";
+import { YouHeaderActions } from "./YouHeaderActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
@@ -62,6 +65,29 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
       { historyState: { skishesFromRoot: true, skishesAppOrigin: home.kind === "search" ? "search" : "apps" } },
     );
   };
+
+  if (initialMobileSurface(path).kind === "you") {
+    return (
+      <div className="main mobile-agent page-you">
+        <header className="mobile-head">
+          <button
+            type="button"
+            className="icon-button mobile-icon-button"
+            aria-label="Back to Skishes"
+            onClick={() => returnToHome(ROSTER, Boolean(historyState.skishesFromRoot))}
+          >
+            <Icon name="back" size={22} />
+          </button>
+          <div className="mobile-title"><h1>You</h1></div>
+          <YouHeaderActions iconOnly />
+        </header>
+        <div className="main-body">
+          {notices}
+          {page}
+        </div>
+      </div>
+    );
+  }
 
   if (initialMobileSurface(path).kind === "agent") {
     const origin = historyState.skishesAppOrigin;
@@ -436,7 +462,13 @@ function AccountMenu() {
       </button>
       {open && (
         <div className="menu down mobile-account-menu" role="menu" aria-label={name}>
-          <div className="mobile-account-name">{name}</div>
+          <button type="button" role="menuitem" className="menu-item mobile-account-you" onClick={choose(() => openYou({ historyState: { skishesFromRoot: true } }))}>
+            <span className="person-avatar small" aria-hidden="true">{personInitial(name)}</span>
+            <span className="menu-label">
+              {name}
+              <span className="mobile-account-hint">Your profile</span>
+            </span>
+          </button>
           {updateReady && (
             <button
               type="button"

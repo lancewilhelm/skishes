@@ -12,7 +12,7 @@ import { ABOUT_YOU_BLOCK, MemoryBlockSection } from "./MemoryPane.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 
 /**
- * Settings → About you: the person's About you memory block, which all of their agents share.
+ * About you on the You page: the person's About you memory block, which all of their agents share.
  * Each agent's Memory section links here instead of showing a second copy.
  */
 export function AboutYouPane() {

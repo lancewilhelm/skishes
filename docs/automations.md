@@ -92,7 +92,7 @@ Everything else still asks outside a chat: a recurring task, a task that runs mo
 new or changed script, a different provider, model, or fast mode, a new prompt, name, or
 reporting choice, and any deletion. A change that combines two kinds, such as a pause and a rename, also asks.
 The choices are stored in the agent's `agent.json` as `taskPreauthorization`. Only a signed-in
-person changes them, so on a host with no password, set one in **Settings → Account** first,
+person changes them, so on a host with no password, set one in the **You** page first,
 as for **Internet for commands**. The agent's own tools cannot change them.
 
 A scheduled script cannot show a card. When a script calls `save_scheduled_task` or
@@ -306,10 +306,10 @@ Household members automatically inherit the host owner's Google Cloud OAuth Clie
 Secret (so one household Google Cloud project works for everyone listed under Test users),
 or they can override it with their own OAuth client credentials.
 
-1. Open **Settings → Integrations** (or ask any agent in chat to help you connect Gmail or
+1. Open **Settings → Google** (or ask any agent in chat to help you connect Gmail or
    Google Calendar).
 2. Enter the Google Cloud OAuth Client ID and Client Secret for your personal Google Cloud
-   project, with the redirect URI shown in **Settings → Integrations** (typically
+   project, with the redirect URI shown in **Settings → Google** (typically
    `http://127.0.0.1:4280/api/plugins/gmail/callback`). In that project, enable the
    **Gmail API**, the **Google Calendar API**, or both.
 3. Click **Connect Gmail** or **Connect Google Calendar** and finish Google's consent flow

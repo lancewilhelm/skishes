@@ -8,7 +8,7 @@ import {
   type UsageTotals,
 } from "@skishes/protocol";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { api, closeSettings, openAgent, openAgentPanel, openSettings } from "../store.ts";
+import { api, closeSettings, openAgent, openAgentSettings, openSettings } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
 type Grouping = "model" | "person" | "agent" | "task";
@@ -333,7 +333,7 @@ function Schedules({ report }: { report: UsageReport }) {
                       <button
                         type="button"
                         className="link"
-                        onClick={() => openAgentPanel({ mode: "edit", agentId: row.agentId, section: "tasks" })}
+                        onClick={() => openAgentSettings(row.agentId, "tasks")}
                       >
                         {row.name}
                       </button>

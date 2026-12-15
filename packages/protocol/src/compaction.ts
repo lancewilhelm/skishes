@@ -2,7 +2,7 @@
 // summary of the conversation, and the next turn starts a fresh session from that summary
 // and the most recent messages.
 
-/** The host owner's compaction settings, under Settings → Conversations. */
+/** The host owner's compaction settings, under Settings → Defaults. */
 export interface CompactionSettings {
   /** Whether Skishes compacts a feed by itself when its context passes the budget. */
   enabled: boolean;

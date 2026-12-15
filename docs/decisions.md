@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. Settings become a grouped modal, a Skish settings page, and a You page
+
+**Global Settings is a larger modal (about 980×720) with its sections in four groups: App, Your
+Skishes, Connections, and Host (the owner only). It has a search box and a Your profile row. A
+Skish's settings are a full page at `/a/:id/settings` with two columns, setup on the left and
+what the Skish keeps on the right, and changes save on their own. A new You page at `/you` holds
+the account, all of Notifications, and the About you block.** The old Settings modal listed many
+sections in one flat list, mixed the owner's host switches with each person's choices, and was
+too small for its panes. The old agent modal hid most of an agent behind tabs.
+
+Other layouts were tried and set aside. A narrow drawer for a Skish was too small. Tabs at the
+top of the Skish page would be confused with the Feed, Threads, and Pages tabs. A host overview
+page added complexity and helped only the owner. The two-column card layout may later become a
+pattern for a personal dashboard in the feed.
+
+Other changes that follow from this:
+- Host switches moved out of the panes that each person uses. MCP's Enable, local, and command
+  switches are under Access. Skish computers and local speech setup are under Host features.
+- Integrations split into Google and MCP servers. Google lists the Skishes that use each
+  service. Each Skish grants Gmail and Calendar under its own Tools.
+- Conversations became Defaults, with the model for new Skishes beside the conversation options.
+- The sidebar's name opens the You page, and its gear opens Settings.
+
 ## 2026-12-15. All of a person's agents share one About you block
 
 **The About you (`profile`) memory block belongs to the person, and all of their agents read and

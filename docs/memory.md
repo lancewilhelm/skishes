@@ -72,7 +72,7 @@ benchmarks found that saves were rejected and a fact was lost at 1,375, and that
 settled at 1,700 to 2,300 characters at 4,000. Those profiles were measured with one agent, so
 the shared block may need more room once several agents save to it; the review of real use
 below checks this. The About you limit belongs to the person and changes for all of their agents
-at once, in **Settings → About you**. The notes limit can be changed per agent, in its **Memory**
+at once, in **About you** on the **You** page. The notes limit can be changed per agent, in its **Memory**
 section. `skishes memory limits` changes both. Small limits keep every message cheap and
 force the agent to keep only what matters. When a block is full, the agent must merge or
 remove entries before it adds one.
@@ -132,7 +132,7 @@ message, so a natural question such as "what degree did I graduate with" found n
    [Approvals and scheduled results](agents.md#approvals-and-scheduled-results). Skishes enforces
    this in the tool, based on the run and the conversation's history, not on the model's
    judgment. See [Outside content](#outside-content).
-4. **People edit directly** in the web app, or with `skishes memory`. **Settings → About you**
+4. **People edit directly** in the web app, or with `skishes memory`. **About you** on the **You** page
    lists the shared block, with who saved each entry ("Added by you" or "Saved by Coach"), its
    limit, and the proposals from any agent that would change it. Each agent's **Memory** section
    holds its Skish notes and its own proposals, and shows a one-line summary of About you with

@@ -10,14 +10,16 @@ export type MobileSurface =
   | { kind: "roster" }
   | { kind: "apps" }
   | { kind: "search"; query: string }
-  | { kind: "agent" };
+  | { kind: "agent" }
+  | { kind: "you" };
 
 /** A surface at the root path. */
-export type HomeSurface = Exclude<MobileSurface, { kind: "agent" }>;
+export type HomeSurface = Exclude<MobileSurface, { kind: "agent" } | { kind: "you" }>;
 
 /** The surface that opening `path` shows: the agent page that it names, or the roster. */
 export function initialMobileSurface(path: string): MobileSurface {
   const view = viewFromPath(path, "");
+  if (view.page.kind === "you") return { kind: "you" };
   return view.agentId || view.page.kind === "thread" ? { kind: "agent" } : { kind: "roster" };
 }
 

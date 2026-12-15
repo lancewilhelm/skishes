@@ -129,7 +129,7 @@ async function serve(): Promise<number> {
   const hasRemoteHosts = app.allowedHosts.some((host) => !isLoopbackHost(host));
   if (hasRemoteHosts && !app.auth.isAuthRequired()) {
     process.stdout.write(
-      `Remote requests are blocked until you set a password in Settings -> Account at ${app.url}\n`,
+      `Remote requests are blocked until you set a password in the You page at ${app.url}\n`,
     );
   }
 

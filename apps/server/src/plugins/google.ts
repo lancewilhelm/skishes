@@ -231,7 +231,7 @@ export class GoogleAccount {
     if (!clientId || !clientSecret) {
       throw new ChatError(
         409,
-        "Save your Google OAuth Client ID and Client Secret first (in Settings → Integrations or through Skishes' private secret card).",
+        "Save your Google OAuth Client ID and Client Secret first (in Settings → Google or through Skishes' private secret card).",
       );
     }
 
@@ -401,8 +401,8 @@ export class GoogleAccount {
       throw new ChatError(
         409,
         service === "gmail"
-          ? "Gmail is not connected yet. Connect your Gmail account once in Settings → Integrations (or ask Skishes to help set up Gmail)."
-          : `${name} is not connected yet. Add ${name} to your Google connection in Settings → Integrations.`,
+          ? "Gmail is not connected yet. Connect your Gmail account once in Settings → Google (or ask Skishes to help set up Gmail)."
+          : `${name} is not connected yet. Add ${name} to your Google connection in Settings → Google.`,
       );
     }
     const token = await this.getValidAccessToken(personId);
@@ -429,7 +429,7 @@ export class GoogleAccount {
       const reason =
         typeof errObj?.message === "string" ? errObj.message : text.trim() || `${name} API error (${res.status}).`;
       if (res.status === 401) {
-        throw new ChatError(401, `${name} sign-in expired or was revoked. Reconnect Google in Settings → Integrations. (${reason})`);
+        throw new ChatError(401, `${name} sign-in expired or was revoked. Reconnect Google in Settings → Google. (${reason})`);
       }
       throw new ChatError(res.status >= 400 && res.status < 500 ? res.status : 502, `${name} API failed: ${reason}`);
     }
@@ -438,7 +438,7 @@ export class GoogleAccount {
 
   private async getValidAccessToken(personId: string): Promise<string> {
     const tokens = this.readTokens(personId);
-    if (!tokens) throw new ChatError(409, "Google was disconnected. Connect it again in Settings → Integrations.");
+    if (!tokens) throw new ChatError(409, "Google was disconnected. Connect it again in Settings → Google.");
     if (Date.now() < tokens.expiresAt - 60_000 && tokens.accessToken) {
       return tokens.accessToken;
     }
@@ -452,7 +452,7 @@ export class GoogleAccount {
     const promise = (async () => {
       const { clientId, clientSecret } = this.resolveClientCredentials(personId);
       if (!clientId || !clientSecret) {
-        throw new ChatError(409, "Google OAuth credentials are missing. Re-save them in Settings → Integrations.");
+        throw new ChatError(409, "Google OAuth credentials are missing. Re-save them in Settings → Google.");
       }
 
       const { res, body } = await this.postToken({
@@ -471,7 +471,7 @@ export class GoogleAccount {
           this.options.bus.publish({ type: "integrations.changed" }, personId);
           throw new ChatError(
             401,
-            "Your Google authorization expired or was revoked. Reconnect Google in Settings → Integrations.",
+            "Your Google authorization expired or was revoked. Reconnect Google in Settings → Google.",
           );
         }
         const msg = oauthError(body, `Token refresh failed (${res.status}).`);

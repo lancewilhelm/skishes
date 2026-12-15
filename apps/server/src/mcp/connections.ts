@@ -258,7 +258,7 @@ export class McpConnections {
 
   private async connectCommand(personId: string, rawName: unknown, raw: { command: unknown; args?: unknown; env?: unknown },
     options: { signal?: AbortSignal; beforeSend: () => void }): Promise<McpConnectResult> {
-    if (!this.commandsAllowed()) throw new McpClientError("Command MCP servers are off for this host. The host owner can allow them in Settings → Integrations.", 403);
+    if (!this.commandsAllowed()) throw new McpClientError("Command MCP servers are off for this host. The host owner can allow them in Settings → Access.", 403);
     const { name } = readMcpConnection({ name: rawName, endpoint: "https://command.invalid/" });
     const config = validateStdioServer(raw);
     const id = crypto.randomUUID();
@@ -517,7 +517,7 @@ export class McpConnections {
       if (error instanceof McpSignInRequiredError && this.findConnection(personId, connection.id)) {
         this.store.db.run("UPDATE mcp_connections SET sign_in_required = 1 WHERE person_id = ? AND id = ?", [personId, connection.id]);
         this.changed(personId);
-        throw new McpSignInRequiredError(`Sign in to ${connection.name} again in Settings → Integrations.`);
+        throw new McpSignInRequiredError(`Sign in to ${connection.name} again in Settings → MCP servers.`);
       }
       throw error;
     }

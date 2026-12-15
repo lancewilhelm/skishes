@@ -76,7 +76,7 @@ import { readStorage, writeStorage } from "./storage.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
 import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
 import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
-import { conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
+import { type AgentSettingsSection, conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import { avatarAccent } from "./accent.ts";
 import {
@@ -160,7 +160,7 @@ interface State {
   tasks: Record<string, ScheduledTask[]>;
   /** Memory snapshots loaded per agent ID. */
   memories: Record<string, AgentMemorySnapshot>;
-  /** The person's About you block, once Settings → About you has loaded it. */
+  /** The person's About you block, once About you on the You page has loaded it. */
   profileMemory: PersonProfileSnapshot | null;
   /** Delivered artifacts and workspace files loaded per agent ID. */
   artifacts: Record<string, AgentArtifactsResponse>;
@@ -201,24 +201,25 @@ type UsageState =
   | { status: "error"; error: string };
 export type ModelList = { status: "loading" } | { status: "ready"; list: ModelInfo[] } | { status: "error"; error: string };
 
-export type SettingsView =
-  | { section: "providers" }
-  | { section: "integrations" }
-  | { section: "notifications" }
-  | { section: "secrets" }
-  | { section: "skills" }
-  | { section: "agents" }
-  | { section: "appearance" }
-  | { section: "voice" }
-  | { section: "labs" }
-  | { section: "people" }
-  | { section: "hostAccess" }
-  | { section: "updates" }
-  | { section: "conversations" }
-  | { section: "logs" }
-  | { section: "usage" }
-  | { section: "account" }
-  | { section: "aboutYou" };
+/** A section of the Settings window. Account, Notifications, and About you are on the You page. */
+export type SettingsSection =
+  | "appearance"
+  | "voice"
+  | "defaults"
+  | "skills"
+  | "labs"
+  | "google"
+  | "mcp"
+  | "secrets"
+  | "providers"
+  | "people"
+  | "access"
+  | "hostFeatures"
+  | "updates"
+  | "usage"
+  | "logs";
+
+export type SettingsView = { section: SettingsSection };
 
 const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";
 const ONBOARDING_KEY = "skishes.onboarding";
@@ -234,11 +235,8 @@ function takeReopenedSettings(): SettingsView | null {
   return section === "updates" ? { section } : null;
 }
 
-export type AgentPanelSection = "profile" | "tasks" | "memory" | "tools" | "voice" | "connections" | "artifacts";
-
-export type AgentPanelView =
-  | { mode: "create" }
-  | { mode: "edit"; agentId: string; section: AgentPanelSection };
+/** The New Skish window. An agent's own settings are a page: see `openAgentSettings`. */
+export type AgentPanelView = { mode: "create" };
 
 export const api = new SkishesClient(location.origin, (input, init) => {
   const headers = new Headers(init?.headers);
@@ -889,12 +887,12 @@ export async function loadMcpGrants(agentId: string): Promise<void> {
 }
 
 function reloadMcp(): void {
-  const panel = state.agentPanel;
-  const tools = panel?.mode === "edit" && panel.section === "tools" ? panel : null;
-  if (state.mcpSettings || state.settings?.section === "integrations" || tools) {
+  // An agent's settings page shows its Tools, including its MCP grants.
+  const tools = state.view.page.kind === "settings" && state.view.page.section === null ? state.view.agentId : null;
+  if (state.mcpSettings || state.settings?.section === "mcp" || tools) {
     void loadMcpSettings();
   }
-  if (tools) void loadMcpGrants(tools.agentId);
+  if (tools) void loadMcpGrants(tools);
 }
 
 function mcpErrorMessage(error: unknown): string {
@@ -1205,8 +1203,18 @@ export async function choose(change: Partial<Choice>): Promise<void> {
 
 export function openSettings(view?: SettingsView): void {
   const isOwner = state.auth?.person?.role !== "member";
-  const resolved: SettingsView = view ?? { section: isOwner ? "providers" : "integrations" };
+  const resolved: SettingsView = view ?? { section: isOwner ? "providers" : "appearance" };
   set({ settings: resolved, agentPanel: null });
+}
+
+/** Opens the You page: the person's account, notifications, About you, and what they have. */
+export function openYou(options: Pick<NavigateOptions, "historyState"> = {}): void {
+  navigate({ agentId: state.view.agentId, page: { kind: "you" } }, options);
+}
+
+/** Opens an agent's settings page, or one of its Memory, Scheduled tasks, or Artifacts pages. */
+export function openAgentSettings(agentId: string, section: AgentSettingsSection | null = null): void {
+  navigate({ agentId, page: { kind: "settings", section } });
 }
 
 export function closeSettings(): void {
@@ -1640,7 +1648,6 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
   const agents = await api.listAgents();
   if (!newest()) return;
   set((current) => {
-    const panel = current.agentPanel;
     const liveIds = new Set(agents.map((agent) => agent.id));
     const apps: Record<string, AppSummary[]> = {};
     for (const [id, list] of Object.entries(current.apps)) {
@@ -1650,7 +1657,6 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
       agents,
       agentsLoaded: true,
       apps,
-      agentPanel: panel?.mode === "edit" && !liveIds.has(panel.agentId) ? null : panel,
     };
   });
   const made = state.onboarding;
@@ -1841,11 +1847,11 @@ function patchMessage(threadId: string, messageId: string, update: (message: Mes
   });
 }
 
-/** Whether the agent panel is open on this agent. */
 let profileReload: ReturnType<typeof setTimeout> | null = null;
 
+/** Whether this agent's settings page is open. */
 function panelOpenFor(agentId: string): boolean {
-  return state.agentPanel?.mode === "edit" && state.agentPanel.agentId === agentId;
+  return state.view.page.kind === "settings" && state.view.agentId === agentId;
 }
 
 function upsertActivity(activities: Activity[], activity: Activity): Activity[] {
@@ -2031,7 +2037,7 @@ function apply(event: StreamEvent): void {
       void loadHostState();
       return;
     case "push.changed":
-      if (state.settings?.section === "notifications" || state.push !== null) {
+      if (state.view.page.kind === "you" || state.push !== null) {
         void loadPushStatus();
       }
       return;

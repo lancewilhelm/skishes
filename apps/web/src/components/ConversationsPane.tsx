@@ -12,7 +12,7 @@ import { api, loadHarnesses, loadModels, updatePreferences, useHarnesses, useSto
 import { Switch } from "./Switch.tsx";
 
 /**
- * Settings → Conversations. Everyone chooses what their messages do during an answer. Only the
+ * Settings → Defaults. Everyone chooses what their messages do during an answer. Only the
  * host owner sees feed compaction and thread titles, which apply to the whole host.
  */
 export function ConversationsPane({ isOwner }: { isOwner: boolean }) {

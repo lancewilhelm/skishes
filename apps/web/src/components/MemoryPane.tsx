@@ -12,7 +12,7 @@ import {
   closeAgentPanel,
   editMemory,
   loadAgentMemory,
-  openSettings,
+  openYou,
   openThread,
   removeMemory,
   saveAgentMemorySettings,
@@ -29,7 +29,7 @@ export interface MemoryBlockInfo {
   placeholder: string;
 }
 
-/** The person's About you block, which Settings → About you shows and edits. */
+/** The person's About you block, which About you on the You page shows and edits. */
 export const ABOUT_YOU_BLOCK: MemoryBlockInfo = {
   id: "profile",
   title: "About you",
@@ -46,7 +46,7 @@ const NOTES_BLOCK: MemoryBlockInfo = {
 
 /**
  * An agent's memory: its own Skish notes, and a summary of the person's About you block with a
- * link to Settings → About you, where all of the person's agents' shared entries are managed.
+ * link to About you on the You page, where all of the person's agents' shared entries are managed.
  */
 export function MemoryPane({ agent }: { agent: AgentSummary }) {
   const snapshot = useAgentMemory(agent.id);
@@ -129,8 +129,8 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
               )}
             </p>
           </div>
-          <button type="button" className="task-btn" onClick={() => openSettings({ section: "aboutYou" })}>
-            Open in Settings
+          <button type="button" className="task-btn" onClick={() => openYou()}>
+            Open on your profile
           </button>
         </div>
       </section>

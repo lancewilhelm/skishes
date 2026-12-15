@@ -3704,7 +3704,7 @@ button.link {
   margin-top: 2px;
 }
 
-/* Scheduled tasks in the agent panel */
+/* Scheduled tasks on the Skish settings page */
 
 .tasks-pane {
   gap: 14px;
@@ -4120,7 +4120,7 @@ button.link {
   margin: 0;
 }
 
-/* Effective access: labeled rows in the agent panel and in Settings → Host access. */
+/* Effective access: labeled rows on the Skish settings page and in Settings → Access. */
 dl.access-rows {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -5920,7 +5920,7 @@ dl.access-rows dd {
   color: var(--text);
 }
 
-/* Global Settings -> Integrations & Secrets */
+/* Global Settings -> Google, MCP servers, and Secrets */
 
 .integrations-pane {
   display: flex;
@@ -8584,7 +8584,7 @@ button.delegation-agent-chip:hover,
 
   .agent-sheet-tiles {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
     margin-top: 10px;
   }
@@ -9344,5 +9344,471 @@ button.delegation-agent-chip:hover,
 @media (max-width: 760px) {
   .follow-up-settings .follow-up-options {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Settings: a larger window with its sections in groups */
+
+.modal.settings-modal {
+  width: min(980px, 100%);
+  height: min(720px, 100%);
+}
+
+.settings-nav.grouped {
+  width: 232px;
+  gap: 1px;
+  padding: 12px 10px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.settings-nav.grouped button {
+  padding: 7px 10px;
+  font-size: 13.5px;
+}
+
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.settings-search:focus-within {
+  border-color: var(--accent);
+}
+
+.settings-nav.grouped .settings-profile-row {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.settings-profile-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.settings-profile-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-profile-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-nav-label {
+  padding: 14px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.settings-search-empty {
+  padding: 12px 10px;
+}
+
+/* A person's round avatar: the first letter of their name */
+
+.person-avatar {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--active);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.person-avatar.small {
+  width: 24px;
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.account-menu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.account-button {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-button.active {
+  background: var(--active);
+  color: var(--text);
+}
+
+.account-settings {
+  flex-shrink: 0;
+}
+
+.mobile-account-you .menu-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.mobile-account-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.you-head-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.integration-users {
+  margin: 6px 0 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Profile pages: the You page and each agent's settings page, in two columns */
+
+.profile-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 32px 56px;
+}
+
+.profile-hero,
+.profile-columns,
+.profile-subpage > * {
+  width: 100%;
+  max-width: 1100px;
+  margin-inline: auto;
+}
+
+.profile-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 26px;
+}
+
+.profile-hero-avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 30px;
+}
+
+.profile-hero-text {
+  flex: 1;
+  min-width: 220px;
+}
+
+.profile-name-field {
+  display: block;
+}
+
+.profile-hero-name {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+input.profile-hero-name {
+  width: min(100%, 420px);
+  padding: 2px 6px;
+  margin-left: -7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  font-family: inherit;
+  color: var(--text);
+}
+
+input.profile-hero-name:hover {
+  border-color: var(--line);
+}
+
+input.profile-hero-name:focus {
+  border-color: var(--accent);
+  outline: 0;
+}
+
+.profile-hero-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.profile-save-status {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.profile-save-status.saved {
+  color: var(--ok-text);
+}
+
+.profile-save-status.failed,
+.profile-save-status.invalid {
+  color: var(--error-text);
+}
+
+.profile-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.profile-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-column-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.profile-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.profile-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 6px;
+}
+
+.profile-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.profile-card-head button.link {
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.profile-card-head button.link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.profile-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 16px 16px;
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  text-align: left;
+  color: var(--text);
+}
+
+.profile-row > .connection-switch {
+  flex: 1;
+}
+
+button.profile-row-link {
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button.profile-row-link:hover {
+  background: var(--hover);
+}
+
+.profile-card > .profile-row:last-child {
+  border-radius: 0 0 13px 13px;
+}
+
+.profile-row-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.profile-row-note {
+  display: block;
+  margin-top: 2px;
+}
+
+.profile-row-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-row-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+button.profile-row-warn:hover {
+  background: var(--warn-bg);
+  text-decoration: underline;
+}
+
+.profile-subhead {
+  padding: 14px 16px 6px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.profile-danger {
+  border-color: color-mix(in srgb, var(--error-text) 30%, var(--line));
+}
+
+.profile-danger h3 {
+  color: var(--error-text);
+}
+
+.profile-footnote {
+  margin: 0 2px;
+}
+
+/* The agent panes keep their own layout inside a card or a page of their own. */
+.profile-card .drawer-scroll {
+  flex: none;
+  overflow: visible;
+  padding: 4px 16px 16px;
+}
+
+.profile-subpage .drawer-scroll {
+  flex: none;
+  overflow: visible;
+  padding: 0;
+}
+
+.profile-card .about-you-pane {
+  padding: 0;
+}
+
+@media (max-width: 900px) {
+  .profile-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.app.phone .profile-page {
+  padding: calc(var(--head-space) + 8px) 14px max(32px, env(safe-area-inset-bottom));
+}
+
+.app.phone .profile-hero-avatar {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+}
+
+.app.phone .profile-hero-name {
+  font-size: 24px;
+}
+
+/* On a phone, the sections scroll in one row above the pane, without group labels or search. */
+@media (max-width: 760px) {
+  .modal.settings-modal {
+    width: 100%;
+    height: 100%;
+  }
+
+  .settings-nav.grouped {
+    width: auto;
+    overflow-y: hidden;
+    padding: 8px 14px;
+  }
+
+  .settings-nav.grouped .settings-search,
+  .settings-nav-label {
+    display: none;
+  }
+
+  .settings-nav-group {
+    display: contents;
+  }
+
+  .settings-nav.grouped .settings-profile-row {
+    margin-top: 0;
+    padding: 4px 10px 4px 4px;
+  }
+
+  .settings-profile-hint {
+    display: none;
   }
 }

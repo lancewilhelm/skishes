@@ -66,7 +66,7 @@ runs commands in its sandbox.
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Skishes' agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Skishes thread. |
 | **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
-| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** page to Settings and to each agent's settings. Only the host owner can make **Skish computers** available, and each person grants access to their own agents. |
+| **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** card to each agent's settings page. Only the host owner can make **Skish computers** available, in **Settings → Host features**, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
 ## Architecture
@@ -74,7 +74,7 @@ runs commands in its sandbox.
 ```
             ┌──────────── Web app (React PWA) ─────────────┐
             │  Sidebar (Agents · Threads) · Feed · Chat    │
-            │  Agent panel (Profile · Scheduled tasks)     │
+            │  Skish settings page · You page · Settings   │
             └──────────────────────┬───────────────────────┘
                                    │ HTTP + server-sent events
    skishes (one binary, Bun + TypeScript, Mac or Linux, always on)
@@ -219,7 +219,7 @@ script ends. Sandboxed scripts reach the tools through a private socket.
 ### MCP connections for agents
 
 Skishes also acts as an MCP client for tools that people connect. The host owner enables
-MCP in **Settings → Integrations** and allows each person in **Settings → People**.
+MCP in **Settings → Access** and allows each person in **Settings → People**.
 Both controls start off. An allowed person can connect a public HTTPS MCP server in
 **Integrations** or ask an agent with **Integration setup** to open a private setup
 card in chat. Skishes tests the connection before saving it to the person's account.
@@ -314,7 +314,7 @@ through the host's proxy, with the person's local-network grants.
   answering (`POST /api/threads/:id/messages` with `followUp: "steer" | "queue"`). An idle
   thread starts a turn at once. A running one keeps the message as a pending follow-up, and
   `thread.followups` events and `ThreadDetail.followUps` show it. Each person chooses the
-  mode in **Settings → Conversations**, and **Steer** is the default.
+  mode in **Settings → Defaults**, and **Steer** is the default.
   - **Steer.** The agent loop asks for steering messages after each round's tool calls and
     before it ends the turn. When it takes any, Skishes closes the answer so far as a complete
     message, saves the person's messages, and opens a new streaming answer after them. The
@@ -364,7 +364,7 @@ through the host's proxy, with the person's local-network grants.
   person's default model for new agents (see below), or the first ready provider,
   preferring ChatGPT, with the provider's default model. Every agent can be deleted, and
   deleting the last one brings the walkthrough back.
-- **Default model for new agents.** In **Settings → Skishes**, each person can pick the
+- **Default model for new agents.** In **Settings → Defaults**, each person can pick the
   provider, model, reasoning level, and fast mode that the **New Skish** window and the
   walkthrough start with. The choice is saved with the person's preferences as
   `newAgentModel`, so it follows them between devices. While it is unset, or while its
@@ -373,9 +373,10 @@ through the host's proxy, with the person's local-network grants.
   their own.
 - **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
   button that opens the **New Skish** window. The agent list sits directly below them.
-  The bottom of the sidebar shows the signed-in person's name beside a Settings icon, with
-  no avatar, so that the accent appears only on controls and on the agents. Their menu opens
-  **Settings** and **Sign out** (when sign-in is on). On desktop, **Collapse sidebar**
+  The bottom of the sidebar shows the signed-in person's initial and name, which open the
+  **You page**, and a gear icon, which opens **Settings**. The initial uses a neutral color,
+  so that the accent appears only on controls and on the agents. **Sign out** (when sign-in
+  is on) is at the top of the You page. On desktop, **Collapse sidebar**
   leaves one avatar button per agent and a control to expand the sidebar. The current
   agent stays highlighted, and the browser saves the layout choice. Phones have no
   sidebar. They use the roster, described in the next item.
@@ -383,8 +384,8 @@ through the host's proxy, with the person's local-network grants.
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
-  person. The top bar holds the account menu behind a Settings icon (Settings, a ready update, and
-  Sign out) and `+` for **New Skish**. The bottom bar holds **All apps**, a
+  person. The top bar holds the account menu behind a Settings icon (the person's name, which
+  opens the You page, then Settings, a ready update, and Sign out) and `+` for **New Skish**. The bottom bar holds **All apps**, a
   grid of every agent's apps with the newest first, and **Search**. Search finds agents,
   thread titles, apps, and the text of messages in conversations that the device has
   already loaded. The roster, All apps, and Search share the root address `/`, so the
@@ -392,8 +393,8 @@ through the host's proxy, with the person's local-network grants.
   - **An agent's page** has a floating header. **Back to Skishes** shows how many other
     agents have a status dot or a running thread. The agent's avatar and name, and the
     **Skish menu** button, open the agent sheet. The sheet switches between **Feed**,
-    **Threads**, and **Apps**, and opens the agent's Memory, Tools, Connections,
-    Schedules, Artifacts, and Profile settings. A thread's header has **Back to threads**,
+    **Threads**, and **Apps**, and opens the agent's settings page and its Memory,
+    Schedules, and Artifacts pages. A thread's header has **Back to threads**,
     the title, and the ⋯ menu. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. In a
@@ -487,12 +488,38 @@ through the host's proxy, with the person's local-network grants.
   answer. Approvals and secret requests keep their separate attention cue.
   Reduced motion turns off the extra bounce. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
-- **Agent settings window** (slice 2–3): Profile, Scheduled tasks, Memory, Tools,
-  Connections, and Artifacts open in a dedicated modal. The navigation and tab headings
-  follow the style of global Settings.
-  In **Profile**, the avatar sits beside **Name** and **Model**, with **Instructions** below.
+- **Skish settings page** (`/a/:id/settings`). The avatar and name in an agent's header open
+  a full page, not a modal, so that it does not compete with the **Feed**, **Threads**, and
+  **Pages** tabs. The page has no tabs of its own. It scrolls as two columns, which stack
+  below 900px:
+  - **Setup** on the left: the model and instructions, **Tools**, **Connections**, **Voice**
+    (when local voice calls are on), and **Access** (internet access, plus a summary of what
+    the host allows, which links to Settings → Access).
+  - **What the Skish keeps** on the right: summaries of **Memory** (the first notes and any
+    waiting proposals), **Scheduled tasks**, and **Artifacts**, each with a link to its full
+    page (`/a/:id/settings/memory`, `tasks`, or `artifacts`), and a **Danger zone** with
+    **Clear feed** and **Delete**.
+  The hero at the top holds the avatar, the name, and the harness, model, and thread count.
+  Changes save on their own: text saves 700 ms after the person stops typing, and other
+  changes save at once. A status beside the name says **Saving…**, **Saved**, or the error.
   A pencil appears when you hover over the avatar or focus it with the keyboard. The
   pencil stays visible on touchscreens. Selecting the avatar opens the editor in a dialog.
+  **New Skish** stays a small dialog with the avatar, name, model, and instructions.
+- **You page** (`/you`). The person's name in the sidebar opens it. It uses the same
+  two-column layout. **Your account** on the left holds the name and username, the
+  password, all of **Notifications** (what to send, the devices that get them, and a test),
+  and the shared **About you** block. **What you have** on the right summarizes the
+  person's Skishes, connections, and skills, with links to their pages. **Settings** and
+  **Sign out** sit at the top.
+- **Settings** is a modal about 980×720 with a search box and a **Your profile** row at the
+  top of its navigation, which opens the You page. Its sections are in four groups:
+  - **App**: Appearance and Voice.
+  - **Your Skishes**: Defaults (the model for new Skishes and the conversation options),
+    Skills, and Labs.
+  - **Connections**: Google, MCP servers, and Secrets.
+  - **Host** (the owner only): Providers, People, Access, Host features (Skish computers and
+    local speech), Updates, Usage, and Logs.
+  A member opens Settings on Appearance, and the owner opens it on Providers.
 - **Workspace browser** (Artifacts → Workspace): the agent's `workspace/` as folders and
   files, so that a person can see what their Skish has made.
   - It shows one folder at a time, with breadcrumbs, **Up one folder**, folders before
@@ -941,7 +968,7 @@ Each slice is used live before the next one starts.
      propose changes), inline proposal review cards in threads and the Inbox, the
      **Memory** tab in each agent's panel, and the `skishes memory` CLI. Done. On 2026-12-15 the
      `profile` block (About you) became the person's, shared by all of their agents, with one
-     limit per person; `notes` stay per agent. **Settings → About you** manages the shared block,
+     limit per person; `notes` stay per agent. **About you** on the **You** page manages the shared block,
      and each agent's **Memory** section links there.
 4. **Gmail and approvals.**
    - 4a: Person-scoped host secret store (`~/.skishes/secrets.json`, mode `0600`), private
@@ -956,8 +983,7 @@ Each slice is used live before the next one starts.
    - 4c: Script-backed and script-gated scheduled tasks (`script` on `scheduled_tasks`,
      running inside the agent's workspace with `skishes tool` on `PATH` and a short-lived
      scoped run token that enforces per-agent tool grants and blocks interactive/write
-     tools; quiet skip when stdout is empty), quick per-agent Gmail access toggles in
-     **Settings → Integrations**, and automatic idle session resets when an agent's
+     tools; quiet skip when stdout is empty), quick per-agent Gmail access toggles (now under each agent's **Tools**), and automatic idle session resets when an agent's
      enabled tools change. See [automations.md](automations.md). Done.
 5. **People.** Multi-person household accounts with password sign-in (Argon2id + `HttpOnly`
    session cookies and CLI bearer tokens via `skishes auth`), zero-friction loopback access
@@ -966,7 +992,7 @@ Each slice is used live before the next one starts.
    startup), strict per-person scoping across SQLite, SSE streams, MCP run tokens,
    scheduled scripts, secrets, and Gmail tokens (with optional inheritance of the host
    owner's Google Cloud OAuth client), owner-only **Settings → People** and one-time
-   invite/reset links, **Settings → Account**, and enforcement that only the host owner's
+   invite/reset links, the **You** page, and enforcement that only the host owner's
    agents may allow `harnessApps`. Done.
 6. **Reach.**
    - 6a: Remote access and reverse-proxy hardening (`SKISHES_HOST`, `SKISHES_PUBLIC_URL`,
@@ -978,7 +1004,7 @@ Each slice is used live before the next one starts.
    - 6b: Self-hosted Web Push notifications (host-generated P-256 VAPID keypair stored in
      `secrets.json`, RFC 8291 `aes128gcm` + RFC 8292 VAPID delivery directly from Skishes with
      zero external dependencies or third-party push relays, per-person push subscriptions
-     and preferences in SQLite v15, **Settings → Notifications** with per-device toggles
+     and preferences in SQLite v15, **Notifications** on the **You** page with per-device toggles
      and test push, and service-worker click routing into the matching thread). Done.
 
 ### Post-Slice 6 repair plan
@@ -1047,7 +1073,7 @@ point the host runs as a service on the owner's MacBook or Linux box.
    - Each person has one Google connection. What they granted is a set of Google services
      (Gmail, Google Calendar), which Skishes derives from the token's scopes. Adding a service
      uses incremental consent (`include_granted_scopes`), so the person keeps what they
-     granted before. **Settings → Integrations** shows one Google card with each service,
+     granted before. **Settings → Google** shows one Google card with each service,
      whether it is granted, and its agent checkboxes.
    - `calendar_read` lists calendars, lists events in a time range with an optional text
      search, and reads one event. Event text carries the untrusted-content notice.
@@ -1226,7 +1252,7 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    blocks private, loopback, and host interface addresses. A signed-in person can take
    their agent's commands offline in **Profile → Access**. The host owner can grant a
    private address and port through `command-access.json` in a person's folder. In
-   **Settings → Host access**, the host owner can let a chosen agent run commands
+   **Settings → Access**, the host owner can let a chosen agent run commands
    directly on the host as the host user. Host access and networking are separate: an
    agent with host access and networking off runs host commands in a sandbox that only
    blocks the network. Only a signed-in host owner can change host access. An agent
@@ -1297,7 +1323,7 @@ Inbox and the two sidebar modes.
 - **Thread titles.** A new thread is named after the start of its first message, up to 60
   characters. A conversation between two agents is named after both, such as "Skish and
   Nora Quinn", and a thread list under one of them shows only the other's name. A title
-  model does not rename it. In **Settings → Conversations → Thread titles**, the host owner can pick a
+  model does not rename it. In **Settings → Defaults → Thread titles**, the host owner can pick a
   title model: a provider that can make a one-off request (`writesTitles` on the provider's
   status) and one of its models. After a thread's first answer, Skishes sends that model the
   first message and the start of the answer (up to 2,000 characters each), and uses the
@@ -1411,7 +1437,7 @@ Inbox and the two sidebar modes.
   - The feed's **Context** button shows the context tokens that the last reply used and the
     model's context limit when the provider reports it. After compaction, the button waits
     for a new reply before showing a count.
-  - The host owner sets the budget under **Settings → Conversations**: on or off, the share
+  - The host owner sets the budget under **Settings → Defaults**: on or off, the share
     of the window, and the token count. Rolling summaries currently apply to feeds.
 
 Build it in two stages:
@@ -1691,7 +1717,7 @@ and prepares the way for multi-agent group chats:
      the message would never be answered. Skishes checks this before the message waits, and
      `message_agent` returns an error that tells the agent to try again after its turn.
    - **Summaries:** After an exchange, when the messages since the last summary exceed 40,000
-     characters and compaction is on (**Settings → Conversations**), Skishes summarizes the
+     characters and compaction is on (**Settings → Defaults**), Skishes summarizes the
      conversation with the thread owner's model and posts the summary card in the thread.
      The next turns carry the summary in place of the older messages, and every message stays
      visible.
@@ -1916,7 +1942,7 @@ Each person turns on **Local voice calls** in **Settings → Labs**. This adds a
 **Voice** section to Settings, for speech setup and how calls behave, and a **Voice**
 section to each agent's settings, for the agent's own voice.
 
-The host owner can select **Install speech on this host** in **Settings → Voice**.
+The host owner can select **Install speech on this host** in **Settings → Host features**.
 Skishes uses `uv` to install a locked Python environment and download the models and
 Pocket TTS's 21 English preset voices under its data folder. Setup continues if the
 owner closes Settings. Skishes reports that speech is ready after a local test of
@@ -2081,7 +2107,7 @@ These ideas have no assigned slice or release date.
 
 - **Editing and uploading in the workspace browser** (editing text, Markdown, and YAML
   files in place, uploading files, and renaming or moving them). The read-only
-  **Workspace browser** under the agent settings window is built.
+  **Workspace browser** under a Skish's Artifacts page is built.
 - **Sub-tasks and agent-to-agent collaboration** (studying how harnesses and hosts such
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).

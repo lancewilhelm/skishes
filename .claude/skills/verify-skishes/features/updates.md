@@ -27,8 +27,8 @@ previous build back. Nothing is fetched until the owner checks or turns on autom
 
 - Web app: the update icon button beside the profile name (`Owner`) at the bottom of the
   sidebar checks for updates when idle, spins while checking or installing, and prompts to
-  install when an update is ready. To open the full settings view, click the account button
-  (`Owner`), then **Settings**, then **Updates** (host owner only).
+  install when an update is ready. To open the full settings view, click the `Settings` gear at
+  the bottom of the sidebar, then **Updates** (host owner only).
 - CLI: `skishes update [status|check|apply|rollback] [--channel dev|stable] [--allow-older]`, run as
   the installed binary.
 
@@ -44,7 +44,7 @@ systemd entries are untouched. Below, `E=$SKISHES_VERIFY_RUN/evidence/updates`.
 1. `updates-no-fetch`: `$V updates requests` prints `[]`.
 2. `updates-panel`: `$V browser start`, `$V browser open /`. Verify the sidebar footer shows
    the `Check for updates` icon button beside `Owner`. Then
-   `$V browser click --role button --name Owner`, `$V browser click --role menuitem --name Settings`,
+   `$V browser click --role button --name Settings`,
    `$V browser click --role button --name Updates`,
    `$V browser wait --text "0.2.0-dev.1"`. Save `$V browser snapshot --path $E/01-before.aria.txt` and
    `$V browser screenshot --path $E/01-before.png`. Directly under the `Updates` heading, it shows

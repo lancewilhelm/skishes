@@ -6,7 +6,7 @@ its tools to an agent, and what Skishes does to keep each call under your contro
 
 ## Before you start
 
-The host owner turns on **Enable MCP for this host** in **Settings → Integrations** and
+The host owner turns on **Enable MCP for this host** in **Settings → Access** and
 turns on **MCP access** for your account in **Settings → People**. Both start off.
 
 Skishes contacts only the servers that you connect. It sends nothing to an MCP server until
@@ -19,7 +19,7 @@ Ask your agent in Skishes chat. For example, say "Connect my issue tracker at th
 so you can search tickets." Confirm the address in the setup card, and enter a bearer token
 in its private field if the server needs one. Skishes tests the connection and lists the
 tools that the server offers. You can also connect, refresh, or disconnect a server in
-**Settings → Integrations**.
+**Settings → MCP servers**.
 
 ### Servers that sign in with OAuth
 
@@ -49,14 +49,14 @@ values like tokens and shows only the header names.
 
 To connect a server on the host, your local network, or Tailscale (for example
 `http://127.0.0.1:8080/mcp` or `http://192.168.1.20:3000/mcp`), the host owner first turns on
-**Allow local MCP servers** in **Settings → Integrations**. Plain HTTP is accepted only for
+**Allow local MCP servers** in **Settings → Access**. Plain HTTP is accepted only for
 those addresses. Turning the setting off stops every local connection until it is on again.
 
 ### Servers that run as a command
 
 Some servers run as a command instead of at a URL, for example `npx -y @scope/server` or
 `uvx some-server`. The host owner first turns on **Allow command MCP servers** in
-**Settings → Integrations**. Then click **Add MCP server**, choose **Command**, and enter the
+**Settings → Access**. Then click **Add MCP server**, choose **Command**, and enter the
 command, one argument per line, and any environment variables that the server needs, such as
 an API key. Skishes stores the variable values like tokens and shows only their names.
 

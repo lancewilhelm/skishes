@@ -9,6 +9,10 @@ describe("views", () => {
       { agentId: "skishes", page: { kind: "new-thread" } },
       { agentId: "skishes", page: { kind: "apps" } },
       { agentId: "skishes", page: { kind: "app", slug: "budget" } },
+      { agentId: "skishes", page: { kind: "settings", section: null } },
+      { agentId: "skishes", page: { kind: "settings", section: "memory" } },
+      { agentId: "skishes", page: { kind: "settings", section: "tasks" } },
+      { agentId: "skishes", page: { kind: "settings", section: "artifacts" } },
     ];
     for (const view of views) expect(viewFromPath(pathForView(view), "default")).toEqual(view);
   });
@@ -36,6 +40,17 @@ describe("views", () => {
       "/a/skishes/pages", "/a/skishes/pages/%zz", "/a/skishes/pages/budget?tab=source",
       "https://another-host.example/a/skishes/pages/budget", "//another-host.example/a/skishes/pages/budget",
     ]) expect(pageFromLink(path)).toBeNull();
+  });
+
+  test("a Skish's settings page and its sections have their own paths", () => {
+    expect(pathForView({ agentId: "my agent", page: { kind: "settings", section: null } })).toBe("/a/my%20agent/settings");
+    expect(pathForView({ agentId: "rio", page: { kind: "settings", section: "tasks" } })).toBe("/a/rio/settings/tasks");
+    expect(viewFromPath("/a/rio/settings/unknown", "")).toEqual({ agentId: "rio", page: { kind: "settings", section: null } });
+  });
+
+  test("the You page keeps the fallback agent for the sidebar", () => {
+    expect(pathForView({ agentId: "rio", page: { kind: "you" } })).toBe("/you");
+    expect(viewFromPath("/you", "skishes")).toEqual({ agentId: "skishes", page: { kind: "you" } });
   });
 
   test("a view with no agent yet is the root path", () => {

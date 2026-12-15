@@ -1,6 +1,6 @@
 # Google Calendar
 
-A person connects Google once in Settings → Integrations and grants Gmail, Google Calendar, or
+A person connects Google once in Settings → Google and grants Gmail, Google Calendar, or
 both. Adding Calendar to a Gmail connection asks Google for consent once more and keeps Gmail.
 The person then allows an agent to read the calendar and to propose changes. In a chat, the agent
 reads events, and every change that it proposes waits for an approval card that names the event,
@@ -19,12 +19,11 @@ person approves. Disconnecting Google stops Calendar for every agent.
 
 ## How to get to it (user POV)
 
-- The account button at the bottom of the sidebar (`Owner`), then `Settings` in its menu, then
-  `Integrations`. The `Google` card has the OAuth client form,
-  `Connect Gmail`, `Connect Google Calendar` or `Add Google Calendar`, `Reconnect`, `Disconnect`, and
-  one checkbox per agent and permission, such as `Allow Skish to read Google Calendar`.
-- An agent's `Tools` tab, under Integrations, with the `Google Calendar (read)` and
-  `Google Calendar (propose changes)` switches.
+- `Settings` (the gear at the bottom of the sidebar), then `Google`. The `Google` card has the
+  OAuth client form, `Connect Gmail`, `Connect Google Calendar` or `Add Google Calendar`,
+  `Reconnect`, `Disconnect`, and a "Used by" line for each service.
+- The Tools card on an agent's settings page (`Skish settings` in its header), under
+  Integrations, with the `Google Calendar (read)` and `Google Calendar (propose changes)` switches.
 - A new thread from the Threads tab or `skishes ask`. A proposed change shows an approval
   card in the thread, with `Approve` and `Reject` buttons. While the card waits, the thread's row
   and the agent's row in the sidebar show an amber dot named `Waiting for you`.
@@ -43,9 +42,8 @@ Preconditions:
   inbox has one email, `msg-bank`, from Harbor Community Bank.
 - `$V doctor` passes, including `the fake Google answers`. The browser is open at `/`.
 
-- **Save the OAuth client.** Run `$V browser click --role button --name Owner`, then
-  `$V browser click --role menuitem --name Settings`, then
-  `$V browser click --role button --name Integrations`. Fill
+- **Save the OAuth client.** Run `$V browser click --role button --name Settings`, then
+  `$V browser click --role button --name Google`. Fill
   `--role textbox --name "Google OAuth Client ID"` with `verify-client-id.apps.googleusercontent.com`
   and `--role textbox --name "Google OAuth Client Secret"` with `verify-client-secret`, then click
   `--role button --name "Save credentials"` and run `$V browser wait --text "Ready to connect"`.
@@ -78,7 +76,7 @@ Preconditions:
   `Approved · Add calendar event`. `$V google calls` now has one POST to
   `/calendar/v3/calendars/primary/events` with `sendUpdates` `none` and the summary
   `Skishes verify lunch`.
-- **Disconnect.** Open Settings → Integrations again through the `Owner` menu and run
+- **Disconnect.** Open Settings → Google again with the `Settings` gear and run
   `$V browser click --role button --name Disconnect`, then answer the confirm dialog with
   `$V browser click --role button --name Disconnect` again, then wait for
   `Ready to connect`. Both services show a `Connect` button again. Note the length of

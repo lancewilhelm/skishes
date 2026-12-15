@@ -18,7 +18,7 @@ const MAX_PENDING = 64;
 
 /** The saved sign-in no longer works, and only the person can sign in again. */
 export class McpSignInRequiredError extends McpClientError {
-  constructor(message = "Sign in to this MCP server again in Settings → Integrations.") {
+  constructor(message = "Sign in to this MCP server again in Settings → MCP servers.") {
     super(message, 401);
     this.name = "McpSignInRequiredError";
   }

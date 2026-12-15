@@ -2143,7 +2143,7 @@ export class SkishesTools {
     } else {
       if (gmailGranted && !agentAccess.read && !agentAccess.write) {
         notes.push(
-          "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to enable Gmail (read) or Gmail (draft, label, send) in Settings → Integrations or in this agent's Tools tab.",
+          "Gmail is connected for this account, but Gmail tools are currently turned off for this agent. Ask the person to turn on Gmail (read) or Gmail (draft, label, send) under Tools on this agent's settings page.",
         );
       } else if (gmailGranted) {
         notes.push("Gmail is connected and enabled for this agent.");
@@ -2152,7 +2152,7 @@ export class SkishesTools {
       }
       if (calendarGranted && !calendarAccess.read && !calendarAccess.write) {
         notes.push(
-          "Google Calendar is connected for this account, but Calendar tools are currently turned off for this agent. Ask the person to enable Calendar tools in Settings → Integrations or in this agent's Tools tab.",
+          "Google Calendar is connected for this account, but Calendar tools are currently turned off for this agent. Ask the person to turn on Calendar tools under Tools on this agent's settings page.",
         );
       } else if (calendarGranted) {
         notes.push("Google Calendar is connected and enabled for this agent.");
@@ -2987,7 +2987,7 @@ export class SkishesTools {
     const status = this.deps.google.getStatus(undefined, run.personId);
     if (!status.services.includes("gmail")) {
       throw new ToolInputError(
-        "Gmail is not connected yet. Connect Gmail in Settings → Integrations before sending mail.",
+        "Gmail is not connected yet. Connect Gmail in Settings → Google before sending mail.",
       );
     }
 
@@ -3030,7 +3030,7 @@ export class SkishesTools {
 
     const status = this.deps.google.getStatus(undefined, run.personId);
     if (!status.services.includes("gmail")) {
-      throw new ToolInputError("Gmail is not connected yet. Connect Gmail in Settings → Integrations first.");
+      throw new ToolInputError("Gmail is not connected yet. Connect Gmail in Settings → Google first.");
     }
 
     const details = [
@@ -3172,7 +3172,7 @@ export class SkishesTools {
   ): Promise<{ label: string; timeZone: string | null }> {
     if (!this.deps.google.hasService("calendar", run.personId)) {
       throw new ToolInputError(
-        "Google Calendar is not connected yet. Add Google Calendar to your Google connection in Settings → Integrations.",
+        "Google Calendar is not connected yet. Add Google Calendar to your Google connection in Settings → Google.",
       );
     }
     try {
@@ -3385,7 +3385,7 @@ function checkNonDelegableTools(
   requestedTools: Partial<Record<SkishesToolId, boolean>> | undefined,
 ): void {
   if (requestedTools?.manage_agents === true && currentTools?.manage_agents !== true) {
-    throw new ToolInputError("Only the person can grant manage_agents in an agent's Tools tab.");
+    throw new ToolInputError("Only the person can grant manage_agents, under Tools on an agent's settings page.");
   }
 }
 
@@ -3457,7 +3457,7 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
     }
   }
   if (["hostAccess", "hostCommands", "fullAccess"].some((key) => args[key] !== undefined)) {
-    throw new ToolInputError("Only the host owner can let an agent run commands on the host, in Settings → Host access.");
+    throw new ToolInputError("Only the host owner can let an agent run commands on the host, in Settings → Access.");
   }
   const allowed = new Set(Object.keys(PROFILE_FIELD_PROPERTIES));
   for (const key of Object.keys(args)) {

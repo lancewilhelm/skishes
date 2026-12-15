@@ -5,7 +5,21 @@ export type Page =
   | { kind: "thread"; threadId: string }
   | { kind: "new-thread" }
   | { kind: "apps" }
-  | { kind: "app"; slug: string };
+  | { kind: "app"; slug: string }
+  | { kind: "settings"; section: AgentSettingsSection | null }
+  | { kind: "you" };
+
+/** The parts of an agent's settings page that open as a page of their own. */
+export type AgentSettingsSection = "memory" | "tasks" | "artifacts";
+
+/** The title of each part of an agent's settings that opens as its own page. */
+export const AGENT_SETTINGS_TITLES: Record<AgentSettingsSection, string> = {
+  memory: "Memory",
+  tasks: "Scheduled tasks",
+  artifacts: "Artifacts",
+};
+
+const AGENT_SETTINGS_SECTIONS = Object.keys(AGENT_SETTINGS_TITLES) as AgentSettingsSection[];
 
 /** Where the person is: the current agent, and which of its pages is open. */
 export interface View {
@@ -29,6 +43,7 @@ export function conversationId(view: View, feeds: Record<string, string>): strin
 
 /** The path for a view. A view with no agent yet, before the first one is made, is the root. */
 export function pathForView(view: View): string {
+  if (view.page.kind === "you") return "/you";
   if (!view.agentId && view.page.kind !== "thread") return "/";
   const agent = `/a/${encodeURIComponent(view.agentId)}`;
   switch (view.page.kind) {
@@ -42,6 +57,8 @@ export function pathForView(view: View): string {
       return `${agent}/pages`;
     case "app":
       return `${agent}/pages/${encodeURIComponent(view.page.slug)}`;
+    case "settings":
+      return view.page.section ? `${agent}/settings/${view.page.section}` : `${agent}/settings`;
     case "thread":
       return `/t/${encodeURIComponent(view.page.threadId)}`;
   }
@@ -49,11 +66,18 @@ export function pathForView(view: View): string {
 
 /**
  * Reads a view from a path. A thread path does not name its agent, so the view keeps
- * `fallbackAgentId` until the thread loads. Any other path opens that agent's feed.
+ * `fallbackAgentId` until the thread loads, and the You page keeps it so that its way back
+ * returns to that agent. Any other path opens that agent's feed.
  */
 export function viewFromPath(path: string, fallbackAgentId: string): View {
   const thread = /^\/t\/([^/]+)$/.exec(path);
   if (thread) return { agentId: fallbackAgentId, page: { kind: "thread", threadId: decodeURIComponent(thread[1]!) } };
+  if (path === "/you") return { agentId: fallbackAgentId, page: { kind: "you" } };
+  const settings = /^\/a\/([^/]+)\/settings(?:\/([a-z]+))?$/.exec(path);
+  if (settings) {
+    const section = AGENT_SETTINGS_SECTIONS.find((item) => item === settings[2]) ?? null;
+    return { agentId: decodeURIComponent(settings[1]!), page: { kind: "settings", section } };
+  }
   const agent = /^\/a\/([^/]+)(?:\/(threads|new|pages|apps)|\/(?:pages|apps)\/([^/]+))?$/.exec(path);
   if (!agent) return feedView(fallbackAgentId);
   const agentId = decodeURIComponent(agent[1]!);

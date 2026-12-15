@@ -42,9 +42,13 @@ describe("initial mobile surface", () => {
   });
 
   test("a link to an agent page or a thread opens that page", () => {
-    for (const path of ["/a/rio", "/a/rio/threads", "/a/rio/new", "/a/rio/apps", "/a/rio/apps/budget", "/t/abc"]) {
+    for (const path of ["/a/rio", "/a/rio/threads", "/a/rio/new", "/a/rio/apps", "/a/rio/apps/budget", "/a/rio/settings", "/a/rio/settings/memory", "/t/abc"]) {
       expect(initialMobileSurface(path)).toEqual({ kind: "agent" });
     }
+  });
+
+  test("the You page address opens the You page", () => {
+    expect(initialMobileSurface("/you")).toEqual({ kind: "you" });
   });
 
   test("an address that names no page opens the roster", () => {

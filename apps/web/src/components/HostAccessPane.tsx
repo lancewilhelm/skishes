@@ -1,7 +1,7 @@
 import { accessRows, type HostAccessEntry } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { confirmAction } from "../confirm.ts";
-import { fetchHostAccess, openSettings, saveHostAccess, useAuth, useStore } from "../store.ts";
+import { fetchHostAccess, openYou, saveHostAccess, useAuth, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Switch } from "./Switch.tsx";
 
@@ -71,9 +71,9 @@ export function HostAccessPane() {
       </div>
       {needsPassword && (
         <p className="field-note">
-          Set a password in{" "}
-          <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>
-            Account settings
+          Set a password on{" "}
+          <button type="button" className="link" onClick={() => openYou()}>
+            your profile
           </button>{" "}
           to change host access.
         </p>

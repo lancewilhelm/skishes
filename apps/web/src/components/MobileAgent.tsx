@@ -2,14 +2,13 @@ import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { threadGroups } from "../sidebar.ts";
 import {
-  type AgentPanelSection,
   effortName,
   modelName,
   openAgent,
-  openAgentPanel,
+  openAgentSettings,
   useStore,
 } from "../store.ts";
-import type { Page, View } from "../view.ts";
+import { AGENT_SETTINGS_TITLES, type AgentSettingsSection, type Page, type View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
@@ -189,6 +188,26 @@ function MobileAgentHeader({
     );
   }
 
+  if (page.kind === "settings") {
+    return (
+      <header className="mobile-head">
+        <button
+          type="button"
+          className="icon-button mobile-icon-button"
+          aria-label={page.section ? `Back to ${name} settings` : `Back to ${name}`}
+          onClick={() => (page.section ? openAgentSettings(agentId) : openAgent(agentId))}
+        >
+          <Icon name="back" size={22} />
+        </button>
+        <div className="mobile-title">
+          {agent && <AgentAvatar agent={agent} size={26} />}
+          <h1>{page.section ? AGENT_SETTINGS_TITLES[page.section] : "Settings"}</h1>
+        </div>
+        <span className="mobile-head-spacer" />
+      </header>
+    );
+  }
+
   return (
     <header className="mobile-head">
       <button
@@ -218,13 +237,12 @@ function ThreadMenu({ thread }: { thread: ThreadSummary }) {
   );
 }
 
-const SHEET_TILES: Array<{ section: AgentPanelSection; label: string; icon: IconName; hint: string }> = [
+/** The sheet's shortcuts into the agent's settings page. A null section opens the page itself. */
+const SHEET_TILES: Array<{ section: AgentSettingsSection | null; label: string; icon: IconName; hint: string }> = [
+  { section: null, label: "Settings", icon: "settings", hint: "" },
   { section: "memory", label: "Memory", icon: "bookmark", hint: "What it remembers" },
-  { section: "tools", label: "Tools", icon: "tool", hint: "" },
-  { section: "connections", label: "Connections", icon: "chat", hint: "Discord and Slack" },
   { section: "tasks", label: "Schedules", icon: "clock", hint: "Recurring runs" },
   { section: "artifacts", label: "Artifacts", icon: "file", hint: "Files it made" },
-  { section: "profile", label: "Profile", icon: "user", hint: "Name, avatar, model" },
 ];
 
 /** The agent's pages and settings, in a sheet from the bottom of the screen. */
@@ -308,14 +326,14 @@ function AgentSheet({
         <div className="agent-sheet-tiles">
           {SHEET_TILES.map((tile) => (
             <button
-              key={tile.section}
+              key={tile.label}
               type="button"
               className="agent-sheet-tile"
-              onClick={go(() => openAgentPanel({ mode: "edit", agentId: agent.id, section: tile.section }))}
+              onClick={go(() => openAgentSettings(agent.id, tile.section))}
             >
               <Icon name={tile.icon} size={18} />
               <span className="agent-sheet-tile-label">{tile.label}</span>
-              <span className="agent-sheet-tile-hint">{tile.section === "tools" ? `${toolsOn} on` : tile.hint}</span>
+              <span className="agent-sheet-tile-hint">{tile.section === null ? `Model, ${toolsOn} tools on` : tile.hint}</span>
             </button>
           ))}
         </div>

@@ -70,7 +70,7 @@ export async function doctor(): Promise<number> {
       const { ownerHasPassword } = await client.authStatus();
       lines.push(ownerHasPassword
         ? "Owner password: set"
-        : "Owner password: unset. Set it in Settings → Account before enabling remote access.");
+        : "Owner password: unset. Set it in the You page before enabling remote access.");
     } catch {
       lines.push("Owner password: could not check the running host.");
     }

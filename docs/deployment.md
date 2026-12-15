@@ -193,7 +193,7 @@ Sign Skishes in to ChatGPT under **Settings → Providers** in the web app, or w
 
 Skishes listens on `http://127.0.0.1:4280`. While only the host owner exists with no
 password set, loopback requests sign in automatically. Once you set a password in
-**Settings → Account** or add another household member in **Settings → People**, Skishes
+the **You** page or add another household member in **Settings → People**, Skishes
 requires sign-in for both the web app and the CLI (`skishes auth login`). It stops when you
 close the terminal. To keep it running, see [An always-on server](#an-always-on-server).
 
@@ -327,7 +327,7 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
 
 1. Sign in to Skishes as the host owner. Turn on **Local voice calls** in
    **Settings → Labs**, then select **Open voice settings**.
-2. In **Settings → Voice**, select **Install speech on this host**. Wait for
+2. In **Settings → Host features**, select **Install speech on this host**. Wait for
    **Local speech is ready**. Skishes downloads Python packages, the Parakeet and
    Pocket TTS models, and Pocket TTS's 21 English preset voices (about 130 MB).
    It then tests both models. If setup fails, check `speech/setup.log` in the
@@ -358,7 +358,7 @@ folder. It starts the worker when a call or sample needs it and reuses the files
 after a restart.
 
 On a Linux x86-64 host with an NVIDIA GPU, the host owner can select **NVIDIA GPU
-(CUDA)** under **Playback device** in **Settings → Voice**. This downloads the CUDA packages for
+(CUDA)** under **Playback device** in **Settings → Host features**. This downloads the CUDA packages for
 Pocket TTS. Transcription uses the CPU. Select **CPU** to switch playback back.
 
 ### Use a manually managed worker
@@ -412,7 +412,7 @@ commands can read or change the host's files and credentials, including Skishes 
 network and the Skishes web interface. With it off, they run offline, in a sandbox that
 blocks only the network (on Linux, this needs bubblewrap).
 
-The host owner chooses which agents have host access in **Settings → Host access**, after
+The host owner chooses which agents have host access in **Settings → Access**, after
 signing in with a password. The list shows every person's agents and what each one's
 commands can reach. The grant applies from the agent's next answer, and a command that is
 already running keeps the access under which it started. Skishes records each change in
@@ -426,7 +426,7 @@ Earlier versions had a `"fullAccess": true` setting for a whole person in
 `command-access.json`. On its first start after the update, Skishes gives host access to
 each of that person's agents whose networking was on, because only those ran commands on
 the host. Then it removes `fullAccess` from the file and keeps the `lan` grants. The host
-log lists the converted agents, and **Settings → Host access** marks them **From full
+log lists the converted agents, and **Settings → Access** marks them **From full
 access**.
 
 ### Processes that commands leave behind
@@ -735,7 +735,7 @@ By default, Skishes listens only on `127.0.0.1` and accepts only local connectio
 access requires a password on the host owner's account and an allowed external hostname:
 
 1. **Set a password locally first.** Open `http://127.0.0.1:4280` on the host machine and
-   set a password in **Settings → Account**. Skishes refuses to bind a non-loopback
+   set a password in the **You** page. Skishes refuses to bind a non-loopback
    `SKISHES_HOST` until a password is set, and it rejects remote or proxied requests until a
    password exists.
 2. **Serve Skishes over HTTPS on a private network.** The recommended setup is
@@ -797,12 +797,12 @@ accepts it.
 
 ### Push notifications
 
-Open **Settings → Notifications** on any device that is signed in over HTTPS (or
+Open **Notifications** on the **You** page on any device that is signed in over HTTPS (or
 `localhost`) to turn on alerts for that device:
 
 - On **iPhone and iPad**, install Skishes to your Home Screen first (**Share → Add to Home
   Screen**), open Skishes from the Home Screen icon, and then enable notifications in
-  **Settings → Notifications**.
+  **Notifications** on the **You** page.
 - Choose which events notify you: **Approvals and secret requests** (on by default),
   **Scheduled runs** (on by default), and **Completed replies** (off by default).
 - Skishes generates a local P-256 VAPID keypair once and stores it in `~/.skishes/secrets.json`

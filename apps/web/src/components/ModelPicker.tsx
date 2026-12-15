@@ -120,7 +120,7 @@ export function ModelPickerPanel({
 
 /**
  * A button that shows a model choice and opens the picker below it. The agent form and
- * Settings → Agents use it. `note` shows under the button while the picker is closed.
+ * Settings → Defaults use it. `note` shows under the button while the picker is closed.
  */
 export function ModelPickerField({
   value,

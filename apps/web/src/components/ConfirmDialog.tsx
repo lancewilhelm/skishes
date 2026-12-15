@@ -22,7 +22,7 @@ export function ConfirmDialog() {
         event.preventDefault();
         answerConfirm(false);
       }}
-      // Settings and the agent panel close on Escape. Keep this dialog's keys from reaching them.
+      // Settings and the New Skish dialog close on Escape. Keep this dialog's keys from reaching them.
       onKeyDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         if (event.target === event.currentTarget) answerConfirm(false);

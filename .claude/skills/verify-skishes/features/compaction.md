@@ -3,14 +3,14 @@
 When an agent's feed fills its model context, Skishes writes a summary and starts the feed's next
 turn in a fresh session, from the summary and the most recent messages. The feed shows an
 `Earlier messages summarized` divider that opens to the summary, and every message stays. The
-host owner sets the budget under Settings → Conversations. With chat context stats enabled,
+host owner sets the budget under Settings → Defaults. With chat context stats enabled,
 the **Context** control shows the last reply's context usage. On the fake harness, each
 character that a session sends or receives counts as one token, and the summary reads
 `**Fake summary** of N characters of conversation.`
 
 ## Sub-features
 
-- `compaction-settings` shows Settings → Conversations to the host owner, with the
+- `compaction-settings` shows Settings → Defaults to the host owner, with the
   `Compact long feeds` switch, the share of the window, and the token budget, and saves them.
 - `compaction-auto` compacts the feed after a turn that resumed its session and passed the
   budget. A new session's first turn never compacts.
@@ -23,7 +23,7 @@ character that a session sends or receives counts as one token, and the summary 
 
 ## How to get to it (user POV)
 
-- `Owner` → `Settings` → `Conversations` (host owner only).
+- `Settings` (the gear at the bottom of the sidebar) → `Defaults`. Its feed options show to the host owner only.
 - Send messages in a feed until its context passes the budget.
 - Turn on **Chat context stats** in **Settings → Labs**, then open **Context** below the feed's message box.
 
@@ -34,9 +34,8 @@ Preconditions:
 - Baseline state, with `$V doctor` passing and the browser open at `/`.
 - Load the run's address with `. "$SKISHES_VERIFY_RUN/state.env"` for the second views.
 
-- **Lower the budget.** Run `$V browser click --role button --name Owner`, then
-  `$V browser click --role menuitem --name Settings`, then
-  `$V browser click --role button --name Conversations`. The pane has `heading: Conversations`,
+- **Lower the budget.** Run `$V browser click --role button --name Settings`, then
+  `$V browser click --role button --name Defaults`. The pane has `heading: Conversations`,
   `switch: Compact long feeds`, and two spin buttons that read `60` and `100000`. Run
   `$V browser fill --role spinbutton --name "Tokens to compact at when Skishes does not know the window" --value 1000`,
   then `$V browser click --role button --name Save`, then `$V browser wait --text "Saved."`.
@@ -63,4 +62,4 @@ Preconditions:
   two turns.
 - The first turn in a session never compacts. After a restart or a new agent, send two messages.
 - Compaction runs after the answer finishes. Wait for the divider instead of checking at once.
-- Settings → Conversations is hidden from members, and its API answers them with HTTP 403.
+- Settings → Defaults hides the feed options from members, and their API answers members with HTTP 403.

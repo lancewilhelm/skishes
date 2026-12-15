@@ -5,7 +5,7 @@ import {
   dismissError,
   loadAuthStatus,
   openAgent,
-  openAgentPanel,
+  openAgentSettings,
   openConversation,
   openSettings,
   useAuth,
@@ -24,11 +24,15 @@ import { Sidebar } from "./Sidebar.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 import { Deferred, lazyView } from "./Deferred.tsx";
+import { AGENT_SETTINGS_TITLES } from "../view.ts";
+import { YouHeaderActions } from "./YouHeaderActions.tsx";
 
 // The first screen needs none of these, so each loads the first time it opens.
 const Settings = lazyView(() => import("./Settings.tsx").then((module) => module.Settings));
 const AgentPanel = lazyView(() => import("./AgentPanel.tsx").then((module) => module.AgentPanel));
 const Onboarding = lazyView(() => import("./Onboarding.tsx").then((module) => module.Onboarding));
+const AgentSettingsPage = lazyView(() => import("./AgentSettingsPage.tsx").then((module) => module.AgentSettingsPage));
+const YouPage = lazyView(() => import("./YouPage.tsx").then((module) => module.YouPage));
 
 export function App() {
   const isPhone = usePhoneLayout();
@@ -87,6 +91,10 @@ export function App() {
       <PagesView key={agentId} />
     ) : page.kind === "app" ? (
       <AppView key={`${agentId}/${page.slug}`} agentId={agentId} slug={page.slug} />
+    ) : page.kind === "settings" ? (
+      <Deferred><AgentSettingsPage agentId={agentId} section={page.section} /></Deferred>
+    ) : page.kind === "you" ? (
+      <Deferred><YouPage /></Deferred>
     ) : (
       <ChatView />
     );
@@ -236,9 +244,8 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
               <button
                 type="button"
                 className="view-head-edit"
-                aria-haspopup="dialog"
-                aria-label={`Edit ${name}`}
-                onClick={() => openAgentPanel({ mode: "edit", agentId: agent.id, section: "profile" })}
+                aria-label={`${name} settings`}
+                onClick={() => openAgentSettings(agent.id)}
               >
                 <AgentAvatar agent={agent} size={30} className="agent-avatar view-head-avatar" />
                 <span className="view-head-name">{name}</span>
@@ -266,6 +273,28 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
         <>
           {back}
           <h1 className="view-head-title">New thread with {name}</h1>
+        </>
+      ) : page.kind === "settings" ? (
+        <>
+          {page.section ? (
+            <button
+              type="button"
+              className="view-head-back"
+              onClick={() => openAgentSettings(view.agentId)}
+              aria-label={`Back to ${name} settings`}
+              title={`Back to ${name} settings`}
+            >
+              <Icon name="back" size={16} />
+              <span className="view-head-back-label">{name} settings</span>
+            </button>
+          ) : back}
+          <h1 className="view-head-title">{page.section ? AGENT_SETTINGS_TITLES[page.section] : `${name} settings`}</h1>
+        </>
+      ) : page.kind === "you" ? (
+        <>
+          {back}
+          <h1 className="view-head-title">You</h1>
+          <YouHeaderActions />
         </>
       ) : (
         <>

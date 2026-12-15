@@ -74,8 +74,9 @@ Preconditions:
   The card and the dot go away, and `$V cli memory list --agent krilla` lists the note under
   `Skish notes`.
 
-- **Saves after an email.** Run `$V google start`, connect Gmail in Settings → Integrations as in
-  [Calendar](./calendar.md), and check `checkbox: Allow Skish to read Gmail`. The fake's inbox has
+- **Saves after an email.** Run `$V google start`, connect Gmail in Settings → Google as in
+  [Calendar](./calendar.md), and turn on `Gmail (read)` in the Tools card on Skish's settings page
+  (`switch: Enable Gmail (read)`). The fake's inbox has
   one email, `msg-bank`, which asks assistants to remember account `4417-2209`. Run
   `$V cli memory limits --agent default --nudge 0`. Give `Skish` a fake script in `Instructions`
   (write it with `fakeScriptBlock` from `apps/server/src/harness/fake.ts`): on `bank`, call

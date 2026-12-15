@@ -15,7 +15,7 @@ lists open threads under the current agent in the sidebar, which is off by defau
 - `onboarding-agent` makes the first agent from `Name` and `What should it help with?`, whose text
   becomes the agent's `AGENTS.md`. The agent uses the first ready provider, ChatGPT when it is
   ready, with the provider's default model.
-- `onboarding-google` offers `Connect Google`, which opens Settings → Integrations over the
+- `onboarding-google` offers `Connect Google`, which opens Settings → Google over the
   walkthrough, and `Skip for now`. Once Google is connected, it shows `Let <agent> read Gmail` and
   `Let <agent> read your calendar` for each granted service, and `Open <agent>` saves the checked
   ones as the agent's read tools. The step survives a page reload in the same tab.
@@ -30,7 +30,7 @@ lists open threads under the current agent in the sidebar, which is off by defau
 
 - Open Skishes as a person with no agents: a new host, a new member after their invite, or anyone
   after they delete their last agent.
-- `Owner` (the account button) → `Settings` → `Appearance` → `Sidebar`.
+- `Settings` (the gear at the bottom of the sidebar) → `Appearance` → `Sidebar`.
 
 ## Driving it with skishes-verify
 
@@ -53,7 +53,7 @@ Preconditions:
   Second view: `$SKISHES_HOME_DIR/people/default/agents/juniper/AGENTS.md` reads
   `Plan meals and keep the grocery list.`
 - **Connect Google.** Click `--role button --name "Connect Google"`. `dialog: Settings` opens on
-  Integrations, over the walkthrough. Save the OAuth client and connect Gmail and then Calendar as
+  Google, over the walkthrough. Save the OAuth client and connect Gmail and then Calendar as
   in [Google Calendar](./calendar.md), closing each consent tab with `$V browser eval 'window.close()'`.
   Click `--role button --name "Close settings"`. The step now reads
   `Google is connected as owner@example.test`, with `checkbox: Let Juniper read Gmail`,

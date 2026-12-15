@@ -49,7 +49,7 @@ interface AgentSettings {
   readOnlyFolders: string[];
   /**
    * The host owner's permission for the agent's commands to run on the host instead of in the
-   * sandbox. Only the host owner sets it, in Settings → Host access or by editing agent.json.
+   * sandbox. Only the host owner sets it, in Settings → Access or by editing agent.json.
    * Profile edits, tools, and new agents never copy or set it.
    */
   hostAccess?: HostAccessGrant;

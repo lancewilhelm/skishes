@@ -8,7 +8,7 @@ import {
   type SecretSummary,
   type SpeechDevice,
   type SpeechSetup,
-  type SkishesToolId,
+  type AgentSummary,
   type ThemePreference,
   type VoiceInterruption,
 } from "@skishes/protocol";
@@ -25,28 +25,21 @@ import {
   loadHarnesses,
   loadIntegrations,
   loadPeople,
-  loadPushStatus,
   loadSecrets,
-  logoutAccount,
+  openAgentSettings,
   openSettings,
+  openYou,
   removeHouseholdPerson,
-  saveAgentTools,
   saveGoogleCredentials,
   saveMcpPersonAccess,
   saveSecret,
-  sendTestPush,
   type SettingsView,
   signIn,
-  subscribePushDevice,
-  unsubscribePushDevice,
-  updateMyAccount,
   updatePreferences,
-  updatePushPreferences,
   useAuth,
   useHarnesses,
   useIntegrations,
   usePeople,
-  usePush,
   useSecrets,
   useStore,
 } from "../store.ts";
@@ -61,8 +54,8 @@ import { LogsPane } from "./LogsPane.tsx";
 import { Deferred, lazyView } from "./Deferred.tsx";
 import { SkillsPane } from "./SkillsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
-import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
-import { AboutYouPane } from "./AboutYouPane.tsx";
+import { McpConnectionSettings, McpHostSettings } from "./McpConnectionSettings.tsx";
+import { personInitial } from "../person.ts";
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
@@ -71,33 +64,69 @@ import { SkishIcon } from "./SkishIcon.tsx";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
-/** The sections in the order of the nav. Only the host owner sees an `owner` section. */
-const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconName; owner?: boolean }> = [
-  { id: "providers", label: "Providers", icon: "plug", owner: true },
-  { id: "integrations", label: "Integrations", icon: "mail" },
-  { id: "notifications", label: "Notifications", icon: "bell" },
-  { id: "secrets", label: "Secrets", icon: "lock" },
-  { id: "skills", label: "Skills", icon: "note" },
-  { id: "agents", label: "Skishes", icon: "spark" },
-  { id: "aboutYou", label: "About you", icon: "bookmark" },
-  { id: "appearance", label: "Appearance", icon: "appearance" },
-  { id: "voice", label: "Voice", icon: "audio" },
-  { id: "labs", label: "Labs", icon: "flask" },
-  { id: "conversations", label: "Conversations", icon: "chat" },
-  { id: "people", label: "People", icon: "users", owner: true },
-  { id: "hostAccess", label: "Host access", icon: "shield", owner: true },
-  { id: "updates", label: "Updates", icon: "download", owner: true },
-  { id: "usage", label: "Usage", icon: "chart", owner: true },
-  { id: "logs", label: "Logs", icon: "logs", owner: true },
-  { id: "account", label: "Account", icon: "user" },
+type SectionId = SettingsView["section"];
+
+interface SectionItem {
+  id: SectionId;
+  label: string;
+  icon: IconName;
+  /** Other words that find this section in the search box. */
+  keywords: string;
+}
+
+/**
+ * The nav, in groups. A member sees the first three groups. The host owner also sees Host.
+ * Account, Notifications, and About you are on the You page, which the row above the groups opens.
+ */
+const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = [
+  {
+    label: "App",
+    items: [
+      { id: "appearance", label: "Appearance", icon: "appearance", keywords: "theme dark light color palette font sidebar plan usage padding" },
+      { id: "voice", label: "Voice", icon: "audio", keywords: "call speech interrupt progress" },
+    ],
+  },
+  {
+    label: "Your Skishes",
+    items: [
+      { id: "defaults", label: "Defaults", icon: "spark", keywords: "model new skish conversations steer queue follow-up compact feeds thread titles" },
+      { id: "skills", label: "Skills", icon: "note", keywords: "install search clawhub skills.sh" },
+      { id: "labs", label: "Labs", icon: "flask", keywords: "experimental context stats voice calls confetti" },
+    ],
+  },
+  {
+    label: "Connections",
+    items: [
+      { id: "google", label: "Google", icon: "mail", keywords: "gmail calendar oauth integrations" },
+      { id: "mcp", label: "MCP servers", icon: "plug", keywords: "mcp tools servers integrations" },
+      { id: "secrets", label: "Secrets", icon: "lock", keywords: "keys tokens credentials" },
+    ],
+  },
+  {
+    label: "Host",
+    owner: true,
+    items: [
+      { id: "providers", label: "Providers", icon: "plug", keywords: "chatgpt claude openai api key local models sign in" },
+      { id: "people", label: "People", icon: "users", keywords: "household members invite reset mcp access" },
+      { id: "access", label: "Access", icon: "shield", keywords: "host access commands mcp local command servers" },
+      { id: "hostFeatures", label: "Host features", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
+      { id: "updates", label: "Updates", icon: "download", keywords: "version channel stable dev install" },
+      { id: "usage", label: "Usage", icon: "chart", keywords: "tokens turns storage" },
+      { id: "logs", label: "Logs", icon: "logs", keywords: "errors log" },
+    ],
+  },
 ];
 
-/** The global settings window: providers, integrations, secrets, agent defaults, appearance, people, and account. */
+const OWNER_SECTIONS = new Set<SectionId>(GROUPS.filter((group) => group.owner).flatMap((group) => group.items.map((item) => item.id)));
+
+/** The global settings window, with its sections in four groups and a search box above them. */
 export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
   const auth = useAuth();
-  const isOwner = auth?.person?.role !== "member";
+  const person = auth?.person ?? null;
+  const isOwner = person?.role !== "member";
   const localVoice = useStore((s) => s.preferences.localVoice);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -108,12 +137,22 @@ export function Settings({ view }: { view: SettingsView }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const activeSection =
-    !isOwner && SECTIONS.find((item) => item.id === view.section)?.owner ? "integrations" : view.section;
+  const activeSection: SectionId = !isOwner && OWNER_SECTIONS.has(view.section) ? "appearance" : view.section;
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = GROUPS.filter((group) => isOwner || !group.owner)
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (item.id === "voice" && !localVoice) return false;
+        const text = `${item.label} ${item.keywords} ${group.label}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <div className="modal-scrim" onPointerDown={(event) => event.target === event.currentTarget && closeSettings()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} ref={dialog}>
+      <div className="modal settings-modal" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} ref={dialog}>
         <header className="modal-head">
           <h2>Settings</h2>
           <button type="button" className="icon-button" onClick={closeSettings} aria-label="Close settings">
@@ -121,37 +160,66 @@ export function Settings({ view }: { view: SettingsView }) {
           </button>
         </header>
         <div className="modal-body">
-          <nav className="settings-nav" aria-label="Settings sections">
-            {SECTIONS.filter((item) => (isOwner || !item.owner) && (localVoice || item.id !== "voice")).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={activeSection === item.id ? "active" : ""}
-                onClick={() => openSettings({ section: item.id })}
-              >
-                <Icon name={item.icon} size={16} />
-                {item.label}
+          <nav className="settings-nav grouped" aria-label="Settings sections">
+            <label className="settings-search">
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                placeholder="Search settings"
+                aria-label="Search settings"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  const first = groups[0]?.items[0];
+                  if (event.key === "Enter" && first) openSettings({ section: first.id });
+                }}
+              />
+            </label>
+            {person && (
+              <button type="button" className="settings-profile-row" onClick={() => openYou()}>
+                <span className="person-avatar" aria-hidden="true">{personInitial(person.name)}</span>
+                <span className="settings-profile-text">
+                  <span className="settings-profile-name">{person.name}</span>
+                  <span className="settings-profile-hint">Your profile</span>
+                </span>
+                <Icon name="chevron" size={14} />
               </button>
+            )}
+            {groups.map((group) => (
+              <div key={group.label} className="settings-nav-group" role="group" aria-label={group.label}>
+                <div className="settings-nav-label" aria-hidden="true">{group.label}</div>
+                {group.items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={activeSection === item.id ? "active" : ""}
+                    aria-current={activeSection === item.id ? "page" : undefined}
+                    onClick={() => openSettings({ section: item.id })}
+                  >
+                    <Icon name={item.icon} size={16} />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             ))}
+            {groups.length === 0 && <p className="field-note settings-search-empty">No settings match.</p>}
           </nav>
           <div className="settings-pane">
-            {activeSection === "providers" && isOwner && <ProvidersPane />}
-            {activeSection === "integrations" && <IntegrationsPane isOwner={isOwner} />}
-            {activeSection === "notifications" && <NotificationsPane />}
-            {activeSection === "secrets" && <SecretsPane />}
-            {activeSection === "skills" && <SkillsPane />}
-            {activeSection === "agents" && <AgentsPane />}
-            {activeSection === "aboutYou" && <AboutYouPane />}
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
-            {activeSection === "labs" && <LabsPane isOwner={isOwner} />}
+            {activeSection === "defaults" && <DefaultsPane isOwner={isOwner} />}
+            {activeSection === "skills" && <SkillsPane />}
+            {activeSection === "labs" && <LabsPane />}
+            {activeSection === "google" && <GooglePane />}
+            {activeSection === "mcp" && <div className="integrations-pane"><McpConnectionSettings isOwner={isOwner} /></div>}
+            {activeSection === "secrets" && <SecretsPane />}
+            {activeSection === "providers" && isOwner && <ProvidersPane />}
             {activeSection === "people" && isOwner && <PeoplePane />}
-            {activeSection === "hostAccess" && isOwner && <HostAccessPane />}
+            {activeSection === "access" && isOwner && <AccessPane />}
+            {activeSection === "hostFeatures" && isOwner && <HostFeaturesPane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "usage" && isOwner && <Deferred><UsagePane /></Deferred>}
             {activeSection === "logs" && isOwner && <LogsPane />}
-            {activeSection === "conversations" && <ConversationsPane isOwner={isOwner} />}
-            {activeSection === "account" && <AccountPane />}
           </div>
         </div>
       </div>
@@ -254,8 +322,8 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
   if (!configuration) return null;
   if (!auth?.authRequired) return (
     <p className="field-note">
-      Set a password in{" "}
-      <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>Account settings</button>
+      Set a password on{" "}
+      <button type="button" className="link" onClick={() => openYou()}>your profile</button>
       {" "}to configure providers.
     </p>
   );
@@ -340,17 +408,26 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
   );
 }
 
-// Integrations
+// Google
 
-/** What each Google tool lets an agent do: a short label for the checkbox and a phrase for its accessible name. */
-const GOOGLE_ACCESS: Partial<Record<SkishesToolId, { label: string; allows: string }>> = {
-  gmail_read: { label: "Read", allows: "read Gmail" },
-  gmail_write: { label: "Draft & send", allows: "draft and send Gmail" },
-  calendar_read: { label: "Read", allows: "read Google Calendar" },
-  calendar_write: { label: "Propose changes", allows: "propose Google Calendar changes" },
-};
+/** Which Skishes use a Google service. Each Skish turns it on or off under Tools in its own settings. */
+function GoogleServiceUsers({ agents, service }: { agents: AgentSummary[]; service: string }) {
+  return (
+    <p className="field-note integration-users">
+      {agents.length === 0 ? `No Skish uses ${service} yet.` : <>Used by{" "}
+        {agents.map((agent, index) => (
+          <span key={agent.id}>
+            {index > 0 && ", "}
+            <button type="button" className="link" onClick={() => openAgentSettings(agent.id)}>{agent.name}</button>
+          </span>
+        ))}.</>}
+      {" "}Turn it on or off under Tools in a Skish&apos;s settings.
+    </p>
+  );
+}
 
-function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
+/** Settings → Google: one Google connection for the person, for Gmail, Google Calendar, or both. */
+function GooglePane() {
   const integrations = useIntegrations();
   const agents = useStore((s) => s.agents);
   const google = integrations?.google ?? null;
@@ -425,10 +502,10 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="integrations-pane">
       <div className="integrations-intro">
-        <h3>Integrations</h3>
+        <h3>Google</h3>
         <p className="field-note">
-          Connect an integration once for your account, then choose which Skishes may use it, here or in each
-          Skish&apos;s <strong>Tools</strong> tab. You can also ask Skishes in chat to guide you through Google setup.
+          Connect Google once for your account, then turn on Gmail or Google Calendar for each Skish under{" "}
+          <strong>Tools</strong> in its settings. You can also ask a Skish in chat to guide you through Google setup.
         </p>
       </div>
 
@@ -496,30 +573,7 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
                     )}
                   </div>
                   {granted && agents.length > 0 && (
-                    <div className="integration-agents">
-                      <span className="secret-field-label">Skishes with {service.name} access</span>
-                      <div className="integration-agents-list">
-                        {agents.map((agent) => (
-                          <div key={agent.id} className="integration-agent-row">
-                            <span className="integration-agent-name">{agent.name}</span>
-                            <div className="integration-agent-toggles">
-                              {tools.map((tool) => (
-                                <label key={tool.id} className="integration-check">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(agent.tools[tool.id])}
-                                    disabled={busy}
-                                    aria-label={`Allow ${agent.name} to ${GOOGLE_ACCESS[tool.id]?.allows ?? tool.name}`}
-                                    onChange={(event) => void saveAgentTools(agent.id, { [tool.id]: event.target.checked })}
-                                  />
-                                  <span>{GOOGLE_ACCESS[tool.id]?.label ?? tool.name}</span>
-                                </label>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    <GoogleServiceUsers agents={agents.filter((agent) => tools.some((tool) => agent.tools[tool.id]))} service={service.name} />
                   )}
                 </div>
               );
@@ -634,7 +688,6 @@ function IntegrationsPane({ isOwner }: { isOwner: boolean }) {
           )
         )}
       </section>
-      <McpConnectionSettings isOwner={isOwner} />
     </div>
   );
 }
@@ -798,7 +851,7 @@ function SecretsPane() {
   );
 }
 
-function LabsPane({ isOwner }: { isOwner: boolean }) {
+function LabsPane() {
   const contextStats = useStore((s) => s.preferences.contextStats);
   const localVoice = useStore((s) => s.preferences.localVoice);
   return (
@@ -832,7 +885,6 @@ function LabsPane({ isOwner }: { isOwner: boolean }) {
         </span>
       </Switch>
       <ConfettiLab />
-      {isOwner && <ComputersLabSettings />}
     </div>
   );
 }
@@ -844,7 +896,14 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="appearance-pane labs-pane">
       <h3>Voice</h3>
-      <LocalSpeechSetup isOwner={isOwner} />
+      {isOwner ? (
+        <p className="field-note">
+          Calls use speech that runs on this host. Set it up in{" "}
+          <button type="button" className="link" onClick={() => openSettings({ section: "hostFeatures" })}>Host features</button>.
+        </p>
+      ) : (
+        <LocalSpeechSetup isOwner={false} />
+      )}
       <p className="field-note">Each Skish has its own voice. Choose it under Voice in the Skish&apos;s settings.</p>
 
       <h3 className="appearance-heading">During a call</h3>
@@ -954,7 +1013,7 @@ function LocalSpeechSetup({ isOwner }: { isOwner: boolean }) {
         <p className="field-note">
           {isOwner
             ? "Skishes downloads the speech models, voices, and Python packages to this host. After an update adds voices, run setup again."
-            : "Ask the host owner to set up local speech in Settings → Voice."}
+            : "Ask the host owner to set up local speech in Settings → Host features."}
         </p>
       )}
       {isOwner && (setup?.cudaAvailable || setup?.activeDevice === "cuda") && (
@@ -1002,10 +1061,49 @@ const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
   { id: "serif", label: "System serif", hint: "Serif · Classic" },
 ];
 
-// Agents
+// Your Skishes
 
-/** The model that the New agent window starts with. Saved per person, like appearance. */
-function AgentsPane() {
+/** Settings → Defaults: the model that new Skishes start with, and how conversations behave. */
+function DefaultsPane({ isOwner }: { isOwner: boolean }) {
+  return (
+    <>
+      <NewSkishModel />
+      <ConversationsPane isOwner={isOwner} />
+    </>
+  );
+}
+
+// Host
+
+/** Settings → Access: which Skishes may run commands on the host, and the host's MCP switches. */
+function AccessPane() {
+  return (
+    <>
+      <HostAccessPane />
+      <div className="integrations-pane">
+        <McpHostSettings />
+      </div>
+    </>
+  );
+}
+
+/** Settings → Host features: what the host owner installs for everyone, such as Skish computers and local speech. */
+function HostFeaturesPane() {
+  return (
+    <div className="appearance-pane labs-pane">
+      <h3>Host features</h3>
+      <p className="field-note">Software that Skishes installs on this host for everyone who uses it.</p>
+      <h3 className="appearance-heading">Skish computers</h3>
+      <ComputersLabSettings />
+      <h3 className="appearance-heading">Local speech</h3>
+      <p className="field-note">Voice calls use it. Each person turns calls on in Settings → Labs.</p>
+      <LocalSpeechSetup isOwner />
+    </div>
+  );
+}
+
+/** The model that the New Skish window starts with. Saved per person, like appearance. */
+function NewSkishModel() {
   const harnesses = useHarnesses();
   const saved = useStore((s) => s.preferences.newAgentModel);
   const fallback = newAgentChoice(harnesses, null);
@@ -1305,8 +1403,8 @@ function PeoplePane() {
           <Icon name="alert" size={16} />
           <span>
             Set your own password before adding another household member so your account stays protected.{" "}
-            <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>
-              Open Account settings
+            <button type="button" className="link" onClick={() => openYou()}>
+              Open your profile
             </button>
           </span>
         </div>
@@ -1426,489 +1524,6 @@ function PeoplePane() {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-// Account (everyone)
-
-function AccountPane() {
-  const auth = useAuth();
-  const person = auth?.person ?? null;
-  const [name, setName] = useState(person?.name ?? "");
-  const [username, setUsername] = useState(person?.username ?? "");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-
-  useEffect(() => {
-    if (!person) return;
-    setName(person.name);
-    setUsername(person.username);
-  }, [person?.id, person?.name, person?.username]);
-
-  if (!person) return null;
-
-  const saveProfile = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setStatusMessage(null);
-    const res = await updateMyAccount({ name: name.trim(), username: username.trim().toLowerCase() });
-    setBusy(false);
-    setStatusMessage(res.ok ? { kind: "ok", text: "Account details saved." } : { kind: "error", text: res.error });
-  };
-
-  const savePassword = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    if (newPassword.length < 8) {
-      setStatusMessage({ kind: "error", text: "Choose a password that is at least 8 characters long." });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setStatusMessage({ kind: "error", text: "The two new passwords do not match." });
-      return;
-    }
-    setBusy(true);
-    setStatusMessage(null);
-    const res = await updateMyAccount({
-      ...(person.hasPassword ? { currentPassword } : {}),
-      newPassword,
-    });
-    setBusy(false);
-    if (res.ok) {
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setStatusMessage({
-        kind: "ok",
-        text: person.hasPassword
-          ? "Password updated."
-          : "Password saved. Sign-in is now active on Skishes and you stay signed in on this browser.",
-      });
-    } else {
-      setStatusMessage({ kind: "error", text: res.error });
-    }
-  };
-
-  return (
-    <div className="secrets-pane">
-      <div className="secrets-intro">
-        <h3>Your account</h3>
-        <p className="field-note">
-          Signed in as <strong>{person.name}</strong> (<code>@{person.username}</code>
-          {person.role === "owner" ? ", host owner" : ""}).
-        </p>
-      </div>
-
-      {statusMessage && (
-        <div className={`notice ${statusMessage.kind === "error" ? "error" : "account-ok"}`}>
-          <Icon name={statusMessage.kind === "error" ? "alert" : "check"} size={16} />
-          <span>{statusMessage.text}</span>
-        </div>
-      )}
-
-      <form className="secret-add-form" onSubmit={(e) => void saveProfile(e)}>
-        <div className="secret-add-row">
-          <SecretField
-            label="Display name"
-            type="text"
-            value={name}
-            maxLength={60}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-          <SecretField
-            label="Username"
-            type="text"
-            value={username}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            maxLength={32}
-            disabled={busy}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-        </div>
-        <div className="proposal-actions">
-          <button
-            type="submit"
-            className="button"
-            disabled={busy || (name.trim() === person.name && username.trim().toLowerCase() === person.username)}
-          >
-            Save profile
-          </button>
-        </div>
-      </form>
-
-      <form className="secret-add-form" onSubmit={(e) => void savePassword(e)}>
-        <div className="secret-field-label">{person.hasPassword ? "Change password" : "Set your password"}</div>
-        {!person.hasPassword && (
-          <p className="field-note">
-            Setting a password turns on sign-in for the web app, keeps commands that Skishes run on this computer out of the user API,
-            and lets you add other household members.
-          </p>
-        )}
-        {person.hasPassword && (
-          <SecretField
-            label="Current password"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            disabled={busy}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            required
-          />
-        )}
-        <div className="secret-add-row">
-          <SecretField
-            label="New password"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            placeholder="At least 8 characters"
-            minLength={8}
-            disabled={busy}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-          />
-          <SecretField
-            label="Confirm new password"
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            minLength={8}
-            disabled={busy}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-          />
-        </div>
-        <div className="proposal-actions">
-          <button
-            type="submit"
-            className="button primary"
-            disabled={busy || !newPassword || !confirmPassword || (person.hasPassword && !currentPassword)}
-          >
-            {person.hasPassword ? "Update password" : "Set password"}
-          </button>
-        </div>
-      </form>
-
-      {auth?.authRequired && (
-        <div className="account-signout-row">
-          <button type="button" className="button" onClick={() => void logoutAccount()}>
-            <Icon name="logout" size={15} />
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function base64UrlToUint8Array(base64Url: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (base64Url.length % 4)) % 4);
-  const base64 = (base64Url + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(base64);
-  const buffer = new ArrayBuffer(raw.length);
-  const out = new Uint8Array(buffer);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
-function detectDeviceLabel(): string {
-  const ua = navigator.userAgent;
-  const platform = /iPhone/i.test(ua)
-    ? "iPhone"
-    : /iPad/i.test(ua)
-      ? "iPad"
-      : /Android/i.test(ua)
-        ? "Android"
-        : /Macintosh|Mac OS/i.test(ua)
-          ? "Mac"
-          : /Windows/i.test(ua)
-            ? "Windows"
-            : /Linux/i.test(ua)
-              ? "Linux"
-              : "Device";
-  const browser = /Edg\//i.test(ua)
-    ? "Edge"
-    : /Firefox\//i.test(ua)
-      ? "Firefox"
-      : /Chrome\/|CriOS\//i.test(ua)
-        ? "Chrome"
-        : /Safari\//i.test(ua)
-          ? "Safari"
-          : "Browser";
-  return `${platform} · ${browser}`;
-}
-
-function endpointHost(endpoint: string): string {
-  try {
-    return new URL(endpoint).hostname;
-  } catch {
-    return "Push endpoint";
-  }
-}
-
-function NotificationsPane() {
-  const push = usePush();
-  const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
-  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() =>
-    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
-  );
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const supportsPush =
-    typeof window !== "undefined" &&
-    window.isSecureContext &&
-    "serviceWorker" in navigator &&
-    "PushManager" in window &&
-    typeof Notification !== "undefined";
-  const isIosNotStandalone =
-    typeof navigator !== "undefined" &&
-    /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
-    !window.matchMedia("(display-mode: standalone)").matches;
-
-  useEffect(() => {
-    void loadPushStatus();
-    if (!supportsPush) return;
-    let active = true;
-    void navigator.serviceWorker.ready
-      .then((reg) => reg.pushManager.getSubscription())
-      .then((sub) => {
-        if (active) setCurrentEndpoint(sub?.endpoint ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [supportsPush]);
-
-  const currentRegistered =
-    Boolean(currentEndpoint) && Boolean(push?.subscriptions.some((sub) => sub.endpoint === currentEndpoint));
-
-  async function enableThisDevice() {
-    if (!push || !supportsPush) return;
-    setBusy(true);
-    setFeedback(null);
-    setError(null);
-    try {
-      const nextPermission = await Notification.requestPermission();
-      setPermission(nextPermission);
-      if (nextPermission !== "granted") {
-        setError("Notification permission was not granted.");
-        return;
-      }
-      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-      await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: base64UrlToUint8Array(push.vapidPublicKey),
-        });
-      }
-      const json = sub.toJSON();
-      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-        throw new Error("This browser did not return valid push subscription keys.");
-      }
-      const ok = await subscribePushDevice({
-        endpoint: json.endpoint,
-        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
-        label: detectDeviceLabel(),
-      });
-      if (ok) {
-        setCurrentEndpoint(json.endpoint);
-        setFeedback("Notifications are enabled on this device.");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not enable push notifications.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function disableThisDevice() {
-    setBusy(true);
-    setFeedback(null);
-    setError(null);
-    try {
-      const reg = await navigator.serviceWorker.getRegistration("/");
-      const sub = await reg?.pushManager?.getSubscription();
-      const endpoint = sub?.endpoint ?? currentEndpoint;
-      if (sub) await sub.unsubscribe().catch(() => {});
-      if (endpoint) await unsubscribePushDevice({ endpoint });
-      setCurrentEndpoint(null);
-      setFeedback("Notifications were turned off for this device.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not turn off push notifications.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeDevice(id: string, endpoint: string) {
-    setBusy(true);
-    setFeedback(null);
-    setError(null);
-    try {
-      if (endpoint === currentEndpoint && "serviceWorker" in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration("/");
-        const sub = await reg?.pushManager?.getSubscription();
-        if (sub && sub.endpoint === endpoint) await sub.unsubscribe().catch(() => {});
-        setCurrentEndpoint(null);
-      }
-      await unsubscribePushDevice({ id });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function sendTest() {
-    setBusy(true);
-    setFeedback(null);
-    setError(null);
-    try {
-      const result = await sendTestPush();
-      if (!result) return;
-      const parts: string[] = [];
-      if (result.sent > 0) parts.push(`Sent to ${result.sent} ${result.sent === 1 ? "device" : "devices"}.`);
-      if (result.removed > 0) parts.push(`Removed ${result.removed} expired subscription.`);
-      if (result.failed > 0) parts.push(`${result.failed} failed to deliver.`);
-      if (parts.length === 0) parts.push("No devices are subscribed yet.");
-      setFeedback(parts.join(" "));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="secrets-pane">
-      <div className="secrets-intro">
-        <h3>Notifications</h3>
-        <p className="field-note">
-          Skishes sends encrypted Web Push notifications directly from this host using a local keypair. No third-party push
-          service is used.
-        </p>
-      </div>
-
-      {error && <p className="secret-error">{error}</p>}
-      {feedback && <p className="field-note">{feedback}</p>}
-
-      <div className="push-device-box">
-        <div className="push-device-head">
-          <div>
-            <strong>This device</strong>
-            <div className="field-note">
-              {!window.isSecureContext
-                ? "Open Skishes over HTTPS (such as Tailscale Serve) or localhost to enable push notifications."
-                : isIosNotStandalone && !supportsPush
-                  ? "On iPhone and iPad, tap Share -> Add to Home Screen, open Skishes from your Home Screen, and then enable notifications here."
-                  : !supportsPush
-                    ? "This browser does not support Web Push notifications."
-                    : permission === "denied"
-                      ? "Notifications are blocked in this browser. Allow them in your browser or system settings, then try again."
-                      : currentRegistered
-                        ? "This device is subscribed and ready to receive alerts."
-                        : "Turn on alerts on this phone or computer."}
-            </div>
-          </div>
-          {supportsPush && permission !== "denied" && (
-            <button
-              type="button"
-              className={currentRegistered ? "button" : "button primary"}
-              disabled={busy || !push}
-              onClick={() => void (currentRegistered ? disableThisDevice() : enableThisDevice())}
-            >
-              {currentRegistered ? "Turn off" : "Enable on this device"}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {push && (
-        <>
-          <div className="push-toggle-list">
-            <label className="push-toggle-row">
-              <input
-                type="checkbox"
-                checked={push.preferences.approvals}
-                onChange={(e) => void updatePushPreferences({ approvals: e.target.checked })}
-              />
-              <div>
-                <strong>Approvals and secret requests</strong>
-                <div className="field-note">Notify when a Skish pauses and needs your approval or a private credential.</div>
-              </div>
-            </label>
-            <label className="push-toggle-row">
-              <input
-                type="checkbox"
-                checked={push.preferences.scheduled}
-                onChange={(e) => void updatePushPreferences({ scheduled: e.target.checked })}
-              />
-              <div>
-                <strong>Scheduled runs</strong>
-                <div className="field-note">Notify when a scheduled task finishes and posts a report to a Skish's feed.</div>
-              </div>
-            </label>
-            <label className="push-toggle-row">
-              <input
-                type="checkbox"
-                checked={push.preferences.replies}
-                onChange={(e) => void updatePushPreferences({ replies: e.target.checked })}
-              />
-              <div>
-                <strong>Completed replies</strong>
-                <div className="field-note">Notify whenever a normal chat answer finishes while you are away from the thread.</div>
-              </div>
-            </label>
-          </div>
-
-          <div className="push-devices-section">
-            <div className="push-devices-head">
-              <div className="secret-field-label">Subscribed devices ({push.subscriptions.length})</div>
-              {push.subscriptions.length > 0 && (
-                <button type="button" className="button" disabled={busy} onClick={() => void sendTest()}>
-                  Send test notification
-                </button>
-              )}
-            </div>
-            {push.subscriptions.length === 0 ? (
-              <p className="field-note">No devices are subscribed for your account yet.</p>
-            ) : (
-              <div className="secret-list">
-                {push.subscriptions.map((sub) => (
-                  <div key={sub.id} className="secret-item">
-                    <div className="secret-item-main">
-                      <div className="secret-item-title">
-                        <span>{sub.label ?? endpointHost(sub.endpoint)}</span>
-                        {sub.endpoint === currentEndpoint && <span className="pill-tag">This device</span>}
-                      </div>
-                      <div className="secret-item-meta">{endpointHost(sub.endpoint)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="button small"
-                      disabled={busy}
-                      onClick={() => void removeDevice(sub.id, sub.endpoint)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </>
-      )}
     </div>
   );
 }

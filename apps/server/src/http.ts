@@ -1505,7 +1505,7 @@ function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService
   }
   if (!isLocalRequest(req) && !auth.isAuthRequired()) {
     return json(
-      { error: "Set a password in Settings -> Account from this computer before using Skishes remotely." },
+      { error: "Set a password in the You page from this computer before using Skishes remotely." },
       403,
     );
   }

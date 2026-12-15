@@ -247,7 +247,7 @@ through every entry point that the file lists.
 
 - In fake mode, the seeded agent uses the fake provider. Other providers may appear in
   the model picker, and all turns use the fake when `SKISHES_HARNESS=fake` is set.
-- Setting a password in Settings → Account turns on sign-in for the whole run. After that, the
+- Setting a password on the You page turns on sign-in for the whole run. After that, the
   API needs a session, the CLI needs `cli auth login`, and doctor reports sign-in as on and
   cannot read `/api/harnesses`. Run sign-in journeys last, or in their own run.
 - Deleting or disconnecting something opens Skishes' confirm dialog, `dialog: <question>`, such as
@@ -261,6 +261,8 @@ through every entry point that the file lists.
   typed there goes to the feed. To make a thread, choose `New thread` on the agent's
   Threads tab or run `skishes ask`. `skishes threads` lists the feed as `Feed` once the web
   app has opened it.
-- The sidebar has no Settings or Sign out button. The account button at its bottom, named after
-  the person (`Owner` on a fresh run), opens a menu with `menuitem: Settings` and, once sign-in is
-  on, `menuitem: Sign out`.
+- The bottom of the sidebar has two buttons. The one named after the person (`Owner` on a fresh
+  run) opens the You page at `/you`, and `Settings` (a gear) opens the Settings modal. The You page
+  has `Settings` and, once sign-in is on, `Sign out` at the top. A Skish's settings are a page at
+  `/a/<id>/settings`, opened with the `<name> settings` button in its header, and they save on
+  their own.

@@ -5,13 +5,13 @@ fixtures. Skishes maps only `https://mcp-fixture.example/mcp` (bearer tokens) an
 `https://mcp-oauth.example/mcp` (OAuth) to them in this run.
 Run `$V up --real --mcp` to test model tool selection with a verification sign-in.
 
-1. Open **Settings → Integrations** and turn on **Enable MCP for this host**. Check
+1. Open **Settings → Access** and turn on **Enable MCP for this host**. Check
    that your account still needs access. Open **People** and turn on MCP for **Owner**.
 2. In fake mode, send `fake mcp mcp_connect {"name":"Account fixture","endpoint":"https://mcp-fixture.example/mcp"}`.
    In real mode, ask the agent to connect that server and open the private setup card.
    Check the destination. Confirm that `evidence/mcp-requests.jsonl` is empty before
    clicking **Connect**. Enter the synthetic token `fixture-alice-token` in the card.
-3. Confirm that the response lists `current_account` and that **Integrations** shows
+3. Confirm that the response lists `current_account` and that **Settings → MCP servers** shows
    the connection. Ask the agent to grant that tool in real mode. In fake mode, read
    the connection ID from `/api/integrations/mcp` and send
    `fake mcp mcp_grant_tools {"connectionId":"<id>","tools":["current_account"]}`.
@@ -24,7 +24,7 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    host, return to the card, and approve it. The fixture log should record no new tool
    call. Re-enable access and check that the connection and selected tools are still there.
 
-6. **OAuth.** In **Integrations**, click **Add MCP server**, enter `https://mcp-oauth.example/mcp`
+6. **OAuth.** In **MCP servers**, click **Add MCP server**, enter `https://mcp-oauth.example/mcp`
    with no token, and click **Connect server**. The form shows **Sign in to <name>**. A browser
    cannot open the fixture's sign-in page, so play it: read the link's `href` with
    `$V browser eval 'document.querySelector("a.button.primary").href'`, then request
@@ -49,8 +49,8 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    **Older SSE transport**. Call its tool twice: the server log shows one new GET stream for
    both calls. Call the image tool: the reply shows the picture as an attachment.
 
-9. **Command servers.** In **Integrations**, open **Add MCP server**: with **Allow command MCP
-   servers** off, the form has no **Command** choice. Turn the switch on, choose **Command**,
+9. **Command servers.** In **MCP servers**, open **Add MCP server**: with **Allow command MCP
+   servers** (in **Access**) off, the form has no **Command** choice. Turn the switch on, choose **Command**,
    and add `npx` with the arguments `-y` and `@modelcontextprotocol/server-everything`
    (Homebrew's `npx` is readable in the sandbox; one in your home folder is not). The row shows
    **Runs as a command** and its tools, and setup leaves no process behind. Grant `get-sum`,
@@ -89,7 +89,7 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
     The next card for the same call shows the warning. After you reject it, the log still has
     one line, and `ps` shows no process from the server.
 13. **OAuth sign-in for another person.** Run this last, because it sets a password. Set the
-    owner's password in **Settings → Account**, and create a second person, Bob, through the
+    owner's password on the **You page**, and create a second person, Bob, through the
     API. Start an OAuth sign-in as the owner (step 6) and keep the callback URL. Sign in as Bob
     with curl and request the callback: it answers "started by someone else", and Bob's
     connections stay empty. Requesting it again as the owner answers "expired or already used",
@@ -97,7 +97,7 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
     again as the owner and finish in the signed-in browser: the connection is saved.
 14. **Restored copy.** Write `home/restored.json` (see `writeRestoredMarker` in `apps/server/src/restored.ts`)
     and `restart`. `/api/integrations/mcp` reports `held: true`, a refresh answers 403,
-    **Integrations** says that the copy contacts no MCP server, and the counter log gets no
+    **MCP servers** says that the copy contacts no MCP server, and the counter log gets no
     new request.
 
 Routing through `load_tools` needs a model that loads tools, so the fake cannot show it. In

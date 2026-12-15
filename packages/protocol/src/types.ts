@@ -861,7 +861,7 @@ export interface HarnessInfo {
   account?: string;
   /** Host-owned settings for API providers. The API never returns the key. */
   configuration?: ModelProviderConfiguration;
-  /** Whether the provider can write thread titles, in Settings → Conversations. */
+  /** Whether the provider can write thread titles, in Settings → Defaults. */
   writesTitles?: boolean;
 }
 

@@ -263,7 +263,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     log.record(
       "warn",
       "host",
-      `Moved full command access for ${personId} to each agent that had it: ${agentIds.length ? agentIds.join(", ") : "none, because networking was off for all of them"}. Review it in Settings → Host access.`,
+      `Moved full command access for ${personId} to each agent that had it: ${agentIds.length ? agentIds.join(", ") : "none, because networking was off for all of them"}. Review it in Settings → Access.`,
     );
   }
   /** Where an agent's commands run and what they reach, for settings and approval cards. */
@@ -357,7 +357,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   if (!isLoopbackHost(options.hostname) && !auth.isAuthRequired()) {
     store.close();
     throw new Error(
-      `Refusing to listen on ${options.hostname} without a password. Start Skishes locally on 127.0.0.1 first, set a password in Settings -> Account, and then restart with SKISHES_HOST=${options.hostname}.`,
+      `Refusing to listen on ${options.hostname} without a password. Start Skishes locally on 127.0.0.1 first, set a password in the You page, and then restart with SKISHES_HOST=${options.hostname}.`,
     );
   }
 

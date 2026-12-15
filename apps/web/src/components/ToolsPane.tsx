@@ -13,6 +13,7 @@ import {
   loadMcpGrants,
   loadMcpSettings,
   openSettings,
+  openYou,
   saveAgentTaskPreauthorization,
   saveAgentTools,
   saveMcpGrants,
@@ -73,7 +74,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             </h4>
             <p className="tool-card-desc">{tool.description}</p>
             {missingService && (
-              <p className="field-note">Needs {missingService} on your Google connection in Settings → Integrations.</p>
+              <p className="field-note">Needs {missingService} on your Google connection in Settings → Google.</p>
             )}
             {tool.id === "image_generation" && chatGptUnavailable && (
               <p className="field-note">
@@ -153,9 +154,9 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
               <button
                 type="button"
                 className="link artifact-thread-link"
-                onClick={() => openSettings({ section: "integrations" })}
+                onClick={() => openSettings({ section: "google" })}
               >
-                Settings → Integrations
+                Settings → Google
               </button>{" "}
               and granted here per Skish.
             </p>
@@ -245,9 +246,9 @@ function TaskPreauthorizationChoices({ agent }: { agent: AgentSummary }) {
       ))}
       {auth && !auth.authRequired && (
         <p className="field-note">
-          Set a password in{" "}
-          <button type="button" className="link" onClick={() => openSettings({ section: "account" })}>
-            Account settings
+          Set a password on{" "}
+          <button type="button" className="link" onClick={() => openYou()}>
+            your profile
           </button>{" "}
           to change these here.
         </p>
@@ -288,8 +289,8 @@ function McpToolAccess({ agentId }: { agentId: string }) {
             {settings.connections.length > 0 ? "Skishes asks before calling these tools in chat." : (
               <>
                 Connect a server in{" "}
-                <button type="button" className="link" onClick={() => openSettings({ section: "integrations" })}>
-                  Settings → Integrations
+                <button type="button" className="link" onClick={() => openSettings({ section: "mcp" })}>
+                  Settings → MCP servers
                 </button>
                 .
               </>

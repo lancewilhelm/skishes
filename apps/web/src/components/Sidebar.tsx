@@ -1,16 +1,17 @@
 import type { ThreadSummary } from "@skishes/protocol";
-import { Fragment, useRef, useState } from "react";
-import { useDismiss, useLongPress, useNow } from "../hooks.ts";
+import { Fragment, useState } from "react";
+import { useLongPress, useNow } from "../hooks.ts";
+import { personInitial } from "../person.ts";
 import { type AgentRow, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import {
   checkForUpdates,
   installAvailableUpdate,
-  logoutAccount,
   openAgent,
   openAgentPanel,
   openSettings,
   openThread,
+  openYou,
   useAuth,
   useStore,
 } from "../store.ts";
@@ -222,45 +223,26 @@ function ThreadRow({
   );
 }
 
-/** The signed-in person, with a menu that opens Settings or signs out. */
+/** The signed-in person. Their name opens the You page, and the gear beside it opens Settings. */
 function AccountMenu() {
   const auth = useAuth();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useDismiss(open, root, () => setOpen(false));
-
-  const choose = (action: () => void) => {
-    setOpen(false);
-    action();
-  };
   const name = auth?.person?.name ?? "Skishes";
+  const onYouPage = useStore((s) => s.view.page.kind === "you");
 
   return (
-    <div className="account-menu" ref={root}>
+    <div className="account-menu">
       <button
         type="button"
-        className="sidebar-button account-button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        className={`sidebar-button account-button${onYouPage ? " active" : ""}`}
+        aria-current={onYouPage ? "page" : undefined}
+        onClick={() => openYou()}
       >
-        <Icon name="settings" size={18} />
+        <span className="person-avatar small" aria-hidden="true">{personInitial(name)}</span>
         <span className="sidebar-person-name">{name}</span>
       </button>
-      {open && (
-        <div className="menu up account-menu-list" role="menu">
-          <button type="button" role="menuitem" className="menu-item" onClick={() => choose(() => openSettings())}>
-            <Icon name="settings" size={16} />
-            <span className="menu-label">Settings</span>
-          </button>
-          {auth?.authRequired && (
-            <button type="button" role="menuitem" className="menu-item" onClick={() => choose(() => void logoutAccount())}>
-              <Icon name="logout" size={16} />
-              <span className="menu-label">Sign out</span>
-            </button>
-          )}
-        </div>
-      )}
+      <button type="button" className="icon-button account-settings" aria-label="Settings" title="Settings" onClick={() => openSettings()}>
+        <Icon name="settings" size={18} />
+      </button>
     </div>
   );
 }

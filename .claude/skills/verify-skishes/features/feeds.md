@@ -50,8 +50,8 @@ Preconditions:
   `textbox: Message`. The sidebar has `button: Search` (disabled),
   `button: New agent`, and `navigation: Agents` with the agent row
   `button: Skishes No messages yet` and
-  `group: Skishes' open threads` with only `button: All threads · 0`. The account button
-  `button: Owner` is at the bottom. `$V cli threads` lists one line, titled `Feed`.
+  `group: Skishes' open threads` with only `button: All threads · 0`. The You page button
+  `button: Owner` and `button: Settings` are at the bottom. `$V cli threads` lists one line, titled `Feed`.
 - **Send in the feed.** Run `$V browser fill --role textbox --name Message --value "verify feed one"`,
   then `$V browser press Enter`, then `$V browser wait --text "this is your feed"`, then
   `$V browser wait-role --role button --name "Stop the answer" --gone --timeout 30000`. The answer

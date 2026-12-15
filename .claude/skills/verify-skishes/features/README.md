@@ -67,7 +67,7 @@ state, commands, and observable proof.
 - [Feeds](./feeds.md): open an agent's feed, send a feed turn that carries Skishes' context and
   makes no thread, switch the Feed and Threads tabs, and see a scheduled run's report card with
   Open run and Settle, and a failed card.
-- [Compaction](./compaction.md): lower the budget in Settings → Conversations, see the feed
+- [Compaction](./compaction.md): lower the budget in Settings → Defaults, see the feed
   compact after its session passes it, read the summary divider, see the next turn start a new
   session from the summary, and check the context readout with **Settings → Labs → Chat context stats** enabled.
 - [Chat](./chat.md): start a thread from the Threads tab and with the CLI, and see the

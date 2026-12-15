@@ -123,10 +123,10 @@ defaults shown.
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
-| `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Host access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
+| `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
-| `memory` | `{ notesLimit: 2200, nudgeInterval: 1 }` | The character limit of the agent's **Skish notes** (`notes`) memory block, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. The **About you** (`profile`) block belongs to the person and all of their agents share it, so its limit (4,000 by default) is not here: it is one setting per person, in **Settings → About you** or with `skishes memory limits --profile`. An older `profileLimit` in this file is ignored. Editable in the agent panel's **Memory** tab or with `skishes memory limits`. |
-| `tools` | `{}` | Per-agent overrides for built-in Skishes tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `ask_questions`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Skishes app with one emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `scheduled_tasks` key covers `list_scheduled_tasks`, `save_scheduled_task`, which creates a task without a `taskId` and changes one with it, and `delete_scheduled_task`. Their changes apply at once in a chat with you and wait for your approval elsewhere, unless `taskPreauthorization` allows them. Scripts and earlier conversations that call the older `create_scheduled_task` and `update_scheduled_task` names still reach `save_scheduled_task`, and the same holds for the `fleet_` tools. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers` and `message_agent`, which let an agent message your other agents directly, in one ongoing conversation with each (supporting quiet `SKISHES_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_save_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use the agent panel's **Tools** tab. The rarely used tools, such as the profile, coworker, image, secret, connection, skill-editing, and agent-management tools, load on request: the model sees a one-line list of these groups and loads one when it needs it, which keeps each request smaller. |
+| `memory` | `{ notesLimit: 2200, nudgeInterval: 1 }` | The character limit of the agent's **Skish notes** (`notes`) memory block, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. The **About you** (`profile`) block belongs to the person and all of their agents share it, so its limit (4,000 by default) is not here: it is one setting per person, in **About you** on the **You** page or with `skishes memory limits --profile`. An older `profileLimit` in this file is ignored. Editable on the agent's **Memory** page (open its settings, then **Memory**) or with `skishes memory limits`. |
+| `tools` | `{}` | Per-agent overrides for built-in Skishes tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `ask_questions`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Skishes app with one emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `scheduled_tasks` key covers `list_scheduled_tasks`, `save_scheduled_task`, which creates a task without a `taskId` and changes one with it, and `delete_scheduled_task`. Their changes apply at once in a chat with you and wait for your approval elsewhere, unless `taskPreauthorization` allows them. Scripts and earlier conversations that call the older `create_scheduled_task` and `update_scheduled_task` names still reach `save_scheduled_task`, and the same holds for the `fleet_` tools. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers` and `message_agent`, which let an agent message your other agents directly, in one ongoing conversation with each (supporting quiet `SKISHES_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_save_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use **Tools** on the agent's settings page. The rarely used tools, such as the profile, coworker, image, secret, connection, skill-editing, and agent-management tools, load on request: the model sees a one-line list of these groups and loads one when it needs it, which keeps each request smaller. |
 
 An agent can use `react` when replying to you in the Skishes app. The tool returns an error
 during scheduled runs, inter-agent turns, and Discord or Slack conversations.
@@ -281,9 +281,9 @@ allows it.
 
 1. In the Google Cloud project that holds your OAuth client, open **APIs & Services →
    Library** and enable the **Google Calendar API**. (Gmail needs the **Gmail API**.) A new
-   project also needs the OAuth client and test users, as **Settings → Integrations**
+   project also needs the OAuth client and test users, as **Settings → Google**
    explains under "How to create your Google Cloud OAuth credentials".
-2. Open **Settings → Integrations**. On the **Google** card, click **Connect Google
+2. Open **Settings → Google**. On the **Google** card, click **Connect Google
    Calendar**, or **Add Google Calendar** when Gmail is already connected. Google asks for
    consent once more and keeps Gmail.
 3. Under **Google Calendar**, check **Read** and, if you want, **Propose changes** for each
@@ -304,14 +304,14 @@ card says **Notify guests: Yes**. Otherwise Skishes tells Google not to send upd
 
 A scheduled task's script can read the calendar with `skishes tool calendar_list_events`
 when its agent has **Read**. Scripts cannot propose changes, because nobody is there to
-approve them. Disconnecting Google in **Settings → Integrations** stops Calendar and Gmail
+approve them. Disconnecting Google in **Settings → Google** stops Calendar and Gmail
 for every agent.
 
 ## MCP servers
 
 MCP servers provide tools that your agents can use to work with other services. The host
 owner turns MCP on for the host and for your account. Then ask your agent to connect a server,
-or add one in **Settings → Integrations**. Grant each tool to each agent in its **Tools** tab,
+or add one in **Settings → MCP servers**. Grant each tool to each agent under **Tools** on its settings page,
 and approve each call. Skishes sends an approved call at most once, and tells you when a call
 may have run without an answer. [Connecting MCP servers](mcp-servers.md) covers OAuth sign-in,
 local and command servers, requests for input, and what leaves the host.
@@ -435,7 +435,7 @@ select it in the sidebar, then click or tap its name or avatar in the header. Th
 level, fast mode, and instructions. Skishes names the folder after the agent, for example
 `morning-paper` for "Morning Paper".
 
-To start every new agent on the same model, open **Settings → Skishes** and pick a
+To start every new agent on the same model, open **Settings → Defaults** and pick a
 **Default model**, with its reasoning level and fast mode. The **New Skish** window starts
 with it, and you can still change it there. Agents that you already made keep their own
 model. **Let Skishes choose** clears the default, and Skishes then picks the first ready
@@ -538,7 +538,7 @@ menu button in the top-left corner to reach the same sidebar.
   step, such as after a search or a command, and changes course. The answer so far stays
   above your message, and the agent goes on in a new message after it. If the agent finishes
   before its next step, it answers your message right away in the same run. To have messages
-  wait instead, choose **Queue** in **Settings → Conversations**. A queued message is sent on
+  wait instead, choose **Queue** in **Settings → Defaults**. A queued message is sent on
   its own after the current answer ends. Waiting messages show above the message box, where
   **Steer now** or **Queue instead** switches one and **×** takes it back. When you stop the
   answer, Skishes sends the next waiting message right away. Only an answer to your own
@@ -553,7 +553,7 @@ menu button in the top-left corner to reach the same sidebar.
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every
   message stays in the feed. The host owner can change when Skishes compacts the feed in
-  **Settings → Conversations**.
+  **Settings → Defaults**.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread with where each one started: your open conversations, then
   **Scheduled runs** grouped by task, then **Other Skishes**, then **Settled**. **Other
@@ -580,7 +580,7 @@ menu button in the top-left corner to reach the same sidebar.
   conversation stays in the same place in the list.
 - **Get better thread titles.** A thread is named after the start of its first message. To
   get short titles instead, such as "Weekly grocery list", the host owner picks a small,
-  fast model under **Settings → Conversations → Thread titles**. Skishes then asks that model for
+  fast model under **Settings → Defaults → Thread titles**. Skishes then asks that model for
   a title after each thread's first answer. A title that you edit stays.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
 

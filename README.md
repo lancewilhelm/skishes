@@ -72,7 +72,7 @@ the web app, a short walkthrough makes your first agent. Each agent's instructio
 `~/.skishes/people/<person-id>/agents/<agent-id>/AGENTS.md`, and the host owner's person ID is
 `default`. See [Running Skishes](docs/deployment.md) for the full layout.
 
-The host listens on 127.0.0.1 by default. Set a password in **Settings → Account** before
+The host listens on 127.0.0.1 by default. Set a password in the **You** page before
 adding household members or exposing Skishes over a private network (slice 6 covers remote
 access, the PWA, and push notifications).
 

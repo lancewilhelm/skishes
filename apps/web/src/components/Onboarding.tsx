@@ -221,12 +221,12 @@ function GoogleStep({ agentId }: { agentId: string }) {
         <>
           <p className="field-note">
             This step is optional. With Google connected, {agentName} can read your Gmail and calendar when you ask. You
-            can also do this later under Settings → Integrations.
+            can also do this later under Settings → Google.
           </p>
           <button
             type="button"
             className="button primary auth-submit"
-            onClick={() => openSettings({ section: "integrations" })}
+            onClick={() => openSettings({ section: "google" })}
           >
             Connect Google
           </button>

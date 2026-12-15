@@ -34,7 +34,7 @@ function readFile(path: string): Record<string, unknown> | undefined {
  * that had it in effect: an agent whose command networking was on, because full access applied
  * only then. Agents with networking off did not have host access and do not get it. Each grant
  * says that it came from full access, so that the host owner can see it and take it away in
- * Settings → Host access. `fullAccess` is then removed from the file, and `lan` stays.
+ * Settings → Access. `fullAccess` is then removed from the file, and `lan` stays.
  *
  * It runs at every start, so a `fullAccess` that someone adds by hand later is converted too.
  * Returns what changed, for the host log.

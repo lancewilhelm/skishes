@@ -17,7 +17,7 @@ editor (about 60 KiB), marked and DOMPurify for Markdown (about 30 KiB), the sty
   visible swap and lost keystrokes, mentions, or focus during it.
 - Render messages as plain text until marked and DOMPurify load. The risk is a flash of
   unformatted text on every load.
-- Move the styles for Settings and the agent panel into the chunks that load them. The risk is a
+- Move the styles for Settings and the settings pages into the chunks that load them. The risk is a
   flash of unstyled content the first time they open.
 - Draw a plain circle until the avatar code loads.
 

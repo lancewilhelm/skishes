@@ -15,6 +15,7 @@ import {
 } from "../store.ts";
 import { Switch } from "./Switch.tsx";
 
+/** Settings → MCP servers: the person's own MCP connections. The host-wide switches are in `McpHostSettings`. */
 export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   const settings = useMcpSettings();
   const loadingError = useStore((state) => state.mcpSettingsError);
@@ -92,48 +93,19 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
         </div>
       </header>
 
-      {isOwner && (
-        <Switch
-          label="Enable MCP for this host"
-          on={settings.hostEnabled}
-          disabled={busy}
-          onChange={(enabled) => void change(() => saveMcpHostAccess(enabled))}
-        >
-          <span>Enable MCP for this host</span>
-        </Switch>
-      )}
-      {isOwner && settings.hostEnabled && (
-        <>
-          <Switch
-            label="Allow local MCP servers"
-            on={settings.localAllowed}
-            disabled={busy}
-            onChange={(allowed) => void change(() => saveMcpHostSettings({ localAllowed: allowed }))}
-          >
-            <span>Allow local MCP servers</span>
-          </Switch>
-          <p className="field-note">
-            Lets people connect servers on this computer, your local network, or Tailscale, including plain HTTP addresses.
-          </p>
-          <Switch
-            label="Allow command MCP servers"
-            on={settings.commandsAllowed}
-            disabled={busy}
-            onChange={(allowed) => void change(() => saveMcpHostSettings({ commandsAllowed: allowed }))}
-          >
-            <span>Allow command MCP servers</span>
-          </Switch>
-          <p className="field-note">
-            Lets people start a server as a command on this computer, such as <code>npx -y @scope/server</code>. It runs in
-            the same sandbox as their shell commands, with its own folder.
-          </p>
-        </>
-      )}
-
       {settings.held && (
         <p className="field-note">This is a restored copy, so it contacts no MCP server until the host owner activates it.</p>
       )}
-      {!settings.hostEnabled && <p className="field-note">MCP connections are paused for this host.</p>}
+      {!settings.hostEnabled && (
+        <p className="field-note">
+          MCP connections are paused for this host.{" "}
+          {isOwner ? (
+            <button type="button" className="link" onClick={() => openSettings({ section: "access" })}>
+              Turn MCP on in Access
+            </button>
+          ) : "Ask the host owner to turn it on."}
+        </p>
+      )}
       {settings.hostEnabled && !settings.personEnabled && (
         <p className="field-note">
           MCP access is off for your account. {isOwner ? (
@@ -517,5 +489,82 @@ function PairRows({ pairs, setPairs, busy, noun, nameLabel, valueLabel, placehol
         </button>
       )}
     </>
+  );
+}
+
+/** Settings → Access: the host owner's MCP switches for the whole host. */
+export function McpHostSettings() {
+  const settings = useMcpSettings();
+  const loadingError = useStore((state) => state.mcpSettingsError);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadMcpSettings();
+  }, []);
+
+  async function change(action: () => Promise<string | null>): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      setError(await action());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="provider integration-card">
+      <header>
+        <div>
+          <h3>MCP servers</h3>
+          <p className="provider-sub">What people on this host may connect. Each person also needs MCP access in People.</p>
+        </div>
+      </header>
+      {!settings ? (
+        <p className={`field-note${loadingError ? " error" : ""}`} role={loadingError ? "alert" : undefined}>
+          {loadingError ?? "Loading MCP settings…"}
+        </p>
+      ) : (
+        <>
+          <Switch
+            label="Enable MCP for this host"
+            on={settings.hostEnabled}
+            disabled={busy}
+            onChange={(enabled) => void change(() => saveMcpHostAccess(enabled))}
+          >
+            <span>Enable MCP for this host</span>
+          </Switch>
+          {settings.hostEnabled && (
+            <>
+              <Switch
+                label="Allow local MCP servers"
+                on={settings.localAllowed}
+                disabled={busy}
+                onChange={(allowed) => void change(() => saveMcpHostSettings({ localAllowed: allowed }))}
+              >
+                <span>Allow local MCP servers</span>
+              </Switch>
+              <p className="field-note">
+                Lets people connect servers on this computer, your local network, or Tailscale, including plain HTTP addresses.
+              </p>
+              <Switch
+                label="Allow command MCP servers"
+                on={settings.commandsAllowed}
+                disabled={busy}
+                onChange={(allowed) => void change(() => saveMcpHostSettings({ commandsAllowed: allowed }))}
+              >
+                <span>Allow command MCP servers</span>
+              </Switch>
+              <p className="field-note">
+                Lets people start a server as a command on this computer, such as <code>npx -y @scope/server</code>. It runs in
+                the same sandbox as their shell commands, with its own folder.
+              </p>
+            </>
+          )}
+        </>
+      )}
+      {error && <p className="field-note error" role="alert">{error}</p>}
+    </section>
   );
 }
