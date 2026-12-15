@@ -17,17 +17,24 @@ describe("preferences helpers", () => {
 
   test("readFontPreference accepts known fonts and falls back to System sans", () => {
     expect(readFontPreference("allo", null)).toBe("allo");
-    expect(readFontPreference("katagami-text", "fraunces")).toBe("katagami-text");
+    expect(readFontPreference("katagami-text", "allo")).toBe("katagami-text");
     expect(readFontPreference("unknown", null)).toBe("sans");
     expect(readFontPreference(null, null)).toBe("sans");
   });
 
   test("readFontPreference carries over a heading font that an older Skishes saved", () => {
-    expect(readFontPreference(null, "fraunces")).toBe("fraunces");
+    expect(readFontPreference(null, "allo")).toBe("allo");
     expect(readFontPreference(undefined, "paper-mono")).toBe("paper-mono");
     // Bricolage Grotesque was the heading default, so it becomes the new default.
     expect(readFontPreference(undefined, "bricolage")).toBe("sans");
     expect(readFontPreference(null, "unknown")).toBe("sans");
+  });
+
+  test("readFontPreference maps a font that Skishes no longer ships to System sans", () => {
+    for (const removed of ["bricolage", "space-grotesk", "fraunces"]) {
+      expect(readFontPreference(removed, null)).toBe("sans");
+      expect(readFontPreference(null, removed)).toBe("sans");
+    }
   });
 
   test("the pre-paint script in index.html knows every font", () => {
@@ -54,17 +61,17 @@ describe("preferences helpers", () => {
     expect(
       legacyPreferencesToMigrate(DEFAULTS, {
         theme: "light",
-        font: "fraunces",
+        font: "allo",
         synced: false,
       }),
-    ).toEqual({ theme: "light", font: "fraunces" });
+    ).toEqual({ theme: "light", font: "allo" });
   });
 
   test("legacyPreferencesToMigrate skips migration when already synced, host is customized, or browser has defaults", () => {
     expect(
       legacyPreferencesToMigrate(DEFAULTS, {
         theme: "dark",
-        font: "fraunces",
+        font: "allo",
         synced: true,
       }),
     ).toBeNull();
@@ -72,7 +79,7 @@ describe("preferences helpers", () => {
     expect(
       legacyPreferencesToMigrate(
         { theme: "light", font: "sans" },
-        { theme: "dark", font: "fraunces", synced: false },
+        { theme: "dark", font: "allo", synced: false },
       ),
     ).toBeNull();
 

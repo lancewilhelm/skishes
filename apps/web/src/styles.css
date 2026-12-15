@@ -123,22 +123,6 @@
   --hero-variation: normal;
 }
 
-:root[data-font="bricolage"],
-.font-sample-bricolage {
-  --font: "Bricolage Grotesque", var(--sans);
-  --hero-weight: 600;
-  --hero-tracking: -0.035em;
-  --hero-variation: "opsz" 96;
-}
-
-:root[data-font="space-grotesk"],
-.font-sample-space-grotesk {
-  --font: "Space Grotesk", var(--sans);
-  --hero-weight: 500;
-  --hero-tracking: -0.035em;
-  --hero-variation: normal;
-}
-
 :root[data-font="allo"],
 .font-sample-allo {
   --font: "Allo", var(--sans);
@@ -161,14 +145,6 @@
   --hero-weight: 500;
   --hero-tracking: -0.02em;
   --hero-variation: normal;
-}
-
-:root[data-font="fraunces"],
-.font-sample-fraunces {
-  --font: "Fraunces Soft", var(--serif);
-  --hero-weight: 520;
-  --hero-tracking: -0.02em;
-  --hero-variation: "opsz" 144, "WONK" 1;
 }
 
 :root[data-font="serif"],

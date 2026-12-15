@@ -536,19 +536,19 @@ describe("preferences over HTTP", () => {
     const events = await collect(
       client,
       (event) => event.type === "preferences.changed",
-      () => client.updatePreferences({ theme: "dark", font: "fraunces", contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15 }),
+      () => client.updatePreferences({ theme: "dark", font: "allo", contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15 }),
     );
     expect(events).toContainEqual({
       type: "preferences.changed",
-      preferences: { theme: "dark", palette: "bubblegum", avatarAccent: false, font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null },
+      preferences: { theme: "dark", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null },
     });
 
     const updated = await client.updatePreferences({ theme: "light" });
-    expect(updated).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null });
+    expect(updated).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null });
 
     // Preferences stay persisted in skishes.db across restarts.
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences()).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "fraunces", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null });
+    expect(reopened.getPreferences()).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null });
     reopened.createPerson({ id: "member", name: "Member", username: "member", role: "member" });
     expect(reopened.getPreferences("member").contextStats).toBe(false);
     expect(reopened.getPreferences("member").localVoice).toBe(false);
@@ -564,7 +564,7 @@ describe("preferences over HTTP", () => {
     await expect(client.synthesizeVoice("Hi.", "nobody" as never, AbortSignal.timeout(5_000))).rejects.toMatchObject({ status: 400 });
   });
 
-  test.each(["sans", "bricolage", "space-grotesk", "allo", "katagami-text", "paper-mono", "fraunces", "serif"] as const)(
+  test.each(["sans", "allo", "katagami-text", "paper-mono", "serif"] as const)(
     "accepts and stores the %s font",
     async (font) => {
       const { client, paths } = start();
@@ -662,13 +662,13 @@ describe("preferences over HTTP", () => {
     const seeded = new Store(paths.db);
     seeded.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
-      .run({ data: JSON.stringify({ theme: "dark", heroFont: "fraunces", sidebarMode: "inbox" }) });
+      .run({ data: JSON.stringify({ theme: "dark", heroFont: "allo", sidebarMode: "inbox" }) });
     seeded.close();
 
-    expect(await client.getPreferences()).toEqual({ theme: "dark", palette: "bubblegum", avatarAccent: false, font: "fraunces", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
-    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "fraunces", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(await client.getPreferences()).toEqual({ theme: "dark", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences().font).toBe("fraunces");
+    expect(reopened.getPreferences().font).toBe("allo");
     reopened.close();
   });
 
@@ -681,6 +681,18 @@ describe("preferences over HTTP", () => {
     seeded.close();
 
     expect((await client.getPreferences()).font).toBe("sans");
+  });
+
+  test("a saved font that Skishes no longer ships falls back to the default, and the server refuses it", async () => {
+    const { client, paths } = start();
+    const seeded = new Store(paths.db);
+    seeded.db
+      .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
+      .run({ data: JSON.stringify({ theme: "dark", font: "fraunces" }) });
+    seeded.close();
+
+    expect((await client.getPreferences()).font).toBe("sans");
+    await expect(client.updatePreferences({ font: "space-grotesk" as never })).rejects.toMatchObject({ status: 400 });
   });
 });
 

@@ -938,12 +938,9 @@ export type SendFollowUpResponse = SendMessageResponse | { followUp: PendingFoll
 export type ThemePreference = "system" | "light" | "dark";
 export type FontPreference =
   | "sans"
-  | "bricolage"
-  | "space-grotesk"
   | "allo"
   | "katagami-text"
   | "paper-mono"
-  | "fraunces"
   | "serif";
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {

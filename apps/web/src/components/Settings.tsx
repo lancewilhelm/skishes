@@ -993,12 +993,9 @@ const THEMES: Array<{ id: ThemePreference; label: string; hint: string }> = [
 
 const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
   { id: "sans", label: "System sans", hint: "Sans-serif · Neutral" },
-  { id: "bricolage", label: "Bricolage Grotesque", hint: "Sans-serif · Expressive" },
-  { id: "space-grotesk", label: "Space Grotesk", hint: "Sans-serif · Geometric" },
   { id: "allo", label: "Allo", hint: "Sans-serif · Rounded" },
   { id: "katagami-text", label: "Katagami Text", hint: "Sans-serif · Low x-height" },
   { id: "paper-mono", label: "Paper Mono", hint: "Monospace · Quiet" },
-  { id: "fraunces", label: "Fraunces Soft", hint: "Serif · Warm display" },
   { id: "serif", label: "System serif", hint: "Serif · Classic" },
 ];
 

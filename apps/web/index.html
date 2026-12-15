@@ -44,7 +44,7 @@
         document.querySelector('meta[name="theme-color"]').content = phone
           ? (dark ? "#000000" : "#ffffff")
           : (dark ? "#101010" : "#f7f7f5");
-        var fonts = ["sans", "bricolage", "space-grotesk", "allo", "katagami-text", "paper-mono", "fraunces", "serif"];
+        var fonts = ["sans", "allo", "katagami-text", "paper-mono", "serif"];
         document.documentElement.dataset.font = fonts.indexOf(font) >= 0 ? font : "sans";
         // The palette sets the accent; theme.ts also points the tab's icon at it.
         var palettes = ["bubblegum", "lagoon", "marigold", "grape", "lime", "aurora", "mono"];
@@ -73,18 +73,6 @@
     -->
     <style>
       @font-face {
-        font-family: "Bricolage Grotesque";
-        font-weight: 200 800;
-        font-display: swap;
-        src: url("/fonts/bricolage-grotesque.woff2") format("woff2");
-      }
-      @font-face {
-        font-family: "Space Grotesk";
-        font-weight: 300 700;
-        font-display: swap;
-        src: url("/fonts/space-grotesk.woff2") format("woff2");
-      }
-      @font-face {
         font-family: "Allo";
         font-weight: 400;
         font-display: swap;
@@ -107,12 +95,6 @@
         font-weight: 100 800;
         font-display: swap;
         src: url("/fonts/paper-mono.woff2") format("woff2");
-      }
-      @font-face {
-        font-family: "Fraunces Soft";
-        font-weight: 100 900;
-        font-display: swap;
-        src: url("/fonts/fraunces-soft.woff2") format("woff2");
       }
     </style>
     <link rel="stylesheet" href="./src/styles.css" />
