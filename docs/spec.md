@@ -2092,3 +2092,18 @@ Measured after slice 1a (macOS arm64, Bun 1.4.5):
 | Compiled binary | 90 MB, nearly all of it the Bun runtime |
 | Host memory at idle | 24 MB |
 | Web app, gzipped | 99 KB of JavaScript and 3 KB of CSS |
+
+Measured on 2026-12-15 with `bun run baseline` (macOS arm64, Bun 1.4.5). The JSON files are in
+`docs/research/`: [main before the split](research/baseline-61a4d73.json) and
+[after it](research/baseline-7e4a4eb.json).
+
+| Measure | Main (61a4d73) | After the split (7e4a4eb) |
+|---|---|---|
+| Compiled binary | 88.4 MiB | 88.4 MiB |
+| Startup to `/api/health` | 84 ms | 84 ms |
+| Host memory at idle | 53.5 MiB | 53.4 MiB |
+| Web app first load, gzipped | 313.9 KiB | 275.2 KiB, and 47.2 KiB that views load when they open |
+| `bun run test` | 19.5 s | 19.8 s |
+
+The web app is still over its target. See
+[the open question](open-questions.md#should-the-composer-and-markdown-load-after-the-first-screen).

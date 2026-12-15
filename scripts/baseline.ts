@@ -8,7 +8,8 @@
 //   bun run baseline --skip-checks             skip the tests and the typecheck
 //   bun run baseline --turns 50                turns per hot path (default 30)
 //
-// It prints a table and writes the same numbers as JSON to dist/baseline/<revision>.json.
+// It prints a table and writes the same numbers as JSON to dist/baseline/<revision>.json. Copy a
+// result that a change is measured against to docs/research/baseline-<revision>.json.
 
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
