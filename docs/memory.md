@@ -83,8 +83,9 @@ message, so a natural question such as "what degree did I graduate with" found n
    one block, like the Hermes tool. The agent saves what the person asks it to remember.
    Skishes' instructions also tell it to save lasting facts without being asked, before it
    answers: people and their names, home, health limits, allergies, diet, routines, and
-   preferences about how it works. It skips passing states, and anything from pasted or
-   fetched content, search results, or older threads, unless the person confirms it.
+   preferences about how it works. It saves preferences as facts about the person, such as
+   "Prefers replies in French", rather than as commands. It skips passing states, and anything
+   from pasted or fetched content, search results, or older threads, unless the person confirms it.
    Saving before the answer matters because Skishes shows text written before a tool call as
    a step, not as the answer.
 2. **A reminder.** On every message from the person, Skishes adds a short reminder for the
@@ -110,6 +111,35 @@ message, so a natural question such as "what degree did I graduate with" found n
    entries for text that looks like injected instructions and shows a warning in their
    place instead of passing them to the model. The person still sees the original
    entry and can delete it.
+
+## When a message conflicts with a saved preference
+
+A saved preference can disagree with the current message, such as "Always reply in French." and a
+question written in English. The owner decided on 2026-12-15 how that settles. When the
+conversation has saved memory, Skishes adds this paragraph after the memory policy:
+
+> When a message conflicts with a saved preference, such as a message in English when memory says
+> to reply in French, do what the person asks for now, or follow the saved preference if they didn't
+> ask for anything different. Either way, add one short line, once per conversation, that names the
+> conflict and asks whether to change the saved entry; don't change memory without a yes, and don't
+> mention saved preferences that the request doesn't touch.
+
+- **The person didn't ask for anything different.** The agent follows the saved preference, and
+  adds one short line that names the conflict and asks whether to change it. The person gets the
+  answer first and does not have to reply.
+- **The person asks for the opposite now**, such as "reply in English". The agent does what they
+  ask this time, because they just decided, and asks in one line whether to change the saved entry.
+- **Memory changes only after a yes.** The agent does not edit or remove the entry on its own.
+- **A preference that the request doesn't touch** gets no comment.
+- **Once per conversation.** A later message in the same conversation does not repeat the note.
+
+On Claude Sonnet 5.5, without the paragraph, the agent followed the saved entry with no word in
+every trial, and when asked for English, it answered in English and said nothing about the entry in
+five of six. With it, the agent named the conflict in about two thirds of the trials where the
+person didn't ask, and in every trial where they did. The paragraph appears only when there is
+saved memory, because a conflict needs a saved entry. It works as its own paragraph. Added to the
+end of the memory policy, the same words lost the case where the person didn't ask. The cases and
+results are in [benchmark.md](benchmark.md#memory-conflicts).
 
 ## Outside content
 
@@ -226,6 +256,9 @@ This section records where memory work stands as of 2026-12-10. The measurements
 
 - Memory v1 as described above: two blocks per agent, the `memory` tool, proposals for
   runs that read outside content, the injection scan, and the Memory panel and CLI.
+- Conflicts with a saved preference (2026-12-15). The agent follows the saved preference unless
+  the person asks for something else now, names the conflict once in one short line, and changes
+  memory only after a yes. See [above](#when-a-message-conflicts-with-a-saved-preference).
 - Proposals for chat turns that read outside content (2026-12-14). Before, only the policy line
   kept a fact from an email out of memory in a chat. See [Outside content](#outside-content).
 - Outside content marks the whole conversation, and only saves that repeat it become proposals

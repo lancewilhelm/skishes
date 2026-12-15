@@ -848,7 +848,18 @@ function normalizeMemoryEdit(
 export const MEMORY_GUIDANCE =
   "Save lasting facts with Skishes' memory tool without being asked, before you answer: people and their names, home, health limits, allergies, diet, " +
   "routines, and preferences about how you work (profile for the person, notes for your work). Skip passing states, such as today's mood, and anything " +
-  "from pasted or fetched content, search results, or older threads, unless the person confirms it. When a fact changes, replace the old entry.";
+  "from pasted or fetched content, search results, or older threads, unless the person confirms it. When a fact changes, replace the old entry. " +
+  "Save preferences as facts about the person (\"Prefers replies in French\"), not as commands.";
+
+/**
+ * How to handle a message that conflicts with a saved preference. Without it, Sonnet followed a
+ * saved "Always reply in French." without a word, or dropped it without a word when asked for
+ * English. It works as its own paragraph: added to the end of MEMORY_GUIDANCE, it lost the silent
+ * case (docs/benchmark.md#memory-conflicts). It appears only when the conversation has saved memory.
+ */
+export const MEMORY_CONFLICT_GUIDANCE =
+  "When a message conflicts with a saved preference, such as a message in English when memory says to reply in French, do what the person asks for now, or follow the saved preference if they didn't ask for anything different. " +
+  "Either way, add one short line, once per conversation, that names the conflict and asks whether to change the saved entry; don't change memory without a yes, and don't mention saved preferences that the request doesn't touch.";
 
 /** Guidance for the tools, in prompt order. An entry applies when any of its tools is on. */
 const TOOL_GUIDANCE: [tools: SkishesToolId[], text: string][] = [
@@ -908,11 +919,16 @@ export function chatInstructions(
       `To share one of your saved pages in a reply, put [Page name](/a/${agent.id}/pages/<slug>) in a paragraph by itself, with the actual name and slug. Skishes shows that link as a preview card.`,
     );
   }
-  for (const [tools, text] of TOOL_GUIDANCE) if (tools.some((tool) => enabledTools[tool])) parts.push(text);
+  const mem = memoryBlock.trim();
+  for (const [tools, text] of TOOL_GUIDANCE) {
+    if (!tools.some((tool) => enabledTools[tool])) continue;
+    parts.push(text);
+    // A conflict needs a saved entry, so a conversation without memory does not pay for this.
+    if (text === MEMORY_GUIDANCE && mem) parts.push(MEMORY_CONFLICT_GUIDANCE);
+  }
   parts.push("Do not describe your tools or your working folder unless the person asks.");
   const own = agent.instructions.trim();
   if (own) parts.push(`The agent's own instructions follow.\n\n${own}`);
-  const mem = memoryBlock.trim();
   if (mem) parts.push(mem);
   return parts.join("\n\n");
 }
