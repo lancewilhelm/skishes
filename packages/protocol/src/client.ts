@@ -76,6 +76,8 @@ import type {
   UpdateScheduledTaskRequest,
   UpdateThreadRequest,
   UserPreferences,
+  WorkspaceListing,
+  WorkspaceSearchResult,
 } from "./types.ts";
 import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
@@ -487,6 +489,28 @@ export class SkishesClient {
     return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/artifacts`);
   }
 
+  /** Lists one folder of an agent's workspace. `path` is relative to the workspace, and "" is its root. */
+  listWorkspace(agentId: string, path = "", options: { hidden?: boolean } = {}): Promise<WorkspaceListing> {
+    return this.request("GET", `${workspacePath(agentId, "entries")}?${workspaceQuery({ path, hidden: options.hidden })}`);
+  }
+
+  /** Finds files and folders anywhere in an agent's workspace whose names contain `query`. */
+  searchWorkspace(agentId: string, query: string, options: { hidden?: boolean } = {}): Promise<WorkspaceSearchResult> {
+    return this.request("GET", `${workspacePath(agentId, "search")}?${workspaceQuery({ q: query, hidden: options.hidden })}`);
+  }
+
+  /** Reads a workspace file as text. */
+  async readWorkspaceText(agentId: string, path: string): Promise<string> {
+    const headers: Record<string, string> = {};
+    if (this.authToken) headers.authorization = `Bearer ${this.authToken}`;
+    const res = await this.fetchImpl(`${this.baseUrl}${workspacePath(agentId)}?${workspaceQuery({ path, download: true })}`, { headers });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
+      throw new SkishesApiError(res.status, payload?.error ?? `Request failed (${res.status}).`);
+    }
+    return res.text();
+  }
+
   deleteWorkspaceFile(agentId: string, path: string): Promise<void> {
     return this.request(
       "DELETE",
@@ -855,6 +879,19 @@ export class SkishesClient {
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
+}
+
+function workspacePath(agentId: string, child?: "entries" | "search"): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/workspace${child ? `/${child}` : ""}`;
+}
+
+function workspaceQuery(values: { path?: string; q?: string; hidden?: boolean; download?: boolean }): string {
+  const params = new URLSearchParams();
+  if (values.path !== undefined) params.set("path", values.path);
+  if (values.q !== undefined) params.set("q", values.q);
+  if (values.hidden) params.set("hidden", "1");
+  if (values.download) params.set("download", "1");
+  return params.toString();
 }
 
 function appPath(agentId: string, slug: string): string {

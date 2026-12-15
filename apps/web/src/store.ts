@@ -3,6 +3,8 @@ import {
   retiredProviderReplacement,
   type Activity,
   type AgentArtifactsResponse,
+  type WorkspaceListing,
+  type WorkspaceSearchResult,
   type AgentInput,
   type AgentMemorySettings,
   type AgentMemorySnapshot,
@@ -1558,11 +1560,23 @@ export async function keepAsApp(attachmentId: string): Promise<void> {
   });
 }
 
+/** One folder of an agent's workspace, or null if it could not load. */
+export function listAgentWorkspace(agentId: string, path: string, hidden: boolean): Promise<WorkspaceListing | null> {
+  return attemptOrNull(() => api.listWorkspace(agentId, path, { hidden }));
+}
+
+/** Files and folders in an agent's workspace whose names match, or null if the search failed. */
+export function searchAgentWorkspace(agentId: string, query: string, hidden: boolean): Promise<WorkspaceSearchResult | null> {
+  return attemptOrNull(() => api.searchWorkspace(agentId, query, { hidden }));
+}
+
+/** A workspace file's text. It throws instead of reporting, so that the preview can show the error in place. */
+export function readAgentWorkspaceText(agentId: string, path: string): Promise<string> {
+  return api.readWorkspaceText(agentId, path);
+}
+
 export function deleteAgentWorkspaceFile(agentId: string, path: string): Promise<boolean> {
-  return attempt(async () => {
-    await api.deleteWorkspaceFile(agentId, path);
-    await loadAgentArtifacts(agentId);
-  });
+  return attempt(() => api.deleteWorkspaceFile(agentId, path));
 }
 
 /** Starts a provider sign-in and opens its page. A device-code sign-in returns the code to show. */

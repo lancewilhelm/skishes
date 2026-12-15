@@ -958,9 +958,10 @@ describe("message attachments", () => {
       threadId: thread.id,
       threadTitle: "Make a report",
     });
-    expect(artifacts.workspace.map((f) => f.path).sort()).toEqual(["issues/2026-11-26.pdf", "notes.md"]);
-
-    const fileRes = await fetch(`${url}${artifacts.workspace.find((f) => f.path === "notes.md")!.url}`);
+    const listing = await client.listWorkspace("default");
+    expect(listing.entries.map((entry) => [entry.kind, entry.path])).toEqual([["folder", "issues"], ["file", "notes.md"]]);
+    const notes = listing.entries.find((entry) => entry.path === "notes.md");
+    const fileRes = await fetch(`${url}${notes?.kind === "file" ? notes.url : ""}`);
     expect(fileRes.status).toBe(200);
     expect(await fileRes.text()).toBe("# Notes\n");
 
@@ -969,14 +970,12 @@ describe("message attachments", () => {
 
     // Deleting the thread removes the delivered copy while keeping workspace files intact.
     await client.deleteThread(thread.id);
-    const afterThreadDelete = await client.getAgentArtifacts("default");
-    expect(afterThreadDelete.delivered).toEqual([]);
-    expect(afterThreadDelete.workspace).toHaveLength(2);
+    expect((await client.getAgentArtifacts("default")).delivered).toEqual([]);
+    expect((await client.listWorkspace("default")).entries).toHaveLength(2);
 
     // Deleting a workspace file removes it cleanly.
     await client.deleteWorkspaceFile("default", "notes.md");
-    const afterFileDelete = await client.getAgentArtifacts("default");
-    expect(afterFileDelete.workspace.map((f) => f.path)).toEqual(["issues/2026-11-26.pdf"]);
+    expect((await client.listWorkspace("default")).entries.map((entry) => entry.path)).toEqual(["issues"]);
   });
 });
 

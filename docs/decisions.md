@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. The workspace view browses folders, and its search covers the whole workspace
+
+**Artifacts → Workspace is now a read-only folder browser, and its search box searches file
+and folder names in the whole workspace.** Before, the view walked the whole workspace on
+every open and showed up to 500 files in one flat list.
+
+- The search covers the whole workspace, not only the open folder, because a person rarely
+  knows which folder the agent chose. The old filter also matched across the whole list, so
+  this keeps what people already did with it. The search runs on the host, which bounds it:
+  at most 200 matches, 10,000 entries read, and 8 folders deep, with tool folders such as
+  `node_modules` skipped.
+- A listing shows one folder, with at most 1,000 entries. `/api/agents/:id/artifacts` no
+  longer lists workspace files, so opening Artifacts does not walk the workspace.
+- Every workspace route refuses any `..` segment, even one that would stay inside the
+  workspace, as well as absolute paths. A symbolic link counts only when its target is inside
+  the workspace. A link that points outside is not listed and cannot be opened, and a search
+  does not enter linked folders, so it cannot loop.
+- Previews reuse what the web app already had: the reply Markdown renderer, and the sandboxed
+  page that serves workspace HTML. The browser fetches text files only up to 512 KB.
+- The existing **Delete** button stays, on the file preview. Editing, uploading, renaming,
+  and moving files stay in the backlog.
+
 ## 2026-12-15. Ship five fonts instead of eight
 
 **Settings → Appearance now offers System sans (the default), Allo, Katagami Text, Paper Mono,

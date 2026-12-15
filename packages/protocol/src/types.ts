@@ -207,6 +207,7 @@ export interface AgentArtifact extends Attachment {
 
 /** A file stored inside an agent's workspace folder. */
 export interface WorkspaceFile {
+  kind: "file";
   /** POSIX path relative to the workspace root, such as "issues/2026-11-26.pdf". */
   path: string;
   name: string;
@@ -217,11 +218,51 @@ export interface WorkspaceFile {
   url: string;
 }
 
+/** A folder inside an agent's workspace folder. */
+export interface WorkspaceFolder {
+  kind: "folder";
+  /** POSIX path relative to the workspace root, such as "issues". */
+  path: string;
+  name: string;
+  modifiedAt: number;
+}
+
+export type WorkspaceEntry = WorkspaceFile | WorkspaceFolder;
+
+/** The most entries that one workspace folder listing returns. */
+export const WORKSPACE_LIST_LIMIT = 1000;
+/** The most matches that one workspace search returns. */
+export const WORKSPACE_SEARCH_LIMIT = 200;
+/** How many folders below the workspace root a search looks. */
+export const WORKSPACE_SEARCH_DEPTH = 8;
+/** How many files and folders one workspace search reads before it stops. */
+export const WORKSPACE_SEARCH_SCAN_LIMIT = 10_000;
+/** The largest file that the web app shows as text. Larger files are offered as a download. */
+export const WORKSPACE_TEXT_PREVIEW_BYTES = 512 * 1024;
+
+/** One folder of an agent's workspace: its folders first, then its files, by name. */
+export interface WorkspaceListing {
+  /** The folder's path relative to the workspace root, or "" for the root. */
+  path: string;
+  entries: WorkspaceEntry[];
+  /** How many entries the folder has, counting those past the limit. */
+  total: number;
+  /** True when the folder has more than `WORKSPACE_LIST_LIMIT` entries. */
+  truncated?: boolean;
+}
+
+/** Files and folders anywhere in an agent's workspace whose names contain the search words. */
+export interface WorkspaceSearchResult {
+  query: string;
+  /** The newest first. */
+  entries: WorkspaceEntry[];
+  /** True when the search stopped at one of its limits, so it may have missed matches. */
+  truncated?: boolean;
+}
+
 export interface AgentArtifactsResponse {
   agentId: string;
   delivered: AgentArtifact[];
-  workspace: WorkspaceFile[];
-  workspaceTruncated?: boolean;
 }
 
 export const MAX_APP_NAME_LENGTH = 60;
