@@ -9,7 +9,7 @@ import {
 } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, loadHarnesses, loadModels, updatePreferences, useHarnesses, useStore } from "../store.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 
 /**
  * Settings → Conversations. Everyone chooses what their messages do during an answer. Only the

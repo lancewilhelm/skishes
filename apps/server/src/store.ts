@@ -54,7 +54,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 39;
+export const SCHEMA_VERSION = 40;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -448,6 +448,28 @@ interface FleetAssistantTurnRow {
   createdAt: number;
 }
 
+/** One answer's numbers, for Settings → Usage. */
+export interface UsageRow {
+  personId: string;
+  agentId: string;
+  threadId: string;
+  source: ThreadSource;
+  taskId: string | null;
+  failed: boolean;
+  harness: string | null;
+  model: string | null;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  modelRequests: number;
+  costUsd: number | null;
+}
+
+/** A whole, non-negative count from JSON metadata, or 0. */
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
 interface MessagePatch {
   text?: string;
   activities?: Activity[];
@@ -527,6 +549,7 @@ export class Store {
     if (version < 37) this.migrateToV37();
     if (version < 38) this.migrateToV38();
     if (version < 39) this.migrateToV39();
+    if (version < 40) this.migrateToV40();
   }
 
   private migrateToV36(): void {
@@ -588,6 +611,21 @@ export class Store {
           INSERT INTO outside_reads_fts(outside_reads_fts, rowid, text) VALUES ('delete', old.id, old.text);
         END`);
       this.db.run("PRAGMA user_version = 39");
+    })();
+  }
+
+  /**
+   * Keeps the error of each failed scheduled run, so that Settings → Usage can show the latest
+   * failure of each task, and indexes assistant answers by time, so that the usage report reads
+   * only the answers in its period instead of the whole messages table.
+   */
+  private migrateToV40(): void {
+    this.db.transaction(() => {
+      if (!this.db.query("SELECT 1 FROM pragma_table_info('scheduled_runs') WHERE name = 'error'").get()) {
+        this.db.run("ALTER TABLE scheduled_runs ADD COLUMN error TEXT");
+      }
+      this.db.run("CREATE INDEX IF NOT EXISTS messages_answers_by_time ON messages(created_at) WHERE role = 'assistant'");
+      this.db.run("PRAGMA user_version = 40");
     })();
   }
 
@@ -2131,6 +2169,101 @@ export class Store {
     );
   }
 
+  /**
+   * Lists the token counts of every finished answer since a time, across the household, for
+   * Settings → Usage. It reads only the numbers from each message's metadata, never the text.
+   */
+  listUsageSince(sinceMs: number): UsageRow[] {
+    return this.all(
+      `SELECT t.person_id, t.agent_id, m.thread_id, t.source, t.task_id, m.status, m.harness,
+         COALESCE(json_extract(m.meta, '$.resolvedModel'), m.model) AS model,
+         json_extract(m.meta, '$.usage.inputTokens') AS input_tokens,
+         json_extract(m.meta, '$.usage.cachedInputTokens') AS cached_input_tokens,
+         json_extract(m.meta, '$.usage.outputTokens') AS output_tokens,
+         json_extract(m.meta, '$.turns') AS model_requests,
+         json_extract(m.meta, '$.costUsd') AS cost_usd
+       FROM messages m
+       JOIN threads t ON t.id = m.thread_id
+       WHERE m.role = 'assistant' AND m.created_at >= $sinceMs
+         AND m.posted_from IS NULL AND m.status != 'streaming'`,
+      { sinceMs },
+      (row: {
+        person_id: string;
+        agent_id: string;
+        thread_id: string;
+        source: ThreadSource;
+        task_id: string | null;
+        status: MessageStatus;
+        harness: string | null;
+        model: string | null;
+        input_tokens: number | null;
+        cached_input_tokens: number | null;
+        output_tokens: number | null;
+        model_requests: number | null;
+        cost_usd: number | null;
+      }) => ({
+        personId: row.person_id,
+        agentId: row.agent_id,
+        threadId: row.thread_id,
+        source: toThreadSource(row.source),
+        taskId: row.task_id,
+        failed: row.status === "failed",
+        harness: row.harness,
+        model: typeof row.model === "string" ? row.model : null,
+        inputTokens: count(row.input_tokens),
+        cachedInputTokens: count(row.cached_input_tokens),
+        outputTokens: count(row.output_tokens),
+        modelRequests: count(row.model_requests),
+        costUsd: typeof row.cost_usd === "number" && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
+      }),
+    );
+  }
+
+  /** The owner, agent, title, and kind of each thread, for the usage report's top conversations. */
+  usageThreads(ids: readonly string[]): Map<string, { personId: string; agentId: string; title: string; source: ThreadSource }> {
+    const threads = new Map<string, { personId: string; agentId: string; title: string; source: ThreadSource }>();
+    if (ids.length === 0) return threads;
+    const rows = this.db.query(`SELECT id, person_id, agent_id, title, source FROM threads
+      WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)) as Array<{
+      id: string; person_id: string; agent_id: string; title: string; source: ThreadSource;
+    }>;
+    for (const row of rows) {
+      threads.set(row.id, { personId: row.person_id, agentId: row.agent_id, title: row.title, source: toThreadSource(row.source) });
+    }
+    return threads;
+  }
+
+  /**
+   * Counts each task's scheduled runs since a time by status, with the time and error of its
+   * newest failure in that period.
+   */
+  scheduledRunCountsSince(sinceMs: number): Array<{
+    taskId: string;
+    status: ScheduledRun["status"];
+    count: number;
+    lastAt: number;
+    lastError: string | null;
+  }> {
+    return this.db.query(`SELECT task_id AS taskId, status, COUNT(*) AS count, MAX(occurrence_at) AS lastAt,
+        (SELECT r2.error FROM scheduled_runs r2 WHERE r2.task_id = r.task_id AND r2.status = r.status
+          AND r2.occurrence_at >= $sinceMs ORDER BY r2.occurrence_at DESC, r2.id DESC LIMIT 1) AS lastError
+      FROM scheduled_runs r WHERE occurrence_at >= $sinceMs GROUP BY task_id, status`).all({ sinceMs }) as Array<{
+      taskId: string; status: ScheduledRun["status"]; count: number; lastAt: number; lastError: string | null;
+    }>;
+  }
+
+  /** The tasks whose newest finished run failed. */
+  failingTaskIds(): Set<string> {
+    const rows = this.db.query("SELECT id FROM scheduled_tasks WHERE failing = 1").all() as Array<{ id: string }>;
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /** How many threads are scheduled runs, of all threads, for the storage breakdown. */
+  threadCounts(): { threads: number; scheduled: number } {
+    return this.db.query(`SELECT COUNT(*) AS threads, COALESCE(SUM(source = 'schedule'), 0) AS scheduled FROM threads`)
+      .get() as { threads: number; scheduled: number };
+  }
+
   /** Lists non-streaming assistant turns since a timestamp across one person's agents, including quiet scheduled runs. */
   listAssistantUsageSince(
     personId: string,
@@ -2366,9 +2499,15 @@ export class Store {
   }
 
   /** A task's health survives retries, pruning and host restarts. */
-  finishScheduledRun(taskId: string, id: number, status: ScheduledRun["status"], threadId: string | null = null): "failed" | "recovered" | null {
-    const updated = this.db.query("UPDATE scheduled_runs SET status = ?, thread_id = ? WHERE id = ? AND task_id = ?")
-      .run(status, threadId, id, taskId);
+  finishScheduledRun(
+    taskId: string,
+    id: number,
+    status: ScheduledRun["status"],
+    threadId: string | null = null,
+    error: string | null = null,
+  ): "failed" | "recovered" | null {
+    const updated = this.db.query("UPDATE scheduled_runs SET status = ?, thread_id = ?, error = ? WHERE id = ? AND task_id = ?")
+      .run(status, threadId, status === "failed" ? error : null, id, taskId);
     if (!updated.changes || status === "interrupted" || status === "retrying" || status === "missed" || status === "running") return null;
     const failed = status === "failed";
     if (!failed) {

@@ -14,7 +14,7 @@ import {
   formatLastUpdated,
   updateInstallMessage,
 } from "../updates.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
 
 const CHANNELS: { id: ReleaseChannel; label: string; hint: string }[] = [

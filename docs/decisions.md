@@ -3,6 +3,53 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. The web app loads views that the first screen does not need later
+
+**The build splits the web app, and Settings, the agent settings panel, the first-run
+walkthrough, the voice call controls, and the `/avatars` gallery load the first time they open.**
+The first load was 313.9 KiB gzipped on main, against a 200 KB target, and it grew with each
+settings page. These views are about an eighth of it, and nobody needs them to read a feed or
+send a message. The split added no dependency. Bun's `--splitting` does it.
+
+- **Safe to update.** A page from an older build can ask for a file that a newer host no longer
+  serves. The page then reloads once to get the new build, and a view that still cannot load shows
+  a short notice with **Reload** instead of breaking the app. The service worker caches no
+  scripts, so the offline page works as before.
+- **Voice.** The call code loads when the call button appears, which happens only for people who
+  turned on local voice calls. It is loaded before the person presses the button, so the
+  microphone and audio still start inside that press, as browsers require.
+- **Not cut.** React, the composer's editor (ProseMirror), Markdown rendering (marked and
+  DOMPurify), the avatar drawing code, and the stylesheet are on the first screen. Cutting them is
+  riskier, so they are proposals in [open-questions.md](open-questions.md#should-the-composer-and-markdown-load-after-the-first-screen).
+- **Measuring.** `bun run baseline` now follows the scripts that the first script imports, because
+  with the split the page names only the entry script. It also reports what loads later.
+
+## 2026-12-15. Settings → Usage shows the owner numbers, not other people's conversations
+
+**The host owner gets an owner-only Usage section for troubleshooting: model use, top
+conversations, scheduled runs, and storage, all computed on the host.** The owner wanted one
+place to see what costs what, what keeps failing, and what fills the disk. The page reuses what
+Skishes already saves: each answer's stats in the message metadata (the same numbers that
+`fleet_usage_summary` reads) and the run history in `scheduled_runs`. See [the spec](spec.md#usage).
+
+- **Privacy rule.** The owner sees their own conversations and tasks by title and can open them.
+  For everyone else's, the page shows the person, the agent, the kind (feed, thread, scheduled
+  run, between agents, or Discord or Slack), and the numbers, but never a title, a task name, an
+  error, or any content. The page is for finding a runaway thread or a broken task, not for
+  reading another person's chats. A task's name and error can hold as much as a title can, and a
+  script's error can hold its output, so they stay with the task's person, as on the task card.
+  Failed answers already reach the owner's Logs without content.
+- **Money.** Plans (ChatGPT and Claude Subscription) use allowance, not money, so the page says
+  so and points to the plan-usage bars in Settings → Providers. Skishes has no price list, and
+  the page does not add one or fetch prices, so API providers show tokens. A cost appears only
+  where a provider reported one. See the open question about estimates.
+- **Storage stays cheap.** The walk awaits each folder, measures one database table at a time
+  with SQLite's `dbstat`, stops at 250,000 files or 15 seconds, and is kept for 5 minutes. The
+  page says when it was measured and whether it stopped early.
+- **Schema 40.** Each failed scheduled run keeps its short error, so the page can show the newest
+  failure's error. A partial index on assistant messages by time lets the report read only the
+  answers in its period instead of the whole messages table.
+
 ## 2026-12-15. A conflict with a saved preference is named once, and the person decides
 
 **When a message conflicts with a saved preference, the agent follows the saved preference unless

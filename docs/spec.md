@@ -115,6 +115,15 @@ built files, and the host serves them itself (`apps/server/src/web-assets.ts`):
   on its first request, and keeps the result in memory. Images are sent as they are.
 - API responses and private files keep their own headers.
 
+The build splits the web app (`--splitting` in `scripts/build.ts`). Views that the first screen
+does not need load the first time they open: Settings (with the Usage section in its own
+file), the agent settings panel, the first-run walkthrough, the voice call controls (only for
+people who turned on local voice calls), and the `/avatars` gallery. `lazyView` in
+`apps/web/src/components/Deferred.tsx` loads them. If a page from an older build asks for a file
+that an updated host no longer serves, the page reloads once to get the new build. If loading
+still fails, the view shows a short notice with **Reload**. The service worker caches no
+scripts, so the split does not change offline behavior.
+
 ### Data on disk
 
 ```
@@ -406,8 +415,8 @@ through the host's proxy, with the person's local-network grants.
   `resumed`, `handoff`, or `recovered`), model-call turns, reasoning effort, fast mode,
   the resolved model, the stop reason, and token usage and cost when the provider reports
   them. The raw usage payload from each provider is kept only in the database for later
-  analysis. Clients receive the normalized stats on each message. Per-provider usage
-  views come in a later slice.
+  analysis. Clients receive the normalized stats on each message. The host owner sees
+  them added up in [Settings → Usage](#usage).
 - **Thank-you confetti.** Turn on **Settings → Labs → Thank-you confetti**, as in Hermes, and a
   message that thanks or praises the agent (such as "thanks!", "ty", "you're the best", or
   "Cool! Next…") throws confetti from the send button. The web app decides this from the
@@ -714,6 +723,48 @@ text. Other household members cannot read it.
 
 The log is `apps/server/src/host-log.ts`, and the pane is
 `apps/web/src/components/LogsPane.tsx`.
+
+## Usage
+
+The host owner troubleshoots the household's agents under **Settings → Usage**: what costs
+what, what keeps failing, and what fills the disk. Other household members do not see the
+section, and its API (`GET /api/usage?period=24h|7d|30d` and `GET /api/usage/storage`) answers
+them with 403. It follows the same owner rule as Logs. The host computes every number from its
+own database and data folder, and nothing leaves the host.
+
+- **Model use** over the last 24 hours, 7 days, or 30 days, grouped by provider and model, by
+  person, by agent, or by scheduled task. Each row shows answers (with failures), model
+  requests, input tokens (which include cached input), cached input, and output tokens, as each
+  answer's saved stats report them.
+- **Money.** ChatGPT and Claude Subscription use a plan's allowance, not money, so their rows say
+  "Plan allowance" and point to the plan-usage bars in **Settings → Providers**. Skishes has no
+  price list and never fetches one, so API providers show tokens only. A cost appears only where
+  the provider reported one in the answer's stats.
+- **Top conversations**: the ten conversations that used the most tokens, so that a runaway
+  thread stands out. The owner's own conversations show their titles and open on a click. Other
+  people's show the person, the agent, the kind (feed, thread, scheduled run, a conversation
+  between agents, or Discord or Slack), and the numbers, but never the title or content.
+- **Scheduled tasks**, from the run history (`scheduled_runs`): runs, quiet runs (including
+  script-only runs that finish without waking the agent), reports, failures, missed times,
+  tokens, and the newest failure's time and error. A task that is failing now is listed even if
+  it did not run in the period. The owner's own tasks show their names and errors and open the
+  agent's Scheduled tasks. Other people's tasks show the person, the agent, and the counts only,
+  because an error can include a script's output. Since schema 40, each failed run keeps its
+  short error. Older runs fall back to the task's latest error.
+- **Storage**: the data folder's size by category (the database, its write-ahead log,
+  attachments, agent workspaces, agent home folders, skill libraries, other agent files,
+  backups, the trash, the host log, the service's output log, local speech, downloaded updates,
+  and everything else), and what fills the database file by table group, measured with SQLite's
+  `dbstat` (messages, saved model context, outside reads and their full-text index, memories,
+  scheduled tasks and runs, pages and widgets, other tables, and free pages). The walk awaits
+  each folder and measures one table at a time, so it does not hold up the server. It stops
+  after 250,000 files or 15 seconds and then says that its sizes are a lower bound. A
+  measurement stays fresh for 5 minutes, and **Measure again** takes a new one. The page shows
+  when it was measured.
+
+The report reads assistant answers through the `messages_answers_by_time` index (schema 40), so
+it touches only the answers in its period. The code is `apps/server/src/usage.ts`, and the pane
+is `apps/web/src/components/UsagePane.tsx`.
 
 ## Delivery slices
 
@@ -2001,8 +2052,8 @@ These ideas have no assigned slice or release date.
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).
-- **Usage views** for per-provider tokens, cost, and timing across conversations,
-  using the stats recorded in `skishes.db`.
+- **Timing in Settings → Usage**: answer and model times per provider, using the stats
+  recorded in `skishes.db`. Tokens and runs are [there already](#usage).
 - **Google Drive integration** (opt-in read and approval-gated write tools per agent,
   reusing the Google OAuth client from Gmail and Calendar).
 - **Copy conversation** (a one-click Markdown export from the thread header or menu for
@@ -2041,3 +2092,18 @@ Measured after slice 1a (macOS arm64, Bun 1.4.5):
 | Compiled binary | 90 MB, nearly all of it the Bun runtime |
 | Host memory at idle | 24 MB |
 | Web app, gzipped | 99 KB of JavaScript and 3 KB of CSS |
+
+Measured on 2026-12-15 with `bun run baseline` (macOS arm64, Bun 1.4.5). The JSON files are in
+`docs/research/`: [main before the split](research/baseline-61a4d73.json) and
+[after it](research/baseline-7e4a4eb.json).
+
+| Measure | Main (61a4d73) | After the split (7e4a4eb) |
+|---|---|---|
+| Compiled binary | 88.4 MiB | 88.4 MiB |
+| Startup to `/api/health` | 84 ms | 84 ms |
+| Host memory at idle | 53.5 MiB | 53.4 MiB |
+| Web app first load, gzipped | 313.9 KiB | 275.2 KiB, and 47.2 KiB that views load when they open |
+| `bun run test` | 19.5 s | 19.8 s |
+
+The web app is still over its target. See
+[the open question](open-questions.md#should-the-composer-and-markdown-load-after-the-first-screen).

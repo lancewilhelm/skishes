@@ -31,6 +31,7 @@ import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import { startHttp } from "./http.ts";
+import { UsageService } from "./usage.ts";
 import type { FetchLike } from "@modelcontextprotocol/client";
 import { createMcpTransport, createOAuthFetch, type McpTransport } from "./mcp/client.ts";
 import { McpConnections } from "./mcp/connections.ts";
@@ -448,6 +449,12 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     speech,
     updater,
     log,
+    usage: new UsageService({
+      store,
+      agents,
+      home: paths.home,
+      providerLabel: (harness) => harnesses.get(harness)?.label ?? harness,
+    }),
     host,
     skills,
     skillInstaller,
