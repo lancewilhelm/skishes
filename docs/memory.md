@@ -36,7 +36,10 @@ Claude Code for model responses with its automatic memory disabled.
 Like Hermes, each agent has two blocks of short entries. Both go into the instructions
 at the start of every conversation. Each entry ends with the date it was last saved, such as
 `- Lives in Sacramento. (saved 2026-11-14)`, so that the agent can tell a saved fact from an
-older one that it finds in past chats. The limits count only the entries' text.
+older one that it finds in past chats. The limits count only the entries' text. The memory
+tool removes a date note that a model adds to the end of an entry or its `match`, such as a
+copied "(saved 2026-11-14)" or its own "(updated 2026-12-14)", because Skishes already shows
+the real date. A date that is part of the fact, such as "starts Monday (2026-12-21)", stays.
 
 | Block | Holds | Default limit |
 |---|---|---|
@@ -166,7 +169,8 @@ conversation's record and with the person's own messages in the conversation:
 
 - It takes the save's **distinctive tokens**: anything with a digit and at least three letters or
   digits (account numbers, amounts, phone numbers), email addresses, links and domain names, and
-  capitalized words that do not start a sentence (names), except day and month names.
+  capitalized words that do not start a sentence (names), except day and month names and their
+  short forms. A bare year, such as 2026, does not count, because most dated output has one.
 - It takes the save's **three-word phrases** that have at least two uncommon words.
 - A token or a phrase is **shared** when an outside read in the conversation has it, with
   stemming, and none of the person's own messages in the conversation has it. Messages that

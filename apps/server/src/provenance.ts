@@ -55,7 +55,7 @@ const STOPWORDS = new Set(
 const COMMON_CAPITALIZED = new Set(
   ("i im ive id ill monday mondays tuesday tuesdays wednesday wednesdays thursday thursdays friday fridays " +
     "saturday saturdays sunday sundays january february march april may june july august september " +
-    "october november december").split(" "),
+    "october november december jan feb mar apr jun jul aug sep sept oct nov dec").split(" "),
 );
 
 /** Splits text into lowercased words of letters and digits, the way the full-text index does. */
@@ -69,6 +69,8 @@ function isDistinctive(token: string, startsSentence: boolean): boolean {
   if (!core) return false;
   const alphanumeric = core.replace(/[^\p{L}\p{N}]/gu, "");
   // Account numbers, amounts, phone numbers, and times, but not a lone "3".
+  // A bare year, such as 2026, is in most dated output, so it is not distinctive on its own.
+  if (/^(?:19|20)\d{2}$/.test(alphanumeric)) return false;
   if (/\p{N}/u.test(core) && alphanumeric.length >= 3) return true;
   // Email addresses and handles.
   if (/[\p{L}\p{N}]@[\p{L}\p{N}]/u.test(core)) return true;
