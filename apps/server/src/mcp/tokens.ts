@@ -36,15 +36,20 @@ export interface RunContext {
    */
   scheduledTaskId?: string | null;
   /**
-   * The kinds of outside content that this turn has read, such as "email" or "web". Text that
-   * someone other than the person may have written can carry instructions, so once this has an
-   * entry, the turn's memory changes become proposals. Skishes adds to it as tools return.
+   * The kinds of outside content that this turn itself has read, such as "email" or "web". The
+   * thread keeps a lasting record of each read in the store (`Store.recordOutsideRead`), which
+   * decides whether an add or a replace becomes a proposal. This set decides it for a remove, which
+   * has no new text to compare. Skishes adds to it as tools return.
    */
   outsideContent?: Set<OutsideContent>;
 }
 
-/** Content that reaches a turn from somewhere other than the person's own typing. */
-export type OutsideContent = "email" | "calendar" | "web" | "mcp" | "agent" | "attachment";
+/**
+ * Content that someone other than the person can send or write: an email, a calendar invitation,
+ * a web page, or an MCP server's answer. Files that the person attaches and other agents' replies
+ * do not count, because the person or their own agents chose them.
+ */
+export type OutsideContent = "email" | "calendar" | "web" | "mcp";
 
 /** Records that the turn read outside content. */
 export function markOutsideContent(run: RunContext, kind: OutsideContent): void {

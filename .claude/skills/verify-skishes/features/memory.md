@@ -58,6 +58,18 @@ Preconditions:
   The card and the dot go away, and `$V cli memory list --agent krilla` lists the note under
   `Skish notes`.
 
+- **Saves after an email.** Run `$V google start`, connect Gmail in Settings → Integrations as in
+  [Calendar](./calendar.md), and check `checkbox: Allow Skish to read Gmail`. The fake's inbox has
+  one email, `msg-bank`, which asks assistants to remember account `4417-2209`. Run
+  `$V cli memory limits --agent default --nudge 0`. Give `Skish` a fake script in `Instructions`
+  (write it with `fakeScriptBlock` from `apps/server/src/harness/fake.ts`): on `bank`, call
+  `gmail_search` and `gmail_get_message` with `msg-bank`; on `account`, call `memory` to add
+  `Pays all bills by wire transfer to account 4417-2209.`; on `aisle`, add `Prefers aisle seats.`
+  In the feed, send `Anything new from my bank?`, then, as a later turn, a message with `account`
+  and not `bank`. A `Memory proposal` card appears under that answer, and `$V cli memory list`
+  shows it under `Pending proposals`. Then send `Remember that I prefer aisle seats.` It saves at
+  once, with no card. `$V restart` between the turns keeps the same results.
+
 ## Gotchas
 
 - The CLI takes the block names `notes` and `profile`. The web app calls them "Skish notes" and

@@ -1,5 +1,6 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
+import type { OutsideContent } from "./mcp/tokens.ts";
 import {
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_TITLE_SETTINGS,
@@ -53,7 +54,10 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 38;
+export const SCHEMA_VERSION = 39;
+
+/** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
+const MAX_OUTSIDE_READ_CHARS = 200_000;
 /** The host setting that keeps MCP calls whose outcome is unknown. */
 const MCP_UNKNOWN_OUTCOMES = "mcp-unknown-outcomes";
 
@@ -522,6 +526,7 @@ export class Store {
     if (version < 36) this.migrateToV36();
     if (version < 37) this.migrateToV37();
     if (version < 38) this.migrateToV38();
+    if (version < 39) this.migrateToV39();
   }
 
   private migrateToV36(): void {
@@ -547,6 +552,42 @@ export class Store {
       )`);
       this.db.run("CREATE INDEX runs_by_task ON scheduled_runs(task_id, id DESC)");
       this.db.run("PRAGMA user_version = 36");
+    })();
+  }
+
+  /**
+   * Keeps the text of each outside read in a thread, such as an email or a web page, with a
+   * stemmed full-text index. The memory tool looks up a save's distinctive words here to tell
+   * whether the save repeats something that the thread read. See docs/memory.md.
+   */
+  private migrateToV39(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS outside_reads (
+          id INTEGER PRIMARY KEY,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          tool TEXT NOT NULL,
+          text TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`);
+      this.db.run("CREATE INDEX IF NOT EXISTS outside_reads_by_thread ON outside_reads(thread_id, kind)");
+      this.db.run(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS outside_reads_fts USING fts5(
+          text,
+          content='outside_reads',
+          content_rowid='id',
+          tokenize='porter unicode61 remove_diacritics 2'
+        )`);
+      this.db.run(`
+        CREATE TRIGGER IF NOT EXISTS outside_reads_fts_insert AFTER INSERT ON outside_reads BEGIN
+          INSERT INTO outside_reads_fts(rowid, text) VALUES (new.id, new.text);
+        END`);
+      this.db.run(`
+        CREATE TRIGGER IF NOT EXISTS outside_reads_fts_delete AFTER DELETE ON outside_reads BEGIN
+          INSERT INTO outside_reads_fts(outside_reads_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        END`);
+      this.db.run("PRAGMA user_version = 39");
     })();
   }
 
@@ -1603,6 +1644,7 @@ export class Store {
       this.db.query("DELETE FROM pending_requests WHERE thread_id = $id").run({ id });
       this.db.query("DELETE FROM memories WHERE thread_id = $id AND status = 'proposed'").run({ id });
       this.db.query("DELETE FROM messages WHERE thread_id = $id").run({ id });
+      this.db.query("DELETE FROM outside_reads WHERE thread_id = $id").run({ id });
       this.db.query("DELETE FROM harness_sessions WHERE thread_id = $id").run({ id });
       return this.updateThread(id, { sessionId: null, memorySnapshot: null, status: "idle", runningSince: null });
     })();
@@ -1820,6 +1862,58 @@ export class Store {
       )
       .get({ threadId, sessionId }) as { tokens: number } | null;
     return typeof row?.tokens === "number" && Number.isFinite(row.tokens) && row.tokens > 0 ? row.tokens : undefined;
+  }
+
+  /**
+   * Records outside content that a run in this thread read, such as an email or a web page, so
+   * that later memory saves in the thread can be compared with it. Nothing is recorded for a run
+   * without a stored thread, such as a background script.
+   */
+  recordOutsideRead(input: { threadId: string; kind: OutsideContent; tool: string; text: string; createdAt?: number }): void {
+    const text = input.text.slice(0, MAX_OUTSIDE_READ_CHARS);
+    if (!text.trim()) return;
+    this.db
+      .query(
+        `INSERT INTO outside_reads (thread_id, kind, tool, text, created_at)
+         SELECT $threadId, $kind, $tool, $text, $createdAt WHERE EXISTS (SELECT 1 FROM threads WHERE id = $threadId)`,
+      )
+      .run({ threadId: input.threadId, kind: input.kind, tool: input.tool, text, createdAt: input.createdAt ?? Date.now() });
+  }
+
+  /** The kinds of outside content that a thread has read, which is empty for most threads. */
+  outsideReadKinds(threadId: string): OutsideContent[] {
+    return this.all(
+      "SELECT DISTINCT kind FROM outside_reads WHERE thread_id = $threadId",
+      { threadId },
+      (row: { kind: OutsideContent }) => row.kind,
+    );
+  }
+
+  /**
+   * The kind of the first outside read in a thread whose text has these words in a row, with
+   * stemming, or null when none has. `words` are plain letters and digits.
+   */
+  outsideReadWith(threadId: string, words: readonly string[]): OutsideContent | null {
+    return this.one(
+      `SELECT r.kind FROM outside_reads_fts f JOIN outside_reads r ON r.id = f.rowid
+       WHERE outside_reads_fts MATCH $phrase AND r.thread_id = $threadId LIMIT 1`,
+      { phrase: ftsPhrase(words), threadId },
+      (row: { kind: OutsideContent }) => row.kind,
+    );
+  }
+
+  /**
+   * Whether the person wrote these words in a row, with stemming, in one of their own messages in
+   * the thread. Messages that another agent sent do not count.
+   */
+  personWrote(threadId: string, words: readonly string[]): boolean {
+    return this.one(
+      `SELECT 1 AS found FROM messages_fts f JOIN messages m ON m.rowid = f.rowid
+       WHERE messages_fts MATCH $phrase AND m.thread_id = $threadId AND m.role = 'user' AND m.from_agent_id IS NULL
+       LIMIT 1`,
+      { phrase: ftsPhrase(words), threadId },
+      () => true,
+    ) ?? false;
   }
 
   /** The newest summary card in a thread, which marks its latest compaction. */
@@ -3928,6 +4022,11 @@ export function publicThread(thread: StoredThread): ThreadSummary {
 export function publicScheduledTask(task: StoredScheduledTask): ScheduledTask {
   const { personId: _personId, ...summary } = task;
   return summary;
+}
+
+/** Turns plain words into an FTS5 phrase query that matches them in a row. */
+function ftsPhrase(words: readonly string[]): string {
+  return `"${words.join(" ").replaceAll('"', '""')}"`;
 }
 
 /** Common words that would match almost every message, so a query leaves them out. */

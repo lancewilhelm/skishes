@@ -483,7 +483,7 @@ function backdate(bench: Bench, threadId: string, days: number): void {
   const shift = days * 86_400_000;
   const { db } = bench.app.store;
   // Memory entries that the conversation saved or changed move with it, so that their save dates
-  // (shown with --memory-dates) run in the same order as the conversations. The scenarios run
+  // (shown in the instructions) run in the same order as the conversations. The scenarios run
   // oldest first, so the entries keep their order.
   const start = (db.query("SELECT created_at FROM threads WHERE id = $id").get({ id: threadId }) as { created_at: number } | null)?.created_at;
   if (start !== undefined) {

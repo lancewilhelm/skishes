@@ -269,6 +269,12 @@ describe("Google Calendar (slice 7)", () => {
     expect(write.isError).toBe(true);
     expect(write.text).toContain("disabled for this agent");
     await reader.finish();
+
+    // The thread keeps the event text that it read, so a later memory save that copies the
+    // event's address waits for the person, and the hidden turn that read nothing kept no record.
+    expect(app.store.outsideReadKinds(reader.thread.id)).toEqual(["calendar"]);
+    expect(app.store.outsideReadWith(reader.thread.id, ["12", "main", "st"])).toBe("calendar");
+    expect(app.store.outsideReadKinds(hidden.thread.id)).toEqual([]);
   });
 
   test("a Calendar change waits for approval and reaches Google only after approval", async () => {
