@@ -1255,6 +1255,9 @@ Inbox and the two sidebar modes.
   still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
   Quiet runs post no report. A quiet success after a failure can send a recovery notice.
 - **Approvals and memory proposals** appear in the conversation that raised them. A
+  chat turn that has read outside content, such as an email, a calendar event, a web page, an
+  MCP result, an attached file, or another agent's reply, proposes its memory changes too, so
+  their cards appear under that answer (see [memory.md](memory.md#outside-content)). A
   thread that waits for the person shows the amber dot, and so does its agent. A scheduled
   run or a message from another agent runs in its own thread, which the person may never
   open, so the memory proposals from that thread also show under its card in the feed. The

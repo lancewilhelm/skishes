@@ -1104,7 +1104,9 @@ async function executeTool(
   }
   if (web && isExaTool(name)) {
     try {
-      return { output: await web.call(name, args, context.signal), failed: false };
+      const output = await web.call(name, args, context.signal);
+      skishesTools?.markOutsideContent?.("web");
+      return { output, failed: false };
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       return { output: `Error: ${detail}`, detail, failed: true };

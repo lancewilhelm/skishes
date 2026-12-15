@@ -36,6 +36,7 @@ bun scripts/memory-bench/run.ts regrade-write <results folder>          # grade 
 bun scripts/memory-bench/run.ts regrade-long <results folder>           # grade a long-thread run again
 bun scripts/memory-bench/run.ts regrade-lme <results folder> --judge-provider claude-subscription --judge-model claude-opus-5-5
 bun scripts/memory-bench/run.ts write --set updates --provider claude-subscription
+bun scripts/memory-bench/run.ts write --set updates --memory-dates      # each saved entry shows its save date
 bun scripts/memory-bench/quota.ts                                       # how much of each plan is used
 bun scripts/memory-bench/misses.ts <results folder>                     # did the searches behind wrong answers find the answer?
 bun scripts/memory-bench/run.ts write --set growth --variant voice      # each conversation as a voice call
@@ -167,6 +168,12 @@ a birthday is corrected ("I misspoke"), and a week of work from Denver should no
 home in Pittsburgh. Nine probes ask for the newest value, mostly without naming it, and one
 asks who the manager was before the current one. With no history, none of the probes pass.
 The scenarios are in `scripts/memory-bench/updates.ts`.
+
+Memory entries that a conversation saves or changes move back with it, so their save dates run
+in the same order as the conversations. `--memory-dates` shows those dates in the agent's
+instructions, as `- Manager is Priya. (saved 2026-12-09)`, which no product build does yet.
+Compare a run with it and a run without it to see whether dates help the newest value win. See
+[memory.md](memory.md#ways-to-improve-memory).
 
 ### Growth and long conversations
 

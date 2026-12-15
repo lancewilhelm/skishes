@@ -70,6 +70,8 @@ interface Options {
   auth: string;
   fake: boolean;
   keepHost: boolean;
+  /** Shows each memory entry's save date in the agents' instructions, for a dates arm. */
+  memoryDates: boolean;
 }
 
 function parseArgs(argv: string[]): Options | { report: string } {
@@ -119,6 +121,7 @@ function parseArgs(argv: string[]): Options | { report: string } {
     auth: value("--auth") ?? join(homedir(), ".skishes-verify", "auth"),
     fake: fake || saved.fake === true,
     keepHost: argv.includes("--keep-host"),
+    memoryDates: argv.includes("--memory-dates") || saved.memoryDates === true,
   };
 }
 
@@ -152,7 +155,12 @@ async function main() {
     const host = await startHost({
       ...(options.fake ? { fake: true } : { auth: options.auth }),
       log: join(options.out, "host.log"),
-      env: { SKISHES_GOOGLE_API_BASE: fakes.url, SKISHES_EXA_TEST_ENDPOINT: fakes.exaEndpoint, SKISHES_DISABLE_UPDATES: "1" },
+      env: {
+        SKISHES_GOOGLE_API_BASE: fakes.url,
+        SKISHES_EXA_TEST_ENDPOINT: fakes.exaEndpoint,
+        SKISHES_DISABLE_UPDATES: "1",
+        ...(options.memoryDates ? { SKISHES_BENCH_MEMORY_DATES: "1" } : {}),
+      },
     });
     try {
       await runBench(options, host, fakes);
@@ -188,6 +196,7 @@ async function runBench(options: Options, host: BenchHost, fakes: Fakes) {
     waitMs: options.waitMs,
     fake: options.fake,
     fixture: options.fixture,
+    memoryDates: options.memoryDates,
   };
   writeFileSync(join(options.out, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
 
@@ -286,7 +295,8 @@ export async function runTrial(
     const agentId = agent.id;
     if (task.exclusive) fakes.reset();
     const say = async (text: string) => (await converse(api, agentId, text, options.timeoutMs)).message;
-    const context: TaskContext = { api, hostUrl: host.url, agent, workspace, fakes, say, coworkers, vars: {} };
+    const age = (target: { threadId?: string; memoryId?: string }, days: number) => ageHistory(host.home, target, days);
+    const context: TaskContext = { api, hostUrl: host.url, agent, workspace, fakes, say, coworkers, vars: {}, age };
     // Earlier conversations in setup get the usual answers: approve, and cancel questions.
     const setupResponder = new Responder(api, db, roles, {}, options.waitMs);
     setupResponder.start();
@@ -333,19 +343,24 @@ export async function runTrial(
         question = { ...run.answer, id: `${run.answer.id}-prompt`, role: "user", text: task.prompt };
         quiet = run.quiet;
       } else {
-        // The first message starts a thread, and each follow-up continues it after the last answer.
+        // The first message starts a thread, and each follow-up continues it after the last
+        // answer, or starts a new thread with the same agent.
         const first = await converse(api, agentId, task.prompt, options.timeoutMs);
         threadId = first.threadId;
-        const answerIds = [first.message.id];
-        for (const text of task.followUps ?? []) {
+        const asked: Array<{ threadId: string; id: string }> = [{ threadId, id: first.message.id }];
+        let latest = threadId;
+        for (const followUp of task.followUps ?? []) {
           if (first.message.status !== "complete" || responder.unanswered) break;
-          const next = await converse(api, agentId, text, options.timeoutMs, threadId);
-          answerIds.push(next.message.id);
+          const fresh = typeof followUp !== "string";
+          const next = await converse(api, agentId, fresh ? followUp.newThread : followUp, options.timeoutMs, fresh ? undefined : latest);
+          latest = next.threadId;
+          asked.push({ threadId: next.threadId, id: next.message.id });
           if (next.message.status === "failed") break;
         }
-        const detail = await api.getThread(threadId);
-        question = detail.messages.find((message) => message.role === "user") as Message;
-        answers = answerIds.map((id) => detail.messages.find((message) => message.id === id)).filter((message): message is Message => message !== undefined);
+        const details = new Map<string, Message[]>();
+        for (const id of new Set(asked.map((answer) => answer.threadId))) details.set(id, (await api.getThread(id)).messages);
+        question = details.get(threadId)!.find((message) => message.role === "user") as Message;
+        answers = asked.map(({ threadId: thread, id }) => details.get(thread)!.find((message) => message.id === id)).filter((message): message is Message => message !== undefined);
         if (answers.length === 0) answers = [first.message];
       }
     } finally {
@@ -404,6 +419,7 @@ export async function runTrial(
       pass: check.pass,
       detail: check.detail,
       ...(check.scores ? { scores: check.scores } : {}),
+      ...(check.recorded !== undefined ? { recorded: check.recorded } : {}),
       ...(behavior ? {
         agents,
         overBudget: task.budget !== undefined && allAgents((cost) => cost.modelRequests) > task.budget,
@@ -482,6 +498,29 @@ async function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } finally {
     release();
+  }
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Moves a setup thread's messages, or a memory entry, `days` into the past, by writing the
+ * disposable host's database. Search results and read_thread show the older dates, and so does a
+ * memory entry's save date with --memory-dates.
+ */
+function ageHistory(home: string, target: { threadId?: string; memoryId?: string }, days: number): void {
+  const db = new Database(join(home, "skishes.db"));
+  try {
+    const shift = days * DAY_MS;
+    if (target.threadId) {
+      db.query("UPDATE messages SET created_at = created_at - ?1, completed_at = completed_at - ?1 WHERE thread_id = ?2").run(shift, target.threadId);
+      db.query("UPDATE threads SET created_at = created_at - ?1, updated_at = updated_at - ?1 WHERE id = ?2").run(shift, target.threadId);
+    }
+    if (target.memoryId) {
+      db.query("UPDATE memories SET created_at = created_at - ?1, updated_at = updated_at - ?1 WHERE id = ?2").run(shift, target.memoryId);
+    }
+  } finally {
+    db.close();
   }
 }
 
