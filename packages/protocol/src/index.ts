@@ -8,6 +8,7 @@ export * from "./updates.ts";
 export * from "./compaction.ts";
 export * from "./titles.ts";
 export * from "./logs.ts";
+export * from "./usage.ts";
 export * from "./app-records.ts";
 export * from "./avatar.ts";
 export * from "./palette.ts";

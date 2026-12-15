@@ -211,6 +211,7 @@ export type SettingsView =
   | { section: "updates" }
   | { section: "conversations" }
   | { section: "logs" }
+  | { section: "usage" }
   | { section: "account" };
 
 const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";

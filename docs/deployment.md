@@ -161,6 +161,27 @@ place, which is why a restored copy waits for you to activate it.
 The [Linux VM drill](vm-drill.md) runs install, service, reboot, upgrade, rollback, backup,
 restore, and uninstall on a clean Debian guest.
 
+## Checking usage and storage
+
+The host owner can open **Settings → Usage** to see what the household's agents use and what
+fills the data folder. Pick the last 24 hours, 7 days, or 30 days.
+
+- **Model use** shows answers, model requests, and input, cached, and output tokens by provider
+  and model, person, agent, or scheduled task. Subscription plans show "Plan allowance". See
+  how much of a plan is left in **Settings → Providers**. Skishes has no price list, so API
+  providers show tokens, and a cost appears only when the provider reported one.
+- **Top conversations** shows the ten conversations that used the most tokens. For another
+  person's conversation, you see who and which agent, but not the title or what was said.
+- **Scheduled tasks** shows each task's runs, quiet runs, reports, and failures, and the newest
+  error for your own tasks. A task that is failing now is marked **Failing**.
+- **Storage** shows the data folder by category, such as the database, attachments,
+  workspaces, home folders, backups, the trash, and logs, and what fills the database. Skishes
+  measures it on this machine and keeps the answer for 5 minutes. Press **Measure again** after
+  you clean up. Skishes never deletes old `backups/before-*` folders or the trash by itself, so
+  those are the usual places to free space.
+
+Nothing on this page leaves the host. Other household members don't see it.
+
 ## Running on your Mac today
 
 ```sh

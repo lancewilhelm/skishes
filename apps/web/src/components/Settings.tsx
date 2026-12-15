@@ -58,6 +58,7 @@ import { ConfettiLab } from "./ConfettiLab.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { HostAccessPane } from "./HostAccessPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
+import { Deferred, lazyView } from "./Deferred.tsx";
 import { SkillsPane } from "./SkillsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
@@ -66,6 +67,8 @@ import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 import { PALETTE_LABELS, PALETTES } from "../brand.ts";
 import { SkishIcon } from "./SkishIcon.tsx";
+
+const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
 /** The sections in the order of the nav. Only the host owner sees an `owner` section. */
 const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconName; owner?: boolean }> = [
@@ -82,6 +85,7 @@ const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconNa
   { id: "people", label: "People", icon: "users", owner: true },
   { id: "hostAccess", label: "Host access", icon: "shield", owner: true },
   { id: "updates", label: "Updates", icon: "download", owner: true },
+  { id: "usage", label: "Usage", icon: "chart", owner: true },
   { id: "logs", label: "Logs", icon: "logs", owner: true },
   { id: "account", label: "Account", icon: "user" },
 ];
@@ -141,6 +145,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "hostAccess" && isOwner && <HostAccessPane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
+            {activeSection === "usage" && isOwner && <Deferred><UsagePane /></Deferred>}
             {activeSection === "logs" && isOwner && <LogsPane />}
             {activeSection === "conversations" && <ConversationsPane isOwner={isOwner} />}
             {activeSection === "account" && <AccountPane />}

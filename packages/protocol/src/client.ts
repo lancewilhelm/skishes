@@ -83,6 +83,7 @@ import type { HostState } from "./host.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
+import type { StorageReport, UsagePeriod, UsageReport } from "./usage.ts";
 import type { GoogleServiceId } from "./tools.ts";
 import type { LocalSpeechVoice } from "./preferences.ts";
 import type { InstallSkillRequest, SaveSkillRequest, SkillDetail, SkillPreviewResult, SkillSearchResponse, SkillSummary } from "./skills.ts";
@@ -223,6 +224,16 @@ export class SkishesClient {
     if (query.limit) params.set("limit", String(query.limit));
     const search = params.toString();
     return this.request("GET", `/api/logs${search ? `?${search}` : ""}`);
+  }
+
+  /** Model use and scheduled runs across the household over a period. Only the host owner can read it. */
+  getUsage(period: UsagePeriod): Promise<UsageReport> {
+    return this.request("GET", `/api/usage?period=${encodeURIComponent(period)}`);
+  }
+
+  /** The data folder's size by category. `fresh` measures again instead of using the last few minutes' answer. */
+  getStorageUsage(options: { fresh?: boolean } = {}): Promise<StorageReport> {
+    return this.request("GET", `/api/usage/storage${options.fresh ? "?fresh=1" : ""}`);
   }
 
   getCompactionSettings(): Promise<CompactionSettings> {

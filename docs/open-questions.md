@@ -6,6 +6,14 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## Should Settings → Usage estimate costs for API providers?
+
+Settings → Usage shows API providers (OpenAI, Anthropic, and OpenRouter) in tokens, because
+Skishes has no price list and the page must not fetch one. A cost appears only where a provider
+reported it. An estimate would need prices that the owner types in, or a list that ships with
+each build and goes stale. Neither is settled. OpenRouter can report each request's cost in its
+answer, which would need no price list.
+
 ## How should people make a custom voice from their own recording?
 
 **Status.** On hold, as of 2026-12-09. The preset voices come first.
