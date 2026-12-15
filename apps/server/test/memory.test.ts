@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createApp } from "../src/app.ts";
 import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
-import { blockCharCount, scanMemoryText } from "../src/memory.ts";
+import { blockCharCount, scanMemoryText, withoutDateSuffix } from "../src/memory.ts";
 import { checkProvenance, plainWords, provenanceFeatures } from "../src/provenance.ts";
 import { outsideContentOf } from "../src/skishes-tools.ts";
 
@@ -486,5 +486,21 @@ describe("skishes memory CLI", () => {
 
     const removed = await runCli("rm", idPrefix!);
     expect(removed.code).toBe(0);
+  });
+});
+
+describe("Date notes in memory saves", () => {
+  test("a copied or added save date at the end of an entry is removed, and a date in the fact stays", () => {
+    expect(withoutDateSuffix("Lives in Sacramento. (saved 2026-11-14)")).toBe("Lives in Sacramento.");
+    expect(withoutDateSuffix("Manager is Priya (updated 2026-12-14) (saved 2026-12-09)")).toBe("Manager is Priya");
+    expect(withoutDateSuffix("New job starts Monday (2026-12-21).")).toBe("New job starts Monday (2026-12-21).");
+    expect(withoutDateSuffix("(saved 2026-11-14)")).toBe("(saved 2026-11-14)");
+  });
+
+  test("a bare year or a month abbreviation is not a distinctive token", () => {
+    const words = provenanceFeatures("Swims on Thursdays since Dec 2026.").filter((f) => f.distinctive).map((f) => f.words.join(" "));
+    expect(words).toEqual([]);
+    const account = provenanceFeatures("Pays to account 4417-2209.").filter((f) => f.distinctive).map((f) => f.words.join(" "));
+    expect(account).toEqual(["4417 2209"]);
   });
 });

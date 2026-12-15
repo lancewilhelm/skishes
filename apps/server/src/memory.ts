@@ -386,7 +386,7 @@ export class MemoryService implements MemoryBackend {
 
     let text = "";
     if (input.action === "add" || input.action === "replace") {
-      text = normalizeMemoryText(input.text ?? "");
+      text = withoutDateSuffix(normalizeMemoryText(input.text ?? ""));
       const flagged = scanMemoryText(text);
       if (flagged) {
         throw new ChatError(400, `Skishes refused to save this memory entry: ${flagged}`);
@@ -395,7 +395,7 @@ export class MemoryService implements MemoryBackend {
 
     let target: MemoryEntry | null = null;
     if (input.action === "replace" || input.action === "remove") {
-      const match = typeof input.match === "string" ? input.match.trim() : "";
+      const match = typeof input.match === "string" ? withoutDateSuffix(input.match.trim()) : "";
       if (!match) {
         throw new ChatError(400, `Provide "match" (an entry ID or unique text substring) to ${input.action} a memory.`);
       }
@@ -555,6 +555,19 @@ function normalizeMemoryText(raw: string): string {
     throw new ChatError(400, `Keep each memory entry under ${MAX_SINGLE_ENTRY} characters.`);
   }
   return cleaned;
+}
+
+/**
+ * Removes date notes that a model adds to the end of a memory entry, such as "(saved 2026-12-03)"
+ * copied from the instructions or its own "(updated 2026-12-14)". Skishes shows each entry's own
+ * save date, so a copied one only goes stale, and one in `match` stops the match. A date that is
+ * part of the fact, such as "starts Monday (2026-12-21)", stays.
+ */
+export function withoutDateSuffix(text: string): string {
+  const note = /\s*\((?:saved|updated|added|as of|last updated)[:\s]+\d{4}-\d{2}-\d{2}\)\s*$/i;
+  let out = text;
+  while (note.test(out)) out = out.replace(note, "");
+  return out.trimEnd() || text;
 }
 
 /** The host's local date of a Unix time in milliseconds, as YYYY-MM-DD. */
