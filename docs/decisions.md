@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. The web app loads views that the first screen does not need later
+
+**The build splits the web app, and Settings, the agent settings panel, the first-run
+walkthrough, the voice call controls, and the `/avatars` gallery load the first time they open.**
+The first load was 313.9 KiB gzipped on main, against a 200 KB target, and it grew with each
+settings page. These views are about an eighth of it, and nobody needs them to read a feed or
+send a message. The split added no dependency. Bun's `--splitting` does it.
+
+- **Safe to update.** A page from an older build can ask for a file that a newer host no longer
+  serves. The page then reloads once to get the new build, and a view that still cannot load shows
+  a short notice with **Reload** instead of breaking the app. The service worker caches no
+  scripts, so the offline page works as before.
+- **Voice.** The call code loads when the call button appears, which happens only for people who
+  turned on local voice calls. It is loaded before the person presses the button, so the
+  microphone and audio still start inside that press, as browsers require.
+- **Not cut.** React, the composer's editor (ProseMirror), Markdown rendering (marked and
+  DOMPurify), the avatar drawing code, and the stylesheet are on the first screen. Cutting them is
+  riskier, so they are proposals in [open-questions.md](open-questions.md#should-the-composer-and-markdown-load-after-the-first-screen).
+- **Measuring.** `bun run baseline` now follows the scripts that the first script imports, because
+  with the split the page names only the entry script. It also reports what loads later.
+
 ## 2026-12-15. Settings → Usage shows the owner numbers, not other people's conversations
 
 **The host owner gets an owner-only Usage section for troubleshooting: model use, top

@@ -144,19 +144,38 @@ function summarize(name: string, durations: number[], note: string): void {
   record(`${name} p95`, at(0.95), "ms");
 }
 
-/** Fetches the web app's page and every script and stylesheet it names, raw and gzipped. */
+/**
+ * Fetches the web app's page, every script and stylesheet that it names, and every script that
+ * those scripts import statically, raw and gzipped. Chunks that a view loads with `import()` the
+ * first time it opens are not part of the first load, and are reported apart.
+ */
 async function measureWebBundle(url: string): Promise<void> {
   const html = await (await fetch(url)).text();
-  const assets = [...html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css))"/g)].map((match) => match[1]!);
+  const pending = [...html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css))"/g)].map((match) => match[1]!);
+  const seen = new Set<string>();
+  const lazy = new Set<string>();
   let raw = Buffer.byteLength(html);
   let gzip = Bun.gzipSync(html).length;
-  for (const path of new Set(assets)) {
+  while (pending.length > 0) {
+    const path = pending.pop()!;
+    if (seen.has(path)) continue;
+    seen.add(path);
     const bytes = new Uint8Array(await (await fetch(url + path)).arrayBuffer());
     raw += bytes.length;
     gzip += Bun.gzipSync(bytes).length;
+    if (!path.endsWith(".js")) continue;
+    const text = new TextDecoder().decode(bytes);
+    for (const match of text.matchAll(/(?:^|[;}\s])import\s*(?:[^"'();]*?from\s*)?["']([^"']+\.js)["']/g)) pending.push(new URL(match[1]!, url + path).pathname);
+    for (const match of text.matchAll(/import\(\s*["']([^"']+\.js)["']\s*\)/g)) lazy.add(new URL(match[1]!, url + path).pathname);
   }
-  record("web first load, raw", raw / 1024, "KiB", `page and ${new Set(assets).size} assets`);
+  record("web first load, raw", raw / 1024, "KiB", `page and ${seen.size} assets`);
   record("web first load, gzip", gzip / 1024, "KiB");
+  let lazyGzip = 0;
+  for (const path of lazy) {
+    if (seen.has(path)) continue;
+    lazyGzip += Bun.gzipSync(new Uint8Array(await (await fetch(url + path)).arrayBuffer())).length;
+  }
+  record("web loaded later, gzip", lazyGzip / 1024, "KiB", `${[...lazy].filter((path) => !seen.has(path)).length} chunks that views load when they open`);
 }
 
 function rssMiB(pid: number): number {

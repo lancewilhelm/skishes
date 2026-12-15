@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { fetchHostAccess, openSettings, saveHostAccess, useAuth, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 
 /** The host owner's list of which Skishes may run commands directly on the host. */
 export function HostAccessPane() {

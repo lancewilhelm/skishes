@@ -10,6 +10,7 @@ import {
 } from "../store.ts";
 import { confirmAction } from "../confirm.ts";
 import { Icon } from "./Icon.tsx";
+import { Switch } from "./Switch.tsx";
 
 const PLATFORMS: Array<{ id: MessagingPlatform; name: string; app: string }> = [
   { id: "discord", name: "Discord", app: "bot" },
@@ -253,31 +254,6 @@ function TokenField(props: { label: string; placeholder: string; value: string; 
         onChange={(event) => props.onChange(event.target.value)}
       />
     </label>
-  );
-}
-
-export function Switch(props: {
-  label: string;
-  on: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className="connection-switch">
-      <div className="connection-switch-text">{props.children}</div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={props.on}
-        aria-label={props.label}
-        className="task-switch"
-        disabled={props.disabled}
-        onClick={() => props.onChange(!props.on)}
-      >
-        <span className={`toggle${props.on ? " on" : ""}`} aria-hidden="true" />
-      </button>
-    </div>
   );
 }
 

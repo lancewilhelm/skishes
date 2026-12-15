@@ -51,7 +51,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon, type IconName } from "./Icon.tsx";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { ConfettiLab } from "./ConfettiLab.tsx";

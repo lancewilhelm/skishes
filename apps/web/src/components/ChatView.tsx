@@ -28,8 +28,11 @@ import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { useThreadTitle } from "./ThreadMark.tsx";
-import { VoiceCall } from "./VoiceCall.tsx";
+import { Deferred, lazyView } from "./Deferred.tsx";
 import { VoiceTranscriptCard } from "./VoiceTranscript.tsx";
+
+// The call code loads only for people who turned on local voice calls in Labs.
+const VoiceCall = lazyView(() => import("./VoiceCall.tsx").then((module) => module.VoiceCall));
 
 const EMPTY: Message[] = [];
 /** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
@@ -317,7 +320,7 @@ export function Conversation({
         </div>
       </div>
       {threadId && agent && allowVoice && localVoice && !pair && (
-        <VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
+        <Deferred><VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
           running={running} onReviewRequest={pendingRequests.some((r) => r.status === "pending") ? () => {
             requestAnimationFrame(() => {
               if (question) {
@@ -329,7 +332,7 @@ export function Conversation({
               request?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
             });
           } : undefined}
-          isPhone={isPhone} onActiveCall={setActiveCallId} />
+          isPhone={isPhone} onActiveCall={setActiveCallId} /></Deferred>
       )}
       {pair ? (
         <div className="dock" ref={dock}>

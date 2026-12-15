@@ -115,6 +115,15 @@ built files, and the host serves them itself (`apps/server/src/web-assets.ts`):
   on its first request, and keeps the result in memory. Images are sent as they are.
 - API responses and private files keep their own headers.
 
+The build splits the web app (`--splitting` in `scripts/build.ts`). Views that the first screen
+does not need load the first time they open: Settings (with the Usage section in its own
+file), the agent settings panel, the first-run walkthrough, the voice call controls (only for
+people who turned on local voice calls), and the `/avatars` gallery. `lazyView` in
+`apps/web/src/components/Deferred.tsx` loads them. If a page from an older build asks for a file
+that an updated host no longer serves, the page reloads once to get the new build. If loading
+still fails, the view shows a short notice with **Reload**. The service worker caches no
+scripts, so the split does not change offline behavior.
+
 ### Data on disk
 
 ```
