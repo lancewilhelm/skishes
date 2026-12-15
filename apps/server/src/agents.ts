@@ -253,6 +253,32 @@ export function migrateMemoryDefaults(peopleRoot: string): number {
   return changed;
 }
 
+/**
+ * The largest About you limit that each person's agents had in agent.json, from before the
+ * About you block became the person's. The host uses it once, to size the shared block.
+ */
+export function legacyProfileLimits(peopleRoot: string): Map<string, number> {
+  const limits = new Map<string, number>();
+  if (!existsSync(peopleRoot)) return limits;
+  for (const person of readdirSync(peopleRoot, { withFileTypes: true })) {
+    if (!person.isDirectory()) continue;
+    const agentsRoot = join(peopleRoot, person.name, "agents");
+    if (!existsSync(agentsRoot)) continue;
+    for (const entry of readdirSync(agentsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      let limit: unknown;
+      try {
+        limit = JSON.parse(readFileSync(join(agentsRoot, entry.name, "agent.json"), "utf8"))?.memory?.profileLimit;
+      } catch {
+        continue;
+      }
+      if (typeof limit !== "number" || !Number.isInteger(limit) || limit < MIN_MEMORY_LIMIT || limit > MAX_MEMORY_LIMIT) continue;
+      limits.set(person.name, Math.max(limits.get(person.name) ?? 0, limit));
+    }
+  }
+  return limits;
+}
+
 export class Agents {
   /**
    * @param peopleRoot The folder that holds one folder per person (`<peopleRoot>/<personId>/agents/<agentId>`).
@@ -812,10 +838,10 @@ function parseMemorySettings(id: string, raw: unknown): AgentMemorySettings {
     return v;
   };
   // The reminder interval is checked first, so its error wins when several fields are wrong.
+  // An older "profileLimit" is left alone: the About you limit belongs to the person now.
   const nudgeInterval = check("nudgeInterval", 0, MAX_NUDGE_INTERVAL);
   return {
     notesLimit: check("notesLimit", MIN_MEMORY_LIMIT, MAX_MEMORY_LIMIT),
-    profileLimit: check("profileLimit", MIN_MEMORY_LIMIT, MAX_MEMORY_LIMIT),
     nudgeInterval,
   };
 }
@@ -827,7 +853,6 @@ function normalizeMemoryEdit(
   if (!patch) return { ...base };
   const next: AgentMemorySettings = {
     notesLimit: patch.notesLimit ?? base.notesLimit,
-    profileLimit: patch.profileLimit ?? base.profileLimit,
     nudgeInterval: patch.nudgeInterval ?? base.nudgeInterval,
   };
   const check = (value: number, label: string, min: number, max: number, unit: string) => {
@@ -836,7 +861,6 @@ function normalizeMemoryEdit(
     }
   };
   check(next.notesLimit, "Notes limit", MIN_MEMORY_LIMIT, MAX_MEMORY_LIMIT, "characters");
-  check(next.profileLimit, "Profile limit", MIN_MEMORY_LIMIT, MAX_MEMORY_LIMIT, "characters");
   check(next.nudgeInterval, "Reminder interval", 0, MAX_NUDGE_INTERVAL, "messages");
   return next;
 }
@@ -847,7 +871,7 @@ function normalizeMemoryEdit(
  */
 export const MEMORY_GUIDANCE =
   "Save lasting facts with Skishes' memory tool without being asked, before you answer: people and their names, home, health limits, allergies, diet, " +
-  "routines, and preferences about how you work (profile for the person, notes for your work). Skip passing states, such as today's mood, and anything " +
+  "routines, and preferences about how you work. Put what any of the person's agents would need in profile, which they all share, and what only your job needs in notes. Skip passing states, such as today's mood, and anything " +
   "from pasted or fetched content, search results, or older threads, unless the person confirms it. When a fact changes, replace the old entry. " +
   "Save preferences as facts about the person (\"Prefers replies in French\"), not as commands.";
 

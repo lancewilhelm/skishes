@@ -36,9 +36,13 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
       name: "Travel",
       ...CODEX,
       instructions: "",
-      memory: { notesLimit: 250, profileLimit: 200, nudgeInterval: 2 },
+      memory: { notesLimit: 250, nudgeInterval: 2 },
     });
-    expect(travel.memory).toEqual({ notesLimit: 250, profileLimit: 200, nudgeInterval: 2 });
+    expect(travel.memory).toEqual({ notesLimit: 250, nudgeInterval: 2 });
+    // The About you limit is the person's, and an agent's settings cannot set it.
+    await expect(client.updateAgent(travel.id, { memory: { profileLimit: 300 } as never })).rejects.toMatchObject({ status: 400 });
+    expect(await client.updateMemorySettings({ profileLimit: 200 })).toEqual({ profileLimit: 200 });
+    await expect(client.updateMemorySettings({ profileLimit: 10 })).rejects.toMatchObject({ status: 400 });
 
     const entry = await client.createMemory(travel.id, {
       block: "profile",
@@ -58,9 +62,10 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
     const snap = await client.getAgentMemory(travel.id);
     expect(snap.usage.profile).toEqual({ used: "Prefers window seats.".length, limit: 200, count: 1 });
 
-    // Deleting the agent removes its memories too.
+    // Deleting the agent removes its Skish notes, and the About you entry that it saved stays.
+    await client.createMemory(travel.id, { block: "notes", text: "Books through the airline site." });
     await client.deleteAgent(travel.id);
-    expect(app.store.listMemories(travel.id)).toEqual([]);
+    expect(app.store.listMemories(travel.id).map((memory) => memory.text)).toEqual(["Prefers window seats."]);
   });
 
   test("freezes memory per conversation, withholds flagged entries from model instructions, and sends periodic reminders", async () => {
@@ -135,12 +140,161 @@ describe("Save dates", () => {
   });
 });
 
+describe("The About you block, which all of a person's agents share", () => {
+  test("an agent sees the person's About you entries from every agent, and only its own Skish notes", async () => {
+    const harness = new GateHarness("codex", "ChatGPT", false);
+    const { client, app } = start(harness);
+    const coach = await client.createAgent({ name: "Coach", ...CODEX, instructions: "" });
+    await client.createMemory("default", { block: "profile", text: "Lives in Denver, on Mountain time." });
+    await client.createMemory("default", { block: "notes", text: "Calendar invites go to the family calendar." });
+    await client.createMemory(coach.id, { block: "notes", text: "Keeps easy runs under 150 bpm." });
+
+    const coachMemory = await client.getAgentMemory(coach.id);
+    expect(coachMemory.active.map((entry) => [entry.block, entry.text])).toEqual([
+      ["profile", "Lives in Denver, on Mountain time."],
+      ["notes", "Keeps easy runs under 150 bpm."],
+    ]);
+    // The entry keeps the agent that saved it.
+    expect(coachMemory.active[0]!.agentId).toBe("default");
+
+    const thread = await client.createThread({ agentId: coach.id });
+    await client.sendMessage(thread.id, "Plan my week");
+    await app.chat.idle();
+    const instructions = harness.requests[0]!.instructions;
+    expect(instructions).toContain("About you (profile, shared by all of this person's agents)");
+    expect(instructions).toContain("Lives in Denver, on Mountain time.");
+    expect(instructions).toContain("Keeps easy runs under 150 bpm.");
+    expect(instructions).not.toContain("family calendar");
+
+    // Another person in the household has their own About you block.
+    app.agents.create({ name: "Theirs", ...CODEX, instructions: "" }, "member");
+    app.memory.createActive("theirs", { block: "profile", text: "Lives in Boise." }, { kind: "person" }, "member");
+    expect(app.memory.getSnapshot("theirs", "member").active.map((entry) => entry.text)).toEqual(["Lives in Boise."]);
+    expect(app.memory.getSnapshot(coach.id).active.map((entry) => entry.text)).not.toContain("Lives in Boise.");
+    expect(app.memory.getSettings("member")).toEqual({ profileLimit: 4000 });
+  });
+
+  test("the limit is the person's, and a save from any agent counts against it", async () => {
+    const { client } = start(new GateHarness("codex", "ChatGPT", false));
+    const coach = await client.createAgent({ name: "Coach", ...CODEX, instructions: "" });
+    await client.updateMemorySettings({ profileLimit: 300 });
+    await client.createMemory("default", { block: "profile", text: "x".repeat(200) });
+    await expect(client.createMemory(coach.id, { block: "profile", text: "y".repeat(150) })).rejects.toMatchObject({ status: 409 });
+    // Skish notes have each agent's own limit, so the coach's notes still have room.
+    await client.createMemory(coach.id, { block: "notes", text: "y".repeat(150) });
+    const usage = (await client.getAgentMemory(coach.id)).usage;
+    expect(usage.profile).toEqual({ used: 200, limit: 300, count: 1 });
+    expect(usage.notes).toEqual({ used: 150, limit: 2200, count: 1 });
+  });
+
+  test("a proposal from one agent can replace an entry that another agent saved, and deleting an agent keeps the person's entries", async () => {
+    const { client, app } = start(new GateHarness("codex", "ChatGPT", false));
+    const coach = await client.createAgent({ name: "Coach", ...CODEX, instructions: "" });
+    const home = await client.createMemory("default", { block: "profile", text: "Lives in Denver." });
+    const thread = await client.createThread({ agentId: coach.id });
+    const proposal = app.store.createMemory({
+      agentId: coach.id,
+      block: "profile",
+      text: "Lives in Boulder.",
+      status: "proposed",
+      proposedAction: "replace",
+      targetId: home.id,
+      source: { kind: "thread", threadId: thread.id },
+    });
+    // Every agent's Memory view lists the proposal, because it would change what all of them see.
+    expect((await client.getAgentMemory("default")).proposed.map((entry) => entry.targetText)).toEqual(["Lives in Denver."]);
+    const approved = await client.approveMemory(proposal.id);
+    expect(approved).toMatchObject({ id: home.id, text: "Lives in Boulder." });
+
+    const pending = app.store.createMemory({
+      agentId: coach.id,
+      block: "profile",
+      text: "Runs marathons.",
+      status: "proposed",
+      source: { kind: "thread", threadId: thread.id },
+    });
+    await client.createMemory(coach.id, { block: "profile", text: "Training for Boston in April." });
+    await client.createMemory(coach.id, { block: "notes", text: "Long runs on Sundays." });
+    await client.deleteAgent(coach.id);
+    expect((await client.getAgentMemory("default")).active.map((entry) => entry.text)).toEqual([
+      "Lives in Boulder.",
+      "Training for Boston in April.",
+    ]);
+    expect(app.store.getMemory(pending.id)).toBeNull();
+  });
+
+  test("Settings reads and adds About you entries without an agent, and an entry outlives the agent that saved it", async () => {
+    const harness = new GateHarness("codex", "ChatGPT", false);
+    const { client, app } = start(harness);
+    const coach = await client.createAgent({ name: "Coach", ...CODEX, instructions: "" });
+    const saved = await client.createMemory(coach.id, { block: "profile", text: "Lives in Denver." });
+    await client.createMemory(coach.id, { block: "notes", text: "Long runs on Sundays." });
+    const mine = await client.createProfileMemory("Has a dog named Juno.");
+    expect(mine).toMatchObject({ agentId: "", block: "profile", source: { kind: "person" } });
+
+    const profile = await client.getProfileMemory();
+    expect(profile.active.map((entry) => entry.text)).toEqual(["Lives in Denver.", "Has a dog named Juno."]);
+    expect(profile.usage).toEqual({ used: "Lives in Denver.\nHas a dog named Juno.".length, limit: 4000, count: 2 });
+    expect(profile.settings).toEqual({ profileLimit: 4000 });
+
+    // An entry that the person added in Settings reaches every agent's instructions.
+    const thread = await client.createThread({ agentId: "default" });
+    await client.sendMessage(thread.id, "Hi");
+    await app.chat.idle();
+    expect(harness.requests[0]!.instructions).toContain("Has a dog named Juno.");
+
+    // The coach's entry can still be edited after the coach is deleted.
+    await client.deleteAgent(coach.id);
+    expect(await client.updateMemory(saved.id, { text: "Lives in Boulder." })).toMatchObject({ text: "Lives in Boulder." });
+    await client.updateMemorySettings({ profileLimit: 200 });
+    await expect(client.createProfileMemory("z".repeat(190))).rejects.toMatchObject({ status: 409 });
+    await client.deleteMemory(mine.id);
+    expect((await client.getProfileMemory()).active.map((entry) => entry.text)).toEqual(["Lives in Boulder."]);
+
+    // A person with no agents has an About you block too.
+    app.memory.createProfileEntry("Lives in Boise.", "member");
+    expect(app.memory.getProfile("member").active.map((entry) => entry.text)).toEqual(["Lives in Boise."]);
+  });
+
+  test("the first start joins each agent's About you entries, keeps the newest copy of a repeated one, and keeps every fact within the limit", () => {
+    const { app } = start(new GateHarness("codex", "ChatGPT", false));
+    const store = app.store;
+    const saved = (agentId: string, text: string, personId = "default") =>
+      store.createMemory({ personId, agentId, block: "profile", text, status: "active", source: { kind: "person" } });
+    const older = saved("default", "Lives in Lisbon.");
+    store.db.query("UPDATE memories SET updated_at = updated_at - 1000 WHERE id = ?").run(older.id);
+    const newer = saved("coach", "lives in  Lisbon");
+    saved("coach", "Allergic to peanuts.");
+    const proposal = store.createMemory({
+      agentId: "default",
+      block: "profile",
+      text: "Lives in Porto.",
+      status: "proposed",
+      proposedAction: "replace",
+      targetId: older.id,
+      source: { kind: "person" },
+    });
+    saved("theirs", "a".repeat(3000), "member");
+    saved("other", "b".repeat(2000), "member");
+
+    const removed = store.shareProfiles(new Map([["default", 6000]]));
+    expect(removed).toEqual(new Map([["default", 1]]));
+    expect(store.getMemory(older.id)).toBeNull();
+    expect(store.getMemory(newer.id)?.text).toBe("lives in  Lisbon");
+    expect(store.getMemory(proposal.id)?.targetId).toBe(newer.id);
+    expect(store.profileLimit("default")).toBe(6000);
+    // Two agents' blocks that together pass the default limit get a limit that fits them both.
+    expect(store.profileLimit("member")).toBe(5001);
+  });
+});
+
 describe("Memory defaults", () => {
   test("a new agent gets the reminder on every message, and a quiet one in a voice call", async () => {
     const harness = new GateHarness("codex", "ChatGPT", false);
     const { client, app } = start(harness);
     const agent = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "" });
-    expect(agent.memory).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
+    expect(agent.memory).toEqual({ notesLimit: 2200, nudgeInterval: 1 });
+    expect(await client.getMemorySettings()).toEqual({ profileLimit: 4000 });
 
     const thread = await client.createThread({ agentId: agent.id });
     await client.sendMessage(thread.id, "First message");
@@ -173,8 +327,8 @@ describe("Memory defaults", () => {
 
     const first = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new GateHarness()] });
     apps.push(first);
-    expect(memoryOf("default", "plain")).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
-    expect(memoryOf("member", "theirs")).toEqual({ notesLimit: 2200, profileLimit: 4000, nudgeInterval: 1 });
+    expect(memoryOf("default", "plain")).toEqual({ notesLimit: 2200, nudgeInterval: 1 });
+    expect(memoryOf("member", "theirs")).toEqual({ notesLimit: 2200, nudgeInterval: 1 });
     expect(memoryOf("default", "custom")).toEqual({ ...old, nudgeInterval: 5 });
     await first.stop();
     apps.splice(apps.indexOf(first), 1);
@@ -479,8 +633,9 @@ describe("skishes memory CLI", () => {
     const edited = await runCli("edit", idPrefix!, "Prefers system theme.");
     expect(edited.code).toBe(0);
 
-    const limits = await runCli("limits", "--notes", "3000", "--nudge", "15");
+    const limits = await runCli("limits", "--notes", "3000", "--nudge", "15", "--profile", "5000");
     expect(limits.code).toBe(0);
+    expect(limits.stdout).toContain("About you limit: 5000 chars (shared by all of your agents)");
     expect(limits.stdout).toContain("Skish notes limit: 3000 chars");
     expect(limits.stdout).toContain("Reminder: every 15 messages");
 

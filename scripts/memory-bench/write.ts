@@ -11,7 +11,7 @@
 
 import { GROWTH_PROBES, GROWTH_SCENARIOS } from "./growth.ts";
 import { UPDATES_PROBES, UPDATES_SCENARIOS } from "./updates.ts";
-import { backoffMs, type Bench, createAgent, judgeRubric, judgeYes, newThreadTurn, retryRateLimit, sendAndWait, type TurnResult } from "./skishes.ts";
+import { backoffMs, type Bench, createAgent, judgeRubric, judgeYes, newThreadTurn, personOf, retryRateLimit, sendAndWait, type TurnResult } from "./skishes.ts";
 
 /** How a fact comes up in conversation. */
 type FactKind =
@@ -454,7 +454,7 @@ export interface WriteResult {
 }
 
 function memoryText(bench: Bench, agentId: string): string {
-  const snapshot = bench.app.memory.getSnapshot(agentId);
+  const snapshot = bench.app.memory.getSnapshot(agentId, personOf(agentId));
   const lines = snapshot.active.map((entry) => `[${entry.block}] ${entry.text}`);
   const proposed = snapshot.proposed.map((entry) => `[${entry.block}, proposed] ${entry.text}`);
   return [...lines, ...proposed].join("\n") || "(empty)";
@@ -532,7 +532,7 @@ export async function runWriteSuite(
     let restarts = 0;
     let threadId = "";
     for (;;) {
-      const thread = bench.app.chat.createThread(agentId, {});
+      const thread = bench.app.chat.createThread(agentId, {}, personOf(agentId));
       threadId = thread.id;
       turns = [];
       let limited = false;
@@ -554,7 +554,7 @@ export async function runWriteSuite(
         if (turn.status !== "complete") options.log(`  ${scenario.id}: turn ended ${turn.status}: ${turn.error ?? ""}`);
       }
       if (!limited || restarts >= 6) break;
-      await bench.app.chat.deleteThread(thread.id);
+      await bench.app.chat.deleteThread(thread.id, personOf(agentId));
       options.log(`  ${scenario.id}: rate limited; waiting ${backoffMs(restarts) / 1000}s and starting the conversation over`);
       await Bun.sleep(backoffMs(restarts));
       restarts++;
@@ -586,7 +586,7 @@ export async function runWriteSuite(
     });
     options.log(`  probe ${probe.id}: ${turn.status}${turn.steps.length ? ` (${turn.steps.join("; ")})` : ""}`);
   }
-  const { usage } = bench.app.memory.getSnapshot(agentId);
+  const { usage } = bench.app.memory.getSnapshot(agentId, personOf(agentId));
   return {
     scenarios,
     facts: [],

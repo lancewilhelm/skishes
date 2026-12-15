@@ -62,6 +62,7 @@ import { Deferred, lazyView } from "./Deferred.tsx";
 import { SkillsPane } from "./SkillsPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings } from "./McpConnectionSettings.tsx";
+import { AboutYouPane } from "./AboutYouPane.tsx";
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
@@ -78,6 +79,7 @@ const SECTIONS: Array<{ id: SettingsView["section"]; label: string; icon: IconNa
   { id: "secrets", label: "Secrets", icon: "lock" },
   { id: "skills", label: "Skills", icon: "note" },
   { id: "agents", label: "Skishes", icon: "spark" },
+  { id: "aboutYou", label: "About you", icon: "bookmark" },
   { id: "appearance", label: "Appearance", icon: "appearance" },
   { id: "voice", label: "Voice", icon: "audio" },
   { id: "labs", label: "Labs", icon: "flask" },
@@ -139,6 +141,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "secrets" && <SecretsPane />}
             {activeSection === "skills" && <SkillsPane />}
             {activeSection === "agents" && <AgentsPane />}
+            {activeSection === "aboutYou" && <AboutYouPane />}
             {activeSection === "appearance" && <AppearancePane />}
             {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
             {activeSection === "labs" && <LabsPane isOwner={isOwner} />}

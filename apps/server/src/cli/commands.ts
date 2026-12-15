@@ -248,6 +248,9 @@ const MEMORY_HELP = `Usage:
   skishes memory approve <id> ["<text>"]
   skishes memory reject <id>
   skishes memory limits [--agent <id>] [--notes <chars>] [--profile <chars>] [--nudge <count>]
+
+About you is yours, and all of your agents share it, so --profile changes it for every agent.
+Skish notes, --notes, and --nudge belong to one agent.
 `;
 
 export async function memory(args: string[]): Promise<number> {
@@ -307,7 +310,7 @@ export async function memory(args: string[]): Promise<number> {
       }
       for (const block of ["profile", "notes"] as const) {
         const items = snap.active.filter((e) => e.block === block);
-        process.stdout.write(`\n${bold(memoryBlockLabel(block))}\n`);
+        process.stdout.write(`\n${bold(memoryBlockLabel(block))}${block === "profile" ? dim("  (shared by all of your agents)") : ""}\n`);
         if (items.length === 0) {
           process.stdout.write(dim("  (empty)\n"));
         } else {
@@ -348,15 +351,15 @@ export async function memory(args: string[]): Promise<number> {
     case "limits": {
       const patch = {
         ...(notesLimit !== undefined ? { notesLimit } : {}),
-        ...(profileLimit !== undefined ? { profileLimit } : {}),
         ...(nudgeInterval !== undefined ? { nudgeInterval } : {}),
       };
+      if (profileLimit !== undefined) await api.updateMemorySettings({ profileLimit });
       if (Object.keys(patch).length > 0) {
         await api.updateAgent(agentId, { memory: patch });
       }
       const snap = await api.getAgentMemory(agentId);
       process.stdout.write(
-        `About you limit: ${snap.settings.profileLimit} chars\nSkish notes limit: ${snap.settings.notesLimit} chars\nReminder: ${reminderLabel(snap.settings.nudgeInterval)}\n`,
+        `About you limit: ${snap.settings.profileLimit} chars (shared by all of your agents)\nSkish notes limit: ${snap.settings.notesLimit} chars\nReminder: ${reminderLabel(snap.settings.nudgeInterval)}\n`,
       );
       return 0;
     }

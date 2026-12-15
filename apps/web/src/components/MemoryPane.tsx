@@ -12,33 +12,45 @@ import {
   closeAgentPanel,
   editMemory,
   loadAgentMemory,
+  openSettings,
   openThread,
   removeMemory,
   saveAgentMemorySettings,
   useAgentMemory,
+  useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 
-const BLOCKS: Array<{ id: MemoryBlock; title: string; hint: string; placeholder: string }> = [
-  {
-    id: "profile",
-    title: "About you",
-    hint: "What this Skish knows about you: preferences, routines, people, and places.",
-    placeholder: "For example: Prefers morning flights and direct routes.",
-  },
-  {
-    id: "notes",
-    title: "Skish notes",
-    hint: "What this Skish learned about its work: how tasks are done, where things live, and what to avoid.",
-    placeholder: "For example: Keep the morning briefing under 2 pages.",
-  },
-];
+export interface MemoryBlockInfo {
+  id: MemoryBlock;
+  title: string;
+  hint: string;
+  placeholder: string;
+}
 
+/** The person's About you block, which Settings → About you shows and edits. */
+export const ABOUT_YOU_BLOCK: MemoryBlockInfo = {
+  id: "profile",
+  title: "About you",
+  hint: "What all of your Skishes know about you: people, places, routines, and preferences that apply everywhere. Each Skish reads it and can update it.",
+  placeholder: "For example: Prefers morning flights and direct routes.",
+};
+
+const NOTES_BLOCK: MemoryBlockInfo = {
+  id: "notes",
+  title: "Skish notes",
+  hint: "What only this Skish needs for its work: how tasks are done, where things live, and what to avoid.",
+  placeholder: "For example: Keep the morning briefing under 2 pages.",
+};
+
+/**
+ * An agent's memory: its own Skish notes, and a summary of the person's About you block with a
+ * link to Settings → About you, where all of the person's agents' shared entries are managed.
+ */
 export function MemoryPane({ agent }: { agent: AgentSummary }) {
   const snapshot = useAgentMemory(agent.id);
   const [notesLimit, setNotesLimit] = useState(String(agent.memory.notesLimit));
-  const [profileLimit, setProfileLimit] = useState(String(agent.memory.profileLimit));
   const [nudgeInterval, setNudgeInterval] = useState(String(agent.memory.nudgeInterval));
   const [savingLimits, setSavingLimits] = useState(false);
   const [limitsSaved, setLimitsSaved] = useState(false);
@@ -49,9 +61,8 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
 
   useEffect(() => {
     setNotesLimit(String(agent.memory.notesLimit));
-    setProfileLimit(String(agent.memory.profileLimit));
     setNudgeInterval(String(agent.memory.nudgeInterval));
-  }, [agent.memory.notesLimit, agent.memory.profileLimit, agent.memory.nudgeInterval]);
+  }, [agent.memory.notesLimit, agent.memory.nudgeInterval]);
 
   const openSourceThread = (threadId: string) => {
     closeAgentPanel();
@@ -59,9 +70,7 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
   };
 
   const limitsChanged =
-    Number(notesLimit) !== agent.memory.notesLimit ||
-    Number(profileLimit) !== agent.memory.profileLimit ||
-    Number(nudgeInterval) !== agent.memory.nudgeInterval;
+    Number(notesLimit) !== agent.memory.notesLimit || Number(nudgeInterval) !== agent.memory.nudgeInterval;
 
   const saveLimits = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -69,7 +78,6 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
     setLimitsSaved(false);
     const ok = await saveAgentMemorySettings(agent.id, {
       notesLimit: Number(notesLimit),
-      profileLimit: Number(profileLimit),
       nudgeInterval: Number(nudgeInterval),
     });
     setSavingLimits(false);
@@ -79,62 +87,66 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
     }
   };
 
+  // This agent's own proposals. Ones from other agents that would change About you are in Settings.
+  const proposed = snapshot ? snapshot.proposed.filter((entry) => entry.block === "notes" || entry.agentId === agent.id) : [];
+  const profile = snapshot?.usage.profile;
+  const notes = snapshot?.usage.notes ?? { used: 0, limit: agent.memory.notesLimit, count: 0 };
+
   return (
     <div className="drawer-scroll memory-pane">
       <p className="tasks-intro">
-        Saved memory belongs only to {agent.name} and follows it across providers. Entries are copied into each new
-        conversation when it starts.
+        Skish notes belong only to {agent.name}. About you is shared by all of your Skishes. Both follow {agent.name}{" "}
+        across providers, and entries are copied into each new conversation when it starts.
       </p>
 
-      {snapshot && snapshot.proposed.length > 0 && (
+      {proposed.length > 0 && (
         <section className="memory-section">
           <div className="memory-section-head">
             <h3>
-              Pending proposals <span className="sidebar-count">{snapshot.proposed.length}</span>
+              Pending proposals <span className="sidebar-count">{proposed.length}</span>
             </h3>
           </div>
           <div className="proposal-list">
-            {snapshot.proposed.map((proposal) => (
+            {proposed.map((proposal) => (
               <MemoryProposalCard key={proposal.id} proposal={proposal} onOpenThread={openSourceThread} />
             ))}
           </div>
         </section>
       )}
 
-      {BLOCKS.map((block) => {
-        const usage = snapshot?.usage[block.id] ?? {
-          used: 0,
-          limit: block.id === "notes" ? agent.memory.notesLimit : agent.memory.profileLimit,
-          count: 0,
-        };
-        const entries = snapshot ? snapshot.active.filter((e) => e.block === block.id) : [];
-        return (
-          <MemoryBlockSection
-            key={block.id}
-            agentId={agent.id}
-            block={block}
-            used={usage.used}
-            limit={usage.limit}
-            entries={entries}
-          />
-        );
-      })}
+      <section className="memory-block memory-shared">
+        <div className="memory-block-head">
+          <div>
+            <h3>About you</h3>
+            <p className="memory-block-hint">
+              Shared by all of your Skishes.
+              {profile && (
+                <>
+                  {" "}
+                  {profile.count === 1 ? "1 entry" : `${profile.count.toLocaleString("en-US")} entries`},{" "}
+                  {profile.used.toLocaleString("en-US")} / {profile.limit.toLocaleString("en-US")} chars.
+                </>
+              )}
+            </p>
+          </div>
+          <button type="button" className="task-btn" onClick={() => openSettings({ section: "aboutYou" })}>
+            Open in Settings
+          </button>
+        </div>
+      </section>
+
+      <MemoryBlockSection
+        block={NOTES_BLOCK}
+        used={notes.used}
+        limit={notes.limit}
+        entries={snapshot ? snapshot.active.filter((e) => e.block === "notes") : []}
+        onAdd={(text) => addMemory(agent.id, "notes", text)}
+      />
 
       <details className="access memory-limits">
         <summary>Limits and reminders</summary>
         <form className="memory-limits-form" onSubmit={(e) => void saveLimits(e)}>
           <div className="memory-limits-grid">
-            <label className="field">
-              <span>About you limit (chars)</span>
-              <input
-                type="number"
-                min={MIN_MEMORY_LIMIT}
-                max={MAX_MEMORY_LIMIT}
-                value={profileLimit}
-                onChange={(e) => setProfileLimit(e.target.value)}
-                required
-              />
-            </label>
             <label className="field">
               <span>Skish notes limit (chars)</span>
               <input
@@ -159,7 +171,8 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
             </label>
           </div>
           <p className="field-note">
-            Set the reminder interval to 0 to turn off memory reminders during chats and voice calls.
+            Set the reminder interval to 0 to turn off memory reminders during chats and voice calls. The About you limit
+            is in Settings, because all of your Skishes share it.
           </p>
           <div className="memory-limits-actions">
             {limitsSaved && <span className="saved">Saved</span>}
@@ -173,18 +186,22 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
   );
 }
 
-function MemoryBlockSection({
-  agentId,
+/** One memory block with its usage meter, its entries, and an Add form. */
+export function MemoryBlockSection({
   block,
   used,
   limit,
   entries,
+  onAdd,
+  showSource = false,
 }: {
-  agentId: string;
-  block: { id: MemoryBlock; title: string; hint: string; placeholder: string };
+  block: MemoryBlockInfo;
   used: number;
   limit: number;
   entries: MemoryEntry[];
+  onAdd: (text: string) => Promise<boolean>;
+  /** Says under each entry who saved it, for a block that several agents share. */
+  showSource?: boolean;
 }) {
   const [adding, setAdding] = useState(false);
   const [newText, setNewText] = useState("");
@@ -197,7 +214,7 @@ function MemoryBlockSection({
     event.preventDefault();
     if (!newText.trim()) return;
     setBusy(true);
-    const ok = await addMemory(agentId, block.id, newText);
+    const ok = await onAdd(newText);
     setBusy(false);
     if (ok) {
       setNewText("");
@@ -265,7 +282,7 @@ function MemoryBlockSection({
       ) : (
         <ul className="memory-list">
           {entries.map((entry) => (
-            <MemoryEntryRow key={entry.id} entry={entry} />
+            <MemoryEntryRow key={entry.id} entry={entry} showSource={showSource} />
           ))}
         </ul>
       )}
@@ -273,7 +290,10 @@ function MemoryBlockSection({
   );
 }
 
-function MemoryEntryRow({ entry }: { entry: MemoryEntry }) {
+function MemoryEntryRow({ entry, showSource }: { entry: MemoryEntry; showSource: boolean }) {
+  const agentName = useStore((s) => s.agents.find((agent) => agent.id === entry.agentId)?.name ?? null);
+  // An entry that the person added, in Settings or in an agent's Memory section, is theirs.
+  const source = !showSource ? null : entry.source.kind === "person" ? "Added by you" : agentName ? `Saved by ${agentName}` : null;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(entry.text);
   const [busy, setBusy] = useState(false);
@@ -318,6 +338,7 @@ function MemoryEntryRow({ entry }: { entry: MemoryEntry }) {
         <>
           <div className="memory-entry-body">
             <p className="memory-entry-text">{entry.text}</p>
+            {source && <p className="memory-entry-source">{source}</p>}
             {entry.flaggedReason && (
               <p className="memory-flag-note">
                 <Icon name="alert" size={13} />

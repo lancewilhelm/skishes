@@ -5,6 +5,7 @@ import {
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_TITLE_SETTINGS,
   DEFAULT_PREFERENCES,
+  DEFAULT_PROFILE_LIMIT,
   isVoiceInterruption,
   isConfettiIntensity,
   isFollowUpMode,
@@ -54,7 +55,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 41;
+export const SCHEMA_VERSION = 42;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -551,6 +552,7 @@ export class Store {
     if (version < 39) this.migrateToV39();
     if (version < 40) this.migrateToV40();
     if (version < 41) this.migrateToV41();
+    if (version < 42) this.migrateToV42();
   }
 
   /**
@@ -563,6 +565,23 @@ export class Store {
                    WHERE role = 'card' AND json_extract(card, '$.kind') IN ('agent-message', 'thread-started')
                      AND json_extract(card, '$.threadId') NOT IN (SELECT id FROM threads)`);
       this.db.run("PRAGMA user_version = 41");
+    })();
+  }
+
+  /**
+   * A person's memory settings, which all of their agents share. The About you limit moved here
+   * from each agent's settings when the About you block became the person's (see docs/memory.md).
+   */
+  private migrateToV42(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS memory_settings (
+          person_id TEXT PRIMARY KEY,
+          profile_limit INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`);
+      this.db.run("CREATE INDEX IF NOT EXISTS memories_by_person_block ON memories(person_id, block, status)");
+      this.db.run("PRAGMA user_version = 42");
     })();
   }
 
@@ -2804,11 +2823,25 @@ export class Store {
     return this.one("SELECT * FROM memories WHERE id = $id", { id }, toMemory);
   }
 
+  /**
+   * The memory that one agent sees: the person's About you entries, which all of their agents
+   * share, and the agent's own Skish notes.
+   */
   listMemories(agentId: string, status?: MemoryStatus, personId = DEFAULT_PERSON_ID): StoredMemoryEntry[] {
     return this.all(
-      `SELECT * FROM memories WHERE person_id = $personId AND agent_id = $agentId AND ($status IS NULL OR status = $status)
+      `SELECT * FROM memories WHERE person_id = $personId AND (agent_id = $agentId OR block = 'profile')
+         AND ($status IS NULL OR status = $status)
        ORDER BY created_at, rowid`,
       { personId, agentId, status: status || null },
+      toMemory,
+    );
+  }
+
+  /** The person's About you entries, which all of their agents share, active and proposed. */
+  listProfileMemories(personId = DEFAULT_PERSON_ID): StoredMemoryEntry[] {
+    return this.all(
+      "SELECT * FROM memories WHERE person_id = $personId AND block = 'profile' ORDER BY created_at, rowid",
+      { personId },
       toMemory,
     );
   }
@@ -2870,10 +2903,81 @@ export class Store {
     return this.db.query("DELETE FROM memories WHERE id = $id").run({ id }).changes > 0;
   }
 
+  /**
+   * Deletes an agent's Skish notes and the proposals that it made. The About you entries that it
+   * saved stay, because they belong to the person.
+   */
   deleteMemoriesForAgent(agentId: string, personId = DEFAULT_PERSON_ID): number {
     return this.db
-      .query("DELETE FROM memories WHERE person_id = $personId AND agent_id = $agentId")
+      .query(
+        `DELETE FROM memories WHERE person_id = $personId AND agent_id = $agentId
+           AND NOT (block = 'profile' AND status = 'active')`,
+      )
       .run({ personId, agentId }).changes;
+  }
+
+  /** The limit of the person's About you block, which all of their agents share. */
+  profileLimit(personId = DEFAULT_PERSON_ID): number {
+    const row = this.db
+      .query<{ profile_limit: number }, [string]>("SELECT profile_limit FROM memory_settings WHERE person_id = ?")
+      .get(personId);
+    return row?.profile_limit ?? DEFAULT_PROFILE_LIMIT;
+  }
+
+  setProfileLimit(personId: string, limit: number): void {
+    this.db
+      .query(
+        `INSERT INTO memory_settings (person_id, profile_limit, updated_at) VALUES ($personId, $limit, $now)
+         ON CONFLICT(person_id) DO UPDATE SET profile_limit = excluded.profile_limit, updated_at = excluded.updated_at`,
+      )
+      .run({ personId, limit, now: Date.now() });
+  }
+
+  /**
+   * Joins each person's About you entries, which each agent kept apart before, into one block
+   * that all of their agents share. An entry that another agent also saved, with the same words,
+   * keeps only its newest copy, and proposals that pointed at an older copy point at the newest.
+   * The block's limit becomes the largest of the default, the largest limit that one of the
+   * person's agents had (`agentLimits`), and what the joined entries use, so that every saved
+   * fact still fits. Returns the number of copies removed, by person.
+   */
+  shareProfiles(agentLimits: ReadonlyMap<string, number>): Map<string, number> {
+    const removed = new Map<string, number>();
+    this.db.transaction(() => {
+      const people = this.db
+        .query<{ person_id: string }, []>("SELECT DISTINCT person_id FROM memories WHERE block = 'profile' AND status = 'active'")
+        .all()
+        .map((row) => row.person_id);
+      for (const personId of new Set([...people, ...agentLimits.keys()])) {
+        const entries = this.db
+          .query<{ id: string; text: string }, [string]>(
+            `SELECT id, text FROM memories WHERE person_id = ? AND block = 'profile' AND status = 'active'
+             ORDER BY updated_at DESC, rowid DESC`,
+          )
+          .all(personId);
+        const kept = new Map<string, string>();
+        const texts: string[] = [];
+        let count = 0;
+        for (const entry of entries) {
+          const key = sameWordsKey(entry.text);
+          const keeper = kept.get(key);
+          if (keeper) {
+            this.db.query("UPDATE memories SET target_id = ? WHERE target_id = ?").run(keeper, entry.id);
+            this.db.query("DELETE FROM memories WHERE id = ?").run(entry.id);
+            count++;
+          } else {
+            kept.set(key, entry.id);
+            texts.push(entry.text);
+          }
+        }
+        if (count > 0) removed.set(personId, count);
+        const used = texts.join("\n").length;
+        const limit = Math.max(DEFAULT_PROFILE_LIMIT, agentLimits.get(personId) ?? 0, used);
+        const current = this.db.query("SELECT 1 FROM memory_settings WHERE person_id = ?").get(personId);
+        if (!current && limit !== DEFAULT_PROFILE_LIMIT) this.setProfileLimit(personId, limit);
+      }
+    })();
+    return removed;
   }
 
   /** The names and reserved slugs that the person has set, by slug. */
@@ -3428,6 +3532,7 @@ export class Store {
       this.db.query("DELETE FROM pending_requests WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM threads WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM preferences WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM memory_settings WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM push_subscriptions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM push_preferences WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM auth_sessions WHERE person_id = $id").run({ id });
@@ -4195,6 +4300,11 @@ export function publicScheduledTask(task: StoredScheduledTask): ScheduledTask {
 }
 
 /** Turns plain words into an FTS5 phrase query that matches them in a row. */
+/** A memory entry's words, without case, extra spaces, or end punctuation, to find copies of one entry. */
+function sameWordsKey(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!;,\s]+$/, "");
+}
+
 function ftsPhrase(words: readonly string[]): string {
   return `"${words.join(" ").replaceAll('"', '""')}"`;
 }

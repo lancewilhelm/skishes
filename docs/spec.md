@@ -56,8 +56,8 @@ runs commands in its sandbox.
 
 | Concept | Meaning |
 |---|---|
-| **Person** | A member of the household. Each person owns their own threads, agents, scheduled tasks, preferences, and integrations. |
-| **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default provider and model, network access, and extra writable folders. Each agent owns its own scheduled tasks and memory ([memory.md](memory.md)). See [agents.md](agents.md). |
+| **Person** | A member of the household. Each person owns their own threads, agents, scheduled tasks, preferences, and integrations, and an About you memory block that all of their agents share ([memory.md](memory.md#who-sees-which-memory)). |
+| **Agent** | A folder with settings (`agent.json`), instructions (`AGENTS.md`), and a `workspace/` that the agent works in. Settings choose its default provider and model, network access, and extra writable folders. Each agent owns its own scheduled tasks and Skish notes, and reads its person's shared About you block ([memory.md](memory.md)). See [agents.md](agents.md). |
 | **Feed** | Each agent's one ongoing conversation. It is a chat that also collects the agent's scheduled reports and notices about new bot threads. See [Agent feeds and threads](#agent-feeds-and-threads). |
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without starting an agent. A task with a prompt can also let the agent finish without publishing a report. |
@@ -939,7 +939,10 @@ Each slice is used live before the next one starts.
      (`nudgeInterval`), prompt-injection scanning at both write time and prompt rendering,
      frozen per-thread memory snapshots, the `memory` MCP tool (forcing scheduled runs to
      propose changes), inline proposal review cards in threads and the Inbox, the
-     **Memory** tab in each agent's panel, and the `skishes memory` CLI. Done.
+     **Memory** tab in each agent's panel, and the `skishes memory` CLI. Done. On 2026-12-15 the
+     `profile` block (About you) became the person's, shared by all of their agents, with one
+     limit per person; `notes` stay per agent. **Settings → About you** manages the shared block,
+     and each agent's **Memory** section links there.
 4. **Gmail and approvals.**
    - 4a: Person-scoped host secret store (`~/.skishes/secrets.json`, mode `0600`), private
      `request_secret` cards (plus `list_secrets` metadata-only lookup), generic blocking
@@ -1635,9 +1638,9 @@ before the next:
      answers, quiet scheduled runs, failures, step counts, token usage, and reported cost
      by agent and by scheduled task over a configurable window (default 7 days), including
      quiet runs that did not publish a report.
-   - **Read-only memory inspection:** `fleet_get_memory` reads another agent's saved
-     `profile` and `notes` blocks and limits so that an auditor can spot stale or bloated
-     memory.
+   - **Read-only memory inspection:** `fleet_get_memory` reads the memory that another agent
+     sees, the person's shared `profile` block and that agent's own `notes`, with their limits,
+     so that an auditor can spot stale or bloated memory.
 
 ### Inter-agent messaging and group chats
 

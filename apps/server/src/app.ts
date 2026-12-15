@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@skishes/protocol";
-import { Agents, migrateLegacyAgentsLayout, migrateMemoryDefaults } from "./agents.ts";
+import { Agents, migrateLegacyAgentsLayout, legacyProfileLimits, migrateMemoryDefaults } from "./agents.ts";
 import { Apps } from "./apps.ts";
 import { SkillInstaller } from "./skill-install.ts";
 import { type SkillFetch, SkillSources } from "./skill-sources.ts";
@@ -181,6 +181,11 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     const moved = migrateMemoryDefaults(paths.people);
     store.markHostStepDone("memory-defaults-2026-12-10");
     if (moved) log.record("info", "host", `Moved ${moved} agent${moved === 1 ? "" : "s"} to the new memory defaults.`);
+  }
+  if (!store.hostStepDone("shared-profile-2026-12-15")) {
+    const removed = [...store.shareProfiles(legacyProfileLimits(paths.people)).values()].reduce((sum, count) => sum + count, 0);
+    store.markHostStepDone("shared-profile-2026-12-15");
+    if (removed) log.record("info", "host", `Joined each person's About you entries into one shared block and removed ${removed} repeated entr${removed === 1 ? "y" : "ies"}.`);
   }
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);

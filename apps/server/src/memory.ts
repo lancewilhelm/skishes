@@ -1,8 +1,12 @@
 import {
   DEFAULT_MEMORY_SETTINGS,
+  MAX_MEMORY_LIMIT,
+  MIN_MEMORY_LIMIT,
   isMemoryBlock,
   memoryBlockLabel,
   type AgentMemorySettings,
+  type PersonMemorySettings,
+  type PersonProfileSnapshot,
   type AgentMemorySnapshot,
   type ApproveMemoryRequest,
   type CreateMemoryRequest,
@@ -18,6 +22,12 @@ import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
 import { checkProvenance } from "./provenance.ts";
 import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredMemoryEntry } from "./store.ts";
+
+/**
+ * The `agent_id` of an About you entry that the person added outside any agent, such as in
+ * Settings. About you entries belong to the person, so they need no agent.
+ */
+export const PERSON_ENTRY = "";
 
 /** Maximum length for one single memory entry. */
 const MAX_SINGLE_ENTRY = 2000;
@@ -90,6 +100,13 @@ export interface MemoryBackend {
   rejectProposal(id: string, personId?: string): void;
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown>;
   deleteForAgent(agentId: string, personId?: string): void;
+  /** The person's memory settings, which all of their agents share. */
+  getSettings(personId?: string): PersonMemorySettings;
+  updateSettings(patch: Partial<PersonMemorySettings>, personId?: string): PersonMemorySettings;
+  /** The person's About you block, which all of their agents share, without any agent's notes. */
+  getProfile(personId?: string): PersonProfileSnapshot;
+  /** Adds an About you entry that the person wrote outside any agent, such as in Settings. */
+  createProfileEntry(text: string, personId?: string): MemoryEntry;
   /** Calls `listener` each time a proposal is approved, rejected, or deleted, wherever that happens. */
   onProposalSettled(listener: (settled: ProposalSettled) => void): () => void;
 }
@@ -124,7 +141,7 @@ export class MemoryService implements MemoryBackend {
   ) {}
 
   getSnapshot(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySnapshot {
-    const settings = this.agentMemorySettings(agentId, personId);
+    const settings = this.memorySettings(agentId, personId);
     const all = this.store.listMemories(agentId, undefined, personId);
     const activeById = new Map<string, MemoryEntry>();
     const active: MemoryEntry[] = [];
@@ -207,13 +224,13 @@ export class MemoryService implements MemoryBackend {
 
     const sections: string[] = [];
     if (profile.length > 0) {
-      sections.push(renderSection("About you (profile)", profile, snapshot.usage.profile.used, snapshot.usage.profile.limit));
+      sections.push(renderSection("About you (profile, shared by all of this person's agents)", profile, snapshot.usage.profile.used, snapshot.usage.profile.limit));
     }
     if (notes.length > 0) {
-      sections.push(renderSection("Skish notes (notes)", notes, snapshot.usage.notes.used, snapshot.usage.notes.limit));
+      sections.push(renderSection("Skish notes (notes, yours alone)", notes, snapshot.usage.notes.used, snapshot.usage.notes.limit));
     }
     return [
-      "Saved memory for this agent (captured when this conversation started; use the memory tool to update it for future conversations):",
+      "Saved memory (captured when this conversation started; use the memory tool to update it for future conversations):",
       ...sections,
     ].join("\n\n");
   }
@@ -224,10 +241,10 @@ export class MemoryService implements MemoryBackend {
     source: MemorySource = { kind: "person" },
     personId = DEFAULT_PERSON_ID,
   ): MemoryEntry {
-    const settings = this.agentMemorySettings(agentId, personId);
+    this.memorySettings(agentId, personId); // The agent must exist.
     const block = requireBlock(input.block);
     const text = normalizeMemoryText(input.text);
-    this.ensureWithinLimit(agentId, block, settings, text, undefined, personId);
+    this.ensureWithinLimit(agentId, block, text, undefined, personId);
 
     const created = this.store.createMemory({
       personId,
@@ -237,22 +254,27 @@ export class MemoryService implements MemoryBackend {
       status: "active",
       source,
     });
-    this.notifyChanged(personId, agentId, null, "active");
+    this.notifyChanged(personId, agentId, null, "active", block === "profile");
     return decorateMemory(created);
   }
 
   updateEntry(id: string, input: UpdateMemoryRequest, personId = DEFAULT_PERSON_ID): MemoryEntry {
     const current = this.store.getMemory(id);
     if (!current || current.personId !== personId) throw new ChatError(404, "That memory entry does not exist.");
-    const settings = this.agentMemorySettings(current.agentId, current.personId);
     const block = input.block !== undefined ? requireBlock(input.block) : current.block;
     const text = input.text !== undefined ? normalizeMemoryText(input.text) : current.text;
 
     if (current.status === "active") {
-      this.ensureWithinLimit(current.agentId, block, settings, text, current.id, current.personId);
+      this.ensureWithinLimit(current.agentId, block, text, current.id, current.personId);
     }
     const updated = this.store.updateMemory(id, { block, text })!;
-    this.notifyChanged(current.personId, updated.agentId, threadIdFromSource(updated.source), updated.status);
+    this.notifyChanged(
+      current.personId,
+      updated.agentId,
+      threadIdFromSource(updated.source),
+      updated.status,
+      current.block === "profile" || block === "profile",
+    );
     return decorateMemory(updated);
   }
 
@@ -261,7 +283,7 @@ export class MemoryService implements MemoryBackend {
     if (!current || current.personId !== personId) throw new ChatError(404, "That memory entry does not exist.");
     this.store.deleteMemory(id);
     const threadId = current.status === "proposed" ? threadIdFromSource(current.source) : null;
-    this.notifyChanged(current.personId, current.agentId, threadId, current.status);
+    this.notifyChanged(current.personId, current.agentId, threadId, current.status, current.block === "profile");
     if (current.status === "proposed") this.settled(current, false, null);
   }
 
@@ -271,15 +293,15 @@ export class MemoryService implements MemoryBackend {
     if (proposal.status !== "proposed") {
       throw new ChatError(409, "That memory entry is already active.");
     }
-    const settings = this.agentMemorySettings(proposal.agentId, proposal.personId);
     const action: MemoryProposalAction = proposal.proposedAction ?? "add";
     const block = edit.block !== undefined ? requireBlock(edit.block) : proposal.block;
     const threadId = threadIdFromSource(proposal.source);
+    const shared = proposal.block === "profile" || block === "profile";
 
     if (action === "remove") {
       if (proposal.targetId) this.store.deleteMemory(proposal.targetId);
       this.store.deleteMemory(proposal.id);
-      this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
+      this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active", shared);
       this.settled(proposal, true, null);
       return null;
     }
@@ -291,20 +313,20 @@ export class MemoryService implements MemoryBackend {
       if (
         target &&
         target.personId === proposal.personId &&
-        target.agentId === proposal.agentId &&
+        (target.agentId === proposal.agentId || target.block === "profile") &&
         target.status === "active"
       ) {
-        this.ensureWithinLimit(proposal.agentId, block, settings, text, target.id, proposal.personId);
+        this.ensureWithinLimit(proposal.agentId, block, text, target.id, proposal.personId);
         const updated = this.store.updateMemory(target.id, { block, text })!;
         this.store.deleteMemory(proposal.id);
-        this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
+        this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active", shared);
         this.settled(proposal, true, updated.text);
         return decorateMemory(updated);
       }
     }
 
     // Standard "add" proposal (or fallback if a replace target was already removed).
-    this.ensureWithinLimit(proposal.agentId, block, settings, text, undefined, proposal.personId);
+    this.ensureWithinLimit(proposal.agentId, block, text, undefined, proposal.personId);
     const promoted = this.store.updateMemory(proposal.id, {
       block,
       text,
@@ -312,7 +334,7 @@ export class MemoryService implements MemoryBackend {
       proposedAction: null,
       targetId: null,
     })!;
-    this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active");
+    this.notifyChanged(proposal.personId, proposal.agentId, threadId, "active", shared);
     this.settled(proposal, true, promoted.text);
     return decorateMemory(promoted);
   }
@@ -324,7 +346,7 @@ export class MemoryService implements MemoryBackend {
       throw new ChatError(409, "Only pending proposals can be rejected.");
     }
     this.store.deleteMemory(proposal.id);
-    this.notifyChanged(proposal.personId, proposal.agentId, threadIdFromSource(proposal.source), "proposed");
+    this.notifyChanged(proposal.personId, proposal.agentId, threadIdFromSource(proposal.source), "proposed", proposal.block === "profile");
     this.settled(proposal, false, null);
   }
 
@@ -332,6 +354,59 @@ export class MemoryService implements MemoryBackend {
     if (this.store.deleteMemoriesForAgent(agentId, personId) > 0) {
       this.bus.publish({ type: "memories.changed", agentId }, personId);
     }
+  }
+
+  getProfile(personId = DEFAULT_PERSON_ID): PersonProfileSnapshot {
+    const all = this.store.listProfileMemories(personId);
+    const activeById = new Map<string, MemoryEntry>();
+    const active: MemoryEntry[] = [];
+    for (const item of all) {
+      if (item.status !== "active") continue;
+      const decorated = decorateMemory(item);
+      activeById.set(item.id, decorated);
+      active.push(decorated);
+    }
+    const proposed = all.filter((item) => item.status === "proposed").map((item) => decorateMemory(item, activeById));
+    const settings = this.getSettings(personId);
+    return {
+      settings,
+      usage: { used: blockCharCount(active), limit: settings.profileLimit, count: active.length },
+      active,
+      proposed,
+    };
+  }
+
+  createProfileEntry(text: string, personId = DEFAULT_PERSON_ID): MemoryEntry {
+    const normalized = normalizeMemoryText(text);
+    this.ensureWithinLimit(PERSON_ENTRY, "profile", normalized, undefined, personId);
+    const created = this.store.createMemory({
+      personId,
+      agentId: PERSON_ENTRY,
+      block: "profile",
+      text: normalized,
+      status: "active",
+      source: { kind: "person" },
+    });
+    this.notifyChanged(personId, PERSON_ENTRY, null, "active", true);
+    return decorateMemory(created);
+  }
+
+  getSettings(personId = DEFAULT_PERSON_ID): PersonMemorySettings {
+    return { profileLimit: this.store.profileLimit(personId) };
+  }
+
+  updateSettings(patch: Partial<PersonMemorySettings>, personId = DEFAULT_PERSON_ID): PersonMemorySettings {
+    if (patch.profileLimit !== undefined) {
+      const limit = patch.profileLimit;
+      if (!Number.isInteger(limit) || limit < MIN_MEMORY_LIMIT || limit > MAX_MEMORY_LIMIT) {
+        throw new ChatError(400, `The About you limit must be between ${MIN_MEMORY_LIMIT} and ${MAX_MEMORY_LIMIT} characters.`);
+      }
+      this.store.setProfileLimit(personId, limit);
+      for (const agentId of this.personAgentIds(personId)) {
+        this.bus.publish({ type: "memories.changed", agentId }, personId);
+      }
+    }
+    return this.getSettings(personId);
   }
 
   /**
@@ -382,7 +457,6 @@ export class MemoryService implements MemoryBackend {
     }
 
     const block = requireBlock(input.block);
-    const settings = snapshot.settings;
 
     let text = "";
     if (input.action === "add" || input.action === "replace") {
@@ -430,7 +504,7 @@ export class MemoryService implements MemoryBackend {
         source,
       });
       if (run.trigger === "schedule") this.store.publishReport(run.threadId);
-      this.notifyChanged(run.personId, run.agentId, run.threadId, "proposed");
+      this.notifyChanged(run.personId, run.agentId, run.threadId, "proposed", block === "profile");
       return {
         status: "proposed",
         message: outside
@@ -454,12 +528,12 @@ export class MemoryService implements MemoryBackend {
 
     // Announce the change, then answer with the block's new usage.
     const changed = (result: Record<string, unknown>) => {
-      this.notifyChanged(run.personId, run.agentId, null, "active");
+      this.notifyChanged(run.personId, run.agentId, null, "active", block === "profile");
       return { ...result, usage: this.getSnapshot(run.agentId, run.personId).usage[block] };
     };
 
     if (input.action === "add") {
-      this.ensureWithinLimit(run.agentId, block, settings, text, undefined, run.personId);
+      this.ensureWithinLimit(run.agentId, block, text, undefined, run.personId);
       const entry = this.store.createMemory({
         personId: run.personId,
         agentId: run.agentId,
@@ -472,7 +546,7 @@ export class MemoryService implements MemoryBackend {
     }
 
     if (input.action === "replace" && target) {
-      this.ensureWithinLimit(run.agentId, block, settings, text, target.id, run.personId);
+      this.ensureWithinLimit(run.agentId, block, text, target.id, run.personId);
       const updated = this.store.updateMemory(target.id, { text })!;
       return changed({ status: "updated", entry: { id: updated.id, block: updated.block, text: updated.text } });
     }
@@ -485,15 +559,19 @@ export class MemoryService implements MemoryBackend {
     throw new ChatError(400, "Unsupported memory action.");
   }
 
+  /**
+   * Refuses a save that would take a block past its limit. The About you limit is the person's,
+   * so a save there needs no agent, such as one that the person makes in Settings or an edit of
+   * an entry whose agent was deleted.
+   */
   private ensureWithinLimit(
     agentId: string,
     block: MemoryBlock,
-    settings: AgentMemorySettings,
     nextText: string,
     replacingId?: string,
     personId = DEFAULT_PERSON_ID,
   ): void {
-    const limit = block === "notes" ? settings.notesLimit : settings.profileLimit;
+    const limit = block === "notes" ? this.memorySettings(agentId, personId).notesLimit : this.store.profileLimit(personId);
     const current = this.store
       .listMemories(agentId, "active", personId)
       .filter((entry) => entry.block === block && entry.id !== replacingId);
@@ -506,18 +584,44 @@ export class MemoryService implements MemoryBackend {
     }
   }
 
-  private agentMemorySettings(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySettings {
+  /** The agent's own memory settings, with the person's About you limit. */
+  private memorySettings(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySettings & PersonMemorySettings {
     try {
       const agent = this.agents.get(agentId, personId);
       if (!agent) throw new ChatError(404, `There is no agent named "${agentId}".`);
-      return agent.memory ?? DEFAULT_MEMORY_SETTINGS;
+      return { ...(agent.memory ?? DEFAULT_MEMORY_SETTINGS), profileLimit: this.store.profileLimit(personId) };
     } catch (error) {
       if (error instanceof AgentConfigError) throw new ChatError(409, error.message);
       throw error;
     }
   }
 
-  private notifyChanged(personId: string, agentId: string, threadId: string | null, status: MemoryEntry["status"]): void {
+  /** The IDs of the person's agents, without the ones whose settings cannot be read. */
+  private personAgentIds(personId: string): string[] {
+    try {
+      return this.agents.list(personId).map((agent) => agent.id);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Tells the web app that an agent's memory changed. A change to the About you block (`shared`)
+   * changes what every one of the person's agents shows, so each of them gets an event too.
+   */
+  private notifyChanged(
+    personId: string,
+    agentId: string,
+    threadId: string | null,
+    status: MemoryEntry["status"],
+    shared = false,
+  ): void {
+    if (shared) {
+      for (const other of this.personAgentIds(personId)) {
+        if (other !== agentId) this.bus.publish({ type: "memories.changed", agentId: other }, personId);
+      }
+    }
+    if (agentId === PERSON_ENTRY) return;
     this.bus.publish({ type: "memories.changed", agentId, activeChanged: status === "active", ...(threadId ? { threadId } : {}) }, personId);
     if (threadId) {
       const thread = this.store.getThread(threadId);

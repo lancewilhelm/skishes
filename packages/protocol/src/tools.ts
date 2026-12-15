@@ -101,7 +101,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "memory",
     name: "Memory",
-    description: "Read and update this Skish's saved About you and Skish notes blocks across conversations.",
+    description: "Read and update the person's About you block, which all of their Skishes share, and this Skish's own Skish notes.",
     mcpTools: ["memory"],
     defaultEnabled: true,
   },

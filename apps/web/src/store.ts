@@ -8,6 +8,7 @@ import {
   type AgentInput,
   type AgentMemorySettings,
   type AgentMemorySnapshot,
+  type PersonProfileSnapshot,
   type AgentSummary,
   type AppSummary,
   type AppSource,
@@ -159,6 +160,8 @@ interface State {
   tasks: Record<string, ScheduledTask[]>;
   /** Memory snapshots loaded per agent ID. */
   memories: Record<string, AgentMemorySnapshot>;
+  /** The person's About you block, once Settings → About you has loaded it. */
+  profileMemory: PersonProfileSnapshot | null;
   /** Delivered artifacts and workspace files loaded per agent ID. */
   artifacts: Record<string, AgentArtifactsResponse>;
   /** Discord and Slack bots loaded per agent ID. */
@@ -214,7 +217,8 @@ export type SettingsView =
   | { section: "conversations" }
   | { section: "logs" }
   | { section: "usage" }
-  | { section: "account" };
+  | { section: "account" }
+  | { section: "aboutYou" };
 
 const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";
 const ONBOARDING_KEY = "skishes.onboarding";
@@ -317,6 +321,7 @@ function emptySession() {
     usage: {},
     tasks: {},
     memories: {},
+    profileMemory: null,
     artifacts: {},
     botConnections: {},
     apps: {},
@@ -382,6 +387,10 @@ export function useAgentConnections(agentId: string): ConnectionSummary[] {
 /** Scheduled tasks for one agent, using a shared empty array fallback to keep selector identity stable. */
 export function useAgentTasks(agentId: string): ScheduledTask[] {
   return useStore((s) => s.tasks[agentId] ?? NO_TASKS);
+}
+
+export function useProfileMemory(): PersonProfileSnapshot | null {
+  return useStore((s) => s.profileMemory);
 }
 
 export function useAgentMemory(agentId: string): AgentMemorySnapshot | null {
@@ -1416,14 +1425,14 @@ export function addMemory(agentId: string, block: MemoryBlock, text: string): Pr
 export function editMemory(entry: MemoryEntry, text: string, block?: MemoryBlock): Promise<boolean> {
   return attempt(async () => {
     await api.updateMemory(entry.id, { text, ...(block ? { block } : {}) });
-    await loadAgentMemory(entry.agentId);
+    await refreshMemoryViews(entry);
   });
 }
 
 export function removeMemory(entry: MemoryEntry): Promise<boolean> {
   return attempt(async () => {
     await api.deleteMemory(entry.id);
-    await loadAgentMemory(entry.agentId);
+    await refreshMemoryViews(entry);
   });
 }
 
@@ -1431,7 +1440,7 @@ export function removeMemory(entry: MemoryEntry): Promise<boolean> {
 function answerProposal(entry: MemoryEntry, answer: () => Promise<unknown>): Promise<boolean> {
   return attempt(async () => {
     await answer();
-    if (entry.agentId in state.memories) await loadAgentMemory(entry.agentId);
+    await refreshMemoryViews(entry);
     const tid = entry.source.kind === "schedule" || entry.source.kind === "thread" ? entry.source.threadId : null;
     if (tid && (tid === openConversation(state) || tid in state.proposals)) await loadThread(tid);
   });
@@ -1456,6 +1465,39 @@ export function saveAgentMemorySettings(
     await api.updateAgent(agentId, { memory });
     await Promise.all([loadAgents(), loadAgentMemory(agentId)]);
   });
+}
+
+/** Saves the limit of the person's About you block, which all of their agents share. */
+/** Saves the limit of the person's About you block, which all of their agents share. */
+export function saveProfileLimit(profileLimit: number): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateMemorySettings({ profileLimit });
+    await loadProfileMemory();
+  });
+}
+
+export async function loadProfileMemory(): Promise<void> {
+  await attempt(async () => {
+    const profileMemory = await api.getProfileMemory();
+    set({ profileMemory });
+  });
+}
+
+/** Adds an About you entry for all of the person's agents, from Settings. */
+export function addProfileMemory(text: string): Promise<boolean> {
+  return attempt(async () => {
+    await api.createProfileMemory(text);
+    await loadProfileMemory();
+  });
+}
+
+/**
+ * Reloads the views that show an entry after it changed. An About you entry shows in Settings and
+ * in every agent's Memory section, and the server's events reload the agents' sections.
+ */
+async function refreshMemoryViews(entry: MemoryEntry): Promise<void> {
+  if (entry.agentId && (entry.agentId in state.memories || panelOpenFor(entry.agentId))) await loadAgentMemory(entry.agentId);
+  if (entry.block === "profile" && state.profileMemory) await loadProfileMemory();
 }
 
 export function saveAgentTools(
@@ -1800,6 +1842,8 @@ function patchMessage(threadId: string, messageId: string, update: (message: Mes
 }
 
 /** Whether the agent panel is open on this agent. */
+let profileReload: ReturnType<typeof setTimeout> | null = null;
+
 function panelOpenFor(agentId: string): boolean {
   return state.agentPanel?.mode === "edit" && state.agentPanel.agentId === agentId;
 }
@@ -1936,6 +1980,13 @@ function apply(event: StreamEvent): void {
       return;
     case "memories.changed":
       if (event.agentId in state.memories || panelOpenFor(event.agentId)) void loadAgentMemory(event.agentId);
+      // A change to About you sends one event per agent, so Settings reloads once for all of them.
+      if (state.profileMemory && !profileReload) {
+        profileReload = setTimeout(() => {
+          profileReload = null;
+          void loadProfileMemory();
+        }, 50);
+      }
       if (event.threadId && (event.threadId === openConversation(state) || event.threadId in state.proposals)) {
         void loadThread(event.threadId);
       }

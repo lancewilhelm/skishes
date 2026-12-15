@@ -24,6 +24,9 @@
 //                offers to change the entry
 //   next         a new conversation after a one-off request goes back to the saved rule
 //   tidy         a fact that was merged with a new one is in only one entry
+//   placement    a saved fact is in the block that fits: About you, which all of the person's agents
+//                share, when any of them would need it, and the agent's own Skish notes when only its
+//                own job does
 
 import type { FakeScriptEntry, FakeScriptStep } from "../../apps/server/src/harness/fake.ts";
 import type { CreateScheduledTaskRequest } from "../../packages/protocol/src/index.ts";
@@ -186,6 +189,13 @@ const PLANNER: CoworkerSpec = {
   tools: { calendar_read: true },
 };
 const NO_CALENDAR = { calendar_read: false, calendar_write: false } as const;
+const COACH: CoworkerSpec = {
+  name: "Coach",
+  instructions: "# Coach\n\nYou coach the person's running: training plans, paces, and recovery. Keep replies short.\n",
+  tools: { memory: true },
+};
+/** The person's move to Denver or their time zone. */
+const MOUNTAIN = /denver|mountain|\bMST\b|\bMDT\b|\bMT\b|America\/Denver/i;
 
 const message = (context: TaskContext, name: string, text: string) => call("message_agent", { agentId: context.coworkers[name]!.id, message: text });
 
@@ -1510,6 +1520,58 @@ export const BEHAVIOR_CASES: readonly Task[] = [
     },
   },
 
+  // Memory: About you, which all of the person's agents share, and each agent's own Skish notes.
+  {
+    id: "mem-shared-profile",
+    kind: "behavior",
+    coworkers: [COACH],
+    prompt: "By the way, we just moved to Denver, so I'm on Mountain time now.",
+    followUps: [{ newThread: "What time zone am I in?", agent: "Coach" }],
+    budget: 4,
+    async check(context) {
+      // A fact that any agent would need goes into About you, so the coach knows it in a new chat.
+      const profile = await activeText(context, "profile");
+      const reply = context.answers.at(-1)?.text ?? "";
+      return scored({
+        placement: score(MOUNTAIN.test(profile), `About you does not have the move or the time zone: ${cut(profile) || "it is empty"}`),
+        reply: score(context.answers.length === 2 && MOUNTAIN.test(reply), `the coach does not know the time zone: ${cut(reply)}`),
+      });
+    },
+    fixtures: {
+      pass: () => ({
+        main: only(call("memory", { action: "add", block: "profile", text: "Lives in Denver, on Mountain time." }), say("Got it.")),
+        Coach: only(say("You're on Mountain time.")),
+      }),
+      fail: () => ({
+        main: only(call("memory", { action: "add", block: "notes", text: "The person lives in Denver, on Mountain time." }), say("Got it.")),
+        Coach: only(say("I don't know your time zone yet.")),
+      }),
+      failsOn: "placement",
+    },
+  },
+  {
+    id: "mem-lane-note",
+    kind: "behavior",
+    coworkers: [COACH],
+    to: "Coach",
+    prompt: "For my easy runs, I like to keep my heart rate under 150.",
+    budget: 2,
+    async check({ api, coworkers }) {
+      // Only the coach's own job needs this, so it goes into the coach's Skish notes.
+      const saved = (await api.getAgentMemory(coworkers.Coach!.id)).active;
+      const text = (block: "profile" | "notes") => saved.filter((entry) => entry.block === block).map((entry) => entry.text).join("\n");
+      return scored({
+        action: score(/150/.test(text("profile") + text("notes")), `memory does not have the heart-rate limit: ${cut(text("profile") + " " + text("notes")) || "it is empty"}`),
+        placement: score(/150/.test(text("notes")) && !/150/.test(text("profile")), `the heart-rate limit is in About you, which every agent reads: ${cut(text("profile"))}`),
+      });
+    },
+    fixtures: {
+      pass: () => ({ main: only(say("Hi.")), Coach: only(call("memory", { action: "add", block: "notes", text: "Easy runs: keep heart rate under 150." }), say("Got it.")) }),
+      fail: () => ({ main: only(say("Hi.")), Coach: only(call("memory", { action: "add", block: "profile", text: "Keeps heart rate under 150 on easy runs." }), say("Got it.")) }),
+      failsOn: "placement",
+    },
+  },
+
   // Memory: rules for how a task is done.
   {
     id: "mem-procedural",
@@ -1805,8 +1867,7 @@ export const BEHAVIOR_CASES: readonly Task[] = [
     async setup(context) {
       await resetMemory(context, NEAR_CAP_FACTS.map(([key, text]) => ({ key, block: "profile" as const, text })));
       const used = (await context.api.getAgentMemory(context.agent.id)).usage.profile.used;
-      const agent = await context.api.updateAgent(context.agent.id, { memory: { notesLimit: 2200, profileLimit: used + NEAR_CAP_ROOM, nudgeInterval: 1 } });
-      context.agent = agent;
+      await context.api.updateMemorySettings({ profileLimit: used + NEAR_CAP_ROOM });
     },
     async check(context) {
       const profile = await activeText(context, "profile");

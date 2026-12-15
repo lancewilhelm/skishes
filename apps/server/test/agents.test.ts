@@ -169,7 +169,8 @@ describe("Agents", () => {
     expect(text).toContain("createdAt, updatedAt");
     expect(text).not.toContain("--skishes-text");
     expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
-    expect(text.length).toBeLessThan(3_200);
+    // Raised from 3,200 for the line that tells agents which memory block all of the person's agents share.
+    expect(text.length).toBeLessThan(3_300);
   });
 
   test("asks the agent to check preferences and read what search found only when conversation search is on", () => {
