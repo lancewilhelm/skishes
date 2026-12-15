@@ -1,5 +1,5 @@
 import type { AgentSummary, Message } from "@skishes/protocol";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LocalVoiceCall, type CallStatus } from "../voice-call.ts";
 import type { AvatarState } from "../avatar/engine.ts";
@@ -8,10 +8,9 @@ import { useNow } from "../hooks.ts";
 import { useVoiceTranscript, VoiceTranscriptDialog } from "./VoiceTranscript.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { useStore } from "../store.ts";
+import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 
 type Display = { kind: "idle" } | { kind: "call"; status: CallStatus } | { kind: "error"; message: string };
-
-export const HeaderCallSlot = createContext<{ element: HTMLDivElement | null } | null>(null);
 
 export function VoiceCall({ threadId, agent, messages, running, onReviewRequest, isPhone, onActiveCall }: {
   threadId: string;

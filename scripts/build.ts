@@ -54,6 +54,8 @@ for (const job of jobs) {
       "src/main.ts",
       "--compile",
       "--minify",
+      // The web app loads views that the first screen does not need, such as Settings, later.
+      "--splitting",
       "--define",
       `process.env.NODE_ENV="production"`,
       "--define",

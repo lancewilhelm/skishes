@@ -12,7 +12,6 @@ import {
   useStore,
 } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { AgentPanel } from "./AgentPanel.tsx";
 import { AppPanelButtons, AppView } from "./AppView.tsx";
 import { PagesView } from "./PagesView.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
@@ -21,11 +20,15 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { MobileApp } from "./MobileRoster.tsx";
-import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-import { Onboarding } from "./Onboarding.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
-import { HeaderCallSlot } from "./VoiceCall.tsx";
+import { HeaderCallSlot } from "./HeaderCallSlot.ts";
+import { Deferred, lazyView } from "./Deferred.tsx";
+
+// The first screen needs none of these, so each loads the first time it opens.
+const Settings = lazyView(() => import("./Settings.tsx").then((module) => module.Settings));
+const AgentPanel = lazyView(() => import("./AgentPanel.tsx").then((module) => module.AgentPanel));
+const Onboarding = lazyView(() => import("./Onboarding.tsx").then((module) => module.Onboarding));
 
 export function App() {
   const isPhone = usePhoneLayout();
@@ -68,8 +71,10 @@ export function App() {
   if (onboarding) {
     return (
       <>
-        <Onboarding />
-        {settings && <Settings view={settings} />}
+        <Deferred>
+          <Onboarding />
+          {settings && <Settings view={settings} />}
+        </Deferred>
         <ConfirmDialog />
       </>
     );
@@ -104,8 +109,10 @@ export function App() {
           </div>
         </>
       )}
-      {settings && <Settings view={settings} />}
-      {agentPanel && <AgentPanel view={agentPanel} />}
+      <Deferred>
+        {settings && <Settings view={settings} />}
+        {agentPanel && <AgentPanel view={agentPanel} />}
+      </Deferred>
       <ConfirmDialog />
     </div>
   );

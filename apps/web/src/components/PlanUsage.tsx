@@ -4,7 +4,7 @@ import { loadUsage, useStore } from "../store.ts";
 import {
   barShares, currentUsageView, elapsedShare, formatResetsIn, paceOf, setUsageView, subscribeUsageView, type UsageView,
 } from "../usage.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
 
 /** Providers that report how much of a subscription plan is used. */

@@ -1,7 +1,7 @@
 import type { ComputerLab } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { api } from "../store.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 
 export function ComputersLabSettings() {
   const [lab, setLab] = useState<ComputerLab | null>(null);

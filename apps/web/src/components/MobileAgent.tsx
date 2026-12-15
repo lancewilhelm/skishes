@@ -14,7 +14,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { HeaderCallSlot } from "./VoiceCall.tsx";
+import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 import { AppPanelButtons } from "./AppView.tsx";
 
 /** The way back from an app that All pages or Search opened. */

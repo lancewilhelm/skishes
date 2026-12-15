@@ -13,7 +13,7 @@ import {
   useMcpSettings,
   useStore,
 } from "../store.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 
 export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   const settings = useMcpSettings();

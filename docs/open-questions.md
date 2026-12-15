@@ -6,6 +6,32 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## Should the composer and Markdown load after the first screen?
+
+After the split on 2026-12-15, the first load is about 275 KiB gzipped, against a 200 KB target.
+Most of the rest is on the first screen: React DOM (about 63 KiB), the composer's ProseMirror
+editor (about 60 KiB), marked and DOMPurify for Markdown (about 30 KiB), the stylesheet (about
+23 KiB), and the avatar drawing code (about 10 KiB). Possible next cuts, each with a risk:
+
+- Show a plain text box first and load ProseMirror right after, then swap it in. The risk is a
+  visible swap and lost keystrokes, mentions, or focus during it.
+- Render messages as plain text until marked and DOMPurify load. The risk is a flash of
+  unformatted text on every load.
+- Move the styles for Settings and the agent panel into the chunks that load them. The risk is a
+  flash of unstyled content the first time they open.
+- Draw a plain circle until the avatar code loads.
+
+The other choice is to change the target. One React app with a rich editor may not fit in 200 KB
+without one of these trade-offs.
+
+## Should Settings → Usage estimate costs for API providers?
+
+Settings → Usage shows API providers (OpenAI, Anthropic, and OpenRouter) in tokens, because
+Skishes has no price list and the page must not fetch one. A cost appears only where a provider
+reported it. An estimate would need prices that the owner types in, or a list that ships with
+each build and goes stale. Neither is settled. OpenRouter can report each request's cost in its
+answer, which would need no price list.
+
 ## How should people make a custom voice from their own recording?
 
 **Status.** On hold, as of 2026-12-09. The preset voices come first.

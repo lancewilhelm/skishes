@@ -6415,6 +6415,178 @@ dl.access-rows dd {
   }
 }
 
+/* Settings → Usage */
+.usage-segments {
+  padding: 0;
+}
+
+.usage-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.usage-section h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.usage-section h5 {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.usage-section > .field-note {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.usage-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.usage-section-head .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.usage-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.usage-table-scroll {
+  overflow-x: auto;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.usage-table thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.usage-table thead th:first-child,
+.usage-table th[scope="row"] {
+  min-width: 11em;
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+  font-weight: 500;
+}
+
+.usage-table .link {
+  text-align: left;
+}
+
+.usage-failed,
+.usage-table td.usage-failed {
+  color: var(--error-text);
+}
+
+.tag.usage-failing {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.usage-table td.usage-error {
+  max-width: 22em;
+  color: var(--muted);
+  text-align: left;
+  white-space: normal;
+}
+
+.usage-error > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.usage-bar-cell {
+  width: 40%;
+  min-width: 150px;
+}
+
+.usage-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-share-track {
+  flex: 1;
+  min-width: 60px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover);
+}
+
+.usage-share-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--link);
+}
+
+.usage-share-value {
+  min-width: 5.5em;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.usage-sizes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-sizes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 42%);
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.deferred-error {
+  margin: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 13px;
+}
+
 /* Settings → Logs */
 .logs-filter {
   padding: 0;

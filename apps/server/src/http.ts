@@ -13,6 +13,7 @@ import {
   CONFETTI_INTENSITY,
   isConfettiIntensity,
   isFollowUpMode,
+  isUsagePeriod,
   isMemoryBlock,
   isSkishesToolId,
   NO_TASK_PREAUTHORIZATION,
@@ -79,6 +80,7 @@ import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
+import type { UsageService } from "./usage.ts";
 import type { AccessSubject } from "./skishes-tools.ts";
 import type { HostControl } from "./app.ts";
 import type { SkillInstaller } from "./skill-install.ts";
@@ -110,6 +112,8 @@ interface HttpOptions {
   mcpConnections: McpConnections;
   updater: Updater;
   log: HostLog;
+  /** Settings → Usage, for the host owner. */
+  usage: UsageService;
   /** Whether this host is a restored copy that is still inactive, and the switch to activate it. */
   host: HostControl;
   skills: SkillLibrary;
@@ -376,6 +380,19 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           filter: params.get("filter") === "problems" ? "problems" : "all",
           ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
         }));
+      }),
+    },
+    "/api/usage": {
+      GET: ownerApi((req, _server, ctx) => {
+        const period = new URL(req.url).searchParams.get("period") ?? "7d";
+        if (!isUsagePeriod(period)) throw new ChatError(400, "period must be 24h, 7d, or 30d.");
+        return json(options.usage.report(ctx.person.id, period));
+      }),
+    },
+    "/api/usage/storage": {
+      GET: ownerApi(async (req) => {
+        const fresh = new URL(req.url).searchParams.get("fresh") === "1";
+        return json(await options.usage.storageReport({ fresh }));
       }),
     },
     "/api/updates/check": {

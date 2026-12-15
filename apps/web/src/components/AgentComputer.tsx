@@ -2,7 +2,7 @@ import type { AgentComputer, AgentSummary } from "@skishes/protocol";
 import { Monitor } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../store.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 
 export function ComputerPermission({ agent }: { agent: AgentSummary }) {
   const [status, setStatus] = useState<AgentComputer | null>(null);

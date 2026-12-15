@@ -3,7 +3,7 @@ import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, u
 import { celebrate, popTick, SNAP_CURVE, SNAP_MS } from "../celebrate.ts";
 import { COLORS } from "../confetti.ts";
 import { updatePreferences, useStore } from "../store.ts";
-import { Switch } from "./ConnectionsPane.tsx";
+import { Switch } from "./Switch.tsx";
 
 const TICKS = CONFETTI_INTENSITY.max;
 /** Four ticks to a name. */

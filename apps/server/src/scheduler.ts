@@ -406,7 +406,7 @@ export class Scheduler {
       outcome: ScheduledRun["status"],
     ) => {
       const { notice, updated } = this.store.db.transaction(() => {
-        const notice = this.store.finishScheduledRun(task.id, runId, outcome);
+        const notice = this.store.finishScheduledRun(task.id, runId, outcome, null, error);
         const updated = record({ lastRunAt: now, lastRunThreadId: null, lastRunStatus: status, lastRunError: error });
         return { notice, updated };
       })();
@@ -593,7 +593,7 @@ export class Scheduler {
       const published = publish ? this.store.publishReport(threadId) : null;
       const visibleThread = published || (thread && !thread.reportDraft) ? threadId : null;
       const notice = this.store.finishScheduledRun(task.id, runId,
-        hasRetry ? "retrying" : status === "complete" ? (quiet ? "quiet" : "reported") : status, visibleThread);
+        hasRetry ? "retrying" : status === "complete" ? (quiet ? "quiet" : "reported") : status, visibleThread, error);
       const updatedTask = this.store.updateScheduledTask(task.id, {
         lastRunStatus: status,
         lastRunError: error,
