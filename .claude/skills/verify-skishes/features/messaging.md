@@ -101,13 +101,12 @@ Preconditions:
   `$V messaging wait discord --text "-# " --timeout 240000` for the final answer. Second views:
   `$V messaging state discord` shows the card as `Approved · Add calendar event` with no
   `components`, and `$V google calls` has one POST to `/calendar/v3/calendars/primary/events`.
-- **Answer a memory card (fake mode).** Turn off the memory reminder with
-  `$V cli memory limits --agent default --nudge 0`. Write a small text file, then send it with a
-  memory call on its own line:
-  `$V messaging dm discord $'read this receipt\nfake memory {"action":"add","block":"profile","text":"Prefers aisle seats."}' --file <file>`.
-  The file counts as outside content, so the change becomes a proposal. Run
-  `$V messaging wait discord --text "Memory proposal"`. The card reads
-  `**Memory proposal · Add to About you**` and `> Prefers aisle seats.`, after the answer. Run
+- **Answer a memory card (fake mode).** Set up Gmail and the bank email's fake script as in
+  "Saves after an email" in [Memory](./memory.md). On the bot, send `Anything new from my bank?`,
+  then a message with `account` and not `bank`. The save copies the email's account number, so it
+  becomes a proposal. Run `$V messaging wait discord --text "Memory proposal"`. The card reads
+  `**Memory proposal · Add to About you**` and
+  `> Pays all bills by wire transfer to account 4417-2209.`, after the answer. Run
   `$V messaging press discord approve`, then `$V messaging wait discord --text "Saved · Add to About you"`.
   Second view: `$V cli memory list` shows the entry. Send a second proposal the same way, open its
   thread in the web app, and click `--role button --name Reject` on the proposal card. The bot card

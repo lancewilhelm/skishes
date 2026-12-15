@@ -5,7 +5,6 @@ import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
-import { markOutsideContent } from "../src/mcp/tokens.ts";
 import { FakeDiscord } from "./fixtures/fake-discord.ts";
 import { FakeSlack } from "./fixtures/fake-slack.ts";
 
@@ -45,10 +44,18 @@ class ProposingHarness extends FakeHarness {
   override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     const tools = request.skishesTools;
     if (!tools) return { status: "failed", error: "The test harness got no Skishes tools." };
-    markOutsideContent(tools.run, "email");
-    for (const line of request.input.split("\n")) {
-      const call = /^remember (\{.*\})$/.exec(line.trim())?.[1];
-      if (call) await tools.call("memory", JSON.parse(call));
+    // These tests are about the cards, not about which saves become proposals, so the memory calls
+    // run as a turn that another agent started, which always proposes. Its proposals carry the same
+    // thread source as a chat turn's.
+    const trigger = tools.run.trigger;
+    if (trigger !== "schedule") tools.run.trigger = "agent";
+    try {
+      for (const line of request.input.split("\n")) {
+        const call = /^remember (\{.*\})$/.exec(line.trim())?.[1];
+        if (call) await tools.call("memory", JSON.parse(call));
+      }
+    } finally {
+      tools.run.trigger = trigger;
     }
     return super.runTurn(request);
   }
