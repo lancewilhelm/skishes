@@ -1195,7 +1195,7 @@ describe("Skishes' agent loop tools", () => {
     expect(reactOnly.calls).toHaveLength(2);
   });
 
-  test("records that a turn read the web, so that its memory changes become proposals", async () => {
+  test("records what a turn read on the web, so that a memory save that repeats it becomes a proposal", async () => {
     const web = new ExaWeb({
       fetch: Object.assign(
         async () => Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Title: Library hours\nURL: https://library.example/hours" }] } }),
@@ -1207,17 +1207,17 @@ describe("Skishes' agent loop tools", () => {
       undefined,
       { sleep: async () => {}, web },
     );
-    const marked: string[] = [];
+    const marked: string[][] = [];
     const req = turn({
       skishesTools: {
         run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
         list: () => [],
         call: async () => ({ kind: "success", data: {} }),
-        markOutsideContent: (kind) => marked.push(kind),
+        markOutsideContent: (kind, tool, text) => marked.push([kind, tool, text]),
       },
     });
     expect(await searched.adapter.runTurn(req.request)).toMatchObject({ status: "completed" });
-    expect(marked).toEqual(["web"]);
+    expect(marked).toEqual([["web", "web_search", expect.stringContaining("Title: Library hours\nURL: https://library.example/hours")]]);
   });
 
   test("loads rarely used tools on request and runs them through use_tool or by name", async () => {

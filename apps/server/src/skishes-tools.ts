@@ -462,7 +462,7 @@ const SKISHES_TOOLS = [
   {
     name: "memory",
     description:
-      'Manage this agent\'s memory across conversations, in two small blocks: "profile" about the person (preferences, routines, people, places) and "notes" for yourself (how tasks are done, where things live, lessons learned). In scheduled runs, and after you read outside content such as email, calendar events, web pages, files, or another agent\'s reply, changes become proposals for the person to review.',
+      'Manage this agent\'s memory across conversations, in two small blocks: "profile" about the person (preferences, routines, people, places) and "notes" for yourself (how tasks are done, where things live, lessons learned). In scheduled runs, and when a change repeats outside content that this conversation read, such as an email, a calendar event, a web page, or an MCP result, changes become proposals for the person to review.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["action"], {
       action: {
@@ -1112,11 +1112,12 @@ function mcpGroups(connections: Array<{ id: string; name: string }>): Map<string
 }
 
 /**
- * The tools whose results carry text that someone other than the person may have written, by the
- * kind of content. Reading any of them turns the rest of the turn's memory changes into proposals.
- * The person's own conversations with this agent (conversation_search, read_thread) are not on the
- * list: they hold what the person typed and what this agent answered. Other agents' threads and
- * memory are, because they hold what other runs read.
+ * The tools whose results carry text that someone other than the person can send or write, by the
+ * kind of content. Skishes keeps the text of each result in the thread, and a later memory save
+ * that repeats it becomes a proposal. The person's own conversations with this agent
+ * (conversation_search, read_thread) are not on the list: they hold what the person typed and what
+ * this agent answered. Other agents' replies and threads are not on it either: they are the
+ * person's own agents, and their memory changes in turns that another agent started are proposals.
  */
 const OUTSIDE_CONTENT_TOOLS: Readonly<Record<string, OutsideContent>> = {
   gmail_search: "email",
@@ -1125,16 +1126,26 @@ const OUTSIDE_CONTENT_TOOLS: Readonly<Record<string, OutsideContent>> = {
   calendar_list_events: "calendar",
   calendar_get_event: "calendar",
   computer: "web",
-  message_agent: "agent",
-  fleet_read_thread: "agent",
-  fleet_search_conversations: "agent",
-  fleet_get_memory: "agent",
 };
 
 /** The kind of outside content that a tool's result carries, or null for a tool whose result does not. */
 export function outsideContentOf(name: string): OutsideContent | null {
   if (name.startsWith(MCP_TOOL_PREFIX)) return "mcp";
   return OUTSIDE_CONTENT_TOOLS[RENAMED_TOOLS[name] ?? name] ?? null;
+}
+
+/**
+ * The plain text in a tool's result, one string or number per line, for the thread's outside
+ * reads. Skishes' own notice that the content is untrusted is left out.
+ */
+function resultText(value: unknown, lines: string[] = []): string[] {
+  if (typeof value === "string") lines.push(value);
+  else if (typeof value === "number") lines.push(String(value));
+  else if (Array.isArray(value)) for (const item of value) resultText(item, lines);
+  else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) if (key !== "_untrustedExternalContent") resultText(item, lines);
+  }
+  return lines;
 }
 
 /** How many MCP calls with an unknown outcome Skishes remembers, to warn on their next approval. */
@@ -1163,7 +1174,7 @@ export class SkishesTools {
       call: (name: string, args: ToolArguments) => this.call(run, name, args),
       prepareActivity: (name: string, args: ToolArguments) => this.prepareActivity(run, name, args),
       /** Records outside content that the harness itself fetched, such as a web page. */
-      markOutsideContent: (kind: OutsideContent) => markOutsideContent(run, kind),
+      markOutsideContent: (kind: OutsideContent, tool: string, text: string) => this.recordOutsideRead(run, kind, tool, text),
     };
   }
 
@@ -1241,8 +1252,23 @@ export class SkishesTools {
     const result = await this.dispatch(run, requestedName, args);
     const outside = outsideContentOf(requestedName);
     // An MCP server's error can carry its own text too, so any answer from one counts.
-    if (outside && (result.kind === "success" || outside === "mcp")) markOutsideContent(run, outside);
+    if (outside && result.kind === "success") this.recordOutsideRead(run, outside, requestedName, resultText(result.data).join("\n"));
+    else if (outside === "mcp" && result.kind === "error") this.recordOutsideRead(run, outside, requestedName, result.message);
     return result;
+  }
+
+  /**
+   * Records that the turn read outside content, and keeps its text in the thread, so that a memory
+   * save in this or a later turn can be compared with it.
+   */
+  private recordOutsideRead(run: RunContext, kind: OutsideContent, tool: string, text: string): void {
+    markOutsideContent(run, kind);
+    try {
+      this.deps.store.recordOutsideRead({ threadId: run.threadId, kind, tool, text });
+    } catch (error) {
+      // Losing the record only weakens a later memory check, so the tool's answer still goes back.
+      console.error(`Skishes could not record outside content in thread ${run.threadId}:`, error);
+    }
   }
 
   private async dispatch(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
