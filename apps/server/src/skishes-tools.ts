@@ -240,10 +240,10 @@ const PROFILE_FIELD_PROPERTIES = {
   },
   memory: {
     type: "object",
-    description: "Memory limits. Only the fields that you include change.",
+    description:
+      "Memory limits. Only the fields that you include change. The About you limit belongs to the person and is not set here.",
     properties: {
       notesLimit: { type: "integer", description: "Character limit for the Skish notes block." },
-      profileLimit: { type: "integer", description: "Character limit for the About you block." },
       nudgeInterval: { type: "integer", description: "Messages between memory reminders. 0 turns them off." },
     },
     additionalProperties: false,
@@ -462,7 +462,7 @@ const SKISHES_TOOLS = [
   {
     name: "memory",
     description:
-      'Manage this agent\'s memory across conversations, in two small blocks: "profile" about the person (preferences, routines, people, places) and "notes" for yourself (how tasks are done, where things live, lessons learned). In scheduled runs, and when a change repeats outside content that this conversation read, such as an email, a calendar event, a web page, or an MCP result, changes become proposals for the person to review.',
+      'Manage memory across conversations, in two small blocks. "profile" is about the person, and all of their agents share it: facts that any of them would need, such as people, home, time zone, health, routines, and preferences that apply everywhere. "notes" is yours alone: what only your own job needs, such as how your tasks are done, where things live, lessons learned, and facts about the person that matter only to your work. In scheduled runs, and when a change repeats outside content that this conversation read, such as an email, a calendar event, a web page, or an MCP result, changes become proposals for the person to review.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["action"], {
       action: {
@@ -847,7 +847,7 @@ const SKISHES_TOOLS = [
   {
     name: "fleet_get_memory",
     description:
-      "Read another agent's memory blocks (About you and Skish notes), how many characters each uses out of its limit, and how many proposals are pending.",
+      "Read the memory that another agent sees: the person's About you block, which all of their agents share, and that agent's own Skish notes, with how many characters each uses out of its limit and how many proposals are pending.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["agentId"], {
       agentId: { type: "string", description: "The agent's ID." },
@@ -3530,11 +3530,14 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
 
 function parseProfileMemoryPatch(raw: unknown): Partial<AgentMemorySettings> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new ToolInputError("memory must be an object with notesLimit, profileLimit, or nudgeInterval.");
+    throw new ToolInputError("memory must be an object with notesLimit or nudgeInterval.");
   }
   const obj = raw as Record<string, unknown>;
+  if (obj.profileLimit !== undefined) {
+    throw new ToolInputError("The About you limit belongs to the person and all of their agents share it. Only the person can change it, in the Memory settings.");
+  }
   const patch: Partial<AgentMemorySettings> = {};
-  for (const key of ["notesLimit", "profileLimit", "nudgeInterval"] as const) {
+  for (const key of ["notesLimit", "nudgeInterval"] as const) {
     if (obj[key] === undefined) continue;
     if (typeof obj[key] !== "number" || !Number.isInteger(obj[key])) {
       throw new ToolInputError(`memory.${key} must be an integer.`);
@@ -3542,7 +3545,7 @@ function parseProfileMemoryPatch(raw: unknown): Partial<AgentMemorySettings> {
     patch[key] = obj[key];
   }
   if (Object.keys(patch).length === 0) {
-    throw new ToolInputError("Provide at least one field inside memory (notesLimit, profileLimit, or nudgeInterval).");
+    throw new ToolInputError("Provide at least one field inside memory (notesLimit or nudgeInterval).");
   }
   return patch;
 }
@@ -3594,7 +3597,6 @@ function describeProfileEdit(current: Agent, edit: AgentEdit): ApprovalDetailRow
   if (edit.memory !== undefined) {
     const parts: string[] = [];
     if (edit.memory.notesLimit !== undefined) parts.push(`notes ${edit.memory.notesLimit}`);
-    if (edit.memory.profileLimit !== undefined) parts.push(`profile ${edit.memory.profileLimit}`);
     if (edit.memory.nudgeInterval !== undefined) parts.push(`nudge every ${edit.memory.nudgeInterval}`);
     rows.push({ label: "Memory", value: parts.join(", ") });
   }

@@ -3,6 +3,45 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. All of a person's agents share one About you block
+
+**The About you (`profile`) memory block belongs to the person, and all of their agents read and
+update it. Skish notes (`notes`) stay with each agent.** Before, each agent had its own About you
+block, and [memory.md](memory.md) held off shared memory until a real need appeared. The need
+appeared: the household runs several agents with separate jobs, and each one had to be told the
+same facts, such as a move, a time zone, or a standing rule, and its copy could drift from the
+others. The design follows the two layers of the Grok bot staff that the household used before.
+
+- **Where a fact goes depends on who needs it.** A fact that any agent would need goes in About
+  you. A fact that only one agent's job needs, including a fact about the person, goes in that
+  agent's notes. The memory tool's description and one sentence in the memory policy say so. The
+  sentence raised the size cap on always-on instructions from 3,200 to 3,300 characters.
+- **One limit per person.** The About you limit (4,000 by default) moved from each agent's
+  `agent.json` to a `memory_settings` table, with `GET` and `PATCH /api/memory/settings`. An
+  agent's settings, `update_my_profile`, and `update_agent` can no longer set it, so an agent
+  cannot grow what every other agent reads.
+- **One place to manage it.** **Settings → About you** lists the shared entries, who saved each
+  one, the limit, and the proposals from any agent that would change the block. Each agent's
+  **Memory** section keeps only its notes and its own proposals, with a summary of About you and
+  **Open in Settings**. A second editor in every agent would make the block look like that
+  agent's own.
+- **Deleting an agent keeps the person's entries.** Its notes and the proposals that it made go
+  with it.
+- **No new trust paths.** The proposal rules apply as before: a scheduled run, a turn that another
+  agent started, or a save that repeats outside content still waits for the person. A bad entry
+  now reaches every agent instead of one, which these rules and the injection scan cover.
+- **The old blocks join once.** On the first start, each person's About you entries join into one
+  block. Copies with the same words keep the newest one, and the limit grows when the joined
+  entries need more room, so that no fact is lost. Entries that say the same thing in other
+  words stay for the person or an agent to merge.
+- **Benchmarks.** The behavior benchmark gained `mem-shared-profile` and `mem-lane-note`. Each trial
+  removes the About you entries that its agents saved and restores the default limit. The memory
+  benchmarks give each agent its own person, because they run questions side by side.
+
+Typed kinds inside an agent's memory (preferences, projects with dated decision logs, people) and
+logs for long projects were considered and left out. The blocks are capped, so a decision log
+would push out everything else, and long projects are an open question of their own.
+
 ## 2026-12-15. The workspace view browses folders, and its search covers the whole workspace
 
 **Artifacts → Workspace is now a read-only folder browser, and its search box searches file

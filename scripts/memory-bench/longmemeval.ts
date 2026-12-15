@@ -8,7 +8,7 @@
 // own judge prompts.
 
 import type { SkishesToolId } from "../../packages/protocol/src/index.ts";
-import { type Bench, createAgent, hash, judgeYes, newThreadTurn } from "./skishes.ts";
+import { type Bench, createAgent, hash, judgeYes, newThreadTurn, personOf } from "./skishes.ts";
 
 export interface LmeTurn {
   role: "user" | "assistant";
@@ -70,7 +70,7 @@ export const SYSTEMS: Record<string, LmeSystem> = {
 
 /** The recall block that an automatic search before the turn would add. */
 function recallBlock(bench: Bench, agentId: string, question: string, limit: number): string {
-  const hits = bench.app.store.searchMessages(agentId, question, { limit });
+  const hits = bench.app.store.searchMessages(agentId, question, { limit, personId: personOf(agentId) });
   if (hits.length === 0) return "";
   const lines = hits.map((hit) => `- ${new Date(hit.createdAt).toISOString().slice(0, 10)}, "${hit.threadTitle}" (${hit.role}): ${hit.snippet}`);
   return `[Skishes: earlier messages that may be relevant. Use conversation_search or read_thread for more.]\n${lines.join("\n")}\n\n`;
@@ -111,6 +111,7 @@ function loadHistory(bench: Bench, agentId: string, q: LmeQuestion): void {
       const start = parseLmeDate(q.haystack_dates[i]!);
       const firstUser = session.find((turn) => turn.role === "user")?.content ?? "Earlier chat";
       const thread = store.createThread({
+        personId: personOf(agentId),
         title: title(firstUser),
         agentId,
         harness: bench.provider,

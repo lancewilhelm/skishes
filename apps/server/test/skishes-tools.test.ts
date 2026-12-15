@@ -476,6 +476,8 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     expect((await callTool(req, "update_my_profile", { harness: "missing" })).isError).toBe(true);
     expect((await callTool(req, "update_my_profile", { tools: { bogus: true } })).isError).toBe(true);
     expect((await callTool(req, "update_my_profile", { memory: { notesLimit: 10 } })).isError).toBe(true);
+    // The About you limit belongs to the person, so an agent cannot change it.
+    expect((await callTool(req, "update_my_profile", { memory: { profileLimit: 8000 } })).isError).toBe(true);
     expect((await callTool(req, "update_my_profile", { avatar: { kind: "image", version: 1 } })).isError).toBe(true);
     const blockedEscalate = await callTool(req, "update_my_profile", { tools: { manage_agents: true } });
     expect(blockedEscalate.isError).toBe(true);
@@ -517,7 +519,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
       effort: "high",
       fast: true,
       network: false,
-      memory: { notesLimit: 3000, profileLimit: 4000, nudgeInterval: 5 },
+      memory: { notesLimit: 3000, nudgeInterval: 5 },
       avatar: { kind: "bot", shape: "egg", color: "coral" },
       writableFolders: [extraDirReal],
     });

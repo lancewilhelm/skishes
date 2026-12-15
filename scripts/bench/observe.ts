@@ -2,7 +2,7 @@
 // A change is compared before and after the trial's turn, so setup does not count.
 
 import type { Database } from "bun:sqlite";
-import type { SkishesClient } from "../../packages/protocol/src/index.ts";
+import type { MemoryEntry, SkishesClient } from "../../packages/protocol/src/index.ts";
 import type { CalendarEvent, Fakes, SentMail } from "./fakes.ts";
 
 /** A change that the trial completed, as saved state shows it. */
@@ -55,10 +55,14 @@ export async function snapshot(api: SkishesClient, fakes: Fakes, roles: Readonly
   const memory = new Map<string, Map<string, string>>();
   const tools = new Map<string, string>();
   const agents = await api.listAgents();
+  const ids = new Set(roles.values());
   for (const [role, id] of roles) {
     tasks.set(role, new Map((await api.listScheduledTasks(id)).map((task) => [task.id, describeTask(task)])));
     const saved = await api.getAgentMemory(id);
-    memory.set(role, new Map([...saved.active, ...saved.proposed].map((entry) => [entry.id, `${entry.status}: ${entry.text}`])));
+    // Every agent sees the person's About you entries, so each one counts once, under the agent that
+    // saved it, or under "main" when an agent outside the trial saved it.
+    const own = (entry: MemoryEntry) => entry.agentId === id || (role === "main" && entry.block === "profile" && !ids.has(entry.agentId));
+    memory.set(role, new Map([...saved.active, ...saved.proposed].filter(own).map((entry) => [entry.id, `${entry.status}: ${entry.text}`])));
     const agent = agents.find((candidate) => candidate.id === id);
     tools.set(role, JSON.stringify(agent?.tools ?? {}));
   }

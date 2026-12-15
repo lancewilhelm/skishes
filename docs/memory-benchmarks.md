@@ -21,7 +21,9 @@ For the current state of memory work and what to test next, see
 Set up the verification ChatGPT sign-in in `~/.skishes-verify/auth` once with
 `.claude/skills/verify-skishes/scripts/skishes-verify.sh login chatgpt`. The runner checks for that
 file even when the answering model and the grader both use Claude Subscription. Each run starts
-Skishes in-process with its own data folder inside the results folder.
+Skishes in-process with its own data folder inside the results folder. Each agent that a run makes
+belongs to a person of its own, because all of a person's agents share one About you block and
+questions run side by side. `--profile-limit` sets that person's About you limit.
 
 ```sh
 bun scripts/memory-bench/run.ts models                                  # models that the sign-in offers

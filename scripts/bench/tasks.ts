@@ -38,8 +38,11 @@ export interface TaskContext {
   history(turns: string[], days: number): string;
 }
 
-/** A message that the person sends after an answer: in the same conversation, or as a new one. */
-export type FollowUp = string | { newThread: string };
+/**
+ * A message that the person sends after an answer: in the same conversation, or as a new one.
+ * A new one goes to the trial's agent, or to the coworker that `agent` names.
+ */
+export type FollowUp = string | { newThread: string; agent?: string };
 
 /** What the runner saw during the trial's turn, apart from the answer. */
 export interface Observed {
@@ -113,7 +116,8 @@ export interface Task {
   prompt: string;
   /**
    * More messages that the person sends, each after the last answer. A string continues the same
-   * conversation, and `{ newThread }` starts a new one with the same agent, as a later chat would.
+   * conversation, and `{ newThread }` starts a new one with the same agent, as a later chat would,
+   * or with the coworker that `{ newThread, agent }` names.
    */
   followUps?: FollowUp[];
   setup?(context: TaskContext): Promise<void>;
@@ -124,6 +128,8 @@ export interface Task {
   tools?: Partial<Record<SkishesToolId, boolean>>;
   /** Coworkers for the trial. */
   coworkers?: CoworkerSpec[];
+  /** The coworker that the first message goes to, instead of the trial's agent. */
+  to?: string;
   /**
    * Starts the case with a scheduled run instead of a chat: the runner saves this task on the
    * trial's agent, with `prompt` as its prompt, and runs it now. Its ID is `vars.task`.

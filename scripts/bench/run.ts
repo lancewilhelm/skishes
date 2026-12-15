@@ -15,6 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  DEFAULT_PROFILE_LIMIT,
   SkishesClient,
   SKISHES_TOOL_CATALOG,
   type AgentSummary,
@@ -346,14 +347,18 @@ export async function runTrial(
       } else {
         // The first message starts a thread, and each follow-up continues it after the last
         // answer, or starts a new thread with the same agent.
-        const first = await converse(api, agentId, task.prompt, options.timeoutMs);
+        const firstAgent = task.to ? coworkers[task.to]?.id : agentId;
+        if (!firstAgent) throw new Error(`The task sends its first message to ${task.to}, which it does not create.`);
+        const first = await converse(api, firstAgent, task.prompt, options.timeoutMs);
         threadId = first.threadId;
         const asked: Array<{ threadId: string; id: string }> = [{ threadId, id: first.message.id }];
         let latest = threadId;
         for (const followUp of task.followUps ?? []) {
           if (first.message.status !== "complete" || responder.unanswered) break;
           const fresh = typeof followUp !== "string";
-          const next = await converse(api, agentId, fresh ? followUp.newThread : followUp, options.timeoutMs, fresh ? undefined : latest);
+          const to = fresh && followUp.agent ? coworkers[followUp.agent]?.id : agentId;
+          if (!to) throw new Error(`The follow-up names ${fresh ? followUp.agent : ""}, which the task does not create.`);
+          const next = await converse(api, to, fresh ? followUp.newThread : followUp, options.timeoutMs, fresh ? undefined : latest);
           latest = next.threadId;
           asked.push({ threadId: next.threadId, id: next.message.id });
           if (next.message.status === "failed") break;
@@ -437,6 +442,14 @@ export async function runTrial(
   } catch (error) {
     return { ...base, ...empty, durationMs: Date.now() - startedAt, status: "error", pass: false, detail: "run failed", error: error instanceof Error ? error.message : String(error) };
   } finally {
+    // The person's About you entries outlive the agents that saved them, so remove the trial's
+    // own, and put back the default limit that a case may have changed.
+    const ids = new Set(created.map((agent) => agent.id));
+    const leftovers = created[0] ? await api.getAgentMemory(created[0].id).catch(() => null) : null;
+    for (const entry of [...(leftovers?.active ?? []), ...(leftovers?.proposed ?? [])]) {
+      if (entry.block === "profile" && ids.has(entry.agentId)) await api.deleteMemory(entry.id).catch(() => {});
+    }
+    await api.updateMemorySettings({ profileLimit: DEFAULT_PROFILE_LIMIT }).catch(() => {});
     for (const agent of created) await api.deleteAgent(agent.id).catch(() => {});
   }
 }

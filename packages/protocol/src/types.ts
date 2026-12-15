@@ -663,18 +663,30 @@ export type MemorySource =
   | { kind: "thread"; threadId: string; messageId?: string }
   | { kind: "schedule"; threadId: string; messageId?: string; taskId?: string | null };
 
-/** Per-agent limits and reminder cadence for memory v1. */
+/**
+ * One agent's memory settings, saved in its agent.json. The About you block belongs to the person,
+ * so its limit is in `PersonMemorySettings`.
+ */
 export interface AgentMemorySettings {
-  /** Maximum total characters in the Notes block (default 2200). */
+  /** Maximum total characters in the agent's Skish notes block (default 2200). */
   notesLimit: number;
-  /** Maximum total characters in the Profile block (default 1375). */
-  profileLimit: number;
   /** Remind the agent to consider saving memory every N person messages (0 disables). */
   nudgeInterval: number;
 }
 
+/** A person's memory settings, which all of their agents share. */
+export interface PersonMemorySettings {
+  /** Maximum total characters in the person's About you block (default 4000). */
+  profileLimit: number;
+}
+
 export interface MemoryEntry {
   id: string;
+  /**
+   * The agent that owns a Skish notes entry. On an About you entry, which all of the person's
+   * agents share, it is the agent that saved or proposed it, or "" when the person added it
+   * outside any agent, such as in Settings.
+   */
   agentId: string;
   block: MemoryBlock;
   text: string;
@@ -696,14 +708,27 @@ export interface MemoryBlockUsage {
   count: number;
 }
 
+/**
+ * What one agent sees of memory: the person's About you block, which all of their agents share,
+ * and the agent's own Skish notes.
+ */
 export interface AgentMemorySnapshot {
   agentId: string;
-  settings: AgentMemorySettings;
+  settings: AgentMemorySettings & PersonMemorySettings;
   usage: {
     notes: MemoryBlockUsage;
     profile: MemoryBlockUsage;
   };
   active: MemoryEntry[];
+  proposed: MemoryEntry[];
+}
+
+/** The person's About you block on its own, as Settings shows it. */
+export interface PersonProfileSnapshot {
+  settings: PersonMemorySettings;
+  usage: MemoryBlockUsage;
+  active: MemoryEntry[];
+  /** Proposals from any of the person's agents that would change the block. */
   proposed: MemoryEntry[];
 }
 
@@ -1207,6 +1232,10 @@ export type StreamEvent =
   /** A skill in the person's library was added, changed, or removed. */
   | { type: "skills.changed" }
   /** Active memories or memory proposals changed. Only edits to saved entries set activeChanged. */
+  /**
+   * The memory that an agent shows changed. A change to the person's About you block, which all of
+   * their agents share, sends one event per agent, and only the agent that made it has `activeChanged`.
+   */
   | { type: "memories.changed"; agentId: string; activeChanged?: boolean; threadId?: string | null }
   /** Interactive approvals or secret requests were created or resolved. `requests` holds them as they are now. */
   | { type: "requests.changed"; threadId: string; agentId: string; requests: PendingRequest[] }

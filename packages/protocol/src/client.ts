@@ -7,6 +7,8 @@ import type {
   AgentArtifactsResponse,
   AgentInput,
   AgentMemorySnapshot,
+  PersonMemorySettings,
+  PersonProfileSnapshot,
   AgentSummary,
   HostAccessEntry,
   ApiErrorBody,
@@ -459,6 +461,25 @@ export class SkishesClient {
   /** Searches skills.sh and ClawHub. */
   searchSkillRegistries(query: string): Promise<SkillSearchResponse> {
     return this.request("GET", `/api/skills/registry?q=${encodeURIComponent(query)}`);
+  }
+
+  /** The person's memory settings, which all of their agents share, such as the About you limit. */
+  getMemorySettings(): Promise<PersonMemorySettings> {
+    return this.request("GET", "/api/memory/settings");
+  }
+
+  updateMemorySettings(input: Partial<PersonMemorySettings>): Promise<PersonMemorySettings> {
+    return this.request("PATCH", "/api/memory/settings", input);
+  }
+
+  /** The person's About you block, which all of their agents share. */
+  getProfileMemory(): Promise<PersonProfileSnapshot> {
+    return this.request("GET", "/api/memory/profile");
+  }
+
+  /** Adds an About you entry for all of the person's agents. */
+  createProfileMemory(text: string): Promise<MemoryEntry> {
+    return this.request("POST", "/api/memory/profile", { text });
   }
 
   getAgentMemory(agentId: string): Promise<AgentMemorySnapshot> {

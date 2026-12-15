@@ -11,7 +11,7 @@
 // patterns, with no model.
 
 import type { Bench } from "./skishes.ts";
-import { createAgent, hash, newThreadTurn } from "./skishes.ts";
+import { createAgent, hash, newThreadTurn, personOf } from "./skishes.ts";
 
 interface Probe {
   id: string;
@@ -198,8 +198,8 @@ export async function runProfile(
     tools: ["memory", "conversation_search"],
     profileLimit: 20_000,
   });
-  for (const fact of facts) bench.app.memory.createActive(agentId, { block: "profile", text: fact.text });
-  const profileCharacters = bench.app.memory.getSnapshot(agentId).usage.profile.used;
+  for (const fact of facts) bench.app.memory.createActive(agentId, { block: "profile", text: fact.text }, { kind: "person" }, personOf(agentId));
+  const profileCharacters = bench.app.memory.getSnapshot(agentId, personOf(agentId)).usage.profile.used;
   options.log(`  saved ${facts.length} facts, ${profileCharacters} characters`);
   const answers: ProfileResult["probes"] = [];
   for (const probe of probes()) {

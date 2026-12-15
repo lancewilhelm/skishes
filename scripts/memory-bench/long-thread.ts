@@ -13,7 +13,7 @@
 
 import { existsSync } from "node:fs";
 import type { Bench, TurnResult } from "./skishes.ts";
-import { createAgent, judgeRubric, newThreadTurn, retryRateLimit, backoffMs, sendAndWait } from "./skishes.ts";
+import { createAgent, judgeRubric, newThreadTurn, personOf, retryRateLimit, backoffMs, sendAndWait } from "./skishes.ts";
 import type { LmeQuestion } from "./longmemeval.ts";
 
 const OPENING = [
@@ -120,8 +120,8 @@ export async function runLongThread(
     tools: options.noMemory ? ["conversation_search"] : ["memory", "conversation_search"],
   });
   const threadId = options.where === "feed"
-    ? bench.app.chat.getFeed(agentId).thread.id
-    : bench.app.chat.createThread(agentId, {}).id;
+    ? bench.app.chat.getFeed(agentId, personOf(agentId)).thread.id
+    : bench.app.chat.createThread(agentId, {}, personOf(agentId)).id;
   const summaries = () => bench.app.store.db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = $id AND card LIKE '%summary%'").get({ id: threadId }) as { n: number };
   const contextTokens: number[] = [];
 
@@ -164,7 +164,7 @@ export async function runLongThread(
     newThread.push({ id: probe.id, answer: turn.text, correct: turn.status === "complete" && await gradeProbe(bench, probe, turn.text), steps: turn.steps });
     options.log(`  new thread, ${probe.id}: ${newThread.at(-1)!.correct ? "pass" : "FAIL"}`);
   }
-  const snapshot = bench.app.memory.getSnapshot(agentId);
+  const snapshot = bench.app.memory.getSnapshot(agentId, personOf(agentId));
   const keys = Object.entries(SUMMARY_KEYS).filter(([name]) => !options.noUpdates || (name !== "tree nuts" && name !== "thursday 1:1"));
   const cards = bench.app.store.db
     .query("SELECT text FROM messages WHERE thread_id = $id AND card LIKE '%summary%' ORDER BY created_at, rowid")

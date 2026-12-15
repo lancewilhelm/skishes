@@ -82,6 +82,19 @@ function onlyTools(enabled: SkishesToolId[]): Partial<Record<SkishesToolId, bool
   return Object.fromEntries(SKISHES_TOOL_CATALOG.map((tool) => [tool.id, enabled.includes(tool.id)]));
 }
 
+/**
+ * The person that each benchmark agent belongs to. Every agent gets a person of its own, because
+ * all of a person's agents share one About you block, and the benchmarks run questions side by side.
+ */
+const people = new Map<string, string>();
+
+/** The person that a benchmark agent belongs to. */
+export function personOf(agentId: string): string {
+  const personId = people.get(agentId);
+  if (!personId) throw new Error(`The agent ${agentId} was not made by createAgent.`);
+  return personId;
+}
+
 export function createAgent(
   bench: Bench,
   input: {
@@ -93,12 +106,15 @@ export function createAgent(
     extraInstructions?: string;
     /** Person messages between memory reminders. Skishes' default is 10. */
     nudgeInterval?: number;
-    /** Character limits of the memory blocks. Skishes' defaults are 1,375 and 2,200. */
+    /** Character limits of the memory blocks. Skishes' defaults are 4,000 and 2,200. */
     profileLimit?: number;
     notesLimit?: number;
   },
 ): string {
-  return bench.app.agents.create({
+  const personId = `bench-${crypto.randomUUID().slice(0, 8)}`;
+  bench.app.store.createPerson({ id: personId, username: personId, name: input.name, role: "member" });
+  if (input.profileLimit !== undefined) bench.app.memory.updateSettings({ profileLimit: input.profileLimit }, personId);
+  const agentId = bench.app.agents.create({
     name: input.name,
     harness: bench.provider,
     model: input.model,
@@ -109,10 +125,11 @@ export function createAgent(
     tools: onlyTools(input.tools),
     memory: {
       ...(input.nudgeInterval !== undefined ? { nudgeInterval: input.nudgeInterval } : {}),
-      ...(input.profileLimit !== undefined ? { profileLimit: input.profileLimit } : {}),
       ...(input.notesLimit !== undefined ? { notesLimit: input.notesLimit } : {}),
     },
-  }).id;
+  }, personId).id;
+  people.set(agentId, personId);
+  return agentId;
 }
 
 export interface TurnResult {
@@ -140,7 +157,8 @@ export async function sendAndWait(
   options: { voiceCallId?: string } = {},
 ): Promise<TurnResult> {
   const started = Date.now();
-  const { assistantMessage } = bench.app.chat.send(threadId, text, [], options.voiceCallId ? { voiceCallId: options.voiceCallId } : {});
+  const personId = bench.app.store.getThread(threadId)?.personId;
+  const { assistantMessage } = bench.app.chat.send(threadId, text, [], { personId, ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}) });
   let message: Message | null = assistantMessage;
   while (message?.status === "streaming") {
     if (Date.now() - started > timeoutMs) {
@@ -193,10 +211,10 @@ export async function newThreadTurn(
   log: (line: string) => void = console.error,
 ): Promise<TurnResult> {
   for (let attempt = 0; ; attempt++) {
-    const thread = bench.app.chat.createThread(agentId, {});
+    const thread = bench.app.chat.createThread(agentId, {}, personOf(agentId));
     const turn = await sendAndWait(bench, thread.id, text);
     if (!retryRateLimit(bench, turn) || attempt >= 6) return turn;
-    await bench.app.chat.deleteThread(thread.id);
+    await bench.app.chat.deleteThread(thread.id, personOf(agentId));
     log(`  rate limited; waiting ${backoffMs(attempt) / 1000}s before trying again`);
     await Bun.sleep(backoffMs(attempt));
   }

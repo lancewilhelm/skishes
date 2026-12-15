@@ -24,6 +24,7 @@ import {
   isThemePreference,
   parseAvatar,
   type AgentMemorySettings,
+  type PersonMemorySettings,
   type AgentSummary,
   type EffectiveAccess,
   type HostAccessEntry,
@@ -779,6 +780,20 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/connections/:id/relink": {
       POST: api((req, _server, ctx) => json(options.connections.relink(req.params.id!, ctx.person.id))),
+    },
+    "/api/memory/settings": {
+      GET: api((_req, _server, ctx) => json(options.memory.getSettings(ctx.person.id))),
+      PATCH: api(async (req, _server, ctx) =>
+        json(options.memory.updateSettings(readPersonMemorySettings(await readJson(req)), ctx.person.id)),
+      ),
+    },
+    "/api/memory/profile": {
+      GET: api((_req, _server, ctx) => json(options.memory.getProfile(ctx.person.id))),
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        if (!isRecord(body) || typeof body.text !== "string") throw new ChatError(400, "Memory text must be a string.");
+        return json(options.memory.createProfileEntry(body.text, ctx.person.id), 201);
+      }),
     },
     "/api/agents/:id/memories": {
       GET: api((req, _server, ctx) => json(options.memory.getSnapshot(req.params.id!, ctx.person.id))),
@@ -1583,10 +1598,20 @@ function readUpdateMemory(body: Record<string, unknown>): UpdateMemoryRequest {
 
 function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
   if (!isRecord(raw)) throw new ChatError(400, "Memory settings must be an object.");
+  if (raw.profileLimit !== undefined) {
+    throw new ChatError(400, "The About you limit belongs to the person and all of their agents share it. Change it in the memory settings (PATCH /api/memory/settings).");
+  }
   const patch: Partial<AgentMemorySettings> = {};
-  for (const key of ["notesLimit", "profileLimit", "nudgeInterval"] as const) {
+  for (const key of ["notesLimit", "nudgeInterval"] as const) {
     readField(raw, patch, key, (limit) => typeof limit === "number", `${key} must be a number.`);
   }
+  return patch;
+}
+
+function readPersonMemorySettings(raw: unknown): Partial<PersonMemorySettings> {
+  if (!isRecord(raw)) throw new ChatError(400, "Memory settings must be an object.");
+  const patch: Partial<PersonMemorySettings> = {};
+  readField(raw, patch, "profileLimit", (limit) => typeof limit === "number", "profileLimit must be a number.");
   return patch;
 }
 

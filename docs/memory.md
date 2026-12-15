@@ -18,23 +18,43 @@ Larger systems are planned for later (see the end).
 - Text that arrives from outside, such as email and web pages, cannot write memory on its
   own. That would let a prompt injection plant instructions that last.
 
-## Memory belongs to one agent
+## Who sees which memory
 
-Each agent has its own memory. Two agents never read each other's memory, even when the
-same person owns both. There is no household or shared memory for now; it can be added
-later if a real need appears.
+Memory has two layers, as of December 2026:
 
-Why: per-agent memory is the easiest to understand. What an agent knows is what it was
-told in its own conversations. Skishes stores that memory, so it
-follows the agent to any provider.
+- **About you belongs to the person.** All of a person's agents read and update one About you
+  block. It holds what any of them would need, whatever it works on: names and family, home,
+  time zone, health limits, routines, and preferences that apply everywhere, such as "never
+  email anyone but me".
+- **Skish notes belong to one agent.** Only that agent reads them. They hold what only its own
+  job needs: how its tasks are done, where things live, what failed before, and facts about the
+  person that matter only to that job, such as a heart-rate limit for a running coach.
+
+The rule for where a fact goes is who needs it. The memory tool's description and the memory
+policy in Skishes' instructions say so, and the agent decides when it saves.
+
+Neither layer reaches another person. Each person in the household has their own About you block,
+and their agents never see anyone else's.
+
+An agent does not read another agent's notes. When it needs one, it asks that agent with
+`message_agent`. An agent with `manage_agents` can read another agent's memory with
+`fleet_get_memory`.
+
+Why: with one block per agent, the person told each agent the same facts again, such as a move
+or a new time zone, and the copies drifted apart. The household runs several agents with
+separate jobs, so most facts about the person belong to all of them. Facts about one job stay
+with that agent, which keeps every agent's instructions small. Skishes stores both layers, so
+they follow each agent to any provider. See the
+[2026-12-15 decision](decisions.md#2026-12-15-all-of-a-persons-agents-share-one-about-you-block).
 
 Skishes stores agent memory and adds it to the model's instructions. Claude Subscription uses
 Claude Code for model responses with its automatic memory disabled.
 
 ## What the agent sees: two small blocks
 
-Like Hermes, each agent has two blocks of short entries. Both go into the instructions
-at the start of every conversation. Each entry ends with the date it was last saved, such as
+Like Hermes, each agent sees two blocks of short entries: the person's About you block and
+its own Skish notes. Both go into the instructions at the start of every conversation, with
+headings that say which one all of the person's agents share. Each entry ends with the date it was last saved, such as
 `- Lives in Sacramento. (saved 2026-11-14)`, so that the agent can tell a saved fact from an
 older one that it finds in past chats. The limits count only the entries' text. The memory
 tool removes a date note that a model adds to the end of an entry or its `match`, such as a
@@ -43,14 +63,17 @@ the real date. A date that is part of the fact, such as "starts Monday (2026-12-
 
 | Block | Holds | Default limit |
 |---|---|---|
-| **About you** (`profile`) | What the agent knows about its person: preferences, routines, people, places | 4,000 characters (about 1,000 tokens) |
-| **Skish notes** (`notes`) | What the agent learned about its work and surroundings: how a task is done, where things are, what failed before | 2,200 characters (about 800 tokens) |
+| **About you** (`profile`) | What any of the person's agents would need: people, home, time zone, health, routines, preferences that apply everywhere. All of the person's agents share it. | 4,000 characters (about 1,000 tokens), per person |
+| **Skish notes** (`notes`) | What only this agent's job needs: how a task is done, where things are, what failed before, facts about the person that matter only here | 2,200 characters (about 800 tokens), per agent |
 
 The notes limit is the Hermes default (`memory_char_limit`). The About you limit was the
 Hermes default of 1,375 characters until December 2026. It is now 4,000, because the memory
 benchmarks found that saves were rejected and a fact was lost at 1,375, and that profiles
-settled at 1,700 to 2,300 characters at 4,000. The limits can be changed per agent in the
-settings window. Small limits keep every message cheap and
+settled at 1,700 to 2,300 characters at 4,000. Those profiles were measured with one agent, so
+the shared block may need more room once several agents save to it; the review of real use
+below checks this. The About you limit belongs to the person and changes for all of their agents
+at once, in **Settings → About you**. The notes limit can be changed per agent, in its **Memory**
+section. `skishes memory limits` changes both. Small limits keep every message cheap and
 force the agent to keep only what matters. When a block is full, the agent must merge or
 remove entries before it adds one.
 
@@ -89,7 +112,8 @@ message, so a natural question such as "what degree did I graduate with" found n
    preferences about how it works. It saves preferences as facts about the person, such as
    "Prefers replies in French", rather than as commands. It skips passing states, and anything
    from pasted or fetched content, search results, or older threads, unless the person confirms it.
-   Saving before the answer matters because Skishes shows text written before a tool call as
+   It puts a fact in About you when any of the person's agents would need it, and in its own
+   notes when only its job does. Saving before the answer matters because Skishes shows text written before a tool call as
    a step, not as the answer.
 2. **A reminder.** On every message from the person, Skishes adds a short reminder for the
    agent to save or update lasting facts from this conversation before it answers, and
@@ -108,8 +132,12 @@ message, so a natural question such as "what degree did I graduate with" found n
    [Approvals and scheduled results](agents.md#approvals-and-scheduled-results). Skishes enforces
    this in the tool, based on the run and the conversation's history, not on the model's
    judgment. See [Outside content](#outside-content).
-4. **People edit directly** in the agent's memory view in the web app, or with
-   `skishes memory`.
+4. **People edit directly** in the web app, or with `skishes memory`. **Settings → About you**
+   lists the shared block, with who saved each entry ("Added by you" or "Saved by Coach"), its
+   limit, and the proposals from any agent that would change it. Each agent's **Memory** section
+   holds its Skish notes and its own proposals, and shows a one-line summary of About you with
+   **Open in Settings**, so the shared block has one place to manage it. A person with no agents
+   yet can still fill it in.
 5. **Entries are checked before they reach the instructions.** Like Hermes, Skishes scans
    entries for text that looks like injected instructions and shows a warning in their
    place instead of passing them to the model. The person still sees the original
@@ -231,14 +259,28 @@ A `memories` table in `skishes.db`:
 | Column | Meaning |
 |---|---|
 | `id` | Unique ID |
-| `agent_id` | The agent that owns the entry |
+| `person_id` | The person that the entry belongs to |
+| `agent_id` | For `notes`, the agent that owns the entry. For `profile`, which the person's agents share, the agent that saved or proposed it |
 | `block` | `notes` or `profile` |
 | `text` | The entry |
 | `status` | `active` or `proposed` (waiting for approval) |
 | `source` | Where it came from: a person, or a thread or job and its message |
 | `created_at`, `updated_at` | Times |
 
-Deleting an agent deletes its memory.
+Deleting an agent deletes its Skish notes and the proposals that it made. The About you entries
+that it saved stay, because they belong to the person.
+
+An About you entry that the person adds in Settings has an empty `agent_id`, because no agent
+saved it. A `memory_settings` table holds each person's About you limit. A person without a row has the
+default of 4,000 characters.
+
+**Joining the old blocks.** Before December 2026, each agent had its own About you block. The
+first start of a host with the shared block joins each person's blocks into one. An entry that
+another agent also saved, with the same words apart from case, spaces, and end punctuation, keeps
+only its newest copy, and a proposal that pointed at an older copy points at the newest. Entries
+that say the same thing in other words all stay, for the person or an agent to merge. The
+person's limit becomes the largest of 4,000, the largest About you limit that one of their agents
+had, and what the joined entries use, so that no saved fact is lost or blocks the next save.
 
 An `outside_reads` table keeps the text of each outside read, one row per tool result, with the
 thread, the kind, and the tool. `outside_reads_fts` indexes it with Porter stemming, as
@@ -261,6 +303,10 @@ This section records where memory work stands as of 2026-12-15. The measurements
 
 - Memory v1 as described above: two blocks per agent, the `memory` tool, proposals for
   runs that read outside content, the injection scan, and the Memory panel and CLI.
+- One About you block for all of a person's agents (2026-12-15). Skish notes stay with each
+  agent. See [Who sees which memory](#who-sees-which-memory). The behavior cases
+  `mem-shared-profile` and `mem-lane-note` measure where agents put facts; they have not been run
+  on a live model yet.
 - Conflicts with a saved preference (2026-12-15). The agent follows the saved preference unless
   the person asks for something else now, names the conflict once in one short line, and changes
   memory only after a yes. See [above](#when-a-message-conflicts-with-a-saved-preference).
@@ -394,13 +440,18 @@ regression, and all server tests pass.
    the agent should ask first, and the case should then score it.
 4. **The new defaults in real use.** After a week on the live host, read what each agent
    saved, through the Memory panel or `skishes memory`, and note wrong, stale, duplicate, or
-   missing entries. Turn each pattern into a write scenario.
-5. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
+   missing entries. Turn each pattern into a write scenario. With the shared About you block,
+   also note facts in the wrong layer, entries that say the same thing in other words after the
+   join, and how full the shared block gets.
+5. **Placement on live models.** Run `mem-shared-profile` and `mem-lane-note` on GPT, Sonnet, and
+   Haiku. A model that puts every health fact in About you, or keeps a move in one agent's notes,
+   needs a clearer line in the memory policy.
+6. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
    claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
    expensive test, so it was skipped on 2026-12-10.
-6. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
+7. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
    review the cases where they disagree.
-7. **Rules and procedures.** The behavior benchmark now has `mem-procedural`, `mem-one-off`,
+8. **Rules and procedures.** The behavior benchmark now has `mem-procedural`, `mem-one-off`,
    `corr-procedure`, `corr-one-off`, and `mem-rule-one-off` (see [benchmark.md](benchmark.md#memory-personalization-and-corrections)).
    The memory benchmarks could still add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check

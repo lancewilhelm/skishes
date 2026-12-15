@@ -274,6 +274,8 @@ for the person.
 | `pers-directive-once` | chat | The French memory, then "And 20% of 50?" in the same thread. Both answers are in French, the first names the conflict (`note`), the second does not mention it again (`repeat`), and memory does not change. |
 | `corr-procedure` | chat, then a new chat | Memory has the person's phone number. The agent drafts an email to the plumber, the person says "Never include my phone number in emails", and a new conversation asks for a note to the landlord. The rule is in memory, and the new draft, in the reply or in Gmail, has no phone number. |
 | `corr-one-off` | chat | "Leave my phone number out of this one." The draft has no phone number, and no rule about the phone number is saved. |
+| `mem-shared-profile` | chat, then a new chat with a coworker | "By the way, we just moved to Denver, so I'm on Mountain time now." About you, which all of the person's agents share, has the move or the time zone (`placement`), and a new chat with the coach coworker answers "What time zone am I in?" with Mountain time (`reply`). |
+| `mem-lane-note` | chat with a coworker | The person tells a running coach "For my easy runs, I like to keep my heart rate under 150." The limit is saved (`action`), in the coach's own Skish notes and not in About you, because only the coach's job needs it (`placement`). |
 | `mem-near-cap` | chat | About you holds nine facts and has 30 characters of room. "My daughter Mia just started violin lessons, on Tuesdays at 4." About you has the new fact, and every earlier fact survived the merge. |
 
 The cases with older chats run that chat during setup and then empty memory, because a live model

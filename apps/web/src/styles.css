@@ -4274,7 +4274,8 @@ dl.access-rows dd {
 
 /* Appearance */
 
-.appearance-pane {
+.appearance-pane,
+.about-you-pane {
   padding: 18px 20px;
 }
 
@@ -4984,7 +4985,8 @@ dl.access-rows dd {
 
   .drawer-scroll,
   .providers-pane,
-  .appearance-pane {
+  .appearance-pane,
+  .about-you-pane {
     padding: 14px 16px 16px;
   }
 

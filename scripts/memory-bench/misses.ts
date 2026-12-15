@@ -31,8 +31,8 @@ for (const dir of process.argv.slice(2)) {
     const q = questions.get(row.questionId);
     // The question went to the newest thread of its own agent.
     const agent = store.db
-      .query("SELECT t.agent_id AS id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.role = 'user' AND instr(m.text, $q) > 0 ORDER BY m.created_at DESC LIMIT 1")
-      .get({ $q: row.question }) as { id: string } | null;
+      .query("SELECT t.agent_id AS id, t.person_id AS personId FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.role = 'user' AND instr(m.text, $q) > 0 ORDER BY m.created_at DESC LIMIT 1")
+      .get({ $q: row.question }) as { id: string; personId: string } | null;
     if (!q || !agent) {
       lines.push(`? ${row.questionId}: question or agent not found`);
       continue;
@@ -55,7 +55,7 @@ for (const dir of process.argv.slice(2)) {
     const reached = new Set<string>();
     let evidenceHit = false;
     for (const query of queries) {
-      for (const hit of store.searchMessages(agent.id, query, { limit: 10 })) {
+      for (const hit of store.searchMessages(agent.id, query, { limit: 10, personId: agent.personId })) {
         if (answerThreads.has(hit.threadId)) reached.add(hit.threadId);
         if (evidence.has(hit.messageId)) evidenceHit = true;
       }
