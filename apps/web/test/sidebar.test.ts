@@ -5,6 +5,7 @@ import {
   formatElapsedVerbose,
   formatThreadAge,
   formatWorkingDuration,
+  pairPeerId,
   previewText,
   sidebarModel,
   threadGroups,
@@ -185,13 +186,30 @@ describe("Threads tab", () => {
     expect(found.fromAgents.map((group) => ids(group.threads))).toEqual([["renamed", "older name"]]);
   });
 
+  test("lists a conversation between two agents under both of them, and finds it by the other agent's name", () => {
+    const list = [
+      makeThread({ id: "with walter", agentId: "skishes", peerAgentId: "walter", source: "agent", fromAgentId: "walter", updatedAt: 30 }),
+      makeThread({ id: "nora and walter", agentId: "nora", peerAgentId: "walter", source: "agent", updatedAt: 20 }),
+      makeThread({ id: "with nora", agentId: "nora", peerAgentId: "skishes", source: "agent", pendingRequests: 1, updatedAt: 10 }),
+    ];
+    const groups = threadGroups(list, "skishes");
+    expect(ids(groups.withAgents)).toEqual(["with walter", "with nora"]);
+    expect(groups.open).toEqual([]);
+    expect(threadGroupsCount(groups)).toBe(2);
+    const names = new Map([["walter", "Walter Haines"], ["nora", "Nora Quinn"]]);
+    expect(ids(threadGroups(list, "skishes", "nora", new Map(), names).withAgents)).toEqual(["with nora"]);
+    expect(pairPeerId(list[0]!, "skishes")).toBe("walter");
+    expect(pairPeerId(list[2]!, "skishes")).toBe("nora");
+    expect(pairPeerId(threads[0]!, "skishes")).toBeUndefined();
+  });
+
   test("filters by title, ignoring case and surrounding spaces", () => {
     const groups = threadGroups(threads, "skishes", "  PLUMBER ");
     expect(ids(groups.open)).toEqual(["plumber"]);
     expect(groups.settled).toEqual([]);
     expect(ids(threadGroups(threads, "skishes", "i").settled)).toEqual(["printer", "gmail"]);
     expect(runIds(threadGroups(threads, "skishes", "brief"))).toEqual([["Morning brief", ["brief"]]]);
-    expect(threadGroups(threads, "skishes", "feed")).toEqual({ open: [], scheduled: [], fromAgents: [], settled: [] });
+    expect(threadGroups(threads, "skishes", "feed")).toEqual({ open: [], scheduled: [], withAgents: [], fromAgents: [], settled: [] });
   });
 
   test("says where each thread started", () => {

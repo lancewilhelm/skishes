@@ -17,6 +17,7 @@ import {
   useThreadProposals,
 } from "../store.ts";
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
+import { timeDividerLabel, timeDividers } from "../time-dividers.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ChatPill } from "./ChatPill.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
@@ -26,6 +27,7 @@ import { FollowUps } from "./FollowUps.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
+import { useThreadTitle } from "./ThreadMark.tsx";
 import { VoiceCall } from "./VoiceCall.tsx";
 import { VoiceTranscriptCard } from "./VoiceTranscript.tsx";
 
@@ -129,6 +131,10 @@ export function Conversation({
   const isPhone = usePhoneLayout();
   const showStatus = composerStatus !== null && agent !== undefined && activeCallId === null;
   const switches = useSwitchPoints(messages);
+  const dividers = useTimeDividers(messages);
+  // Only the two agents write in a conversation between agents, so it has no message box.
+  const pair = thread?.peerAgentId !== undefined;
+  const pairTitle = useThreadTitle(pair ? thread : null);
   const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
 
@@ -263,6 +269,7 @@ export function Conversation({
               const requests = requestsByMessage.get(message.id) ?? [];
               const proposals = proposalsByMessage.get(message.id) ?? [];
               return [
+                dividers.has(message.id) && <TimeDivider key={`time:${message.id}`} at={message.createdAt} />,
                 message === call.at(-1) && callId !== activeCallId && (
                   <VoiceTranscriptCard key={`call:${callId}`} threadId={message.threadId} callId={callId} messages={call}
                     agentName={agent?.name ?? "Skishes"}
@@ -278,6 +285,7 @@ export function Conversation({
             }
             return [
               <Fragment key={message.id}>
+                {dividers.has(message.id) && <TimeDivider at={message.createdAt} />}
                 {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
                 <MessageView
                   message={message}
@@ -308,7 +316,7 @@ export function Conversation({
           )}
         </div>
       </div>
-      {threadId && agent && allowVoice && localVoice && (
+      {threadId && agent && allowVoice && localVoice && !pair && (
         <VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
           running={running} onReviewRequest={pendingRequests.some((r) => r.status === "pending") ? () => {
             requestAnimationFrame(() => {
@@ -323,12 +331,21 @@ export function Conversation({
           } : undefined}
           isPhone={isPhone} onActiveCall={setActiveCallId} />
       )}
-      <div className={emptyFeed ? "column hero" : "dock"} ref={dock}>
-        <div className={emptyFeed ? undefined : "column"}>
-          {emptyFeed && <h1>{emptyFeedName}</h1>}
-          <div className="reply-status" role="status">
-            {showStatus && (
-              <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />
+      {pair ? (
+        <div className="dock" ref={dock}>
+          <div className="column">
+            <p className="pair-note">
+              {pairTitle} write here. To ask either one something, message it in its own chat.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className={emptyFeed ? "column hero" : "dock"} ref={dock}>
+          <div className={emptyFeed ? undefined : "column"}>
+            {emptyFeed && <h1>{emptyFeedName}</h1>}
+            <div className="reply-status" role="status">
+              {showStatus && (
+                <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />
             )}
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
@@ -346,6 +363,7 @@ export function Conversation({
           <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
         </div>
       </div>
+      )}
     </>
   );
 }
@@ -402,6 +420,24 @@ function useSwitchPoints(messages: Message[]): Map<string, SwitchPoint> {
     cache.current = { messages, points: switchPoints(messages) };
   }
   return cache.current.points;
+}
+
+/** The messages that get a time line, kept while the message IDs stay the same, as they do while a reply streams. */
+function useTimeDividers(messages: Message[]): Set<string> {
+  const cache = useRef<{ messages: Message[]; ids: Set<string> } | null>(null);
+  if (!cache.current || !sameMessageIds(cache.current.messages, messages)) {
+    cache.current = { messages, ids: timeDividers(messages) };
+  }
+  return cache.current.ids;
+}
+
+/** A centered time above a message that starts a new day, or that comes after a quiet hour or more. */
+function TimeDivider({ at }: { at: number }) {
+  return (
+    <div className="time-divider" role="separator">
+      <time dateTime={new Date(at).toISOString()}>{timeDividerLabel(at)}</time>
+    </div>
+  );
 }
 
 /**

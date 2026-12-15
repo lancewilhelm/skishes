@@ -1256,6 +1256,12 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
   });
 });
 
+/** The new message in an agent's input, after the conversation that came before it. */
+function newMessage(input: string): string {
+  const header = [...input.matchAll(/\[(?:Message|FYI) from agent [^\n]*\]\n\n/g)].at(-1);
+  return header ? input.slice(header.index + header[0].length) : input;
+}
+
 describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, surfaced approvals)", () => {
   test("isQuietAgentReply matches empty text, exact SKISHES_NO_REPLY, and simple wrapped markers", () => {
     expect(isQuietAgentReply("")).toBe(true);
@@ -1369,7 +1375,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
 
     // Maya answers normally, saves a memory (must become a proposal!), and on a specific prompt triggers a surfaced approval.
     handlers.set(maya.id, async (req) => {
-      if (req.input.includes("propose-memory")) {
+      if (newMessage(req.input).includes("propose-memory")) {
         const mem = await callTool(req, "memory", {
           action: "add",
           block: "notes",
@@ -1380,14 +1386,14 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         req.emit({ type: "text", text: "Hydrate early and walk before noon." });
         return { status: "completed" };
       }
-      if (req.input.includes("need-approval")) {
+      if (newMessage(req.input).includes("need-approval")) {
         const edit = await callTool(req, "update_my_profile", { name: "Dr. Maya Approved" });
         expect(edit.isError).toBe(false);
         expect(edit.data).toMatchObject({ updated: true, approved: true });
         req.emit({ type: "text", text: "Updated my profile after approval." });
         return { status: "completed" };
       }
-      if (req.input.includes("try-cycle")) {
+      if (newMessage(req.input).includes("try-cycle")) {
         const loop = await callTool(req, "message_agent", { agentId: director.id, message: "Ping back" });
         expect(loop.isError).toBe(true);
         expect(loop.text).toContain("delegation chain");
@@ -1400,7 +1406,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
 
     // Nora returns quiet SKISHES_NO_REPLY on FYI turns, and a real reply otherwise.
     handlers.set(nora.id, async (req) => {
-      if (req.input.includes("deliver-user")) {
+      if (newMessage(req.input).includes("deliver-user")) {
         expect(req.instructions).toContain("Skishes will post your message to the person in your own chat with them");
         req.emit({
           type: "activity",
@@ -1409,7 +1415,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
         req.emit({ type: "text", text: "Rain after 3 PM. Take an umbrella.\n\nSKISHES_NOTE_TO_AGENT\nSent the rain brief." });
         return { status: "completed" };
       }
-      if (req.input.includes("FYI")) {
+      if (newMessage(req.input).includes("FYI")) {
         expect(req.instructions).not.toContain("react tool");
         const reaction = await callTool(req, "react", { emoji: "👍" });
         expect(reaction.isError).toBe(true);
@@ -1511,22 +1517,34 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       expect(mayaFeedCards[0]!.text).toContain("Message from Director: Health advice (propose-memory)");
       expect(mayaFeedCards[0]!.text).toContain("Hydrate early and walk before noon.");
 
-      // The thread records Director as the writer of its message, so the web app shows Director's avatar.
+      // The two agents share one thread, which records who wrote each message.
       const mayaThread = await client.getThread(mayaRes.data.threadId as string);
-      expect(mayaThread.thread.fromAgentId).toBe(director.id);
-      // The avatar shows the sender, so the title is the message alone.
-      expect(mayaThread.thread.title).toBe("Health advice (propose-memory)");
-      expect(mayaThread.messages.filter((m) => m.role === "user").map((m) => m.fromAgentId)).toEqual([director.id]);
+      expect(mayaThread.thread).toMatchObject({
+        source: "agent",
+        agentId: maya.id,
+        peerAgentId: director.id,
+        fromAgentId: director.id,
+        title: "Director and Dr. Maya Reyes",
+      });
+      expect(mayaThread.messages.map((m) => [m.role, m.fromAgentId])).toEqual([
+        ["user", director.id],
+        ["assistant", maya.id],
+      ]);
 
-      // Follow-up in the same delegated threadId works cleanly.
+      // The next message goes to the same thread, and Maya reads the conversation so far with it.
       const followUp = await callTool(directorReq, "message_agent", {
         agentId: maya.id,
-        threadId: mayaRes.data.threadId as string,
         message: "Thanks, one quick follow-up",
       });
       expect(followUp.isError).toBe(false);
       expect(followUp.data.threadId).toBe(mayaRes.data.threadId);
       expect(followUp.data.reply).toBe("Follow-up acknowledged.");
+      const mayaInput = seenInputs.get(maya.id)!.at(-1)!;
+      expect(mayaInput).toContain("this is your ongoing conversation with Director");
+      expect(mayaInput).toContain('<message from="Director"');
+      expect(mayaInput).toContain('<message from="you"');
+      expect(mayaInput).toContain("Hydrate early and walk before noon.");
+      expect(mayaInput.endsWith("Thanks, one quick follow-up")).toBe(true);
     }
 
     // 4. Quiet reply (SKISHES_NO_REPLY) with expectReply: false strips sentinel and saves turns.

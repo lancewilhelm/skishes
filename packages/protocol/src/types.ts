@@ -52,6 +52,14 @@ export interface ThreadSummary {
   pendingQuestion?: boolean;
   /** The agent that started a thread whose source is "agent". Older threads may have none. */
   fromAgentId?: string;
+  /**
+   * The other agent in a conversation between two agents, whose source is "agent". The two
+   * agents share one such thread for each person, and either one can write in it. Only the
+   * agents write there. Threads from before this change have none.
+   */
+  peerAgentId?: string;
+  /** In a running conversation between two agents, the agent that is answering now. */
+  answeringAgentId?: string;
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
@@ -92,9 +100,9 @@ export type MessageCard =
     }
   | {
       kind: "agent-message";
-      /** The delegated thread where this agent handled the inter-agent message. */
+      /** The conversation between the two agents where this agent handled the message. */
       threadId: string;
-      /** This agent's answer in the delegated thread, which holds its steps. */
+      /** This agent's answer in that conversation, which holds its steps. */
       messageId?: string;
       callerAgentId: string;
       callerAgentName: string;
@@ -108,7 +116,7 @@ export type MessageCard =
       quiet?: boolean;
       /** "user" when Skishes posts the reply to the person in this feed, not only to the caller. */
       deliver?: AgentReplyDelivery;
-      /** The copy of the reply that Skishes posted in this feed, when `deliver` is "user". */
+      /** The message that this agent wrote to the person in this feed about the request, if any. */
       postedMessageId?: string;
       /** Error text when the delegated turn failed or was stopped. */
       error?: string;
@@ -149,9 +157,9 @@ export interface AgentDelegation {
   targetAvatar?: AgentAvatar;
   /** The message sent to the target agent. */
   prompt: string;
-  /** The delegated thread ID once created. */
+  /** The conversation between the two agents, once Skishes has found or created it. */
   threadId?: string;
-  /** The target agent's answer in the delegated thread, which holds its steps. */
+  /** The target agent's answer in that conversation, which holds its steps. */
   messageId?: string;
   /** "user" when Skishes also posted the reply in the person's feed with the target agent. */
   deliver?: AgentReplyDelivery;
@@ -327,8 +335,9 @@ export interface Message {
   /** Groups the spoken turns and replies of a local voice call. */
   voiceCallId?: string;
   /**
-   * The agent that wrote a user message, when another agent sent it instead of the person.
-   * The web app shows that agent's avatar and name on it.
+   * The agent that wrote a user message, when another agent sent it instead of the person, and
+   * the agent that wrote each answer in a conversation between two agents. The web app shows
+   * that agent's avatar and name on it.
    */
   fromAgentId?: string;
   /**

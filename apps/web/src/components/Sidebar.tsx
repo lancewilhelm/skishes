@@ -16,7 +16,7 @@ import {
 } from "../store.ts";
 import { sidebarUpdateControl } from "../updates.ts";
 import { Icon, StatusDotMark } from "./Icon.tsx";
-import { ThreadMark } from "./ThreadMark.tsx";
+import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
 const SIDEBAR_COLLAPSED_KEY = "skishes.sidebarCollapsed";
@@ -195,6 +195,7 @@ function ThreadRow({
   now: number;
   onOpen: () => void;
 }) {
+  const title = useThreadTitle(thread);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const isRunning = thread.status === "running";
@@ -210,7 +211,7 @@ function ThreadRow({
         <span className="thread-origin-slot">
           <ThreadMark thread={thread} size={13} avatarSize={16} />
         </span>
-        <span className="thread-title">{thread.title}</span>
+        <span className="thread-title">{title}</span>
         <StatusDotMark dot={threadDot(thread)} />
         <span className={`thread-time${isRunning ? " working" : ""}`} title={isRunning ? "Working for" : "Last activity"}>
           {threadTimeLabel(thread, now)}

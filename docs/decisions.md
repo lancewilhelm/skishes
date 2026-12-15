@@ -3,6 +3,37 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-14. Give each pair of agents one shared conversation, and show time lines in chats
+
+**Two agents of the same person now share one thread, whichever of them writes, in place of a
+new thread for every `message_agent` call.** A new thread for each message lost the earlier
+exchange, so an agent could not follow up on what it had asked before, and the person had to
+look through many threads to see what two agents had agreed. One thread per pair reads like a
+conversation between colleagues, and the person can open it from either agent.
+
+- **Shared, not one per direction.** A thread for each direction would need to be merged in the
+  web app to read as one conversation. A shared thread is simpler. Each turn runs as the agent
+  that answers, with its own model settings and a new session, and its input carries the
+  conversation so far with each message's writer and time. A session cannot move between two
+  agents' providers, so the transcript is the shared memory.
+- **Queue, not parallel turns.** One exchange runs at a time in a pair's thread, and the next
+  message waits. A message that would wait on its own sender would never be answered, so
+  Skishes refuses it with an error instead.
+- **Summaries.** A long conversation is summarized like a feed, with the summary card in the
+  thread, so each turn's input stays small.
+- **The person reads, and the agents write.** The page has no message box. To ask either agent
+  something, the person messages it in its own chat. The old pop-up with the group chat view is
+  gone, and the notices open the shared thread as a full page.
+- **Report-back on both sides.** When a message leads the contacted agent to change something
+  that the person relies on, it also tells the person in its own feed, and the caller learns
+  that the person already heard. Before, only `deliver: "user"` did this.
+- **No migration.** Nobody used agent messaging yet, so the old threads from other agents stay
+  as they were, and new messages start the shared threads.
+
+**Chats also show a time line** above the first message, above the first message of a new
+local day, and above a message that came more than one hour after the one before it. A long
+feed gave no sense of when things happened, and a fixed rule needs no setting.
+
 ## 2026-12-14. A chat turn that has read outside content proposes its memory changes
 
 **Once a chat turn has read outside content, each memory change that it makes becomes a

@@ -20,6 +20,10 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
   tab's message box.
 - `threads-delete` deletes a thread after Skishes' confirm dialog.
 - `threads-cli` lists every thread, and each agent's feed, with `skishes threads`.
+- `threads-agent-pair` keeps one shared, read-only conversation for each pair of agents, listed
+  under `Other Skishes` in both agents' Threads tabs.
+- `threads-time-lines` shows a centered date and time above the first message, a new day, and a
+  message after a pause of more than an hour.
 
 ## How to get to it (user POV)
 
@@ -88,6 +92,28 @@ Preconditions:
 - **Proof.** Run `$V browser snapshot --path "$SKISHES_VERIFY_RUN/evidence/threads/after.aria.txt"`
   and `$V cli threads`. Both show `thread keep` and `thread from tab`, and the CLI also lists
   `Feed`. Neither shows `thread drop`.
+
+### Conversations between agents and time lines
+
+- **Setup.** Create a second agent named `Nora Quinn` (see [Agents](./agents.md)), whose id is
+  `nora-quinn`. Run `$V cli memory limits --agent default --nudge 0` and the same for
+  `nora-quinn`.
+- **Both directions share one thread.** Run
+  `$V cli ask --agent default 'fake message_agent {"agentId":"nora-quinn","message":"pair one"}'`,
+  then
+  `$V cli ask --agent nora-quinn 'fake message_agent {"agentId":"default","message":"pair two"}'`.
+  `curl -s "$SKISHES_BASE_URL/api/threads" | jq '[.[] | select(.source=="agent")]'`
+  lists one thread, titled `Skish and Nora Quinn`, with `agentId` `nora-quinn` and
+  `peerAgentId` `default`.
+- **Open it.** Open `/a/default/threads`. Under `heading: Other Skishes` there is a `Nora Quinn`
+  row, described as `Messages between Skishes`. Click it. The header reads
+  `Skish and Nora Quinn`, both agents' messages show their names, the first message has a
+  `Today <time>` line above it, and in place of the message box the page reads
+  `Skish and Nora Quinn write here. To ask either one something, message it in its own chat.`
+- **Notices open it.** In Skish's feed, `button: Open the conversation with Nora Quinn` in the
+  `Message from Nora Quinn` notice opens the same thread, and the view stays under Skish.
+- **Proof.** Save a screenshot of the Threads tab and of the shared thread under
+  `$SKISHES_VERIFY_RUN/evidence/threads/`.
 
 ## Gotchas
 

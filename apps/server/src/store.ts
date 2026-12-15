@@ -53,7 +53,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 37;
+export const SCHEMA_VERSION = 38;
 /** The host setting that keeps MCP calls whose outcome is unknown. */
 const MCP_UNKNOWN_OUTCOMES = "mcp-unknown-outcomes";
 
@@ -156,7 +156,9 @@ const THREAD_SELECT = `SELECT t.*,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
   (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text,
   CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
-    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id
+    WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id,
+  CASE WHEN t.peer_agent_id IS NOT NULL AND t.status = 'running' THEN (SELECT m.from_agent_id FROM messages m
+    WHERE m.thread_id = t.id AND m.role = 'assistant' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) END AS answering_agent_id
   FROM threads t`;
 
 interface ThreadRow {
@@ -187,6 +189,8 @@ interface ThreadRow {
   last_role?: MessageRole | null;
   last_text?: string | null;
   from_agent_id?: string | null;
+  peer_agent_id?: string | null;
+  answering_agent_id?: string | null;
 }
 
 interface PendingRequestRow {
@@ -517,6 +521,7 @@ export class Store {
     if (version < 35) this.migrateToV35();
     if (version < 36) this.migrateToV36();
     if (version < 37) this.migrateToV37();
+    if (version < 38) this.migrateToV38();
   }
 
   private migrateToV36(): void {
@@ -564,6 +569,22 @@ export class Store {
       }
       this.db.run("UPDATE mcp_connections SET auth = 'bearer' WHERE authenticated = 1 AND auth = 'none'");
       this.db.run("PRAGMA user_version = 37");
+    })();
+  }
+
+  /**
+   * Gives two agents one shared conversation for each person. `peer_agent_id` names the other
+   * agent in a thread between two agents, and the index keeps one such thread for each person
+   * and pair, whichever agent wrote first. Older threads from another agent keep no peer.
+   */
+  private migrateToV38(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'peer_agent_id'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN peer_agent_id TEXT");
+      this.db.run(`CREATE UNIQUE INDEX IF NOT EXISTS threads_agent_pair
+                   ON threads(person_id, min(agent_id, peer_agent_id), max(agent_id, peer_agent_id))
+                   WHERE peer_agent_id IS NOT NULL`);
+      this.db.run("PRAGMA user_version = 38");
     })();
   }
 
@@ -1267,6 +1288,8 @@ export class Store {
     taskId?: string | null;
     app?: string | null;
     reportDraft?: boolean;
+    /** The other agent, for a conversation between two agents. */
+    peerAgentId?: string;
   }): StoredThread {
     const now = Date.now();
     const personId = input.personId ?? DEFAULT_PERSON_ID;
@@ -1284,6 +1307,7 @@ export class Store {
       taskId: input.taskId ?? null,
       app: input.app ?? null,
       reportDraft: input.reportDraft ?? false,
+      ...(input.peerAgentId ? { peerAgentId: input.peerAgentId } : {}),
       settledAt: null,
       pendingProposals: 0,
       sessionId: null,
@@ -1296,14 +1320,15 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO threads (id, person_id, title, agent_id, harness, model, effort, fast, source, task_id, app, report_draft, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
-         VALUES ($id, $personId, $title, $agentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
+        `INSERT INTO threads (id, person_id, title, agent_id, peer_agent_id, harness, model, effort, fast, source, task_id, app, report_draft, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
+         VALUES ($id, $personId, $title, $agentId, $peerAgentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
       )
       .run({
         id: thread.id,
         personId: thread.personId,
         title: thread.title,
         agentId: thread.agentId,
+        peerAgentId: thread.peerAgentId ?? null,
         harness: thread.harness,
         model: thread.model,
         effort: thread.effort,
@@ -1328,6 +1353,34 @@ export class Store {
     );
   }
 
+  /** The person's conversation between two agents, if it exists, whichever agent started it. */
+  findAgentPair(personId: string, agentId: string, otherAgentId: string): StoredThread | null {
+    return this.one(
+      `SELECT id FROM threads WHERE person_id = $personId AND peer_agent_id IS NOT NULL
+         AND min(agent_id, peer_agent_id) = min($agentId, $otherAgentId)
+         AND max(agent_id, peer_agent_id) = max($agentId, $otherAgentId)`,
+      { personId, agentId, otherAgentId },
+      (row: { id: string }) => this.getThread(row.id),
+    );
+  }
+
+  /**
+   * Creates the person's conversation between `agentId` and `peerAgentId`, or returns the one
+   * that already exists. The unique index keeps one for each pair, even when both agents start
+   * it at once.
+   */
+  createAgentPair(
+    input: Omit<Parameters<Store["createThread"]>[0], "source" | "taskId" | "app" | "reportDraft"> & { peerAgentId: string },
+  ): { thread: StoredThread; created: boolean } {
+    const personId = input.personId ?? DEFAULT_PERSON_ID;
+    try {
+      return { thread: this.createThread({ ...input, source: "agent" }), created: true };
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "SQLITE_CONSTRAINT_UNIQUE") throw error;
+      return { thread: this.findAgentPair(personId, input.agentId, input.peerAgentId)!, created: false };
+    }
+  }
+
   /**
    * Creates the person's feed with an agent, or returns the feed that already exists. The
    * unique index keeps one feed per person and agent, even when two callers create it at once.
@@ -1346,8 +1399,8 @@ export class Store {
   }
 
   /**
-   * The person's open threads with an agent, newest first: not settled, not the feed, and not
-   * an unpublished report. A scheduled run's thread counts only after the person wrote in it, or
+   * The person's open threads with an agent, newest first: not settled, not the feed, not a
+   * conversation with another agent, and not an unpublished report. A scheduled run's thread counts only after the person wrote in it, or
    * while it waits for them.
    */
   listOpenThreads(personId: string, agentId: string, limit: number): StoredThread[] {
@@ -1355,7 +1408,7 @@ export class Store {
       `SELECT * FROM (
          ${THREAD_SELECT}
          WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
-           AND t.settled_at IS NULL AND t.source != 'feed'
+           AND t.settled_at IS NULL AND t.source != 'feed' AND t.peer_agent_id IS NULL
        )
        WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
        ORDER BY updated_at DESC
@@ -1520,9 +1573,10 @@ export class Store {
     return row !== null;
   }
 
+  /** An agent's threads, including its conversations with other agents that the other one started. */
   listThreadsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): StoredThread[] {
     return this.all(
-      "SELECT * FROM threads WHERE person_id = $personId AND agent_id = $agentId",
+      "SELECT * FROM threads WHERE person_id = $personId AND (agent_id = $agentId OR peer_agent_id = $agentId)",
       { personId, agentId },
       toThread,
     );
@@ -1726,16 +1780,20 @@ export class Store {
   }
 
   /**
-   * A thread's messages that have text, newest first, with only their ID, role, and text. Rows
+   * A thread's messages that have text, newest first, with only their ID, role, text, sending
+   * agent, and time. Rows
    * are read as the caller asks for them, so a caller that stops early reads only the recent ones.
    */
-  *recentMessageTexts(threadId: string): Generator<{ id: string; role: MessageRole; text: string }> {
+  *recentMessageTexts(
+    threadId: string,
+  ): Generator<{ id: string; role: MessageRole; text: string; fromAgentId: string | null; createdAt: number }> {
     yield* this.db
       .query(
-        `SELECT id, role, text FROM messages WHERE thread_id = $threadId AND text != '' AND ${NOT_SUMMARY}
+        `SELECT id, role, text, from_agent_id AS fromAgentId, created_at AS createdAt FROM messages
+         WHERE thread_id = $threadId AND text != '' AND ${NOT_SUMMARY}
          ORDER BY created_at DESC, rowid DESC`,
       )
-      .iterate({ threadId }) as IterableIterator<{ id: string; role: MessageRole; text: string }>;
+      .iterate({ threadId }) as IterableIterator<{ id: string; role: MessageRole; text: string; fromAgentId: string | null; createdAt: number }>;
   }
 
   /** The context window that the thread's newest answer reported, if any did. */
@@ -1778,20 +1836,21 @@ export class Store {
    * The finished messages with text or tool steps that came after a thread's latest summary
    * card, oldest first: what the next summary has to cover. Leaves out other summary cards.
    */
-  messagesSinceSummary(threadId: string): Array<Pick<Message, "role" | "text" | "createdAt" | "activities">> {
+  messagesSinceSummary(threadId: string): Array<Pick<Message, "role" | "text" | "createdAt" | "activities" | "fromAgentId">> {
     return this.all(
-      `SELECT role, text, activities, created_at FROM messages
+      `SELECT role, text, activities, from_agent_id, created_at FROM messages
        WHERE thread_id = $threadId AND (text != '' OR (activities IS NOT NULL AND activities != '[]'))
          AND status != 'streaming' AND ${NOT_SUMMARY}
          AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
                       WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary')
        ORDER BY created_at, rowid`,
       { threadId },
-      (row: { role: MessageRole; text: string; activities: string | null; created_at: number }) => ({
+      (row: { role: MessageRole; text: string; activities: string | null; from_agent_id: string | null; created_at: number }) => ({
         role: row.role,
         text: row.text,
         createdAt: row.created_at,
         activities: row.activities ? (JSON.parse(row.activities) as Activity[]) : [],
+        ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
       }),
     );
   }
@@ -1893,7 +1952,7 @@ export class Store {
        JOIN threads t ON t.id = m.thread_id
        WHERE messages_fts MATCH $ftsQuery
          AND t.person_id = $personId
-         AND ($agentId IS NULL OR t.agent_id = $agentId)
+         AND ($agentId IS NULL OR t.agent_id = $agentId OR t.peer_agent_id = $agentId)
          AND t.report_draft = 0
          AND m.status != 'streaming'
          AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
@@ -3597,6 +3656,8 @@ function toThread(row: ThreadRow): StoredThread {
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
     ...(row.pending_question ? { pendingQuestion: true } : {}),
     ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
+    ...(row.peer_agent_id ? { peerAgentId: row.peer_agent_id } : {}),
+    ...(row.answering_agent_id ? { answeringAgentId: row.answering_agent_id } : {}),
     sessionId: row.session_id,
     memorySnapshot: row.memory_snapshot ?? null,
     status: row.status,
