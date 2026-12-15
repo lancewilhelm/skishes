@@ -53,7 +53,8 @@ Preconditions:
   `$V cli ask --agent default 'fake message_agent {"agentId":"krilla","message":"fake memory {\"action\":\"add\",\"block\":\"notes\",\"text\":\"Rowan handles health and fitness\"}"}'`.
   Open `/a/krilla` and wait for `Memory proposal`. The `Krilla` row has
   `image: Memory proposals to review`, and the card with `Approve`, `Edit`, `Reject`, and
-  `Open thread` sits under `button: Message from Skishes. Open the agent chat.` Click `Approve`.
+  `Open thread` sits under the `Message from` notice with `button: Open the conversation with Skish`.
+  Click `Approve`.
   The card and the dot go away, and `$V cli memory list --agent krilla` lists the note under
   `Skish notes`.
 

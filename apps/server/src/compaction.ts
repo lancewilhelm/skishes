@@ -31,6 +31,19 @@ export const SUMMARY_INSTRUCTIONS = [
   "Leave out greetings, small talk, and settled matters that will not come up again. When an earlier summary is given, merge it with the new messages into one summary, and drop what the new messages made obsolete. Write only what the conversation says. Answer with the summary alone.",
 ].join("\n");
 
+/** Instructions for the summary of a conversation between two of the person's agents. */
+export const AGENT_PAIR_SUMMARY_INSTRUCTIONS = [
+  "You summarize a long conversation between two AI agents that work for the same person, so that either agent can continue it in a fresh session that sees only your summary and the last few messages.",
+  "",
+  "Write Markdown, at most about 600 words, in the third person, naming each agent (\"Walter asked Nora to…\", \"Nora agreed to…\"). Keep:",
+  "- standing requests and instructions between the agents, and the person's decisions that they passed on, with dates;",
+  "- what each agent changed or promised, such as a routine, a schedule, or a message to the person;",
+  "- facts, names, dates, numbers, and links that later messages may need;",
+  "- anything still open or waiting for an answer.",
+  "",
+  "When a later message overrides an earlier one, keep only the latest. Leave out greetings and settled matters that will not come up again. When an earlier summary is given, merge it with the new messages into one summary. Write only what the conversation says. Answer with the summary alone.",
+].join("\n");
+
 function truncateBlock(text: string, limit: number): string {
   const trimmed = text.trim();
   if (trimmed.length <= limit) return trimmed;
@@ -54,16 +67,19 @@ function formatActivities(activities: readonly Activity[] | undefined): string[]
  * each fit one summary request. Keeps the newest `MAX_SUMMARY_PARTS` parts.
  */
 export function summaryParts(
-  messages: Array<Pick<Message, "role" | "text" | "createdAt"> & { activities?: readonly Activity[] }>,
+  messages: Array<Pick<Message, "role" | "text" | "createdAt" | "fromAgentId"> & { activities?: readonly Activity[] }>,
   limit = SUMMARY_INPUT_LENGTH,
+  /** Names the agent that wrote each message, for a conversation between two agents. */
+  speaker?: (message: Pick<Message, "role" | "fromAgentId">) => string,
 ): string[][] {
   const turns: string[] = [];
   for (const message of messages) {
-    const tag = message.role === "user" ? "person" : message.role === "card" ? "skishes-update" : "assistant";
+    const tag = speaker ? "message" : message.role === "user" ? "person" : message.role === "card" ? "skishes-update" : "assistant";
     const steps = formatActivities(message.activities);
     const body = [...steps, ...(message.text.trim() ? [message.text.trim()] : [])].join("\n");
     if (!body) continue;
-    const open = `<${tag} at="${new Date(message.createdAt).toISOString()}">\n`;
+    const from = speaker ? ` from="${speaker(message).replaceAll('"', "'")}"` : "";
+    const open = `<${tag}${from} at="${new Date(message.createdAt).toISOString()}">\n`;
     const close = `\n</${tag}>`;
     const turn = `${open}${body}${close}`;
     turns.push(turn.length > limit ? `${open}${truncateBlock(body, limit - open.length - close.length - 20)}${close}` : turn);

@@ -15,7 +15,7 @@ import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
-import { ThreadMark } from "./ThreadMark.tsx";
+import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
 /**
@@ -79,9 +79,12 @@ export function ThreadsView() {
                   ))}
                 </section>
               )}
-              {shown.fromAgents.length > 0 && (
+              {shown.withAgents.length + shown.fromAgents.length > 0 && (
                 <section className="threads-group" aria-labelledby="threads-agents">
-                  <h2 id="threads-agents">From other Skishes</h2>
+                  <h2 id="threads-agents">Other Skishes</h2>
+                  {shown.withAgents.map((thread) => (
+                    <ThreadsRow key={thread.id} thread={thread} now={now} />
+                  ))}
                   {shown.fromAgents.map((group) => (
                     <CollapsibleThreads key={group.key} group={group} now={now} expanded={searching} />
                   ))}
@@ -167,6 +170,7 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
 }
 
 function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
+  const title = useThreadTitle(thread, true);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const isRunning = thread.status === "running";
@@ -177,8 +181,10 @@ function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
           <ThreadMark thread={thread} size={15} avatarSize={20} />
         </span>
         <span className="thread-meta">
-          <span className="thread-title">{thread.title}</span>
-          <span className="thread-origin-line">{threadOriginLabel(thread.source)}</span>
+          <span className="thread-title">{title}</span>
+          <span className="thread-origin-line">
+            {thread.peerAgentId ? "Messages between Skishes" : threadOriginLabel(thread.source)}
+          </span>
         </span>
         <StatusDotMark dot={threadDot(thread)} />
         <span className={`thread-time${isRunning ? " working" : ""}`}>{threadTimeLabel(thread, now)}</span>

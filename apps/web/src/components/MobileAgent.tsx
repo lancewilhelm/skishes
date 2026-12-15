@@ -12,7 +12,7 @@ import {
 import type { Page, View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
-import { ThreadMark } from "./ThreadMark.tsx";
+import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { HeaderCallSlot } from "./VoiceCall.tsx";
 import { AppPanelButtons } from "./AppView.tsx";
@@ -114,6 +114,7 @@ function MobileAgentHeader({
     const id = page.kind === "thread" ? page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
   });
+  const threadTitle = useThreadTitle(thread);
   const appName = useStore((s) => {
     const slug = page.kind === "app" ? page.slug : null;
     return s.apps[agentId]?.find((app) => app.slug === slug)?.name ?? null;
@@ -175,7 +176,7 @@ function MobileAgentHeader({
         <div className="mobile-title">
           {agent && <AgentAvatar agent={agent} size={26} />}
           {thread && <ThreadMark thread={thread} size={13} avatarSize={26} />}
-          <h1>{page.kind === "new-thread" ? "New thread" : (thread?.title ?? "Thread")}</h1>
+          <h1>{page.kind === "new-thread" ? "New thread" : (threadTitle ?? "Thread")}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
         </div>
         {thread ? (

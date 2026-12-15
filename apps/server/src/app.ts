@@ -271,7 +271,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const computers = new ComputerService(store, agents);
   const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
-  const memory = new MemoryService(store, agents, bus, { dates: process.env.SKISHES_BENCH_MEMORY_DATES === "1" });
+  const memory = new MemoryService(store, agents, bus, { dates: process.env.SKISHES_BENCH_MEMORY_DATES !== "0" });
   const push = new PushService({
     store,
     secrets,

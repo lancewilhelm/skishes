@@ -34,7 +34,9 @@ Claude Code for model responses with its automatic memory disabled.
 ## What the agent sees: two small blocks
 
 Like Hermes, each agent has two blocks of short entries. Both go into the instructions
-at the start of every conversation:
+at the start of every conversation. Each entry ends with the date it was last saved, such as
+`- Lives in Sacramento. (saved 2026-11-14)`, so that the agent can tell a saved fact from an
+older one that it finds in past chats. The limits count only the entries' text.
 
 | Block | Holds | Default limit |
 |---|---|---|
@@ -342,15 +344,16 @@ These ideas come from the results above. Each one needs a benchmark run before i
   histories, which are much longer, show misses. The dentist miss in the updates set is the
   first case where it would have helped. Asking for two or three searches gained
   only one or two questions on Sonnet and cost 27% more input.
-- **Dates on recalled facts.** Search hits and `read_thread` already show dates. Memory
-  entries reach the model without them, so an old entry and a newer search hit can compete.
-  The benchmarks can show each entry's save date, as `- Lives in Sacramento. (saved
-  2026-11-14)`, with `--memory-dates` (`bun run bench`) or `--memory-dates`
-  (`bun run memory-bench`, which also moves saved entries back with their conversations in the
-  updates set). This sets `SKISHES_BENCH_MEMORY_DATES=1` on the benchmark's host, and the product
-  never sets it. Compare `mem-temporal`, `mem-current`, and the updates set with and without the
-  flag before the product shows dates. A date changes only when its entry changes, and the block
-  is frozen per conversation, so dates would not break the prompt cache.
+- **Dates on recalled facts.** Built on 2026-12-15. Each memory entry now ends with the date
+  it was last saved, as `- Lives in Sacramento. (saved 2026-11-14)`, in the host's local time.
+  Search hits and `read_thread` already showed dates, so an old chat and a saved entry no longer
+  compete blind. On Sonnet, `mem-current` went from hedged answers with an extra search to plain
+  answers with a third fewer input tokens ([benchmark.md](benchmark.md#dates-on-memory-entries)).
+  The usage counts and limits still count only the entries' text. A date changes only when its
+  entry changes, and the block is frozen per conversation, so dates do not break the prompt
+  cache. `--no-memory-dates` on `bun run bench` and `bun run memory-bench` hides them for a
+  comparison (it sets `SKISHES_BENCH_MEMORY_DATES=0` on the benchmark's host). The updates set
+  with dates is the next check.
 - **Memory upkeep.** Let the agent, or a scheduled run that only proposes changes, merge
   duplicate entries and remove stale ones when a block nears its cap.
 - **Commentary handling.** When the only tool call after some text is a memory save, keep

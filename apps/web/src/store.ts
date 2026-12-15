@@ -585,7 +585,8 @@ export function openRoot(): void {
 /** Opens a thread. The agent's feed opens as the feed, not as a thread. */
 export function openThread(id: string, options: Pick<NavigateOptions, "historyState"> = {}): void {
   const thread = state.threads.find((t) => t.id === id);
-  const agentId = thread?.agentId ?? state.view.agentId;
+  // A conversation between two agents opens under the open agent when it is one of them.
+  const agentId = thread?.peerAgentId === state.view.agentId ? state.view.agentId : (thread?.agentId ?? state.view.agentId);
   navigate(
     thread?.source === "feed" ? feedView(agentId) : { agentId, page: { kind: "thread", threadId: id } },
     options,
@@ -706,7 +707,8 @@ export async function loadThread(id: string): Promise<void> {
     if (source === "feed") {
       set((current) => ({ feeds: { ...current.feeds, [agentId]: id } }));
       showView(feedView(agentId), { replace: true });
-    } else if (agentId !== view.agentId) {
+    } else if (agentId !== view.agentId && detail.thread.peerAgentId !== view.agentId) {
+      // A conversation between two agents stays under whichever of them is open.
       showView({ agentId, page: view.page }, { replace: true });
     }
   });

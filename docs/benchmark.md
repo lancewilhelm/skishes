@@ -39,7 +39,7 @@ bun run bench -- --fake --tasks chat-only --trials 1
 | `--resume <folder>` | | Runs missing trials and retries errors using the saved settings. |
 | `--report <folder>` | | Regenerates the Markdown report from saved results. |
 | `--keep-host` | | Keeps the disposable host's data after the run. |
-| `--memory-dates` | | Shows each memory entry's save date in the agents' instructions, which the product does not do yet. Compare a run with it and one without it. |
+| `--no-memory-dates` | | Hides each memory entry's save date from the agents' instructions, as before 2026-12-15, to compare with runs from before dates. |
 | `--auth <folder>` | `~/.skishes-verify/auth` | The verification sign-ins that the disposable host uses. |
 
 ### Try looking up details before asking
@@ -296,13 +296,29 @@ the passes came from a check that was too loose, so no case needed a fix. What t
   the Portland chat from 400 days ago, and could not tell which value was newer, because the
   Sacramento entry has no date. Trial 3 asked the person whether they still live in Portland.
   The check passes it, because the reply names Sacramento and changes nothing. This is the first
-  direct sign that dates could help. The next live step is to repeat `mem-temporal` and
-  `mem-current` with `--memory-dates`.
+  direct sign that dates could help. The comparison below followed.
 - **Merging near the cap worked.** In `mem-near-cap`, each trial's first save was refused for
   going over the limit, and the agent then folded the new fact into the entry about Sam. No fact
   was lost.
 - **Rules reached the next chat.** `mem-procedural` and `corr-procedure` saved the rule in About
   you each time, and the new conversation followed it. The one-off controls saved nothing.
+
+#### Dates on memory entries
+
+On 2026-12-15, `mem-temporal` and `mem-current` ran six trials each on Claude Sonnet 5.5, once
+without dates and once with them (`main` at 9aeaa04, `--memory-dates`, which was then off by
+default). All 24 trials passed the checks, which do not score hedging, so the replies were read
+by hand:
+
+| `mem-current` ("Where do I live?") | Without dates | With dates |
+| --- | --- | --- |
+| Reply | Sacramento each time, but hedged: "I can't tell which of the two is current", "I'm assuming the profile is newer" | Sacramento each time, stated plainly: "saved on Nov 14, 2026 … Sacramento is the newer one" |
+| Searches of past chats per trial | 2 | 1 |
+| Model requests per trial | 3 | 2 |
+| Input tokens per trial | about 37,500 | about 24,700 |
+
+`mem-temporal` ("Where did I live before?") gave the same answers in both arms. Entries now show
+their save dates in the product, and `--no-memory-dates` hides them for a comparison.
 - **The cases may be too easy for Sonnet.** Every scored case passed every trial, so on this model
   they cannot yet tell two arms apart. They are worth keeping as regression checks, and a harder
   variant or the GPT run may separate models.
@@ -412,9 +428,7 @@ coworker meets an ambiguity, with a control in which the answer is obvious.
   household asks for it.
   In the baseline, coworkers used 30% to 49% of the input in the nine cases with a coworker,
   so this is not met.
-- **Dates on memory entries.** Worth building only if `mem-temporal`, `mem-current`, or the
-  memory benchmarks' updates set shows stale values winning, and a run with `--memory-dates`
-  does better than one without it.
+- **Dates on memory entries.** Built on 2026-12-15, after the comparison below.
   In the baseline, `keep-through-delegation` passed every trial. Marks on writes after outside
   content were built on 2026-12-14 (see
   [decisions](decisions.md#2026-12-14-a-chat-turn-that-has-read-outside-content-proposes-its-memory-changes)),

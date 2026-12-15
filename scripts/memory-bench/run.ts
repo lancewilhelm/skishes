@@ -48,7 +48,7 @@ const { values, positionals } = parseArgs({
     "notes-per-message": { type: "string", default: "2" },
     "no-updates": { type: "boolean", default: false },
     size: { type: "string", default: "120" },
-    "memory-dates": { type: "boolean", default: false },
+    "no-memory-dates": { type: "boolean", default: false },
   },
 });
 
@@ -139,10 +139,10 @@ const log = (line: string) => {
   console.log(line);
   appendFileSync(join(out, "log.txt"), `${line}\n`);
 };
-// The dates arm shows each memory entry's save date in the instructions. The in-process host reads
-// this when it starts.
-const memoryDates = values["memory-dates"] === true;
-if (memoryDates) process.env.SKISHES_BENCH_MEMORY_DATES = "1";
+// Memory entries show their save dates, as in the product. --no-memory-dates hides them, to compare
+// with runs from before dates. The in-process host reads this when it starts.
+const memoryDates = values["no-memory-dates"] !== true;
+if (!memoryDates) process.env.SKISHES_BENCH_MEMORY_DATES = "0";
 const bench = await startBench(join(out, "home"), judgeModel, provider, log, judgeProvider);
 const meta = { suite, label, provider, model, effort, judgeProvider, judgeModel, memoryDates, startedAt: new Date().toISOString() };
 log(`Results: ${out}`);

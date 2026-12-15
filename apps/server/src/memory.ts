@@ -94,9 +94,10 @@ export interface MemoryBackend {
 
 export interface MemoryServiceOptions {
   /**
-   * Shows each entry's save date in the prompt block, as "(saved 2026-12-03)". Only the
-   * benchmarks turn this on (`SKISHES_BENCH_MEMORY_DATES=1`), to measure whether dates help
-   * before the product shows them. See docs/memory.md.
+   * Shows each entry's save date in the prompt block, as "(saved 2026-12-03)", so that the model
+   * can tell a saved fact from an older one that it finds in past chats. On unless set to false.
+   * Only the benchmarks turn it off (`SKISHES_BENCH_MEMORY_DATES=0`), to compare runs without
+   * dates. See docs/memory.md.
    */
   dates?: boolean;
 }
@@ -168,7 +169,7 @@ export class MemoryService implements MemoryBackend {
       const lines = entries.map((entry) =>
         entry.flaggedReason
           ? "- [Withheld by Skishes: this memory entry was flagged for possible prompt injection.]"
-          : this.options.dates
+          : this.options.dates !== false
             ? `- ${entry.text} (saved ${localDate(entry.updatedAt)})`
             : `- ${entry.text}`,
       );

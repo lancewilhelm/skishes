@@ -248,6 +248,17 @@ describe("avatar gestures", () => {
     expect(gesturesFromEvent({ type: "message.completed", message: sent }, threads)).toEqual([]);
   });
 
+  test("in a conversation between two agents, the agent that did not send receives, and the answering one works", () => {
+    const pair = thread({ source: "agent", agentId: "paper", peerAgentId: "mail" });
+    const fromOwner = message({ role: "user", fromAgentId: "paper" });
+    expect(gesturesFromEvent({ type: "message.created", message: fromOwner }, [pair])).toEqual([
+      ["paper", "sending"], ["mail", "receiving"],
+    ]);
+    const running = { ...pair, status: "running" as const, runningSince: NOW - 1000, answeringAgentId: "mail" };
+    expect(agentMood("mail", [running], {}, NOW)).toBe("thinking");
+    expect(agentMood("paper", [running], {}, NOW)).toBe("idle");
+  });
+
   test("distinguishes saved memory and task starts from proposals and task edits", () => {
     const memory = { type: "memories.changed", agentId: "paper" } as const;
     const task = { type: "tasks.changed", agentId: "mail" } as const;
