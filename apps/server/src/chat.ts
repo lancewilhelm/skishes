@@ -33,7 +33,7 @@ import type { EventBus } from "./bus.ts";
 import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { HarnessAdapter, HarnessEvent, SteeringInput, TurnOutcome } from "./harness/types.ts";
-import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
+import { markOutsideContent, type OutsideContent, type RunContext, type RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { PendingRequestService } from "./requests.ts";
 import type { SkishesTools } from "./skishes-tools.ts";
@@ -1441,6 +1441,7 @@ export class ChatService {
       ...(withHistory ? { inputWithHistory: withHistory } : {}),
       ...(seedHistory ? { seedHistory } : {}),
       imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
+      hasAttachments: pendingAttachments.length > 0,
       message: assistantMessage,
       // Only an answer to the person's own typed message takes their steering.
       steerable: trigger === "chat" && !options.delegation && !options.voiceCallId,
@@ -1542,6 +1543,8 @@ export class ChatService {
     inputWithHistory?: string;
     seedHistory?: readonly unknown[];
     imageIds: string[];
+    /** Whether the person attached files to the message, which count as outside content. */
+    hasAttachments: boolean;
     message: Message;
     /** Whether the person's steering messages may join this turn. */
     steerable: boolean;
@@ -1614,6 +1617,7 @@ export class ChatService {
       taskId: input.taskId,
       signal: input.signal,
       ...input.surface,
+      outsideContent: new Set<OutsideContent>(input.hasAttachments ? ["attachment"] : []),
     };
     const partMeta = (now: number): StoredMessageMeta => ({
       durationMs: Math.max(0, now - message.createdAt),
@@ -1625,6 +1629,7 @@ export class ChatService {
     const takeSteering = (): SteeringInput[] => {
       if (!input.steerable || input.signal.aborted) return [];
       const taken = this.takeSteeringFollowUps(threadId);
+      if (taken.some((followUp) => followUp.attachmentIds.length > 0)) markOutsideContent(run, "attachment");
       const saved = taken.flatMap((followUp) => {
         try {
           return [this.steeringMessage(threadId, followUp)];

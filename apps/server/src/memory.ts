@@ -288,8 +288,9 @@ export class MemoryService implements MemoryBackend {
 
   /**
    * Executes one call to Skishes' `memory` MCP tool.
-   * Trust is enforced strictly from `run.trigger`: scheduled runs can only create proposals,
-   * never modify active memory directly.
+   * Trust is enforced from the run, not from the model's judgment: scheduled runs, turns that
+   * another agent started, and turns that have read outside content (see `RunContext.outsideContent`)
+   * can only create proposals, never modify active memory directly.
    */
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown> {
     const snapshot = this.getSnapshot(run.agentId, run.personId);
@@ -332,8 +333,10 @@ export class MemoryService implements MemoryBackend {
       target = findMatchingEntry(snapshot.active.filter((e) => e.block === block), match);
     }
 
-    // Scheduled and inter-agent delegated runs create proposals for review rather than mutating memory silently.
-    if (run.trigger === "schedule" || run.trigger === "agent") {
+    // Scheduled runs, inter-agent delegated runs, and turns that read outside content create
+    // proposals for review rather than mutating memory silently.
+    const outside = [...(run.outsideContent ?? [])];
+    if (run.trigger === "schedule" || run.trigger === "agent" || outside.length > 0) {
       const source: MemorySource =
         run.trigger === "schedule"
           ? {
@@ -361,7 +364,9 @@ export class MemoryService implements MemoryBackend {
       this.notifyChanged(run.personId, run.agentId, run.threadId, "proposed");
       return {
         status: "proposed",
-        message: "Saved as a memory proposal for the person to review.",
+        message: run.trigger === "chat"
+          ? `Saved as a memory proposal, because this turn read outside content (${outside.join(", ")}). The person approves or rejects it below your answer, so tell them that it waits for them.`
+          : "Saved as a memory proposal for the person to review.",
         proposal: {
           id: proposal.id,
           block: proposal.block,

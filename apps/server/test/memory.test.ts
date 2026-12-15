@@ -7,6 +7,7 @@ import { createApp } from "../src/app.ts";
 import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { blockCharCount, scanMemoryText } from "../src/memory.ts";
+import { outsideContentOf } from "../src/skishes-tools.ts";
 
 const { apps, start: startHost } = testHosts();
 
@@ -270,6 +271,67 @@ describe("Native memory tool and scheduled-run proposals", () => {
     const afterDetail = await client.getThread(ran.thread!.id);
     expect(afterDetail.thread.pendingProposals).toBeUndefined();
     expect(afterDetail.proposals).toEqual([]);
+  });
+});
+
+describe("Memory changes after outside content", () => {
+  test("a chat turn that read outside content proposes its memory changes, and the next turn saves directly", async () => {
+    const harness = new GateHarness("codex", "ChatGPT");
+    const { app, client } = start(harness);
+    await client.createMemory("default", { block: "profile", text: "Pays bills by card." });
+    const thread = await client.createThread({ agentId: "default" });
+
+    // The loop records a web read this way after web_search, and Skishes' own tools, such as
+    // gmail_search, record theirs when they return.
+    const reading = await harness.send(client, thread.id, "What does my bank's page say?");
+    reading.skishesTools!.markOutsideContent!("web");
+    const added = await callTool(reading, "memory", { action: "add", block: "profile", text: "Prefers wire transfers." });
+    expect(added.data).toMatchObject({ status: "proposed", proposal: { action: "add", text: "Prefers wire transfers." } });
+    expect(added.data.message).toContain("(web)");
+    const replaced = await callTool(reading, "memory", { action: "replace", block: "profile", match: "card", text: "Pays bills by wire." });
+    expect(replaced.data.status).toBe("proposed");
+    const removed = await callTool(reading, "memory", { action: "remove", block: "profile", match: "card" });
+    expect(removed.data.status).toBe("proposed");
+    harness.release();
+    await app.chat.idle();
+
+    // Nothing changed, and the proposals wait under the answer in the person's own chat.
+    const afterReading = await client.getAgentMemory("default");
+    expect(afterReading.active.map((entry) => entry.text)).toEqual(["Pays bills by card."]);
+    expect(afterReading.proposed).toHaveLength(3);
+    const detail = await client.getThread(thread.id);
+    expect(detail.proposals?.map((proposal) => proposal.proposedAction)).toEqual(["add", "replace", "remove"]);
+    expect(detail.proposals?.every((proposal) => proposal.source.kind === "thread" && proposal.source.threadId === thread.id)).toBe(true);
+
+    // The next turn read nothing from outside, so the person's own request saves at once.
+    const asking = await harness.send(client, thread.id, "Remember that I prefer aisle seats.");
+    const direct = await callTool(asking, "memory", { action: "add", block: "profile", text: "Prefers aisle seats." });
+    expect(direct.data.status).toBe("saved");
+    harness.release();
+    await app.chat.idle();
+
+    // A file that the person attaches is outside content too: someone else usually wrote it.
+    const upload = await client.uploadAttachment(thread.id, new Blob(["Statement: wire transfers only."], { type: "text/plain" }), "statement.txt");
+    const attached = harness.nextTurn();
+    await client.sendMessage(thread.id, "Here's my statement.", [upload.id]);
+    const withFile = await attached;
+    const fromFile = await callTool(withFile, "memory", { action: "add", block: "profile", text: "Bank wants wire transfers only." });
+    expect(fromFile.data.status).toBe("proposed");
+    expect(fromFile.data.message).toContain("(attachment)");
+    harness.release();
+    await app.chat.idle();
+    expect((await client.getAgentMemory("default")).active.map((entry) => entry.text)).toEqual(["Pays bills by card.", "Prefers aisle seats."]);
+  });
+
+  test("counts email, calendar events, web pages, MCP results, and other agents as outside content, and not the person's own chats", () => {
+    expect(["gmail_search", "gmail_get_message", "gmail_get_thread"].map(outsideContentOf)).toEqual(["email", "email", "email"]);
+    expect(["calendar_list_events", "calendar_get_event"].map(outsideContentOf)).toEqual(["calendar", "calendar"]);
+    expect(outsideContentOf("computer")).toBe("web");
+    expect(outsideContentOf("mcp_remote_notion_search")).toBe("mcp");
+    expect(["message_agent", "fleet_read_thread", "fleet_search_conversations", "fleet_get_memory"].map(outsideContentOf)).toEqual(["agent", "agent", "agent", "agent"]);
+    for (const own of ["conversation_search", "read_thread", "memory", "calendar_create_event", "gmail_send_message", "list_scheduled_tasks"]) {
+      expect(outsideContentOf(own)).toBeNull();
+    }
   });
 });
 
