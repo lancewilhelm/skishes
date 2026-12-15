@@ -677,6 +677,7 @@ textarea:focus-visible {
 }
 
 .view-tabs {
+  position: relative;
   display: inline-flex;
   flex-shrink: 0;
   padding: 2px;
@@ -685,10 +686,15 @@ textarea:focus-visible {
   background: var(--surface);
 }
 
-.view-tabs button {
+.view-tabs button,
+.view-tabs-highlight span {
   padding: 3px 12px;
   border-radius: 999px;
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.view-tabs button {
   color: var(--muted);
 }
 
@@ -696,9 +702,24 @@ textarea:focus-visible {
   color: var(--text);
 }
 
-.view-tabs button.selected {
+/* The accent pill and the selected label, clipped to the selected tab (see ViewTabs). */
+.view-tabs-highlight {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  padding: 2px;
+  border-radius: 999px;
   background: var(--accent);
   color: var(--accent-text);
+  pointer-events: none;
+  clip-path: inset(50%);
+  transition: clip-path 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-tabs-highlight {
+    transition: none;
+  }
 }
 
 /* An open app's Chat, Source, and History buttons. */
@@ -4893,7 +4914,8 @@ dl.access-rows dd {
     min-width: 0;
   }
 
-  .view-tabs button {
+  .view-tabs button,
+  .view-tabs-highlight span {
     padding: 3px 8px;
   }
 
@@ -5149,6 +5171,12 @@ dl.access-rows dd {
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.memory-entry-source {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .memory-flag-note {

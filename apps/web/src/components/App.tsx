@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { usePhoneLayout } from "../hooks.ts";
 import {
   activateRestoredCopy,
@@ -125,6 +125,75 @@ const AGENT_TABS = [
 ] as const;
 
 /**
+ * The agent's Feed, Threads, and Pages tabs. The highlight is one layer that holds the
+ * accent pill and a second copy of the labels in the selected color. A clip-path cut to
+ * the selected tab shows only that part of the layer, so when the clip-path slides to
+ * another tab, the pill and the label color move together. The highlight jumps instead
+ * of sliding on the first render and when the bar changes size.
+ */
+function ViewTabs({ label, agentId, selected }: {
+  label: string;
+  agentId: string;
+  selected: (typeof AGENT_TABS)[number]["kind"];
+}) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const highlightRef = useRef<HTMLDivElement>(null);
+  const placedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const highlight = highlightRef.current;
+    if (!bar || !highlight) return;
+    const place = (slide: boolean) => {
+      const tab = bar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!tab) return;
+      // The layer covers the whole bar, so its box is the frame for the clip. Bounding
+      // boxes keep fractions of a pixel, which offsetLeft and offsetWidth round away.
+      const frame = highlight.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      const top = box.top - frame.top;
+      const left = box.left - frame.left;
+      const right = frame.right - box.right;
+      const bottom = frame.bottom - box.bottom;
+      if (!slide) highlight.style.transition = "none";
+      highlight.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round 999px)`;
+      if (!slide) {
+        void highlight.offsetWidth; // Apply the jump before the transition comes back.
+        highlight.style.transition = "";
+      }
+    };
+    place(placedRef.current);
+    placedRef.current = true;
+    let first = true;
+    const observer = new ResizeObserver(() => {
+      if (first) first = false; // ResizeObserver reports the starting size once.
+      else place(false);
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [selected]);
+
+  return (
+    <div className="view-tabs" role="tablist" aria-label={label} ref={barRef}>
+      {AGENT_TABS.map((tab) => (
+        <button
+          key={tab.kind}
+          type="button"
+          role="tab"
+          aria-selected={selected === tab.kind}
+          onClick={() => openAgent(agentId, { kind: tab.kind })}
+        >
+          {tab.label}
+        </button>
+      ))}
+      <div className="view-tabs-highlight" aria-hidden="true" ref={highlightRef}>
+        {AGENT_TABS.map((tab) => <span key={tab.kind}>{tab.label}</span>)}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The bar above the open page. The feed, the Threads tab, and the Pages tab show the agent
  * with its Feed, Threads, and Pages tabs. A thread shows its title and a way back to the
  * agent. An open app shows its name, a way back to the Pages tab, and its Chat, Source, and
@@ -176,20 +245,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
               </button>
             ) : name}
           </h1>
-          <div className="view-tabs" role="tablist" aria-label={name}>
-            {AGENT_TABS.map((tab) => (
-              <button
-                key={tab.kind}
-                type="button"
-                role="tab"
-                aria-selected={page.kind === tab.kind}
-                className={page.kind === tab.kind ? "selected" : undefined}
-                onClick={() => openAgent(view.agentId, { kind: tab.kind })}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <ViewTabs label={name} agentId={view.agentId} selected={page.kind} />
           {localVoice && <div className="view-head-call" ref={page.kind === "feed" ? callSlot : undefined} />}
         </div>
       </header>
