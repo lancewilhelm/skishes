@@ -100,8 +100,11 @@ message, so a natural question such as "what degree did I graduate with" found n
    cannot change memory directly. Neither can a chat turn whose change repeats outside content,
    such as an email, that its conversation read. Their changes become proposals, and the person
    approves, edits, or rejects them on a card under the answer, or under the run's card in the
-   feed. Skishes enforces this in the tool, based on the run and the conversation's history, not
-   on the model's judgment. See [Outside content](#outside-content).
+   feed. When the answer went to a Discord or Slack bot, or the run's result did, the bot shows a
+   card with **Approve** and **Reject** too, and answering in either place settles both. See
+   [Approvals and scheduled results](agents.md#approvals-and-scheduled-results). Skishes enforces
+   this in the tool, based on the run and the conversation's history, not on the model's
+   judgment. See [Outside content](#outside-content).
 4. **People edit directly** in the agent's memory view in the web app, or with
    `skishes memory`.
 5. **Entries are checked before they reach the instructions.** Like Hermes, Skishes scans
@@ -213,7 +216,8 @@ These do not count as outside content:
   facts found there unless the person confirms them.
 - **What a terminal command fetches.** Skishes does not see inside the agent's commands.
 
-Why the record lasts for the conversation, and why it decides by the save's text, is in the
+The card sits under the answer, in the web app and on a Discord or Slack bot, so approving it
+is one tap. Why the record lasts for the conversation, and why it decides by the save's text, is in the
 [2026-12-15 decision](decisions.md#2026-12-15-outside-content-marks-a-conversation-and-memory-saves-that-repeat-it-become-proposals).
 
 ## Storage
@@ -260,6 +264,8 @@ This section records where memory work stands as of 2026-12-10. The measurements
 - Outside content marks the whole conversation, and only saves that repeat it become proposals
   (2026-12-15). A copy of an email's account number now waits in any later turn, after a
   restart, and after compaction, while the person's own preferences save at once.
+- Memory cards on Discord and Slack (2026-12-15). A proposal from a bot conversation, or from a
+  scheduled run whose result goes to a bot, shows a card there with Approve and Reject.
 - `conversation_search` matches any word with stemming (2026-12-08). On a 60-question
   LongMemEval-S sample with gpt-6.1-terra, recall went from 73% to 83%.
 - A memory policy in the built-in instructions (2026-12-08). Agents now save lasting facts

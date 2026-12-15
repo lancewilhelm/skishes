@@ -21,6 +21,9 @@ export interface Posted extends MessageRef {
   next: ReplyTarget;
 }
 
+/** What an Approve or Reject button answers: a pending request, or a memory proposal. */
+export type DecisionSubject = "request" | "memory";
+
 export interface InboundFile {
   name: string;
   mimeType: string | null;
@@ -57,12 +60,16 @@ export type InboundEvent =
       respond(text: string): Promise<void>;
     }
   | {
-      /** The person pressed Approve or Reject on an approval card. */
+      /** The person pressed Approve or Reject on an approval card or a memory card. */
       kind: "decision";
       id: string;
       userId: string;
+      subject: DecisionSubject;
+      /** The pending request's ID, or the memory proposal's ID. */
       requestId: string;
       approve: boolean;
+      /** The card that the person pressed, when the platform says which one it was. */
+      message: MessageRef | null;
       /** Tells the platform that the press was received. */
       acknowledge(): Promise<void>;
     };
@@ -85,8 +92,8 @@ export interface MessagingAdapter {
   /** Closes the socket. The adapter does not reconnect after this. */
   stop(): void;
   post(target: ReplyTarget, text: string): Promise<Posted>;
-  /** Posts an approval card with Approve and Reject buttons for a pending request. */
-  postApproval(target: ReplyTarget, text: string, requestId: string): Promise<Posted>;
+  /** Posts a card with Approve and Reject buttons for a pending request or a memory proposal. */
+  postApproval(target: ReplyTarget, text: string, requestId: string, subject?: DecisionSubject): Promise<Posted>;
   /** Replaces a post's text and removes its buttons. */
   edit(message: MessageRef, text: string): Promise<void>;
   /** The person's direct message with the bot. */

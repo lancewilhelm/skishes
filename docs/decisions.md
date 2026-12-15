@@ -33,6 +33,34 @@ doesn't touch gets no comment. Agents also save preferences as facts about the p
 - **Not yet checked.** About a third of the trials where the person didn't ask still get no note on
   Sonnet, and GPT was not run for this change.
 
+## 2026-12-15. Show memory proposals on Discord and Slack, one card for each
+
+**A memory proposal from a bot conversation, or from a scheduled run whose result goes to a bot,
+now shows a card on the bot with Approve and Reject.** Before, proposals showed only in the web
+app, so someone who chats through a bot had to open Skishes to answer them. Proposals also come
+from chat turns that save something from an email, so they can appear in bot conversations.
+
+- **The approval card path, reused.** The cards use the same buttons, link check, and edits as
+  approval cards. Only the linked account can press them, and answering on the bot or in the
+  web app settles both. The bot's card changes to "Saved" or "Not saved".
+- **One card for each proposal, not a grouped card.** A grouped card would need a pair of
+  buttons for each entry, and Discord allows five rows of five buttons. It would also need to
+  show which entries are answered. Separate cards match the web app, read clearly, and change
+  one at a time. One answer shows at most five cards, and a line after them says how many more
+  wait in Skishes, so that a runaway run cannot fill the conversation.
+- **After the answer, not during it.** The cards follow the finished answer, because the
+  proposal belongs with what the agent said, and a long answer would otherwise split around it.
+- **Short text.** Each quoted text is cut to 700 characters, so that a replacement with both
+  texts stays inside Discord's 2,000 characters. Editing before saving stays in the web app.
+- **Cards survive a restart.** Skishes forgets its list of posted cards when the host restarts,
+  but proposals stay. A press on an older card still answers the proposal and changes that card.
+- **Where the answer went.** A card goes to the bot only when the bot showed the answer or the
+  scheduled result. A proposal from a turn in the web app, or from a quiet scheduled run that
+  sends no result, shows only in the web app. Turns that another agent started run in the shared
+  thread of the two agents, which no bot shows.
+- **No new traffic.** The card is one more message in the person's own bot conversation, over
+  the bot's existing connection.
+
 ## 2026-12-15. Show each memory entry's save date
 
 **Each memory entry in the instructions now ends with the date it was last saved, as

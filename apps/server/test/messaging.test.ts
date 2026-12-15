@@ -36,6 +36,35 @@ class ApprovingHarness extends FakeHarness {
   }
 }
 
+/**
+ * A turn that reads an email, so that its memory changes become proposals, and then calls the
+ * memory tool once for each line of the message that starts with "remember ".
+ */
+class ProposingHarness extends FakeHarness {
+  override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    const tools = request.skishesTools;
+    if (!tools) return { status: "failed", error: "The test harness got no Skishes tools." };
+    // These tests are about the cards, not about which saves become proposals, so the memory calls
+    // run as a turn that another agent started, which always proposes. Its proposals carry the same
+    // thread source as a chat turn's.
+    const trigger = tools.run.trigger;
+    if (trigger !== "schedule") tools.run.trigger = "agent";
+    try {
+      for (const line of request.input.split("\n")) {
+        const call = /^remember (\{.*\})$/.exec(line.trim())?.[1];
+        if (call) await tools.call("memory", JSON.parse(call));
+      }
+    } finally {
+      tools.run.trigger = trigger;
+    }
+    return super.runTurn(request);
+  }
+}
+
+function remember(input: Record<string, unknown>): string {
+  return `remember ${JSON.stringify(input)}`;
+}
+
 /** A turn whose answer is longer than one Discord message. */
 class LongHarness extends FakeHarness {
   static readonly TEXT = Array.from({ length: 90 }, (_, i) => `Line ${i + 1} of a long answer that keeps going.`).join("\n");
@@ -338,6 +367,154 @@ describe("approvals in a bot conversation", () => {
     await ctx.slack.waitFor(() =>
       ctx.slack.botMessages().find((m) => m.thread_ts === top.ts && m.text.startsWith("The request was rejected.")),
     );
+  });
+});
+
+describe("memory proposals in a bot conversation", () => {
+  test("a card follows the answer, Approve on Discord saves the entry, and Reject leaves memory unchanged", async () => {
+    const ctx = start(new ProposingHarness({ delayMs: 10 }));
+    await linkDiscord(ctx);
+    await ctx.client.createMemory("default", { block: "profile", text: "Lives in Portland." });
+
+    const question = ctx.discord.sendDm(
+      PERSON,
+      [
+        "check my email",
+        remember({ action: "add", block: "profile", text: "Prefers aisle seats." }),
+        remember({ action: "replace", block: "profile", match: "Portland", text: "Lives in Sacramento." }),
+      ].join("\n"),
+    );
+    await finishedDiscordReply(ctx.discord, question.id);
+    const cards = await ctx.discord.waitFor(() => {
+      const found = ctx.discord.botMessages().filter((m) => m.content.startsWith("**Memory proposal"));
+      return found.length === 2 ? found : null;
+    });
+    const [add, replace] = cards as [(typeof cards)[number], (typeof cards)[number]];
+    // The cards come after the answer, in reply to the person's message, as approval cards do.
+    expect(ctx.discord.botMessages().indexOf(add)).toBeGreaterThan(
+      ctx.discord.botMessages().findIndex((m) => m.message_reference?.message_id === question.id),
+    );
+    expect(add.message_reference?.message_id).toBe(question.id);
+    expect(add.content).toBe("**Memory proposal · Add to About you**\n> Prefers aisle seats.");
+    expect(replace.content).toBe(
+      "**Memory proposal · Replace in About you**\n> Lives in Sacramento.\nReplaces:\n> Lives in Portland.",
+    );
+
+    const before = await ctx.client.getAgentMemory("default");
+    expect(before.proposed).toHaveLength(2);
+    const addId = before.proposed.find((p) => p.text === "Prefers aisle seats.")!.id;
+    const replaceId = before.proposed.find((p) => p.text === "Lives in Sacramento.")!.id;
+    expect((add.components[0] as { components: Array<{ custom_id: string }> }).components.map((b) => b.custom_id)).toEqual([
+      `skishes:memory:approve:${addId}`,
+      `skishes:memory:reject:${addId}`,
+    ]);
+
+    // Someone else's press does nothing.
+    ctx.discord.pressButton(STRANGER, add.id, `skishes:memory:approve:${addId}`);
+    await Bun.sleep(150);
+    expect((await ctx.client.getAgentMemory("default")).proposed).toHaveLength(2);
+
+    ctx.discord.pressButton(PERSON, add.id, `skishes:memory:approve:${addId}`);
+    await ctx.discord.waitFor(() => add.content.startsWith("Saved") && add.components.length === 0);
+    expect(add.content).toBe("Saved · Add to About you\n> Prefers aisle seats.");
+
+    ctx.discord.pressButton(PERSON, replace.id, `skishes:memory:reject:${replaceId}`);
+    await ctx.discord.waitFor(() => replace.content.startsWith("Not saved") && replace.components.length === 0);
+    expect(replace.content).toBe("Not saved · Replace in About you\n> Lives in Sacramento.");
+
+    const after = await ctx.client.getAgentMemory("default");
+    expect(after.proposed).toEqual([]);
+    expect(after.active.map((e) => e.text).sort()).toEqual(["Lives in Portland.", "Prefers aisle seats."]);
+
+    // A second press on an answered card changes nothing.
+    ctx.discord.pressButton(PERSON, add.id, `skishes:memory:reject:${addId}`);
+    await Bun.sleep(150);
+    expect((await ctx.client.getAgentMemory("default")).active).toHaveLength(2);
+  });
+
+  test("answering in the web app changes the Slack card, with the edited text", async () => {
+    const ctx = start(new ProposingHarness({ delayMs: 10 }));
+    await linkSlack(ctx);
+    const top = ctx.slack.sendDm(
+      PERSON,
+      [
+        "check my email",
+        remember({ action: "add", block: "notes", text: "The gate code is 4512." }),
+        remember({ action: "add", block: "profile", text: "Likes window seats." }),
+      ].join("\n"),
+    );
+    const cards = await ctx.slack.waitFor(() => {
+      const found = ctx.slack.botMessages().filter((m) => m.text.startsWith("**Memory proposal"));
+      return found.length === 2 ? found : null;
+    });
+    const [notes, profile] = cards as [(typeof cards)[number], (typeof cards)[number]];
+    expect(notes.thread_ts).toBe(top.ts);
+    expect(notes.text).toBe("**Memory proposal · Add to Skish notes**\n> The gate code is 4512.");
+    expect(JSON.stringify(notes.blocks)).toContain("skishes_memory_approve");
+
+    const { proposed } = await ctx.client.getAgentMemory("default");
+    const notesId = proposed.find((p) => p.block === "notes")!.id;
+    const profileId = proposed.find((p) => p.block === "profile")!.id;
+
+    ctx.slack.pressButton(STRANGER, notes.ts, "skishes_memory_approve", notesId);
+    await Bun.sleep(150);
+    expect((await ctx.client.getAgentMemory("default")).proposed).toHaveLength(2);
+
+    await ctx.client.approveMemory(notesId, { text: "The side gate code is 4512." });
+    await ctx.slack.waitFor(() => notes.text.startsWith("Saved"));
+    expect(notes.text).toBe("Saved · Add to Skish notes\n> The side gate code is 4512.");
+    expect(JSON.stringify(notes.blocks)).not.toContain("skishes_memory_approve");
+
+    await ctx.client.rejectMemory(profileId);
+    await ctx.slack.waitFor(() => profile.text.startsWith("Not saved"));
+    expect((await ctx.client.getAgentMemory("default")).active.map((e) => e.text)).toEqual(["The side gate code is 4512."]);
+  });
+
+  test("a scheduled run's proposal follows its result, and a card for a large change fits Discord", async () => {
+    const ctx = start(new ProposingHarness({ delayMs: 10 }));
+    const created = await linkDiscord(ctx);
+    await ctx.client.updateConnection(created.id, { deliverScheduled: true });
+    const long = `Notes from the inbox: ${"a long line of detail. ".repeat(80)}`.slice(0, 1990);
+    await ctx.client.createMemory("default", { block: "notes", text: long });
+    const task = await ctx.client.createScheduledTask("default", {
+      name: "Inbox sweep",
+      prompt: remember({ action: "replace", block: "notes", match: "Notes from the inbox", text: `${long.slice(0, 1980)} Updated.` }),
+      schedule: { type: "daily", timeOfDay: "05:30" },
+    });
+    await ctx.client.runScheduledTask(task.id);
+    const card = await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.startsWith("**Memory proposal")));
+    const result = ctx.discord.botMessages().find((m) => m.content.includes("Inbox sweep"))!;
+    expect(ctx.discord.botMessages().indexOf(card)).toBeGreaterThan(ctx.discord.botMessages().indexOf(result));
+    expect(card.channel_id).toBe(ctx.discord.dmChannelFor(PERSON));
+    expect(card.content.startsWith("**Memory proposal · Replace in Skish notes**\n> Notes from the inbox")).toBe(true);
+    expect(card.content).toContain("…\nReplaces:\n> Notes from the inbox");
+    expect(card.content.length).toBeLessThanOrEqual(2000);
+
+    // A reply to the card continues the run's thread.
+    const reply = ctx.discord.sendDm(PERSON, "why that change?", { replyTo: card.id });
+    await finishedDiscordReply(ctx.discord, reply.id);
+    const all = await threads(ctx.client);
+    expect(all.map((t) => t.source)).toEqual(["schedule"]);
+  });
+
+  test("one answer shows at most five cards, and a card from before a restart still works", async () => {
+    const ctx = start(new ProposingHarness({ delayMs: 10 }));
+    await linkDiscord(ctx);
+    const lines = Array.from({ length: 7 }, (_, i) => remember({ action: "add", block: "notes", text: `Fact number ${i + 1}.` }));
+    const question = ctx.discord.sendDm(PERSON, ["check my email", ...lines].join("\n"));
+    await finishedDiscordReply(ctx.discord, question.id);
+    const more = await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.includes("more memory")));
+    expect(more.content).toBe("2 more memory proposals wait for you in Skishes.");
+    expect(ctx.discord.botMessages().filter((m) => m.content.startsWith("**Memory proposal"))).toHaveLength(5);
+
+    // The host no longer tracks a card that it posted before a restart. A press still answers the
+    // proposal and changes the card that the person pressed.
+    const linked = ctx.discord.botMessages().find((m) => m.content.startsWith("Linked."))!;
+    const untracked = (await ctx.client.getAgentMemory("default")).proposed.find((p) => p.text === "Fact number 7.")!;
+    ctx.discord.pressButton(PERSON, linked.id, `skishes:memory:approve:${untracked.id}`);
+    await ctx.discord.waitFor(() => linked.content.startsWith("Saved"));
+    expect(linked.content).toBe("Saved · Add to Skish notes\n> Fact number 7.");
+    expect((await ctx.client.getAgentMemory("default")).active.map((e) => e.text)).toEqual(["Fact number 7."]);
   });
 });
 
