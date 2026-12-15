@@ -1,5 +1,6 @@
 import { VERSION } from "../config.ts";
 import {
+  type DecisionSubject,
   FatalConnectionError,
   type FetchLike,
   type InboundFile,
@@ -59,15 +60,17 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
     return this.send(target, { content: text });
   }
 
-  async postApproval(target: ReplyTarget, text: string, requestId: string): Promise<Posted> {
+  async postApproval(target: ReplyTarget, text: string, requestId: string, subject: DecisionSubject = "request"): Promise<Posted> {
+    // A memory card's buttons name their subject, so that its ID is never taken for a request's.
+    const prefix = subject === "memory" ? "skishes:memory" : "skishes";
     return this.send(target, {
       content: text,
       components: [
         {
           type: 1,
           components: [
-            { type: 2, style: 3, label: "Approve", custom_id: `skishes:approve:${requestId}` },
-            { type: 2, style: 4, label: "Reject", custom_id: `skishes:reject:${requestId}` },
+            { type: 2, style: 3, label: "Approve", custom_id: `${prefix}:approve:${requestId}` },
+            { type: 2, style: 4, label: "Reject", custom_id: `${prefix}:reject:${requestId}` },
           ],
         },
       ],
@@ -267,14 +270,18 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
       });
       return;
     }
-    const match = data.type === 3 ? /^(?:skishes|staf):(approve|reject):(.+)$/.exec(String(data.data?.custom_id ?? "")) : null;
+    const match = data.type === 3
+      ? /^(?:skishes:(memory):|(?:skishes|staf):)(approve|reject):(.+)$/.exec(String(data.data?.custom_id ?? ""))
+      : null;
     if (!match) return;
     this.listener?.event({
       kind: "decision",
       id: `interaction:${data.id}`,
       userId,
-      requestId: match[2]!,
-      approve: match[1] === "approve",
+      subject: match[1] ? "memory" : "request",
+      requestId: match[3]!,
+      approve: match[2] === "approve",
+      message: data.message?.id ? { channelId: String(data.message.channel_id ?? data.channel_id), messageId: String(data.message.id) } : null,
       // Acknowledge without changing the message. Skishes edits the card when the request settles.
       acknowledge: () => callback({ type: 6 }),
     });

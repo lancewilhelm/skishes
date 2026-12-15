@@ -1004,6 +1004,11 @@ point the host runs as a service on the owner's MacBook or Linux box.
      platform's limit. Inbound images and files become attachments.
    - Approval cards in a bot conversation have **Approve** and **Reject** buttons and also
      appear in the web app. Answering in either place settles both.
+   - Memory proposals from a bot's answer, or from a scheduled run whose result goes to the
+     bot, follow it as cards with **Approve** and **Reject**: one card for each proposal, at
+     most five for one answer. A card names the block and the action and quotes the text, cut
+     to fit Discord's 2,000 characters. Answering in either place settles both, and the card
+     changes to "Saved" or "Not saved". Editing the text before saving needs the web app.
    - **Send scheduled task results** delivers the agent's finished scheduled tasks to the
      bot's direct message. It is off by default. If a reply arrives before the platform
      confirms the post, Skishes waits for the message ID so the reply continues the run.

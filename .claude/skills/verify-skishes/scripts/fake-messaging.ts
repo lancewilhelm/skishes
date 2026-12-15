@@ -3,7 +3,7 @@
 // skishes-verify.sh calls it; see features/messaging.md.
 //
 //   fake-messaging.ts serve --discord-port <n> --slack-port <n>
-//   fake-messaging.ts dm <discord|slack> <text> [--as <user>] [--reply-to <message id>] [--thread <ts>]
+//   fake-messaging.ts dm <discord|slack> <text> [--as <user>] [--reply-to <message id>] [--thread <ts>] [--file <path>, Discord only]
 //   fake-messaging.ts command discord <name> [--as <user>]
 //   fake-messaging.ts press <discord|slack> <approve|reject> [--as <user>]
 //   fake-messaging.ts wait <discord|slack> --text <text> [--timeout <ms>]
@@ -26,6 +26,16 @@ const flag = (name: string) => {
 };
 const positional = args.filter((arg, i) => !arg.startsWith("--") && !args[i - 1]?.startsWith("--"));
 const [command, platform, value] = positional;
+
+/** Reads a file to send with a Discord message. Skishes counts it as outside content. */
+async function attachment(path: string): Promise<{ name: string; type: string; base64: string }> {
+  const file = Bun.file(path);
+  return {
+    name: path.split("/").at(-1)!,
+    type: file.type.split(";")[0] || "application/octet-stream",
+    base64: Buffer.from(await file.arrayBuffer()).toString("base64"),
+  };
+}
 
 function control(name: "discord" | "slack"): string {
   const base = process.env[name === "discord" ? "DISCORD_CONTROL" : "SLACK_CONTROL"];
@@ -70,7 +80,12 @@ async function main(): Promise<void> {
       const user = flag("as") ?? PERSON;
       const sent =
         name === "discord"
-          ? await call(name, "dm", { userId: user, content: value, ...(flag("reply-to") ? { replyTo: flag("reply-to") } : {}) })
+          ? await call(name, "dm", {
+              userId: user,
+              content: value,
+              ...(flag("reply-to") ? { replyTo: flag("reply-to") } : {}),
+              ...(flag("file") ? { attachment: await attachment(flag("file")!) } : {}),
+            })
           : await call(name, "dm", { userId: user, text: value, ...(flag("thread") ? { threadTs: flag("thread") } : {}) });
       process.stdout.write(`${JSON.stringify(sent, null, 2)}\n`);
       return;
@@ -85,16 +100,17 @@ async function main(): Promise<void> {
       if (value !== "approve" && value !== "reject") throw new Error("Press approve or reject.");
       const state = await call(name, "state");
       const cards = (state.messages as any[]).filter((m) =>
-        name === "discord" ? m.components?.length > 0 : JSON.stringify(m.blocks ?? []).includes("skishes_approve"),
+        name === "discord" ? m.components?.length > 0 : /skishes_(memory_)?approve/.test(JSON.stringify(m.blocks ?? [])),
       );
       const card = cards.at(-1);
-      if (!card) throw new Error("No approval card has buttons right now.");
+      if (!card) throw new Error("No approval or memory card has buttons right now.");
       const user = flag("as") ?? PERSON;
       if (name === "discord") {
-        const customId = card.components[0].components.find((b: any) => b.custom_id.startsWith(`skishes:${value}:`)).custom_id;
+        // An approval card's buttons are skishes:<action>:<id>, and a memory card's are skishes:memory:<action>:<id>.
+        const customId = card.components[0].components.find((b: any) => b.custom_id.split(":").at(-2) === value).custom_id;
         await call(name, "press", { userId: user, messageId: card.id, customId });
       } else {
-        const button = card.blocks.find((b: any) => b.type === "actions").elements.find((e: any) => e.action_id === `skishes_${value}`);
+        const button = card.blocks.find((b: any) => b.type === "actions").elements.find((e: any) => e.action_id.endsWith(`_${value}`));
         await call(name, "press", { userId: user, messageTs: card.ts, actionId: button.action_id, value: button.value });
       }
       process.stdout.write(`Pressed ${value} on: ${botText(name, card).split("\n")[0]}\n`);

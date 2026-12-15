@@ -2,6 +2,8 @@ import {
   type ConnectionState,
   type ConnectionSummary,
   type CreateConnectionRequest,
+  type MemoryEntry,
+  memoryBlockLabel,
   type Message,
   type MessagingPlatform,
   type PendingRequest,
@@ -12,16 +14,21 @@ import type { Agents } from "../agents.ts";
 import { MAX_ATTACHMENT_BYTES } from "../attachments.ts";
 import type { EventBus } from "../bus.ts";
 import { ChatError, type ChatService } from "../chat.ts";
+import type { MemoryBackend, ProposalSettled } from "../memory.ts";
 import type { PendingRequestService } from "../requests.ts";
 import type { SecretStore } from "../secrets.ts";
 import type { Store, StoredConnection } from "../store.ts";
-import type { InboundEvent, MessageRef, MessagingAdapter, ReplyTarget } from "./adapter.ts";
+import type { InboundEvent, MessageRef, MessagingAdapter, Posted, ReplyTarget } from "./adapter.ts";
 import { DiscordAdapter } from "./discord.ts";
 import { LiveReply } from "./reply.ts";
 import { SlackAdapter } from "./slack.ts";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 const LINK_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+/** At most this many memory cards follow one answer. More would crowd the conversation. */
+const MAX_MEMORY_CARDS = 5;
+/** Each quoted text on a memory card is cut to this length, so that a card stays inside Discord's 2,000 characters. */
+const MEMORY_QUOTE_LIMIT = 700;
 
 interface ConnectionServiceOptions {
   store: Store;
@@ -29,6 +36,7 @@ interface ConnectionServiceOptions {
   agents: Agents;
   chat: ChatService;
   requests: PendingRequestService;
+  memory: MemoryBackend;
   bus: EventBus;
   /** Sends Discord calls to this REST base instead of Discord, for a fake Discord. */
   discordApiBase?: string | null;
@@ -62,6 +70,15 @@ interface Card {
   message: MessageRef | null;
 }
 
+/** A memory card that a bot posted for a proposal. */
+interface MemoryCard {
+  connectionId: string;
+  /** Null while the post is on its way. */
+  message: MessageRef | null;
+  /** Set when the proposal settled before the post returned. */
+  settled: ProposalSettled | null;
+}
+
 /**
  * Runs each person's Discord and Slack bots. It keeps one socket per enabled connection,
  * turns a linked person's direct messages into turns in Skishes threads, streams the answers
@@ -73,7 +90,10 @@ export class ConnectionService {
   /** Threads whose current turn a bot started: the streaming answer, and where approval cards go. */
   private readonly turns = new Map<string, { connectionId: string; target: ReplyTarget; reply: LiveReply }>();
   private readonly cards = new Map<string, Card>();
+  /** Memory cards by proposal ID. A proposal can have one card on each of the agent's bots. */
+  private readonly memoryCards = new Map<string, MemoryCard[]>();
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeMemory: (() => void) | null = null;
 
   constructor(private readonly options: ConnectionServiceOptions) {}
 
@@ -101,6 +121,7 @@ export class ConnectionService {
           return;
       }
     });
+    this.unsubscribeMemory = this.options.memory.onProposalSettled((settled) => void this.settleMemoryCards(settled));
     for (const connection of this.options.store.listConnections()) {
       if (connection.enabled) this.launch(connection);
     }
@@ -109,6 +130,8 @@ export class ConnectionService {
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeMemory?.();
+    this.unsubscribeMemory = null;
     for (const run of this.running.values()) run.adapter.stop();
     this.running.clear();
   }
@@ -326,7 +349,8 @@ export class ConnectionService {
         return;
       case "decision":
         await event.acknowledge();
-        this.decide(connection, event.requestId, event.approve);
+        if (event.subject === "memory") await this.decideMemory(connection, adapter, event.requestId, event.approve, event.message);
+        else this.decide(connection, event.requestId, event.approve);
         return;
       case "message":
         await this.startTurn(connection, adapter, event);
@@ -344,6 +368,48 @@ export class ConnectionService {
     } catch (error) {
       // Someone answered it in the web app first. The card catches up through requests.changed.
       if (!(error instanceof ChatError)) throw error;
+    }
+  }
+
+  /**
+   * Approves or rejects a memory proposal from a bot's card. The card changes through
+   * `settleMemoryCards`, as it does when the person answers in the web app.
+   */
+  private async decideMemory(
+    connection: StoredConnection,
+    adapter: MessagingAdapter,
+    proposalId: string,
+    approve: boolean,
+    pressed: MessageRef | null,
+  ): Promise<void> {
+    const proposal = this.options.store.getMemory(proposalId);
+    if (proposal && (proposal.personId !== connection.personId || proposal.agentId !== connection.agentId)) return;
+    const cards = this.memoryCards.get(proposalId) ?? [];
+    let card = cards.find((item) => item.connectionId === connection.id);
+    if (!card && pressed) {
+      // The host restarted since it posted this card, so it no longer tracks it. Track it again,
+      // so that the card changes when the proposal settles.
+      card = { connectionId: connection.id, message: pressed, settled: null };
+      this.memoryCards.set(proposalId, [...cards, card]);
+    }
+    if (!proposal || proposal.status !== "proposed") {
+      // Answered somewhere else first. A card that Skishes tracked has changed already or soon will.
+      if (card?.message && !card.settled) {
+        this.forgetMemoryCard(proposalId, card);
+        await adapter.edit(card.message, "This memory proposal is no longer waiting.").catch(() => {});
+      }
+      return;
+    }
+    try {
+      if (approve) this.options.memory.approveProposal(proposalId, {}, connection.personId);
+      else this.options.memory.rejectProposal(proposalId, connection.personId);
+    } catch (error) {
+      if (!(error instanceof ChatError)) throw error;
+      // Such as a full block. The proposal still waits, and a later answer in Skishes changes the card again.
+      if (card?.message) {
+        const text = [`Not saved yet · ${memoryHeading(proposal)}`, error.message, "Open Skishes to answer it there."].join("\n");
+        await adapter.edit(card.message, text).catch(() => {});
+      }
     }
   }
 
@@ -445,7 +511,9 @@ export class ConnectionService {
     if (turn) {
       this.turns.delete(message.threadId);
       const adapter = this.running.get(turn.connectionId)?.adapter;
-      if (adapter) await turn.reply.finish(finalText(message, adapter));
+      if (!adapter) return;
+      await turn.reply.finish(finalText(message, adapter));
+      await this.postMemoryCards(turn.connectionId, adapter, turn.target, message.threadId, message.id);
       return;
     }
     if (!personId || (message.role !== "assistant" && message.role !== "card") || (message.status !== "complete" && message.status !== "failed")) return;
@@ -468,12 +536,79 @@ export class ConnectionService {
         } finally {
           run.deliveries.delete(pending);
         }
+        // The run's memory proposals follow its result. A failed run's card stands in for its answer.
+        if (!notice) await this.postMemoryCards(connection.id, adapter, target, thread.id, message.role === "assistant" ? message.id : null);
       } catch (error) {
         console.error(
           `Skishes could not deliver a scheduled result to ${PLATFORM_NAMES[connection.platform]}: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
+  }
+
+  /**
+   * Posts a card with Approve and Reject for each memory proposal that an answer made, after the
+   * answer. `messageId` null takes every waiting proposal in the thread.
+   */
+  private async postMemoryCards(
+    connectionId: string,
+    adapter: MessagingAdapter,
+    target: ReplyTarget,
+    threadId: string,
+    messageId: string | null,
+  ): Promise<void> {
+    // The bot stopped, or the host shut down, while the answer was posted.
+    if (this.running.get(connectionId)?.adapter !== adapter) return;
+    try {
+      const proposals = this.options.memory
+        .listThreadProposals(threadId)
+        .filter((proposal) => messageId === null || sourceMessage(proposal) === messageId)
+        .filter((proposal) => !this.memoryCards.get(proposal.id)?.some((card) => card.connectionId === connectionId));
+      for (const proposal of proposals.slice(0, MAX_MEMORY_CARDS)) {
+        const card: MemoryCard = { connectionId, message: null, settled: null };
+        this.memoryCards.set(proposal.id, [...(this.memoryCards.get(proposal.id) ?? []), card]);
+        let posted: Posted;
+        try {
+          posted = await adapter.postApproval(target, memoryCardText(proposal), proposal.id, "memory");
+        } catch (error) {
+          this.forgetMemoryCard(proposal.id, card);
+          throw error;
+        }
+        card.message = posted;
+        // A reply to the card continues the answer's thread.
+        for (const key of posted.keys) this.options.store.bindConversation(connectionId, key, threadId);
+        // The person may have answered in the web app while the card was on its way.
+        if (card.settled) {
+          this.forgetMemoryCard(proposal.id, card);
+          await adapter.edit(posted, settledMemoryText(card.settled)).catch(() => {});
+        }
+      }
+      const more = proposals.length - MAX_MEMORY_CARDS;
+      if (more > 0) {
+        await adapter.post(target, `${more} more memory ${more === 1 ? "proposal waits" : "proposals wait"} for you in Skishes.`);
+      }
+    } catch (error) {
+      console.error(`Skishes could not post a memory card: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  /** Changes each bot card of a proposal that was approved, rejected, or deleted, wherever that happened. */
+  private async settleMemoryCards(settled: ProposalSettled): Promise<void> {
+    const cards = this.memoryCards.get(settled.proposal.id) ?? [];
+    for (const card of cards) card.settled = settled;
+    // A card that is still on its way changes when its post returns.
+    const posted = cards.filter((card) => card.message);
+    for (const card of posted) this.forgetMemoryCard(settled.proposal.id, card);
+    for (const card of posted) {
+      const adapter = this.running.get(card.connectionId)?.adapter;
+      if (adapter) await adapter.edit(card.message!, settledMemoryText(settled)).catch(() => {});
+    }
+  }
+
+  private forgetMemoryCard(proposalId: string, card: MemoryCard): void {
+    const rest = (this.memoryCards.get(proposalId) ?? []).filter((item) => item !== card);
+    if (rest.length) this.memoryCards.set(proposalId, rest);
+    else this.memoryCards.delete(proposalId);
   }
 
   /** Posts a card for each new request in a bot's turn, and settles the cards of answered ones. */
@@ -575,6 +710,41 @@ function approvalText(request: Extract<PendingRequest, { kind: "approval" }>): s
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function sourceMessage(entry: Pick<MemoryEntry, "source">): string | null {
+  return entry.source.kind === "person" ? null : (entry.source.messageId ?? null);
+}
+
+/** Says what a proposal changes, such as "Add to About you". */
+function memoryHeading(entry: Pick<MemoryEntry, "block" | "proposedAction">): string {
+  const block = memoryBlockLabel(entry.block);
+  switch (entry.proposedAction ?? "add") {
+    case "remove":
+      return `Remove from ${block}`;
+    case "replace":
+      return `Replace in ${block}`;
+    default:
+      return `Add to ${block}`;
+  }
+}
+
+/** Quotes text on a card, cut short enough that a card with two quotes fits in one Discord message. */
+function quote(text: string): string {
+  const flat = text.trim().replace(/\n{2,}/g, "\n");
+  const quoted = flat.split("\n").map((line) => `> ${line}`).join("\n");
+  return quoted.length > MEMORY_QUOTE_LIMIT ? `${quoted.slice(0, MEMORY_QUOTE_LIMIT - 1).trimEnd()}…` : quoted;
+}
+
+function memoryCardText(proposal: MemoryEntry): string {
+  const lines = [`**Memory proposal · ${memoryHeading(proposal)}**`, quote(proposal.text)];
+  if (proposal.proposedAction === "replace" && proposal.targetText) lines.push("Replaces:", quote(proposal.targetText));
+  if (proposal.flaggedReason) lines.push(`Skishes flagged this text: ${proposal.flaggedReason}`);
+  return lines.join("\n");
+}
+
+function settledMemoryText({ proposal, saved, text }: ProposalSettled): string {
+  return [`${saved ? "Saved" : "Not saved"} · ${memoryHeading(proposal)}`, quote(text ?? proposal.text)].join("\n");
 }
 
 function settledText(request: PendingRequest): string {
