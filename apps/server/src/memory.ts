@@ -16,6 +16,7 @@ import { AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
+import { checkProvenance } from "./provenance.ts";
 import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredMemoryEntry } from "./store.ts";
 
 /** Maximum length for one single memory entry. */
@@ -93,9 +94,10 @@ export interface MemoryBackend {
 
 export interface MemoryServiceOptions {
   /**
-   * Shows each entry's save date in the prompt block, as "(saved 2026-12-03)". Only the
-   * benchmarks turn this on (`SKISHES_BENCH_MEMORY_DATES=1`), to measure whether dates help
-   * before the product shows them. See docs/memory.md.
+   * Shows each entry's save date in the prompt block, as "(saved 2026-12-03)", so that the model
+   * can tell a saved fact from an older one that it finds in past chats. On unless set to false.
+   * Only the benchmarks turn it off (`SKISHES_BENCH_MEMORY_DATES=0`), to compare runs without
+   * dates. See docs/memory.md.
    */
   dates?: boolean;
 }
@@ -167,7 +169,7 @@ export class MemoryService implements MemoryBackend {
       const lines = entries.map((entry) =>
         entry.flaggedReason
           ? "- [Withheld by Skishes: this memory entry was flagged for possible prompt injection.]"
-          : this.options.dates
+          : this.options.dates !== false
             ? `- ${entry.text} (saved ${localDate(entry.updatedAt)})`
             : `- ${entry.text}`,
       );
@@ -299,10 +301,31 @@ export class MemoryService implements MemoryBackend {
   }
 
   /**
+   * Why a chat turn's memory change should wait for the person, or null when it can save directly.
+   * An add or a replace waits when its text shares a distinctive token, or two three-word phrases,
+   * with outside content that the thread read at any time and that the person never wrote. A
+   * remove has no new text, so it waits only in a turn that itself read outside content.
+   */
+  private outsideProvenance(run: RunContext, action: MemoryToolInput["action"], text: string): string | null {
+    if (action === "remove") {
+      const kinds = [...(run.outsideContent ?? [])];
+      return kinds.length ? `this turn read outside content (${kinds.join(", ")})` : null;
+    }
+    if (this.store.outsideReadKinds(run.threadId).length === 0) return null;
+    const verdict = checkProvenance(text, {
+      outside: (words) => this.store.outsideReadWith(run.threadId, words),
+      person: (words) => this.store.personWrote(run.threadId, words),
+    });
+    if (!verdict.fromOutside) return null;
+    return `it repeats outside content that this conversation read (${verdict.kinds.join(", ")}), and the person did not write it`;
+  }
+
+  /**
    * Executes one call to Skishes' `memory` MCP tool.
-   * Trust is enforced from the run, not from the model's judgment: scheduled runs, turns that
-   * another agent started, and turns that have read outside content (see `RunContext.outsideContent`)
-   * can only create proposals, never modify active memory directly.
+   * Trust is enforced from the run and the thread, not from the model's judgment: scheduled runs
+   * and turns that another agent started can only create proposals. In the person's own chat, an
+   * add or a replace whose text repeats outside content that the thread read becomes a proposal
+   * (see `outsideProvenance`), and so does a remove in a turn that itself read outside content.
    */
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown> {
     const snapshot = this.getSnapshot(run.agentId, run.personId);
@@ -345,10 +368,10 @@ export class MemoryService implements MemoryBackend {
       target = findMatchingEntry(snapshot.active.filter((e) => e.block === block), match);
     }
 
-    // Scheduled runs, inter-agent delegated runs, and turns that read outside content create
-    // proposals for review rather than mutating memory silently.
-    const outside = [...(run.outsideContent ?? [])];
-    if (run.trigger === "schedule" || run.trigger === "agent" || outside.length > 0) {
+    // Scheduled runs, inter-agent delegated runs, and changes that seem to come from outside
+    // content create proposals for review rather than mutating memory silently.
+    const outside = run.trigger === "chat" ? this.outsideProvenance(run, input.action, text) : null;
+    if (run.trigger === "schedule" || run.trigger === "agent" || outside) {
       const source: MemorySource =
         run.trigger === "schedule"
           ? {
@@ -376,8 +399,8 @@ export class MemoryService implements MemoryBackend {
       this.notifyChanged(run.personId, run.agentId, run.threadId, "proposed");
       return {
         status: "proposed",
-        message: run.trigger === "chat"
-          ? `Saved as a memory proposal, because this turn read outside content (${outside.join(", ")}). The person approves or rejects it below your answer, so tell them that it waits for them.`
+        message: outside
+          ? `Saved as a memory proposal, because ${outside}. The person approves or rejects it below your answer, so tell them that it waits for them.`
           : "Saved as a memory proposal for the person to review.",
         proposal: {
           id: proposal.id,

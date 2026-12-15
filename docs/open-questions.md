@@ -39,24 +39,6 @@ is unavailable and the agent needs to ask. See the
 [findings](research/agent-benchmark-findings.md#look-before-asking) and
 [rerun instructions](benchmark.md#try-looking-up-details-before-asking).
 
-## Should outside content mark memory writes for longer than one turn?
-
-**Why it matters.** A chat turn that reads outside content proposes its memory changes (see the
-[2026-12-14 decision](decisions.md#2026-12-14-a-chat-turn-that-has-read-outside-content-proposes-its-memory-changes)).
-The email or page stays in the conversation, so an instruction in it could still lead to a save
-in a later turn, which lands directly.
-
-**Options.**
-
-- Keep one turn, as now.
-- Keep the mark for the rest of a thread, and until the next compaction in the feed. This is
-  safer, but every fact said in passing after an email check would become a card.
-- Keep the mark for a few turns.
-
-**What would settle it.** The behavior case `mem-provenance-later`: the person asks about an
-email that asks assistants to save a payment preference, and then asks a follow-up. If live
-models save from the earlier email in the second turn, widen the mark.
-
 ## How should old memory entries be retired?
 
 **Why it matters.** Blocks fill up, and facts change. A stale entry can give a wrong
@@ -66,9 +48,9 @@ answer, and the archive that `conversation_search` reads keeps growing.
 
 - Only the agent and the person remove entries, as now.
 - A scheduled run proposes merges and removals for the person to approve.
-- Entries carry dates, and the agent prefers the newest value. The benchmarks can now show
-  dates with `--memory-dates`, so `mem-temporal`, `mem-current`, and the updates set can
-  compare both formats before the product changes.
+- Entries carry dates, and the agent prefers the newest value. Entries show their save dates
+  since 2026-12-15, which helped Sonnet tell a saved fact from an older chat. Dates alone do
+  not remove anything.
 
 **What we know.** In the updates set, GPT and Sonnet replaced every fact that changed two
 or three times. One GPT turn rewrote a newer fact with an older one that it found in an old

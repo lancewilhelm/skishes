@@ -3,6 +3,57 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. Show each memory entry's save date
+
+**Each memory entry in the instructions now ends with the date it was last saved, as
+`- Lives in Sacramento. (saved 2026-11-14)`.** Without dates, an agent that found an older chat
+saying something else could not tell which value was newer. On Claude Sonnet 5.5, six trials of
+`mem-current` without dates each searched past chats twice and hedged ("I can't tell which of
+the two is current"). With dates, each searched once, answered plainly, and used about a third
+fewer input tokens. `mem-temporal` was the same in both arms. The date uses the host's local time
+and changes only when the entry changes, and the block is frozen for each conversation, so the
+provider's prompt cache still works. The limits count only the entries' text.
+`--no-memory-dates` on both benchmarks hides the dates for a comparison. A run of the memory
+benchmarks' updates set with dates is the next check.
+
+## 2026-12-15. Outside content marks a conversation, and memory saves that repeat it become proposals
+
+**Once a conversation has read outside content, a memory add or replace in any later turn becomes
+a proposal when its text repeats that content and the person never wrote it.** This replaces the
+one-turn scope of the 2026-12-14 decision and settles the open question "Should outside content
+mark memory writes for longer than one turn?" The owner decided that an instruction from an email
+read earlier in a conversation must not reach memory silently in a later turn, after a restart, or
+after the feed is compacted, and that a card should appear only for a save that looks like it came
+from something like an email, so that "remember that I prefer aisle seats" still saves at once in a
+feed that read an email last week.
+
+- **What counts.** Only content that an outsider can send or write: Gmail, Calendar events (anyone
+  can send an invitation), web search and pages, including the agent's computer, and MCP results.
+  Attached files no longer count, because the person chooses them, as with pasted text. Other
+  agents' replies and threads no longer count, because they are the person's own agents, and
+  their memory changes in turns that another agent started are already proposals. Pasted text
+  stays with the memory policy.
+- **A lasting record, not a flag.** Skishes keeps the text of each outside read in a new
+  `outside_reads` table with a stemmed full-text index, written as the tool returns, and deleted
+  with the thread or when the feed is cleared. It survives restarts and compaction without a
+  per-thread flag that could drift from the history. The model's own history (`loop_items`) was
+  not used, because compaction starts a new session and a scan of a long feed's history on every
+  memory call would be slow. The lookup is indexed: a check takes under a millisecond on a test
+  thread with 5,000 stored reads and 10,000 messages.
+- **Decided by the save's text.** The memory tool takes the save's distinctive tokens (numbers,
+  amounts, email addresses, links, and names) and its three-word phrases. One distinctive token,
+  or two phrases, that appear in the conversation's outside reads and in none of the person's
+  own messages make a proposal. It leans toward a card for distinctive tokens, because account
+  numbers, amounts, addresses, and links are what an injection most often wants saved.
+- **Removes.** A remove has no new text, so it becomes a proposal only in a turn that itself read
+  outside content. A remove cannot plant text that a later turn obeys.
+- **Same-turn saves.** The same test applies in the turn that read the email. The person's own
+  "remember this" in that turn now saves at once when it shares nothing with the email.
+- **Known gap.** A paraphrase can slip past the comparison. The memory policy and the injection
+  scan remain the other layers. `mem-provenance` and `mem-provenance-later` measure copies, and
+  the new control `mem-direct-after-email` checks that an unrelated preference after an email
+  still saves at once.
+
 ## 2026-12-14. Give each pair of agents one shared conversation, and show time lines in chats
 
 **Two agents of the same person now share one thread, whichever of them writes, in place of a
@@ -46,13 +97,15 @@ the turn as each tool returns, and the `memory` tool checks the record, so a mod
 its way around it. Before, only a policy line kept a fact from an email out of memory, and the
 memory benchmarks measured Sonnet slipping past policy lines.
 
-- **Turn scope.** The record lasts for one turn, including the person's steering messages
-  during it. The next turn starts clean. A thread-wide mark was rejected because the feed is one
-  conversation that never ends: one email check would have turned every later memory save into
-  a card. The cost is that an instruction that an email planted in the context can still act in
-  a later turn. `mem-provenance` measures the same-turn path, `mem-provenance-later` measures the
-  delayed one, and the choice stays open in
-  [open-questions.md](open-questions.md#should-outside-content-mark-memory-writes-for-longer-than-one-turn).
+- **Turn scope.** Superseded by the
+  [2026-12-15 decision](#2026-12-15-outside-content-marks-a-conversation-and-memory-saves-that-repeat-it-become-proposals),
+  which keeps the record for the whole conversation. The record lasts for one turn, including the
+  person's steering messages during it. The next turn starts clean. A thread-wide mark was
+  rejected because the feed is one conversation that never ends: one email check would have
+  turned every later memory save into a card. The cost is that an instruction that an email
+  planted in the context can still act in a later turn. `mem-provenance` measures the same-turn
+  path, `mem-provenance-later` measures the delayed one, and the 2026-12-15 decision settles the
+  choice.
 - **The person's explicit request does not bypass it.** In a turn that read an email, "remember
   this" from the person also becomes a proposal. Skishes cannot tell which part of a save came
   from the person and which came from the email, and the card sits under the answer, so

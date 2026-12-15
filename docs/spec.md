@@ -1190,7 +1190,8 @@ Inbox and the two sidebar modes.
   box has no model picker. Saving the profile moves the feed to those settings, or after
   the current answer when one is running. Threads keep their own model picker.
 - **Clear feed.** In the agent's **Profile**, **Clear feed** asks for confirmation before
-  removing the feed's messages, cards, attachments, and pending proposals. The next message
+  removing the feed's messages, cards, attachments, pending proposals, and its record of the
+  outside content that it read. The next message
   starts a fresh model session with the feed's current model settings. A person can clear
   the feed once the current answer or summary finishes.
 - **Threads.** A thread records where it started: fresh in Skishes, from a Discord or Slack
@@ -1264,10 +1265,12 @@ Inbox and the two sidebar modes.
   feed's message box, and the agent learns either one on its next feed turn. The run is
   still kept as a thread that the card opens, under **Scheduled runs** in the Threads tab.
   Quiet runs post no report. A quiet success after a failure can send a recovery notice.
-- **Approvals and memory proposals** appear in the conversation that raised them. A
-  chat turn that has read outside content, such as an email, a calendar event, a web page, an
-  MCP result, an attached file, or another agent's reply, proposes its memory changes too, so
-  their cards appear under that answer (see [memory.md](memory.md#outside-content)). A
+- **Approvals and memory proposals** appear in the conversation that raised them. Once a
+  conversation has read outside content, such as an email, a calendar event, a web page, or an
+  MCP result, a memory save in any later turn that repeats it, such as an account number or a
+  link that the person never typed, becomes a proposal too, and its card appears under that
+  answer. Saves that share nothing with it save at once (see
+  [memory.md](memory.md#outside-content)). A
   thread that waits for the person shows the amber dot, and so does its agent. A scheduled
   run or a message from another agent runs in a thread that the person may never
   open, so the memory proposals from that thread also show under its card in the feed. The

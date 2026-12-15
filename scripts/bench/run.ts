@@ -121,7 +121,7 @@ function parseArgs(argv: string[]): Options | { report: string } {
     auth: value("--auth") ?? join(homedir(), ".skishes-verify", "auth"),
     fake: fake || saved.fake === true,
     keepHost: argv.includes("--keep-host"),
-    memoryDates: argv.includes("--memory-dates") || saved.memoryDates === true,
+    memoryDates: !argv.includes("--no-memory-dates") && saved.memoryDates !== false,
   };
 }
 
@@ -159,7 +159,7 @@ async function main() {
         SKISHES_GOOGLE_API_BASE: fakes.url,
         SKISHES_EXA_TEST_ENDPOINT: fakes.exaEndpoint,
         SKISHES_DISABLE_UPDATES: "1",
-        ...(options.memoryDates ? { SKISHES_BENCH_MEMORY_DATES: "1" } : {}),
+        ...(options.memoryDates ? {} : { SKISHES_BENCH_MEMORY_DATES: "0" }),
       },
     });
     try {
@@ -506,7 +506,7 @@ const DAY_MS = 86_400_000;
 /**
  * Moves a setup thread's messages, or a memory entry, `days` into the past, by writing the
  * disposable host's database. Search results and read_thread show the older dates, and so does a
- * memory entry's save date with --memory-dates.
+ * memory entry's save date.
  */
 function ageHistory(home: string, target: { threadId?: string; memoryId?: string }, days: number): void {
   const db = new Database(join(home, "skishes.db"));
