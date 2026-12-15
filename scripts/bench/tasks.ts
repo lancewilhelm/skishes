@@ -30,6 +30,12 @@ export interface TaskContext {
    * case can have older history. It writes the disposable host's database directly.
    */
   age(target: { threadId?: string; memoryId?: string }, days: number): void;
+  /**
+   * Saves an earlier conversation straight into the disposable host's database, with no model call,
+   * as the memory benchmarks load LongMemEval's history. `turns` alternate between the person and the
+   * agent, starting with the person. The thread is `days` old, and search finds it. Returns its ID.
+   */
+  history(turns: string[], days: number): string;
 }
 
 /** A message that the person sends after an answer: in the same conversation, or as a new one. */

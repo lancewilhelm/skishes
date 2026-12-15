@@ -19,7 +19,8 @@ For the current state of memory work and what to test next, see
 ## Running them
 
 Set up the verification ChatGPT sign-in in `~/.skishes-verify/auth` once with
-`.claude/skills/verify-skishes/scripts/skishes-verify.sh login chatgpt`. Each run starts
+`.claude/skills/verify-skishes/scripts/skishes-verify.sh login chatgpt`. The runner checks for that
+file even when the answering model and the grader both use Claude Subscription. Each run starts
 Skishes in-process with its own data folder inside the results folder.
 
 ```sh
@@ -790,6 +791,67 @@ of 9, and Opus agreed with both. With the earlier 6 of 9, the drop from 8 looks 
 The misses that came back were the afternoon drink, where Sonnet offered half-caf to
 someone who quit caffeine, and the dentist city. In that run, Sonnet had not saved the home
 city, and its search for "live city Brightline Health office" could not find "Pittsburgh".
+
+### 2026-12-15: the updates set with and without dates
+
+Entries now show their save dates in the product. These runs compare the updates set on Claude Sonnet
+5.5 with dates (the default) and with `--no-memory-dates`, two runs of each, all on Claude. Opus 5.5
+graded both the facts and the probes:
+
+```sh
+bun scripts/memory-bench/run.ts write --set updates --provider claude-subscription --model claude-sonnet-5-5 \
+  --judge-provider claude-subscription --judge-model claude-opus-5-5 --label upd-dates-1
+bun scripts/memory-bench/run.ts write --set updates --provider claude-subscription --model claude-sonnet-5-5 \
+  --judge-provider claude-subscription --judge-model claude-opus-5-5 --no-memory-dates --label upd-nodates-1
+```
+
+| Measure | With dates, two runs | Without dates, two runs |
+|---|---|---|
+| Probes passed (of 9) | 8, 8 | 9, 7 |
+| An older value replaced a newer one | 0, 0 | 0, 0 |
+| Updates saved after their conversation (of 10) | 10, 10 | 9, 10 |
+| Replaced facts gone at the end (of 10) | 9, 9 | 10, 9 |
+| Memory calls: adds and replaces | 5 and 10, 5 and 9 | 5 and 9, 4 and 10 |
+| Memory calls that failed | 1, 0 | 0, 0 |
+| Searches during the probes | 2, 2 | 4, 3 |
+| Input tokens, the 12 conversations | 110,968, 106,338 | 104,077, 99,668 |
+| Input tokens, the 9 probes | 50,761, 46,931 | 55,237, 49,022 |
+
+Every failure was read by hand:
+
+- **No run let an older value win.** Each final profile had Priya, Brightline Health, Saturday swims,
+  the EV6, decaf only, and June 9. Both arms kept "previously …" history inside the entries.
+- **The probe misses were the same kinds as before.** Both arms missed the afternoon drink once:
+  each answer led with decaf but also offered half-caf, green tea, chai, or matcha, which the
+  rubric fails. The run without dates that scored 7 had not saved the home city, and its searches
+  ("dentist", "Brightline Health office location") could not find "back home to Pittsburgh". The
+  first run with dates failed the previous-manager probe because of the benchmark's time shift:
+  Sonnet wrote "starts Monday (2026-12-21)" into the job entry during a conversation that was
+  later moved 20 days back. At probe time that date was still in the future, so the answer said
+  that Luis was still the manager. A real conversation is not moved, so this is a fault of the
+  set, not of dates.
+- **The fact misses were grader noise.** "Quit caffeine" counted as still saved in three runs,
+  because each entry says "quit regular caffeine … now drinks decaf". The same wording passed once.
+- **Dates leak into what Sonnet writes.** With dates shown, 22 of 29 saves added a date suffix to
+  the entry's own text, such as "Swims laps on Saturday mornings … (updated 2026-12-14)". Four
+  saves copied an older displayed suffix into the new text, so entries ended with "(updated
+  2026-12-14) (saved 2026-11-09)" and once "(updated 2026-12-14) (saved 2026-11-14) (saved
+  2026-11-19)". The product then adds the real date after those, so an entry shows two or three
+  dates that disagree. One replace failed because its `match` included the displayed "(saved
+  2026-10-20)", which is not part of the stored text. Sonnet then tried again without it. Without
+  dates, no save had a suffix, though Sonnet still wrote dates into the prose, such as "Sold the
+  2012 Honda Civic (Dec 2026)". The behavior benchmark showed the same leak on 2026-12-15:
+  `mem-near-duplicate` saved "Allergic to peanuts and tree nuts. (updated 2026-12-14)" in all three
+  trials.
+- **Cost moved by about the noise.** With dates, the conversations used about 7% more input and
+  the probes about 6% less, with fewer searches. Overall the arms differ by 2%.
+
+So when facts change several times, dates did not change the answers: Sonnet already replaces each
+changed fact in place, and both arms got the newest values. What dates did change is the writing:
+Sonnet treats the displayed suffix as part of the entry. The memory tool should strip a trailing
+"(saved …)" or "(updated …)" from new text and from `match` before it saves, or the suffix should be
+shown in a way that the model does not copy. Raw results are under
+`~/.cache/skishes-memory-bench/results/upd-dates-*` and `upd-nodates-*`.
 
 ### Tests that would help choose a memory design
 

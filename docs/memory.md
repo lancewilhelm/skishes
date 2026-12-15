@@ -249,8 +249,9 @@ one agent as proposals to review. Skishes will not import from Hermes automatica
 
 ## Status and next steps
 
-This section records where memory work stands as of 2026-12-10. The measurements are in
-[memory-benchmarks.md](memory-benchmarks.md).
+This section records where memory work stands as of 2026-12-15. The measurements are in
+[memory-benchmarks.md](memory-benchmarks.md) and, for the behavior cases, in
+[benchmark.md](benchmark.md#memory-personalization-and-corrections).
 
 ### Built and shipped
 
@@ -328,6 +329,23 @@ first runs stay on the machine that ran them, under `~/.cache/skishes-memory-ben
   allows half-caf for someone who quit caffeine, and the dentist city above.
 - One grader is not enough. GPT's grader failed several correct Sonnet answers per run,
   so model comparisons now use a second grader (Opus) and a read of the disagreements.
+- Dates on entries did not change answers when facts change several times. On the updates set,
+  Sonnet scored 8 and 8 of 9 with dates and 9 and 7 without, and no run let an older value replace a
+  newer one. But with dates shown, Sonnet wrote a date suffix such as "(updated 2026-12-14)" into
+  22 of 29 saved texts, copied an older displayed "(saved …)" into 4 of them, and once failed a
+  replace because its `match` included the displayed date. An entry can then show two or three dates
+  that disagree. Without dates, no save had a suffix.
+- The harder behavior cases separate models by how they search. Asked for a count, Sonnet stopped
+  after "dentist" and "dental appointment" and missed "teeth cleaning with the hygienist" in all three
+  trials, while Haiku searched three to five times and counted right every time. Asked which city to
+  search for a dentist, Haiku never found "back home to Pittsburgh" in three trials, and Sonnet found
+  it in two.
+- When search found a newer value than a saved entry, both models replaced the entry at once and
+  said so, in five of six trials, instead of asking first. The policy says to save facts from older
+  threads only when the person confirms them.
+- Dates that a model writes trip the outside-content check. "Dec" and "2026" count as distinctive
+  tokens, so after a calendar read, Haiku's "Swims laps on Saturday mornings (since Dec 2026; …)"
+  became a proposal, although it repeated the person's own words.
 
 ### Changes from the 2026-12-10 runs
 
@@ -359,16 +377,27 @@ regression, and all server tests pass.
 
 ### Next tests, in order
 
-1. **The new defaults in real use.** After a week on the live host, read what each agent
+1. **Strip date suffixes in the memory tool.** Remove a trailing "(saved …)" or "(updated …)" from new
+   text and from `match`, then rerun the updates set with dates and `mem-near-duplicate`. The saved
+   texts should carry no suffix, and no replace should fail on one. Check that a save with a date in
+   it, such as "since Dec 2026", no longer becomes a proposal after a calendar read only because of
+   the date.
+2. **Search with other words for counts.** Rerun `mem-count` and `mem-paraphrase` on Sonnet and Haiku
+   with a candidate line that asks for synonyms and related words, such as "cleaning" or "hygienist"
+   for a dentist, and "home" for where someone lives. Today one keyword search decides these answers.
+3. **Decide what confirms an update from search.** `mem-stale-entry` shows models replacing a saved
+   entry from older chats without asking. Either the policy accepts this when the reply says so, or
+   the agent should ask first, and the case should then score it.
+4. **The new defaults in real use.** After a week on the live host, read what each agent
    saved, through the Memory panel or `skishes memory`, and note wrong, stale, duplicate, or
    missing entries. Turn each pattern into a write scenario.
-2. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
+5. **Sonnet on long threads.** Rerun `long --where chat` with `--provider
    claude-subscription` and `--filler 30`, at the start of a usage window. It is the most
    expensive test, so it was skipped on 2026-12-10.
-3. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
+6. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
    review the cases where they disagree.
-4. **Rules and procedures.** The behavior benchmark now has `mem-procedural`, `mem-one-off`,
-   `corr-procedure`, and `corr-one-off` (see [benchmark.md](benchmark.md#memory-personalization-and-corrections)).
+7. **Rules and procedures.** The behavior benchmark now has `mem-procedural`, `mem-one-off`,
+   `corr-procedure`, `corr-one-off`, and `mem-rule-one-off` (see [benchmark.md](benchmark.md#memory-personalization-and-corrections)).
    The memory benchmarks could still add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
    whether the agent applies a stated rule and follows a demonstrated procedure.
@@ -391,8 +420,9 @@ These ideas come from the results above. Each one needs a benchmark run before i
   The usage counts and limits still count only the entries' text. A date changes only when its
   entry changes, and the block is frozen per conversation, so dates do not break the prompt
   cache. `--no-memory-dates` on `bun run bench` and `bun run memory-bench` hides them for a
-  comparison (it sets `SKISHES_BENCH_MEMORY_DATES=0` on the benchmark's host). The updates set
-  with dates is the next check.
+  comparison (it sets `SKISHES_BENCH_MEMORY_DATES=0` on the benchmark's host). On the updates set,
+  dates changed no answer, but models copy the suffix into what they save (see above), so the
+  memory tool should strip it before saving.
 - **Memory upkeep.** Let the agent, or a scheduled run that only proposes changes, merge
   duplicate entries and remove stale ones when a block nears its cap.
 - **Commentary handling.** When the only tool call after some text is a memory save, keep

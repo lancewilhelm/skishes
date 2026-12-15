@@ -54,7 +54,11 @@ answer, and the archive that `conversation_search` reads keeps growing.
 
 **What we know.** In the updates set, GPT and Sonnet replaced every fact that changed two
 or three times. One GPT turn rewrote a newer fact with an older one that it found in an old
-thread, which the policy now forbids.
+thread, which the policy now forbids. The opposite case is open too. When a saved entry is older
+than the chats that changed it (`mem-stale-entry`, 2026-12-15), Sonnet and Haiku replaced the entry
+with the newest value from search in five of six trials and told the person, without asking first.
+The policy says to save facts from older threads only when the person confirms them, and it does
+not say whether "my swim day has changed" counts.
 
 **What would settle it.** A review of what agents on the live host have saved after a few
 weeks.

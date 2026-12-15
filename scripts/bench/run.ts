@@ -296,7 +296,8 @@ export async function runTrial(
     if (task.exclusive) fakes.reset();
     const say = async (text: string) => (await converse(api, agentId, text, options.timeoutMs)).message;
     const age = (target: { threadId?: string; memoryId?: string }, days: number) => ageHistory(host.home, target, days);
-    const context: TaskContext = { api, hostUrl: host.url, agent, workspace, fakes, say, coworkers, vars: {}, age };
+    const history = (turns: string[], days: number) => seedHistory(host.home, { agentId, harness: options.harness, turns, days });
+    const context: TaskContext = { api, hostUrl: host.url, agent, workspace, fakes, say, coworkers, vars: {}, age, history };
     // Earlier conversations in setup get the usual answers: approve, and cancel questions.
     const setupResponder = new Responder(api, db, roles, {}, options.waitMs);
     setupResponder.start();
@@ -519,6 +520,32 @@ function ageHistory(home: string, target: { threadId?: string; memoryId?: string
     if (target.memoryId) {
       db.query("UPDATE memories SET created_at = created_at - ?1, updated_at = updated_at - ?1 WHERE id = ?2").run(shift, target.memoryId);
     }
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Saves an earlier conversation of the agent with no model call. The messages table's triggers add
+ * each message to the full-text index, so conversation search finds it at once.
+ */
+export function seedHistory(home: string, input: { agentId: string; harness: string; turns: string[]; days: number }): string {
+  const db = new Database(join(home, "skishes.db"));
+  try {
+    const id = crypto.randomUUID();
+    const start = Date.now() - input.days * DAY_MS;
+    const first = (input.turns[0] ?? "Earlier chat").replace(/\s+/g, " ").trim();
+    const title = first.length > 60 ? `${first.slice(0, 59)}…` : first;
+    db.transaction(() => {
+      db.query("INSERT INTO threads (id, title, agent_id, harness, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'idle', ?5, ?6)")
+        .run(id, title, input.agentId, input.harness, start, start + input.turns.length * 30_000);
+      input.turns.forEach((text, index) => {
+        const at = start + index * 30_000;
+        db.query("INSERT INTO messages (id, thread_id, role, text, activities, status, created_at, completed_at) VALUES (?1, ?2, ?3, ?4, '[]', 'complete', ?5, ?5)")
+          .run(crypto.randomUUID(), id, index % 2 === 0 ? "user" : "assistant", text, at);
+      });
+    })();
+    return id;
   } finally {
     db.close();
   }
