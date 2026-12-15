@@ -853,9 +853,8 @@ Each slice is used live before the next one starts.
        fast mode. On a new chat, the hero shows the current agent's name instead of a
        generic prompt.
      - **Settings → Appearance** sets one font for the whole app: the sidebar, chats,
-       settings, and the hero. The choices are System sans (the default), Bricolage
-       Grotesque, Space Grotesk, Allo, Katagami Text, Paper Mono, Fraunces Soft, and
-       System serif. The hero uses the chosen font with that font's own weight and
+       settings, and the hero. The choices are System sans (the default), Allo,
+       Katagami Text, Paper Mono, and System serif. The hero uses the chosen font with that font's own weight and
        tracking, and each choice's preview card shows its own font. Code, commands, and
        activity details always use Paper Mono, with system monospace fonts as fallbacks.
        The fonts are bundled OFL webfonts with the weights that the app uses (see

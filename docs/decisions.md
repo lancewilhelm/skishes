@@ -3,6 +3,15 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. Ship five fonts instead of eight
+
+**Settings → Appearance now offers System sans (the default), Allo, Katagami Text, Paper Mono,
+and System serif.** The owner removed Bricolage Grotesque, Space Grotesk, and Fraunces Soft. A
+person who chose one of them now gets System sans, on the host and in the browser's pre-paint
+script, and can pick again. The three font files and their licenses are gone from
+`apps/web/public/fonts`, which makes the binary smaller. The web app's first load does not change,
+because the browser downloads only the font that the page uses.
+
 ## 2026-12-15. Delete the old threads from other agents, and list agent conversations without groups
 
 **Skishes deletes the threads that agents started before each pair of agents shared one

@@ -2,22 +2,6 @@ Every WOFF2 font in this folder is licensed under the SIL Open Font License, Ver
 (https://openfontlicense.org/). Each font's license text sits next to it in a *-OFL.txt file.
 Skishes serves these files itself and never loads fonts from another site.
 
-Latin-subset variable fonts from Google Fonts. The OFL texts come from google/fonts at
-commit 659809eda7ec80537c26fcc286990c183a71dab0.
-
-- bricolage-grotesque.woff2: Bricolage Grotesque by Mathieu Triay (opsz 12-96, wght 200-800,
-  wdth 100). Requested as Bricolage+Grotesque:opsz,wght@12..96,400..700 from
-  https://fonts.gstatic.com/s/bricolagegrotesque/v9/3y9K6as8bTXq_nANBjzKo3IeZx8z6up5BeSl9D4dj_x9PpZBMlGIInHWVyNJ.woff2
-  (bricolage-grotesque-OFL.txt)
-- space-grotesk.woff2: Space Grotesk by Florian Karsten (wght 300-700). Requested as
-  Space+Grotesk:wght@400..700 from
-  https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPbF4C_k3HqU.woff2
-  (space-grotesk-OFL.txt)
-- fraunces-soft.woff2: Fraunces by Undercase Type (opsz 9-144, wght 100-900, WONK 0-1,
-  SOFT fixed at 100). Requested as Fraunces:opsz,wght,SOFT,WONK@9..144,400..700,100,0..1 from
-  https://fonts.gstatic.com/s/fraunces/v38/6NUI8FyLNQOQZAnv9bYEvDiIdE9Ea92usiIO8UikR_BPug.woff2
-  (fraunces-OFL.txt)
-
 Webfonts from their authors:
 
 - allo-regular.woff2 and allo-semibold.woff2: Allo Regular and Allo SemiBold by Josh Puckett,

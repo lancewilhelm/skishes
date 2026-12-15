@@ -4,12 +4,9 @@ import type { FollowUpMode, FontPreference, NewAgentModel, ThemePreference, User
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 export const FONT_PREFERENCES: readonly FontPreference[] = [
   "sans",
-  "bricolage",
-  "space-grotesk",
   "allo",
   "katagami-text",
   "paper-mono",
-  "fraunces",
   "serif",
 ];
 /** Pocket TTS's English preset voices, in the order that Settings lists them. */
@@ -94,6 +91,8 @@ export function isVoiceInterruption(value: unknown): value is VoiceInterruption 
 /**
  * Reads a saved font. Skishes used to save `heroFont`, which set only the new-chat heading.
  * Its default, Bricolage Grotesque, maps to the new default, and any other choice carries over.
+ * A font that Skishes no longer ships (Bricolage Grotesque, Space Grotesk, or Fraunces Soft,
+ * removed on 2026-12-15) also maps to the default.
  */
 export function readFontPreference(font: unknown, heroFont: unknown): FontPreference {
   if (isFontPreference(font)) return font;
