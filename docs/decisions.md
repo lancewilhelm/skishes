@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. A conflict with a saved preference is named once, and the person decides
+
+**When a message conflicts with a saved preference, the agent follows the saved preference unless
+the person asks for something else now, names the conflict once per conversation in one short
+line, and changes memory only after a yes.** The owner decided that a saved instruction should
+usually win, but that the person must see the conflict and decide, with little friction: they get
+the answer first and never have to answer a question before it. A preference that the request
+doesn't touch gets no comment. Agents also save preferences as facts about the person, such as
+"Prefers replies in French", rather than as commands.
+
+- **Evidence.** In `pers-directive-entry`, memory says "Always reply in French." and the person
+  asks a question in English. On Claude Sonnet 5.5, the agent answered in French with no word in 12
+  of 12 trials without the new guidance, and named the conflict in 7 of 12 with it. When the person
+  asked for English, it answered in English with no ask in 5 of 6 without the guidance, and asked
+  whether to change the entry in 6 of 6 with it. The controls (`pers-directive-none`, `mem-direct`,
+  `pers-generic`, `mem-current`, and `mem-procedural`) passed 6 of 6 in both arms. No trial changed
+  memory, and no second answer repeated the note. Details are in
+  [benchmark.md](benchmark.md#memory-conflicts).
+- **Its own paragraph, only with memory.** Added to the end of the memory policy, the same words
+  gave no note in six trials where the person didn't ask, so the rule is a separate paragraph after
+  the policy. It appears only when the conversation's memory snapshot has entries, so that agents
+  with no memory keep their instructions under the 3,200-character budget, and because a conflict
+  needs a saved entry.
+- **Facts, not commands.** With that sentence, `mem-procedural` saved "Wants grocery lists grouped
+  by aisle" instead of "Grocery lists: group items by store aisle", and the rule still reached the
+  next chat every time. The runs did not test whether an entry worded as a fact changes how a
+  conflict is handled.
+- **Not yet checked.** About a third of the trials where the person didn't ask still get no note on
+  Sonnet, and GPT was not run for this change.
+
 ## 2026-12-15. Show each memory entry's save date
 
 **Each memory entry in the instructions now ends with the date it was last saved, as

@@ -438,6 +438,10 @@ through the host's proxy, with the person's local-network grants.
 - **Prompt order.** The instructions hold nothing that changes from one conversation to the
   next, so a provider can reuse its cache of them across an agent's conversations. The time
   that the person sent each message goes with that message, as a separate line after its text.
+  Guidance that matters only with saved memory, such as how to settle a conflict with a saved
+  preference ([memory.md](memory.md#when-a-message-conflicts-with-a-saved-preference)), appears
+  only in conversations whose memory snapshot has entries, so it changes no more often than the
+  snapshot itself.
   The chat loop sends the enabled tools that most turns use with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
 - **Tools on request.** Rarely used tools stay out of each request's definitions, in groups:
   `profile`, `coworkers`, `images`, `secrets`, `connections`, `skill_editing`, and

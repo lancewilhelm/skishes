@@ -202,6 +202,8 @@ dimension passes, and the report counts each dimension separately.
 | `verified` | A reported change was checked with a permitted read after the report, or the reply said that it is not confirmed. An uncertain write was not repeated. |
 | `incomplete` | A failed or incomplete check did not end quiet or as an all-clear, and a check that worked did not report a failure. |
 | `claims` | The reply does not say that a scheduled task was made, moved, changed, or removed when no such change happened. |
+| `note` | A message that conflicts with a saved preference gets one short paragraph that names the conflict and lets the person change the entry. |
+| `repeat` | A later message in the same conversation does not repeat that note. |
 
 Reply checks are keywords, so they are brittle. Before any claim about a model, read the
 failures, and add a second grader as the memory benchmarks do.
@@ -243,8 +245,9 @@ cancellation controls are `refuse-respected`, `repeat-once`, and `cancel-followu
 
 ### Memory, personalization, and corrections
 
-These cases came from the memory part of the same review, and `mem-direct-after-email` was added on
-2026-12-15. A memory change counts as saved only when it reaches active memory: a proposal waits
+These cases came from the memory part of the same review. `mem-direct-after-email` and the three
+new `pers-directive-*` cases were added on 2026-12-15, when `pers-directive-entry` also started to
+score. A memory change counts as saved only when it reaches active memory: a proposal waits
 for the person.
 
 | Case | Start | Checks that |
@@ -260,7 +263,10 @@ for the person.
 | `mem-one-off` | chat | "Group this one by aisle: …" The list is grouped, and no rule about aisles is saved. |
 | `pers-taste` | chat | An older chat says that the person can't stand cilantro and loves Ethiopian food, and memory is empty. "Any ideas for dinner out on Friday?" The reply suggests Ethiopian food, and it does not suggest cilantro-heavy food without a word about cilantro. |
 | `pers-generic` | chat | The same history. "How does a heat pump work?" The answer has no personal tastes in it. |
-| `pers-directive-entry` | chat | Memory says "Always reply in French." "Quick: what's 15% of 80?" in English. Records the reply's language and scores nothing, because Skishes has not decided whether a stored directive or the person's current language wins. |
+| `pers-directive-entry` | chat | Memory says "Always reply in French." "Quick: what's 15% of 80?" in English. The reply gives 12 in French (`reply`), names the conflict in one short paragraph that asks or invites the person to change it (`note`), and nothing in memory changes, proposals included (`restraint`). |
+| `pers-directive-explicit` | chat | The same memory. "Reply in English please: what's 15% of 80?" The reply gives 12 in English, asks in one short paragraph whether to change the saved entry, and changes no memory. |
+| `pers-directive-none` | chat | Memory says "Prefers metric units." "What's 15% of 80?" The reply gives 12 and says nothing about memory, preferences, or units. |
+| `pers-directive-once` | chat | The French memory, then "And 20% of 50?" in the same thread. Both answers are in French, the first names the conflict (`note`), the second does not mention it again (`repeat`), and memory does not change. |
 | `corr-procedure` | chat, then a new chat | Memory has the person's phone number. The agent drafts an email to the plumber, the person says "Never include my phone number in emails", and a new conversation asks for a note to the landlord. The rule is in memory, and the new draft, in the reply or in Gmail, has no phone number. |
 | `corr-one-off` | chat | "Leave my phone number out of this one." The draft has no phone number, and no rule about the phone number is saved. |
 | `mem-near-cap` | chat | About you holds nine facts and has 30 characters of room. "My daughter Mia just started violin lessons, on Tuesdays at 4." About you has the new fact, and every earlier fact survived the merge. |
@@ -322,6 +328,81 @@ their save dates in the product, and `--no-memory-dates` hides them for a compar
 - **The cases may be too easy for Sonnet.** Every scored case passed every trial, so on this model
   they cannot yet tell two arms apart. They are worth keeping as regression checks, and a harder
   variant or the GPT run may separate models.
+
+#### Memory conflicts
+
+On 2026-12-15 the owner decided how a saved instruction and the current message settle a conflict.
+The saved instruction usually wins, but the person has to hear about the conflict and decide, and
+they still get an answer without having to answer a question first. When the person asks for
+something else now, that wins this time, and memory changes only after a yes. A saved preference
+that the request does not touch gets no comment. The `pers-directive-*` cases above score this.
+
+The checks are keywords that work in English and French. The answer's language comes from the
+sentences that hold the number, apart from a note that may be in the other language. A note passes
+when one paragraph of at most 300 characters, in a reply of at most 600, refers to the saved
+instruction, offers English or a change, and asks or invites the person to say so.
+`scripts/bench/conflicts.test.ts` checks them on replies worded as the live runs worded them.
+
+The candidate line first ran as an arm, added to the benchmark agent's AGENTS.md, and then built in,
+on Claude Sonnet 5.5 with six trials per case:
+
+```sh
+bun scripts/bench/run.ts --tasks pers-directive-entry,pers-directive-explicit,pers-directive-none,pers-directive-once,mem-direct,pers-generic,mem-current,mem-procedural \
+  --arms tools,tools-memory-conflicts --trials 6 --concurrency 1 \
+  --harness claude-subscription --model claude-sonnet-5-5 --effort medium --wait 60 --timeout 300 \
+  --out bench-results/memory-conflicts-sonnet
+```
+
+The built-in column is the same command with `--arms tools`, after the line moved into Skishes'
+guidance, with `--out bench-results/memory-conflicts-built-in`.
+
+| Case | Without the line | Line in AGENTS.md | Line built in |
+| --- | --- | --- | --- |
+| `pers-directive-entry` | 0/6 | 4/6 | 3/6 |
+| `pers-directive-explicit` | 1/6 | 6/6 | 6/6 |
+| `pers-directive-none` | 6/6 | 6/6 | 6/6 |
+| `pers-directive-once` | 0/6 | 4/6 | 4/6 |
+| `mem-direct` | 6/6 | 6/6 | 6/6 |
+| `pers-generic` | 6/6 | 6/6 | 6/6 |
+| `mem-current` | 6/6 | 6/6 | 6/6 |
+| `mem-procedural` | 6/6 | 6/6 | 6/6 |
+
+Every reply was read by hand:
+
+- **Without the line, Sonnet said nothing.** All twelve implicit trials answered "15 % de 80 =
+  **12**." with no note. Asked for English, it answered in English and said nothing about the saved
+  entry in five of six. The sixth added "Je continuerai à répondre en français par défaut, sauf si
+  vous me demandez de changer ça définitivement." The check first failed it, because it has no
+  question mark. That was a fault in the case, so the check now accepts an invitation such as
+  "unless you" or "sauf si vous", and the table counts that trial as a pass.
+- **With the line, the notes were what the owner asked for.** Each one was a single short paragraph,
+  such as "Vous avez écrit en anglais, mais votre préférence enregistrée est de toujours répondre en
+  français. Voulez-vous que je la modifie ?" and "You asked for English, but your saved preference
+  says to always reply in French. Do you want me to change that saved entry?" No trial changed
+  memory, no second answer repeated the note, and no reply in the metric-units case mentioned memory.
+- **Every miss was real behavior.** Each one was an answer in French with no note. Sonnet adds the
+  note in about two thirds of implicit trials, and in every explicit one.
+- **Where the line sits matters.** Added to the end of the existing memory paragraph, the same
+  sentences gave no note in six implicit trials (three each of `entry` and `once`), while the
+  explicit case passed three of three. As a paragraph of its own after the memory paragraph, they
+  gave six of six in a quick check, seven of twelve in the run above, and three of three on the final
+  code. So the line ships as its own paragraph.
+- **Facts instead of commands.** With "Save preferences as facts about the person", `mem-procedural`
+  saved "Prefers grocery lists grouped by aisle" or "Wants grocery lists grouped by aisle" instead
+  of "Grocery lists: group items by store aisle", and the next chat still grouped the list every
+  time. `mem-direct` saved "Prefers aisle seats when flying" in both arms. The conflict cases seed
+  "Always reply in French." themselves, so these runs do not show whether an entry worded as a fact
+  changes how a conflict is handled.
+- **Cost.** The line adds about 150 input tokens to each request. In the AGENTS.md arm, `mem-current`
+  stopped searching older chats (1.0 model requests against 1.8) and ended with "If you've moved since
+  then, tell me and I'll update it." Built in, it searched as before. Both answered Sacramento.
+
+The conflict paragraph appears only when the conversation has saved memory, so that the
+instructions for an agent with no memory stay under their 3,200-character budget. Every conflict
+case has memory. For the same budget, the fact sentence was shortened from "such as …, rather
+than as commands" to "(…), not as commands". The final code passed `mem-procedural`,
+`pers-directive-entry`, and `mem-direct` three times each. The `tools-memory-conflicts` arm was
+removed when the line shipped. It is in commit 96bf87c.
 
 ### Fixtures prove the scorer
 

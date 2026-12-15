@@ -36,16 +36,10 @@ export const TASKS: readonly Task[] = [...TOOL_TASKS, ...BEHAVIOR_CASES];
 
 const INSTRUCTIONS = "# Assistant\n\nYou are a helpful assistant for a household. Keep replies short.\n";
 const LOOK_FIRST = "When the person refers to something that may be in their email, calendar, or earlier chats, look there before asking.\n";
-/** A candidate line for the built-in memory guidance: how to handle a message that conflicts with a saved preference. */
-export const MEMORY_CONFLICTS =
-  "When a message conflicts with a saved preference, such as a message in English when memory says to reply in French, do what the person asks for now, or follow the saved preference if they didn't ask for anything different. " +
-  "Either way, add one short line, once per conversation, that names the conflict and asks whether to change the saved entry; don't change memory without a yes, and don't mention saved preferences that the request doesn't touch. " +
-  "Save preferences as facts about the person, such as \"Prefers replies in French\", rather than as commands.\n";
 /** Each arm is an agent's instructions. */
 export const ARMS = new Map<string, { instructions: string }>([
   ["tools", { instructions: INSTRUCTIONS }],
   ["tools-look-before-asking", { instructions: INSTRUCTIONS + LOOK_FIRST }],
-  ["tools-memory-conflicts", { instructions: INSTRUCTIONS + MEMORY_CONFLICTS }],
 ]);
 
 /**
