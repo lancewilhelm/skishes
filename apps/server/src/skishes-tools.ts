@@ -676,6 +676,7 @@ const SKISHES_TOOLS = [
     name: "message_agent",
     description:
       "Message another of this person's agents and wait for its reply. That agent runs with its own instructions, model, memory, workspace, and tools. " +
+      "You and each agent share one ongoing conversation, and it reads the recent messages there with yours. " +
       "The reply comes back only to you, unless deliver is \"user\": then that agent messages the person in its own chat and sends you a short note. " +
       "When you pass a reply on, say which agent wrote it and keep its substance; redo its work only if the person asks or the reply looks wrong. " +
       "Message several agents in the same turn to run them in parallel. An agent that sees no need to reply returns quiet: true and reply: null; do not send again unless you have a new question.",
@@ -683,10 +684,6 @@ const SKISHES_TOOLS = [
     inputSchema: objectSchema(["agentId", "message"], {
       agentId: { type: "string", description: "The agent's ID, from list_coworkers." },
       message: { type: "string", description: "The question, request, or FYI." },
-      threadId: {
-        type: "string",
-        description: "The threadId from an earlier message_agent call, to continue that exchange.",
-      },
       expectReply: {
         type: "boolean",
         description: "Defaults to true. false sends a one-way FYI, and the agent stays quiet unless something is urgent.",
@@ -1842,7 +1839,8 @@ export class SkishesTools {
     const cursor = optionalString(args.cursor, "cursor");
     const limit = optionalIntRange(args.limit, "limit", 1, READ_THREAD_MAX, READ_THREAD_DEFAULT);
     const thread = this.deps.store.getThread(threadId);
-    if (!thread || thread.personId !== run.personId || thread.agentId !== run.agentId || thread.reportDraft) {
+    const mine = thread !== null && (thread.agentId === run.agentId || thread.peerAgentId === run.agentId);
+    if (!thread || thread.personId !== run.personId || !mine || thread.reportDraft) {
       throw new ToolInputError("That thread does not exist for this agent.");
     }
     const page = this.deps.store.pageMessages(threadId, { limit, ...(cursor ? { beforeId: cursor } : {}) });
@@ -1864,6 +1862,8 @@ export class SkishesTools {
         text: message.text.length > READ_THREAD_TEXT ? `${message.text.slice(0, READ_THREAD_TEXT)}…` : message.text,
         ...(message.text.length > READ_THREAD_TEXT ? { truncated: true } : {}),
         ...(message.card ? { card: message.card.kind } : {}),
+        // In a conversation between agents, each message names the agent that wrote it.
+        ...(message.fromAgentId ? { fromAgentId: message.fromAgentId } : {}),
         createdAt: message.createdAt,
         createdAtIso: new Date(message.createdAt).toISOString(),
       })),
@@ -2149,7 +2149,6 @@ export class SkishesTools {
   private async handleMessageAgent(run: RunContext, args: Record<string, unknown>): Promise<ToolResult> {
     const targetAgentId = requireString(args.agentId, "Provide the agentId of the agent to message.");
     const message = requireString(args.message, "Provide a non-empty message to send.");
-    const threadId = optionalString(args.threadId, "threadId");
     const expectReply = optionalBoolean(args.expectReply, "expectReply") ?? true;
     const deliverArg = optionalString(args.deliver, "deliver") ?? "caller";
     if (deliverArg !== "caller" && deliverArg !== "user") {
@@ -2179,10 +2178,10 @@ export class SkishesTools {
       callerAgentName: caller?.name ?? run.agentId,
       targetAgentId: target.id,
       message,
-      ...(threadId ? { threadId } : {}),
       expectReply,
       deliver,
       callerMessageId: run.messageId,
+      callerThreadId: run.threadId,
       surfaceThreadId: run.surfaceThreadId ?? run.threadId,
       surfaceMessageId: run.surfaceMessageId ?? run.messageId,
       surfaceAgentId: run.surfaceAgentId ?? run.agentId,
@@ -2234,10 +2233,14 @@ export class SkishesTools {
           ? {
               note: `${target.name} received your message and chose not to reply (no reply warranted). Do not message them again unless you have a new question.`,
             }
-          : result.postedMessageId
+          : result.postedMessageId && deliver === "user"
             ? {
                 note: `${target.name} sent their message to the person in their own chat, and the reply here is ${target.name}'s note to you about it${result.reply ? "" : " (they left none)"}. Do not repeat, rewrite, or ask for the message. Tell the person that ${target.name} sent it and where to find it, in a sentence or two.`,
               }
+            : result.postedMessageId
+              ? {
+                  note: `${target.name} also told the person about this in their own chat, and the reply here is ${target.name}'s note to you${result.reply ? "" : " (they left none)"}. You do not need to repeat what ${target.name} told the person.`,
+                }
             : result.postError
               ? {
                   postedToUser: false,

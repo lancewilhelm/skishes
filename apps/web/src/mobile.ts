@@ -1,5 +1,5 @@
 import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@skishes/protocol";
-import { type AgentRow, isListedThread, previewText } from "./sidebar.ts";
+import { type AgentRow, isListedThread, previewText, workingAgentId } from "./sidebar.ts";
 import { viewFromPath } from "./view.ts";
 
 /**
@@ -65,7 +65,7 @@ export interface RosterRow extends AgentRow {
 export function agentRunningThread(threads: ThreadSummary[], agentId: string): ThreadSummary | null {
   let newest: ThreadSummary | null = null;
   for (const thread of threads) {
-    if (thread.agentId !== agentId || thread.status !== "running") continue;
+    if (workingAgentId(thread) !== agentId || thread.status !== "running") continue;
     if (!newest || thread.updatedAt > newest.updatedAt) newest = thread;
   }
   return newest;

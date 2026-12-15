@@ -55,7 +55,10 @@ export const MessageView = memo(function MessageView({
     }
     return <UserMessage message={message} agentId={message.fromAgentId} />;
   }
-  if (saysNothing(message) && !proposals?.length && !requests?.length) return null;
+  if (saysNothing(message) && !proposals?.length && !requests?.length) {
+    // Between two agents, an answer with nothing to say is an agent that chose to stay quiet.
+    return agentChat && message.fromAgentId && !message.activities.length ? <QuietAnswer agentId={message.fromAgentId} /> : null;
+  }
   return <AssistantMessage message={message} proposals={proposals} requests={requests} speaker={agentChat} />;
 });
 
@@ -74,6 +77,16 @@ function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
       <AgentAvatar agent={agent} size={24} state={message.status === "streaming" ? "thinking" : "idle"} />
       <span className="message-speaker-name">{agent.name}</span>
       <time dateTime={new Date(message.createdAt).toISOString()}>{time}</time>
+    </div>
+  );
+}
+
+/** A centered line for an agent that saw no need to answer another agent's message. */
+function QuietAnswer({ agentId }: { agentId: string }) {
+  const name = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "Another Skish");
+  return (
+    <div className="message-quiet" role="note">
+      {name} stayed quiet · no reply needed
     </div>
   );
 }
@@ -269,8 +282,8 @@ function AssistantMessage({
 
   return (
     <div className="message assistant" {...longPress}>
-      {speaker && <Speaker message={message} />}
-      <AgentDelegations activities={delegations} threadId={message.threadId} />
+      {speaker && <Speaker message={message} agentId={message.fromAgentId} />}
+      <AgentDelegations activities={delegations} />
       {segments.map((segment, index) => {
         if (segment.kind === "answers") {
           return (

@@ -19,7 +19,7 @@ import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon } from "./Icon.tsx";
-import { ThreadMark } from "./ThreadMark.tsx";
+import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { MobileApp } from "./MobileRoster.tsx";
 import { Settings } from "./Settings.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -131,6 +131,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
     const id = s.view.page.kind === "thread" ? s.view.page.threadId : null;
     return s.threads.find((t) => t.id === id) ?? null;
   });
+  const threadTitle = useThreadTitle(thread);
   const appName = useStore((s) => {
     const slug = s.view.page.kind === "app" ? s.view.page.slug : null;
     return s.apps[s.view.agentId]?.find((app) => app.slug === slug)?.name ?? null;
@@ -194,7 +195,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
         <>
           {back}
           {thread && <ThreadMark thread={thread} size={14} avatarSize={24} />}
-          <h1 className="view-head-title">{thread?.title ?? "Thread"}</h1>
+          <h1 className="view-head-title">{threadTitle ?? "Thread"}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
           {localVoice && <div className="view-head-call" ref={callSlot} />}
         </>

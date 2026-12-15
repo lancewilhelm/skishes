@@ -159,6 +159,11 @@ export class FakeHarness implements HarnessAdapter {
     // Like the loop, the fake takes steering messages after its step and before it ends. Each one
     // starts a new answer that echoes it.
     let input = request.input;
+    // A turn between two agents carries their conversation so far. The fake answers only the new message.
+    if (input.startsWith("[Skishes: this is your ongoing conversation with")) {
+      const header = [...input.matchAll(/\[(?:Message|FYI) from agent [^\n]*\]\n\n/g)].at(-1);
+      if (header) input = input.slice(header.index + header[0].length);
+    }
     let answer = "";
     let words: string[] = [];
     for (let round = 1; ; round++) {
@@ -186,7 +191,9 @@ export class FakeHarness implements HarnessAdapter {
       }
 
       // An agent whose answer goes to the person ends it with a note to the agent that asked.
-      const note = request.instructions.includes("SKISHES_NOTE_TO_AGENT") ? "\n\nSKISHES_NOTE_TO_AGENT\nSent the person my answer." : "";
+      const note = request.instructions.includes("Skishes will post your message to the person")
+        ? "\n\nSKISHES_NOTE_TO_AGENT\nSent the person my answer."
+        : "";
       answer = `You said: **${input}**${note}`;
       words = answer.split(/(?<= )/);
       for (const word of words) {

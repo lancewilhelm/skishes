@@ -30,7 +30,7 @@ import {
   writeAttachmentFile,
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import { SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
+import { AGENT_PAIR_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { HarnessAdapter, HarnessEvent, SteeringInput, TurnOutcome } from "./harness/types.ts";
 import type { RunContext, RunTrigger } from "./mcp/tokens.ts";
@@ -94,14 +94,24 @@ export function canReact(source: ThreadSource, trigger: RunTrigger): boolean {
   return trigger === "chat" && source !== "discord" && source !== "slack";
 }
 
+/** The line that splits a reply for the person from the contacted agent's note to its caller. */
+const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
+
 const AGENT_MESSAGE_INSTRUCTIONS =
-  `This message came from another Skishes agent working for the same person. ` +
+  `This message came from another Skishes agent working for the same person, in your ongoing conversation with that agent. ` +
   `Answer directly and concisely with what that agent needs, using only your own knowledge, memory, workspace, and enabled tools. ` +
   `If no reply is warranted—for example, if the message is purely an FYI, a status update with nothing to act on, or you have nothing relevant to add—return exactly ${NO_AGENT_REPLY} as your final answer, with no extra text or formatting. ` +
   `Memory updates during an inter-agent turn are saved as proposals for the person to review, and approval-gated actions pause until the person approves them.`;
 
-/** The line that splits a reply for the person from the contacted agent's note to its caller. */
-const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
+/**
+ * Lets a contacted agent tell the person about a change that it made for another agent, so
+ * that the person hears about it from the agent that made it.
+ */
+const AGENT_REPORT_INSTRUCTIONS =
+  `If this message leads you to change something that the person relies on, such as a routine, a scheduled task, or a setting, or to act outside Skishes for them, also tell the person yourself. ` +
+  `Write your message to them first, then ${AGENT_NOTE_MARKER} on its own line, followed by your reply to the agent. ` +
+  `Skishes posts the part before ${AGENT_NOTE_MARKER} in your own chat with the person and gives the agent only the part after it. ` +
+  `Otherwise, write only your reply to the agent.`;
 /**
  * The markers' names before Staf became Skishes. A session's saved history can still hold
  * them, and a model may copy them from there, so Skishes reads both.
@@ -161,6 +171,7 @@ export class ChatError extends Error {
 }
 
 const FEED_TITLE = "Feed";
+const AGENT_PAIR_READ_ONLY = "Only the two agents write in their conversation. Message either agent in its own chat.";
 
 type ThreadChoice = { title?: string; harness?: string; model?: string | null; effort?: string | null; fast?: boolean };
 
@@ -210,6 +221,13 @@ export class ChatService {
    * like the answer that they wait for.
    */
   private readonly followUps = new Map<string, StoredFollowUp[]>();
+  /**
+   * The newest message in line for each conversation between two agents. Each message waits
+   * for the one before it, so the two agents take turns in one thread.
+   */
+  private readonly pairLines = new Map<string, Promise<void>>();
+  /** For each thread with a running turn, the conversations between agents where it waits for a reply. */
+  private readonly waitingOn = new Map<string, Set<string>>();
 
   constructor(
     private readonly store: Store,
@@ -328,11 +346,15 @@ export class ChatService {
    * and the next feed turn tells the model about it. Task health notices also reach subscribers.
    */
   postCard(agentId: string, personId: string, card: MessageCard, text: string): Message {
-    const feed = this.feedFor(agentId, personId);
-    const message = this.store.addMessage({ threadId: feed.id, role: "card", text, status: "complete", card });
-    const updated = this.store.updateThread(feed.id, { touch: true })!;
-    this.bus.publish({ type: "message.created", message }, personId);
-    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, personId);
+    return this.addCard(this.feedFor(agentId, personId), card, text);
+  }
+
+  /** Adds a card to a thread and tells the person's open apps. */
+  private addCard(thread: StoredThread, card: MessageCard, text: string): Message {
+    const message = this.store.addMessage({ threadId: thread.id, role: "card", text, status: "complete", card });
+    const updated = this.store.updateThread(thread.id, { touch: true })!;
+    this.bus.publish({ type: "message.created", message }, thread.personId);
+    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, thread.personId);
     return message;
   }
 
@@ -683,15 +705,22 @@ export class ChatService {
   private async writeSummary(threadId: string): Promise<Message> {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new ChatError(404, "That conversation does not exist.");
-    const harness = this.harnesses.get(thread.harness);
+    // A conversation between two agents is summarized with its first agent's current model.
+    const pair = thread.peerAgentId !== undefined;
+    const owner = pair ? this.loadAgent(thread.agentId, thread.personId) : null;
+    const harnessId = owner ? (this.harnessOverride ?? owner.harness) : thread.harness;
+    const model = owner ? owner.model : thread.model;
+    const names = pair ? this.agentPairNames(thread) : null;
+    const harness = this.harnesses.get(harnessId);
     let summary = "";
     if (harness?.complete) {
       summary = this.store.latestSummary(threadId)?.text ?? "";
       try {
-        for (const part of summaryParts(this.store.messagesSinceSummary(threadId))) {
+        const speaker = names ? (message: Pick<Message, "fromAgentId">) => names.get(message.fromAgentId ?? "") ?? "Another Skish" : undefined;
+        for (const part of summaryParts(this.store.messagesSinceSummary(threadId), undefined, speaker)) {
           summary = await harness.complete({
-            model: thread.model,
-            instructions: SUMMARY_INSTRUCTIONS,
+            model,
+            instructions: pair ? AGENT_PAIR_SUMMARY_INSTRUCTIONS : SUMMARY_INSTRUCTIONS,
             input: summaryInput(summary, part),
             signal: AbortSignal.any([this.closing.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
           });
@@ -701,11 +730,71 @@ export class ChatService {
         console.error(`Skishes could not summarize thread ${threadId}:`, error);
       }
     }
-    const card = this.postCard(thread.agentId, thread.personId, { kind: "summary" }, summary);
+    // A feed's summary is a feed card. A conversation between agents keeps its own.
+    const card = pair
+      ? this.addCard(thread, { kind: "summary" }, summary)
+      : this.postCard(thread.agentId, thread.personId, { kind: "summary" }, summary);
     const run = this.running.get(threadId);
     if (run) run.compacted = true;
-    else this.rollover(threadId);
+    // Each turn between two agents starts a new session, so there is no session to end.
+    else if (!pair) this.rollover(threadId);
     return card;
+  }
+
+  /** The names of the two agents in a conversation between agents, by agent ID. */
+  private agentPairNames(thread: StoredThread): Map<string, string> {
+    const names = new Map<string, string>();
+    for (const id of [thread.agentId, thread.peerAgentId!]) {
+      names.set(id, this.loadAgent(id, thread.personId)?.name ?? "Another Skish");
+    }
+    return names;
+  }
+
+  /**
+   * Whether a conversation between two agents has grown past what one turn carries since its
+   * last summary, so that Skishes should summarize it.
+   */
+  private agentPairOverBudget(threadId: string): boolean {
+    if (!this.store.getCompactionSettings().enabled) return false;
+    let length = 0;
+    for (const message of this.store.messagesSinceSummary(threadId)) length += message.text.length;
+    return length > HANDOFF_LENGTH;
+  }
+
+  /**
+   * The input of a turn in a conversation between two agents. Each turn starts a new session,
+   * so it carries the conversation so far: the latest summary, if any, then the newest
+   * messages, oldest first, each with its writer and time, and then the new message.
+   */
+  private agentPairInput(thread: StoredThread, selfId: string, callerName: string, text: string): string {
+    const names = this.agentPairNames(thread);
+    const summary = this.store.latestSummary(thread.id)?.text.trim() ?? "";
+    // After a summary, the recent messages take a quarter of the room, as in a compacted feed.
+    const limit = summary ? HANDOFF_LENGTH / 4 : HANDOFF_LENGTH;
+    const messages: string[] = [];
+    let length = 0;
+    for (const message of this.store.recentMessageTexts(thread.id)) {
+      const body = message.text.trim();
+      const from = message.fromAgentId === selfId ? "you" : (names.get(message.fromAgentId ?? "") ?? "Another Skish");
+      const open = `<message from="${from.replaceAll('"', "'")}" at="${hostTime(message.createdAt)}">\n`;
+      const turn = `${open}${body}\n</message>`;
+      if (length + turn.length > limit) {
+        if (messages.length === 0) messages.push(`${open}${body.slice(0, Math.max(0, limit - 40))}… [cut]\n</message>`);
+        break;
+      }
+      messages.unshift(turn);
+      length += turn.length;
+    }
+    return [
+      `[Skishes: this is your ongoing conversation with ${callerName}, another of the person's agents. Only the two of you write in it, and the person can read it.` +
+        (summary || messages.length
+          ? ` Here is ${summary ? "Skishes' summary of the earlier conversation, then " : ""}the most recent messages, oldest first.]`
+          : " This is its first message.]"),
+      ...(summary ? [`<summary>\n${summary}\n</summary>`] : []),
+      ...(messages.length ? [`<conversation>\n${messages.join("\n")}\n</conversation>`] : []),
+      ...(summary || messages.length ? [`[The new message from ${callerName} follows.]`] : []),
+      text,
+    ].join("\n\n");
   }
 
   /**
@@ -774,12 +863,13 @@ export class ChatService {
     callerAgentName: string;
     targetAgentId: string;
     message: string;
-    threadId?: string;
     expectReply?: boolean;
     /** "user" also posts the reply in the person's feed with the target agent. */
     deliver?: AgentReplyDelivery;
     /** The caller's answer that is running this call, which shows the delegated thread once it exists. */
     callerMessageId?: string;
+    /** The thread where the caller's turn runs, which waits for this reply. */
+    callerThreadId: string;
     surfaceThreadId: string;
     surfaceMessageId: string;
     surfaceAgentId: string;
@@ -792,9 +882,9 @@ export class ChatService {
     messageId: string;
     reply: string | null;
     quiet: boolean;
-    /** The copy of the reply in the person's feed with the target agent, when `deliver` is "user". */
+    /** The target agent's message to the person in its feed, when it wrote one. */
     postedMessageId?: string;
-    /** Why Skishes could not post the reply in the person's feed, when `deliver` is "user". */
+    /** Why Skishes could not post the target agent's message in the person's feed. */
     postError?: string;
     status: "complete" | "failed" | "interrupted";
     error?: string;
@@ -802,33 +892,84 @@ export class ChatService {
     input.signal?.throwIfAborted();
     const target = this.loadAgent(input.targetAgentId, input.personId);
     if (!target) throw new ChatError(404, `There is no agent with ID "${input.targetAgentId}".`);
-
-    let threadId = input.threadId;
-    if (threadId !== undefined) {
-      const existing = this.store.getThread(threadId);
-      if (
-        !existing ||
-        existing.personId !== input.personId ||
-        existing.agentId !== target.id ||
-        existing.source !== "agent" ||
-        existing.reportDraft
-      ) {
-        throw new ChatError(404, `There is no inter-agent thread "${threadId}" for agent "${target.id}".`);
-      }
-    } else {
-      const created = this.createThread(
-        target.id,
-        {
-          // The thread shows the sender's avatar, so its title is the message alone until a
-          // title model names it.
-          title: excerpt(input.message, TITLE_LENGTH),
-          source: "agent",
-        },
-        input.personId,
-      );
-      threadId = created.id;
+    const threadId = this.agentPairFor(input.callerAgentId, input.callerAgentName, target, input.personId).id;
+    const leave = await this.enterAgentPair(threadId, input.callerThreadId, target.name, input.signal);
+    try {
+      return await this.exchangeAgentMessage({ ...input, threadId, target });
+    } finally {
+      leave();
     }
+  }
 
+  /**
+   * The person's conversation between two of their agents, created the first time either one
+   * writes to the other. It lives under the agent that was first contacted.
+   */
+  private agentPairFor(callerAgentId: string, callerAgentName: string, target: Agent, personId: string): StoredThread {
+    const existing = this.store.findAgentPair(personId, callerAgentId, target.id);
+    if (existing) return existing;
+    const settings = this.newThreadSettings(target.id, { title: `${callerAgentName} and ${target.name}` }, personId);
+    const { thread, created } = this.store.createAgentPair({ ...settings, peerAgentId: callerAgentId });
+    if (created) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
+    return thread;
+  }
+
+  /**
+   * Waits for the conversation between two agents to be free, and returns the function that
+   * frees it again. Messages take their turns in the order that they arrived. A message that
+   * would wait on a turn that in turn waits for the caller fails at once instead.
+   */
+  private async enterAgentPair(pairId: string, callerThreadId: string, targetName: string, signal?: AbortSignal): Promise<() => void> {
+    if (this.waitsFor(pairId, callerThreadId)) {
+      throw new ChatError(
+        409,
+        `${targetName} is waiting for a reply that depends on this turn, so the message would never be answered. Try again after this turn.`,
+      );
+    }
+    const waiting = this.waitingOn.get(callerThreadId) ?? new Set<string>();
+    waiting.add(pairId);
+    this.waitingOn.set(callerThreadId, waiting);
+    const before = this.pairLines.get(pairId) ?? Promise.resolve();
+    let release!: () => void;
+    const mine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const line = before.then(() => mine);
+    this.pairLines.set(pairId, line);
+    const leave = () => {
+      release();
+      if (this.pairLines.get(pairId) === line) this.pairLines.delete(pairId);
+      waiting.delete(pairId);
+      if (waiting.size === 0 && this.waitingOn.get(callerThreadId) === waiting) this.waitingOn.delete(callerThreadId);
+    };
+    try {
+      await untilAborted(before, signal);
+      // A summary that the last turn started comes before the next turn.
+      const summary = this.compacting.get(pairId);
+      if (summary) await untilAborted(summary.then(() => undefined, () => undefined), signal);
+    } catch (error) {
+      leave();
+      throw error;
+    }
+    return leave;
+  }
+
+  /** Whether the turn in `from`, or a turn that it waits on, waits for a reply in `thread`. */
+  private waitsFor(from: string, thread: string, seen = new Set<string>()): boolean {
+    if (from === thread) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    for (const next of this.waitingOn.get(from) ?? []) {
+      if (this.waitsFor(next, thread, seen)) return true;
+    }
+    return false;
+  }
+
+  /** Sends one message in a conversation between two agents that is free, and waits for the answer. */
+  private async exchangeAgentMessage(
+    input: Parameters<ChatService["sendAgentMessage"]>[0] & { threadId: string; target: Agent },
+  ): ReturnType<ChatService["sendAgentMessage"]> {
+    const { threadId, target } = input;
     const expectReply = input.expectReply ?? true;
     const deliver = input.deliver ?? "caller";
     const sent = this.send(threadId, input.message, [], {
@@ -934,12 +1075,14 @@ export class ChatService {
     };
     if (!finalMessage) return fail("failed", "The contacted agent did not produce a result.");
     if (finalMessage.status === "complete") {
-      if (deliver !== "user") {
+      const { message, note } = splitAgentNote(finalMessage.text);
+      // An agent may write to the person on its own, with the marker, after it changed something for them.
+      const toPerson = deliver === "user" || message !== finalMessage.text.trim();
+      if (!toPerson) {
         const quiet = isQuietAgentReply(finalMessage.text);
         return complete(quiet ? null : finalMessage.text, quiet);
       }
       // The message goes to the person, and the caller gets only the agent's note about it.
-      const { message, note } = splitAgentNote(finalMessage.text);
       if (isQuietAgentReply(message)) return complete(note, note === null);
       let postedMessageId: string;
       try {
@@ -1032,6 +1175,7 @@ export class ChatService {
   ): SendFollowUpResponse {
     if (!this.running.has(threadId)) return this.send(threadId, rawText, rawAttachmentIds, { personId });
     const thread = this.visibleThread(threadId, personId);
+    if (thread.peerAgentId !== undefined) throw new ChatError(400, AGENT_PAIR_READ_ONLY);
     const text = rawText.trim();
     const attachmentIds = [...new Set(rawAttachmentIds)];
     if (!text && attachmentIds.length === 0) throw new ChatError(400, "The message is empty.");
@@ -1198,8 +1342,18 @@ export class ChatService {
     if (this.running.has(threadId)) {
       throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
     }
-    const agent = this.loadAgent(thread.agentId, thread.personId);
-    if (!agent) throw new ChatError(409, `The agent "${thread.agentId}" no longer exists.`);
+    // In a conversation between two agents, only they write, and the one that did not send answers.
+    const pair = thread.peerAgentId !== undefined;
+    if (pair && !options.delegation) {
+      throw new ChatError(400, AGENT_PAIR_READ_ONLY);
+    }
+    const answererId = pair && options.delegation!.callerAgentId === thread.agentId ? thread.peerAgentId! : thread.agentId;
+    const agent = this.loadAgent(answererId, thread.personId);
+    if (!agent) throw new ChatError(409, `The agent "${answererId}" no longer exists.`);
+    // Each turn there starts a new session on the answering agent's own model.
+    const choice = pair
+      ? { harness: this.harnessOverride ?? agent.harness, model: agent.model, effort: agent.effort, fast: agent.fast, sessionId: null }
+      : thread;
 
     const pendingAttachments = attachmentIds.map((id) => {
       const item = this.store.getAttachment(id);
@@ -1228,7 +1382,7 @@ export class ChatService {
     if (filesNote) promptText = promptText ? `${filesNote}\n\n${promptText}` : filesNote;
     if (options.voiceCallId) promptText = `${VOICE_CALL_NOTE}\n\n${promptText}`;
     // The agent hears about the person's new reactions with their next message. Read them before it is saved.
-    const reactions = this.store.reactionsSinceLastMessage(threadId);
+    const reactions = pair ? [] : this.store.reactionsSinceLastMessage(threadId);
     if (reactions.length) {
       const list = reactions
         .map(({ reaction, text, card }) => {
@@ -1283,28 +1437,30 @@ export class ChatService {
     const compacted = summary
       ? { summary: summary.text, length: Math.min(HANDOFF_LENGTH, compactionBudget(this.store.getCompactionSettings(), this.store.lastContextWindow(threadId))) }
       : undefined;
-    const handoff = isFirst ? promptText : handoffInput(history, promptText, compacted);
+    const handoff = isFirst || pair ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
+    if (pair) promptText = this.agentPairInput(thread, agent.id, options.delegation!.callerAgentName, promptText);
     const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments, {
       ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
       ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
     });
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
-    let memorySnapshot = thread.memorySnapshot;
+    // A turn between two agents starts a new session, so it reads the memory as it is now.
+    let memorySnapshot = pair ? null : thread.memorySnapshot;
     if (memorySnapshot === null && this.memory) {
       memorySnapshot = this.memory.renderPromptBlock(agent.id, thread.personId);
-      this.store.updateThread(threadId, { memorySnapshot });
+      if (!pair) this.store.updateThread(threadId, { memorySnapshot });
     }
-    const harness = this.harnesses.get(thread.harness);
+    const harness = this.harnesses.get(choice.harness);
     const hasSession =
-      thread.sessionId !== null && (harness?.hasSession ? harness.hasSession(thread.sessionId) : true);
+      choice.sessionId !== null && (harness?.hasSession ? harness.hasSession(choice.sessionId) : true);
     let seedHistory: unknown[] | undefined;
-    if (thread.sessionId === null && harness?.acceptsSeedHistory) {
+    if (choice.sessionId === null && !pair && harness?.acceptsSeedHistory) {
       const prevSession = this.store.listSessions(threadId).at(-1);
       if (
         prevSession &&
-        prevSession.harness !== thread.harness &&
+        prevSession.harness !== choice.harness &&
         !this.store.hasSummaryAfterSession(threadId, prevSession.sessionId)
       ) {
         const prevHarness = this.harnesses.get(prevSession.harness);
@@ -1346,20 +1502,21 @@ export class ChatService {
       }
     }
     const sessionStartedAt = hasSession
-      ? (this.store.sessionStartedAt(thread.harness, thread.sessionId!) ?? thread.createdAt)
+      ? (this.store.sessionStartedAt(choice.harness, choice.sessionId!) ?? thread.createdAt)
       : userMessage.createdAt;
     const compaction = thread.source === "feed" ? this.store.getCompactionSettings() : undefined;
-    const previousContextTokens = hasSession ? this.store.lastContextTokens(threadId, thread.sessionId!) : undefined;
+    const previousContextTokens = hasSession ? this.store.lastContextTokens(threadId, choice.sessionId!) : undefined;
 
-    const input = !thread.sessionId && !seedHistory && withHistory ? withHistory : promptText;
+    const input = !choice.sessionId && !seedHistory && withHistory ? withHistory : promptText;
     const assistantMessage = this.store.addMessage({
       threadId,
       role: "assistant",
       text: "",
       status: "streaming",
-      harness: thread.harness,
-      model: thread.model,
+      harness: choice.harness,
+      model: choice.model,
       voiceCallId: options.voiceCallId,
+      ...(pair ? { fromAgentId: agent.id } : {}),
     });
     const updated = this.store.updateThread(threadId, {
       status: "running",
@@ -1392,10 +1549,10 @@ export class ChatService {
       agentId: agent.id,
       agentName: agent.name,
       threadId,
-      sessionId: thread.sessionId,
+      sessionId: choice.sessionId,
       sessionStartedAt,
       turnStartedAt: userMessage.createdAt,
-      harnessId: thread.harness,
+      harnessId: choice.harness,
       cwd: agent.workspace,
       access: agent.access,
       instructions: [
@@ -1406,7 +1563,9 @@ export class ChatService {
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && canReact(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
         ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : []),
-        ...(options.delegation?.deliver === "user" ? [AGENT_MESSAGE_TO_USER_INSTRUCTIONS] : []),
+        ...(options.delegation
+          ? [options.delegation.deliver === "user" ? AGENT_MESSAGE_TO_USER_INSTRUCTIONS : AGENT_REPORT_INSTRUCTIONS]
+          : []),
         ...(thread.app && appName
           ? [appThreadInstructions(thread.app, appName, isMcpToolEnabled("app_records_put", agent.tools))]
           : []),
@@ -1415,9 +1574,9 @@ export class ChatService {
       feed: thread.source === "feed",
       ...(compaction?.enabled ? { compaction } : {}),
       ...(previousContextTokens !== undefined ? { previousContextTokens } : {}),
-      model: thread.model,
-      effort: thread.effort,
-      fast: thread.fast,
+      model: choice.model,
+      effort: choice.effort,
+      fast: choice.fast,
       trigger,
       taskId: thread.taskId,
       ...(options.delegation
@@ -1454,11 +1613,14 @@ export class ChatService {
         if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
+        if (pair && this.agentPairOverBudget(threadId)) {
+          this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
+        }
         this.sendNextFollowUp(threadId);
       })
       .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
     this.running.set(threadId, { controller, done });
-    if (isFirst && !thread.reportDraft && !thread.titleEdited && wantsModelTitle(thread.source)) {
+    if (isFirst && !pair && !thread.reportDraft && !thread.titleEdited && wantsModelTitle(thread.source)) {
       const from = options.delegation?.callerAgentName ?? TITLE_INPUT_FROM_PERSON;
       void done.then(() => this.writeTitle(threadId, updated.title, { from, text }, assistantMessage.id));
     }
@@ -1798,6 +1960,35 @@ export class ChatService {
 
 function publicFollowUp({ personId: _personId, attachmentIds: _attachmentIds, ...followUp }: StoredFollowUp): PendingFollowUp {
   return { ...followUp, attachmentNames: [...followUp.attachmentNames] };
+}
+
+/** A time as the host's clock shows it, such as "Dec 14, 2026, 6:17 PM". */
+function hostTime(time: number): string {
+  return new Date(time).toLocaleString("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+}
+
+/** Waits for a promise, or rejects as soon as the signal aborts. */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** Tells the agent where the person's uploads were saved in its workspace, or returns null when there are none. */

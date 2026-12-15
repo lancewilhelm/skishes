@@ -132,7 +132,12 @@ interface ThreadGroups {
   open: ThreadSummary[];
   /** Scheduled runs that are not conversations, one group per task. */
   scheduled: CollapsedGroup[];
-  /** Threads that other agents started and that are not conversations, one group per agent. */
+  /** The agent's conversations with other agents, one for each agent, newest first. */
+  withAgents: ThreadSummary[];
+  /**
+   * Older threads that other agents started before agents shared one conversation, one group
+   * for each sending agent.
+   */
   fromAgents: CollapsedGroup[];
   settled: ThreadSummary[];
 }
@@ -165,7 +170,7 @@ export function threadGroups(
   agentNames: ReadonlyMap<string, string> = new Map(),
 ): ThreadGroups {
   const needle = query.trim().toLocaleLowerCase();
-  const groups: ThreadGroups = { open: [], scheduled: [], fromAgents: [], settled: [] };
+  const groups: ThreadGroups = { open: [], scheduled: [], withAgents: [], fromAgents: [], settled: [] };
   const byKey = new Map<string, CollapsedGroup>();
   const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary, agentId?: string) => {
     let group = byKey.get(key);
@@ -177,9 +182,11 @@ export function threadGroups(
     group.threads.push(thread);
   };
   for (const thread of newestFirst(threads)) {
-    if (thread.agentId !== agentId || !isListedThread(thread)) continue;
-    if (needle && !matches(thread, needle, agentNames)) continue;
+    // A conversation between two agents belongs to both of them.
+    if ((thread.agentId !== agentId && thread.peerAgentId !== agentId) || !isListedThread(thread)) continue;
+    if (needle && !matches(thread, needle, agentNames, agentId)) continue;
     if (thread.settledAt !== null) groups.settled.push(thread);
+    else if (thread.peerAgentId) groups.withAgents.push(thread);
     else if (isConversation(thread)) groups.open.push(thread);
     else if (thread.source === "agent") {
       const titleName = /^From (.+?): /u.exec(thread.title)?.[1] ?? "Another Skish";
@@ -196,17 +203,32 @@ export function threadGroups(
   return groups;
 }
 
-/** Whether a thread's title, or the name of the agent that sent it, contains the query. */
-function matches(thread: ThreadSummary, needle: string, agentNames: ReadonlyMap<string, string>): boolean {
+/** Whether a thread's title, or the name of the other agent in it, contains the query. */
+function matches(thread: ThreadSummary, needle: string, agentNames: ReadonlyMap<string, string>, agentId: string): boolean {
   if (thread.title.toLocaleLowerCase().includes(needle)) return true;
-  const sender = thread.source === "agent" && thread.fromAgentId ? agentNames.get(thread.fromAgentId) : undefined;
-  return sender !== undefined && sender.toLocaleLowerCase().includes(needle);
+  const otherId = pairPeerId(thread, agentId) ?? (thread.source === "agent" ? thread.fromAgentId : undefined);
+  const other = otherId ? agentNames.get(otherId) : undefined;
+  return other !== undefined && other.toLocaleLowerCase().includes(needle);
+}
+
+/**
+ * The agent that a thread's state belongs to: the answering agent in a conversation between
+ * two agents, and otherwise the thread's own agent.
+ */
+export function workingAgentId(thread: Pick<ThreadSummary, "agentId" | "answeringAgentId">): string {
+  return thread.answeringAgentId ?? thread.agentId;
+}
+
+/** The other agent in a conversation between two agents, as seen from `agentId`'s page. */
+export function pairPeerId(thread: Pick<ThreadSummary, "agentId" | "peerAgentId">, agentId: string): string | undefined {
+  if (!thread.peerAgentId) return undefined;
+  return thread.agentId === agentId ? thread.peerAgentId : thread.agentId;
 }
 
 /** How many threads the groups hold. */
 export function threadGroupsCount(groups: ThreadGroups): number {
   const collapsed = [...groups.scheduled, ...groups.fromAgents].reduce((sum, group) => sum + group.threads.length, 0);
-  return groups.open.length + collapsed + groups.settled.length;
+  return groups.open.length + groups.withAgents.length + collapsed + groups.settled.length;
 }
 
 /** The task name in a run's title, "<Task> · <Date>". */

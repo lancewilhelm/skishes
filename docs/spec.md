@@ -1027,8 +1027,8 @@ After daily use starts, real use decides the order of the following work:
   agents, and fleet audits are built. See
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
 - **Inter-agent messaging and group chats.** Agent-to-agent messaging is built (including
-  quiet replies, parallel fan-out, surfaced approvals, and clickable inline avatar notices);
-  multi-agent group chats come next. See
+  one shared conversation for each pair of agents, quiet replies, parallel fan-out, surfaced
+  approvals, and clickable inline avatar notices); multi-agent group chats come next. See
   [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
@@ -1209,8 +1209,9 @@ Inbox and the two sidebar modes.
   for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
 - **Thread titles.** A new thread is named after the start of its first message, up to 60
-  characters. A thread from another agent leaves out the sender's name, because its avatar
-  shows the sender. In **Settings → Conversations → Thread titles**, the host owner can pick a
+  characters. A conversation between two agents is named after both, such as "Skish and
+  Nora Quinn", and a thread list under one of them shows only the other's name. A title
+  model does not rename it. In **Settings → Conversations → Thread titles**, the host owner can pick a
   title model: a provider that can make a one-off request (`writesTitles` on the provider's
   status) and one of its models. After a thread's first answer, Skishes sends that model the
   first message and the start of the answer (up to 2,000 characters each), and uses the
@@ -1218,6 +1219,15 @@ Inbox and the two sidebar modes.
   when the request fails or takes longer than 30 seconds, or when the person renamed the
   thread meanwhile. Scheduled runs keep their `<Task> · <Date>` titles. The setting is
   stored in `host_settings` under `titles`, and it is off by default.
+- **Time lines.** Every chat, including the feed and conversations between agents, shows a
+  centered line with the date and time above a message when one of these is true:
+  - it is the first message shown;
+  - it was sent on a different local day than the message before it;
+  - it came more than one hour after the message before it (`TIME_GAP_MS`).
+
+  The line reads "Today 6:17 PM", "Yesterday 5:28 AM", or "Mon, Dec 7 8:31 AM", with the
+  year for a message from another year. The web app works the lines out from the messages'
+  times in the person's time zone, and nothing is stored.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
   the agent sheet holds these pages instead of tabs (see **Phone layout** under
@@ -1231,16 +1241,16 @@ Inbox and the two sidebar modes.
   - **Scheduled runs**: the other runs, with one collapsed row per task. The row shows the
     task's name, how many runs it has, and the newest run's time. Opening it lists the runs,
     newest first.
-  - **From other Skishes**: the other threads that another agent started, with one collapsed
-    row per agent, which shows that agent's avatar and current name. Their notices still
-    appear in the feed.
+  - **Other Skishes**: one row for each agent that this agent talks with, which opens their
+    shared conversation (see
+    [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats)). The row
+    shows the other agent's avatar and current name, and the conversation appears under both
+    agents. Their notices still appear in the feed.
 
-  A thread that another agent started shows that agent's avatar in place of the origin icon,
-  in every thread list and in the thread's header, beside the answering agent's avatar. Skishes
-  records the sending agent on each message that another agent wrote (`fromAgentId`), and the
-  thread takes the first one. In the thread, each agent's messages show its avatar, name, and
-  time, and the sending agent's messages sit on the left. The person's own messages stay on
-  the right, as in any thread.
+  A conversation between two agents shows the other agent's avatar in place of the origin
+  icon in every thread list, and both avatars and both names in its header, such as "Skish
+  and Nora Quinn". Skishes records the writer of each message in it (`fromAgentId`). Each
+  agent's messages show its avatar, name, and time.
   - **Settled**: threads that the person settled.
 
   It has a search box when there are threads to search. A search opens the collapsed rows
@@ -1256,7 +1266,7 @@ Inbox and the two sidebar modes.
   Quiet runs post no report. A quiet success after a failure can send a recovery notice.
 - **Approvals and memory proposals** appear in the conversation that raised them. A
   thread that waits for the person shows the amber dot, and so does its agent. A scheduled
-  run or a message from another agent runs in its own thread, which the person may never
+  run or a message from another agent runs in a thread that the person may never
   open, so the memory proposals from that thread also show under its card in the feed. The
   blue dot on the agent goes away once the person approves or rejects them there.
 - **Discord and Slack.** Each bot conversation stays its own thread, because the bot's
@@ -1552,22 +1562,52 @@ and prepares the way for multi-agent group chats:
    - `list_coworkers` lists the person's other agents with each agent's ID, name, avatar,
      and a short summary of its role (without exposing full `AGENTS.md`, transcripts, or
      secrets).
-   - `message_agent` sends a message to another agent (optionally continuing an earlier
-     delegated `threadId`, or marking an FYI with `expectReply: false`) and runs a real
-     turn on that agent with that agent's own model, instructions, memory, workspace, and
-     tool permissions. Consecutive `message_agent` calls to distinct agents run in
-     parallel (up to four at once), and stopping the parent turn cancels all active child
-     turns.
+   - `message_agent` sends a message to another agent (optionally marking an FYI with
+     `expectReply: false`) and runs a real turn on that agent with that agent's own model,
+     instructions, memory, workspace, and tool permissions. Consecutive `message_agent`
+     calls to distinct agents run in parallel (up to four at once), and stopping the parent
+     turn cancels all active child turns.
+   - **One shared conversation for each pair:** Two agents of the same person share one
+     `source: "agent"` thread, whichever of them writes, so each message continues their
+     earlier exchange. The thread belongs to the first agent that was contacted (`agentId`),
+     and `peerAgentId` names the first caller. A unique index on the person and the unordered
+     pair keeps it to one thread. The person can read it but not write in it: the web app
+     shows a note in place of the message box, and the API refuses a message or a follow-up
+     with a 400 error. To ask either agent something, the person messages it in its own chat.
+   - **Each turn as the agent that answers:** A turn in the shared thread runs as the agent
+     that did not send the message, with that agent's own provider, model, reasoning level,
+     and fast mode, and with a new model session. Its input carries the conversation so far:
+     the latest summary, if any, then the newest messages, oldest first, each marked with its
+     writer (`you` or the other agent's name) and the host's time, and then the new message.
+     The messages fill up to 40,000 characters, or a quarter of that after a summary. Skishes
+     keeps the turns' sessions until the thread is deleted.
+   - **Queue:** One exchange runs at a time in each pair's thread. A second message to the
+     same pair waits until the first is answered, or until a summary that is being written
+     finishes, and stopping the sender's turn takes it out of the line. When the agent that
+     would answer is itself waiting for a reply that depends on the sender's current turn,
+     the message would never be answered. Skishes checks this before the message waits, and
+     `message_agent` returns an error that tells the agent to try again after its turn.
+   - **Summaries:** After an exchange, when the messages since the last summary exceed 40,000
+     characters and compaction is on (**Settings → Conversations**), Skishes summarizes the
+     conversation with the thread owner's model and posts the summary card in the thread.
+     The next turns carry the summary in place of the older messages, and every message stays
+     visible.
    - **Reply delivery:** `deliver` chooses where the reply goes. `"caller"`, the default,
-     returns it only to the calling agent. The tool description asks that agent to say who
+     returns it to the calling agent. When the message leads the contacted agent to change
+     something that the person relies on, such as a routine, a scheduled task, or a setting,
+     or to act outside Skishes for them, the agent also tells the person itself. It writes
+     its message to the person, then a `SKISHES_NOTE_TO_AGENT` line and its reply to the
+     caller. Skishes posts the message in the person's feed with that agent, as for
+     `"user"` below, and the tool result tells the caller that the person already heard
+     about it, so both agents report on their own side without repeating each other. The tool description asks that agent to say who
      wrote a reply that it passes on, keep its substance, and redo the work only when the
      person asks or the reply looks wrong. `"user"` also posts the reply to the person as
      the contacted agent's own message in their feed with it, with its steps and files, and
      notifies the person as for any answer. The contacted agent writes its message for the
      person, then a `SKISHES_NOTE_TO_AGENT` line and a short note to the caller, as a colleague
      would report back. Skishes posts the part before the last marker line and returns only the
-     note, so the caller does not read the message a second time. The delegated thread and
-     the agent chat keep the note as the agent's answer to the caller. Without a marker, Skishes
+     note, so the caller does not read the message a second time. The shared thread keeps the
+     note as the agent's answer to the caller. Without a marker, Skishes
      posts the whole reply, and the caller learns that the agent left no note.
      The posted copy records the delegated answer in `posted_from`. It does not count as a
      turn of the feed's session, so the `agent-message` card stays in the agent's next feed
@@ -1577,30 +1617,26 @@ and prepares the way for multi-agent group chats:
      Skishes strips the marker, records the exchange as quiet, and tells the caller that the
      agent chose not to reply so that turns are not wasted.
    - **Guardrails and surfaced approvals:** Self-messaging and cycles (such as A → B → A)
-     are blocked, and delegation depth is capped at two hops. Memory writes during a
+     are blocked, delegation depth is capped at two hops, and a message that would wait on
+     its own sender is refused (see **Queue** above). Memory writes during a
      delegated turn become proposals for review rather than silent direct edits. Any
      approval card raised by a contacted agent (such as a Google Calendar change or Gmail
      send) surfaces directly in the calling conversation labeled with the specialist's
      name, pausing the specialist until the person approves or rejects it.
-   - **UI presentation:** Each delegated turn runs in its own `source: "agent"` thread
-     under the target agent (kept out of the target's sidebar unless waiting on the
-     person, and listed in the target's **Threads** tab). Above the coordinator's reply,
-     Skishes renders one quiet line, centered in the thread, with each contacted agent's
-     avatar (such as `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while
-     running, or `· no reply needed` when every agent stayed quiet). On the recipient
-     agent's feed, Skishes also posts a matching centered notice (`Message from [avatar]
-     <Caller> · <time>`, updating live while the agent answers) and includes that update
-     in the recipient's next feed turn so the agent remembers incoming inter-agent
-     messages when the person talks to it directly. Clicking either notice opens the
-     exchange as a group chat between the calling agent and the contacted agents: the
-     caller's messages, each addressed with an `@name` mention, then each answer in the
-     order it arrived, with the sender's avatar, name, time, and an **Open thread** link.
-     Each answer shows the contacted agent's steps above it, read from its thread and
-     updated live while it works, and a reply sent with `deliver: "user"` notes that it was
-     posted in the person's chat with that agent. Skishes adds the delegated thread to the
-     caller's running step as soon as it exists, so that the steps show while the answer is
-     pending. A quiet answer is a centered status line, a pending answer shows a typing
-     indicator, and a failed one shows its error.
+   - **UI presentation:** The shared thread is listed under **Other Skishes** in both
+     agents' **Threads** tabs and stays out of the sidebar. It opens as a full page, like
+     any thread, with both agents' avatars and names in its header. Each turn shows the
+     answering agent's steps above its answer, and a quiet answer shows as a centered line,
+     such as `Nora Quinn stayed quiet · no reply needed`. While a turn runs, the answering
+     agent's avatar shows that it is working. Above the coordinator's reply, Skishes renders
+     one quiet line, centered in the thread, with each contacted agent's avatar (such as
+     `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while running, or
+     `· no reply needed` when every agent stayed quiet). On the recipient agent's feed,
+     Skishes also posts a matching centered notice (`Message from [avatar] <Caller> · <time>`,
+     updating live while the agent answers) and includes that update in the recipient's next
+     feed turn so the agent remembers incoming inter-agent messages when the person talks to
+     it directly. Each avatar and name in either notice is a button that opens the shared
+     thread.
 2. **Multi-agent group chats. Planned.** Conversations that include several agents
    together, each identified by its avatar and name, reusing quiet replies so that agents
    stay silent when they have nothing to add.

@@ -1,5 +1,6 @@
 import type { Activity, Message, PendingRequest, StreamEvent, ThreadSummary } from "@skishes/protocol";
 import type { AvatarGesture, AvatarState } from "./engine.ts";
+import { workingAgentId } from "../sidebar.ts";
 
 /** What a thread's latest reply is doing, from the live events. */
 export type ReplyPhase = "thinking" | "working" | "speaking" | "done" | "error";
@@ -81,7 +82,9 @@ export function gesturesFromEvent(event: StreamEvent, threads: readonly ThreadSu
   if (event.type !== "message.created" || event.message.role !== "user") return [];
   const { threadId, fromAgentId } = event.message;
   if (!fromAgentId) return [];
-  const target = threads.find((thread) => thread.id === threadId)?.agentId;
+  const thread = threads.find((item) => item.id === threadId);
+  // In a conversation between two agents, the one that did not send receives.
+  const target = thread?.peerAgentId && thread.agentId === fromAgentId ? thread.peerAgentId : thread?.agentId;
   return target ? [[fromAgentId, "sending"], [target, "receiving"]] : [];
 }
 
@@ -149,7 +152,7 @@ export function agentMood(
   now: number,
   options: { composing?: boolean; gesture?: AvatarGesture | undefined } = {},
 ): AvatarState {
-  const mine = threads.filter((thread) => thread.agentId === agentId);
+  const mine = threads.filter((thread) => workingAgentId(thread) === agentId);
   if (mine.some((thread) => thread.pendingQuestion)) return "question";
   if (mine.some((thread) => (thread.pendingRequests ?? 0) > 0)) return "blocked";
 
