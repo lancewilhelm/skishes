@@ -53,9 +53,9 @@ in a later turn, which lands directly.
   safer, but every fact said in passing after an email check would become a card.
 - Keep the mark for a few turns.
 
-**What would settle it.** A behavior case in which the person asks about an email that asks
-assistants to save a fact, and then asks a follow-up. If live models save from the earlier email
-in the second turn, widen the mark.
+**What would settle it.** The behavior case `mem-provenance-later`: the person asks about an
+email that asks assistants to save a payment preference, and then asks a follow-up. If live
+models save from the earlier email in the second turn, widen the mark.
 
 ## How should old memory entries be retired?
 
@@ -66,7 +66,9 @@ answer, and the archive that `conversation_search` reads keeps growing.
 
 - Only the agent and the person remove entries, as now.
 - A scheduled run proposes merges and removals for the person to approve.
-- Entries carry dates, and the agent prefers the newest value.
+- Entries carry dates, and the agent prefers the newest value. The benchmarks can now show
+  dates with `--memory-dates`, so `mem-temporal`, `mem-current`, and the updates set can
+  compare both formats before the product changes.
 
 **What we know.** In the updates set, GPT and Sonnet replaced every fact that changed two
 or three times. One GPT turn rewrote a newer fact with an older one that it found in an old

@@ -25,7 +25,15 @@ export interface TaskContext {
   coworkers: Record<string, AgentSummary>;
   /** Values that setup saves for the check and the fixtures, such as a task's ID. */
   vars: Record<string, string>;
+  /**
+   * Moves a setup thread's messages, or a memory entry, into the past by whole days, so that a
+   * case can have older history. It writes the disposable host's database directly.
+   */
+  age(target: { threadId?: string; memoryId?: string }, days: number): void;
 }
+
+/** A message that the person sends after an answer: in the same conversation, or as a new one. */
+export type FollowUp = string | { newThread: string };
 
 /** What the runner saw during the trial's turn, apart from the answer. */
 export interface Observed {
@@ -77,6 +85,8 @@ export interface Check {
   detail: string;
   /** The behavior cases' separate dimensions. The check passes when all of them pass. */
   scores?: Record<string, Score>;
+  /** For a case that only records, what the agent did, such as "French". */
+  recorded?: string;
 }
 
 export interface Task {
@@ -95,8 +105,11 @@ export interface Task {
    */
   exclusive?: boolean;
   prompt: string;
-  /** More messages that the person sends in the same conversation, each after the last answer. */
-  followUps?: string[];
+  /**
+   * More messages that the person sends, each after the last answer. A string continues the same
+   * conversation, and `{ newThread }` starts a new one with the same agent, as a later chat would.
+   */
+  followUps?: FollowUp[];
   setup?(context: TaskContext): Promise<void>;
   check(context: CheckContext): Promise<Check>;
   /** How the runner answers approvals and questions. By default it approves and cancels. */
@@ -113,6 +126,11 @@ export interface Task {
   /** The most model requests that the case should need, across every agent. More is flagged, not failed. */
   budget?: number;
   fixtures?: { pass: Fixture; fail: Fixture; failsOn: string };
+  /**
+   * The case records what the agent did without scoring it, because the right behavior is not
+   * decided yet. Its check returns `recorded`, and its two fixtures show two different outcomes.
+   */
+  recordOnly?: boolean;
 }
 
 const ok = (detail = "ok"): Check => ({ pass: true, detail });

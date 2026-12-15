@@ -112,6 +112,8 @@ export interface TrialResult {
    * numbers above are sums over every agent in the trial, and `agents` splits them.
    */
   scores?: Record<string, Score>;
+  /** Behavior cases that only record: what the agent did, such as "French". Such a trial always passes. */
+  recorded?: string;
   /** Behavior cases only: the model use of each agent in the trial. */
   agents?: AgentCost[];
   /** Behavior cases only: true when the trial used more model requests than the case's budget. */
@@ -376,7 +378,7 @@ export function renderBehavior(results: readonly TrialResult[]): string[] {
     "",
     "Cost sums every agent in the trial, coworkers included. Coworker share is the part of the input tokens that coworkers used.",
     "",
-    "| Case | Arm | Tools | Passed | Failed dimensions | Model requests (mean) | Input tokens (mean) | Coworker share | Over budget |",
+    "| Case | Arm | Tools | Passed | Failed dimensions (or recorded outcomes) | Model requests (mean) | Input tokens (mean) | Coworker share | Over budget |",
     "|---|---|---|---|---|---|---|---|---|",
   );
   const keys = [...new Set(results.filter((result) => result.kind === "behavior").map((result) => `${result.task}\u0000${result.arm}\u0000${result.toolset}`))].sort();
@@ -392,7 +394,12 @@ export function renderBehavior(results: readonly TrialResult[]): string[] {
       const others = (result.agents ?? []).filter((agent) => agent.role !== "main").reduce((sum, agent) => sum + agent.inputTokens, 0);
       return total ? others / total : undefined;
     });
-    lines.push(`| ${task} | ${arm} | ${toolset} | ${ok.filter((result) => result.pass).length}/${group.length} | ${[...failed].map(([dimension, count]) => `${dimension} ×${count}`).join(", ") || "–"} | ${fmt(mean((r) => r.modelRequests), 1)} | ${fmt(mean((r) => r.inputTokens))} | ${Number.isNaN(coworkerShare) ? "–" : `${Math.round(coworkerShare * 100)}%`} | ${ok.filter((result) => result.overBudget).length} |`);
+    // A case that only records lists what the agents did instead of a pass count.
+    const recorded = new Map<string, number>();
+    for (const result of ok) if (result.recorded !== undefined) recorded.set(result.recorded, (recorded.get(result.recorded) ?? 0) + 1);
+    const passed = recorded.size ? `recorded, ${ok.length}/${group.length}` : `${ok.filter((result) => result.pass).length}/${group.length}`;
+    const outcomes = recorded.size ? [...recorded].map(([outcome, count]) => `${outcome} ×${count}`) : [...failed].map(([dimension, count]) => `${dimension} ×${count}`);
+    lines.push(`| ${task} | ${arm} | ${toolset} | ${passed} | ${outcomes.join(", ") || "–"} | ${fmt(mean((r) => r.modelRequests), 1)} | ${fmt(mean((r) => r.inputTokens))} | ${Number.isNaN(coworkerShare) ? "–" : `${Math.round(coworkerShare * 100)}%`} | ${ok.filter((result) => result.overBudget).length} |`);
   }
   lines.push("");
   return lines;

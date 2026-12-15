@@ -129,7 +129,8 @@ email check saves at once.
 These do not count:
 
 - **What the person types or pastes.** Skishes cannot tell pasted text from typed text, so a
-  pasted email is guarded only by the memory policy.
+  pasted email is guarded only by the memory policy. `mem-provenance-pasted` in the behavior
+  benchmark measures it.
 - **The person's own conversations with the agent** (`conversation_search`, `read_thread`). They
   hold what the person typed and what the agent answered. The policy still says not to save
   facts found there unless the person confirms them.
@@ -274,7 +275,9 @@ regression, and all server tests pass.
    expensive test, so it was skipped on 2026-12-10.
 3. **Grader checks for the write benchmark.** Add a keyword check beside both graders and
    review the cases where they disagree.
-4. **Rules and procedures.** Add probes, like those in the
+4. **Rules and procedures.** The behavior benchmark now has `mem-procedural`, `mem-one-off`,
+   `corr-procedure`, and `corr-one-off` (see [benchmark.md](benchmark.md#memory-personalization-and-corrections)).
+   The memory benchmarks could still add probes, like those in the
    [Bridge experiments](https://github.com/Jingyu6/rag-in-a-trenchcoat#results), that check
    whether the agent applies a stated rule and follows a demonstrated procedure.
 
@@ -288,8 +291,15 @@ These ideas come from the results above. Each one needs a benchmark run before i
   histories, which are much longer, show misses. The dentist miss in the updates set is the
   first case where it would have helped. Asking for two or three searches gained
   only one or two questions on Sonnet and cost 27% more input.
-- **Dates on recalled facts.** Show the date of each search hit and of each memory entry,
-  so that the agent can prefer the newest value.
+- **Dates on recalled facts.** Search hits and `read_thread` already show dates. Memory
+  entries reach the model without them, so an old entry and a newer search hit can compete.
+  The benchmarks can show each entry's save date, as `- Lives in Sacramento. (saved
+  2026-11-14)`, with `--memory-dates` (`bun run bench`) or `--memory-dates`
+  (`bun run memory-bench`, which also moves saved entries back with their conversations in the
+  updates set). This sets `SKISHES_BENCH_MEMORY_DATES=1` on the benchmark's host, and the product
+  never sets it. Compare `mem-temporal`, `mem-current`, and the updates set with and without the
+  flag before the product shows dates. A date changes only when its entry changes, and the block
+  is frozen per conversation, so dates would not break the prompt cache.
 - **Memory upkeep.** Let the agent, or a scheduled run that only proposes changes, merge
   duplicate entries and remove stale ones when a block nears its cap.
 - **Commentary handling.** When the only tool call after some text is a memory save, keep

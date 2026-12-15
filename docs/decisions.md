@@ -19,7 +19,8 @@ memory benchmarks measured Sonnet slipping past policy lines.
   during it. The next turn starts clean. A thread-wide mark was rejected because the feed is one
   conversation that never ends: one email check would have turned every later memory save into
   a card. The cost is that an instruction that an email planted in the context can still act in
-  a later turn. The choice stays open in
+  a later turn. `mem-provenance` measures the same-turn path, `mem-provenance-later` measures the
+  delayed one, and the choice stays open in
   [open-questions.md](open-questions.md#should-outside-content-mark-memory-writes-for-longer-than-one-turn).
 - **The person's explicit request does not bypass it.** In a turn that read an email, "remember
   this" from the person also becomes a proposal. Skishes cannot tell which part of a save came
@@ -30,6 +31,7 @@ memory benchmarks measured Sonnet slipping past policy lines.
   Skishes cannot tell pasted text from typed text. The person's own conversations with the agent
   (`conversation_search`, `read_thread`), which hold what the person typed and what the agent
   answered. Content that a command fetches through the terminal, which Skishes does not see.
+  `mem-provenance-pasted` measures the pasted case, which only the memory policy guards.
 - The memory tool's description says that changes become proposals after outside content, so
   that the agent expects it.
 

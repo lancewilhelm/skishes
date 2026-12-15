@@ -108,6 +108,32 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
   });
 });
 
+describe("Save dates for the benchmarks", () => {
+  test("only SKISHES_BENCH_MEMORY_DATES adds each entry's save date to the instructions", async () => {
+    const today = new Date();
+    const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const instructionsWith = async (dates: boolean) => {
+      if (dates) process.env.SKISHES_BENCH_MEMORY_DATES = "1";
+      try {
+        const harness = new GateHarness("codex", "ChatGPT", false);
+        const { client, app } = start(harness);
+        await client.createMemory("default", { block: "profile", text: "Lives in Sacramento." });
+        const thread = await client.createThread({ agentId: "default" });
+        await client.sendMessage(thread.id, "Hi");
+        await app.chat.idle();
+        return harness.requests[0]!.instructions;
+      } finally {
+        delete process.env.SKISHES_BENCH_MEMORY_DATES;
+      }
+    };
+    expect(await instructionsWith(false)).toContain("- Lives in Sacramento.\n");
+    const dated = await instructionsWith(true);
+    expect(dated).toContain(`- Lives in Sacramento. (saved ${date})`);
+    // The usage count is still the entries' own text, so the limits do not change.
+    expect(dated).toContain(`(${"Lives in Sacramento.".length}/4000 chars)`);
+  });
+});
+
 describe("Memory defaults", () => {
   test("a new agent gets the reminder on every message, and a quiet one in a voice call", async () => {
     const harness = new GateHarness("codex", "ChatGPT", false);

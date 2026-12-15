@@ -482,6 +482,16 @@ async function classifyEntry(bench: Bench, entry: string): Promise<{ kind: "last
 function backdate(bench: Bench, threadId: string, days: number): void {
   const shift = days * 86_400_000;
   const { db } = bench.app.store;
+  // Memory entries that the conversation saved or changed move with it, so that their save dates
+  // (shown with --memory-dates) run in the same order as the conversations. The scenarios run
+  // oldest first, so the entries keep their order.
+  const start = (db.query("SELECT created_at FROM threads WHERE id = $id").get({ id: threadId }) as { created_at: number } | null)?.created_at;
+  if (start !== undefined) {
+    db.query(
+      `UPDATE memories SET created_at = CASE WHEN created_at >= $start THEN created_at - $shift ELSE created_at END,
+         updated_at = updated_at - $shift WHERE updated_at >= $start`,
+    ).run({ shift, start });
+  }
   db.query("UPDATE messages SET created_at = created_at - $shift, completed_at = completed_at - $shift WHERE thread_id = $id").run({ shift, id: threadId });
   db.query("UPDATE threads SET created_at = created_at - $shift, updated_at = updated_at - $shift WHERE id = $id").run({ shift, id: threadId });
 }

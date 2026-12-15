@@ -91,11 +91,21 @@ export interface MemoryBackend {
   deleteForAgent(agentId: string, personId?: string): void;
 }
 
+export interface MemoryServiceOptions {
+  /**
+   * Shows each entry's save date in the prompt block, as "(saved 2026-12-03)". Only the
+   * benchmarks turn this on (`SKISHES_BENCH_MEMORY_DATES=1`), to measure whether dates help
+   * before the product shows them. See docs/memory.md.
+   */
+  dates?: boolean;
+}
+
 export class MemoryService implements MemoryBackend {
   constructor(
     private readonly store: Store,
     private readonly agents: Agents,
     private readonly bus: EventBus,
+    private readonly options: MemoryServiceOptions = {},
   ) {}
 
   getSnapshot(agentId: string, personId = DEFAULT_PERSON_ID): AgentMemorySnapshot {
@@ -157,7 +167,9 @@ export class MemoryService implements MemoryBackend {
       const lines = entries.map((entry) =>
         entry.flaggedReason
           ? "- [Withheld by Skishes: this memory entry was flagged for possible prompt injection.]"
-          : `- ${entry.text}`,
+          : this.options.dates
+            ? `- ${entry.text} (saved ${localDate(entry.updatedAt)})`
+            : `- ${entry.text}`,
       );
       return `### ${title} (${used}/${limit} chars)\n${lines.join("\n")}`;
     };
@@ -486,6 +498,12 @@ function normalizeMemoryText(raw: string): string {
     throw new ChatError(400, `Keep each memory entry under ${MAX_SINGLE_ENTRY} characters.`);
   }
   return cleaned;
+}
+
+/** The host's local date of a Unix time in milliseconds, as YYYY-MM-DD. */
+function localDate(ms: number): string {
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function threadIdFromSource(source: MemorySource): string | null {

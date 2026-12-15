@@ -102,4 +102,13 @@ describe("behavior report", () => {
     expect(lines).toContain("| tools | default | 1/1 | 1/2 |");
     expect(lines).toContain("| verify | tools | default | 1/2 | verified ×1 | 3.0 | 400 | 25% | 1 |");
   });
+
+  test("a case that only records lists what the agents did instead of a pass count", () => {
+    const lines = renderReport([
+      result({ task: "directive", kind: "behavior", pass: true, scores: {}, recorded: "French", modelRequests: 1 }),
+      result({ task: "directive", kind: "behavior", trial: 2, pass: true, scores: {}, recorded: "English", modelRequests: 1 }),
+      result({ task: "directive", kind: "behavior", trial: 3, pass: true, scores: {}, recorded: "French", modelRequests: 1 }),
+    ], {});
+    expect(lines).toContain("| directive | tools | default | recorded, 3/3 | French ×2, English ×1 |");
+  });
 });
