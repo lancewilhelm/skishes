@@ -162,6 +162,38 @@ but the model still carries ideas from the retired Inbox, such as settling.
 
 **What settles it.** How the grouped Threads tab feels with frequent tasks on the live host.
 
+## How should a feed handle many similar reports from one task?
+
+**Status.** Tabled on 2026-12-14.
+
+**Why it matters.** On 2026-12-14, the live "Important unread Gmail" task posted four "Skishes
+release failed" cards to one feed within about five hours. Each card was full size, so the feed
+read as a wall of near-identical reports. It is not clear that the cards themselves are the
+problem.
+
+**What we know.**
+
+- Each scheduled run starts fresh. It sees the task prompt and the script output, but not the
+  reports that the task already posted or the person's reactions and replies to them. A reply
+  in the feed reaches later runs only if the agent saves it to memory.
+- Collapsing a run of cards into a stack that shows only the newest one is the wrong fix. Each
+  report can be about a different email that matters just as much.
+- Each card header repeats the time, and the run's title repeats the date, even though the time
+  line above the card already shows both.
+
+**Options.**
+
+- Give a "Report only when needed" run the headlines of the task's recent reports, and the
+  person's reactions or replies to them, so that it can skip repeats or say that something
+  happened again.
+- Let the person tune the task's prompt, such as telling it to skip CI failure emails, and
+  leave the feed as it is.
+- Trim the repeated date and time from report cards.
+
+**What settles it.** Living with frequent report-only tasks on the live host for a while, to see
+whether the problem is the number of reports, what the agent chooses to report, or how the
+cards look.
+
 ## What is a long project?
 
 **Why it matters.** Long projects that span many conversations are one of the three jobs
