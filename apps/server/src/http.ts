@@ -51,13 +51,7 @@ import {
   type Agents,
 } from "./agents.ts";
 import { AppError, type Apps } from "./apps.ts";
-import {
-  contentDisposition,
-  isInlineMime,
-  listWorkspaceFiles,
-  removeWorkspaceFile,
-  resolveWorkspaceFile,
-} from "./attachments.ts";
+import { contentDisposition, isInlineMime } from "./attachments.ts";
 import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService, MAX_MESSAGE_PAGE_SIZE } from "./chat.ts";
@@ -87,6 +81,7 @@ import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 import { webRoutes } from "./web-assets.ts";
+import { listWorkspaceFolder, removeWorkspaceFile, resolveWorkspaceFile, searchWorkspace, WorkspacePathError } from "./workspace-files.ts";
 
 interface HttpOptions {
   providerSettings: ModelProviderSettings;
@@ -795,14 +790,24 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/artifacts": {
       GET: api((req, _server, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
-        const delivered = options.store.listArtifactsForAgent(agent.id, ctx.person.id);
-        const { files: workspace, truncated } = listWorkspaceFiles(agent.id, agent.workspace);
-        return json({
-          agentId: agent.id,
-          delivered,
-          workspace,
-          ...(truncated ? { workspaceTruncated: true } : {}),
-        });
+        return json({ agentId: agent.id, delivered: options.store.listArtifactsForAgent(agent.id, ctx.person.id) });
+      }),
+    },
+    // The workspace routes use the same access rule as the rest of the agent: only its person.
+    "/api/agents/:id/workspace/entries": {
+      GET: api((req, _server, ctx) => {
+        const agent = ownAgent(req.params.id!, ctx);
+        const url = new URL(req.url);
+        const hidden = url.searchParams.get("hidden") === "1";
+        return json(inWorkspace(() => listWorkspaceFolder(agent.id, agent.workspace, url.searchParams.get("path") ?? "", { hidden })));
+      }),
+    },
+    "/api/agents/:id/workspace/search": {
+      GET: api((req, _server, ctx) => {
+        const agent = ownAgent(req.params.id!, ctx);
+        const url = new URL(req.url);
+        const hidden = url.searchParams.get("hidden") === "1";
+        return json(inWorkspace(() => searchWorkspace(agent.id, agent.workspace, url.searchParams.get("q") ?? "", { hidden })));
       }),
     },
     "/api/agents/:id/workspace": {
@@ -1436,13 +1441,15 @@ function pagePreviewResponse(html: string): Response {
     }));
 }
 
-/** Runs a workspace file operation, and turns its error into a 404 for a missing file or a 400. */
+/** Runs a workspace file operation, and turns a bad or missing path into a 400 or a 404. */
 function inWorkspace<T>(run: () => T): T {
   try {
     return run();
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new ChatError(message.includes("does not exist") ? 404 : 400, message);
+    if (error instanceof WorkspacePathError) throw new ChatError(error.status, error.message);
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") throw new ChatError(404, "That file or folder does not exist in the workspace.");
+    throw error;
   }
 }
 

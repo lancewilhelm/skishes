@@ -493,6 +493,29 @@ through the host's proxy, with the person's local-network grants.
   In **Profile**, the avatar sits beside **Name** and **Model**, with **Instructions** below.
   A pencil appears when you hover over the avatar or focus it with the keyboard. The
   pencil stays visible on touchscreens. Selecting the avatar opens the editor in a dialog.
+- **Workspace browser** (Artifacts → Workspace): the agent's `workspace/` as folders and
+  files, so that a person can see what their Skish has made.
+  - It shows one folder at a time, with breadcrumbs, **Up one folder**, folders before
+    files, and each entry's name, size (files only), and last change. Dotfiles stay hidden
+    until the person ticks **Show hidden**. One listing returns at most 1,000 entries and
+    says how many the folder has.
+  - The search box searches names in the whole workspace, not only the open folder, because
+    a person rarely knows which folder the agent chose. The search reads folders level by
+    level and stops after 200 matches or 10,000 entries. It reads at most 8 folders below
+    the root, skips tool folders such as `.git` and `node_modules`, and says when it
+    stopped early.
+  - Opening a file shows a preview. Plain text, code, JSON, and YAML show in a monospace
+    view, and Markdown uses the reply renderer, with relative images loaded from the
+    workspace. Images show inline, and PDFs use the browser's viewer. HTML runs in the same
+    sandboxed page as a widget. Text over 512 KB, and any other kind of file, gets a
+    **Download** button instead. Every file has **Download** and **Delete**.
+  - The server checks each path twice. As text, it refuses absolute paths and any `..`
+    segment. On disk, it resolves symbolic links and refuses a target outside the
+    workspace. A link that points outside is never listed, and a search never enters a
+    linked folder. The routes use the agent's own access rule, so only the agent's person
+    can browse, search, or read the workspace. File responses send
+    `Cache-Control: private, no-store`.
+  - Editing, uploading, renaming, and moving files are **Planned**.
 - **Synced preferences** (slice 2): Appearance preferences (theme, color, font, and
   whether the sidebar lists open threads) are stored on the host per person and synced
   across all devices and sessions.
@@ -2053,8 +2076,9 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 
 These ideas have no assigned slice or release date.
 
-- **Workspace file browser** (upgrading the Artifacts → Workspace view into a folder-aware
-  browser with breadcrumbs, text/Markdown/YAML preview and editing, and file upload).
+- **Editing and uploading in the workspace browser** (editing text, Markdown, and YAML
+  files in place, uploading files, and renaming or moving them). The read-only
+  **Workspace browser** under the agent settings window is built.
 - **Sub-tasks and agent-to-agent collaboration** (studying how harnesses and hosts such
   as T3 Code orchestrate sub-tasks; letting agents coordinate with one another and join
   group threads in both thread mode and single-stream mode).

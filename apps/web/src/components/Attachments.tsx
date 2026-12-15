@@ -8,7 +8,7 @@ const TEXT_PREVIEW_MIMES = new Set(["text/plain", "text/markdown", "text/csv", "
 const INLINE_MIMES = new Set(["application/pdf", ...IMAGE_MIMES, ...TEXT_PREVIEW_MIMES]);
 const WIDGET_HEIGHT = { initial: 320, min: 80, max: 720 };
 
-function DownloadLink({ url, name, label = name, size }: { url: string; name: string; label?: string; size: number }) {
+export function DownloadLink({ url, name, label = name, size }: { url: string; name: string; label?: string; size: number }) {
   return (
     <a
       className="attachment-icon-link"
@@ -28,7 +28,7 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function fileTypeLabel(mimeType: string, name: string): string {
+export function fileTypeLabel(mimeType: string, name: string): string {
   if (mimeType === "application/pdf") return "PDF";
   if (IMAGE_MIMES.has(mimeType)) return "Image";
   if (mimeType === "text/markdown") return "Markdown";

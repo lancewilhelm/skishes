@@ -27,6 +27,15 @@ The agent ID is the folder name. It uses lowercase letters, digits, and dashes, 
 there: notes, scripts, and outputs such as reports. Files that the agent makes
 stay there between conversations.
 
+**See what the agent made.** Open the agent's settings, choose **Artifacts**, and
+then **Workspace**. Open folders to move down, and use the breadcrumbs or **Up one
+folder** to move back. Each entry shows its size and when it last changed. Files whose
+names start with a dot stay hidden until you tick **Show hidden**. The search box finds
+file and folder names anywhere in the workspace. Select a file to preview it: text, code,
+JSON, YAML, Markdown, images, PDFs, and HTML pages show in place. Larger text files (over
+512 KB) and other kinds of files get a **Download** button. You can download or delete any
+file from its preview. Editing, uploading, renaming, and moving files are **Planned**.
+
 **The home folder** is the
 agent's `$HOME` and `~/`, so packages that the agent installs, such as a Python virtual
 environment or `pip install --user` packages, stay there between conversations. The
