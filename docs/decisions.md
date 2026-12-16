@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-16. Select text moves into the long-press sheet
+
+**On a touch screen, a long press on a message or on a row with a menu opens Skishes' menu
+and never starts the browser's text selection. The message sheet has a Select text item,
+which turns selection back on for that message and selects its text.** Before, the browser
+could start selecting a word under the same press that opened the sheet. Messages that
+another Skish sent, the roster's rows, and thread rows still allowed it. Selection is still
+useful for copying part of an answer, so it moved behind an item in the sheet instead of
+going away. While the message is selectable, a long press belongs to the browser, so the
+person can adjust the selection with its handles.
+
 ## 2026-12-15. Little Skishes join bots, letters, and pictures
 
 **A fourth avatar kind, the Little Skish (`"kind": "little"`), is a flat rounded body in one

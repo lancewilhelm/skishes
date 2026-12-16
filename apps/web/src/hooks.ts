@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { SELECTING_ATTR } from "./select-text.ts";
 
 /** The phone layout's media query. styles.css uses the same width. */
 export const PHONE_LAYOUT = "(max-width: 760px)";
@@ -71,7 +72,8 @@ const LONG_PRESS_SLOP = 10;
 /**
  * Handlers that call `onLongPress` when a finger rests on an element. The click that ends a
  * long press is dropped, so the element's own click does not run as well. A mouse never
- * long-presses.
+ * long-presses. While the element has `data-selecting`, a press belongs to the browser's text
+ * selection instead (see `select-text.ts`).
  */
 export function useLongPress(onLongPress: () => void) {
   const timer = useRef<number | null>(null);
@@ -89,7 +91,7 @@ export function useLongPress(onLongPress: () => void) {
   return {
     onPointerDown: (event: PointerEvent) => {
       fired.current = false;
-      if (event.pointerType === "mouse") return;
+      if (event.pointerType === "mouse" || (event.currentTarget as Element).hasAttribute(SELECTING_ATTR)) return;
       origin.current = { x: event.clientX, y: event.clientY };
       cancel();
       timer.current = window.setTimeout(() => {

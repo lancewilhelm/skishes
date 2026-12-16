@@ -1811,7 +1811,11 @@ agent can react to the person's message, including in place of a text reply.
   person's message. Selecting that emoji again removes it. On a touch screen, the footer
   is hidden and takes no space. Instead, a long press on a message opens a sheet at the
   bottom of the screen. The sheet shows the same reactions for a finished answer, then
-  **Copy**. Later message actions go in this sheet too.
+  **Copy** and **Select text**. A long press on a message, or on a row that has a menu,
+  does not start the browser's own text selection. **Select text** turns it back on for
+  that message and selects its text, so that the browser's handles and menu take over.
+  It turns off again once the selection is cleared or leaves the message. Later message
+  actions go in this sheet too.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Skishes streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has
