@@ -21,6 +21,8 @@
 //   eval <js>                              evaluate an expression in the page and print the result
 //   dialog <accept|dismiss>                answer a native confirm() or alert() that is already open
 //   emulate <phone|desktop>                restart Chrome as a touch phone (390x844, no hover) or a desktop
+//   tap --role <role> --name <name> [--nth N]
+//                                          touch the element briefly, as a finger tap (needs emulate phone)
 //   longpress --role <role> --name <name> [--nth N]
 //                                          rest a finger on the element for 800 ms (needs emulate phone)
 //   drag --role <role> --name <name> --dx <px> [--dy <px>] [--nth N]
@@ -371,6 +373,17 @@ async function main(): Promise<void> {
           await Bun.sleep(16);
         }
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + dy, button: "left", buttons: 0, clickCount: 1 });
+        await Bun.sleep(150);
+        break;
+      }
+      case "tap": {
+        if (!existsSync(PHONE_FILE)) fail("tap needs `browser emulate phone` first");
+        const node = await locate(cdp, args);
+        await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
+        const { x, y } = await center(cdp, node);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        await Bun.sleep(60);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await Bun.sleep(150);
         break;
       }

@@ -45,25 +45,50 @@ export function useNow(intervalMs: number): number {
   return now;
 }
 
-/** Closes a popup when the person presses Escape or presses outside `root`. */
+/**
+ * Closes a popup when the person presses Escape or presses outside `root`. A press outside only
+ * closes the popup: it does not reach what is under it, and its click does not run.
+ */
 export function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, close: () => void): void {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
     if (!open) return;
     const onDown = (event: globalThis.PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) latest.current();
+      if (root.current?.contains(event.target as Node)) return;
+      // The capture phase on document runs before React's handlers, so the press does not start
+      // a long press or a drag, move focus, or follow a link.
+      event.preventDefault();
+      event.stopPropagation();
+      dropNextClick();
+      latest.current();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") latest.current();
     };
-    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
     };
   }, [open, root]);
+}
+
+/** Drops the click that ends the current press. A press that turns into a scroll has no click, so the next press stops waiting. */
+function dropNextClick(): void {
+  const drop = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    stop();
+  };
+  const stop = () => {
+    document.removeEventListener("click", drop, true);
+    document.removeEventListener("pointerdown", stop, true);
+  };
+  document.addEventListener("click", drop, true);
+  // A listener added during this pointerdown's dispatch does not run for it, only for the next press.
+  document.addEventListener("pointerdown", stop, true);
 }
 
 const LONG_PRESS_MS = 500;
