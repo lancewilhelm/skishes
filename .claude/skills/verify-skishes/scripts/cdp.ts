@@ -23,6 +23,8 @@
 //   emulate <phone|desktop>                restart Chrome as a touch phone (390x844, no hover) or a desktop
 //   longpress --role <role> --name <name> [--nth N]
 //                                          rest a finger on the element for 800 ms (needs emulate phone)
+//   drag --role <role> --name <name> --dx <px> [--dy <px>] [--nth N]
+//                                          press on the element, move by dx and dy in steps, and release
 //   stop                                   close this run's Chrome
 //
 // A click that opens a native confirm() dialog fails and dismisses it unless you pass
@@ -349,6 +351,27 @@ async function main(): Promise<void> {
         const { x, y } = await center(cdp, node);
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
         await Bun.sleep(250);
+        break;
+      }
+      case "drag": {
+        // Press the left button on the element, move in small steps, and release, so pointer
+        // capture and pointermove handlers see a real drag.
+        const node = await locate(cdp, args);
+        await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
+        const { x, y } = await center(cdp, node);
+        const dx = Number(requireFlag(args, "dx"));
+        const dy = Number(flag(args, "dy") ?? 0);
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) fail("--dx and --dy must be numbers");
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+        const steps = 12;
+        for (let i = 1; i <= steps; i++) {
+          const at = { x: x + (dx * i) / steps, y: y + (dy * i) / steps };
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "left", buttons: 1 });
+          await Bun.sleep(16);
+        }
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + dy, button: "left", buttons: 0, clickCount: 1 });
+        await Bun.sleep(150);
         break;
       }
       case "longpress": {

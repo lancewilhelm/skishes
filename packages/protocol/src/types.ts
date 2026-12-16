@@ -1043,6 +1043,11 @@ export interface UserPreferences {
    * preferring ChatGPT, with its default model.
    */
   newAgentModel: NewAgentModel | null;
+  /**
+   * The IDs of the agents that the person pinned to the top of the sidebar, in the order that
+   * they appear there. IDs of agents that no longer exist are ignored.
+   */
+  pinnedAgents: string[];
 }
 
 /** A model choice for new agents, as in `AgentInput`. */

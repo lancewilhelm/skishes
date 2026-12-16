@@ -19,6 +19,8 @@ export interface AgentRow {
   /** The thread that the preview names, for its time label. Null when the agent has none. */
   latest: ThreadSummary | null;
   dot: StatusDot;
+  /** Whether the person pinned the agent to the top of the sidebar. */
+  pinned: boolean;
 }
 
 interface SidebarModel {
@@ -97,12 +99,44 @@ function isSidebarThread(thread: ThreadSummary): boolean {
   return isListedThread(thread) && thread.settledAt === null && isConversation(thread);
 }
 
-/** Everything the sidebar shows, derived from the thread list, in the agents' own order. */
+/**
+ * The agents with the pinned ones first, in the order that they were pinned, and then the
+ * others in their own order. Pinned IDs of agents that no longer exist are skipped.
+ */
+export function pinnedFirst(agents: AgentSummary[], pinnedIds: readonly string[]): AgentSummary[] {
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const pinned = pinnedIds.flatMap((id) => byId.get(id) ?? []);
+  const pinnedSet = new Set(pinned.map((agent) => agent.id));
+  return [...pinned, ...agents.filter((agent) => !pinnedSet.has(agent.id))];
+}
+
+/** The pinned IDs with `agentId` moved to `toIndex`, which is clamped to the list. */
+export function movePinned(pinnedIds: readonly string[], agentId: string, toIndex: number): string[] {
+  const rest = pinnedIds.filter((id) => id !== agentId);
+  if (rest.length === pinnedIds.length) return [...pinnedIds];
+  const at = Math.max(0, Math.min(rest.length, toIndex));
+  return [...rest.slice(0, at), agentId, ...rest.slice(at)];
+}
+
+/**
+ * Where a dragged pinned row lands: the number of other pinned rows whose middle is above the
+ * pointer. `middles` are the vertical middles of the other rows, top to bottom.
+ */
+export function pinDropIndex(middles: readonly number[], pointerY: number): number {
+  return middles.filter((middle) => middle < pointerY).length;
+}
+
+/**
+ * Everything the sidebar shows, derived from the thread list: the pinned agents first, then
+ * the rest in the agents' own order.
+ */
 export function sidebarModel(
   threads: ThreadSummary[],
   agents: AgentSummary[],
   currentAgentId: string,
+  pinnedIds: readonly string[] = [],
 ): SidebarModel {
+  const pinned = new Set(pinnedIds);
   const byAgent = new Map<string, ThreadSummary[]>();
   for (const thread of newestFirst(threads)) {
     const list = byAgent.get(thread.agentId);
@@ -111,16 +145,18 @@ export function sidebarModel(
   }
   const current = byAgent.get(currentAgentId) ?? [];
   return {
-    agents: agents.map((agent) => {
+    agents: pinnedFirst(agents, pinnedIds).map((agent) => {
       const own = byAgent.get(agent.id) ?? [];
+      const dot = strongestDot(own);
+      const isPinned = pinned.has(agent.id);
       const feed = own.find((thread) => !isListedThread(thread));
       const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
       if (feed && message) {
         const preview = feed.lastMessage?.role === "user" ? `You: ${message}` : message;
-        return { agent, preview, latest: feed, dot: strongestDot(own) };
+        return { agent, preview, latest: feed, dot, pinned: isPinned };
       }
       const latest = own.find(isListedThread) ?? null;
-      return { agent, preview: latest?.title ?? "No messages yet", latest, dot: strongestDot(own) };
+      return { agent, preview: latest?.title ?? "No messages yet", latest, dot, pinned: isPinned };
     }),
     openThreads: current.filter(isSidebarThread).slice(0, SIDEBAR_THREAD_LIMIT),
     threadCount: current.filter(isListedThread).length,

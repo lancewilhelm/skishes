@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@skishes/protocol";
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { useDismiss, useNow } from "../hooks.ts";
+import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import {
   allAppsList,
   appTileHue,
@@ -29,6 +29,7 @@ import {
 } from "../store.ts";
 import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
+import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
@@ -50,7 +51,8 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
   const threads = useStore((s) => s.threads);
   const agents = useStore((s) => s.agents);
   const currentAgentId = useStore((s) => s.view.agentId);
-  const rows = rosterRows(sidebarModel(threads, agents, currentAgentId).agents, threads);
+  const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
+  const rows = rosterRows(sidebarModel(threads, agents, currentAgentId, pinnedAgents).agents, threads);
   const historyState = readMobileHistoryState(history.state);
 
   const returnToHome = (next: HomeSurface, useHistoryBack: boolean) => {
@@ -209,50 +211,61 @@ function MobileHome({
 
 function Roster({ rows }: { rows: RosterRow[] }) {
   const now = useNow(rows.some((row) => row.running) ? 1000 : 30_000);
+  const pinnedIds = rows.filter((row) => row.pinned).map((row) => row.agent.id);
   return (
     <nav className="roster" aria-label="Skishes">
-      {rows.map((row) => (
-        <RosterItem key={row.agent.id} row={row} now={now} />
+      {rows.map((row, index) => (
+        <Fragment key={row.agent.id}>
+          {index === pinnedIds.length && index > 0 && <div className="roster-divider" role="separator" />}
+          <RosterItem row={row} pinnedIds={pinnedIds} now={now} />
+        </Fragment>
       ))}
     </nav>
   );
 }
 
-function RosterItem({ row, now }: { row: RosterRow; now: number }) {
+/** One agent on the roster. A long press opens its menu, which pins it and moves it among the pinned agents. */
+function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string[]; now: number }) {
   const { agent, running, latest, dot } = row;
   const timed = running ?? latest;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
   return (
-    <button
-      type="button"
-      className="roster-row"
-      onClick={() => openAgent(agent.id, { kind: "feed" }, { historyState: { skishesFromRoot: true } })}
-    >
-      <span className="roster-avatar">
-        <AgentAvatar agent={agent} size={46} />
-        {dot === "waiting" && <span className="roster-badge" aria-hidden="true" />}
-      </span>
-      <span className="roster-body">
-        <span className="roster-line">
-          <span className="roster-name">{agent.name}</span>
-          {timed && (
-            <span className={`roster-time${running ? " working" : ""}`}>{threadTimeLabel(timed, now)}</span>
-          )}
+    <div className={`roster-item${menuOpen ? " menu-open" : ""}`}>
+      <button
+        type="button"
+        className="roster-row"
+        onClick={() => openAgent(agent.id, { kind: "feed" }, { historyState: { skishesFromRoot: true } })}
+        {...longPress}
+      >
+        <span className="roster-avatar">
+          <AgentAvatar agent={agent} size={46} />
+          {dot === "waiting" && <span className="roster-badge" aria-hidden="true" />}
         </span>
-        <span className="roster-line">
-          {running ? (
-            <span className="roster-live">
-              <span className="mobile-spinner" aria-hidden="true">
-                <Icon name="spinner" size={13} />
+        <span className="roster-body">
+          <span className="roster-line">
+            <span className="roster-name">{agent.name}</span>
+            {timed && (
+              <span className={`roster-time${running ? " working" : ""}`}>{threadTimeLabel(timed, now)}</span>
+            )}
+          </span>
+          <span className="roster-line">
+            {running ? (
+              <span className="roster-live">
+                <span className="mobile-spinner" aria-hidden="true">
+                  <Icon name="spinner" size={13} />
+                </span>
+                <span className="roster-text">{runningLabel(running)}</span>
               </span>
-              <span className="roster-text">{runningLabel(running)}</span>
-            </span>
-          ) : (
-            <span className="roster-text roster-preview">{row.preview}</span>
-          )}
-          <StatusDotMark dot={dot} />
+            ) : (
+              <span className="roster-text roster-preview">{row.preview}</span>
+            )}
+            <StatusDotMark dot={dot} />
+          </span>
         </span>
-      </span>
-    </button>
+      </button>
+    <AgentActions agent={agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} fromRoster />
+    </div>
   );
 }
 
