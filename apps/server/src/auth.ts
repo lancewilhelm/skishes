@@ -216,7 +216,7 @@ export class AuthService {
     if (!actor.passwordHash) {
       throw new AuthError(
         409,
-        "Set your own password in Account settings before adding another household member.",
+        "Set your own password on the You page before adding another household member.",
       );
     }
 
@@ -258,12 +258,29 @@ export class AuthService {
     const target = this.options.store.getPerson(personId);
     if (!target) throw new AuthError(404, "That person does not exist.");
     if (target.role === "owner") {
-      throw new AuthError(400, "Change the host owner's password in Account settings.");
+      throw new AuthError(400, "Change the host owner's password on the You page.");
     }
     const kind: "invite" | "reset" = target.passwordHash ? "reset" : "invite";
     const result = this.issueInvite(target.id, kind, origin);
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
     return result;
+  }
+
+  /** Lets the host owner type a new password for another person, for example one who forgot theirs. */
+  async setPersonPassword(actor: StoredPerson, personId: string, password: unknown): Promise<PersonSummary> {
+    this.requireOwner(actor);
+    const target = this.options.store.getPerson(personId);
+    if (!target) throw new AuthError(404, "That person does not exist.");
+    if (target.role === "owner") {
+      throw new AuthError(400, "Change the host owner's password on the You page.");
+    }
+    validatePassword(password);
+    const passwordHash = await Bun.password.hash(password);
+    const updated = this.options.store.replacePersonPassword(target.id, passwordHash);
+    if (!updated) throw new AuthError(404, "That person does not exist.");
+    this.closeStreams(ctx => ctx.person.id === updated.id);
+    this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
+    return this.toSummary(updated, { includeStats: true });
   }
 
   getInviteInfo(rawToken: string, now = Date.now()): PersonInviteInfo {
@@ -503,7 +520,7 @@ function validateUsername(raw: string): string {
   return normalized;
 }
 
-function validatePassword(raw: string): void {
+function validatePassword(raw: unknown): asserts raw is string {
   if (typeof raw !== "string" || raw.length < MIN_PASSWORD_LEN) {
     throw new AuthError(400, `Choose a password that is at least ${MIN_PASSWORD_LEN} characters long.`);
   }

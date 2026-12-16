@@ -520,6 +520,12 @@ through the host's proxy, with the person's local-network grants.
   - **Host** (the owner only): Providers, People, Access, Host features (Skish computers and
     local speech), Updates, Usage, and Logs.
   A member opens Settings on Appearance, and the owner opens it on Providers.
+- **Settings → People** (the owner only) adds a person with a one-time invite link. For each
+  other person, the owner can make a one-time reset link, or use **Set password** to type a
+  new password for them, for example when they forgot theirs and are at home. Either way,
+  the new password signs that person out of every browser and CLI session. **Set password**
+  also cancels any invite or reset link that has not been used. The owner changes their own
+  password on the You page.
 - **Workspace browser** (Artifacts → Workspace): the agent's `workspace/` as folders and
   files, so that a person can see what their Skish has made.
   - It shows one folder at a time, with breadcrumbs, **Up one folder**, folders before

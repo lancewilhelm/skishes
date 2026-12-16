@@ -33,6 +33,7 @@ import {
   saveGoogleCredentials,
   saveMcpPersonAccess,
   saveSecret,
+  setPasswordForPerson,
   type SettingsView,
   signIn,
   updatePreferences,
@@ -1301,6 +1302,86 @@ function MiniScreen({ theme }: { theme: "light" | "dark" }) {
 
 // People (host owner only)
 
+/** The host owner types a new password for another person, for example one who forgot theirs. */
+function PersonPasswordForm({
+  personId,
+  personName,
+  onCancel,
+  onSaved,
+}: {
+  personId: string;
+  personName: string;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (password.length < 8) {
+      setError("Choose a password that is at least 8 characters long.");
+      return;
+    }
+    if (password !== confirm) {
+      setError("The two passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const message = await setPasswordForPerson(personId, password);
+    setBusy(false);
+    if (message) setError(message);
+    else onSaved();
+  };
+
+  return (
+    <form className="person-password-form" onSubmit={(e) => void submit(e)}>
+      <div className="person-password-fields">
+        <SecretField
+          label={`New password for ${personName}`}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          minLength={8}
+          maxLength={256}
+          disabled={busy}
+          autoFocus
+          required
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <SecretField
+          label="Confirm new password"
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          minLength={8}
+          maxLength={256}
+          disabled={busy}
+          required
+          onChange={(e) => setConfirm(e.target.value)}
+        />
+      </div>
+      <p className="field-note">
+        Saving signs {personName} out on every device and cancels any invite or reset link that has not been used.
+        Tell them the new password yourself.
+      </p>
+      {error && <p className="field-note error" role="alert">{error}</p>}
+      <div className="proposal-actions">
+        <button type="button" className="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="button primary" disabled={busy || !password || !confirm}>
+          Save password
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function PeoplePane() {
   const auth = useAuth();
   const people = usePeople();
@@ -1309,12 +1390,15 @@ function PeoplePane() {
   const [busy, setBusy] = useState(false);
   const [mcpFailure, setMcpFailure] = useState<{ personId: string; message: string } | null>(null);
   const [latestInvite, setLatestInvite] = useState<{
+    personId: string;
     name: string;
     username: string;
     url: string;
     kind: "invite" | "reset";
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [passwordFor, setPasswordFor] = useState<string | null>(null);
+  const [passwordSaved, setPasswordSaved] = useState<string | null>(null);
 
   useEffect(() => {
     void loadPeople();
@@ -1342,7 +1426,9 @@ function PeoplePane() {
       setName("");
       setUsername("");
       if (created.inviteUrl) {
+        setPasswordSaved(null);
         setLatestInvite({
+          personId: created.person.id,
           name: created.person.name,
           username: created.person.username,
           url: created.inviteUrl,
@@ -1357,7 +1443,9 @@ function PeoplePane() {
     const invite = await createInviteForPerson(personId);
     setBusy(false);
     if (invite) {
+      setPasswordSaved(null);
       setLatestInvite({
+        personId,
         name: personName,
         username: personUsername,
         url: invite.inviteUrl,
@@ -1406,6 +1494,15 @@ function PeoplePane() {
             <button type="button" className="link" onClick={() => openYou()}>
               Open your profile
             </button>
+          </span>
+        </div>
+      )}
+
+      {passwordSaved && (
+        <div className="notice account-ok people-notice" role="status">
+          <Icon name="check" size={16} />
+          <span>
+            Password saved. {passwordSaved} is signed out on every device and now signs in with the new password.
           </span>
         </div>
       )}
@@ -1503,6 +1600,18 @@ function PeoplePane() {
                   <button
                     type="button"
                     className="button proposal-btn"
+                    aria-expanded={passwordFor === person.id}
+                    disabled={busy}
+                    onClick={() => {
+                      setPasswordSaved(null);
+                      setPasswordFor(passwordFor === person.id ? null : person.id);
+                    }}
+                  >
+                    Set password
+                  </button>
+                  <button
+                    type="button"
+                    className="button proposal-btn"
                     disabled={busy}
                     onClick={() => void handleResetLink(person.id, person.name, person.username)}
                   >
@@ -1521,6 +1630,19 @@ function PeoplePane() {
                 </>
               )}
             </div>
+            {passwordFor === person.id && (
+              <PersonPasswordForm
+                personId={person.id}
+                personName={person.name}
+                onCancel={() => setPasswordFor(null)}
+                onSaved={() => {
+                  setPasswordFor(null);
+                  setPasswordSaved(person.name);
+                  // Saving cancels the person's unused links, so the link shown above no longer works.
+                  if (latestInvite?.personId === person.id) setLatestInvite(null);
+                }}
+              />
+            )}
           </div>
         ))}
       </div>

@@ -177,6 +177,37 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect((await oldDevice.authStatus()).authenticated).toBe(false);
   });
 
+  test("the host owner sets a member's password, which signs them out and cancels their open reset link", async () => {
+    const { url } = startApp();
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    const alex = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-0" });
+    const sam = await owner.createPerson({ name: "Sam", username: "sam", password: "sam-password-0" });
+    const alexDevice = browserClient(url).client;
+    await alexDevice.login({ username: "alex", password: "alex-password-0" });
+    const alexCli = await new SkishesClient(url).login({ username: "alex", password: "alex-password-0", mode: "cli" });
+    const reset = await owner.createPersonInvite(alex.person.id);
+
+    // Only the owner may do this, and not for the owner's own account or with a short password.
+    await expect(alexDevice.setPersonPassword(sam.person.id, "taken-over-1")).rejects.toMatchObject({ status: 403 });
+    const ownerId = (await owner.authStatus()).person!.id;
+    await expect(owner.setPersonPassword(ownerId, "owner-password-2")).rejects.toMatchObject({ status: 400 });
+    await expect(owner.setPersonPassword(alex.person.id, "short")).rejects.toMatchObject({ status: 400 });
+    await expect(owner.setPersonPassword("nobody", "alex-password-1")).rejects.toMatchObject({ status: 404 });
+
+    const updated = await owner.setPersonPassword(alex.person.id, "alex-password-1");
+    expect(updated).toMatchObject({ username: "alex", hasPassword: true, activeInviteExpiresAt: null });
+
+    expect((await alexDevice.authStatus()).authenticated).toBe(false);
+    expect((await new SkishesClient(url, undefined, { token: alexCli.token! }).authStatus()).authenticated).toBe(false);
+    await expect(new SkishesClient(url).getInvite(reset.inviteToken)).rejects.toMatchObject({ status: 404 });
+    await expect(new SkishesClient(url).login({ username: "alex", password: "alex-password-0" })).rejects.toMatchObject({ status: 401 });
+    await new SkishesClient(url).login({ username: "alex", password: "alex-password-1" });
+    // Other people keep their sessions and passwords.
+    await new SkishesClient(url).login({ username: "sam", password: "sam-password-0" });
+    expect((await owner.authStatus()).authenticated).toBe(true);
+  });
+
   test("replacing a shared browser cookie closes the prior stream and rejects its reconnect", async () => {
     const { url } = startApp();
     const client = browserClient(url).client;

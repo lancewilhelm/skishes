@@ -3884,6 +3884,20 @@ export class Store {
       return person;
     })();
   }
+
+  /**
+   * Replaces a person's password for the host owner. It also signs the person out everywhere
+   * and cancels any unused invite or reset link, so an older link cannot undo the change.
+   */
+  replacePersonPassword(personId: string, passwordHash: string): StoredPerson | null {
+    return this.db.transaction(() => {
+      const person = this.updatePerson(personId, { passwordHash });
+      if (!person) return null;
+      this.deleteAuthSessionsForPerson(personId);
+      this.db.query("DELETE FROM person_invites WHERE person_id = $personId AND used_at IS NULL").run({ personId });
+      return person;
+    })();
+  }
 }
 
 function normalizePreferences(value: unknown): UserPreferences {
