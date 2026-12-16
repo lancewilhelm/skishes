@@ -1345,6 +1345,9 @@ Inbox and the two sidebar modes.
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. Settling stays
   for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
+- **Closing a menu.** Escape or a press outside closes a row's menu or another popup menu.
+  The press outside only closes it. It does not open the row or follow the link under it,
+  so the person needs a second press for that.
 - **Thread titles.** A new thread is named after the start of its first message, up to 60
   characters. A conversation between two agents is named after both, such as "Skish and
   Nora Quinn", and a thread list under one of them shows only the other's name. A title

@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-16. A press outside a menu only closes it
+
+**A press outside an open menu closes the menu and does nothing else. Before, the menu closed and the
+press also reached what was under it, so tapping away from a long-press menu on a phone opened
+the row under the finger.** People tap away to dismiss a menu, not to pick something, and a
+surprise navigation is worse than a second tap. The rule holds for the mouse too, so the menus
+behave the same on every device.
+
 ## 2026-12-16. Select text moves into the long-press sheet
 
 **On a touch screen, a long press on a message or on a row with a menu opens Skishes' menu
