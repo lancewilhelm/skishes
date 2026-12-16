@@ -531,7 +531,7 @@ describe("changing the harness of a conversation", () => {
 describe("preferences over HTTP", () => {
   test("returns defaults, persists partial updates, and streams preferences.changed", async () => {
     const { client, paths } = start();
-    expect(await client.getPreferences()).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(await client.getPreferences()).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
 
     const events = await collect(
       client,
@@ -540,15 +540,15 @@ describe("preferences over HTTP", () => {
     );
     expect(events).toContainEqual({
       type: "preferences.changed",
-      preferences: { theme: "dark", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null },
+      preferences: { theme: "dark", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null, pinnedAgents: [] },
     });
 
     const updated = await client.updatePreferences({ theme: "light" });
-    expect(updated).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null });
+    expect(updated).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
 
     // Preferences stay persisted in skishes.db across restarts.
     const reopened = new Store(paths.db);
-    expect(reopened.getPreferences()).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null });
+    expect(reopened.getPreferences()).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: true, localVoice: true, voiceInterruption: "tap", voiceProgress: false, confetti: true, confettiIntensity: 15, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
     reopened.createPerson({ id: "member", name: "Member", username: "member", role: "member" });
     expect(reopened.getPreferences("member").contextStats).toBe(false);
     expect(reopened.getPreferences("member").localVoice).toBe(false);
@@ -568,7 +568,7 @@ describe("preferences over HTTP", () => {
     "accepts and stores the %s font",
     async (font) => {
       const { client, paths } = start();
-      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font, sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+      expect(await client.updatePreferences({ font })).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font, sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
       expect((await client.getPreferences()).font).toBe(font);
       const reopened = new Store(paths.db);
       expect(reopened.getPreferences().font).toBe(font);
@@ -621,7 +621,7 @@ describe("preferences over HTTP", () => {
     await client.updatePreferences({ sidebarThreads: false, contextStats: false, localVoice: false });
     expect((await client.getPreferences()).font).toBe("sans");
     // An older web app may still send the retired sidebar mode. The host ignores it.
-    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(await client.updatePreferences({ sidebarMode: "inbox" } as never)).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
 
     const res = await fetch(`${url}/api/preferences`, {
       method: "PATCH",
@@ -637,6 +637,16 @@ describe("preferences over HTTP", () => {
       body: JSON.stringify({ theme: "dark" }),
     });
     expect(legacy.status).toBe(200);
+  });
+
+  test("saves the pinned agents in order and rejects lists that are not agent IDs", async () => {
+    const { client } = startTwo();
+    expect((await client.updatePreferences({ pinnedAgents: ["travel", "default"] })).pinnedAgents).toEqual(["travel", "default"]);
+    expect((await client.getPreferences()).pinnedAgents).toEqual(["travel", "default"]);
+    await expect(client.updatePreferences({ pinnedAgents: ["travel", "travel"] })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updatePreferences({ pinnedAgents: ["Not An ID"] })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updatePreferences({ pinnedAgents: "travel" as never })).rejects.toMatchObject({ status: 400 });
+    expect((await client.updatePreferences({ pinnedAgents: [] })).pinnedAgents).toEqual([]);
   });
 
   test("saves a default model for new agents, which an agent made without a provider takes", async () => {
@@ -665,8 +675,8 @@ describe("preferences over HTTP", () => {
       .run({ data: JSON.stringify({ theme: "dark", heroFont: "allo", sidebarMode: "inbox" }) });
     seeded.close();
 
-    expect(await client.getPreferences()).toEqual({ theme: "dark", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
-    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(await client.getPreferences()).toEqual({ theme: "dark", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
+    expect(await client.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "allo", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
     const reopened = new Store(paths.db);
     expect(reopened.getPreferences().font).toBe("allo");
     reopened.close();
@@ -1022,8 +1032,8 @@ describe("Store migration", () => {
     expect(assistant).toMatchObject({ harness: "codex", model: null, attachments: [] });
     expect(store.getThread("t1")!.runningSince).toBeNull();
     expect(assistant!.stats).toBeUndefined();
-    expect(store.getPreferences()).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(store.getPreferences()).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
     store.close();
   });
 
@@ -1033,19 +1043,19 @@ describe("Store migration", () => {
     store.db
       .query("INSERT INTO preferences (person_id, data, updated_at) VALUES ('default', $data, 1)")
       .run({ data: "{not json" });
-    expect(store.getPreferences()).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(store.getPreferences()).toEqual({ theme: "system", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
       .run({ data: JSON.stringify({ theme: "dark", font: "unknown", heroFont: "unknown", sidebarMode: 42, localVoice: true, voiceInterruption: "shout", voiceProgress: "yes" }) });
-    expect(store.getPreferences()).toEqual({ theme: "dark", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: true, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(store.getPreferences()).toEqual({ theme: "dark", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: false, contextStats: false, localVoice: true, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
 
     store.db
       .query("UPDATE preferences SET data = $data WHERE person_id = 'default'")
       .run({ data: JSON.stringify({ theme: "dark", font: "sans", sidebarThreads: "yes" }) });
     expect(store.getPreferences().sidebarThreads).toBe(false);
     expect(store.updatePreferences({ sidebarThreads: true }).sidebarThreads).toBe(true);
-    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: true, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null });
+    expect(store.updatePreferences({ theme: "light" })).toEqual({ theme: "light", palette: "bubblegum", avatarAccent: false, font: "sans", sidebarThreads: true, contextStats: false, localVoice: false, voiceInterruption: "speech", voiceProgress: true, confetti: false, confettiIntensity: 8, followUp: "steer", newAgentModel: null, pinnedAgents: [] });
     store.close();
   });
 });

@@ -378,8 +378,12 @@ through the host's proxy, with the person's local-network grants.
   so that the accent appears only on controls and on the agents. **Sign out** (when sign-in
   is on) is at the top of the You page. On desktop, **Collapse sidebar**
   leaves one avatar button per agent and a control to expand the sidebar. The current
-  agent stays highlighted, and the browser saves the layout choice. Phones have no
-  sidebar. They use the roster, described in the next item.
+  agent stays highlighted. The person can drag the sidebar's right edge to set its width,
+  from 220px to 440px (264px by default). Dragging it below about 150px collapses it, and
+  dragging a collapsed sidebar out past that point expands it again. A collapse by drag
+  keeps the width from before the drag. The edge also takes the arrow keys, and a double
+  click restores the default width. The browser saves the width and the collapsed state.
+  Phones have no sidebar. They use the roster, described in the next item.
 - **Phone layout.** On a screen 760px wide or narrower, Skishes opens to the **roster**, a
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
@@ -555,8 +559,8 @@ through the host's proxy, with the person's local-network grants.
     can browse, search, or read the workspace. File responses send
     `Cache-Control: private, no-store`.
   - Editing, uploading, renaming, and moving files are **Planned**.
-- **Synced preferences** (slice 2): Appearance preferences (theme, color, font, and
-  whether the sidebar lists open threads) are stored on the host per person and synced
+- **Synced preferences** (slice 2): Appearance preferences (theme, color, font,
+  whether the sidebar lists open threads, and which agents are pinned) are stored on the host per person and synced
   across all devices and sessions.
 - **App icon and color palettes:** the app icon is a glossy bubble "S" in a white sticker
   border. **Settings → Appearance → Color** picks one of seven palettes: Bubblegum (the
@@ -1327,6 +1331,15 @@ Inbox and the two sidebar modes.
   **Threads** tab lists the agent's threads. With **Settings → Appearance → Show open
   threads in the sidebar** on (it is off by default), the current agent's open threads
   also sit under it (at most eight), and **All threads** opens the Threads tab.
+- **Pinned agents.** Hovering an agent row in the sidebar shows a ⋯ button in place of the
+  time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
+  settings**, and a pinned agent also gets **Move up** and **Move down**. Pinned agents
+  sit at the top with no label, in the order that the person chose, and a line separates
+  them from the other agents, which keep their usual order. Dragging a pinned row up or
+  down with the mouse reorders the pinned agents. The collapsed sidebar keeps the same
+  order, the line, and the drag. On a phone, the roster uses the same order and line, and a
+  long press on a row opens the same menu. The pins are a synced preference
+  (`pinnedAgents`), so they follow the person to every device.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. Settling stays

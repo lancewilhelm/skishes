@@ -20,6 +20,40 @@ comes from the agent's ID, so the sidebar does not blink in step. The mockup's a
 (sprout, beret, antenna, and tuft) are left for later and marked **Planned** in
 `docs/avatars.md`.
 
+## 2026-12-15. Agents can be pinned to the top of the sidebar from a row menu
+
+**Each agent row in the sidebar gets a ⋯ menu, like thread rows, with Pin to top, All threads,
+and Skish settings. Pinned agents sit first, in the order that the person chose, with a line
+between them and the others and no label. The person reorders them by dragging a pinned row or
+with Move up and Move down in its menu. On a phone, a long press on a roster row opens the same
+menu.** Three layouts were mocked up (a Pinned section, a dock of large avatars, and pinned rows
+expanded with the rest compacted), and the plain section won because it changes the least. Six
+places for the pin control were then compared: the row menu, a badge on the avatar, a pin in the
+left margin, dragging into the section, a toggle in the agent's header, and an edit mode. The
+row menu won. It matches thread rows, and it gives agents a menu for other actions later. A
+**Pinned** label was tried and dropped: the place at the top and the line already say it.
+
+Dragging works only with a mouse, because a long press on a touch screen opens the menu, so the
+menu's Move up and Move down are the way to reorder on a phone and with a keyboard. The pins are a
+synced preference (`pinnedAgents`, a list of agent IDs) rather than browser storage, because
+which agents matter is the person's choice and not the window's. Unpinned agents keep their
+order instead of sorting by activity, so that the list doesn't move under the pointer. The list
+is checked on the server (at most 100 different agent IDs), and IDs of deleted agents are ignored
+when the sidebar is drawn and dropped the next time that the person pins, unpins, or reorders.
+
+## 2026-12-15. The sidebar's width is set by dragging its edge
+
+**On desktop, the person drags the sidebar's right edge to set its width, between 220px and
+440px. Dragging it below about 150px collapses it to avatars, and dragging a collapsed sidebar
+out past the same point expands it.** Agent names and previews were cut off at the fixed 264px,
+and a wide window had room to spare. One gesture now covers both resizing and collapsing, so the
+collapse button is no longer the only way to get the narrow layout.
+
+The collapse point sits well below the narrowest width, so a drag holds at 220px first and
+collapses only when the person keeps going. A collapse by drag keeps the width from before the
+drag, so expanding again returns to it rather than to 220px. The width stays in the browser,
+like the collapsed state, because it depends on the window more than on the person.
+
 ## 2026-12-15. Letters avatars get bubble letters from the artist's sheet
 
 **A letters avatar can be Bubble: glossy sticker capitals traced from a sheet that the artist
