@@ -3,16 +3,6 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
-## 2026-12-15. The browser tab gets a flat copy of the icon
-
-**The tab's icon is `faviconSvg()`, a flat copy of the S with only paths and a gradient. The
-static `icons/favicon.svg` and the palette icon that `theme.ts` sets at run time both use it.**
-Ardia draws a tab's SVG icon only when it has no `use`, `clipPath`, `filter`, or `mask`, and it
-shows a letter instead of falling back to another icon. The full icon needs all of those, so
-Ardia showed a "D" for Skishes. The flat copy drops the tube light and draws the shaded edge
-as a stroke, which looks the same at tab size. `icons/icon.svg` keeps the full icon, because
-the web manifest offers it to installed apps at any size.
-
 ## 2026-12-15. Letters avatars get bubble letters from the artist's sheet
 
 **A letters avatar can be Bubble: glossy sticker capitals traced from a sheet that the artist

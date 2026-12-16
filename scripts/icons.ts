@@ -10,14 +10,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_PALETTE, faviconSvg, iconSvg } from "../apps/web/src/brand.ts";
+import { DEFAULT_PALETTE, iconSvg } from "../apps/web/src/brand.ts";
 
 const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const out = join(import.meta.dir, "../apps/web/public/icons");
-// icon.svg is the installed app's icon at any size. favicon.svg is the flat copy that
-// index.html gives the browser tab before theme.ts picks the person's palette.
-writeFileSync(join(out, "icon.svg"), `${iconSvg(DEFAULT_PALETTE)}\n`);
-writeFileSync(join(out, "favicon.svg"), `${faviconSvg(DEFAULT_PALETTE)}\n`);
+const svg = iconSvg(DEFAULT_PALETTE);
+writeFileSync(join(out, "icon.svg"), `${svg}\n`);
 
 /**
  * `scale` is the icon's share of the image. A background makes the image opaque: iOS fills a
