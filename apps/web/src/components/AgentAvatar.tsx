@@ -1,8 +1,17 @@
-import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape, AvatarStyle, LettersAvatar as LettersAvatarValue } from "@skishes/protocol";
+import type {
+  AgentAvatar as Avatar,
+  AgentSummary,
+  AvatarColor,
+  AvatarShape,
+  AvatarStyle,
+  LettersAvatar as LettersAvatarValue,
+  LittleAvatar as LittleAvatarValue,
+} from "@skishes/protocol";
 import { useEffect, useId, useMemo, useRef } from "react";
 import { type AvatarState, BotAvatar } from "../avatar/engine.ts";
 import { agentMood } from "../avatar/mood.ts";
 import { lettersSvg } from "../avatar/letters.ts";
+import { littleColors, littleMood, littleSvg } from "../avatar/little.ts";
 import { colorBackground } from "../avatar/palette.ts";
 import { useNow } from "../hooks.ts";
 import { api, useStore } from "../store.ts";
@@ -10,8 +19,8 @@ import { api, useStore } from "../store.ts";
 type AgentLook = Pick<AgentSummary, "id" | "name" | "avatar">;
 
 /**
- * An agent's avatar. A bot moves with what the agent is doing, unless `state` sets it.
- * Letters and pictures stay still.
+ * An agent's avatar. A bot or a Little Skish moves with what the agent is doing, unless
+ * `state` sets it. Letters and pictures stay still.
  */
 export function AgentAvatar({
   agent,
@@ -27,6 +36,10 @@ export function AgentAvatar({
   follow?: boolean;
   className?: string;
 }) {
+  if (agent.avatar.kind === "little") {
+    if (state) return <LittleAvatar avatar={agent.avatar} size={size} state={state} seed={agent.id} className={className} />;
+    return <LiveLittle agent={agent} avatar={agent.avatar} size={size} className={className} />;
+  }
   if (agent.avatar.kind !== "bot") return <StillAvatar agent={agent} avatar={agent.avatar} size={size} className={className} />;
   const { shape, color } = agent.avatar;
   const mouth = agent.avatar.mouth === true;
@@ -54,16 +67,70 @@ function LiveBot({
   follow: boolean;
   className: string | undefined;
 }) {
-  const running = useStore((s) => s.threads.some((t) => t.agentId === agent.id && t.status === "running"));
+  const mood = useLiveMood(agent.id);
+  return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={mood} follow={follow} className={className} />;
+}
+
+/** What an agent is doing, as an avatar state, from its threads and live events. */
+function useLiveMood(agentId: string): AvatarState {
+  const running = useStore((s) => s.threads.some((t) => t.agentId === agentId && t.status === "running"));
   // A running reply can turn into "waiting" with no new event, so check it more often.
   const now = useNow(running ? 5_000 : 60_000);
-  const mood = useStore((s) =>
-    agentMood(agent.id, s.threads, s.avatarSignals, Math.max(now, Date.now()), {
-      composing: s.composingTo === agent.id,
-      gesture: s.avatarGestures[agent.id]?.gesture,
+  return useStore((s) =>
+    agentMood(agentId, s.threads, s.avatarSignals, Math.max(now, Date.now()), {
+      composing: s.composingTo === agentId,
+      gesture: s.avatarGestures[agentId]?.gesture,
     }),
   );
-  return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={mood} follow={follow} className={className} />;
+}
+
+function LiveLittle({ agent, avatar, size, className }: { agent: AgentLook; avatar: LittleAvatarValue; size: number; className: string | undefined }) {
+  const mood = useLiveMood(agent.id);
+  return <LittleAvatar avatar={avatar} size={size} state={mood} seed={agent.id} className={className} />;
+}
+
+/**
+ * A Little Skish in an `<svg>`. Its moods are CSS animations in styles.css. `seed` offsets
+ * the animations, so a page of them does not blink in step. `still` turns the animations off,
+ * for the small choices in the editor.
+ */
+export function LittleAvatar({
+  avatar,
+  size,
+  state = "idle",
+  seed,
+  still = false,
+  className,
+}: {
+  avatar: Pick<LittleAvatarValue, "color" | "shape" | "face">;
+  size: number;
+  state?: AvatarState;
+  seed?: string;
+  still?: boolean;
+  className?: string | undefined;
+}) {
+  const fallbackSeed = useId();
+  const mood = littleMood(state);
+  const { fill, eye } = littleColors(avatar.color);
+  const markup = useMemo(() => littleSvg(avatar, mood), [avatar.shape, avatar.face, mood]);
+  const offset = useMemo(() => {
+    let hash = 0;
+    for (const char of seed ?? fallbackSeed) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    return -(hash % 5000) / 1000;
+  }, [seed, fallbackSeed]);
+  return (
+    <svg
+      className={`little-avatar lsk-${mood}${still ? " lsk-still" : ""}${className ? ` ${className}` : ""}`}
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+      focusable="false"
+      style={{ fill, color: eye, ["--lsk-delay" as string]: `${offset}s` }}
+      // The markup comes from littleSvg, which builds it from fixed shapes and numbers.
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
+  );
 }
 
 /** A bot in an `<svg>`. `onBot` gives the engine to callers that play actions on it. */
@@ -133,7 +200,7 @@ function StillAvatar({
   className,
 }: {
   agent: AgentLook;
-  avatar: Exclude<Avatar, { kind: "bot" }>;
+  avatar: Exclude<Avatar, { kind: "bot" } | { kind: "little" }>;
   size: number;
   className: string | undefined;
 }) {

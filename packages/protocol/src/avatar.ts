@@ -1,8 +1,8 @@
 import { LEGACY_GLOWS, PALETTES } from "./palette.ts";
 
 /**
- * How an agent looks in the app: an animated bot (the default), one or two letters, or a
- * picture. See docs/avatars.md.
+ * How an agent looks in the app: an animated bot (the default), a Little Skish, one or two
+ * letters, or a picture. See docs/avatars.md.
  */
 
 /** Body shapes for bot avatars. */
@@ -29,12 +29,30 @@ export type CustomGlow = `glow:${string}`;
 export const AVATAR_STYLES = ["flat", "gummy"] as const;
 export type AvatarStyle = (typeof AVATAR_STYLES)[number];
 
+/**
+ * Little Skishes: a flat body in one color with two small eyes. The first shape and the
+ * first face are the defaults.
+ */
+export const LITTLE_SHAPES = ["squircle", "circle", "puddle", "pill", "mochi"] as const;
+export type LittleShape = (typeof LITTLE_SHAPES)[number];
+export const LITTLE_FACES = ["pills", "dots", "wide", "smile", "cheeks"] as const;
+export type LittleFace = (typeof LITTLE_FACES)[number];
+
+/** A Little Skish. `shape` and `face` are left out at their defaults, so equal avatars compare equal. */
+export interface LittleAvatar {
+  kind: "little";
+  color: AvatarColor;
+  shape?: Exclude<LittleShape, "squircle">;
+  face?: Exclude<LittleFace, "pills">;
+}
+
 export type AgentAvatar =
   /**
    * `mouth` adds a smile below the eyes. It is left out when false. `style` is left out
    * for the flat style.
    */
   | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: Exclude<AvatarStyle, "flat"> }
+  | LittleAvatar
   | LettersAvatar
   /** `version` changes with each upload, so the picture's URL changes with it. */
   | { kind: "image"; version: number };
@@ -167,6 +185,8 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
         ...(style === "gummy" ? { style: "gummy" as const } : {}),
       };
     }
+    case "little":
+      return parseLittle(v);
     case "letters":
       return parseLetters(v);
     case "image":
@@ -202,6 +222,27 @@ function readLimits<K extends LettersLimit>(source: Record<string, unknown>, key
     if (number !== undefined) into[key] = number;
   }
   return true;
+}
+
+function parseLittle(v: Record<string, unknown>): LittleAvatar | null {
+  const color = readAvatarColor(v.color);
+  if (!color) return null;
+  if (v.shape !== undefined && !(LITTLE_SHAPES as readonly unknown[]).includes(v.shape)) return null;
+  if (v.face !== undefined && !(LITTLE_FACES as readonly unknown[]).includes(v.face)) return null;
+  const avatar: LittleAvatar = { kind: "little", color };
+  if (v.shape !== undefined && v.shape !== "squircle") avatar.shape = v.shape as Exclude<LittleShape, "squircle">;
+  if (v.face !== undefined && v.face !== "pills") avatar.face = v.face as Exclude<LittleFace, "pills">;
+  return avatar;
+}
+
+/** A Little Skish with the given shape and face, leaving out the defaults. */
+export function littleAvatar(color: AvatarColor, shape: LittleShape = "squircle", face: LittleFace = "pills"): LittleAvatar {
+  return {
+    kind: "little",
+    color,
+    ...(shape !== "squircle" ? { shape } : {}),
+    ...(face !== "pills" ? { face } : {}),
+  };
 }
 
 function parseLetters(v: Record<string, unknown>): LettersAvatar | null {

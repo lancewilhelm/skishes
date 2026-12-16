@@ -8,6 +8,9 @@ import {
   customGlowColors,
   defaultLetters,
   LETTERS_LIMITS,
+  LITTLE_FACES,
+  LITTLE_SHAPES,
+  littleAvatar,
   parseAvatar,
   randomAvatar,
   type AgentAvatar,
@@ -21,18 +24,20 @@ import {
   type LettersLayout,
   type LettersLimit,
   type LetterTweak,
+  type LittleAvatar,
 } from "@skishes/protocol";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { SHAPES } from "../avatar/engine.ts";
 import { lettersLook } from "../avatar/letters.ts";
+import { LITTLE_FACE_LABELS, LITTLE_SHAPE_INFO } from "../avatar/little.ts";
 import { colorBackground, colorLabel } from "../avatar/palette.ts";
 import { uploadAgentAvatar } from "../store.ts";
-import { AgentAvatar as AvatarPreview, BotFigure } from "./AgentAvatar.tsx";
+import { AgentAvatar as AvatarPreview, BotFigure, LittleAvatar as LittleFigure } from "./AgentAvatar.tsx";
 import { GlowField, seedGlow } from "./GlowField.tsx";
 import { Icon } from "./Icon.tsx";
 
-type Tab = "bot" | "letters" | "image";
+type Tab = "bot" | "little" | "letters" | "image";
 type Bot = Extract<AgentAvatar, { kind: "bot" }>;
 
 /** A bot with or without a mouth. The mouth is left out when false, so saved avatars compare equal. */
@@ -47,8 +52,13 @@ function withStyle(bot: Bot, botStyle: AvatarStyle): Bot {
   return botStyle === "flat" ? rest : { ...rest, style: botStyle };
 }
 
+/** The avatar kinds with one color, which carries over when the person switches between them. */
+function colorOf(avatar: AgentAvatar): AvatarColor | undefined {
+  return avatar.kind === "image" ? undefined : avatar.color;
+}
+
 /**
- * Picks how an agent looks: a bot (shape and color), letters, or a picture. Bots come first.
+ * Picks how an agent looks: a bot (shape and color), a Little Skish, letters, or a picture. Bots come first.
  * A picture needs a saved agent, because it uploads straight away.
  */
 export function AvatarEditor({
@@ -70,33 +80,35 @@ export function AvatarEditor({
   const titleId = useId();
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<Tab>(value.kind);
-  // Remember the last bot and letters, so switching tabs back and forth keeps them.
+  // Remember the last bot, Little Skish, and letters, so switching tabs back and forth keeps them.
   const [lastBot, setLastBot] = useState(() => (value.kind === "bot" ? value : randomAvatar(others)) as Extract<AgentAvatar, { kind: "bot" }>);
   const [lastLetters, setLastLetters] = useState(() =>
     // New letters start as bubble letters, which are capitals.
     value.kind === "letters" ? value : ({ kind: "letters", text: capitalLetters(defaultLetters(name)), color: lastBot.color, style: "bubble" } as LettersAvatar),
   );
+  const [lastLittle, setLastLittle] = useState<LittleAvatar>(() => (value.kind === "little" ? value : littleAvatar(lastBot.color)));
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const choose = (avatar: AgentAvatar) => {
     if (avatar.kind === "bot") setLastBot(avatar);
+    if (avatar.kind === "little") setLastLittle(avatar);
     if (avatar.kind === "letters") setLastLetters(avatar);
     onChange(avatar);
   };
   const pickTab = (next: Tab) => {
     setTab(next);
-    // The color carries over between a bot and letters.
-    const carried = value.kind === "bot" || value.kind === "letters" ? value.color : undefined;
+    // The color carries over between a bot, a Little Skish, and letters.
+    const carried = colorOf(value);
     if (next === "bot") choose(carried ? { ...lastBot, color: carried } : lastBot);
+    if (next === "little") choose(carried ? { ...lastLittle, color: carried } : lastLittle);
     if (next === "letters") choose(carried ? { ...lastLetters, color: carried } : lastLetters);
     if (next === "image" && agent?.avatar.kind === "image") onChange(agent.avatar);
   };
-  const color: AvatarColor = value.kind === "bot" || value.kind === "letters" ? value.color : lastBot.color;
+  const color: AvatarColor = colorOf(value) ?? lastBot.color;
   const setColor = (next: AvatarColor) => {
-    if (value.kind === "bot") choose({ ...value, color: next });
-    if (value.kind === "letters") choose({ ...value, color: next });
+    if (value.kind !== "image") choose({ ...value, color: next });
   };
 
   const upload = async (file: File) => {
@@ -127,9 +139,9 @@ export function AvatarEditor({
 
       <div className="avatar-editor-controls">
         <div className="artifact-subtabs avatar-tabs" role="tablist" aria-label="Avatar type">
-          {(["bot", "letters", "image"] as const).map((kind) => (
+          {(["bot", "little", "letters", "image"] as const).map((kind) => (
             <button key={kind} type="button" role="tab" aria-selected={tab === kind} className={tab === kind ? "active" : undefined} onClick={() => pickTab(kind)}>
-              {kind === "bot" ? "Bot" : kind === "letters" ? "Letters" : "Picture"}
+              {TAB_LABELS[kind]}
             </button>
           ))}
         </div>
@@ -189,6 +201,13 @@ export function AvatarEditor({
           </>
         )}
 
+        {tab === "little" && value.kind === "little" && (
+          <>
+            <LittleControls value={value} onChange={choose} />
+            <ColorPicker value={color} onPick={setColor} />
+          </>
+        )}
+
         {tab === "letters" && value.kind === "letters" && <LettersControls value={value} onChange={choose} />}
 
         {tab === "image" && (
@@ -210,7 +229,7 @@ export function AvatarEditor({
             </button>
             <p className="field-note">
               {agent
-                ? "Skishes crops it to a square and keeps it on this host. A picture stays still; bots move with what the Skish is doing."
+                ? "Skishes crops it to a square and keeps it on this host. A picture stays still; bots and Little Skishes move with what the Skish is doing."
                 : "Make the Skish first, then add a picture."}
             </p>
             {uploadError && <p className="field-note error">{uploadError}</p>}
@@ -261,6 +280,48 @@ export function AvatarEditor({
         </dialog>,
         document.body,
       )}
+    </>
+  );
+}
+
+const TAB_LABELS: Record<Tab, string> = { bot: "Bot", little: "Little", letters: "Letters", image: "Picture" };
+
+/** The shape and face of a Little Skish. The avatar gallery uses it too. */
+export function LittleControls({ value, onChange }: { value: LittleAvatar; onChange: (avatar: LittleAvatar) => void }) {
+  const shape = value.shape ?? "squircle";
+  const face = value.face ?? "pills";
+  return (
+    <>
+      <div className="avatar-shapes" role="radiogroup" aria-label="Body shape">
+        {LITTLE_SHAPES.map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={shape === option}
+            className={`avatar-shape${shape === option ? " selected" : ""}`}
+            onClick={() => onChange(littleAvatar(value.color, option, face))}
+          >
+            <LittleFigure avatar={littleAvatar(value.color, option)} size={22} still />
+            {LITTLE_SHAPE_INFO[option].label}
+          </button>
+        ))}
+      </div>
+      <div className="avatar-shapes" role="radiogroup" aria-label="Face">
+        {LITTLE_FACES.map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={face === option}
+            className={`avatar-shape${face === option ? " selected" : ""}`}
+            onClick={() => onChange(littleAvatar(value.color, shape, option))}
+          >
+            <LittleFigure avatar={littleAvatar(value.color, shape, option)} size={22} still />
+            {LITTLE_FACE_LABELS[option]}
+          </button>
+        ))}
+      </div>
     </>
   );
 }

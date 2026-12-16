@@ -1094,6 +1094,12 @@ describe("agent avatars over HTTP", () => {
       "That avatar is not valid.",
     );
 
+    const little = await client.updateAgent(made.id, { avatar: { kind: "little", color: "mint", shape: "squircle", face: "cheeks" } as never });
+    expect(little.avatar).toEqual({ kind: "little", color: "mint", face: "cheeks" });
+    await expect(client.updateAgent(made.id, { avatar: { kind: "little", color: "mint", face: "frown" } as never })).rejects.toThrow(
+      "That avatar is not valid.",
+    );
+
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
     const pictured = await client.uploadAgentAvatar(made.id, new Blob([png], { type: "image/png" }));
     expect(pictured.avatar.kind).toBe("image");

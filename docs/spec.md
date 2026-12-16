@@ -482,11 +482,14 @@ through the host's proxy, with the person's local-network grants.
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
   speaking, waiting on a request, done, and so on. Select the avatar in the agent's
-  **Profile** to choose a shape, a style, or a color, add a smile, or use letters or a
-  picture. A bot is flat by default, with eyes and a smile in the current theme's page
+  **Profile** to choose a shape, a style, or a color, add a smile, or use a Little Skish,
+  letters, or a picture. A bot is flat by default, with eyes and a smile in the current theme's page
   background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
   silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
-  Saved Bubble avatars use Gummy. Letters are Bubble, glossy sticker capitals traced from
+  Saved Bubble avatars use Gummy. A Little Skish is a flat rounded body in one color with two
+  small dark eyes. A person picks its body shape, face, and color, and it shows six looks
+  (idle, thinking, working, your turn, happy, and sleeping) with small CSS animations.
+  Letters are Bubble, glossy sticker capitals traced from
   an artist's sheet and painted in any avatar color, or Plain, the app font on a color tile.
   A person can change the finish of bubble letters and how two letters overlap, turn, and
   size.
