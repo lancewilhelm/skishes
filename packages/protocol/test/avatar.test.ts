@@ -7,6 +7,9 @@ import {
   customGlow,
   customGlowColors,
   defaultLetters,
+  LITTLE_FACES,
+  LITTLE_SHAPES,
+  littleAvatar,
   parseAvatar,
   randomAvatar,
   seededAvatar,
@@ -195,4 +198,32 @@ describe("randomAvatar", () => {
 test("seededAvatar is stable for one seed", () => {
   expect(seededAvatar("default/paper")).toEqual(seededAvatar("default/paper"));
   expect(parseAvatar(seededAvatar("x"))).not.toBeNull();
+});
+
+describe("Little Skishes", () => {
+  test("accepts every shape and face, and leaves out the defaults", () => {
+    expect(parseAvatar({ kind: "little", color: "coral" })).toEqual({ kind: "little", color: "coral" });
+    expect(parseAvatar({ kind: "little", color: "coral", shape: "squircle", face: "pills" })).toEqual({ kind: "little", color: "coral" });
+    for (const shape of LITTLE_SHAPES) {
+      for (const face of LITTLE_FACES) {
+        expect(parseAvatar({ kind: "little", color: "glow:#ff5a8a:#7b5cff", shape, face })).toEqual(littleAvatar("glow:#ff5a8a:#7b5cff", shape, face));
+      }
+    }
+    expect(parseAvatar({ kind: "little", color: "#3f7cf0", shape: "mochi", face: "smile" })).toEqual({ kind: "little", color: "#3f7cf0", shape: "mochi", face: "smile" });
+  });
+
+  test("rejects an unknown shape, face, or color", () => {
+    expect(parseAvatar({ kind: "little", color: "coral", shape: "block" })).toBeNull();
+    expect(parseAvatar({ kind: "little", color: "coral", face: "frown" })).toBeNull();
+    expect(parseAvatar({ kind: "little", color: "plaid" })).toBeNull();
+    expect(parseAvatar({ kind: "little" })).toBeNull();
+  });
+
+  test("reads an older glow name as the palette that replaced it", () => {
+    expect(parseAvatar({ kind: "little", color: "sunset", face: "dots" })).toEqual({ kind: "little", color: "bubblegum", face: "dots" });
+  });
+
+  test("drops fields that belong to other kinds", () => {
+    expect(parseAvatar({ kind: "little", color: "mint", mouth: true, style: "gummy", text: "MP" })).toEqual({ kind: "little", color: "mint" });
+  });
 });

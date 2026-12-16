@@ -4,26 +4,30 @@ Each agent has an avatar that shows in the sidebar, in the bar above its feed an
 and in its settings. During a reply, the avatar also appears in the status row above the
 message box beside a present-tense label for what the agent is currently doing. That row
 follows the open conversation, showing live reasoning headings, running tool steps, pending
-request titles, and when the agent is typing. An avatar is one of three kinds:
+request titles, and when the agent is typing. An avatar is one of four kinds:
 
 - **Bot** (the default): a small animated body with two eyes, and a smile if the person
   turns one on. It moves with what the agent
   is doing, so a person can tell at a glance which agents are busy, which need them, and
   which are quiet.
+- **Little Skish**: a flat rounded body in one color with two small dark eyes. It shows
+  what the agent is doing with a few small moves (see [Little Skishes](#little-skishes)).
 - **Letters**: one or two characters, such as `MP`, as glossy bubble stickers or in the app
   font on a color.
 - **Picture**: an image that the person uploads. Skishes crops it to a square, shrinks it to
   256 pixels in the browser, and keeps it on the host.
 
-Letters and pictures stay still. Only bots animate.
+Letters and pictures stay still. Bots and Little Skishes animate.
 
 ## Choosing a look
 
 Open an agent's settings and select the avatar beside **Name** in **Profile**. In the
 editor, use **Bot** to pick a shape, a style, a mouth, and a color. **Shuffle** picks another
-shape and color at random, and keeps the style and the mouth. Use **Letters** to enter up to two characters, pick a style,
+shape and color at random, and keeps the style and the mouth. Use **Little** to pick a
+body shape, a face, and a color. Use **Letters** to enter up to two characters, pick a style,
 and pick a color (see [Letters](#letters)). Close
-the editor and save the profile to keep a bot or letters. **Picture** uploads an image
+the editor and save the profile to keep a bot, a Little Skish, or letters. The color carries
+over when you switch between Bot, Little, and Letters. **Picture** uploads an image
 right away, so it works only after you create the agent.
 
 A new agent gets a random bot with no mouth, which prefers a shape and a color that the person's other
@@ -120,6 +124,52 @@ A Gummy bot shades its color. A solid color's light tone leans toward yellow or 
 its deep tone leans the other way, so the body shifts hue from top to bottom. A glow uses
 its own three colors. Ink is pulled toward gray, so the white highlight
 shows in both themes. The eyes and the mouth use a deep shade of the body's color.
+
+## Little Skishes
+
+A Little Skish is a simple, cute, flat avatar: one avatar color, no shading, and two small
+dark eyes close together in the middle. It uses the same colors as bots. A glow uses its
+middle color, as a flat bot does.
+
+| Choice | Options | Default |
+|---|---|---|
+| Body shape | Squircle (a rounded square), Circle, Puddle, Pill, and Mochi | Squircle |
+| Face | Pills (two vertical pill eyes), Dots, Wide set, Smile, and Cheeks | Pills |
+
+The eyes are white on a dark body, near-black on a middle tone, and a soft black on a light
+body, so they stay readable on every color. Ink's eyes use the page background, so they flip
+with the theme like Ink does. Cheeks are always pink.
+
+### What a Little Skish shows
+
+Every avatar state maps to one of six looks. Each look moves one small part with CSS.
+
+| Look | States | Motion |
+|---|---|---|
+| Idle | Idle, Listening, Got it, Error | Blinks every few seconds. |
+| Thinking | Thinking | The eyes look up and to one side, then the other. |
+| Working | Working, Speaking, Waiting | Short, focused eyes that scan from side to side. |
+| Your turn | Your turn, Needs you | Tilts its head with tall eyes and wobbles now and then. |
+| Happy | Done, and the gestures (Pass it on, Received, Filed away, On the clock) | Closed happy eyes and a little hop. |
+| Sleeping | Asleep | Closed eyes and slow, deep breaths. |
+
+Each avatar starts its animations at a different point, which comes from the agent's ID, so a
+sidebar full of them doesn't blink in step. Reduced motion turns the animations off and keeps
+each look's pose, such as the tilt for **Your turn**. The small choices in the editor stay
+still.
+
+**Planned**: accessories (a sprout, a beret, an antenna, and a tuft) that appear at 37 pixels
+and up. The approved mockup has them, and they wait until the base style has been used for a
+while.
+
+A Little Skish is saved like this. `shape` and `face` are left out at their defaults:
+
+```json
+{ "kind": "little", "color": "mint", "shape": "mochi", "face": "cheeks" }
+```
+
+An agent can set the same fields with `update_my_profile`, and `get_my_profile` lists the
+shapes and faces.
 
 ## Letters
 
@@ -264,12 +314,18 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   and the fill. Flat skips the lighting and reflection calculations. Both styles reuse
   the last outline until the turn exceeds one degree for a small avatar or 0.12 degrees
   for a large one. The eyes, mouth, and squash still update on every frame.
+- `apps/web/src/avatar/little.ts` draws Little Skishes as plain SVG in a 100 by 100 box, maps
+  each avatar state to one of the six looks, and picks the eye color. The looks are CSS
+  keyframes on three groups (the whole avatar, the face, and the eyes) in `styles.css`. They
+  animate only transforms, and they need no animation loop, so many avatars on one page cost
+  little.
 - `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
   derives the state and label for the composer status row.
 
 ## The gallery
 
 Open `/avatars` on any Skishes host to review every state, action, shape, and color with the
-same engine as the app. It needs no sign-in and shows no household data. Change the
+same engine as the app. Below the bots, a Little Skish follows the selected state, and its
+six looks and every color appear side by side. It needs no sign-in and shows no household data. Change the
 clips, states, shapes, or colors in `engine.ts` and `palette.ts`, and the gallery shows
 the result.

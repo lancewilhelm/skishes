@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. Little Skishes join bots, letters, and pictures
+
+**A fourth avatar kind, the Little Skish (`"kind": "little"`), is a flat rounded body in one
+avatar color with two small dark eyes. A person picks a body shape (Squircle by default,
+Circle, Puddle, Pill, or Mochi), a face (Pills by default, Dots, Wide set, Smile, or Cheeks),
+and a color from the avatar palette. It shows six looks (idle, thinking, working, your turn,
+happy, and sleeping), and every avatar state maps to one of them.** The 3D bots move a lot
+and draw on every frame. The owner wanted a simpler, calmer option that still shows what
+each agent is doing, and approved a mockup of this style.
+
+A Little Skish is a new kind instead of a third bot style, because it shares none of the
+bot's 3D shapes or motion. Its looks are CSS keyframes on transforms, with no animation loop,
+so a page with many of them stays cheap. Each avatar starts its animations at a point that
+comes from the agent's ID, so the sidebar does not blink in step. The mockup's accessories
+(sprout, beret, antenna, and tuft) are left for later and marked **Planned** in
+`docs/avatars.md`.
+
 ## 2026-12-15. Letters avatars get bubble letters from the artist's sheet
 
 **A letters avatar can be Bubble: glossy sticker capitals traced from a sheet that the artist

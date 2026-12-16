@@ -7029,7 +7029,7 @@ dl.access-rows dd {
   white-space: nowrap;
 }
 
-/* Agent avatars: an animated bot, letters, or a picture. See docs/avatars.md. */
+/* Agent avatars: an animated bot, a Little Skish, letters, or a picture. See docs/avatars.md. */
 .bot-avatar {
   display: block;
   flex-shrink: 0;
@@ -7062,6 +7062,98 @@ dl.access-rows dd {
   border-radius: 20px;
 }
 
+/*
+ * Little Skishes: a flat body with two eyes. Each mood animates one group: .lsk-art (the whole
+ * avatar), .lsk-look (the face), or .lsk-lids (the eyes). Only transforms move, and the delay
+ * comes from the agent, so a page of them does not blink in step.
+ */
+.little-avatar {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.little-avatar .lsk-art {
+  transform-origin: 50% 85%;
+}
+
+.little-avatar :is(.lsk-lids, .lsk-look) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.little-avatar :is(.lsk-art, .lsk-look, .lsk-lids) {
+  animation-delay: var(--lsk-delay, 0s);
+}
+
+.lsk-idle .lsk-lids {
+  animation: lsk-blink 5.3s infinite;
+}
+
+.lsk-think .lsk-look {
+  animation: lsk-think 3.4s ease-in-out infinite;
+}
+
+.lsk-work .lsk-look {
+  animation: lsk-scan 1.85s ease-in-out infinite;
+}
+
+/* Your turn: a held head tilt that wobbles now and then. */
+.lsk-wait .lsk-art {
+  transform-origin: center;
+  transform: rotate(9deg);
+  animation: lsk-ask 4s ease-in-out infinite;
+}
+
+.lsk-happy .lsk-art {
+  animation: lsk-hop 2.7s ease-in-out infinite;
+}
+
+.lsk-sleep .lsk-art {
+  animation: lsk-breathe 4.5s ease-in-out infinite;
+}
+
+.lsk-still :is(.lsk-art, .lsk-look, .lsk-lids) {
+  animation: none;
+}
+
+@keyframes lsk-blink {
+  0%, 68%, 72%, 100% { transform: none; }
+  70% { transform: scaleY(0.11); }
+}
+
+@keyframes lsk-think {
+  0%, 35%, 100% { transform: translateX(0); }
+  48%, 84% { transform: translateX(-17px); }
+}
+
+@keyframes lsk-scan {
+  0%, 100% { transform: translateX(-9px); }
+  70%, 80% { transform: translateX(9px); }
+}
+
+@keyframes lsk-ask {
+  0%, 72%, 100% { transform: rotate(9deg); }
+  82% { transform: rotate(-3deg); }
+}
+
+@keyframes lsk-hop {
+  0%, 34%, 100% { transform: none; }
+  8%, 26% { transform: scale(1.06, 0.91); }
+  17% { transform: translateY(-10px) scale(0.97, 1.04); }
+}
+
+@keyframes lsk-breathe {
+  50% { transform: scale(1.025, 0.94); }
+}
+
+/* Reduced motion keeps each mood's pose, such as the tilt, and drops the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .little-avatar :is(.lsk-art, .lsk-look, .lsk-lids) {
+    animation: none;
+  }
+}
+
 .agent-profile-header {
   --profile-avatar-size: clamp(96px, 26vw, 152px);
   --profile-header-gap: clamp(14px, 3vw, 24px);
@@ -7090,7 +7182,7 @@ dl.access-rows dd {
   background: var(--bg);
 }
 
-.profile-avatar-button > :is(.bot-avatar, .avatar-letters, .avatar-picture) {
+.profile-avatar-button > :is(.bot-avatar, .little-avatar, .avatar-letters, .avatar-picture) {
   max-width: calc(100% - 12px);
   max-height: calc(100% - 12px);
 }
@@ -7510,7 +7602,7 @@ dl.access-rows dd {
   align-items: center;
 }
 
-.gallery-editor .bot-avatar {
+.gallery-editor :is(.bot-avatar, .little-avatar) {
   justify-self: center;
 }
 
@@ -8346,7 +8438,7 @@ button.delegation-agent-chip:hover,
     padding: 0 16px;
   }
 
-  .mobile-title:has(> .avatar-picture, > .avatar-letters, > .bot-avatar) {
+  .mobile-title:has(> .avatar-picture, > .avatar-letters, > .bot-avatar, > .little-avatar) {
     padding-left: 9px;
   }
 
