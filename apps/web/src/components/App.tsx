@@ -137,7 +137,7 @@ const AGENT_TABS = [
  * accent pill and a second copy of the labels in the selected color. A clip-path cut to
  * the selected tab shows only that part of the layer, so when the clip-path slides to
  * another tab, the pill and the label color move together. The highlight jumps instead
- * of sliding on the first render and when the bar changes size.
+ * of sliding on the first render and when the bar or a tab changes size.
  */
 function ViewTabs({ label, agentId, selected }: {
   label: string;
@@ -152,6 +152,7 @@ function ViewTabs({ label, agentId, selected }: {
     const bar = barRef.current;
     const highlight = highlightRef.current;
     if (!bar || !highlight) return;
+    let placed = "";
     const place = (slide: boolean) => {
       const tab = bar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       if (!tab) return;
@@ -163,8 +164,13 @@ function ViewTabs({ label, agentId, selected }: {
       const left = box.left - frame.left;
       const right = frame.right - box.right;
       const bottom = frame.bottom - box.bottom;
+      // The radius is exactly half the tab's height, so the browser never has to scale
+      // down an oversized radius, which can leave the two ends of the pill unequal.
+      const clip = `inset(${top}px ${right}px ${bottom}px ${left}px round ${box.height / 2}px)`;
+      if (clip === placed) return;
+      placed = clip;
       if (!slide) highlight.style.transition = "none";
-      highlight.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round 999px)`;
+      highlight.style.clipPath = clip;
       if (!slide) {
         void highlight.offsetWidth; // Apply the jump before the transition comes back.
         highlight.style.transition = "";
@@ -172,12 +178,13 @@ function ViewTabs({ label, agentId, selected }: {
     };
     place(placedRef.current);
     placedRef.current = true;
-    let first = true;
-    const observer = new ResizeObserver(() => {
-      if (first) first = false; // ResizeObserver reports the starting size once.
-      else place(false);
-    });
+    // The observer reports every tab's starting size once, and later changes, such as a
+    // font that finishes loading. place() skips a report when the clip would not change,
+    // so the starting report leaves a slide alone, and a change that came before it
+    // still moves the highlight.
+    const observer = new ResizeObserver(() => place(false));
     observer.observe(bar);
+    for (const tab of bar.querySelectorAll('[role="tab"]')) observer.observe(tab);
     return () => observer.disconnect();
   }, [selected]);
 
