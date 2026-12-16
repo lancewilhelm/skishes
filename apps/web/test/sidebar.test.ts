@@ -7,6 +7,8 @@ import {
   formatWorkingDuration,
   pairPeerId,
   previewText,
+  movePinned,
+  pinDropIndex,
   sidebarModel,
   threadGroups,
   threadGroupsCount,
@@ -19,6 +21,33 @@ const AGENTS = [makeAgent("skishes", "Skishes"), makeAgent("travel", "Travel"), 
 const ids = (threads: ThreadSummary[]) => threads.map((thread) => thread.id);
 
 describe("sidebar model", () => {
+  test("puts pinned agents first in the order they were pinned, and skips agents that are gone", () => {
+    const model = sidebarModel([], AGENTS, "skishes", ["homework", "gone", "travel"]);
+    expect(model.agents.map((row) => [row.agent.id, row.pinned])).toEqual([
+      ["homework", true],
+      ["travel", true],
+      ["skishes", false],
+    ]);
+  });
+
+  test("movePinned moves one pinned agent and leaves the others in order", () => {
+    expect(movePinned(["a", "b", "c"], "a", 2)).toEqual(["b", "c", "a"]);
+    expect(movePinned(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
+    expect(movePinned(["a", "b", "c"], "b", 9)).toEqual(["a", "c", "b"]);
+    expect(movePinned(["a", "b", "c"], "b", -3)).toEqual(["b", "a", "c"]);
+    expect(movePinned(["a", "b"], "z", 0)).toEqual(["a", "b"]);
+  });
+
+  test("pinDropIndex counts the rows whose middle is above the pointer", () => {
+    expect(pinDropIndex([20, 60, 100], 10)).toBe(0);
+    expect(pinDropIndex([20, 60, 100], 70)).toBe(2);
+    expect(pinDropIndex([20, 60, 100], 140)).toBe(3);
+  });
+
+  test("keeps the agents' own order when nothing is pinned", () => {
+    expect(sidebarModel([], AGENTS, "skishes").agents.map((row) => row.agent.id)).toEqual(["skishes", "travel", "homework"]);
+  });
+
   test("lists the current agent's open threads newest first, without the feed or settled threads", () => {
     const threads = [
       makeThread({ id: "older", updatedAt: 10 }),

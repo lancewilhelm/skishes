@@ -10,6 +10,7 @@ import {
   isConfettiIntensity,
   isFollowUpMode,
   readNewAgentModel,
+  readPinnedAgents,
   isPalette,
   isThemePreference,
   readFontPreference,
@@ -3213,6 +3214,7 @@ export class Store {
       confettiIntensity: patch.confettiIntensity ?? current.confettiIntensity,
       followUp: patch.followUp ?? current.followUp,
       newAgentModel: patch.newAgentModel !== undefined ? patch.newAgentModel : current.newAgentModel,
+      pinnedAgents: patch.pinnedAgents ?? current.pinnedAgents,
     };
     this.db
       .query(
@@ -3919,6 +3921,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     confettiIntensity: isConfettiIntensity(data.confettiIntensity) ? data.confettiIntensity : DEFAULT_PREFERENCES.confettiIntensity,
     followUp: isFollowUpMode(data.followUp) ? data.followUp : DEFAULT_PREFERENCES.followUp,
     newAgentModel: readNewAgentModel(data.newAgentModel),
+    pinnedAgents: readPinnedAgents(data.pinnedAgents),
   };
 }
 

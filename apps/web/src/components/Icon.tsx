@@ -2,6 +2,7 @@ import type { ActivityKind, ThreadSource } from "@skishes/protocol";
 import { type StatusDot, threadOriginLabel } from "../sidebar.ts";
 import {
   AlignLeft,
+  ArrowDown,
   ArrowUp,
   ArrowUpRight,
   Bell,
@@ -43,6 +44,8 @@ import {
   Paperclip,
   Pencil,
   Phone,
+  Pin,
+  PinOff,
   Play,
   Plug,
   Plus,
@@ -68,6 +71,10 @@ import {
 
 const icons = {
   plus: Plus,
+  pin: Pin,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
+  "pin-off": PinOff,
   send: ArrowUp,
   stop: Square,
   call: Phone,

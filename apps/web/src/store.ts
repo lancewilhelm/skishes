@@ -1267,6 +1267,21 @@ export async function updatePreferences(patch: UpdatePreferencesRequest): Promis
   }
 }
 
+/**
+ * Pins an agent to the top of the sidebar, after the agents already pinned, or unpins it. The
+ * saved list also drops agents that no longer exist.
+ */
+export function pinAgent(agentId: string, pinned: boolean): Promise<void> {
+  const existing = new Set(state.agents.map((agent) => agent.id));
+  const kept = state.preferences.pinnedAgents.filter((id) => id !== agentId && existing.has(id));
+  return updatePreferences({ pinnedAgents: pinned ? [...kept, agentId] : kept });
+}
+
+/** Saves a new order for the pinned agents. */
+export function reorderPinnedAgents(pinnedIds: string[]): Promise<void> {
+  return updatePreferences({ pinnedAgents: pinnedIds });
+}
+
 /** Marks whether the person is typing to an agent, so its avatar can listen. */
 export function setComposing(agentId: string | null): void {
   if (state.composingTo !== agentId) set({ composingTo: agentId });

@@ -13,6 +13,8 @@ import {
   CONFETTI_INTENSITY,
   isConfettiIntensity,
   isFollowUpMode,
+  isPinnedAgents,
+  MAX_PINNED_AGENTS,
   isUsagePeriod,
   isMemoryBlock,
   isSkishesToolId,
@@ -1833,6 +1835,13 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
   );
   readField(body, patch, "followUp", isFollowUpMode, 'followUp must be "steer" or "queue".');
+  readField(
+    body,
+    patch,
+    "pinnedAgents",
+    isPinnedAgents,
+    `pinnedAgents must be a list of at most ${MAX_PINNED_AGENTS} different agent IDs.`,
+  );
   if (body.newAgentModel !== undefined) {
     const value = body.newAgentModel;
     if (value === null) {

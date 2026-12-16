@@ -53,7 +53,28 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   confettiIntensity: 8,
   followUp: "steer",
   newAgentModel: null,
+  pinnedAgents: [],
 };
+
+/** The shape of an agent ID: lowercase letters, digits, and dashes, at most 63 characters. */
+export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** The most agents that a person can pin. */
+export const MAX_PINNED_AGENTS = 100;
+
+/** Whether a value is a list of pinned agent IDs: well formed, without repeats, and not too long. */
+export function isPinnedAgents(value: unknown): value is string[] {
+  return Array.isArray(value)
+    && value.length <= MAX_PINNED_AGENTS
+    && value.every((id) => typeof id === "string" && AGENT_ID_PATTERN.test(id))
+    && new Set(value).size === value.length;
+}
+
+/** Reads saved pinned agents, dropping anything that is not an agent ID and any repeats. */
+export function readPinnedAgents(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids = value.filter((id): id is string => typeof id === "string" && AGENT_ID_PATTERN.test(id));
+  return [...new Set(ids)].slice(0, MAX_PINNED_AGENTS);
+}
 
 export const FOLLOW_UP_MODES: readonly FollowUpMode[] = ["steer", "queue"];
 
