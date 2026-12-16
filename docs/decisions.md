@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. The host owner can set another person's password
+
+**In Settings → People, the host owner can type a new password for any other person with
+Set password (`PUT /api/people/:id/password`).** Before this, the only way to help someone who
+forgot their password was a one-time reset link, which the owner had to send to them. In a
+household, the person is often in the same room, and typing a new password is quicker. The
+owner can already remove a person and all of their data, so this gives the owner no new power.
+
+Setting a password this way signs the person out of every browser and CLI session, like a reset
+link does. It also cancels any unused invite or reset link, so an older link cannot replace the
+new password later. The owner's own password still changes only on the You page, where the
+current password is required.
+
 ## 2026-12-15. Settings become a grouped modal, a Skish settings page, and a You page
 
 **Global Settings is a larger modal (about 980×720) with its sections in four groups: App, Your

@@ -282,6 +282,11 @@ export class SkishesClient {
     return this.request("POST", `/api/people/${encodeURIComponent(personId)}/invite`);
   }
 
+  /** Sets another person's password and signs them out everywhere. The host owner only. */
+  setPersonPassword(personId: string, password: string): Promise<PersonSummary> {
+    return this.request("PUT", `/api/people/${encodeURIComponent(personId)}/password`, { password });
+  }
+
   deletePerson(personId: string): Promise<void> {
     return this.request("DELETE", `/api/people/${encodeURIComponent(personId)}`);
   }

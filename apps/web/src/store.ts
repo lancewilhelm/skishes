@@ -2338,6 +2338,17 @@ export function createInviteForPerson(personId: string): Promise<CreateInviteRes
   });
 }
 
+/** Sets another person's password for the host owner. Returns an error message, or null when it worked. */
+export async function setPasswordForPerson(personId: string, password: string): Promise<string | null> {
+  try {
+    await api.setPersonPassword(personId, password);
+    await loadPeople();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 export function removeHouseholdPerson(personId: string): Promise<boolean> {
   return attempt(async () => {
     await api.deletePerson(personId);

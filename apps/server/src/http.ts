@@ -524,6 +524,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         ),
       ),
     },
+    "/api/people/:id/password": {
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        return json(await options.auth.setPersonPassword(ctx.person, req.params.id!, body.password));
+      }),
+    },
     "/api/people/:id/mcp": {
       PATCH: ownerApi(async (req) => {
         const enabled = readEnabled(await readJson(req));

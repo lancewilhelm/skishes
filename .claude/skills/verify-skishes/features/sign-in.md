@@ -20,8 +20,8 @@ CLI signs in with `skishes auth login`. The browser that set the password stays 
   has a `Sign out` button.
 - The sign-in screen that appears when the browser is signed out.
 - `skishes auth login`, `skishes auth whoami`, and `skishes auth logout` in a terminal.
-- Settings → People (owner only), which adds a person with a one-time invite link and makes
-  password reset links. Not driven yet.
+- Settings → People (owner only), which adds a person with a one-time invite link, makes
+  password reset links, and sets another person's password with `Set password`. Not driven yet.
 - An invite or reset link, `/?invite=<token>`, which opens a setup screen. Not driven yet.
 
 ## Driving it with skishes-verify
