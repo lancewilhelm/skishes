@@ -2261,7 +2261,8 @@ textarea:focus-visible {
 }
 
 /* Touch screens have no hover, so a long press opens the actions in a sheet instead. The
-   footer takes no space, and the press does not select text or open the browser's menu. */
+   footer takes no space, and the press does not select text or open the browser's menu. Select
+   text in the sheet turns selection back on for that message. */
 @media (hover: none) {
   .message-actions {
     display: none;
@@ -2269,10 +2270,19 @@ textarea:focus-visible {
 
   .message.user,
   .message.assistant,
-  .feed-card-message {
+  .message.agent-sent,
+  .feed-card-message,
+  .thread-link,
+  .roster-row {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  .message[data-selecting] {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 
