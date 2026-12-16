@@ -35,9 +35,81 @@ export type AgentAvatar =
    * for the flat style.
    */
   | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: Exclude<AvatarStyle, "flat"> }
-  | { kind: "letters"; text: string; color: AvatarColor }
+  | LettersAvatar
   /** `version` changes with each upload, so the picture's URL changes with it. */
   | { kind: "image"; version: number };
+
+/**
+ * How letters are drawn. Plain, the default, is the app font on a color. Bubble draws the
+ * glossy sticker capitals from scripts/letters/sheet.webp in the avatar's color.
+ */
+export const LETTERS_STYLES = ["plain", "bubble"] as const;
+export type LettersStyle = (typeof LETTERS_STYLES)[number];
+
+/**
+ * One or two characters. Every field after `color` is optional and left out at its default,
+ * so equal avatars compare equal. `color2`, `finish`, and `oneSticker` apply only to Bubble.
+ */
+export interface LettersAvatar {
+  kind: "letters";
+  text: string;
+  color: AvatarColor;
+  style?: "bubble";
+  /** The second letter's color, when it differs from the first. */
+  color2?: AvatarColor;
+  finish?: LettersFinish;
+  layout?: LettersLayout;
+}
+
+/** How bubble letters are painted. */
+export interface LettersFinish {
+  /** False turns off the white gloss. */
+  shine?: false;
+  /** False turns off the shadow under the sticker. */
+  shadow?: false;
+  /** The white border's width, in units where the cap height is 100. */
+  border?: number;
+  /** How strongly the darker rim shows inside each edge, from 0 to 100. */
+  rim?: number;
+  /** Where the color runs, as a CSS gradient angle: 180 is top to bottom. */
+  angle?: number;
+}
+
+/** How the letters sit together. Lengths are in units where the cap height is 100. */
+export interface LettersLayout {
+  /** The gap between two letters. Below zero, they overlap. */
+  spacing?: number;
+  /** Turns the whole group, in degrees. */
+  rotate?: number;
+  /** Draws the first letter over the second, instead of the second over the first. */
+  firstOnTop?: true;
+  /** Joins two bubble letters into one sticker, instead of two stacked stickers. */
+  oneSticker?: true;
+  /** Each letter's own changes, in order. An empty object keeps a letter as it is. */
+  letters?: LetterTweak[];
+}
+
+export interface LetterTweak {
+  /** The letter's size, in percent. */
+  size?: number;
+  /** Turns the letter, in degrees. */
+  tilt?: number;
+  /** Moves the letter up, or down below zero. */
+  raise?: number;
+}
+
+/** The range, the default, and the rounding step of each number in `finish` and `layout`. */
+export const LETTERS_LIMITS = {
+  border: { min: 0, max: 12, step: 0.5, default: 6.5 },
+  rim: { min: 0, max: 100, step: 1, default: 60 },
+  angle: { min: 0, max: 359, step: 1, default: 150 },
+  spacing: { min: -60, max: 40, step: 1, default: 0 },
+  rotate: { min: -45, max: 45, step: 1, default: 0 },
+  size: { min: 60, max: 150, step: 1, default: 100 },
+  tilt: { min: -45, max: 45, step: 1, default: 0 },
+  raise: { min: -40, max: 40, step: 1, default: 0 },
+} as const;
+export type LettersLimit = keyof typeof LETTERS_LIMITS;
 
 export const AVATAR_LETTERS_MAX = 2;
 /** The largest picture that the host stores, after the web app shrinks it. */
@@ -95,19 +167,113 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
         ...(style === "gummy" ? { style: "gummy" as const } : {}),
       };
     }
-    case "letters": {
-      const color = readAvatarColor(v.color);
-      if (typeof v.text !== "string" || !color) return null;
-      const text = cleanLetters(v.text);
-      if (!text || text !== v.text) return null;
-      return { kind: "letters", text, color };
-    }
+    case "letters":
+      return parseLetters(v);
     case "image":
       if (typeof v.version !== "number" || !Number.isSafeInteger(v.version) || v.version < 0) return null;
       return { kind: "image", version: v.version };
     default:
       return null;
   }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Reads a number in `finish` or `layout`: clamped to its range and rounded to its step.
+ * Returns undefined when it is missing or at its default, and null when it is not a number.
+ */
+function readLimit(value: unknown, key: LettersLimit): number | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const { min, max, step, default: fallback } = LETTERS_LIMITS[key];
+  // An angle turns all the way around, so 360 is 0 and -30 is 330.
+  const turned = key === "angle" ? ((value % 360) + 360) % 360 : value;
+  const number = Math.min(max, Math.max(min, Math.round(turned / step) * step));
+  return number === fallback ? undefined : number;
+}
+
+/** Sets each number that is not undefined. Returns false when one of them is invalid. */
+function readLimits<K extends LettersLimit>(source: Record<string, unknown>, keys: readonly K[], into: Partial<Record<K, number>>): boolean {
+  for (const key of keys) {
+    const number = readLimit(source[key], key);
+    if (number === null) return false;
+    if (number !== undefined) into[key] = number;
+  }
+  return true;
+}
+
+function parseLetters(v: Record<string, unknown>): LettersAvatar | null {
+  const color = readAvatarColor(v.color);
+  if (typeof v.text !== "string" || !color) return null;
+  const cleaned = cleanLetters(v.text);
+  if (!cleaned || cleaned !== v.text) return null;
+  if (v.style !== undefined && !(LETTERS_STYLES as readonly unknown[]).includes(v.style)) return null;
+  const bubble = v.style === "bubble";
+  const text = bubble ? capitalLetters(cleaned) : cleaned;
+  const two = Array.from(text).length === 2;
+  const avatar: LettersAvatar = { kind: "letters", text, color };
+  if (bubble) avatar.style = "bubble";
+
+  if (v.color2 !== undefined) {
+    const color2 = readAvatarColor(v.color2);
+    if (!color2) return null;
+    if (bubble && two && color2 !== color) avatar.color2 = color2;
+  }
+
+  if (v.finish !== undefined) {
+    if (!isRecord(v.finish)) return null;
+    const f = v.finish;
+    if ((f.shine !== undefined && typeof f.shine !== "boolean") || (f.shadow !== undefined && typeof f.shadow !== "boolean")) return null;
+    const finish: LettersFinish = {};
+    if (f.shine === false) finish.shine = false;
+    if (f.shadow === false) finish.shadow = false;
+    if (!readLimits(f, ["border", "rim", "angle"], finish)) return null;
+    if (bubble && Object.keys(finish).length) avatar.finish = finish;
+  }
+
+  if (v.layout !== undefined) {
+    if (!isRecord(v.layout)) return null;
+    const l = v.layout;
+    if ((l.firstOnTop !== undefined && typeof l.firstOnTop !== "boolean") || (l.oneSticker !== undefined && typeof l.oneSticker !== "boolean")) return null;
+    const layout: LettersLayout = {};
+    const numbers: { spacing?: number; rotate?: number } = {};
+    if (!readLimits(l, ["spacing", "rotate"], numbers)) return null;
+    if (two && numbers.spacing !== undefined) layout.spacing = numbers.spacing;
+    if (numbers.rotate !== undefined) layout.rotate = numbers.rotate;
+    if (two && l.firstOnTop === true) layout.firstOnTop = true;
+    if (two && bubble && l.oneSticker === true) layout.oneSticker = true;
+    if (l.letters !== undefined) {
+      if (!Array.isArray(l.letters) || l.letters.length > AVATAR_LETTERS_MAX) return null;
+      const tweaks: LetterTweak[] = [];
+      for (const entry of l.letters) {
+        if (!isRecord(entry)) return null;
+        const tweak: LetterTweak = {};
+        if (!readLimits(entry, ["size", "tilt", "raise"], tweak)) return null;
+        tweaks.push(tweak);
+      }
+      // Keep a tweak for each letter that the text has, and drop empty ones at the end.
+      const kept = tweaks.slice(0, Array.from(text).length);
+      while (kept.length && Object.keys(kept[kept.length - 1]!).length === 0) kept.pop();
+      if (kept.length) layout.letters = kept;
+    }
+    if (Object.keys(layout).length) avatar.layout = layout;
+  }
+  return avatar;
+}
+
+/**
+ * Bubble letters are capitals only, so each letter becomes its capital. A letter whose
+ * capital is more than one character, such as ß, stays as it is.
+ */
+export function capitalLetters(text: string): string {
+  return Array.from(text)
+    .map((char) => {
+      const upper = char.toLocaleUpperCase();
+      return Array.from(upper).length === 1 ? upper : char;
+    })
+    .join("");
 }
 
 /** Trims letters to at most two visible characters, so emoji and accented letters count as one. */

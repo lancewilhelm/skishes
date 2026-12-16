@@ -464,6 +464,8 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     expect(current.data.availableTools.some((t: { id: string }) => t.id === "self_profile")).toBe(true);
     expect(current.data.avatarOptions.shapes).toContain("egg");
     expect(current.data.avatarOptions.styles).toEqual(["flat", "gummy"]);
+    expect(current.data.avatarOptions.letters.styles).toEqual(["plain", "bubble"]);
+    expect(current.data.avatarOptions.letters.limits.spacing).toMatchObject({ min: -60, max: 40 });
 
     // Rejects invalid edits and refuses to touch writableFolders.
     expect((await callTool(req, "update_my_profile", {})).isError).toBe(true);
@@ -525,6 +527,20 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     });
     expect(updated.data.profile.tools.memory).toBe(false);
     expect(updated.data.profile.tools.self_profile).toBe(true);
+
+    // Bubble letters come out as capitals, with numbers clamped and defaults left out.
+    const lettered = await callTool(req, "update_my_profile", {
+      avatar: { kind: "letters", text: "de", color: "grape", style: "bubble", finish: { shine: false, rim: 500, border: 6.5 }, layout: { spacing: -12, oneSticker: true } },
+    });
+    expect(lettered.isError).toBe(false);
+    expect(lettered.data.profile.avatar).toEqual({
+      kind: "letters",
+      text: "DE",
+      color: "grape",
+      style: "bubble",
+      finish: { shine: false, rim: 100 },
+      layout: { spacing: -12, oneSticker: true },
+    });
     codex.release();
     await listening;
     codex.release();

@@ -1,4 +1,4 @@
-import { customGlowColors, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
+import { customGlowColors, isPalette, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
 /** How a color paints a bot: a flat fill, or a three-color glow. */
@@ -119,6 +119,37 @@ export function fromHsl(h: number, s: number, l: number): string {
   const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
   const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
   return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+interface StickerTones {
+  /** The body's gradient, from its start to its end: two colors, or three for a glow with a middle. */
+  stops: string[];
+  /** The darker rim inside each edge. */
+  shade: string;
+}
+
+/**
+ * The colors of a bubble letter. A palette glow uses its icon colors and shade, so the letter
+ * matches the app icon. A custom glow uses its own colors. A solid color runs from a lighter
+ * tone to itself. Ink follows the theme, with a strong rim, so it reads against the white border.
+ */
+export function stickerTones(color: AvatarColor): StickerTones {
+  if (isPalette(color)) {
+    const { a, b, shade } = PALETTE_COLORS[color];
+    return { stops: [a, b], shade };
+  }
+  const deeper = (hex: string) => {
+    const [h, s, l] = toHsl(hex);
+    return fromHsl(h, Math.min(1, s * 1.1), l * 0.72);
+  };
+  const custom = customGlowColors(color);
+  if (custom) {
+    const stops = custom.middle ? [custom.top, custom.middle, custom.bottom] : [custom.top, custom.bottom];
+    return { stops, shade: deeper(custom.middle ?? mix(custom.top, custom.bottom, 0.5)) };
+  }
+  if (color === "ink") return { stops: [mix("var(--text)", "#ffffff", 0.3), "var(--text)"], shade: mix("var(--text)", "#000000", 0.45) };
+  const fill = flatFill(color);
+  return { stops: [mix(fill, "#ffffff", 0.3), fill], shade: deeper(fill) };
 }
 
 /** A gummy keeps the palette's middle color, with a lighter top and a cool translucent rim. */

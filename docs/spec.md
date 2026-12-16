@@ -482,7 +482,10 @@ through the host's proxy, with the person's local-network grants.
   picture. A bot is flat by default, with eyes and a smile in the current theme's page
   background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
   silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
-  Saved Bubble avatars use Gummy.
+  Saved Bubble avatars use Gummy. Letters are Bubble, glossy sticker capitals traced from
+  an artist's sheet and painted in any avatar color, or Plain, the app font on a color tile.
+  A person can change the finish of bubble letters and how two letters overlap, turn, and
+  size.
   Bots turn toward each other when one messages another, nod after a saved memory edit,
   and stretch when a scheduled task starts. A bot tilts its head while it waits for an
   answer. Approvals and secret requests keep their separate attention cue.

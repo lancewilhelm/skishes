@@ -14,6 +14,8 @@ import {
   isMemoryBlock,
   isReaction,
   isSkishesToolId,
+  LETTERS_LIMITS,
+  LETTERS_STYLES,
   parseAvatar,
   SKISHES_TOOL_CATALOG,
   type Activity,
@@ -256,7 +258,7 @@ const PROFILE_FIELD_PROPERTIES = {
   avatar: {
     type: "object",
     description:
-      '{ "kind": "bot", "shape": "<shape>", "color": "<color>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<color>" }. A color is a palette name, "#rrggbb", or a glow from the top-left to the bottom-right, "glow:#rrggbb:#rrggbb", with an optional middle color. A bot can add "mouth": true for a smile and "style": "gummy" for a jelly body.',
+      '{ "kind": "bot", "shape": "<shape>", "color": "<color>" } or { "kind": "letters", "text": "<1-2 chars>", "color": "<color>" }. A color is a palette name, "#rrggbb", or a glow from the top-left to the bottom-right, "glow:#rrggbb:#rrggbb", with an optional middle color. A bot can add "mouth": true for a smile and "style": "gummy" for a jelly body. Letters can add "style": "bubble" for glossy sticker capitals, "color2" for the second bubble letter, "finish": { shine, shadow, border, rim, angle } for bubble letters, and "layout": { spacing, rotate, firstOnTop, oneSticker, letters: [{ size, tilt, raise }] }. get_my_profile lists the ranges.',
   },
 } as const;
 
@@ -2902,6 +2904,13 @@ export class SkishesTools {
         glows: AVATAR_GLOWS,
         customColors: ["#rrggbb", "glow:#rrggbb:#rrggbb", "glow:#rrggbb:#rrggbb:#rrggbb"],
         styles: AVATAR_STYLES,
+        letters: {
+          styles: LETTERS_STYLES,
+          // Numbers outside a range are clamped. Lengths use units where the cap height is 100.
+          limits: LETTERS_LIMITS,
+          notes:
+            "Bubble letters are capitals. color2, finish, and oneSticker apply to bubble letters only. Spacing below zero overlaps the letters. Angle is a CSS gradient angle: 180 runs top to bottom.",
+        },
       },
     };
   }
@@ -3446,7 +3455,7 @@ function describeAvatar(avatar: NonNullable<AgentEdit["avatar"]>): string {
   return avatar.kind === "bot"
     ? `${avatar.shape} (${avatar.color})`
     : avatar.kind === "letters"
-      ? `"${avatar.text}" (${avatar.color})`
+      ? `"${avatar.text}" ${avatar.style === "bubble" ? "bubble letters" : "letters"} (${avatar.color2 ? `${avatar.color} and ${avatar.color2}` : avatar.color})`
       : "Uploaded image";
 }
 
@@ -3512,7 +3521,7 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
     const parsed = parseAvatar(args.avatar);
     if (!parsed) {
       throw new ToolInputError(
-        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true and an optional "style" of "flat" or "gummy") or { "kind": "letters", text, color }.',
+        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true and an optional "style" of "flat" or "gummy") or { "kind": "letters", text, color } (with an optional "style" of "plain" or "bubble", "color2", "finish", and "layout"; see avatarOptions in get_my_profile).',
       );
     }
     if (parsed.kind === "image") {

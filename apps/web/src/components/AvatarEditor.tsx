@@ -3,9 +3,12 @@ import {
   AVATAR_SHAPES,
   AVATAR_STYLES,
   AVATAR_SOLIDS,
+  capitalLetters,
   cleanLetters,
   customGlowColors,
   defaultLetters,
+  LETTERS_LIMITS,
+  parseAvatar,
   randomAvatar,
   type AgentAvatar,
   type AgentSummary,
@@ -13,10 +16,16 @@ import {
   type AvatarShape,
   type AvatarStyle,
   type CustomGlow,
+  type LettersAvatar,
+  type LettersFinish,
+  type LettersLayout,
+  type LettersLimit,
+  type LetterTweak,
 } from "@skishes/protocol";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { SHAPES } from "../avatar/engine.ts";
+import { lettersLook } from "../avatar/letters.ts";
 import { colorBackground, colorLabel } from "../avatar/palette.ts";
 import { uploadAgentAvatar } from "../store.ts";
 import { AgentAvatar as AvatarPreview, BotFigure } from "./AgentAvatar.tsx";
@@ -64,7 +73,8 @@ export function AvatarEditor({
   // Remember the last bot and letters, so switching tabs back and forth keeps them.
   const [lastBot, setLastBot] = useState(() => (value.kind === "bot" ? value : randomAvatar(others)) as Extract<AgentAvatar, { kind: "bot" }>);
   const [lastLetters, setLastLetters] = useState(() =>
-    (value.kind === "letters" ? value : { kind: "letters", text: defaultLetters(name), color: lastBot.color }) as Extract<AgentAvatar, { kind: "letters" }>,
+    // New letters start as bubble letters, which are capitals.
+    value.kind === "letters" ? value : ({ kind: "letters", text: capitalLetters(defaultLetters(name)), color: lastBot.color, style: "bubble" } as LettersAvatar),
   );
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -111,7 +121,7 @@ export function AvatarEditor({
         {tab === "image" && value.kind !== "image" ? (
           <span className="avatar-picture-empty"><Icon name="image" size={22} /></span>
         ) : (
-          <AvatarPreview agent={preview} size={value.kind === "bot" ? 88 : 72} state="idle" follow />
+          <AvatarPreview agent={preview} size={value.kind === "image" ? 72 : 88} state="idle" follow />
         )}
       </div>
 
@@ -179,23 +189,7 @@ export function AvatarEditor({
           </>
         )}
 
-        {tab === "letters" && value.kind === "letters" && (
-          <>
-            <label className="field avatar-letters-field">
-              <span>Letters</span>
-              <input
-                value={value.text}
-                maxLength={8}
-                onChange={(event) => {
-                  const text = cleanLetters(event.target.value);
-                  if (text) choose({ ...value, text });
-                }}
-                aria-label="Letters, up to two"
-              />
-            </label>
-            <ColorPicker value={color} onPick={setColor} />
-          </>
-        )}
+        {tab === "letters" && value.kind === "letters" && <LettersControls value={value} onChange={choose} />}
 
         {tab === "image" && (
           <div className="avatar-picture-pick">
@@ -271,6 +265,216 @@ export function AvatarEditor({
   );
 }
 
+/** Starting points for two letters. Each one replaces the arrangement and keeps the look. */
+const LETTER_PRESETS: { label: string; layout: LettersLayout }[] = [
+  { label: "Side by side", layout: {} },
+  { label: "Overlap", layout: { spacing: -14 } },
+  { label: "One sticker", layout: { spacing: -10, oneSticker: true } },
+  { label: "Bounce", layout: { spacing: -2, letters: [{ tilt: -10, raise: 6 }, { size: 92, tilt: 9, raise: -8 }] } },
+  { label: "Tilted", layout: { rotate: -12 } },
+  { label: "Big and small", layout: { spacing: -14, letters: [{ size: 118, tilt: -4, raise: 6 }, { size: 72, tilt: 8, raise: -24 }] } },
+];
+
+/** A second color that differs from the first, for when a person gives the second letter its own. */
+function secondColor(color: AvatarColor): AvatarColor {
+  return AVATAR_GLOWS.find((glow) => glow !== color && glow !== "bubblegum") ?? "lagoon";
+}
+
+/**
+ * The Letters tab: the letters, Bubble or Plain, the colors, the finish of bubble letters,
+ * and how the letters sit together. Every change goes through parseAvatar, which clamps the
+ * numbers and leaves out defaults, so the saved value stays tidy.
+ */
+function LettersControls({ value, onChange }: { value: LettersAvatar; onChange: (avatar: LettersAvatar) => void }) {
+  const [which, setWhich] = useState(0);
+  const lastBubble = useRef<LettersAvatar | null>(null);
+  const look = lettersLook(value);
+  const count = Array.from(value.text).length;
+  const two = count === 2;
+  const index = two ? which : 0;
+  const tweak = look.letters[index]!;
+  const set = (next: Record<string, unknown>) => {
+    const parsed = parseAvatar(next);
+    if (parsed?.kind === "letters") onChange(parsed);
+  };
+  const setFinish = (patch: { [K in keyof LettersFinish]?: number | boolean }) => set({ ...value, finish: { ...value.finish, ...patch } });
+  const setLayout = (patch: { [K in keyof LettersLayout]?: unknown }) => set({ ...value, layout: { ...value.layout, ...patch } });
+  const setTweak = (patch: LetterTweak) => {
+    const letters = Array.from({ length: count }, (_, i) => ({ ...value.layout?.letters?.[i] }));
+    letters[index] = { ...letters[index], ...patch };
+    setLayout({ letters });
+  };
+
+  return (
+    <>
+      <div className="avatar-letters-top">
+        <label className="field avatar-letters-field">
+          <span>Letters</span>
+          <input
+            value={value.text}
+            maxLength={8}
+            onChange={(event) => {
+              const text = cleanLetters(event.target.value);
+              if (text) set({ ...value, text });
+            }}
+            aria-label="Letters, up to two"
+          />
+        </label>
+        <Chips
+          label="Letter style"
+          value={look.bubble ? "bubble" : "plain"}
+          options={[["bubble", "Bubble"], ["plain", "Plain"]]}
+          onPick={(style) => {
+            if (style === "plain") {
+              if (look.bubble) lastBubble.current = value;
+              set({ ...value, style });
+              return;
+            }
+            // Plain letters have no second color or finish, so bring back the ones from before.
+            const last = lastBubble.current;
+            set({ color2: last?.color2, finish: last?.finish, ...value, style, layout: { ...value.layout, oneSticker: last?.layout?.oneSticker } });
+          }}
+        />
+      </div>
+
+      <ColorPicker value={value.color} onPick={(color) => set({ ...value, color })} label={look.bubble && two ? "First letter's color" : "Color"} />
+      {look.bubble && two && (
+        <>
+          <Chips
+            label="Second letter's color"
+            value={value.color2 !== undefined}
+            options={[[false, "Same color"], [true, "Second letter's own color"]]}
+            onPick={(own) => set({ ...value, color2: own ? secondColor(value.color) : undefined })}
+          />
+          {value.color2 !== undefined && <ColorPicker value={value.color2} onPick={(color2) => set({ ...value, color2 })} label="Second letter's color" />}
+        </>
+      )}
+
+      {look.bubble && (
+        <section className="avatar-letters-group" aria-label="Finish">
+          <h3>Finish</h3>
+          <Row label="Shine">
+            <Chips label="Shine" value={look.shine} options={[[true, "On"], [false, "Off"]]} onPick={(shine) => setFinish({ shine })} />
+          </Row>
+          <Row label="Shadow">
+            <Chips label="Shadow" value={look.shadow} options={[[true, "On"], [false, "Off"]]} onPick={(shadow) => setFinish({ shadow })} />
+          </Row>
+          <Slider label="Border" limit="border" value={look.border} onChange={(border) => setFinish({ border })} />
+          <Slider label="Rim" limit="rim" step={5} value={look.rim} format={(rim) => `${rim}%`} onChange={(rim) => setFinish({ rim })} />
+          <Slider label="Color direction" limit="angle" step={15} max={345} value={look.angle} format={(angle) => `${angle}°`} onChange={(angle) => setFinish({ angle })} />
+        </section>
+      )}
+
+      <section className="avatar-letters-group" aria-label="Arrange">
+        <h3>Arrange</h3>
+        {two && (
+          <div className="avatar-shapes">
+            {LETTER_PRESETS.filter((preset) => look.bubble || !preset.layout.oneSticker).map((preset) => (
+              <button key={preset.label} type="button" className="avatar-shuffle" onClick={() => set({ ...value, layout: preset.layout })}>
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {two && <Slider label="Spacing" limit="spacing" value={look.spacing} onChange={(spacing) => setLayout({ spacing })} />}
+        <Slider label="Rotate" limit="rotate" value={look.rotate} format={(rotate) => `${rotate}°`} onChange={(rotate) => setLayout({ rotate })} />
+        {two && (
+          <Row label="On top">
+            <Chips label="On top" value={look.firstOnTop} options={[[true, "First letter"], [false, "Second letter"]]} onPick={(firstOnTop) => setLayout({ firstOnTop })} />
+          </Row>
+        )}
+        {two && look.bubble && (
+          <Row label="Overlap">
+            <Chips label="Overlap" value={look.oneSticker} options={[[false, "Two stickers"], [true, "One sticker"]]} onPick={(oneSticker) => setLayout({ oneSticker })} />
+          </Row>
+        )}
+      </section>
+
+      <section className="avatar-letters-group" aria-label={two ? "Each letter" : "Letter"}>
+        <h3>{two ? "Each letter" : "Letter"}</h3>
+        {two && (
+          <Chips label="Letter to adjust" value={index} options={[[0, `First (${Array.from(value.text)[0]})`], [1, `Second (${Array.from(value.text)[1]})`]]} onPick={setWhich} />
+        )}
+        <Slider label="Size" limit="size" value={tweak.size} format={(size) => `${size}%`} onChange={(size) => setTweak({ size })} />
+        <Slider label="Tilt" limit="tilt" value={tweak.tilt} format={(tilt) => `${tilt}°`} onChange={(tilt) => setTweak({ tilt })} />
+        <Slider label="Raise" limit="raise" value={tweak.raise} onChange={(raise) => setTweak({ raise })} />
+        <div className="avatar-shapes">
+          <button type="button" className="avatar-shuffle" onClick={() => set({ ...value, layout: undefined })} disabled={!value.layout}>
+            Reset arrangement
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** A row of chips that picks one value. */
+function Chips<T extends string | number | boolean>({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onPick: (value: T) => void;
+}) {
+  return (
+    <div className="avatar-shapes" role="radiogroup" aria-label={label}>
+      {options.map(([option, text]) => (
+        <button
+          key={String(option)}
+          type="button"
+          role="radio"
+          aria-checked={value === option}
+          className={`avatar-shape glow-chip${value === option ? " selected" : ""}`}
+          onClick={() => onPick(option)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="avatar-row">
+      <span>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** A slider for one of the numbers in LETTERS_LIMITS, with its value beside it. */
+function Slider({
+  label,
+  limit,
+  value,
+  onChange,
+  step,
+  max,
+  format = String,
+}: {
+  label: string;
+  limit: LettersLimit;
+  value: number;
+  onChange: (value: number) => void;
+  step?: number;
+  max?: number;
+  format?: (value: number) => string;
+}) {
+  const range = LETTERS_LIMITS[limit];
+  return (
+    <label className="avatar-row avatar-slider">
+      <span>{label}</span>
+      <input type="range" min={range.min} max={max ?? range.max} step={step ?? range.step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
+      <output>{format(value)}</output>
+    </label>
+  );
+}
+
 function ShapeChip({ shape, selected, onPick }: { shape: AvatarShape; selected: boolean; onPick: () => void }) {
   return (
     <button type="button" role="radio" aria-checked={selected} className={`avatar-shape${selected ? " selected" : ""}`} onClick={onPick}>
@@ -281,7 +485,7 @@ function ShapeChip({ shape, selected, onPick }: { shape: AvatarShape; selected: 
 }
 
 /** The color swatches, with a custom solid color and a custom glow. The avatar gallery uses it too. */
-export function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (color: AvatarColor) => void }) {
+export function ColorPicker({ value, onPick, label = "Color" }: { value: AvatarColor; onPick: (color: AvatarColor) => void; label?: string }) {
   const custom = value.startsWith("#");
   const glow = customGlowColors(value) ? (value as CustomGlow) : null;
   const swatch = (color: AvatarColor) => (
@@ -298,7 +502,7 @@ export function ColorPicker({ value, onPick }: { value: AvatarColor; onPick: (co
     />
   );
   return (
-    <div className="avatar-colors" role="radiogroup" aria-label="Color">
+    <div className="avatar-colors" role="radiogroup" aria-label={label}>
       <div className="avatar-swatch-row">
         {AVATAR_SOLIDS.map(swatch)}
         <label

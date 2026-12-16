@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-15. Letters avatars get bubble letters from the artist's sheet
+
+**A letters avatar can be Bubble: glossy sticker capitals traced from a sheet that the artist
+of the Skishes S drew for Skishes, painted in any avatar color. Plain, the app font on a color
+tile, stays. Both styles get arrangement controls (spacing and overlap, which letter is on top,
+rotation, and each letter's size, tilt, and raise), and bubble letters get finish controls
+(shine, shadow, border, rim, and color direction) and an optional second color.** The plain
+letters didn't match the app's look. The artwork may ship in the repo and the binary.
+
+The artist has no vector files, so `scripts/letters/trace.py` traces the sheet with potrace into
+a body outline and gloss shapes per letter, about 30 KB in all. The colors come from the avatar
+palette when an avatar is drawn, so the sheet's own colors don't matter. A first try drew each
+letter as a thick stroke along a hand-made centerline. It was smaller, but the stroke ends bulged
+and the letters didn't match the S, so it was dropped. Bundling a bubble font was also set aside:
+it would add more bytes and a license, and it still wouldn't match the S.
+
+Bubble letters are capitals only, as on the sheet. New letters start as Bubble. Letters saved
+before this stay Plain, because the style is left out at its default.
+
 ## 2026-12-15. The host owner can set another person's password
 
 **In Settings → People, the host owner can type a new password for any other person with
