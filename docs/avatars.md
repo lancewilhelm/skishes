@@ -10,7 +10,8 @@ request titles, and when the agent is typing. An avatar is one of three kinds:
   turns one on. It moves with what the agent
   is doing, so a person can tell at a glance which agents are busy, which need them, and
   which are quiet.
-- **Letters**: one or two characters on a color, such as `MP`.
+- **Letters**: one or two characters, such as `MP`, as glossy bubble stickers or in the app
+  font on a color.
 - **Picture**: an image that the person uploads. Skishes crops it to a square, shrinks it to
   256 pixels in the browser, and keeps it on the host.
 
@@ -20,7 +21,8 @@ Letters and pictures stay still. Only bots animate.
 
 Open an agent's settings and select the avatar beside **Name** in **Profile**. In the
 editor, use **Bot** to pick a shape, a style, a mouth, and a color. **Shuffle** picks another
-shape and color at random, and keeps the style and the mouth. Use **Letters** to enter up to two characters and pick a color. Close
+shape and color at random, and keeps the style and the mouth. Use **Letters** to enter up to two characters, pick a style,
+and pick a color (see [Letters](#letters)). Close
 the editor and save the profile to keep a bot or letters. **Picture** uploads an image
 right away, so it works only after you create the agent.
 
@@ -119,6 +121,64 @@ its deep tone leans the other way, so the body shifts hue from top to bottom. A 
 its own three colors. Ink is pulled toward gray, so the white highlight
 shows in both themes. The eyes and the mouth use a deep shade of the body's color.
 
+## Letters
+
+Letters have two styles:
+
+- **Bubble** (the default for new letters): glossy sticker capitals in the style of the Skishes
+  S. The artist drew every capital and digit for Skishes, and each letter is traced from that
+  sheet, so only the colors change. Bubble letters are capitals only: lowercase letters become
+  capitals. A character with no bubble letter, such as an accented letter or an emoji, keeps
+  the app font with the same border, shadow, and rim.
+- **Plain**: the app font on a color tile, as before. Letters saved before Bubble existed
+  stay Plain.
+
+Both styles use the same colors as bots, including a custom solid color and a custom glow.
+With two bubble letters, **Second letter's own color** gives the second letter its own color
+picker.
+
+**Finish** (Bubble only):
+
+| Control | What it does | Default |
+|---|---|---|
+| Shine | The artist's white gloss shapes. | On |
+| Shadow | A soft shadow under the sticker, down and to the right. | On |
+| Border | The white sticker border's width. | 6.5 |
+| Rim | How strongly a darker tone shows inside each edge. | 60% |
+| Color direction | Where the color runs, as a gradient angle. 180° is top to bottom. | 150° |
+
+**Arrange**:
+
+- **Spacing** moves two letters apart or together. Below zero they overlap.
+- **Rotate** turns the whole group.
+- **On top** picks which letter covers the other where they overlap.
+- **Overlap** (Bubble only): **Two stickers** stacks two separate stickers, and **One
+  sticker** joins both letters into one sticker with one border.
+- **Each letter** sets one letter's **Size**, **Tilt**, and **Raise**.
+- Presets (Side by side, Overlap, One sticker, Bounce, Tilted, and Big and small) set the
+  arrangement in one step, and **Reset arrangement** clears it.
+
+The group always fits its square, so turning or overlapping never cuts off a letter, and a
+bigger letter makes the group smaller. Below 36 pixels, the gloss and the rim's fine bands
+are left out, because they would be smaller than a pixel.
+
+A letters avatar is saved like this. Every field after `color` is optional and left out at its
+default, so equal avatars compare equal:
+
+```json
+{
+  "kind": "letters", "text": "SK", "color": "bubblegum", "style": "bubble",
+  "color2": "glow:#00b4ff:#00e8cc",
+  "finish": { "shine": false, "shadow": false, "border": 4, "rim": 30, "angle": 90 },
+  "layout": { "spacing": -14, "rotate": -12, "firstOnTop": true, "oneSticker": true,
+              "letters": [{ "size": 118, "tilt": -4, "raise": 6 }, { "tilt": 8 }] }
+}
+```
+
+Numbers outside their range are clamped (`LETTERS_LIMITS` in `packages/protocol/src/avatar.ts`).
+Lengths use units where the cap height is 100. An agent can set the same fields with
+`update_my_profile`, and `get_my_profile` lists the ranges.
+
 ## What the bot shows
 
 The sidebar and header play these gestures once when a live event arrives. Opening an
@@ -171,6 +231,18 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   `avatar.png`, `avatar.jpg`, `avatar.webp`, or `avatar.gif` beside it. The agent cannot
   write either. `POST /api/agents/:id/avatar` uploads a picture (up to 512 KB, checked by
   its first bytes), and `GET /api/agents/:id/avatar?v=<version>` serves it.
+- `apps/web/src/avatar/letters.ts` draws letters as SVG with no filters. A bubble letter is
+  its traced body outline in five layers: the shadow and the white sticker (the outer outline,
+  widened by the border, which also fills the counters), the gradient body, the rim (the shade
+  where the body is nudged up and left, plus three thin bands inside each edge), and the
+  gloss. `stickerTones` in `apps/web/src/avatar/palette.ts` turns any avatar color into the
+  gradient and the shade, and a palette glow uses its app icon colors.
+- `apps/web/src/avatar/letter-glyphs.ts` holds the traced letters. `scripts/letters/trace.py`
+  writes it from `scripts/letters/sheet.webp`, the artist's sheet (`uv run
+  scripts/letters/trace.py`, with potrace installed). The script splits each letter into its
+  colored body and the white inside it. Pure white inside a body is a counter, where the
+  border shows through, and white with a tint of the body's color is gloss. Both are traced
+  with potrace on one scale. Run it again only when the sheet changes.
 - `apps/web/src/components/GlowField.tsx` is the custom glow's wheel. The wheel is a CSS
   ring of hues under a gray center that fades out, which matches HSL exactly at one
   lightness, so it needs no canvas.

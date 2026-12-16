@@ -83,6 +83,90 @@ describe("letters", () => {
   });
 });
 
+describe("bubble letters", () => {
+  test("keep every setting that differs from its default, in a fixed shape", () => {
+    const avatar = {
+      kind: "letters",
+      text: "SK",
+      color: "bubblegum",
+      style: "bubble",
+      color2: "glow:#00b4ff:#00e8cc",
+      finish: { shine: false, shadow: false, border: 4, rim: 30, angle: 90 },
+      layout: { spacing: -20, rotate: -12, firstOnTop: true, oneSticker: true, letters: [{ size: 120, tilt: -8, raise: 6 }, { tilt: 10 }] },
+    };
+    expect(parseAvatar(avatar)).toEqual(avatar as AgentAvatar);
+  });
+
+  test("leave out defaults and settings that the letters cannot use", () => {
+    expect(
+      parseAvatar({
+        kind: "letters",
+        text: "S",
+        color: "lagoon",
+        style: "bubble",
+        color2: "coral",
+        finish: { shine: true, shadow: true, border: 6.5, rim: 60, angle: 150 },
+        layout: { spacing: -20, firstOnTop: true, oneSticker: true, rotate: 0, letters: [{}, { tilt: 4 }] },
+      }),
+    ).toEqual({ kind: "letters", text: "S", color: "lagoon", style: "bubble" });
+    // Plain letters have no second color, finish, or single sticker, but keep their layout.
+    expect(
+      parseAvatar({ kind: "letters", text: "MP", color: "coral", style: "plain", color2: "blue", finish: { rim: 10 }, layout: { spacing: -8, oneSticker: true } }),
+    ).toEqual({ kind: "letters", text: "MP", color: "coral", layout: { spacing: -8 } });
+    expect(parseAvatar({ kind: "letters", text: "MP", color: "coral", style: "bubble", color2: "coral" })).toEqual({
+      kind: "letters",
+      text: "MP",
+      color: "coral",
+      style: "bubble",
+    });
+  });
+
+  test("clamp numbers to their range and step, and turn angles all the way around", () => {
+    expect(
+      parseAvatar({
+        kind: "letters",
+        text: "AB",
+        color: "ink",
+        style: "bubble",
+        finish: { border: 30, rim: -5, angle: -30 },
+        layout: { spacing: -500, rotate: 12.4, letters: [{ size: 10, tilt: 90, raise: 3.6 }] },
+      }),
+    ).toEqual({
+      kind: "letters",
+      text: "AB",
+      color: "ink",
+      style: "bubble",
+      finish: { border: 12, rim: 0, angle: 330 },
+      layout: { spacing: -60, rotate: 12, letters: [{ size: 60, tilt: 45, raise: 4 }] },
+    });
+    expect(parseAvatar({ kind: "letters", text: "AB", color: "ink", style: "bubble", finish: { border: 4.3 } })).toMatchObject({ finish: { border: 4.5 } });
+  });
+
+  test("use capitals only", () => {
+    expect(parseAvatar({ kind: "letters", text: "mp", color: "ink", style: "bubble" })).toMatchObject({ text: "MP" });
+    expect(parseAvatar({ kind: "letters", text: "ß🐻", color: "ink", style: "bubble" })).toMatchObject({ text: "ß🐻" });
+    expect(parseAvatar({ kind: "letters", text: "mp", color: "ink" })).toMatchObject({ text: "mp" });
+  });
+
+  test("refuse settings of the wrong type", () => {
+    const base = { kind: "letters", text: "AB", color: "ink", style: "bubble" };
+    for (const extra of [
+      { style: "comic" },
+      { color2: "red" },
+      { finish: "glossy" },
+      { finish: { shine: "no" } },
+      { finish: { rim: "60" } },
+      { layout: [] },
+      { layout: { spacing: Number.NaN } },
+      { layout: { firstOnTop: 1 } },
+      { layout: { letters: [{}, {}, {}] } },
+      { layout: { letters: ["big"] } },
+    ]) {
+      expect(parseAvatar({ ...base, ...extra })).toBeNull();
+    }
+  });
+});
+
 describe("randomAvatar", () => {
   test("gives each new agent a shape and a color that no other agent uses yet", () => {
     const taken: AgentAvatar[] = [];

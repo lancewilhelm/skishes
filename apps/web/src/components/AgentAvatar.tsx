@@ -1,8 +1,9 @@
-import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape, AvatarStyle } from "@skishes/protocol";
-import { useEffect, useRef } from "react";
+import type { AgentAvatar as Avatar, AgentSummary, AvatarColor, AvatarShape, AvatarStyle, LettersAvatar as LettersAvatarValue } from "@skishes/protocol";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { type AvatarState, BotAvatar } from "../avatar/engine.ts";
 import { agentMood } from "../avatar/mood.ts";
-import { colorBackground, paintFor } from "../avatar/palette.ts";
+import { lettersSvg } from "../avatar/letters.ts";
+import { colorBackground } from "../avatar/palette.ts";
 import { useNow } from "../hooks.ts";
 import { api, useStore } from "../store.ts";
 
@@ -149,27 +150,28 @@ function StillAvatar({
       />
     );
   }
-  return (
-    <LettersAvatar text={avatar.text} color={avatar.color} size={size} className={className} />
-  );
+  return <LettersAvatar avatar={avatar} size={size} className={className} />;
 }
 
-function LettersAvatar({ text, color, size, className }: { text: string; color: AvatarColor; size: number; className?: string | undefined }) {
-  const ink = paintFor(color).letterColor;
+/**
+ * Letters as SVG. Plain letters sit on a colored tile, which is the element's background.
+ * Bubble letters are stickers with no tile, like a bot.
+ */
+export function LettersAvatar({ avatar, size, className }: { avatar: LettersAvatarValue; size: number; className?: string | undefined }) {
+  const id = `letters${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const svg = useMemo(() => lettersSvg(avatar, size, id), [avatar, size, id]);
+  const bubble = avatar.style === "bubble";
   return (
     <span
-      className={`avatar-letters${className ? ` ${className}` : ""}`}
+      className={`avatar-letters${bubble ? " avatar-letters-bubble" : ""}${className ? ` ${className}` : ""}`}
       aria-hidden="true"
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.28),
-        background: colorBackground(color),
-        color: ink,
-        fontSize: Math.round(size * (Array.from(text).length > 1 ? 0.38 : 0.46)),
+        ...(bubble ? {} : { borderRadius: Math.round(size * 0.28), background: colorBackground(avatar.color) }),
       }}
-    >
-      {text}
-    </span>
+      // The markup comes from lettersSvg, which escapes the letters.
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
   );
 }

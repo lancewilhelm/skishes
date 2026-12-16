@@ -14,6 +14,9 @@
   /* The accent comes from the palette (Bubblegum by default). See the palette rules below. */
   --accent: #d81b74;
   --accent-text: #ffffff;
+  /* Bubble letters: the sticker's shadow, and a faint line that shows the white border on a light page. */
+  --letters-shadow: rgba(0, 0, 0, 0.2);
+  --letters-edge: rgba(0, 0, 0, 0.08);
   --user: #ebebe7;
   --link: #2457c5;
   --code: rgba(0, 0, 0, 0.05);
@@ -46,6 +49,8 @@
 /* index.html and theme.ts set data-theme from the saved setting or the system's. */
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --letters-shadow: rgba(0, 0, 0, 0.55);
+  --letters-edge: transparent;
   --bg: #101010;
   --surface: #1a1a1a;
   --sidebar: #151515;
@@ -7032,13 +7037,22 @@ dl.access-rows dd {
 }
 
 .avatar-letters {
-  display: inline-grid;
-  place-items: center;
+  display: inline-block;
   flex-shrink: 0;
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.02em;
+  overflow: hidden;
+  line-height: 0;
   user-select: none;
+}
+
+.avatar-letters svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A bubble letter's shadow and border may reach the edge of its box. */
+.avatar-letters-bubble {
+  overflow: visible;
 }
 
 .avatar-picture {
@@ -7133,6 +7147,8 @@ dl.access-rows dd {
 }
 
 .avatar-editor-preview {
+  position: sticky;
+  top: 12px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -7333,6 +7349,51 @@ dl.access-rows dd {
 
 .avatar-letters-field {
   margin: 0;
+}
+
+.avatar-letters-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+
+.avatar-letters-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.avatar-letters-group h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A labeled control in the Letters tab: chips, or a slider with its value. */
+.avatar-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.avatar-slider {
+  grid-template-columns: 96px minmax(0, 1fr) 3em;
+}
+
+.avatar-slider input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.avatar-slider output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .avatar-letters-field input {
