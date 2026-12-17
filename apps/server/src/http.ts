@@ -998,7 +998,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           endpoint: body.endpoint,
           token: body.token as string | undefined,
           ...(body.headers ? { headers: body.headers as Array<{ name: unknown; value: unknown }> } : {}),
-          ...(body.command && typeof body.command === "object" ? { command: body.command as { command: unknown; args?: unknown; env?: unknown } } : {}),
+          // Only an approved mcp_add_server installs files, so Settings passes the command alone.
+          ...(body.command && typeof body.command === "object"
+            ? { command: (({ command, args, env }) => ({ command, args, env }))(body.command as { command: unknown; args?: unknown; env?: unknown }) }
+            : {}),
           ...(clientId ? { oauthClient: { clientId, ...(clientSecret ? { clientSecret } : {}) } } : {}),
         }, { signal: req.signal, origin: requestOrigin(req) });
         return json(result, result.status === "connected" ? 201 : 200);

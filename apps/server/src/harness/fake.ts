@@ -74,7 +74,7 @@ export class FakeHarness implements HarnessAdapter {
 
     const [, mcpName, mcpArgs] = /(?:^|\n)fake mcp (\S+) (\{[^\n]*\})\s*$/u.exec(request.input) ?? [];
     const memory = /(?:^|\n)fake memory (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
-    const direct = mcpName === "mcp_connect" || mcpName === "mcp_grant_tools" || mcpName?.startsWith("mcp_remote_")
+    const direct = mcpName === "mcp_connect" || mcpName === "mcp_add_server" || mcpName === "mcp_grant_tools" || mcpName?.startsWith("mcp_remote_")
       ? [mcpName!, mcpArgs!] as const
       : memory ? ["memory", memory] as const : null;
     if (direct && request.skishesTools) {

@@ -100,6 +100,19 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
     **MCP servers** says that the copy contacts no MCP server, and the counter log gets no
     new request.
 
+15. **A server that the agent writes.** With **Allow command MCP servers** on, copy
+    `apps/server/test/fixtures/mcp-stdio-agent-server.ts` to
+    `home/people/default/agents/default/workspace/service-mcp/server.ts`, and write
+    `Hello from the copy.` to `greeting.txt` beside it. Send
+    `fake mcp mcp_add_server {"name":"Service","command":"<bun's real path>","args":["server.ts"],"folder":"service-mcp","env":[{"name":"SERVICE_KEY","label":"Service key"}]}`
+    (`bun -p process.execPath` prints the path, which the sandbox can read). The **Install
+    Service** card shows the command, `You enter next: SERVICE_KEY`, the scan, and both files,
+    which open to show their text. **Approve** opens **Keys for Service**. Enter a made-up key
+    and click **Connect**. The reply lists the connection with the `whoami` tool, Settings shows
+    `SERVICE_KEY=[hidden]` under **Error output**, and `home/people/default/mcp/<id>/` holds the
+    two files. Grant `whoami` and call it: the reply says `The key is [hidden].`, and the page
+    text never contains the key.
+
 Routing through `load_tools` needs a model that loads tools, so the fake cannot show it. In
 real mode, grant tools from two connections and check that the request lists one
 `mcp_<name>` group for each connection, and that `use_tool` on a loaded tool still shows the

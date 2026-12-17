@@ -9498,6 +9498,17 @@ button.delegation-agent-chip:hover,
   overflow-wrap: anywhere;
 }
 
+.request-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.request-file-path {
+  font-family: var(--code-font);
+  color: var(--text);
+}
+
 .skill-preview .field-note {
   margin: 0;
 }

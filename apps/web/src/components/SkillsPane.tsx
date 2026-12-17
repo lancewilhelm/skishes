@@ -12,6 +12,7 @@ import {
 } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
+import { ScanResult } from "./ScanResult.tsx";
 
 const NEW_SKILL = `---
 name: my-skill
@@ -338,23 +339,7 @@ function SearchResults({
   );
 }
 
-const VERDICTS: Record<SkillPreview["scan"]["verdict"], { title: string; body: string }> = {
-  clean: {
-    title: "The scan found no risky patterns.",
-    body: "The scan looks for known risky patterns, so it cannot prove that a skill is safe. Read SKILL.md before you install it.",
-  },
-  caution: {
-    title: "The scan found things to check.",
-    body: "These can be normal for a skill that runs commands. Make sure that each one fits what the skill says it does.",
-  },
-  dangerous: {
-    title: "The scan found patterns that can harm this computer or leak your data.",
-    body: "Install this skill only if you wrote it or trust its author, and you understand each finding.",
-  },
-};
-
 function PreviewCard({ preview, busy, onInstall, onCancel }: { preview: SkillPreview; busy: boolean; onInstall: () => void; onCancel: () => void }) {
-  const verdict = VERDICTS[preview.scan.verdict];
   const size = preview.files.reduce((sum, file) => sum + file.size, 0);
   const action = preview.scan.verdict === "dangerous" ? "Install anyway" : preview.existing ? `Replace /${preview.name}` : "Install";
   return (
@@ -374,24 +359,7 @@ function PreviewCard({ preview, busy, onInstall, onCancel }: { preview: SkillPre
         </span>
         {preview.source?.version && <span>· {shortVersion(preview.source)}</span>}
       </div>
-      <div className={`skill-scan ${preview.scan.verdict}`} role="status">
-        <strong>{verdict.title}</strong>
-        <span>{verdict.body}</span>
-        {preview.scan.findings.length > 0 && (
-          <ul>
-            {preview.scan.findings.map((finding, index) => (
-              <li key={index} className={finding.severity}>
-                <span className="skill-scan-where">
-                  {finding.file}
-                  {finding.line ? `:${finding.line}` : ""}
-                </span>{" "}
-                {finding.message}
-                {finding.excerpt && <code>{finding.excerpt}</code>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <ScanResult scan={preview.scan} noun="skill" readFirst="Read SKILL.md before you install it." />
       <details className="skill-preview-text">
         <summary>Read SKILL.md</summary>
         <pre>{preview.content}</pre>

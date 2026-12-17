@@ -4,6 +4,7 @@
 import type { AgentAvatar } from "./avatar.ts";
 import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
+import type { SkillScan } from "./skills.ts";
 import type { GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
@@ -446,6 +447,15 @@ export interface ApprovalDetailRow {
   value: string;
 }
 
+/** A file that an approval would install, such as part of an MCP server that an agent wrote. */
+export interface ApprovalFile {
+  /** The path inside the folder that would be installed. */
+  path: string;
+  size: number;
+  /** The file's text, so that the person can read it first. Missing for a file that is not text. */
+  text?: string;
+}
+
 export interface SecretRequestField {
   name: string;
   label: string;
@@ -481,6 +491,10 @@ export interface ApprovalPendingRequest extends PendingRequestBase {
   link?: { url: string; label: string } | null;
   /** When an approval in a scheduled run expires if nobody answers it, in Unix milliseconds. */
   expiresAt?: number | null;
+  /** The files that approving would install, for the person to read first. */
+  files?: ApprovalFile[];
+  /** Skishes' scan of `files` for risky patterns. */
+  scan?: SkillScan;
 }
 
 export interface SecretPendingRequest extends PendingRequestBase {

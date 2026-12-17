@@ -1,9 +1,11 @@
 import type {
   ApprovalDetailRow,
+  ApprovalFile,
   PendingRequest,
   QuestionAnswer,
   QuestionItem,
   SecretRequestField,
+  SkillScan,
 } from "@skishes/protocol";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
@@ -119,6 +121,9 @@ export class PendingRequestService {
       summary: string;
       details?: ApprovalDetailRow[];
       link?: { url: string; label: string };
+      /** Files that approving installs, which the card shows for the person to read. */
+      files?: ApprovalFile[];
+      scan?: SkillScan;
     },
   ): Promise<ApprovalDecision> {
     run.signal?.throwIfAborted();
@@ -149,6 +154,8 @@ export class PendingRequestService {
         details,
         ...(input.link ? { link: { url: validateHttpsUrl(input.link.url), label: input.link.label } } : {}),
         ...(expiry ? { expiresAt: expiry.at } : {}),
+        ...(input.files ? { files: input.files } : {}),
+        ...(input.scan ? { scan: input.scan } : {}),
       },
       createdAt: now,
     });
@@ -205,7 +212,7 @@ export class PendingRequestService {
       reason: string;
       url?: string | null;
       fields: SecretRequestField[];
-      toolName?: "mcp_connect";
+      toolName?: "mcp_connect" | "mcp_add_server";
     },
   ): Promise<SecretRequestOutcome> {
     run.signal?.throwIfAborted();
