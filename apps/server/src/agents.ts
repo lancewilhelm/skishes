@@ -932,7 +932,11 @@ export function chatInstructions(
   parts.push(
     "To build a reusable page for the Pages tab, write one self-contained offline apps/<slug>/index.html " +
       "(slug of lowercase letters, digits, and hyphens; inline CSS, JavaScript, and static data; no network calls; " +
-      "prefers-color-scheme for light and dark; <title> is the page's name; do not call attach_file). Give the page useful HTML content before JavaScript runs so its thumbnail shows what it is." +
+      "prefers-color-scheme for light and dark; <title> is the page's name; do not call attach_file). " +
+      "A page opens on its own as a full app, so the widget rules (transparent background, no cards) do not apply. " +
+      "Before you build or redesign a page, load the page_design guide with load_tools and follow it. " +
+      "Fill the page with real content now, such as from a search, instead of leaving it empty for a later scheduled run. " +
+      "Give the page useful HTML content before JavaScript runs so its thumbnail shows what it is." +
       (enabledTools.app_records
         ? ' Keep page data in Skishes records via window.skishes.records: await skishes.records.list("cards") returns [{ id, data, createdAt, updatedAt }] (oldest first), ' +
           'skishes.records.put("cards", data, id) writes a whole record (omit id to add), skishes.records.delete("cards", id) deletes one, and ' +

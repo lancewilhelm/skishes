@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["ESNext"], "types": ["bun"] },
-  "include": ["."]
+  "include": [".", "../../apps/server/src/assets.d.ts"]
 }

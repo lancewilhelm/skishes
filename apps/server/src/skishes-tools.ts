@@ -297,7 +297,7 @@ const SKISHES_TOOLS = [
       "Attach a workspace file to your reply so the person can preview or download it, such as a PDF, image, CSV, or report. " +
       "For something interactive, such as a chart, a filterable table, or a calculator, attach one self-contained .html file with inline CSS, inline JavaScript, and all of its data. " +
       "Skishes shows the page inside the reply, without a frame and without network access: no CDN scripts, no fetch, and no remote images or fonts. " +
-      "Leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Skishes' colors: var(--skishes-text), --skishes-muted, --skishes-line, --skishes-surface, --skishes-accent, and --skishes-link. " +
+      "A widget sits inside the reply, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Skishes' colors: var(--skishes-text), --skishes-muted, --skishes-line, --skishes-surface, --skishes-accent, and --skishes-link. " +
       "Support light and dark themes with prefers-color-scheme, and describe the page in your reply, because the CLI and messaging apps show only the text.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["path"], {

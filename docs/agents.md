@@ -68,6 +68,7 @@ send no text at all.
 
 **Pages.** Ask an agent to build a page you can keep, such as a budget calculator. It
 appears as a thumbnail in the agent's **Pages** tab, next to **Feed** and **Threads**.
+A page is a full app, so the agent can give it its own layout and as much detail as it needs.
 On your phone, open **All pages** to see pages across agents. Select a thumbnail to use
 the page, or ask your agent to share the page in chat and select its preview card.
 
