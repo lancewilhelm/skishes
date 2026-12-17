@@ -1,6 +1,6 @@
-import type { AgentSummary, MemoryEntry, Message, PendingRequest, QuestionPendingRequest } from "@skishes/protocol";
+import { seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
+import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { cardsWithProposals, formatElapsedVerbose } from "../sidebar.ts";
 import {
@@ -383,12 +383,39 @@ function ReplyStatusContent({
   const elapsed = Math.max(0, now - status.startedAt);
   return (
     <>
-      <AgentAvatar agent={agent} size={32} state={status.state} className="reply-status-avatar" />
+      {status.peer ? (
+        <ReplyStatusPair key={status.peer.id} agent={agent} state={status.state} peer={status.peer} />
+      ) : (
+        <AgentAvatar agent={agent} size={32} state={status.state} className="reply-status-avatar" />
+      )}
       <span className="reply-status-label" title={status.label}>{status.label}</span>
       {elapsed >= 1000 && (
         <span className="reply-status-time" aria-hidden="true">· {formatElapsedVerbose(elapsed)}</span>
       )}
     </>
+  );
+}
+
+/**
+ * The agent's avatar with the avatar of the agent that it is messaging, overlapped like the
+ * header of a conversation between two agents. The other agent's avatar follows what that
+ * agent is doing, so the person can see it read and answer.
+ */
+function ReplyStatusPair({ agent, state, peer }: { agent: AgentSummary; state: ComposerStatus["state"]; peer: ComposerPeer }) {
+  const live = useStore((s) => s.agents.find((item) => item.id === peer.id));
+  return (
+    <span className="reply-status-pair">
+      <span className="reply-status-pair-self">
+        <AgentAvatar agent={agent} size={32} state={state} />
+      </span>
+      <span className="reply-status-pair-other">
+        {live ? (
+          <AgentAvatar agent={live} size={32} />
+        ) : (
+          <AgentAvatar agent={{ id: peer.id, name: peer.name, avatar: peer.avatar ?? seededAvatar(peer.id) }} size={32} state="thinking" />
+        )}
+      </span>
+    </span>
   );
 }
 
