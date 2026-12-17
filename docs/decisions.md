@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-16. Agents can write MCP servers, and the person installs them
+
+**An agent with Integration setup can write a small stdio MCP server in its workspace, or
+name a package, and ask the person to install it with `mcp_add_server`. Skishes copies the
+folder, scans it, and shows the code on an approval card. After the approval, a private card
+collects the server's keys, and Skishes installs the copy that the person read in the
+connection's own folder. Skishes now hides each command server's variable values in what the
+server prints and returns.** A person wanted to connect Spotify, which has no ready
+connection. The agent saved the keys with `request_secret`, but saved secrets are readable
+only by Skishes' own code, so the agent's requests to Spotify failed. A connection for each
+service would make Skishes larger with every request, and the goal is that a person can
+connect anything with their agent's help. MCP already gives per-tool grants, approval of each
+call, credential storage, and requests for input, which can carry a sign-in. Installing a
+copy, instead of running the workspace folder, keeps the code that holds the keys the same as
+the code that the person read. Hiding values catches a server that prints its key by
+mistake, but it cannot catch an encoded key, so the card asks the person to read the code.
+
 ## 2026-12-16. Unpinned agents are listed by their latest activity
 
 The sidebar and the phone roster list the agents that are not pinned by their latest activity,

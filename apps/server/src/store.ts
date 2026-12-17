@@ -22,6 +22,8 @@ import {
   type CompactionSettings,
   type TitleSettings,
   type ApprovalDetailRow,
+  type ApprovalFile,
+  type SkillScan,
   type Attachment,
   type MemoryBlock,
   type MemoryEntry,
@@ -4123,6 +4125,8 @@ function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
     details: Array.isArray(payload.details) ? (payload.details as ApprovalDetailRow[]) : [],
     ...(isLink(payload.link) ? { link: payload.link } : {}),
     ...(typeof payload.expiresAt === "number" ? { expiresAt: payload.expiresAt } : {}),
+    ...(Array.isArray(payload.files) ? { files: payload.files as ApprovalFile[] } : {}),
+    ...(typeof payload.scan === "object" && payload.scan !== null ? { scan: payload.scan as SkillScan } : {}),
   };
 }
 

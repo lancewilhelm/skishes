@@ -287,7 +287,8 @@ that a person wrote, or one installed in their home folder, does not start.
 
 **What we know.** Host access is per agent, and a connection serves all of a person's agents,
 so host access cannot apply to a server. A server that needs more of the computer can run over
-HTTP as a local server instead.
+HTTP as a local server instead. A server that an agent writes is copied into the server's own
+folder (MCP client slice 8), so it does not need this.
 
 **What settles it.** The host owner decides whether to let a person pick readable folders for a
 command server, like an agent's writable folders.

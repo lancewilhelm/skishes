@@ -72,6 +72,32 @@ Skishes starts the process for the first tool call and stops it, with any proces
 started, after five idle minutes or when you disconnect, which also removes its folder. If the
 server writes errors, Settings shows them under **Error output**.
 
+### Servers that your agent writes
+
+When a service has no MCP server that you can use, your agent can write one. Ask it, for
+example, "Connect my Spotify so that you can see my top artists." The host owner must have
+turned on **Allow command MCP servers**, and the agent needs **Integration setup**.
+
+1. The agent writes a small server in a folder in its workspace and asks Skishes to install
+   it. It can also name a package that `npx` or `uvx` runs instead.
+2. A card shows the command, the text of every file, and Skishes' scan of the files. Read
+   the code before you approve it. Skishes installs the copy that you read, even if the
+   agent changes its folder afterward.
+3. If the server needs keys, such as a client ID and secret, a private card asks for them.
+   Only the server can read them. Skishes hides them in anything that the server prints or
+   returns, but it cannot catch a key that the code disguises, so check what the code does
+   with them.
+4. Skishes starts the server in the sandbox and lists its tools. The agent then asks you to
+   grant the tools that it needs, and you approve each call as usual.
+
+A server that signs in to a service, such as Spotify, asks you through Skishes during a
+call: first a card with a link to the sign-in page, then a question for the code that the
+page returns. The server keeps its tokens in its own folder.
+
+To change a server, remove it under **Settings → MCP servers** and ask the agent to add it
+again. This also removes anything that the server saved, so you sign in to the service
+again.
+
 ## Give tools to an agent
 
 New connections start with no tools granted. Choose tools for each agent in its **Tools**

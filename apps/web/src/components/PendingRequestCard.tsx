@@ -1,4 +1,4 @@
-import type { PendingRequest, QuestionPendingRequest, SecretPendingRequest } from "@skishes/protocol";
+import type { ApprovalPendingRequest, PendingRequest, QuestionPendingRequest, SecretPendingRequest } from "@skishes/protocol";
 import { useState, type FormEvent } from "react";
 import {
   approvePendingRequest,
@@ -8,6 +8,7 @@ import {
 } from "../store.ts";
 import { answerText } from "../question-dock.ts";
 import { Icon } from "./Icon.tsx";
+import { ScanResult } from "./ScanResult.tsx";
 
 export function PendingRequestCard({ request }: { request: PendingRequest }) {
   if (request.kind === "question") {
@@ -26,6 +27,7 @@ export function PendingRequestCard({ request }: { request: PendingRequest }) {
 
 function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { kind: "approval" }> }) {
   const [busy, setBusy] = useState(false);
+  const dangerous = request.scan?.verdict === "dangerous";
 
   const decide = async (approved: boolean) => {
     setBusy(true);
@@ -74,15 +76,19 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
         </dl>
       )}
 
+      {request.scan && <ScanResult scan={request.scan} noun="server" readFirst="Read its code before you approve it." />}
+
+      {request.files && request.files.length > 0 && <RequestFiles files={request.files} />}
+
       <div className="proposal-actions">
         <button
           type="button"
-          className="button primary proposal-btn"
+          className={`button ${dangerous ? "danger" : "primary"} proposal-btn`}
           disabled={busy}
           onClick={() => void decide(true)}
         >
           <Icon name="check" size={13} />
-          {request.link ? "Done" : "Approve"}
+          {request.link ? "Done" : dangerous ? "Approve anyway" : "Approve"}
         </button>
         <button type="button" className="button proposal-btn" disabled={busy} onClick={() => void decide(false)}>
           {request.link ? "Decline" : "Reject"}
@@ -90,6 +96,26 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
       </div>
     </article>
   );
+}
+
+/** The files that an approval would install, each one opened on its own so that a long server stays readable. */
+function RequestFiles({ files }: { files: NonNullable<ApprovalPendingRequest["files"]> }) {
+  return (
+    <div className="request-files">
+      {files.map((file) => (
+        <details key={file.path} className="skill-preview-text" open={files.length === 1}>
+          <summary>
+            <span className="request-file-path">{file.path}</span> · {formatSize(file.size)}
+          </summary>
+          {file.text === undefined ? <p className="field-note">This file is not text, so Skishes cannot show it.</p> : <pre>{file.text}</pre>}
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function formatSize(bytes: number): string {
+  return bytes < 1024 ? `${bytes} bytes` : `${Math.round(bytes / 1024)} KB`;
 }
 
 function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
@@ -100,6 +126,7 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
 
   const allFilled = request.fields.every((field) => field.optional || Boolean(values[field.name]?.trim()));
   const isMcpConnect = request.toolName === "mcp_connect";
+  const isMcpServer = request.toolName === "mcp_add_server";
   const savesPersistently = request.fields.some((field) => Boolean(field.saveAs));
 
   const submit = async (event: FormEvent) => {
@@ -166,6 +193,8 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
                 </>
               ) : isMcpConnect ? (
                 "Skishes saves the token for this connection after testing the server."
+              ) : isMcpServer ? (
+                "Skishes saves this for the server after it starts. Only the server can read it."
               ) : (
                 "One-time use only — not saved permanently"
               )}
@@ -184,7 +213,7 @@ function SecretRequestForm({ request }: { request: SecretPendingRequest }) {
       <div className="proposal-actions">
         <button type="submit" className="button primary proposal-btn" disabled={busy || !allFilled}>
           <Icon name="check" size={13} />
-          {isMcpConnect ? (busy ? "Connecting…" : "Connect") : savesPersistently ? "Save privately" : "Submit privately"}
+          {isMcpConnect || isMcpServer ? (busy ? "Connecting…" : "Connect") : savesPersistently ? "Save privately" : "Submit privately"}
         </button>
         <button type="button" className="button proposal-btn" disabled={busy} onClick={() => void cancel()}>
           Cancel
@@ -233,7 +262,7 @@ function ResolvedRequestBanner({ request }: { request: PendingRequest }) {
     tone = "muted";
   } else if (request.status === "submitted") {
     const keys = request.kind === "secret" && request.savedKeys?.length ? ` (${request.savedKeys.join(", ")})` : "";
-    label = request.toolName === "mcp_connect" ? "Connection request submitted" : `Saved privately · ${request.title}${keys}`;
+    label = request.toolName === "mcp_connect" || request.toolName === "mcp_add_server" ? "Connection request submitted" : `Saved privately · ${request.title}${keys}`;
     tone = "ok";
   } else if (request.status === "expired") {
     label = `Expired, nobody answered · ${request.title}`;

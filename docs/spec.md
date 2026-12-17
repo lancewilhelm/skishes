@@ -222,7 +222,9 @@ Skishes also acts as an MCP client for tools that people connect. The host owner
 MCP in **Settings → Access** and allows each person in **Settings → People**.
 Both controls start off. An allowed person can connect a public HTTPS MCP server in
 **Integrations** or ask an agent with **Integration setup** to open a private setup
-card in chat. Skishes tests the connection before saving it to the person's account.
+card in chat. The agent can also write a small server for a service that has no ready
+connection and ask the person to install it (MCP client slice 8). Skishes tests the
+connection before saving it to the person's account.
 
 The person grants individual tools to each agent. Agents can propose grants in a
 direct chat. Skishes waits for the person to approve the grant and each subsequent tool
@@ -2135,6 +2137,32 @@ or a command's environment other than the server's own.
    `execute` cannot be granted, that one approval delivers one action, and that a gateway
    under the loopback-only sandbox makes no outside requests. The 2026-12-14 evaluation of
    Executor 2.0.0-beta.90 found that it cannot start offline (see the decisions).
+8. **Servers that an agent writes.** Done. An agent with **Integration setup** can add a
+   command server with `mcp_add_server`, so a person can connect a service that has no
+   ready connection, such as Spotify. The agent writes a small stdio server in a folder in
+   its workspace, or names a package that `npx` or `uvx` runs, and lists the environment
+   variables that the server needs. The host and person MCP settings and **Allow command MCP
+   servers** still apply.
+   - **The person reads what runs.** Skishes copies the folder into memory when the agent
+     asks (up to 64 files and 256 KB, without `node_modules`, `.git`, virtual environments,
+     or caches, and refusing symbolic links), scans the copy with the skill scan, and shows
+     an approval card with the command, each file's text, and the scan's findings. A
+     dangerous finding turns the button into **Approve anyway**. Approving installs the same
+     bytes in the connection's folder, which agents cannot write, so a later change in the
+     workspace does not reach the server.
+   - **Keys go only to the server.** After the approval, a private card asks for each
+     variable's value. Skishes stores the values like any command server's variables. It
+     hides each value of six or more characters, as `[hidden]`, in the server's error
+     output, tool list, tool results, and errors, for every command server, so a server that
+     prints or returns its key does not hand it to the agent. Hiding does not catch an
+     encoded key, so the person's reading of the code is the real check.
+   - **Errors help the agent fix the server.** A server that fails to start leaves no
+     connection or folder, and the agent gets the end of its error output, so it can fix
+     the code and ask again.
+   - **Changing a server.** **Planned.** Today the person removes the connection, and the
+     agent adds it again, which drops the server's saved state, such as a refresh token. An
+     update would show the changed files on a new card and keep the variables and the
+     folder's other files.
 
 Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 

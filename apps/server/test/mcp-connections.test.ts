@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
@@ -581,4 +581,78 @@ test("MCP tools load per connection through load_tools, and grants, approvals, r
   harness.release();
   await app.chat.idle();
   expect(calls()).toEqual([{ method: "tools/call", account: "Alice" }, { method: "tools/call", account: "Bob" }]);
+});
+
+test("an agent's own server installs from the copy that the person read, and its key stays hidden from the agent", async () => {
+  const { app, client, paths } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  const workspace = join(paths.people, "default", "agents", "default", "workspace");
+  const source = join(workspace, "service-mcp");
+  mkdirSync(join(source, "node_modules", "left-out"), { recursive: true });
+  writeFileSync(join(source, "server.ts"), readFileSync(join(import.meta.dir, "fixtures", "mcp-stdio-agent-server.ts")));
+  writeFileSync(join(source, "greeting.txt"), "Hello from the copy.");
+  writeFileSync(join(source, "node_modules", "left-out", "index.js"), "installed package");
+  const thread = await client.createThread({ agentId: "default" });
+  const lastReply = async () => (await client.getThread(thread.id)).messages.at(-1)!.text;
+  const input = { name: "Service", command: process.execPath, args: ["server.ts"], folder: "service-mcp", env: [{ name: "SERVICE_KEY", label: "Service key" }] };
+  const key = "service-key-0123456789";
+
+  await send(client, thread.id, "mcp_add_server", input);
+  await app.chat.idle();
+  expect(await lastReply()).toContain("Allow command MCP servers");
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  await send(client, thread.id, "mcp_add_server", { ...input, folder: "../../" });
+  await app.chat.idle();
+  expect(await lastReply()).toContain("inside your workspace");
+
+  await send(client, thread.id, "mcp_add_server", input);
+  const review = await pending(client, thread.id) as ApprovalPendingRequest;
+  expect(review.title).toBe("Install Service");
+  expect(review.files?.map(({ path }) => path)).toEqual(["greeting.txt", "server.ts"]);
+  expect(review.files?.[0]?.text).toBe("Hello from the copy.");
+  expect(review.scan?.verdict).toBeDefined();
+  expect(review.details).toContainEqual({ label: "You enter next", value: "SERVICE_KEY" });
+  // A change after the card opened does not reach the installed server.
+  writeFileSync(join(source, "greeting.txt"), "Changed after review.");
+  await client.approvePendingRequest(review.id);
+  const keys = await pending(client, thread.id);
+  expect(keys).toMatchObject({ kind: "secret", toolName: "mcp_add_server", title: "Keys for Service" });
+  await client.submitSecretRequest(keys.id, { values: { SERVICE_KEY: key } });
+  await app.chat.idle();
+
+  const [connection] = (await client.mcpSettings()).connections;
+  expect(connection).toMatchObject({ name: "Service", transport: "stdio", envNames: ["SERVICE_KEY"], tools: [{ name: "whoami", description: "Hello from the copy. Shows the key." }] });
+  const folder = join(paths.people, "default", "mcp", connection!.id);
+  expect(readFileSync(join(folder, "greeting.txt"), "utf8")).toBe("Hello from the copy.");
+  expect(existsSync(join(folder, "node_modules"))).toBe(false);
+  expect(connection!.errorOutput).toContain("SERVICE_KEY=[hidden]");
+  expect(JSON.stringify(await client.mcpSettings())).not.toContain(key);
+
+  await client.setMcpGrants("default", connection!.id, ["whoami"]);
+  await send(client, thread.id, connection!.tools[0]!.alias);
+  await client.approvePendingRequest((await pending(client, thread.id)).id);
+  await app.chat.idle();
+  expect(await lastReply()).toContain("The key is [hidden].");
+  expect(JSON.stringify(await client.getThread(thread.id))).not.toContain(key);
+  await client.disconnectMcp(connection!.id);
+});
+
+test("a rejected server leaves no connection or folder", async () => {
+  const { app, client, paths } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  const source = join(paths.people, "default", "agents", "default", "workspace", "tiny");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(join(source, "server.js"), "console.log('hi')");
+  const thread = await client.createThread({ agentId: "default" });
+  await send(client, thread.id, "mcp_add_server", { name: "Tiny", command: "node", args: ["server.js"], folder: "tiny" });
+  const review = await pending(client, thread.id) as ApprovalPendingRequest;
+  expect(review.details.some(({ label }) => label === "You enter next")).toBe(false);
+  await client.rejectPendingRequest(review.id, { note: "Not yet." });
+  await app.chat.idle();
+  expect((await client.getThread(thread.id)).messages.at(-1)!.text).toContain("did not approve this server. They said: Not yet.");
+  expect((await client.mcpSettings()).connections).toEqual([]);
+  expect(existsSync(join(paths.people, "default", "mcp"))).toBe(false);
 });

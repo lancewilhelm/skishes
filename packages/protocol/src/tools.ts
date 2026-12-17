@@ -159,8 +159,8 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "integration_setup",
     name: "Integration setup",
     description:
-      "Help the person connect services such as Google Calendar and MCP servers. The person chooses which tools each Skish can use.",
-    mcpTools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_grant_tools"],
+      "Help the person connect services such as Google Calendar and MCP servers, including MCP servers that the Skish writes. The person reviews each server and chooses which tools each Skish can use.",
+    mcpTools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_add_server", "mcp_grant_tools"],
     defaultEnabled: true,
   },
   {

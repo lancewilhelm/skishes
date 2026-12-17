@@ -311,7 +311,8 @@ for every agent.
 
 MCP servers provide tools that your agents can use to work with other services. The host
 owner turns MCP on for the host and for your account. Then ask your agent to connect a server,
-or add one in **Settings → MCP servers**. Grant each tool to each agent under **Tools** on its settings page,
+or add one in **Settings → MCP servers**. For a service without a server, your agent can
+write one, and you read its code and enter its keys before Skishes installs it. Grant each tool to each agent under **Tools** on its settings page,
 and approve each call. Skishes sends an approved call at most once, and tells you when a call
 may have run without an answer. [Connecting MCP servers](mcp-servers.md) covers OAuth sign-in,
 local and command servers, requests for input, and what leaves the host.
