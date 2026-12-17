@@ -461,8 +461,9 @@ through the host's proxy, with the person's local-network grants.
   The chat loop sends the enabled tools that most turns use with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
 - **Tools on request.** Rarely used tools stay out of each request's definitions, in groups:
   `profile`, `coworkers`, `images`, `secrets`, `connections`, `skill_editing`, and
-  `manage_agents`. A guide, `html_page`, holds the rules for interactive pages, and
-  `attach_file` points to it. The model calls `load_tools` with group names, and Skishes returns
+  `manage_agents`. A guide, `html_widget`, holds the rules for widgets in a reply, and
+  `attach_file` points to it. Another guide, `page_design`, holds the design guidance for
+  saved pages, and the system prompt points to it. The model calls `load_tools` with group names, and Skishes returns
   the full definitions or the guide as the call's result. The model then runs a loaded tool
   with `use_tool`, which Skishes runs, shows, and approves as the tool that it names. A direct
   call by the tool's own name also works.
@@ -1564,6 +1565,24 @@ display name until the person renames the page. The agent makes and changes the 
 its file tools. Put all the code in `index.html`, because the sandbox blocks requests for
 other files.
 
+**Design.** A page opens on its own as a full app, so the widget rules (a transparent
+background and no outer card) do not apply. The system prompt tells the agent to load the
+`page_design` guide with `load_tools` before it builds or redesigns a page, and to fill a new
+page with real content, such as from a search, instead of leaving it empty for a later
+scheduled run. The guide is Anthropic's frontend-design skill, unchanged, in
+`apps/server/src/guides/frontend-design/` with its Apache 2.0 license. Skishes puts a few
+notes before it:
+
+- The person's request is the brief, so the agent chooses a direction instead of stopping to
+  confirm it.
+- Pages are offline, so type comes from system font stacks.
+- The page keeps Skishes' neutral colors (`--skishes-bg`, `--skishes-surface`,
+  `--skishes-text`, `--skishes-muted`, and `--skishes-line`) so that it fits the light and dark
+  themes. It chooses its own accent colors, with readable text on them in both themes, and
+  does not use `--skishes-accent` as a fill, because that color matches the text.
+- Icons are inline SVG, because a page cannot load an icon library.
+- The agent cannot take a screenshot of the page, so it reviews its plan and code instead.
+
 **Versions.** Skishes saves a version of `index.html` in `skishes.db` whenever it changes:
 
 - After every agent turn, Skishes compares each page's file with its latest version and saves
@@ -1795,7 +1814,10 @@ and prepares the way for multi-agent group chats:
      agent's avatar shows that it is working. Above the coordinator's reply, Skishes renders
      one quiet line, centered in the thread, with each contacted agent's avatar (such as
      `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while running, or
-     `· no reply needed` when every agent stayed quiet). On the recipient agent's feed,
+     `· no reply needed` when every agent stayed quiet). While the message runs, the status
+     row above the message box shows the coordinator's avatar with the other agent's avatar
+     overlapping it, like the header of their conversation. The other avatar follows what
+     that agent is doing, and the two take turns leaning toward each other and nodding. On the recipient agent's feed,
      Skishes also posts a matching centered notice (`Message from [avatar] <Caller> · <time>`,
      updating live while the agent answers) and includes that update in the recipient's next
      feed turn so the agent remembers incoming inter-agent messages when the person talks to

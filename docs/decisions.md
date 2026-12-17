@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-16. Saved pages follow a design guide, and the widget rules stay with widgets
+
+**Before an agent builds or redesigns a saved page, it loads a `page_design` guide with
+`load_tools`. The guide is Anthropic's frontend-design skill, unchanged, after a few Skishes
+notes: the request is the brief, type comes from system fonts, the page keeps Skishes' neutral
+colors but chooses its own accent colors, and icons are inline SVG. The system prompt also
+says that the widget rules (a transparent background and no outer card) do not apply to
+pages, and that the agent fills a new page with real content instead of leaving it empty for
+a later scheduled run. The `html_page` guide is now `html_widget`, and it says that its rules
+are only for widgets in a reply.**
+
+- **Why.** Agents built bare or generic pages. One was an events page with a title, filter
+  pills, and "No picks yet." Later ones were stacks of identical gray cards with emoji icons.
+  The page lines in the system prompt listed only limits. The only style rules anywhere were
+  the widget rules, which ask for restraint because a widget sits inside a reply. The guide's
+  old name also led agents to load it for pages. The `--skishes-*` colors are all neutral, and
+  `--skishes-accent` matches the text color, so agents that followed the rules had no accent
+  color, and some put white text on that near-white fill.
+- **The whole skill, on request.** The skill is about 1,500 words. As a guide, it costs nothing
+  on turns that do not build a page, so Skishes sends it whole instead of a shorter version.
+  Its own advice, such as the list of traits that make a page look generated, is what changed
+  the results.
+- **Measured.** On Claude Opus through Claude Subscription, with the same request for an events
+  page, two runs without the guide each made a list of gray cards with emoji pills. Two runs
+  with it each loaded the guide and made a page built around the subject: a Metro wayfinding
+  theme with line colors, a timeline of events, a column for ticket sales, and inline SVG
+  route marks.
+- **Cost.** The always-on instructions grow by about 320 characters, to about 3,590. The
+  `load_tools` tool is now always offered, because the guide needs no other tool.
+
 ## 2026-12-16. Agents can write MCP servers, and the person installs them
 
 **An agent with Integration setup can write a small stdio MCP server in its workspace, or

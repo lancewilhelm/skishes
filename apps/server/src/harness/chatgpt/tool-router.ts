@@ -6,6 +6,8 @@
  * tool list partway through would make the provider read the whole conversation again.
  */
 
+import frontendDesign from "../../guides/frontend-design/SKILL.md" with { type: "text" };
+
 interface SkishesTool {
   name: string;
   description: string;
@@ -29,11 +31,26 @@ interface ToolGroup {
   needs?: string;
 }
 
-export const HTML_PAGE_GUIDE =
-  "An interactive page is one self-contained .html file with inline CSS, inline JavaScript, and all of its data. Attach it with attach_file, and Skishes shows it inside the reply. " +
+export const HTML_WIDGET_GUIDE =
+  "A widget is one self-contained .html file with inline CSS, inline JavaScript, and all of its data. Attach it with attach_file, and Skishes shows it inside the reply. " +
+  "These rules are only for widgets in a reply. A saved page for the Pages tab (apps/<slug>/index.html) opens on its own and follows the page instructions instead. " +
   "The page cannot load anything from the network: no CDN scripts, no fetch, and no remote images or fonts. " +
   "Skishes shows the page with no frame around it, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Skishes' colors: var(--skishes-text), --skishes-muted, --skishes-line, --skishes-surface, --skishes-accent, and --skishes-link. " +
   "Support light and dark themes with prefers-color-scheme, and describe what the page shows in your reply, because the CLI and messaging apps show only the text.";
+
+/**
+ * How to design a saved page: Skishes' limits for pages, then Anthropic's frontend-design skill
+ * (Apache License 2.0, in guides/frontend-design with its license), unchanged.
+ */
+export const PAGE_DESIGN_GUIDE =
+  "Skishes notes for saved pages. The guide after these notes is Anthropic's frontend-design skill. Follow it with these limits:\n" +
+  "- The person's request is the brief. Choose the subject, audience, and direction yourself instead of stopping to confirm them, unless the request leaves you unable to start.\n" +
+  "- The page is offline, so it cannot load web fonts. Choose type from system font stacks, such as ui-serif, Georgia, ui-rounded, ui-sans-serif, ui-monospace, and the widths and weights that they offer.\n" +
+  "- Keep Skishes' neutral colors so that the page fits the light and dark themes: var(--skishes-bg) for the background, --skishes-surface, --skishes-text, --skishes-muted, and --skishes-line. " +
+  "Choose the page's accent colors yourself, for both themes with prefers-color-scheme, and make text on them readable in both. Do not use --skishes-accent as a fill, because it matches the text color.\n" +
+  "- Draw icons as inline SVG, because the page cannot load an icon library.\n" +
+  "- You cannot take a screenshot of the page, so review your plan and code against the guide instead.\n\n" +
+  frontendDesign;
 
 const TOOL_GROUPS: readonly ToolGroup[] = [
   { id: "profile", summary: "read or change your own name, avatar, instructions, model, memory limits, and tools", tools: ["get_my_profile", "update_my_profile"] },
@@ -60,7 +77,8 @@ const TOOL_GROUPS: readonly ToolGroup[] = [
       "fleet_get_memory",
     ],
   },
-  { id: "html_page", summary: "how to build an interactive .html page for attach_file; load it before you build one", tools: [], guide: HTML_PAGE_GUIDE, needs: "attach_file" },
+  { id: "page_design", summary: "how to design a saved page for the Pages tab; load it before you build or redesign one", tools: [], guide: PAGE_DESIGN_GUIDE },
+  { id: "html_widget", summary: "how to build an interactive .html widget to attach to a reply with attach_file; load it before you build one", tools: [], guide: HTML_WIDGET_GUIDE, needs: "attach_file" },
 ];
 
 /**
@@ -70,8 +88,8 @@ const TOOL_GROUPS: readonly ToolGroup[] = [
 const DESCRIPTIONS_WITH_GUIDES: Readonly<Record<string, string>> = {
   attach_file:
     "Attach a workspace file to your reply so the person can preview or download it, such as a PDF, image, CSV, or report. " +
-    "For something interactive, such as a chart, a filterable table, or a calculator, attach one self-contained .html page, which Skishes shows inside the reply. " +
-    "Load the html_page guide with load_tools before you build one.",
+    "For something interactive, such as a chart, a filterable table, or a calculator, attach one self-contained .html widget, which Skishes shows inside the reply. " +
+    "Load the html_widget guide with load_tools before you build one.",
 };
 
 export const LOAD_TOOLS = "load_tools";
