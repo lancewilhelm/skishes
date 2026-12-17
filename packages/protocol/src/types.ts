@@ -44,6 +44,12 @@ export interface ThreadSummary {
    * person's conversations instead of in its group.
    */
   repliedAt?: number;
+  /**
+   * Unix time in milliseconds of the thread's latest activity: when the person last sent a
+   * message, or when an agent last finished a turn. Unset while neither has happened. The
+   * sidebar orders the agents by it.
+   */
+  activeAt?: number;
   /** Number of pending memory proposals attached to this thread. */
   pendingProposals?: number;
   /** Number of pending approvals, secret requests, or questions waiting on the person. */

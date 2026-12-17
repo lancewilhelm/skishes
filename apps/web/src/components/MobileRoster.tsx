@@ -14,7 +14,7 @@ import {
   rosterRows,
   runningLabel,
 } from "../mobile.ts";
-import { formatThreadAge, isListedThread, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { activeTimeLabel, formatThreadAge, isListedThread, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
@@ -246,7 +246,7 @@ function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string
           <span className="roster-line">
             <span className="roster-name">{agent.name}</span>
             {timed && (
-              <span className={`roster-time${running ? " working" : ""}`}>{threadTimeLabel(timed, now)}</span>
+              <span className={`roster-time${running ? " working" : ""}`}>{activeTimeLabel(timed, now)}</span>
             )}
           </span>
           <span className="roster-line">

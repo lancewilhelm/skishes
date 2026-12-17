@@ -56,7 +56,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 42;
+export const SCHEMA_VERSION = 43;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -182,6 +182,7 @@ interface ThreadRow {
   app: string | null;
   settled_at: number | null;
   replied_at?: number | null;
+  active_at?: number | null;
   session_id: string | null;
   memory_snapshot: string | null;
   status: ThreadStatus;
@@ -554,6 +555,23 @@ export class Store {
     if (version < 40) this.migrateToV40();
     if (version < 41) this.migrateToV41();
     if (version < 42) this.migrateToV42();
+    if (version < 43) this.migrateToV43();
+  }
+
+  /**
+   * Records each thread's latest activity: the person's newest message or the end of the newest
+   * turn. The sidebar orders the agents by it, so that starting a scheduled run or adding a card
+   * does not move an agent. Existing threads take it from their messages.
+   */
+  private migrateToV43(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'active_at'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN active_at INTEGER");
+      this.db.run(`UPDATE threads SET active_at = (
+                     SELECT MAX(CASE m.role WHEN 'user' THEN m.created_at WHEN 'assistant' THEN m.completed_at END)
+                     FROM messages m WHERE m.thread_id = threads.id)`);
+      this.db.run("PRAGMA user_version = 43");
+    })();
   }
 
   /**
@@ -1564,6 +1582,7 @@ export class Store {
       fast?: boolean;
       settledAt?: number | null;
       repliedAt?: number;
+      activeAt?: number;
       sessionId?: string | null;
       memorySnapshot?: string | null;
       status?: ThreadStatus;
@@ -1585,6 +1604,7 @@ export class Store {
       settledAt: patch.settledAt === undefined ? current.settledAt : patch.settledAt,
       // The first reply counts, so a later one never moves the time.
       ...(repliedAt !== undefined ? { repliedAt } : {}),
+      ...(patch.activeAt !== undefined ? { activeAt: patch.activeAt } : {}),
       sessionId: patch.sessionId === undefined ? current.sessionId : patch.sessionId,
       memorySnapshot: patch.memorySnapshot === undefined ? current.memorySnapshot : patch.memorySnapshot,
       status: patch.status ?? current.status,
@@ -1594,7 +1614,7 @@ export class Store {
     this.db
       .query(
         `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
-           settled_at = $settledAt, replied_at = $repliedAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
+           settled_at = $settledAt, replied_at = $repliedAt, active_at = $activeAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
            status = $status, running_since = $runningSince, updated_at = $updatedAt WHERE id = $id`,
       )
       .run({
@@ -1607,6 +1627,7 @@ export class Store {
         fast: next.fast ? 1 : 0,
         settledAt: next.settledAt,
         repliedAt: next.repliedAt ?? null,
+        activeAt: next.activeAt ?? null,
         sessionId: next.sessionId,
         memorySnapshot: next.memorySnapshot,
         status: next.status,
@@ -4038,6 +4059,7 @@ function toThread(row: ThreadRow): StoredThread {
     reportDraft: row.report_draft === 1,
     settledAt: row.settled_at,
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
+    ...(row.active_at != null ? { activeAt: row.active_at } : {}),
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
     ...(row.pending_question ? { pendingQuestion: true } : {}),

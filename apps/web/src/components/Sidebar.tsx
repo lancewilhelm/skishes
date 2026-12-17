@@ -2,7 +2,7 @@ import type { ThreadSummary } from "@skishes/protocol";
 import { type CSSProperties, Fragment, type HTMLAttributes, type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { useLongPress, useNow } from "../hooks.ts";
 import { personInitial } from "../person.ts";
-import { type AgentRow, movePinned, pinDropIndex, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import { activeTimeLabel, type AgentRow, movePinned, pinDropIndex, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_DEFAULT_WIDTH,
@@ -351,7 +351,7 @@ function AgentChatRow({
               <StatusDotMark dot={row.dot} />
               {latest && (
                 <span className={`thread-time${latest.status === "running" ? " working" : ""}`}>
-                  {threadTimeLabel(latest, now)}
+                  {activeTimeLabel(latest, now)}
                 </span>
               )}
             </span>

@@ -1327,7 +1327,12 @@ Inbox and the two sidebar modes.
   to the thread.
 - **Sidebar.** The sidebar lists the agents, each with the latest message in its feed
   ("You: …" when the person wrote it) and a dot when something needs the person. An agent
-  whose feed is still empty shows its newest thread's title instead. The header's
+  whose feed is still empty shows its newest thread's title instead. The agents that are
+  not pinned are listed by their latest activity, newest first. Activity is the person
+  sending a message, or the agent finishing a turn, in any of the agent's threads. A
+  scheduled run or a message from another agent counts when the agent's answer ends, not
+  when it starts, and a new card does not count. Each row's time shows the same moment.
+  Agents with no activity come last, by name. The header's
   **Threads** tab lists the agent's threads. With **Settings → Appearance → Show open
   threads in the sidebar** on (it is off by default), the current agent's open threads
   also sit under it (at most eight), and **All threads** opens the Threads tab.
@@ -1335,7 +1340,7 @@ Inbox and the two sidebar modes.
   time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
   settings**, and a pinned agent also gets **Move up** and **Move down**. Pinned agents
   sit at the top with no label, in the order that the person chose, and a line separates
-  them from the other agents, which keep their usual order. Dragging a pinned row up or
+  them from the other agents, which stay in order of latest activity. Dragging a pinned row up or
   down with the mouse reorders the pinned agents. The collapsed sidebar keeps the same
   order, the line, and the drag. On a phone, the roster uses the same order and line, and a
   long press on a row opens the same menu. The pins are a synced preference
