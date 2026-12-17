@@ -44,8 +44,27 @@ describe("sidebar model", () => {
     expect(pinDropIndex([20, 60, 100], 140)).toBe(3);
   });
 
-  test("keeps the agents' own order when nothing is pinned", () => {
+  test("keeps the agents' own order when nothing is pinned and nothing has happened", () => {
     expect(sidebarModel([], AGENTS, "skishes").agents.map((row) => row.agent.id)).toEqual(["skishes", "travel", "homework"]);
+  });
+
+  test("lists the unpinned agents with the most recently active first, after the pinned ones", () => {
+    const threads = [
+      makeThread({ id: "skishes feed", source: "feed", updatedAt: 10 }),
+      makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 20 }),
+      makeThread({ id: "travel thread", agentId: "travel", updatedAt: 30 }),
+      makeThread({ id: "homework feed", agentId: "homework", source: "feed", updatedAt: 5 }),
+    ];
+    const agents = [...AGENTS, makeAgent("garden", "Garden")];
+    const order = (pinned: string[] = []) =>
+      sidebarModel(threads, agents, "skishes", pinned).agents.map((row) => [row.agent.id, row.latest?.id ?? null]);
+    expect(order()).toEqual([
+      ["travel", "travel thread"],
+      ["skishes", "skishes feed"],
+      ["homework", "homework feed"],
+      ["garden", null],
+    ]);
+    expect(order(["homework"]).map(([id]) => id)).toEqual(["homework", "travel", "skishes", "garden"]);
   });
 
   test("lists the current agent's open threads newest first, without the feed or settled threads", () => {
@@ -128,7 +147,7 @@ describe("sidebar model", () => {
     ];
     const rows = sidebarModel(threads, [...AGENTS, makeAgent("garden", "Garden")], "skishes").agents;
     expect(rows.map((row) => [row.agent.name, row.preview, row.latest?.id ?? null])).toEqual([
-      ["Skishes", "The plumber can come on Tuesday.", "skishes feed"],
+      ["Skishes", "The plumber can come on Tuesday.", "skishes thread"],
       ["Travel", "Asheville cabin", "travel thread"],
       ["Homework", "You: Check my essay", "homework feed"],
       ["Garden", "No messages yet", null],

@@ -16,7 +16,10 @@ export interface AgentRow {
    * agent whose feed is still empty shows its newest thread's title instead.
    */
   preview: string;
-  /** The thread that the preview names, for its time label. Null when the agent has none. */
+  /**
+   * The agent's most recently active thread, which sets its time label and its place among
+   * the unpinned agents. Null when the agent has no threads.
+   */
   latest: ThreadSummary | null;
   dot: StatusDot;
   /** Whether the person pinned the agent to the top of the sidebar. */
@@ -128,7 +131,8 @@ export function pinDropIndex(middles: readonly number[], pointerY: number): numb
 
 /**
  * Everything the sidebar shows, derived from the thread list: the pinned agents first, then
- * the rest in the agents' own order.
+ * the rest with the most recently active first. Agents with no threads keep their own order
+ * at the end.
  */
 export function sidebarModel(
   threads: ThreadSummary[],
@@ -144,19 +148,22 @@ export function sidebarModel(
     else byAgent.set(thread.agentId, [thread]);
   }
   const current = byAgent.get(currentAgentId) ?? [];
+  const lastActive = (agentId: string) => byAgent.get(agentId)?.[0]?.updatedAt ?? 0;
+  const byActivity = [...agents].sort((a, b) => lastActive(b.id) - lastActive(a.id));
   return {
-    agents: pinnedFirst(agents, pinnedIds).map((agent) => {
+    agents: pinnedFirst(byActivity, pinnedIds).map((agent) => {
       const own = byAgent.get(agent.id) ?? [];
+      const latest = own[0] ?? null;
       const dot = strongestDot(own);
       const isPinned = pinned.has(agent.id);
       const feed = own.find((thread) => !isListedThread(thread));
       const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
       if (feed && message) {
         const preview = feed.lastMessage?.role === "user" ? `You: ${message}` : message;
-        return { agent, preview, latest: feed, dot, pinned: isPinned };
+        return { agent, preview, latest, dot, pinned: isPinned };
       }
-      const latest = own.find(isListedThread) ?? null;
-      return { agent, preview: latest?.title ?? "No messages yet", latest, dot, pinned: isPinned };
+      const title = own.find(isListedThread)?.title;
+      return { agent, preview: title ?? "No messages yet", latest, dot, pinned: isPinned };
     }),
     openThreads: current.filter(isSidebarThread).slice(0, SIDEBAR_THREAD_LIMIT),
     threadCount: current.filter(isListedThread).length,

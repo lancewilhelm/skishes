@@ -3,6 +3,16 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-16. Unpinned agents are listed by recent activity
+
+The sidebar and the phone roster list the agents that are not pinned with the most recently
+active first, instead of by name. An agent's activity is the newest `updatedAt` among its
+threads, which changes only when a message, a card, or a turn is added, so renaming or
+settling a thread does not move the agent. The row's time label shows the same moment, so the
+order and the labels agree even when the newest activity is in a thread and not in the feed.
+Agents with no threads keep the server's order (by name) at the end. Pinned agents keep the
+order that the person chose.
+
 ## 2026-12-16. A press outside a menu only closes it
 
 **A press outside an open menu closes the menu and does nothing else. Before, the menu closed and the
