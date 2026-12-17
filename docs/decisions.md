@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-16. The host owner can change Skishes' system prompt
+
+**Settings → System prompt (the owner only) shows Skishes' built-in guidance as named
+sections, with when each one applies, and lets the owner change, empty, or reset each one. The
+overrides are one host setting that applies to every agent in the household. A preview shows
+the whole prompt for one of the owner's own agents.**
+
+- The owner asked to see and change the system prompt. Each agent's `AGENTS.md` already holds
+  its own instructions, but the guidance that Skishes puts before them could not be read or
+  changed without editing the code.
+- Sections, not one text box. Most guidance applies only when a tool is on, so one big text
+  would either lose those conditions or send guidance for tools that an agent lacks. A
+  section keeps its condition, and the owner changes only its words.
+- An override is stored only when it differs from the shipped text. A section that the owner
+  did not change, or put back, follows the defaults in later updates.
+- The preview is limited to the owner's own agents, because other people's agents keep their
+  instructions private. It leaves out conversation memory for the same reason.
+- The provider's notes about the agent's computer and Skishes' notes for particular kinds of
+  turns (scheduled reports, reactions, messages between agents, and page chats) stay fixed.
+  They describe how Skishes works, so a wrong edit would break those features.
+
 ## 2026-12-15. The browser tab gets a flat copy of the icon
 
 **The tab's icon is `faviconSvg()`, a flat copy of the S with only paths and a gradient. The

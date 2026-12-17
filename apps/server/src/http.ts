@@ -4,6 +4,8 @@ import {
   COMPACTION_PERCENT_RANGE,
   type CompactionSettingsPatch,
   type TitleSettingsPatch,
+  SYSTEM_PROMPT_SECTION_LENGTH,
+  type SystemPromptSettings,
   GOOGLE_SERVICES,
   MAX_THREAD_TITLE_LENGTH,
   type GoogleServiceId,
@@ -50,6 +52,9 @@ import {
   AgentInputError,
   AgentNotFoundError,
   type Agents,
+  isPromptSectionId,
+  PROMPT_SECTIONS,
+  promptSectionWhen,
 } from "./agents.ts";
 import { AppError, type Apps } from "./apps.ts";
 import { contentDisposition, isInlineMime } from "./attachments.ts";
@@ -355,6 +360,24 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.store.saveCompactionSettings(next);
         return json(next);
       }),
+    },
+    "/api/settings/system-prompt": {
+      GET: ownerApi(() => json(systemPromptSettings())),
+      PATCH: ownerApi(async (req) => {
+        const patch = readSystemPromptPatch(await readJson(req));
+        const next: Record<string, string> = { ...options.store.getSystemPromptOverrides() };
+        for (const [id, text] of Object.entries(patch)) {
+          const section = PROMPT_SECTIONS.find((item) => item.id === id)!;
+          // Saving the default text is the same as a reset, so a later Skishes update can change it.
+          if (text === null || text.trim() === section.text) delete next[id];
+          else next[id] = text.trim();
+        }
+        options.store.saveSystemPromptOverrides(next);
+        return json(systemPromptSettings());
+      }),
+    },
+    "/api/settings/system-prompt/preview/:agentId": {
+      GET: ownerApi((req, _server, ctx) => json({ text: options.chat.baseInstructions(ownAgent(req.params.agentId!, ctx)) })),
     },
     "/api/settings/titles": {
       GET: ownerApi(() => json(options.store.getTitleSettings())),
@@ -1310,6 +1333,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return agent;
   }
 
+  function systemPromptSettings(): SystemPromptSettings {
+    const overrides = options.store.getSystemPromptOverrides();
+    return {
+      sections: PROMPT_SECTIONS.map((section) => ({
+        id: section.id,
+        label: section.label,
+        when: promptSectionWhen(section),
+        defaultText: section.text,
+        text: overrides[section.id] ?? section.text,
+        edited: overrides[section.id] !== undefined,
+        ...(section.placeholders ? { placeholders: section.placeholders } : {}),
+      })),
+    };
+  }
+
   function hostAccessEntries(person: { id: string; name: string }): HostAccessEntry[] {
     return options.agents.list(person.id).map((agent) => hostAccessEntry(person, agent));
   }
@@ -1886,6 +1924,21 @@ function readCompactionSettings(body: Record<string, unknown>): CompactionSettin
   if (body.percent !== undefined) patch.percent = whole(body.percent, COMPACTION_PERCENT_RANGE, "The percentage");
   if (body.fallbackTokens !== undefined) patch.fallbackTokens = whole(body.fallbackTokens, COMPACTION_FALLBACK_RANGE, "The token budget");
   return patch;
+}
+
+function readSystemPromptPatch(body: Record<string, unknown>): Record<string, string | null> {
+  const sections = body.sections;
+  if (!sections || typeof sections !== "object" || Array.isArray(sections)) {
+    throw new ChatError(400, "sections must map section IDs to text or null.");
+  }
+  for (const [id, text] of Object.entries(sections)) {
+    if (!isPromptSectionId(id)) throw new ChatError(400, `There is no system prompt section named ${id}.`);
+    if (text !== null && typeof text !== "string") throw new ChatError(400, "Each section must be text or null.");
+    if (typeof text === "string" && text.length > SYSTEM_PROMPT_SECTION_LENGTH) {
+      throw new ChatError(400, `Keep each section under ${SYSTEM_PROMPT_SECTION_LENGTH.toLocaleString("en-US")} characters.`);
+    }
+  }
+  return sections as Record<string, string | null>;
 }
 
 function readTitleSettings(body: Record<string, unknown>): TitleSettingsPatch {

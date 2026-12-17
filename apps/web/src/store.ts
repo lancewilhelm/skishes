@@ -214,6 +214,7 @@ export type SettingsSection =
   | "providers"
   | "people"
   | "access"
+  | "systemPrompt"
   | "hostFeatures"
   | "updates"
   | "usage"

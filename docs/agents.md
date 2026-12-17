@@ -753,3 +753,9 @@ agent's `AGENTS.md`. When the agent's **Skills** tool is on, the list of its ski
 with each one's name and description. The date and time zone go with each message that you
 send, not in the instructions, so that the instructions stay the same from one conversation
 to the next and the model provider can reuse them from its cache.
+
+The host owner can read and change Skishes' guidance in **Settings → System prompt**. Each
+section shows when Skishes adds it, such as "When the Memory tool is on". A changed section
+applies to every agent in the household from its next message, an empty section is left out,
+and **Use default** puts the shipped text back. **Preview the whole prompt** shows what one of
+the owner's agents gets, without the memory of a conversation.

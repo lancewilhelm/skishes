@@ -7,6 +7,7 @@ export * from "./activities.ts";
 export * from "./updates.ts";
 export * from "./compaction.ts";
 export * from "./titles.ts";
+export * from "./system-prompt.ts";
 export * from "./logs.ts";
 export * from "./usage.ts";
 export * from "./app-records.ts";
