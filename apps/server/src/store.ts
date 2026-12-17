@@ -3350,6 +3350,23 @@ export class Store {
     this.saveHostSetting("titles", settings);
   }
 
+  /** The host owner's text for system prompt sections by ID. Sections without an entry use their default. */
+  getSystemPromptOverrides(): Record<string, string> {
+    const value = this.hostSetting("system_prompt");
+    if (value === null) return {};
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    } catch {
+      return {};
+    }
+  }
+
+  saveSystemPromptOverrides(overrides: Record<string, string>): void {
+    this.saveHostSetting("system_prompt", overrides);
+  }
+
   /** The update settings, or the defaults (the given channel, checks off) when the owner never saved any. */
   getUpdateSettings(defaultChannel: ReleaseChannel): UpdateSettings {
     const row = this.db.query("SELECT channel, auto_check FROM update_settings WHERE id = 1").get() as {

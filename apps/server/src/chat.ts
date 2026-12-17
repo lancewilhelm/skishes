@@ -1583,10 +1583,7 @@ export class ChatService {
       cwd: agent.workspace,
       access: agent.access,
       instructions: [
-        chatInstructions(agent, memorySnapshot ?? "", {
-          imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
-        }),
-        ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent))] : []),
+        this.baseInstructions(agent, memorySnapshot ?? ""),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && canReact(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
         ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : []),
@@ -1655,6 +1652,20 @@ export class ChatService {
   }
 
   /** The skills in the person's library that are turned on for an agent. */
+  /**
+   * Skishes' guidance with the host owner's changes, the agent's own instructions, its memory,
+   * and its skills: the part of the system prompt that every turn of this agent shares.
+   */
+  baseInstructions(agent: Agent, memoryBlock = ""): string {
+    return [
+      chatInstructions(agent, memoryBlock, {
+        imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
+        overrides: this.store.getSystemPromptOverrides(),
+      }),
+      ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent))] : []),
+    ].join("\n\n");
+  }
+
   private agentSkills(agent: Agent): SkillSummary[] {
     if (!this.skills) return [];
     const enabled = new Set(agent.skills);

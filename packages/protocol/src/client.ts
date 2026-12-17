@@ -85,6 +85,7 @@ import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-
 import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
 import type { HostState } from "./host.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
+import type { SystemPromptPatch, SystemPromptPreview, SystemPromptSettings } from "./system-prompt.ts";
 import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { StorageReport, UsagePeriod, UsageReport } from "./usage.ts";
@@ -254,6 +255,20 @@ export class SkishesClient {
 
   updateTitleSettings(patch: TitleSettingsPatch): Promise<TitleSettings> {
     return this.request("PATCH", "/api/settings/titles", patch);
+  }
+
+  /** Skishes' built-in prompt sections with the owner's changes. Only the host owner can read it. */
+  getSystemPrompt(): Promise<SystemPromptSettings> {
+    return this.request("GET", "/api/settings/system-prompt");
+  }
+
+  updateSystemPrompt(patch: SystemPromptPatch): Promise<SystemPromptSettings> {
+    return this.request("PATCH", "/api/settings/system-prompt", patch);
+  }
+
+  /** The assembled prompt for one of the owner's agents, without its conversation memory. */
+  previewSystemPrompt(agentId: string): Promise<SystemPromptPreview> {
+    return this.request("GET", `/api/settings/system-prompt/preview/${encodeURIComponent(agentId)}`);
   }
 
   listPeople(): Promise<PersonSummary[]> {

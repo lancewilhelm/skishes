@@ -9701,6 +9701,89 @@ button.delegation-agent-chip:hover,
   }
 }
 
+/* Settings → System prompt */
+
+.system-prompt-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.system-prompt-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.system-prompt-section h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.system-prompt-section-head .button {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.system-prompt-section .field-note {
+  margin: 0;
+}
+
+.system-prompt-section .field textarea {
+  min-height: 0;
+}
+
+.system-prompt-preview {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.system-prompt-preview summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.system-prompt-preview[open] summary {
+  margin-bottom: 10px;
+}
+
+.system-prompt-preview .field-note {
+  margin: 10px 0;
+}
+
+.system-prompt-preview-text {
+  max-height: 360px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg);
+  font: 12px/1.5 var(--code-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.system-prompt-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -20px -18px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
 /* Settings: a larger window with its sections in groups */
 
 .modal.settings-modal {

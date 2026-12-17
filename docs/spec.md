@@ -530,9 +530,18 @@ through the host's proxy, with the person's local-network grants.
   - **Your Skishes**: Defaults (the model for new Skishes and the conversation options),
     Skills, and Labs.
   - **Connections**: Google, MCP servers, and Secrets.
-  - **Host** (the owner only): Providers, People, Access, Host features (Skish computers and
-    local speech), Updates, Usage, and Logs.
+  - **Host** (the owner only): Providers, People, Access, System prompt, Host features (Skish
+    computers and local speech), Updates, Usage, and Logs.
   A member opens Settings on Appearance, and the owner opens it on Providers.
+- **Settings → System prompt** (the owner only) lists the sections of Skishes' built-in
+  guidance in prompt order, each with when Skishes adds it (always, or when a tool is on). The
+  owner can change any section, empty it to leave it out, or press **Use default**. Changes
+  are saved in the host settings and apply to every agent from its next message. A section
+  whose saved text matches the default is stored as no change, so it follows later defaults. **Preview the whole prompt** shows the
+  saved prompt for one of the owner's own agents, with its instructions and skills but without
+  conversation memory. The provider's notes about folders and network access, and Skishes'
+  short notes for scheduled reports, reactions, messages between agents, and page chats, are
+  not editable here.
 - **Settings → People** (the owner only) adds a person with a one-time invite link. For each
   other person, the owner can make a one-time reset link, or use **Set password** to type a
   new password for them, for example when they forgot theirs and are at home. Either way,

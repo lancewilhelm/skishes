@@ -51,6 +51,7 @@ import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { ConfettiLab } from "./ConfettiLab.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
 import { HostAccessPane } from "./HostAccessPane.tsx";
+import { SystemPromptPane } from "./SystemPromptPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
 import { Deferred, lazyView } from "./Deferred.tsx";
 import { SkillsPane } from "./SkillsPane.tsx";
@@ -110,6 +111,7 @@ const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = 
       { id: "providers", label: "Providers", icon: "plug", keywords: "chatgpt claude openai api key local models sign in" },
       { id: "people", label: "People", icon: "users", keywords: "household members invite reset mcp access" },
       { id: "access", label: "Access", icon: "shield", keywords: "host access commands mcp local command servers" },
+      { id: "systemPrompt", label: "System prompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
       { id: "hostFeatures", label: "Host features", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
       { id: "updates", label: "Updates", icon: "download", keywords: "version channel stable dev install" },
       { id: "usage", label: "Usage", icon: "chart", keywords: "tokens turns storage" },
@@ -217,6 +219,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "providers" && isOwner && <ProvidersPane />}
             {activeSection === "people" && isOwner && <PeoplePane />}
             {activeSection === "access" && isOwner && <AccessPane />}
+            {activeSection === "systemPrompt" && isOwner && <SystemPromptPane />}
             {activeSection === "hostFeatures" && isOwner && <HostFeaturesPane />}
             {activeSection === "updates" && isOwner && <UpdatesPane />}
             {activeSection === "usage" && isOwner && <Deferred><UsagePane /></Deferred>}
