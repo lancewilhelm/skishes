@@ -1,4 +1,4 @@
-import type { Activity, Message, PendingRequest, StreamEvent, ThreadSummary } from "@skishes/protocol";
+import type { Activity, AgentAvatar, Message, PendingRequest, StreamEvent, ThreadSummary } from "@skishes/protocol";
 import type { AvatarGesture, AvatarState } from "./engine.ts";
 import { workingAgentId } from "../sidebar.ts";
 
@@ -23,6 +23,16 @@ export interface ComposerStatus {
   state: "thinking" | "working" | "waiting" | "speaking" | "blocked" | "question";
   label: string;
   startedAt: number;
+  /** The other agent, while the running step is a message to it. */
+  peer?: ComposerPeer;
+}
+
+/** The agent that a running message_agent step talks to, as the step recorded it. */
+export interface ComposerPeer {
+  id: string;
+  name: string;
+  /** The step's copy of the agent's avatar, for an agent that no longer exists. */
+  avatar?: AgentAvatar;
 }
 
 /** Appends a single ellipsis unless the text already ends with one. */
@@ -63,10 +73,20 @@ export function describeComposerStatus(input: {
   }
   if (step) {
     const waiting = now - step.startedAt > WAITING_AFTER_MS;
+    const delegation = step.kind === "agent" ? step.delegation : undefined;
     return {
       state: waiting ? "waiting" : "working",
       label: withEllipsis(step.title || "Working"),
       startedAt,
+      ...(delegation
+        ? {
+            peer: {
+              id: delegation.targetAgentId,
+              name: delegation.targetAgentName,
+              ...(delegation.targetAvatar ? { avatar: delegation.targetAvatar } : {}),
+            },
+          }
+        : {}),
     };
   }
   if (latestAnswer.text.trim().length > 0) {

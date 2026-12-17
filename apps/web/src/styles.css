@@ -2043,6 +2043,46 @@ textarea:focus-visible {
   flex: none;
 }
 
+/* While the agent messages another agent, the two avatars overlap by 5px, like the header of
+   their conversation. The sender leans toward the other agent, which tilts back and nods, and
+   both rest before the next exchange. Neither moves sideways, so the label stays put. */
+.reply-status-pair {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  isolation: isolate;
+}
+
+.reply-status-pair-self,
+.reply-status-pair-other {
+  display: flex;
+  flex: none;
+  transform-origin: 50% 65%;
+}
+
+.reply-status-pair-self {
+  animation: reply-pair-ask 6s ease-in-out infinite;
+}
+
+.reply-status-pair-other {
+  position: relative;
+  z-index: 1;
+  margin-left: -5px;
+  animation: reply-pair-answer 6s ease-in-out infinite;
+}
+
+@keyframes reply-pair-ask {
+  0%, 18%, 100% { transform: none; }
+  8% { transform: translateY(-2px) rotate(5deg); }
+}
+
+@keyframes reply-pair-answer {
+  0%, 10%, 33%, 100% { transform: none; }
+  18% { transform: translateY(-1.5px) rotate(-5deg); }
+  23% { transform: translateY(1px) rotate(-4deg); }
+  27% { transform: translateY(-1px) rotate(-2deg); }
+}
+
 .reply-status-label {
   min-width: 0;
   overflow: hidden;

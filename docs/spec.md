@@ -1793,7 +1793,10 @@ and prepares the way for multi-agent group chats:
      agent's avatar shows that it is working. Above the coordinator's reply, Skishes renders
      one quiet line, centered in the thread, with each contacted agent's avatar (such as
      `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while running, or
-     `· no reply needed` when every agent stayed quiet). On the recipient agent's feed,
+     `· no reply needed` when every agent stayed quiet). While the message runs, the status
+     row above the message box shows the coordinator's avatar with the other agent's avatar
+     overlapping it, like the header of their conversation. The other avatar follows what
+     that agent is doing, and the two take turns leaning toward each other and nodding. On the recipient agent's feed,
      Skishes also posts a matching centered notice (`Message from [avatar] <Caller> · <time>`,
      updating live while the agent answers) and includes that update in the recipient's next
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
