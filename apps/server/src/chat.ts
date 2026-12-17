@@ -1225,6 +1225,9 @@ export class ChatService {
     };
     this.followUps.set(threadId, [...pending, followUp]);
     this.publishFollowUps(threadId, thread.personId);
+    // The person's message counts as activity when they send it, even while it waits for the answer.
+    const active = this.store.updateThread(threadId, { activeAt: followUp.createdAt });
+    if (active) this.bus.publish({ type: "thread.upserted", thread: publicThread(active) }, thread.personId);
     return { followUp: publicFollowUp(followUp) };
   }
 
@@ -1548,6 +1551,8 @@ export class ChatService {
       ...(trigger === "chat" && (thread.source === "schedule" || thread.source === "agent")
         ? { repliedAt: assistantMessage.createdAt }
         : {}),
+      // Only the person's own message counts as activity, not a scheduled run or another agent.
+      ...(trigger === "chat" ? { activeAt: userMessage.createdAt } : {}),
       touch: true,
       ...(isFirst && !thread.titleEdited && thread.title === "New chat"
         ? { title: excerpt(text || pendingAttachments[0]!.name, TITLE_LENGTH) } : {}),
@@ -1964,7 +1969,7 @@ export class ChatService {
     // An answer that is only a reaction says nothing new, so it sends no notification.
     const reactionOnly = live.reacted && !finished?.text.trim() && !finished?.attachments.length
       && activities.every((activity) => activity.kind === "reasoning");
-    const thread = this.store.updateThread(threadId, { status: "idle", runningSince: null, touch: true });
+    const thread = this.store.updateThread(threadId, { status: "idle", runningSince: null, activeAt: now, touch: true });
     if (thread && !thread.reportDraft) {
       if (finished) {
         this.bus.publish({

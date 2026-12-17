@@ -17,8 +17,9 @@ export interface AgentRow {
    */
   preview: string;
   /**
-   * The agent's most recently active thread, which sets its time label and its place among
-   * the unpinned agents. Null when the agent has no threads.
+   * The agent's thread with the latest activity (the person's message or the end of a turn),
+   * which sets the row's time label and its place among the unpinned agents. Null while none
+   * of its threads has activity.
    */
   latest: ThreadSummary | null;
   dot: StatusDot;
@@ -129,10 +130,19 @@ export function pinDropIndex(middles: readonly number[], pointerY: number): numb
   return middles.filter((middle) => middle < pointerY).length;
 }
 
+/** The thread with the latest `activeAt`, or null when none has any activity. */
+function mostRecentlyActive(threads: ThreadSummary[]): ThreadSummary | null {
+  let latest: ThreadSummary | null = null;
+  for (const thread of threads) {
+    if (thread.activeAt !== undefined && (!latest || thread.activeAt > latest.activeAt!)) latest = thread;
+  }
+  return latest;
+}
+
 /**
  * Everything the sidebar shows, derived from the thread list: the pinned agents first, then
- * the rest with the most recently active first. Agents with no threads keep their own order
- * at the end.
+ * the rest with the latest activity first. Agents with no activity keep their own order at
+ * the end.
  */
 export function sidebarModel(
   threads: ThreadSummary[],
@@ -148,12 +158,13 @@ export function sidebarModel(
     else byAgent.set(thread.agentId, [thread]);
   }
   const current = byAgent.get(currentAgentId) ?? [];
-  const lastActive = (agentId: string) => byAgent.get(agentId)?.[0]?.updatedAt ?? 0;
+  const latestByAgent = new Map(agents.map((agent) => [agent.id, mostRecentlyActive(byAgent.get(agent.id) ?? [])]));
+  const lastActive = (agentId: string) => latestByAgent.get(agentId)?.activeAt ?? 0;
   const byActivity = [...agents].sort((a, b) => lastActive(b.id) - lastActive(a.id));
   return {
     agents: pinnedFirst(byActivity, pinnedIds).map((agent) => {
       const own = byAgent.get(agent.id) ?? [];
-      const latest = own[0] ?? null;
+      const latest = latestByAgent.get(agent.id) ?? null;
       const dot = strongestDot(own);
       const isPinned = pinned.has(agent.id);
       const feed = own.find((thread) => !isListedThread(thread));
@@ -289,6 +300,15 @@ export function threadTimeLabel(thread: ThreadSummary, now: number): string {
     return formatWorkingDuration(now - (thread.runningSince ?? thread.updatedAt));
   }
   return formatThreadAge(thread.updatedAt, now);
+}
+
+/**
+ * The time label on an agent row: how long a running thread has been working, or how long ago
+ * the thread's latest activity was.
+ */
+export function activeTimeLabel(thread: ThreadSummary, now: number): string {
+  if (thread.status === "running") return threadTimeLabel(thread, now);
+  return formatThreadAge(thread.activeAt ?? thread.updatedAt, now);
 }
 
 const DAY_UNITS = [["d", 86_400], ["h", 3_600], ["m", 60]] as const;

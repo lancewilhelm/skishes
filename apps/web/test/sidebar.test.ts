@@ -48,12 +48,14 @@ describe("sidebar model", () => {
     expect(sidebarModel([], AGENTS, "skishes").agents.map((row) => row.agent.id)).toEqual(["skishes", "travel", "homework"]);
   });
 
-  test("lists the unpinned agents with the most recently active first, after the pinned ones", () => {
+  test("lists the unpinned agents with the latest activity first, after the pinned ones", () => {
     const threads = [
-      makeThread({ id: "skishes feed", source: "feed", updatedAt: 10 }),
-      makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 20 }),
-      makeThread({ id: "travel thread", agentId: "travel", updatedAt: 30 }),
-      makeThread({ id: "homework feed", agentId: "homework", source: "feed", updatedAt: 5 }),
+      makeThread({ id: "skishes feed", source: "feed", activeAt: 10, updatedAt: 40 }),
+      makeThread({ id: "travel feed", agentId: "travel", source: "feed", activeAt: 20, updatedAt: 20 }),
+      makeThread({ id: "travel thread", agentId: "travel", activeAt: 30, updatedAt: 30 }),
+      makeThread({ id: "travel run", agentId: "travel", source: "schedule", status: "running", updatedAt: 50 }),
+      makeThread({ id: "homework feed", agentId: "homework", source: "feed", activeAt: 5, updatedAt: 5 }),
+      makeThread({ id: "garden feed", agentId: "garden", source: "feed", updatedAt: 60 }),
     ];
     const agents = [...AGENTS, makeAgent("garden", "Garden")];
     const order = (pinned: string[] = []) =>
@@ -128,19 +130,21 @@ describe("sidebar model", () => {
 
   test("previews each agent's latest feed message, or its newest thread while the feed is empty", () => {
     const threads = [
-      makeThread({ id: "skishes thread", title: "Plumber quote", updatedAt: 50 }),
+      makeThread({ id: "skishes thread", title: "Plumber quote", activeAt: 50, updatedAt: 50 }),
       makeThread({
         id: "skishes feed",
         source: "feed",
+        activeAt: 40,
         updatedAt: 40,
         lastMessage: { role: "assistant", text: "The **plumber** can come\non Tuesday." },
       }),
       makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 5, lastMessage: null }),
-      makeThread({ id: "travel thread", agentId: "travel", title: "Asheville cabin", updatedAt: 50 }),
+      makeThread({ id: "travel thread", agentId: "travel", title: "Asheville cabin", activeAt: 50, updatedAt: 50 }),
       makeThread({
         id: "homework feed",
         agentId: "homework",
         source: "feed",
+        activeAt: 5,
         updatedAt: 5,
         lastMessage: { role: "user", text: "Check my essay" },
       }),
