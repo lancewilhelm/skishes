@@ -163,12 +163,14 @@ $V browser click --role button --name "New thread"
 $V browser fill --role textbox --name Message --value "hello"
 $V browser select --role combobox --name "Interval unit" --value minutes   # pick a <select> option
 $V browser hover --role link --name "Open x.html" # move the pointer there, without a click
+$V browser drag --role separator --name "Resize sidebar" --dx -120   # press, move in steps, release
 $V browser press Enter                             # Enter, Escape, Tab, ArrowLeft, or ArrowRight
 $V browser wait --text "You said: hello"           # waits up to 10 s (--timeout ms)
 $V browser wait-gone --text "Thinking"
 $V browser wait-role --role button --name "Stop the answer" --gone --timeout 120000
 $V browser find --role button --name "Send"        # prints the match count; exit 1 if none
 $V browser emulate phone                           # restart Chrome as a 390x844 touch phone (emulate desktop undoes it)
+$V browser tap --role button --name "Skish"        # tap an element with a finger (phone only)
 $V browser longpress --role StaticText --name "hi" # rest a finger on an element for 800 ms (phone only)
 $V browser text                                    # the page's visible text
 $V browser snapshot --path "$SKISHES_VERIFY_RUN/evidence/<feature>/<step>.aria.txt"

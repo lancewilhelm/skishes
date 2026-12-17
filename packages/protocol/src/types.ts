@@ -4,6 +4,7 @@
 import type { AgentAvatar } from "./avatar.ts";
 import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
+import type { SkillScan } from "./skills.ts";
 import type { GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
@@ -44,6 +45,12 @@ export interface ThreadSummary {
    * person's conversations instead of in its group.
    */
   repliedAt?: number;
+  /**
+   * Unix time in milliseconds of the thread's latest activity: when the person last sent a
+   * message, or when an agent last finished a turn. Unset while neither has happened. The
+   * sidebar orders the agents by it.
+   */
+  activeAt?: number;
   /** Number of pending memory proposals attached to this thread. */
   pendingProposals?: number;
   /** Number of pending approvals, secret requests, or questions waiting on the person. */
@@ -440,6 +447,15 @@ export interface ApprovalDetailRow {
   value: string;
 }
 
+/** A file that an approval would install, such as part of an MCP server that an agent wrote. */
+export interface ApprovalFile {
+  /** The path inside the folder that would be installed. */
+  path: string;
+  size: number;
+  /** The file's text, so that the person can read it first. Missing for a file that is not text. */
+  text?: string;
+}
+
 export interface SecretRequestField {
   name: string;
   label: string;
@@ -475,6 +491,10 @@ export interface ApprovalPendingRequest extends PendingRequestBase {
   link?: { url: string; label: string } | null;
   /** When an approval in a scheduled run expires if nobody answers it, in Unix milliseconds. */
   expiresAt?: number | null;
+  /** The files that approving would install, for the person to read first. */
+  files?: ApprovalFile[];
+  /** Skishes' scan of `files` for risky patterns. */
+  scan?: SkillScan;
 }
 
 export interface SecretPendingRequest extends PendingRequestBase {
@@ -1043,6 +1063,11 @@ export interface UserPreferences {
    * preferring ChatGPT, with its default model.
    */
   newAgentModel: NewAgentModel | null;
+  /**
+   * The IDs of the agents that the person pinned to the top of the sidebar, in the order that
+   * they appear there. IDs of agents that no longer exist are ignored.
+   */
+  pinnedAgents: string[];
 }
 
 /** A model choice for new agents, as in `AgentInput`. */

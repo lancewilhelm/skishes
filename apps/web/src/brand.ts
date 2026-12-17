@@ -90,28 +90,6 @@ export function iconSvg(palette: Palette, id = "skish", size?: number): string {
   );
 }
 
-/**
- * A flat copy of the icon for the browser tab. Some browsers, such as Ardia, draw a tab's SVG
- * icon only when it is plain paths and gradients, and show a letter for anything with `use`,
- * `clipPath`, `filter`, or `mask`. So this copy repeats the outline instead of using `use`,
- * and a shade-colored stroke under the body stands in for the edge filter. The soft light
- * from the tube filter is left out, because it can't be seen at tab size.
- */
-export function faviconSvg(palette: Palette): string {
-  const c = PALETTE_COLORS[palette];
-  const gloss = GLOSS.map(([d, w, o]) => `<path d="${d}" stroke-width="${w}" stroke-opacity="${o}"/>`).join("");
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-97 -23 640 640">` +
-    `<defs><linearGradient id="body" gradientUnits="userSpaceOnUse" x1="70" y1="40" x2="380" y2="560">` +
-    `<stop offset="0" stop-color="${c.a}"/><stop offset="1" stop-color="${c.b}"/></linearGradient></defs>` +
-    `<path d="${S_PATH}" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>` +
-    `<path d="${S_PATH}" fill="none" stroke="${c.shade}" stroke-width="28" stroke-linejoin="round"/>` +
-    `<path d="${S_PATH}" fill="url(#body)"/>` +
-    `<g fill="none" stroke="#fff" stroke-linecap="round">${gloss}</g>` +
-    `</svg>`
-  );
-}
-
 /** Points the browser tab's icon at the palette's icon. */
 export function applyFavicon(palette: Palette): void {
   if (typeof document === "undefined") return;
@@ -122,5 +100,5 @@ export function applyFavicon(palette: Palette): void {
     document.head.append(link);
   }
   link.type = "image/svg+xml";
-  link.href = `data:image/svg+xml,${encodeURIComponent(faviconSvg(palette))}`;
+  link.href = `data:image/svg+xml,${encodeURIComponent(iconSvg(palette))}`;
 }

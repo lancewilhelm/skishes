@@ -24,15 +24,134 @@ the whole prompt for one of the owner's own agents.**
   turns (scheduled reports, reactions, messages between agents, and page chats) stay fixed.
   They describe how Skishes works, so a wrong edit would break those features.
 
-## 2026-12-15. The browser tab gets a flat copy of the icon
+## 2026-12-16. Saved pages follow a design guide, and the widget rules stay with widgets
 
-**The tab's icon is `faviconSvg()`, a flat copy of the S with only paths and a gradient. The
-static `icons/favicon.svg` and the palette icon that `theme.ts` sets at run time both use it.**
-Ardia draws a tab's SVG icon only when it has no `use`, `clipPath`, `filter`, or `mask`, and it
-shows a letter instead of falling back to another icon. The full icon needs all of those, so
-Ardia showed a "D" for Skishes. The flat copy drops the tube light and draws the shaded edge
-as a stroke, which looks the same at tab size. `icons/icon.svg` keeps the full icon, because
-the web manifest offers it to installed apps at any size.
+**Before an agent builds or redesigns a saved page, it loads a `page_design` guide with
+`load_tools`. The guide is Anthropic's frontend-design skill, unchanged, after a few Skishes
+notes: the request is the brief, type comes from system fonts, the page keeps Skishes' neutral
+colors but chooses its own accent colors, and icons are inline SVG. The system prompt also
+says that the widget rules (a transparent background and no outer card) do not apply to
+pages, and that the agent fills a new page with real content instead of leaving it empty for
+a later scheduled run. The `html_page` guide is now `html_widget`, and it says that its rules
+are only for widgets in a reply.**
+
+- **Why.** Agents built bare or generic pages. One was an events page with a title, filter
+  pills, and "No picks yet." Later ones were stacks of identical gray cards with emoji icons.
+  The page lines in the system prompt listed only limits. The only style rules anywhere were
+  the widget rules, which ask for restraint because a widget sits inside a reply. The guide's
+  old name also led agents to load it for pages. The `--skishes-*` colors are all neutral, and
+  `--skishes-accent` matches the text color, so agents that followed the rules had no accent
+  color, and some put white text on that near-white fill.
+- **The whole skill, on request.** The skill is about 1,500 words. As a guide, it costs nothing
+  on turns that do not build a page, so Skishes sends it whole instead of a shorter version.
+  Its own advice, such as the list of traits that make a page look generated, is what changed
+  the results.
+- **Measured.** On Claude Opus through Claude Subscription, with the same request for an events
+  page, two runs without the guide each made a list of gray cards with emoji pills. Two runs
+  with it each loaded the guide and made a page built around the subject: a Metro wayfinding
+  theme with line colors, a timeline of events, a column for ticket sales, and inline SVG
+  route marks.
+- **Cost.** The always-on instructions grow by about 320 characters, to about 3,590. The
+  `load_tools` tool is now always offered, because the guide needs no other tool.
+
+## 2026-12-16. Agents can write MCP servers, and the person installs them
+
+**An agent with Integration setup can write a small stdio MCP server in its workspace, or
+name a package, and ask the person to install it with `mcp_add_server`. Skishes copies the
+folder, scans it, and shows the code on an approval card. After the approval, a private card
+collects the server's keys, and Skishes installs the copy that the person read in the
+connection's own folder. Skishes now hides each command server's variable values in what the
+server prints and returns.** A person wanted to connect Spotify, which has no ready
+connection. The agent saved the keys with `request_secret`, but saved secrets are readable
+only by Skishes' own code, so the agent's requests to Spotify failed. A connection for each
+service would make Skishes larger with every request, and the goal is that a person can
+connect anything with their agent's help. MCP already gives per-tool grants, approval of each
+call, credential storage, and requests for input, which can carry a sign-in. Installing a
+copy, instead of running the workspace folder, keeps the code that holds the keys the same as
+the code that the person read. Hiding values catches a server that prints its key by
+mistake, but it cannot catch an encoded key, so the card asks the person to read the code.
+
+## 2026-12-16. Unpinned agents are listed by their latest activity
+
+The sidebar and the phone roster list the agents that are not pinned by their latest activity,
+newest first, instead of by name. Activity means only two things: the person sending a message
+(including one that waits or steers while the agent works), and an agent finishing a turn.
+Each thread records the newer of the two as `activeAt` (schema 43, filled in from the messages of
+existing threads). We did not use `updatedAt`, because it also changes when a scheduled run or a
+message from another agent starts a turn, and when a card is added or changed. Those are not
+the person's actions, and they would move an agent with no answer to show. The row's time label
+shows the same moment, so the order and the labels agree. Agents with no activity keep the
+server's order (by name) at the end. Pinned agents keep the order that the person chose.
+
+## 2026-12-16. A press outside a menu only closes it
+
+**A press outside an open menu closes the menu and does nothing else. Before, the menu closed and the
+press also reached what was under it, so tapping away from a long-press menu on a phone opened
+the row under the finger.** People tap away to dismiss a menu, not to pick something, and a
+surprise navigation is worse than a second tap. The rule holds for the mouse too, so the menus
+behave the same on every device.
+
+## 2026-12-16. Select text moves into the long-press sheet
+
+**On a touch screen, a long press on a message or on a row with a menu opens Skishes' menu
+and never starts the browser's text selection. The message sheet has a Select text item,
+which turns selection back on for that message and selects its text.** Before, the browser
+could start selecting a word under the same press that opened the sheet. Messages that
+another Skish sent, the roster's rows, and thread rows still allowed it. Selection is still
+useful for copying part of an answer, so it moved behind an item in the sheet instead of
+going away. While the message is selectable, a long press belongs to the browser, so the
+person can adjust the selection with its handles.
+
+## 2026-12-15. Little Skishes join bots, letters, and pictures
+
+**A fourth avatar kind, the Little Skish (`"kind": "little"`), is a flat rounded body in one
+avatar color with two small dark eyes. A person picks a body shape (Squircle by default,
+Circle, Puddle, Pill, or Mochi), a face (Pills by default, Dots, Wide set, Smile, or Cheeks),
+and a color from the avatar palette. It shows six looks (idle, thinking, working, your turn,
+happy, and sleeping), and every avatar state maps to one of them.** The 3D bots move a lot
+and draw on every frame. The owner wanted a simpler, calmer option that still shows what
+each agent is doing, and approved a mockup of this style.
+
+A Little Skish is a new kind instead of a third bot style, because it shares none of the
+bot's 3D shapes or motion. Its looks are CSS keyframes on transforms, with no animation loop,
+so a page with many of them stays cheap. Each avatar starts its animations at a point that
+comes from the agent's ID, so the sidebar does not blink in step. The mockup's accessories
+(sprout, beret, antenna, and tuft) are left for later and marked **Planned** in
+`docs/avatars.md`.
+
+## 2026-12-15. Agents can be pinned to the top of the sidebar from a row menu
+
+**Each agent row in the sidebar gets a ⋯ menu, like thread rows, with Pin to top, All threads,
+and Skish settings. Pinned agents sit first, in the order that the person chose, with a line
+between them and the others and no label. The person reorders them by dragging a pinned row or
+with Move up and Move down in its menu. On a phone, a long press on a roster row opens the same
+menu.** Three layouts were mocked up (a Pinned section, a dock of large avatars, and pinned rows
+expanded with the rest compacted), and the plain section won because it changes the least. Six
+places for the pin control were then compared: the row menu, a badge on the avatar, a pin in the
+left margin, dragging into the section, a toggle in the agent's header, and an edit mode. The
+row menu won. It matches thread rows, and it gives agents a menu for other actions later. A
+**Pinned** label was tried and dropped: the place at the top and the line already say it.
+
+Dragging works only with a mouse, because a long press on a touch screen opens the menu, so the
+menu's Move up and Move down are the way to reorder on a phone and with a keyboard. The pins are a
+synced preference (`pinnedAgents`, a list of agent IDs) rather than browser storage, because
+which agents matter is the person's choice and not the window's. Unpinned agents keep their
+order instead of sorting by activity, so that the list doesn't move under the pointer. The list
+is checked on the server (at most 100 different agent IDs), and IDs of deleted agents are ignored
+when the sidebar is drawn and dropped the next time that the person pins, unpins, or reorders.
+
+## 2026-12-15. The sidebar's width is set by dragging its edge
+
+**On desktop, the person drags the sidebar's right edge to set its width, between 220px and
+440px. Dragging it below about 150px collapses it to avatars, and dragging a collapsed sidebar
+out past the same point expands it.** Agent names and previews were cut off at the fixed 264px,
+and a wide window had room to spare. One gesture now covers both resizing and collapsing, so the
+collapse button is no longer the only way to get the narrow layout.
+
+The collapse point sits well below the narrowest width, so a drag holds at 220px first and
+collapses only when the person keeps going. A collapse by drag keeps the width from before the
+drag, so expanding again returns to it rather than to 220px. The width stays in the browser,
+like the collapsed state, because it depends on the window more than on the person.
 
 ## 2026-12-15. Letters avatars get bubble letters from the artist's sheet
 

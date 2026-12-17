@@ -1,8 +1,20 @@
-import { AVATAR_SHAPES, AVATAR_STYLES, type AvatarStyle, type AvatarColor, type AvatarShape } from "@skishes/protocol";
+import {
+  AVATAR_GLOWS,
+  AVATAR_SHAPES,
+  AVATAR_SOLIDS,
+  AVATAR_STYLES,
+  littleAvatar,
+  type AvatarStyle,
+  type AvatarColor,
+  type AvatarShape,
+  type LittleAvatar,
+} from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, type AvatarState, type BotAvatar, SHAPES, STATE_INFO } from "../avatar/engine.ts";
-import { BotFigure } from "./AgentAvatar.tsx";
-import { ColorPicker } from "./AvatarEditor.tsx";
+import { LITTLE_MOOD_LABELS, type LittleMood } from "../avatar/little.ts";
+import { colorLabel } from "../avatar/palette.ts";
+import { BotFigure, LittleAvatar as LittleFigure } from "./AgentAvatar.tsx";
+import { ColorPicker, LittleControls } from "./AvatarEditor.tsx";
 
 /** Sample agents for the roster. They are not real agents. */
 interface Look {
@@ -20,6 +32,16 @@ const SAMPLES: (Look & { name: string })[] = [
   { name: "Kids", shape: "tower", color: "bubblegum", mouth: true, botStyle: "flat" },
   { name: "Voice", shape: "drop", color: "aurora", mouth: false, botStyle: "gummy" },
 ];
+
+/** A state that shows each look of a Little Skish. */
+const LITTLE_MOOD_STATES: Record<LittleMood, AvatarState> = {
+  idle: "idle",
+  think: "thinking",
+  work: "working",
+  wait: "question",
+  happy: "done",
+  sleep: "asleep",
+};
 
 /** One made-up turn: the person asks, and the agent thinks, works, answers, and finishes. */
 const TURN: [AvatarState, number, string][] = [
@@ -41,6 +63,7 @@ export function AvatarGallery() {
   const [playing, setPlaying] = useState(false);
   const [looks, setLooks] = useState(SAMPLES);
   const [selected, setSelected] = useState(0);
+  const [little, setLittle] = useState<LittleAvatar>(() => littleAvatar("coral"));
   const bots = useRef(new Set<BotAvatar>());
   const timer = useRef(0);
   const look = looks[selected]!;
@@ -166,6 +189,39 @@ export function AvatarGallery() {
             <span key={item.name}>
               <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={20} state={sampleState(i)} track={track} replay={replay} />
               {item.name}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="gallery-card gallery-editor">
+        <LittleFigure avatar={little} size={168} state={state} />
+        <div className="gallery-pick">
+          <h2>Little Skish</h2>
+          <div>
+            <LittleControls value={little} onChange={setLittle} />
+          </div>
+          <h2>Color</h2>
+          <ColorPicker value={little.color} onPick={(color) => setLittle({ ...little, color })} />
+        </div>
+      </section>
+
+      <section className="gallery-card">
+        <h2>Little Skishes</h2>
+        <p className="gallery-note">Every state above maps to one of these six looks. Reduced motion keeps each pose and drops the movement.</p>
+        <div className="gallery-roster">
+          {(Object.keys(LITTLE_MOOD_STATES) as LittleMood[]).map((mood) => (
+            <span key={mood} className="gallery-person">
+              <LittleFigure avatar={little} size={48} state={LITTLE_MOOD_STATES[mood]} />
+              <span>{LITTLE_MOOD_LABELS[mood]}</span>
+            </span>
+          ))}
+        </div>
+        <div className="gallery-sidebar">
+          {[...AVATAR_SOLIDS, ...AVATAR_GLOWS].map((color) => (
+            <span key={color}>
+              <LittleFigure avatar={{ ...little, color }} size={20} state={state} seed={color} />
+              {colorLabel(color)}
             </span>
           ))}
         </div>

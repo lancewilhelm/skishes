@@ -7,6 +7,8 @@ import {
   formatWorkingDuration,
   pairPeerId,
   previewText,
+  movePinned,
+  pinDropIndex,
   sidebarModel,
   threadGroups,
   threadGroupsCount,
@@ -19,6 +21,54 @@ const AGENTS = [makeAgent("skishes", "Skishes"), makeAgent("travel", "Travel"), 
 const ids = (threads: ThreadSummary[]) => threads.map((thread) => thread.id);
 
 describe("sidebar model", () => {
+  test("puts pinned agents first in the order they were pinned, and skips agents that are gone", () => {
+    const model = sidebarModel([], AGENTS, "skishes", ["homework", "gone", "travel"]);
+    expect(model.agents.map((row) => [row.agent.id, row.pinned])).toEqual([
+      ["homework", true],
+      ["travel", true],
+      ["skishes", false],
+    ]);
+  });
+
+  test("movePinned moves one pinned agent and leaves the others in order", () => {
+    expect(movePinned(["a", "b", "c"], "a", 2)).toEqual(["b", "c", "a"]);
+    expect(movePinned(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
+    expect(movePinned(["a", "b", "c"], "b", 9)).toEqual(["a", "c", "b"]);
+    expect(movePinned(["a", "b", "c"], "b", -3)).toEqual(["b", "a", "c"]);
+    expect(movePinned(["a", "b"], "z", 0)).toEqual(["a", "b"]);
+  });
+
+  test("pinDropIndex counts the rows whose middle is above the pointer", () => {
+    expect(pinDropIndex([20, 60, 100], 10)).toBe(0);
+    expect(pinDropIndex([20, 60, 100], 70)).toBe(2);
+    expect(pinDropIndex([20, 60, 100], 140)).toBe(3);
+  });
+
+  test("keeps the agents' own order when nothing is pinned and nothing has happened", () => {
+    expect(sidebarModel([], AGENTS, "skishes").agents.map((row) => row.agent.id)).toEqual(["skishes", "travel", "homework"]);
+  });
+
+  test("lists the unpinned agents with the latest activity first, after the pinned ones", () => {
+    const threads = [
+      makeThread({ id: "skishes feed", source: "feed", activeAt: 10, updatedAt: 40 }),
+      makeThread({ id: "travel feed", agentId: "travel", source: "feed", activeAt: 20, updatedAt: 20 }),
+      makeThread({ id: "travel thread", agentId: "travel", activeAt: 30, updatedAt: 30 }),
+      makeThread({ id: "travel run", agentId: "travel", source: "schedule", status: "running", updatedAt: 50 }),
+      makeThread({ id: "homework feed", agentId: "homework", source: "feed", activeAt: 5, updatedAt: 5 }),
+      makeThread({ id: "garden feed", agentId: "garden", source: "feed", updatedAt: 60 }),
+    ];
+    const agents = [...AGENTS, makeAgent("garden", "Garden")];
+    const order = (pinned: string[] = []) =>
+      sidebarModel(threads, agents, "skishes", pinned).agents.map((row) => [row.agent.id, row.latest?.id ?? null]);
+    expect(order()).toEqual([
+      ["travel", "travel thread"],
+      ["skishes", "skishes feed"],
+      ["homework", "homework feed"],
+      ["garden", null],
+    ]);
+    expect(order(["homework"]).map(([id]) => id)).toEqual(["homework", "travel", "skishes", "garden"]);
+  });
+
   test("lists the current agent's open threads newest first, without the feed or settled threads", () => {
     const threads = [
       makeThread({ id: "older", updatedAt: 10 }),
@@ -80,26 +130,28 @@ describe("sidebar model", () => {
 
   test("previews each agent's latest feed message, or its newest thread while the feed is empty", () => {
     const threads = [
-      makeThread({ id: "skishes thread", title: "Plumber quote", updatedAt: 50 }),
+      makeThread({ id: "skishes thread", title: "Plumber quote", activeAt: 50, updatedAt: 50 }),
       makeThread({
         id: "skishes feed",
         source: "feed",
+        activeAt: 40,
         updatedAt: 40,
         lastMessage: { role: "assistant", text: "The **plumber** can come\non Tuesday." },
       }),
       makeThread({ id: "travel feed", agentId: "travel", source: "feed", updatedAt: 5, lastMessage: null }),
-      makeThread({ id: "travel thread", agentId: "travel", title: "Asheville cabin", updatedAt: 50 }),
+      makeThread({ id: "travel thread", agentId: "travel", title: "Asheville cabin", activeAt: 50, updatedAt: 50 }),
       makeThread({
         id: "homework feed",
         agentId: "homework",
         source: "feed",
+        activeAt: 5,
         updatedAt: 5,
         lastMessage: { role: "user", text: "Check my essay" },
       }),
     ];
     const rows = sidebarModel(threads, [...AGENTS, makeAgent("garden", "Garden")], "skishes").agents;
     expect(rows.map((row) => [row.agent.name, row.preview, row.latest?.id ?? null])).toEqual([
-      ["Skishes", "The plumber can come on Tuesday.", "skishes feed"],
+      ["Skishes", "The plumber can come on Tuesday.", "skishes thread"],
       ["Travel", "Asheville cabin", "travel thread"],
       ["Homework", "You: Check my essay", "homework feed"],
       ["Garden", "No messages yet", null],

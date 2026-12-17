@@ -222,7 +222,9 @@ Skishes also acts as an MCP client for tools that people connect. The host owner
 MCP in **Settings → Access** and allows each person in **Settings → People**.
 Both controls start off. An allowed person can connect a public HTTPS MCP server in
 **Integrations** or ask an agent with **Integration setup** to open a private setup
-card in chat. Skishes tests the connection before saving it to the person's account.
+card in chat. The agent can also write a small server for a service that has no ready
+connection and ask the person to install it (MCP client slice 8). Skishes tests the
+connection before saving it to the person's account.
 
 The person grants individual tools to each agent. Agents can propose grants in a
 direct chat. Skishes waits for the person to approve the grant and each subsequent tool
@@ -378,8 +380,12 @@ through the host's proxy, with the person's local-network grants.
   so that the accent appears only on controls and on the agents. **Sign out** (when sign-in
   is on) is at the top of the You page. On desktop, **Collapse sidebar**
   leaves one avatar button per agent and a control to expand the sidebar. The current
-  agent stays highlighted, and the browser saves the layout choice. Phones have no
-  sidebar. They use the roster, described in the next item.
+  agent stays highlighted. The person can drag the sidebar's right edge to set its width,
+  from 220px to 440px (264px by default). Dragging it below about 150px collapses it, and
+  dragging a collapsed sidebar out past that point expands it again. A collapse by drag
+  keeps the width from before the drag. The edge also takes the arrow keys, and a double
+  click restores the default width. The browser saves the width and the collapsed state.
+  Phones have no sidebar. They use the roster, described in the next item.
 - **Phone layout.** On a screen 760px wide or narrower, Skishes opens to the **roster**, a
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
@@ -455,8 +461,9 @@ through the host's proxy, with the person's local-network grants.
   The chat loop sends the enabled tools that most turns use with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
 - **Tools on request.** Rarely used tools stay out of each request's definitions, in groups:
   `profile`, `coworkers`, `images`, `secrets`, `connections`, `skill_editing`, and
-  `manage_agents`. A guide, `html_page`, holds the rules for interactive pages, and
-  `attach_file` points to it. The model calls `load_tools` with group names, and Skishes returns
+  `manage_agents`. A guide, `html_widget`, holds the rules for widgets in a reply, and
+  `attach_file` points to it. Another guide, `page_design`, holds the design guidance for
+  saved pages, and the system prompt points to it. The model calls `load_tools` with group names, and Skishes returns
   the full definitions or the guide as the call's result. The model then runs a loaded tool
   with `use_tool`, which Skishes runs, shows, and approves as the tool that it names. A direct
   call by the tool's own name also works.
@@ -478,11 +485,14 @@ through the host's proxy, with the person's local-network grants.
   its settings. The default is an animated bot whose shape and color are picked at random
   when the agent is made, and which moves with what the agent is doing: thinking, working,
   speaking, waiting on a request, done, and so on. Select the avatar in the agent's
-  **Profile** to choose a shape, a style, or a color, add a smile, or use letters or a
-  picture. A bot is flat by default, with eyes and a smile in the current theme's page
+  **Profile** to choose a shape, a style, or a color, add a smile, or use a Little Skish,
+  letters, or a picture. A bot is flat by default, with eyes and a smile in the current theme's page
   background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
   silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
-  Saved Bubble avatars use Gummy. Letters are Bubble, glossy sticker capitals traced from
+  Saved Bubble avatars use Gummy. A Little Skish is a flat rounded body in one color with two
+  small dark eyes. A person picks its body shape, face, and color, and it shows six looks
+  (idle, thinking, working, your turn, happy, and sleeping) with small CSS animations.
+  Letters are Bubble, glossy sticker capitals traced from
   an artist's sheet and painted in any avatar color, or Plain, the app font on a color tile.
   A person can change the finish of bubble letters and how two letters overlap, turn, and
   size.
@@ -561,8 +571,8 @@ through the host's proxy, with the person's local-network grants.
     can browse, search, or read the workspace. File responses send
     `Cache-Control: private, no-store`.
   - Editing, uploading, renaming, and moving files are **Planned**.
-- **Synced preferences** (slice 2): Appearance preferences (theme, color, font, and
-  whether the sidebar lists open threads) are stored on the host per person and synced
+- **Synced preferences** (slice 2): Appearance preferences (theme, color, font,
+  whether the sidebar lists open threads, and which agents are pinned) are stored on the host per person and synced
   across all devices and sessions.
 - **App icon and color palettes:** the app icon is a glossy bubble "S" in a white sticker
   border. **Settings → Appearance → Color** picks one of seven palettes: Bubblegum (the
@@ -1329,15 +1339,32 @@ Inbox and the two sidebar modes.
   to the thread.
 - **Sidebar.** The sidebar lists the agents, each with the latest message in its feed
   ("You: …" when the person wrote it) and a dot when something needs the person. An agent
-  whose feed is still empty shows its newest thread's title instead. The header's
+  whose feed is still empty shows its newest thread's title instead. The agents that are
+  not pinned are listed by their latest activity, newest first. Activity is the person
+  sending a message, or the agent finishing a turn, in any of the agent's threads. A
+  scheduled run or a message from another agent counts when the agent's answer ends, not
+  when it starts, and a new card does not count. Each row's time shows the same moment.
+  Agents with no activity come last, by name. The header's
   **Threads** tab lists the agent's threads. With **Settings → Appearance → Show open
   threads in the sidebar** on (it is off by default), the current agent's open threads
   also sit under it (at most eight), and **All threads** opens the Threads tab.
+- **Pinned agents.** Hovering an agent row in the sidebar shows a ⋯ button in place of the
+  time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
+  settings**, and a pinned agent also gets **Move up** and **Move down**. Pinned agents
+  sit at the top with no label, in the order that the person chose, and a line separates
+  them from the other agents, which stay in order of latest activity. Dragging a pinned row up or
+  down with the mouse reorders the pinned agents. The collapsed sidebar keeps the same
+  order, the line, and the drag. On a phone, the roster uses the same order and line, and a
+  long press on a row opens the same menu. The pins are a synced preference
+  (`pinnedAgents`), so they follow the person to every device.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
   memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. Settling stays
   for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
+- **Closing a menu.** Escape or a press outside closes a row's menu or another popup menu.
+  The press outside only closes it. It does not open the row or follow the link under it,
+  so the person needs a second press for that.
 - **Thread titles.** A new thread is named after the start of its first message, up to 60
   characters. A conversation between two agents is named after both, such as "Skish and
   Nora Quinn", and a thread list under one of them shows only the other's name. A title
@@ -1546,6 +1573,24 @@ The slug uses lowercase letters, digits, and hyphens. Skishes uses the HTML `<ti
 display name until the person renames the page. The agent makes and changes the page with
 its file tools. Put all the code in `index.html`, because the sandbox blocks requests for
 other files.
+
+**Design.** A page opens on its own as a full app, so the widget rules (a transparent
+background and no outer card) do not apply. The system prompt tells the agent to load the
+`page_design` guide with `load_tools` before it builds or redesigns a page, and to fill a new
+page with real content, such as from a search, instead of leaving it empty for a later
+scheduled run. The guide is Anthropic's frontend-design skill, unchanged, in
+`apps/server/src/guides/frontend-design/` with its Apache 2.0 license. Skishes puts a few
+notes before it:
+
+- The person's request is the brief, so the agent chooses a direction instead of stopping to
+  confirm it.
+- Pages are offline, so type comes from system font stacks.
+- The page keeps Skishes' neutral colors (`--skishes-bg`, `--skishes-surface`,
+  `--skishes-text`, `--skishes-muted`, and `--skishes-line`) so that it fits the light and dark
+  themes. It chooses its own accent colors, with readable text on them in both themes, and
+  does not use `--skishes-accent` as a fill, because that color matches the text.
+- Icons are inline SVG, because a page cannot load an icon library.
+- The agent cannot take a screenshot of the page, so it reviews its plan and code instead.
 
 **Versions.** Skishes saves a version of `index.html` in `skishes.db` whenever it changes:
 
@@ -1778,7 +1823,10 @@ and prepares the way for multi-agent group chats:
      agent's avatar shows that it is working. Above the coordinator's reply, Skishes renders
      one quiet line, centered in the thread, with each contacted agent's avatar (such as
      `Messaged [avatar] Maya and [avatar] Nora`, `Messaging …` while running, or
-     `· no reply needed` when every agent stayed quiet). On the recipient agent's feed,
+     `· no reply needed` when every agent stayed quiet). While the message runs, the status
+     row above the message box shows the coordinator's avatar with the other agent's avatar
+     overlapping it, like the header of their conversation. The other avatar follows what
+     that agent is doing, and the two take turns leaning toward each other and nodding. On the recipient agent's feed,
      Skishes also posts a matching centered notice (`Message from [avatar] <Caller> · <time>`,
      updating live while the agent answers) and includes that update in the recipient's next
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
@@ -1804,7 +1852,11 @@ agent can react to the person's message, including in place of a text reply.
   person's message. Selecting that emoji again removes it. On a touch screen, the footer
   is hidden and takes no space. Instead, a long press on a message opens a sheet at the
   bottom of the screen. The sheet shows the same reactions for a finished answer, then
-  **Copy**. Later message actions go in this sheet too.
+  **Copy** and **Select text**. A long press on a message, or on a row that has a menu,
+  does not start the browser's own text selection. **Select text** turns it back on for
+  that message and selects its text, so that the browser's handles and menu take over.
+  It turns off again once the selection is cleared or leaves the message. Later message
+  actions go in this sheet too.
   `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
   `{ "emoji": null }` sets or removes it, and Skishes streams a `message.reaction` event.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has
@@ -2116,6 +2168,32 @@ or a command's environment other than the server's own.
    `execute` cannot be granted, that one approval delivers one action, and that a gateway
    under the loopback-only sandbox makes no outside requests. The 2026-12-14 evaluation of
    Executor 2.0.0-beta.90 found that it cannot start offline (see the decisions).
+8. **Servers that an agent writes.** Done. An agent with **Integration setup** can add a
+   command server with `mcp_add_server`, so a person can connect a service that has no
+   ready connection, such as Spotify. The agent writes a small stdio server in a folder in
+   its workspace, or names a package that `npx` or `uvx` runs, and lists the environment
+   variables that the server needs. The host and person MCP settings and **Allow command MCP
+   servers** still apply.
+   - **The person reads what runs.** Skishes copies the folder into memory when the agent
+     asks (up to 64 files and 256 KB, without `node_modules`, `.git`, virtual environments,
+     or caches, and refusing symbolic links), scans the copy with the skill scan, and shows
+     an approval card with the command, each file's text, and the scan's findings. A
+     dangerous finding turns the button into **Approve anyway**. Approving installs the same
+     bytes in the connection's folder, which agents cannot write, so a later change in the
+     workspace does not reach the server.
+   - **Keys go only to the server.** After the approval, a private card asks for each
+     variable's value. Skishes stores the values like any command server's variables. It
+     hides each value of six or more characters, as `[hidden]`, in the server's error
+     output, tool list, tool results, and errors, for every command server, so a server that
+     prints or returns its key does not hand it to the agent. Hiding does not catch an
+     encoded key, so the person's reading of the code is the real check.
+   - **Errors help the agent fix the server.** A server that fails to start leaves no
+     connection or folder, and the agent gets the end of its error output, so it can fix
+     the code and ask again.
+   - **Changing a server.** **Planned.** Today the person removes the connection, and the
+     agent adds it again, which drops the server's saved state, such as a refresh token. An
+     update would show the changed files on a new card and keep the variables and the
+     folder's other files.
 
 Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 

@@ -1,12 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_PREFERENCES, FONT_PREFERENCES, PALETTES, readFontPreference, type UserPreferences } from "@skishes/protocol";
+import {
+  DEFAULT_PREFERENCES,
+  FONT_PREFERENCES,
+  isPinnedAgents,
+  MAX_PINNED_AGENTS,
+  PALETTES,
+  readFontPreference,
+  readPinnedAgents,
+  type UserPreferences,
+} from "@skishes/protocol";
 import { legacyPreferencesToMigrate, parseThemePreference } from "../src/theme.ts";
 
 const DEFAULTS: UserPreferences = { ...DEFAULT_PREFERENCES };
 
 describe("preferences helpers", () => {
+  test("readPinnedAgents keeps agent IDs once each and drops anything else", () => {
+    expect(readPinnedAgents(["chef", "chef", 3, "Not An ID", "atlas"])).toEqual(["chef", "atlas"]);
+    expect(readPinnedAgents("chef")).toEqual([]);
+    expect(readPinnedAgents(undefined)).toEqual([]);
+  });
+
+  test("isPinnedAgents accepts only short lists of different agent IDs", () => {
+    expect(isPinnedAgents([])).toBe(true);
+    expect(isPinnedAgents(["chef", "atlas"])).toBe(true);
+    expect(isPinnedAgents(["chef", "chef"])).toBe(false);
+    expect(isPinnedAgents(["Chef"])).toBe(false);
+    expect(isPinnedAgents(Array.from({ length: MAX_PINNED_AGENTS + 1 }, (_, i) => `a${i}`))).toBe(false);
+  });
+
   test("parseThemePreference accepts known themes and falls back to system", () => {
     expect(parseThemePreference("system")).toBe("system");
     expect(parseThemePreference("light")).toBe("light");

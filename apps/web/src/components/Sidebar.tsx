@@ -1,8 +1,19 @@
 import type { ThreadSummary } from "@skishes/protocol";
-import { Fragment, useState } from "react";
+import { type CSSProperties, Fragment, type HTMLAttributes, type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { useLongPress, useNow } from "../hooks.ts";
 import { personInitial } from "../person.ts";
-import { type AgentRow, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import { activeTimeLabel, type AgentRow, movePinned, pinDropIndex, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import {
+  SIDEBAR_COLLAPSED_WIDTH,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  type SidebarLayout,
+  dragSidebar,
+  readSidebarLayout,
+  saveSidebarLayout,
+  stepSidebar,
+} from "../sidebar-width.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import {
   checkForUpdates,
@@ -12,6 +23,7 @@ import {
   openSettings,
   openThread,
   openYou,
+  reorderPinnedAgents,
   useAuth,
   useStore,
 } from "../store.ts";
@@ -19,46 +31,43 @@ import { sidebarUpdateControl } from "../updates.ts";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-
-const SIDEBAR_COLLAPSED_KEY = "skishes.sidebarCollapsed";
-
-function readSidebarCollapsed(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
+import { AgentActions } from "./AgentActions.tsx";
 
 export function Sidebar() {
-  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const [layout, setLayout] = useState(readSidebarLayout);
+  const [resizing, setResizing] = useState(false);
+  const { collapsed } = layout;
   const threads = useStore((s) => s.threads);
   const agents = useStore((s) => s.agents);
   const view = useStore((s) => s.view);
   // Off by default: the Threads tab in the header lists an agent's threads.
   const showThreads = useStore((s) => s.preferences.sidebarThreads);
+  const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
 
-  const model = sidebarModel(threads, agents, view.agentId);
+  const reorder = usePinnedReorder();
+  const model = sidebarModel(threads, agents, view.agentId, reorder.preview ?? pinnedAgents);
+  const pinnedIds = model.agents.filter((row) => row.pinned).map((row) => row.agent.id);
+  const pinnedCount = pinnedIds.length;
   const openThreadId = view.page.kind === "thread" ? view.page.threadId : null;
   const anyRunning = threads.some((thread) => thread.status === "running");
   const now = useNow(anyRunning ? 1000 : 30_000);
 
-  const toggleSidebar = () => {
-    const next = !collapsed;
-    setCollapsed(next);
-    try {
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
-    } catch {
-      return;
-    }
+  const changeLayout = (next: SidebarLayout) => {
+    setLayout(next);
+    saveSidebarLayout(next);
   };
+  const toggleSidebar = () => changeLayout({ ...layout, collapsed: !collapsed });
 
   const go = (action: () => void) => () => action();
 
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
-    <aside id="agent-sidebar" className={`sidebar${collapsed ? " collapsed" : ""}`}>
+    <aside
+      id="agent-sidebar"
+      className={`sidebar${collapsed ? " collapsed" : ""}${resizing ? " resizing" : ""}`}
+      style={{ "--sidebar-width": `${layout.width}px` } as CSSProperties}
+    >
       <div className="sidebar-top-actions">
         <button
           type="button"
@@ -89,16 +98,20 @@ export function Sidebar() {
       </div>
 
       <nav className="sidebar-chats" aria-label="Skishes">
-        {model.agents.map((row) => {
+        {model.agents.map((row, index) => {
           const isCurrent = row.agent.id === view.agentId;
           return (
             <Fragment key={row.agent.id}>
+              {index === pinnedCount && pinnedCount > 0 && <div className="sidebar-divider" role="separator" />}
               <AgentChatRow
                 row={row}
                 collapsed={collapsed}
                 current={isCurrent}
                 active={isCurrent && view.page.kind === "feed"}
                 now={now}
+                pinnedIds={pinnedIds}
+                dragging={reorder.draggingId === row.agent.id}
+                dragHandlers={row.pinned ? reorder.handlers(row.agent.id, pinnedIds) : undefined}
                 onOpen={go(() => openAgent(row.agent.id))}
               />
               {!collapsed && isCurrent && showThreads && (
@@ -134,8 +147,165 @@ export function Sidebar() {
           <SidebarUpdateButton />
         </div>
       )}
+      <SidebarResizer layout={layout} onResizing={setResizing} onPreview={setLayout} onChange={changeLayout} />
     </aside>
   );
+}
+
+/**
+ * The sidebar's right edge. Dragging it resizes the sidebar, and dragging it far enough in or
+ * out collapses or expands it. Arrow keys do the same, and a double click restores the default
+ * width.
+ */
+function SidebarResizer({
+  layout,
+  onResizing,
+  onPreview,
+  onChange,
+}: {
+  layout: SidebarLayout;
+  onResizing: (resizing: boolean) => void;
+  /** Shows a layout while dragging, without saving it. */
+  onPreview: (layout: SidebarLayout) => void;
+  onChange: (layout: SidebarLayout) => void;
+}) {
+  const drag = useRef<{ x: number; rendered: number; width: number; last: SidebarLayout } | null>(null);
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const rendered = layout.collapsed ? SIDEBAR_COLLAPSED_WIDTH : layout.width;
+    drag.current = { x: event.clientX, rendered, width: layout.width, last: layout };
+    onResizing(true);
+    document.documentElement.classList.add("sidebar-resizing");
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const start = drag.current;
+    if (!start) return;
+    const next = dragSidebar(start.rendered + event.clientX - start.x, start.width);
+    if (next.collapsed === start.last.collapsed && next.width === start.last.width) return;
+    start.last = next;
+    onPreview(next);
+  };
+
+  const endDrag = () => {
+    const start = drag.current;
+    if (!start) return;
+    drag.current = null;
+    onResizing(false);
+    document.documentElement.classList.remove("sidebar-resizing");
+    onChange(start.last);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      onChange(stepSidebar(layout, event.key === "ArrowLeft" ? -1 : 1));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      onChange({ ...layout, collapsed: !layout.collapsed });
+    }
+  };
+
+  return (
+    <div
+      className="sidebar-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-controls="agent-sidebar"
+      aria-label="Resize sidebar"
+      aria-valuemin={SIDEBAR_MIN_WIDTH}
+      aria-valuemax={SIDEBAR_MAX_WIDTH}
+      aria-valuenow={layout.collapsed ? SIDEBAR_MIN_WIDTH : layout.width}
+      aria-valuetext={layout.collapsed ? "Collapsed" : `${layout.width} pixels`}
+      tabIndex={0}
+      title="Drag to resize. Double-click to reset."
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => onChange({ collapsed: false, width: SIDEBAR_DEFAULT_WIDTH })}
+    />
+  );
+}
+
+/** Pointer handlers that let a pinned agent row be dragged up or down among the pinned rows. */
+type DragHandlers = Pick<HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onClickCapture">;
+
+/** How far the pointer moves before a press on a pinned row becomes a drag. */
+const PIN_DRAG_THRESHOLD = 4;
+
+/**
+ * Dragging a pinned agent row with the mouse reorders the pinned agents. While the row moves,
+ * `preview` holds the order that it would save, and dropping saves it. The click that ends a
+ * drag does not open the agent. The drag follows the pointer on the window, because React moves
+ * the row's element while it reorders the list, which would release a pointer capture.
+ */
+function usePinnedReorder() {
+  const [preview, setPreview] = useState<string[] | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const swallowClick = useRef(false);
+
+  const start = (agentId: string, pinnedIds: string[], startY: number) => {
+    let moved = false;
+    let order = pinnedIds;
+
+    const move = (event: globalThis.PointerEvent) => {
+      if (!moved) {
+        if (Math.abs(event.clientY - startY) < PIN_DRAG_THRESHOLD) return;
+        moved = true;
+        document.documentElement.classList.add("pin-dragging");
+        setDraggingId(agentId);
+      }
+      const middles = [...document.querySelectorAll<HTMLElement>("#agent-sidebar [data-pinned-id]")]
+        .filter((element) => element.dataset.pinnedId !== agentId)
+        .map((element) => {
+          const box = element.getBoundingClientRect();
+          return box.top + box.height / 2;
+        });
+      const next = movePinned(order, agentId, pinDropIndex(middles, event.clientY));
+      if (next.join() === order.join()) return;
+      order = next;
+      setPreview(next);
+    };
+
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      if (!moved) return;
+      swallowClick.current = true;
+      document.documentElement.classList.remove("pin-dragging");
+      if (order.join() !== pinnedIds.join()) void reorderPinnedAgents(order);
+      setPreview(null);
+      setDraggingId(null);
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+
+  const handlers = (agentId: string, pinnedIds: string[]): DragHandlers => ({
+    onPointerDown: (event) => {
+      swallowClick.current = false;
+      if (event.button !== 0 || event.pointerType !== "mouse") return;
+      if (event.target instanceof Element && event.target.closest(".thread-actions")) return;
+      start(agentId, pinnedIds, event.clientY);
+    },
+    onClickCapture: (event) => {
+      if (!swallowClick.current) return;
+      swallowClick.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  });
+
+  return { preview, draggingId, handlers };
 }
 
 function AgentChatRow({
@@ -144,6 +314,9 @@ function AgentChatRow({
   current,
   active,
   now,
+  pinnedIds,
+  dragging,
+  dragHandlers,
   onOpen,
 }: {
   row: AgentRow;
@@ -151,12 +324,17 @@ function AgentChatRow({
   current: boolean;
   active: boolean;
   now: number;
+  pinnedIds: string[];
+  dragging: boolean;
+  dragHandlers: DragHandlers | undefined;
   onOpen: () => void;
 }) {
   const { agent, latest } = row;
   const label = collapsed ? agent.name : undefined;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}`;
   return (
-    <div className={`agent-row${current ? " current" : ""}${active ? " active" : ""}`}>
+    <div className={className} data-pinned-id={row.pinned ? agent.id : undefined} {...dragHandlers}>
       <button
         type="button"
         className="agent-link"
@@ -173,7 +351,7 @@ function AgentChatRow({
               <StatusDotMark dot={row.dot} />
               {latest && (
                 <span className={`thread-time${latest.status === "running" ? " working" : ""}`}>
-                  {threadTimeLabel(latest, now)}
+                  {activeTimeLabel(latest, now)}
                 </span>
               )}
             </span>
@@ -181,6 +359,7 @@ function AgentChatRow({
           </span>
         )}
       </button>
+      {!collapsed && <AgentActions agent={agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} />}
     </div>
   );
 }

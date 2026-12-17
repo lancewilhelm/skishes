@@ -27,6 +27,7 @@ import type { CommandAccess } from "../command-proxy.ts";
 import type { RunScopes } from "../run-scope.ts";
 import type { ScriptRunner } from "../script-runner.ts";
 import { accessTokenOf, McpOAuth, McpSignInRequiredError, type ManualOAuthClient } from "./oauth.ts";
+import { hideSecrets, hideSecretsIn, writeServerFiles, type ServerFile } from "./server-files.ts";
 import { describeStdioServer, prepareStdioServer, validateStdioServer, type StdioServerConfig } from "./stdio.ts";
 import type { RunContext } from "./tokens.ts";
 
@@ -216,8 +217,11 @@ export class McpConnections {
     token?: string;
     headers?: Array<{ name: unknown; value: unknown }>;
     oauthClient?: ManualOAuthClient;
-    /** A server that runs as a command, instead of `endpoint`. */
-    command?: { command: unknown; args?: unknown; env?: unknown };
+    /**
+     * A server that runs as a command, instead of `endpoint`. `files`, from a server that an agent
+     * wrote and the person approved, go into the server's folder before it starts.
+     */
+    command?: { command: unknown; args?: unknown; env?: unknown; files?: readonly ServerFile[] };
   }, options: { signal?: AbortSignal; checkSetupAccess?: () => void; origin?: string | null } = {}): Promise<McpConnectResult> {
     const beforeSend = () => {
       options.signal?.throwIfAborted();
@@ -256,7 +260,7 @@ export class McpConnections {
     return { status: "connected", connection: summary(this.connection(personId, id)) };
   }
 
-  private async connectCommand(personId: string, rawName: unknown, raw: { command: unknown; args?: unknown; env?: unknown },
+  private async connectCommand(personId: string, rawName: unknown, raw: { command: unknown; args?: unknown; env?: unknown; files?: readonly ServerFile[] },
     options: { signal?: AbortSignal; beforeSend: () => void }): Promise<McpConnectResult> {
     if (!this.commandsAllowed()) throw new McpClientError("Command MCP servers are off for this host. The host owner can allow them in Settings → Access.", 403);
     const { name } = readMcpConnection({ name: rawName, endpoint: "https://command.invalid/" });
@@ -266,13 +270,16 @@ export class McpConnections {
       options.beforeSend();
       if (!this.commandsAllowed()) throw new McpClientError("Command MCP servers are off for this host.", 403);
     };
+    const values = Object.values(config.env);
     let disclosed: McpToolDefinition[];
     try {
-      disclosed = await this.transport.list({ endpoint: describeStdioServer(config), stdio: this.stdioServer(personId, id, config), signal: options.signal, beforeSend });
+      if (raw.files?.length) writeServerFiles(this.options.stdio.folder(personId, id), raw.files);
+      disclosed = hideSecretsIn(await this.transport.list({ endpoint: describeStdioServer(config), stdio: this.stdioServer(personId, id, config), signal: options.signal, beforeSend }), values);
     } catch (error) {
       rmSync(this.options.stdio.folder(personId, id), { recursive: true, force: true });
       const output = this.errorOutput.get(sessionKey(personId, id));
       this.errorOutput.delete(sessionKey(personId, id));
+      if (error instanceof Error) error.message = hideSecrets(error.message, values);
       if (output && error instanceof McpClientError) {
         const sentence = /[.!?]$/u.test(error.message) ? error.message : `${error.message}.`;
         throw new McpClientError(`${sentence} Its error output ends with: ${output.slice(-600).trimEnd()} ${SANDBOX_HINT}`, error.status);
@@ -298,7 +305,8 @@ export class McpConnections {
         scopes: this.options.stdio.scopes,
         folder: this.options.stdio.folder(personId, id),
         config,
-        onStderr: (text: string) => this.errorOutput.set(key, ((this.errorOutput.get(key) ?? "") + text).slice(-MAX_ERROR_OUTPUT)),
+        // The output can reach the agent in an error, so the server's secret values are hidden.
+        onStderr: (text: string) => this.errorOutput.set(key, hideSecrets((this.errorOutput.get(key) ?? "") + text, Object.values(config.env)).slice(-MAX_ERROR_OUTPUT)),
       }),
     };
   }
@@ -475,7 +483,14 @@ export class McpConnections {
         throw new McpClientError("A setting for this command server is missing. Add the server again.", 409);
       }
       const stdio = this.stdioServer(personId, connection.id, { command: config.command, args: config.args ?? [], env });
-      return send({ endpoint: connection.endpoint, sessionKey: sessionKey(personId, connection.id), stdio, ...options });
+      // A server can print or return its own variables. Hide their values from the agent.
+      const values = Object.values(env);
+      try {
+        return hideSecretsIn(await send({ endpoint: connection.endpoint, sessionKey: sessionKey(personId, connection.id), stdio, ...options }), values);
+      } catch (error) {
+        if (error instanceof Error) error.message = hideSecrets(error.message, values);
+        throw error;
+      }
     }
     const headerNames = config.headerNames ?? [];
     const headers = credentials?.headers ?? {};

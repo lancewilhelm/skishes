@@ -224,6 +224,32 @@ describe("describeComposerStatus", () => {
     });
   });
 
+  test("names the other agent while a message to it runs", () => {
+    const avatar = { kind: "letters", text: "NQ", color: "blue" } as const;
+    expect(describeComposerStatus({
+      latestAnswer: message({
+        status: "streaming",
+        createdAt: NOW - 3000,
+        activities: [{
+          id: "a1",
+          kind: "agent",
+          title: "Messaging Nora",
+          status: "running",
+          startedAt: NOW - 1000,
+          delegation: { targetAgentId: "nora", targetAgentName: "Nora", targetAvatar: avatar, prompt: "Hi" },
+        }],
+      }),
+      pendingRequests: [],
+      pendingCount: 0,
+      now: NOW,
+    })).toEqual({
+      state: "working",
+      label: "Messaging Nora…",
+      startedAt: NOW - 3000,
+      peer: { id: "nora", name: "Nora", avatar },
+    });
+  });
+
   test.each(["complete", "failed", "interrupted"] as const)(
     "clears immediately when a reply is %s",
     (status) => {

@@ -15,6 +15,8 @@ import {
   CONFETTI_INTENSITY,
   isConfettiIntensity,
   isFollowUpMode,
+  isPinnedAgents,
+  MAX_PINNED_AGENTS,
   isUsagePeriod,
   isMemoryBlock,
   isSkishesToolId,
@@ -1019,7 +1021,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           endpoint: body.endpoint,
           token: body.token as string | undefined,
           ...(body.headers ? { headers: body.headers as Array<{ name: unknown; value: unknown }> } : {}),
-          ...(body.command && typeof body.command === "object" ? { command: body.command as { command: unknown; args?: unknown; env?: unknown } } : {}),
+          // Only an approved mcp_add_server installs files, so Settings passes the command alone.
+          ...(body.command && typeof body.command === "object"
+            ? { command: (({ command, args, env }) => ({ command, args, env }))(body.command as { command: unknown; args?: unknown; env?: unknown }) }
+            : {}),
           ...(clientId ? { oauthClient: { clientId, ...(clientSecret ? { clientSecret } : {}) } } : {}),
         }, { signal: req.signal, origin: requestOrigin(req) });
         return json(result, result.status === "connected" ? 201 : 200);
@@ -1871,6 +1876,13 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
   );
   readField(body, patch, "followUp", isFollowUpMode, 'followUp must be "steer" or "queue".');
+  readField(
+    body,
+    patch,
+    "pinnedAgents",
+    isPinnedAgents,
+    `pinnedAgents must be a list of at most ${MAX_PINNED_AGENTS} different agent IDs.`,
+  );
   if (body.newAgentModel !== undefined) {
     const value = body.newAgentModel;
     if (value === null) {

@@ -1259,7 +1259,7 @@ describe("Skishes' agent loop tools", () => {
     const names = (first.tools as Array<{ name: string }>).map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(["memory", "attach_file", "load_tools", "use_tool"]));
     expect(names).not.toContain("get_my_profile");
-    expect(JSON.stringify(first.tools)).toContain("html_page");
+    expect(JSON.stringify(first.tools)).toContain("html_widget");
     expect(JSON.stringify(first.tools)).not.toContain("long rules");
     // Skishes' own field for names that the model may call stays out of the request.
     expect(first).not.toHaveProperty("callable");

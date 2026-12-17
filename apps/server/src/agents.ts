@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  AGENT_ID_PATTERN,
   AVATAR_IMAGE_MAX_BYTES,
   DEFAULT_MEMORY_SETTINGS,
   PREVIOUS_MEMORY_DEFAULTS,
@@ -149,7 +150,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   skills: [],
 };
 
-const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const AGENT_ID = AGENT_ID_PATTERN;
 const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const NAME_LENGTH = 60;
 const INSTRUCTIONS_LENGTH = 50_000;
@@ -930,7 +931,11 @@ export const PROMPT_SECTIONS: readonly PromptSection[] = [
     text:
       "To build a reusable page for the Pages tab, write one self-contained offline apps/<slug>/index.html " +
       "(slug of lowercase letters, digits, and hyphens; inline CSS, JavaScript, and static data; no network calls; " +
-      "prefers-color-scheme for light and dark; <title> is the page's name; do not call attach_file). Give the page useful HTML content before JavaScript runs so its thumbnail shows what it is.",
+      "prefers-color-scheme for light and dark; <title> is the page's name; do not call attach_file). " +
+      "A page opens on its own as a full app, so the widget rules (transparent background, no cards) do not apply. " +
+      "Before you build or redesign a page, load the page_design guide with load_tools and follow it. " +
+      "Fill the page with real content now, such as from a search, instead of leaving it empty for a later scheduled run. " +
+      "Give the page useful HTML content before JavaScript runs so its thumbnail shows what it is.",
   },
   {
     id: "page_records",

@@ -169,8 +169,11 @@ describe("Agents", () => {
     expect(text).toContain("createdAt, updatedAt");
     expect(text).not.toContain("--skishes-text");
     expect(text).not.toContain("Google Cloud OAuth 2.0 Client ID");
-    // Raised from 3,200 for the line that tells agents which memory block all of the person's agents share.
-    expect(text.length).toBeLessThan(3_300);
+    expect(text).toContain("the widget rules (transparent background, no cards) do not apply");
+    expect(text).toContain("load the page_design guide");
+    // Raised from 3,200 for the line that tells agents which memory block all of the person's agents share,
+    // then from 3,300 for the page design lines.
+    expect(text.length).toBeLessThan(3_700);
   });
 
   test("asks the agent to check preferences and read what search found only when conversation search is on", () => {

@@ -1,6 +1,7 @@
 import { QUICK_REACTIONS, type Message } from "@skishes/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { useDismiss } from "../hooks.ts";
+import { selectMessageText } from "../select-text.ts";
 import { reactToMessage } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -124,6 +125,19 @@ export function MessageActions({
             >
               <Icon name="copy" size={18} />
               <span className="menu-label">{copyStatus === "failed" ? "Couldn’t copy" : "Copy"}</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                const row = sheet.current?.closest(".message");
+                onMenuClose();
+                // Selects once the sheet has closed, so that the selection shows above the page.
+                if (row) requestAnimationFrame(() => selectMessageText(row));
+              }}
+            >
+              <Icon name="text-cursor" size={18} />
+              <span className="menu-label">Select text</span>
             </button>
           </div>
         )}
