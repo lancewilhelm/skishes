@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-17. A person can stop being asked for an MCP tool or for an agent's memory changes
+
+**Approval cards for MCP calls offer Always allow, for the one tool, and Allow all <server>
+tools, and the grant card can allow its tools in the same step. A memory proposal card offers
+Always allow, which turns on the agent's new Save memory without asking setting. An info icon
+beside each button shows what it would allow, in a popup on hover, focus, or tap.**
+
+- **Why.** Setting up an agent-built Spotify server took eight cards, and four of them were
+  calls that the person had already decided to trust. A card for every call teaches people to
+  approve without reading, which is worse than a clear choice made once.
+- **MCP trust is per tool, not per server.** A server can mix harmless tools with ones that
+  send, buy, or delete. The flag is on the grant, so the person can trust one tool and keep
+  another asking. The whole-server choice sets every current grant at once and covers only the
+  tools granted at that time.
+- **The descriptions are part of the safeguard, but they sit in a popup.** Each one names the
+  agent, the tool or server, that any arguments are allowed, and what still asks. We first
+  opened them in the card before a second confirm, but a card for each call then grew long
+  enough to take over the conversation, so the owner chose a popup on an info icon. The memory
+  one says that a change copied from an email could plant a false fact or an instruction, and
+  that About you reaches every agent.
+- **What still asks.** A changed tool loses its grant. A tool whose earlier call may have run
+  asks again, because running it twice may not be safe. A server's `readOnlyHint` never allows a
+  tool, as decided on 2026-12-14.
+- **Memory trust is one switch per agent.** It covers scheduled runs, turns that another agent
+  started, and chat changes that repeat outside content. Splitting it by case would add three
+  switches that are hard to explain. The injection scan still applies. Only the person can turn
+  it on: the agent's profile tools refuse `memory.autoSave`.
+- **Bots keep Approve and Reject.** Discord and Slack cards do not offer always options yet,
+  because they have no popup for the description.
+
 ## 2026-12-17. Search asks the host for messages
 
 **The desktop search window and phone Search find messages through the host's full-text

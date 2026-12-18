@@ -288,6 +288,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   const answerRequest = (action: "approve" | "reject" | "cancel") => api(async (req, _server, ctx) => {
     const body = await readJson(req);
     const note = typeof body.note === "string" ? body.note : undefined;
+    if (action === "approve") {
+      if (body.always !== undefined && typeof body.always !== "string") throw new ChatError(400, "always must be the ID of one of the request's options.");
+      return json(options.requests.approve(req.params.id!, note, ctx.person.id, body.always));
+    }
     return json(options.requests[action](req.params.id!, note, ctx.person.id));
   });
 
@@ -1068,9 +1072,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/mcp/:connectionId": {
       PUT: api(async (req, _server, ctx) => {
-        const names = readMcpToolNames((await readJson(req)).tools);
+        const body = await readJson(req);
+        const names = readMcpToolNames(body.tools);
+        const always = body.alwaysAllowed === undefined ? undefined : readMcpToolNames(body.alwaysAllowed);
         const agent = ownAgent(req.params.id!, ctx);
-        return json(options.mcpConnections.setGrants(ctx.person.id, agent.id, req.params.connectionId!, names));
+        return json(options.mcpConnections.setGrants(ctx.person.id, agent.id, req.params.connectionId!, names, always));
       }),
     },
     "/api/plugins/gmail/credentials": {
@@ -1667,6 +1673,7 @@ function readMemorySettingsPatch(raw: unknown): Partial<AgentMemorySettings> {
   for (const key of ["notesLimit", "nudgeInterval"] as const) {
     readField(raw, patch, key, (limit) => typeof limit === "number", `${key} must be a number.`);
   }
+  readField(raw, patch, "autoSave", (value) => typeof value === "boolean", "autoSave must be true or false.");
   return patch;
 }
 

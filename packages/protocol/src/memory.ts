@@ -7,6 +7,7 @@ import type { AgentMemorySettings, MemoryBlock } from "./types.ts";
 export const DEFAULT_MEMORY_SETTINGS: AgentMemorySettings = {
   notesLimit: 2200,
   nudgeInterval: 1,
+  autoSave: false,
 };
 
 /**

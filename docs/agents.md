@@ -418,6 +418,11 @@ and the bot's card changes to "Saved" or "Not saved". To edit the text before yo
 the web app. One answer shows at most five cards, and a line after them says how many more wait
 in Skishes. A reply to a card continues the answer's thread.
 
+Bot cards offer only **Approve** and **Reject**. **Always allow**, which lets an agent run an
+MCP tool or save memory without asking, is in the web app, where an info icon beside it shows
+what it would allow. See [Stop asking for a tool](mcp-servers.md#stop-asking-for-a-tool)
+and [Some changes can only be proposed](memory.md).
+
 A card that Skishes posted before the host restarted still works: a press answers the proposal
 and changes that card. A proposal that a turn makes in the web app, even in a thread that
 started on a bot, shows only in the web app.

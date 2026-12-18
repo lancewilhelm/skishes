@@ -88,7 +88,8 @@ turned on **Allow command MCP servers**, and the agent needs **Integration setup
    returns, but it cannot catch a key that the code disguises, so check what the code does
    with them.
 4. Skishes starts the server in the sandbox and lists its tools. The agent then asks you to
-   grant the tools that it needs, and you approve each call as usual.
+   grant the tools that it needs, and you approve each call as usual, or allow the tools that
+   you trust (see [Stop asking for a tool](#stop-asking-for-a-tool)).
 
 A server that signs in to a service, such as Spotify, asks you through Skishes during a
 call: first a card with a link to the sign-in page, then a question for the code that the
@@ -112,6 +113,34 @@ cost little in each request. Loading a connection's tools sends nothing to the s
 Skishes asks you to approve each call. The approval card shows the connection, the tool, and
 the arguments that will be sent. Setup and tool calls work in direct Skishes chats. Scheduled
 tasks, scripts, and messages between agents cannot use MCP tools.
+
+### Stop asking for a tool
+
+A tool that you trust can run without a card for each call. The call card has two more
+buttons. Hover over, or tap, the info icon beside each one to read what it would allow:
+
+- **Always allow** lets the agent run that one tool in your chats without asking.
+- **Allow all <server> tools** covers every tool from that connection that you have granted the
+  agent so far. It appears when the agent has other granted tools there that still ask.
+
+The card that grants tools has **Always allow** as well, which grants the tools and stops
+asking for them. In the
+agent's **Tools** tab, each granted tool has **Run without asking**, and each connection has a
+link that turns it on or off for all of its granted tools.
+
+An allowed tool runs with any arguments that the agent chooses, including a tool that changes
+things, such as one that sends, buys, or deletes. So allow the tools whose worst call you can
+live with, and keep the others asking. Skishes still asks first in these cases:
+
+- **The tool changed.** A refresh that changes a tool's definition removes its grant, and a new
+  grant asks first.
+- **An earlier call may have run.** After a call whose outcome is unknown, the next call of that
+  tool in the conversation shows a card with the warning.
+- **A tool that you grant later.** Allowing all of a server's tools covers the tools granted at
+  that time.
+
+The step for an allowed call says that the agent ran it without asking. A server's requests for
+input, such as a sign-in page, still show their cards.
 
 When a tool's definition changes, Skishes removes its grant. Refresh the connection and review
 the tool before granting it again. To replace a token or server URL, disconnect and reconnect,

@@ -95,13 +95,13 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
     await owner.approvePendingRequest(blocked.id);
     await app.chat.idle();
     expect(fixture.requests.filter(({ method }) => method === "tools/call")).toHaveLength(2);
-    expect(await owner.mcpGrants("default")).toEqual([{ connectionId: alice.id, tools: [aliceTool.name] }]);
+    expect(await owner.mcpGrants("default")).toEqual([{ connectionId: alice.id, tools: [aliceTool.name], alwaysAllowed: [] }]);
     await owner.setMcpHostEnabled(true);
     fixture.reviseTool();
     const refreshed = await owner.refreshMcpConnection(alice.id);
     expect(refreshed.tools[0]?.alias).toBe(aliceTool.alias);
     expect(await owner.mcpGrants("default")).toEqual([]);
-    expect(await member.mcpGrants(memberAgent.id)).toEqual([{ connectionId: bob.id, tools: [bobTool.name] }]);
+    expect(await member.mcpGrants(memberAgent.id)).toEqual([{ connectionId: bob.id, tools: [bobTool.name], alwaysAllowed: [] }]);
   });
 });
 
@@ -154,7 +154,7 @@ test("chat setup tests private credentials and grants only after the person's de
     await send(client, thread.id, "mcp_grant_tools", { connectionId: connection!.id, tools: [tool.name] });
     await client.approvePendingRequest((await pending(client, thread.id)).id);
     await app.chat.idle();
-    expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection!.id, tools: [tool.name] }]);
+    expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection!.id, tools: [tool.name], alwaysAllowed: [] }]);
 
     await send(client, thread.id, "mcp_connect", { ...setup, name: "Paused fixture" });
     const paused = await pending(client, thread.id);
@@ -217,7 +217,7 @@ test("OAuth servers sign in through the callback, refresh tokens, and sign in ag
   const again = await client.signInToMcp(connection!.id);
   expect(await (await fetch(oauth.authorize(again.signInUrl))).text()).toContain("OAuth fixture is connected");
   expect((await client.mcpSettings()).connections[0]?.signInRequired).toBe(false);
-  expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection!.id, tools: [tool.name] }]);
+  expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection!.id, tools: [tool.name], alwaysAllowed: [] }]);
   expect(oauth.log.filter((line) => line === "POST /register")).toHaveLength(1);
 
   await client.disconnectMcp(connection!.id);
@@ -437,7 +437,8 @@ test("an approved call to a command server that exits reaches it once, and the n
   const first = await pending(client, thread.id) as ApprovalPendingRequest;
   expect(first.summary).not.toContain("may have run");
   expect(first.details).toEqual(expect.arrayContaining([{ label: "Connection", value: "Payments, your own connection" }, { label: "Tool", value: "charge" }]));
-  await client.approvePendingRequest(first.id);
+  // Even a tool that the person always allows asks again after a call that may have run.
+  await client.approvePendingRequest(first.id, { always: "tool" });
   await app.chat.idle();
   expect(deliveries()).toBe(1);
   expect((await client.getThread(thread.id)).messages.at(-1)!.text).toContain("Outcome unknown.");
@@ -452,9 +453,68 @@ test("an approved call to a command server that exits reaches it once, and the n
   const second = await pending(client, thread.id) as ApprovalPendingRequest;
   expect(second.summary).toContain("An earlier attempt of this same call in this conversation reached Payments, and Skishes got no answer. It may have run.");
   expect(second.details).toContainEqual({ label: "Earlier attempt", value: "May have run. Skishes did not get an answer." });
+  expect(second.always).toBeUndefined();
   await client.rejectPendingRequest(second.id);
   await app.chat.idle();
   expect(deliveries()).toBe(1);
+});
+
+test("a tool that the person always allows runs without a card, and each choice says what it allows", async () => {
+  const { app, client } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  const connection = await connected(client, { name: "Stdio", endpoint: "", command: stdioFixture([]) });
+  const alias = (name: string) => connection.tools.find((tool) => tool.name === name)!.alias;
+  await client.setMcpGrants("default", connection.id, ["pid", "sign_up"]);
+  const thread = await client.createThread({ agentId: "default" });
+  const cards = async () => (await client.getThread(thread.id)).pendingRequests?.length ?? 0;
+
+  // The first call asks, and offers this tool or every granted tool on the server.
+  await send(client, thread.id, alias("pid"));
+  const first = await pending(client, thread.id) as ApprovalPendingRequest;
+  expect(first.always?.map(({ id, label }) => ({ id, label }))).toEqual([
+    { id: "tool", label: "Always allow" },
+    { id: "server", label: "Allow all Stdio tools" },
+  ]);
+  expect(first.always![0]!.description).toContain("with any arguments that it chooses");
+  expect(first.always![1]!.description).toContain("(pid, sign_up)");
+  await expect(client.approvePendingRequest(first.id, { always: "everything" })).rejects.toMatchObject({ status: 400 });
+  await client.approvePendingRequest(first.id, { always: "tool" });
+  await app.chat.idle();
+  expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection.id, tools: ["pid", "sign_up"], alwaysAllowed: ["pid"] }]);
+
+  // The next call runs without a card.
+  const before = await cards();
+  await send(client, thread.id, alias("pid"));
+  await app.chat.idle();
+  expect(await cards()).toBe(before);
+  expect((await client.getThread(thread.id)).messages.at(-1)!.text).toContain("pid ");
+
+  // Saving grants in Settings keeps the choice unless it changes it, and a revoked grant asks again.
+  await client.setMcpGrants("default", connection.id, ["pid", "sign_up"]);
+  expect((await client.mcpGrants("default"))[0]!.alwaysAllowed).toEqual(["pid"]);
+  await expect(client.setMcpGrants("default", connection.id, ["pid"], ["sign_up"])).rejects.toMatchObject({ status: 400 });
+  await client.setMcpGrants("default", connection.id, ["sign_up"]);
+  await client.setMcpGrants("default", connection.id, ["pid", "sign_up"]);
+  expect((await client.mcpGrants("default"))[0]!.alwaysAllowed).toEqual([]);
+
+  // The whole-server choice covers every tool that was granted when the card opened.
+  await send(client, thread.id, alias("pid"));
+  await client.approvePendingRequest((await pending(client, thread.id)).id, { always: "server" });
+  await app.chat.idle();
+  expect((await client.mcpGrants("default"))[0]!.alwaysAllowed).toEqual(["pid", "sign_up"]);
+  await client.setMcpGrants("default", connection.id, ["pid", "sign_up"], []);
+  expect((await client.mcpGrants("default"))[0]!.alwaysAllowed).toEqual([]);
+
+  // The grant card can allow its tools without asking too.
+  await client.setMcpGrants("default", connection.id, []);
+  await send(client, thread.id, "mcp_grant_tools", { connectionId: connection.id, tools: ["pid"] });
+  const grantCard = await pending(client, thread.id) as ApprovalPendingRequest;
+  expect(grantCard.always).toEqual([expect.objectContaining({ id: "tools", label: "Always allow" })]);
+  await client.approvePendingRequest(grantCard.id, { always: "tools" });
+  await app.chat.idle();
+  expect(await client.mcpGrants("default")).toEqual([{ connectionId: connection.id, tools: ["pid"], alwaysAllowed: ["pid"] }]);
 });
 
 test("an inactive restored copy sends nothing to MCP servers until the host owner activates it", async () => {

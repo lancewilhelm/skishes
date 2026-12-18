@@ -521,6 +521,16 @@ export interface ApprovalPendingRequest extends PendingRequestBase {
   files?: ApprovalFile[];
   /** Skishes' scan of `files` for risky patterns. */
   scan?: SkillScan;
+  /** Ways that the person can approve this call and stop being asked, each with what it would allow. */
+  always?: ApprovalAlwaysOption[];
+}
+
+/** One way to approve a request and allow the same kind of call from then on without a card. */
+export interface ApprovalAlwaysOption {
+  id: string;
+  label: string;
+  /** What choosing it would allow, in plain words. The web app shows it in a popup beside the button. */
+  description: string;
 }
 
 export interface SecretPendingRequest extends PendingRequestBase {
@@ -571,6 +581,8 @@ export type PendingRequest = ApprovalPendingRequest | SecretPendingRequest | Que
 
 export interface PendingRequestDecisionInput {
   note?: string;
+  /** With an approval, the ID of one of the request's `always` options. */
+  always?: string;
 }
 
 export interface SubmitSecretRequestInput {
@@ -718,6 +730,11 @@ export interface AgentMemorySettings {
   notesLimit: number;
   /** Remind the agent to consider saving memory every N person messages (0 disables). */
   nudgeInterval: number;
+  /**
+   * Save memory changes at once instead of as proposals: in scheduled runs, in turns that another
+   * agent started, and in chat changes that repeat outside content. Only the person can turn it on.
+   */
+  autoSave: boolean;
 }
 
 /** A person's memory settings, which all of their agents share. */

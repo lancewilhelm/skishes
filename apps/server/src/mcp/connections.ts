@@ -74,6 +74,7 @@ interface GrantRow {
   connection_id: string;
   tool_name: string;
   fingerprint: string;
+  always_allow: number;
 }
 
 export const MCP_TOOL_PREFIX = "mcp_remote_";
@@ -389,16 +390,30 @@ export class McpConnections {
 
   grants(personId: string, agentId: string): McpGrant[] {
     const grants = Map.groupBy(this.grantRows(personId, agentId), (row) => row.connection_id);
-    return [...grants].map(([connectionId, rows]) => ({ connectionId, tools: rows.map((row) => row.tool_name) }));
+    return [...grants].map(([connectionId, rows]) => ({
+      connectionId,
+      tools: rows.map((row) => row.tool_name),
+      alwaysAllowed: rows.filter((row) => row.always_allow).map((row) => row.tool_name),
+    }));
   }
 
-  setGrants(personId: string, agentId: string, id: string, names: string[]): McpGrant[] {
+  /**
+   * Replaces an agent's grants on one connection. Without `alwaysAllowed`, a tool that stays
+   * granted with the same definition keeps whether it asks first.
+   */
+  setGrants(personId: string, agentId: string, id: string, names: string[], alwaysAllowed?: string[]): McpGrant[] {
     this.requireEnabled(personId);
     const connection = this.connection(personId, id);
     const tools = selectTools(connection, names);
+    if (alwaysAllowed?.some((name) => !names.includes(name))) {
+      throw new McpClientError("Grant a tool before you allow it without asking.", 400);
+    }
     this.store.db.transaction(() => {
+      const kept = new Set(this.grantRows(personId, agentId)
+        .filter((row) => row.connection_id === id && row.always_allow && tools.some((tool) => tool.name === row.tool_name && tool.fingerprint === row.fingerprint))
+        .map((row) => row.tool_name));
       this.store.db.run("DELETE FROM mcp_grants WHERE person_id = ? AND agent_id = ? AND connection_id = ?", [personId, agentId, id]);
-      this.saveGrants(personId, agentId, id, tools);
+      this.saveGrants(personId, agentId, id, tools, new Set(alwaysAllowed ?? kept));
     })();
     this.changed(personId);
     return this.grants(personId, agentId);
@@ -411,12 +426,28 @@ export class McpConnections {
     return { connection, tools };
   }
 
-  approveGrants(run: RunContext, proposal: ReturnType<McpConnections["proposeGrants"]>): McpGrant[] {
+  /** Saves the grants that the person approved. With `alwaysAllow`, these tools no longer ask first. */
+  approveGrants(run: RunContext, proposal: ReturnType<McpConnections["proposeGrants"]>, alwaysAllow = false): McpGrant[] {
     this.requireChat(run);
     this.requireCurrent(run.personId, proposal.connection);
-    this.store.db.transaction(() => this.saveGrants(run.personId, run.agentId, proposal.connection.id, proposal.tools))();
+    const always = alwaysAllow ? new Set(proposal.tools.map((tool) => tool.name)) : undefined;
+    this.store.db.transaction(() => this.saveGrants(run.personId, run.agentId, proposal.connection.id, proposal.tools, always))();
     this.changed(run.personId);
     return this.grants(run.personId, run.agentId);
+  }
+
+  /**
+   * Lets the agent call these granted tools without asking first. Each must still have the
+   * definition that the person saw on the card, so a tool that changed since keeps asking.
+   */
+  alwaysAllow(run: RunContext, connectionId: string, tools: ReadonlyArray<Pick<Tool, "name" | "fingerprint">>): void {
+    this.requireChat(run);
+    const update = this.store.db.query(`UPDATE mcp_grants SET always_allow = 1
+      WHERE person_id = ? AND agent_id = ? AND connection_id = ? AND tool_name = ? AND fingerprint = ?`);
+    this.store.db.transaction(() => {
+      for (const tool of tools) update.run(run.personId, run.agentId, connectionId, tool.name, tool.fingerprint);
+    })();
+    this.changed(run.personId);
   }
 
   /** The tools that this agent may call here, each with the connection that it comes from. */
@@ -424,6 +455,13 @@ export class McpConnections {
     if (!this.available(scope)) return [];
     return this.allowedTools(scope.personId, scope.agentId)
       .map(({ connection, tool }) => ({ ...tool, connection: { id: connection.id, name: connection.name } }));
+  }
+
+  /** This agent's granted tools on one connection, and whether each still asks first. */
+  grantedTools(run: RunContext, connectionId: string): Array<{ tool: Tool; alwaysAllowed: boolean }> {
+    return this.allowedTools(run.personId, run.agentId)
+      .filter(({ connection }) => connection.id === connectionId)
+      .map(({ tool, alwaysAllowed }) => ({ tool, alwaysAllowed }));
   }
 
   prepareCall(run: RunContext, alias: string) {
@@ -588,26 +626,34 @@ export class McpConnections {
 
   private grantRows(personId: string, agentId: string): GrantRow[] {
     return this.store.db.query<GrantRow, [string, string]>(
-      "SELECT connection_id, tool_name, fingerprint FROM mcp_grants WHERE person_id = ? AND agent_id = ? ORDER BY connection_id, tool_name",
+      "SELECT connection_id, tool_name, fingerprint, always_allow FROM mcp_grants WHERE person_id = ? AND agent_id = ? ORDER BY connection_id, tool_name",
     ).all(personId, agentId);
   }
 
-  private allowedTools(personId: string, agentId: string): Array<{ connection: ConnectionRow; tool: Tool }> {
+  private allowedTools(personId: string, agentId: string): Array<{ connection: ConnectionRow; tool: Tool; alwaysAllowed: boolean }> {
     const grants = this.grantRows(personId, agentId);
     if (!grants.length) return [];
     const byId = new Map(this.connections(personId).map((connection) => [connection.id, { connection, tools: toolsOf(connection) }]));
     return grants.flatMap((grant) => {
       const entry = byId.get(grant.connection_id);
       const tool = entry?.tools.find(({ name, fingerprint }) => name === grant.tool_name && fingerprint === grant.fingerprint);
-      return entry && tool ? [{ connection: entry.connection, tool }] : [];
+      return entry && tool ? [{ connection: entry.connection, tool, alwaysAllowed: grant.always_allow === 1 }] : [];
     });
   }
 
-  private saveGrants(personId: string, agentId: string, id: string, tools: Tool[]): void {
-    const insert = this.store.db.query(`INSERT INTO mcp_grants (person_id, agent_id, connection_id, tool_name, fingerprint)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT (person_id, agent_id, connection_id, tool_name)
-      DO UPDATE SET fingerprint = excluded.fingerprint`);
-    for (const tool of tools) insert.run(personId, agentId, id, tool.name, tool.fingerprint);
+  /**
+   * Saves grants. A tool in `always` runs without asking first. Without `always`, a grant that
+   * already exists with the same definition keeps its choice, and any other grant asks first.
+   */
+  private saveGrants(personId: string, agentId: string, id: string, tools: Tool[], always?: ReadonlySet<string>): void {
+    const insert = this.store.db.query(`INSERT INTO mcp_grants (person_id, agent_id, connection_id, tool_name, fingerprint, always_allow)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (person_id, agent_id, connection_id, tool_name)
+      DO UPDATE SET always_allow = CASE WHEN ?7 THEN excluded.always_allow
+                                        WHEN fingerprint = excluded.fingerprint THEN always_allow ELSE 0 END,
+                    fingerprint = excluded.fingerprint`);
+    for (const tool of tools) {
+      insert.run(personId, agentId, id, tool.name, tool.fingerprint, always?.has(tool.name) ? 1 : 0, always ? 1 : 0);
+    }
   }
 
   private changed(personId: string): void {

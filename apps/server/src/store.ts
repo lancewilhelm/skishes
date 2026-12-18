@@ -22,6 +22,7 @@ import {
   type CompactionSettings,
   type TitleSettings,
   type ApprovalDetailRow,
+  type ApprovalAlwaysOption,
   type ApprovalFile,
   type SkillScan,
   type Attachment,
@@ -60,7 +61,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 43;
+export const SCHEMA_VERSION = 44;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -560,6 +561,7 @@ export class Store {
     if (version < 41) this.migrateToV41();
     if (version < 42) this.migrateToV42();
     if (version < 43) this.migrateToV43();
+    if (version < 44) this.migrateToV44();
   }
 
   /**
@@ -567,6 +569,15 @@ export class Store {
    * turn. The sidebar orders the agents by it, so that starting a scheduled run or adding a card
    * does not move an agent. Existing threads take it from their messages.
    */
+  /** Lets the person allow an MCP tool for an agent without a card for each call. */
+  private migrateToV44(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('mcp_grants') WHERE name = 'always_allow'").get();
+      if (!column) this.db.run("ALTER TABLE mcp_grants ADD COLUMN always_allow INTEGER NOT NULL DEFAULT 0");
+      this.db.run("PRAGMA user_version = 44");
+    })();
+  }
+
   private migrateToV43(): void {
     this.db.transaction(() => {
       const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'active_at'").get();
@@ -4223,6 +4234,7 @@ function toPendingRequest(row: PendingRequestRow): StoredPendingRequest {
     ...(typeof payload.expiresAt === "number" ? { expiresAt: payload.expiresAt } : {}),
     ...(Array.isArray(payload.files) ? { files: payload.files as ApprovalFile[] } : {}),
     ...(typeof payload.scan === "object" && payload.scan !== null ? { scan: payload.scan as SkillScan } : {}),
+    ...(Array.isArray(payload.always) ? { always: payload.always as ApprovalAlwaysOption[] } : {}),
   };
 }
 

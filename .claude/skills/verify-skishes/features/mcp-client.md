@@ -112,6 +112,18 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
     `SERVICE_KEY=[hidden]` under **Error output**, and `home/people/default/mcp/<id>/` holds the
     two files. Grant `whoami` and call it: the reply says `The key is [hidden].`, and the page
     text never contains the key.
+16. **Tools that run without asking.** Add `apps/server/test/fixtures/mcp-stdio-server.ts` the
+    same way (folder `stdio-mcp`, no variables), and propose `pid` and `sign_up` with
+    `mcp_grant_tools`. The grant card has **Always allow** with an info icon (`What "Always
+    allow" allows`), whose popup shows the description on hover or tap. Approve normally, then
+    call `pid`. The call card has **Always allow** and **Allow all Stdio tools**, each with its
+    own info popup. Click **Always allow**, then call `pid` again: the reply comes with no card. In the Skish's settings, **MCP tools** shows **Run
+    without asking** checked under `pid`. Clearing it and **Run both without asking** change
+    `GET /api/agents/default/mcp`'s `alwaysAllowed`. For memory, run a scheduled task whose prompt
+    ends with `fake memory {...}`, open **Memory** from the Skish's settings, check the info
+    popup beside **Always allow** on the proposal, and click **Always allow**. **Save memory without asking** is
+    now checked, `agent.json` has `"autoSave": true`, and the next run saves the entry with no
+    proposal.
 
 Routing through `load_tools` needs a model that loads tools, so the fake cannot show it. In
 real mode, grant tools from two connections and check that the request lists one

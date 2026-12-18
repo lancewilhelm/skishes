@@ -7,6 +7,7 @@ import {
   submitSecretRequest,
 } from "../store.ts";
 import { answerText } from "../question-dock.ts";
+import { AlwaysAllowButton } from "./AlwaysAllowButton.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
 
@@ -28,10 +29,11 @@ export function PendingRequestCard({ request }: { request: PendingRequest }) {
 function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { kind: "approval" }> }) {
   const [busy, setBusy] = useState(false);
   const dangerous = request.scan?.verdict === "dangerous";
+  const always = request.always ?? [];
 
-  const decide = async (approved: boolean) => {
+  const decide = async (approved: boolean, alwaysId?: string) => {
     setBusy(true);
-    if (approved) await approvePendingRequest(request);
+    if (approved) await approvePendingRequest(request, alwaysId);
     else await rejectPendingRequest(request);
     setBusy(false);
   };
@@ -90,6 +92,9 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
           <Icon name="check" size={13} />
           {request.link ? "Done" : dangerous ? "Approve anyway" : "Approve"}
         </button>
+        {always.map((option) => (
+          <AlwaysAllowButton key={option.id} option={option} busy={busy} onChoose={(id) => void decide(true, id)} />
+        ))}
         <button type="button" className="button proposal-btn" disabled={busy} onClick={() => void decide(false)}>
           {request.link ? "Decline" : "Reject"}
         </button>

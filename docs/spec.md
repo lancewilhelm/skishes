@@ -228,7 +228,8 @@ connection before saving it to the person's account.
 
 The person grants individual tools to each agent. Agents can propose grants in a
 direct chat. Skishes waits for the person to approve the grant and each subsequent tool
-call. Both the host and person settings apply before discovery and each call.
+call, unless the person allowed that tool to run without asking (MCP client slice 9).
+Both the host and person settings apply before discovery and each call.
 Pausing access preserves that person's connections and grants. A refresh revokes
 grants for tools that were removed or whose definitions changed.
 
@@ -2096,8 +2097,8 @@ Goal: a person can connect most MCP servers in common use, including hosted serv
 use OAuth, servers on the host or the local network, servers that run as a command, and
 servers that still use the 2024 HTTP+SSE transport. Each slice keeps the current rules:
 the host owner and the person both turn MCP on, the person grants each tool to each agent,
-the person approves each call, and credentials never reach the model, an agent's workspace,
-or a command's environment other than the server's own.
+the person approves each call or allows a tool to run without asking, and credentials never
+reach the model, an agent's workspace, or a command's environment other than the server's own.
 
 1. **OAuth sign-in.** Done. When a server answers with an OAuth challenge, Skishes signs in with
    the official SDK's flow: protected-resource and authorization-server discovery, dynamic
@@ -2206,6 +2207,26 @@ or a command's environment other than the server's own.
      agent adds it again, which drops the server's saved state, such as a refresh token. An
      update would show the changed files on a new card and keep the variables and the
      folder's other files.
+9. **Tools that run without asking.** Done. The person can let an agent call a granted tool
+   without a card for each call. The flag lives on the grant (`mcp_grants.always_allow`), so
+   it belongs to one agent, one connection, and one tool definition.
+   - **Each choice says what it allows, without taking over the card.** A call card has
+     **Always allow** (this tool) and, when the agent has other granted tools on the connection
+     that still ask, **Allow all <server> tools**. The grant card has **Always allow** for the
+     tools that it grants. An info icon beside each button shows its description in a popup on
+     hover, keyboard focus, or tap: the tool runs with any arguments that the agent chooses, and
+     what still asks. The popup keeps the conversation short, because these cards appear for
+     every call until the person chooses.
+   - **What still asks.** A changed tool loses its grant, as before. After a call whose
+     outcome is unknown, the next call of that tool in the conversation shows a card, with no
+     always options. Allowing a whole server covers the tools that were granted when the card
+     opened, and only with the definitions that they had then.
+   - **Where it shows.** Each granted tool in the agent's **Tools** tab has **Run without
+     asking**, and each connection has a link for all of its granted tools. Saving grants there
+     keeps each tool's choice unless the request changes it. The step for an allowed call says
+     that the agent ran it without asking.
+   - **What does not change.** MCP calls still run only in the person's own chats, a server's
+     requests for input still show their cards, and a tool's `readOnlyHint` never allows it.
 
 Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 

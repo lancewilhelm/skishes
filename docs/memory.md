@@ -132,6 +132,13 @@ message, so a natural question such as "what degree did I graduate with" found n
    [Approvals and scheduled results](agents.md#approvals-and-scheduled-results). Skishes enforces
    this in the tool, based on the run and the conversation's history, not on the model's
    judgment. See [Outside content](#outside-content).
+   A person who would rather not review these can turn on **Save memory without asking** in an
+   agent's **Memory** section, or choose **Always allow** on one of its proposal cards. That
+   agent then saves all three kinds of change at once. The switch and the card say what this
+   allows: a change that repeats an email or a web page could plant a false fact or an
+   instruction, and an About you change reaches all of the person's agents. The injection scan
+   still refuses entries that look like instructions. Only the person can turn it on. An agent's
+   own profile tools refuse it.
 4. **People edit directly** in the web app, or with `skishes memory`. **About you** on the **You** page
    lists the shared block, with who saved each entry ("Added by you" or "Saved by Coach"), its
    limit, and the proposals from any agent that would change it. Each agent's **Memory** section
