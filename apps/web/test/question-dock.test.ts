@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Activity, QuestionItem } from "@skishes/protocol";
-import { advance, answerText, buildAnswers, canAdvance, goTo, initialDock, isAnswered, splitAroundQuestions, toggleOption } from "../src/question-dock.ts";
+import { advance, answerText, buildAnswers, canAdvance, goTo, initialDock, isAnswered, splitAroundQuestions, splitAroundText, toggleOption } from "../src/question-dock.ts";
 
 const QUESTIONS: QuestionItem[] = [
   { id: "q1", header: "Restaurant", question: "Where?", multiSelect: false, options: [{ label: "Lucia's" }, { label: "Kin Thai" }] },
@@ -90,5 +90,17 @@ describe("splitAroundQuestions", () => {
     expect(splitAroundQuestions(steps, [])).toEqual([{ kind: "steps", activities: steps }]);
     expect(splitAroundQuestions(steps, [{ createdAt: 25 }]).map((segment) => segment.kind)).toEqual(["steps", "answers"]);
     expect(splitAroundQuestions([], [{ createdAt: 5 }]).map((segment) => segment.kind)).toEqual(["answers"]);
+  });
+});
+
+describe("splitAroundText", () => {
+  test("puts answered requests before the text, and waiting or later ones after it", () => {
+    const approved = { id: "approved", status: "approved", createdAt: 10 };
+    const submitted = { id: "submitted", status: "submitted", createdAt: 20 };
+    const waiting = { id: "waiting", status: "pending", createdAt: 30 };
+    const late = { id: "late", status: "approved", createdAt: 50 };
+    expect(splitAroundText([approved, submitted, waiting, late], 40)).toEqual({ before: [approved, submitted], after: [waiting, late] });
+    // While the answer streams, its answered requests already come before the text.
+    expect(splitAroundText([approved, waiting], undefined)).toEqual({ before: [approved], after: [waiting] });
   });
 });
