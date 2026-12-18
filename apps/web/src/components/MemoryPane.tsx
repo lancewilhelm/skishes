@@ -20,7 +20,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { MemoryProposalCard } from "./MemoryProposals.tsx";
+import { MemoryProposalCard, memoryAutoSaveDescription } from "./MemoryProposals.tsx";
 
 export interface MemoryBlockInfo {
   id: MemoryBlock;
@@ -142,6 +142,8 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
         entries={snapshot ? snapshot.active.filter((e) => e.block === "notes") : []}
         onAdd={(text) => addMemory(agent.id, "notes", text)}
       />
+
+      <MemoryAutoSave agent={agent} />
 
       <details className="access memory-limits">
         <summary>Limits and reminders</summary>
@@ -374,5 +376,32 @@ function MemoryEntryRow({ entry, showSource }: { entry: MemoryEntry; showSource:
         </>
       )}
     </li>
+  );
+}
+
+/** The person's choice to let this agent save memory without a proposal card for each change. */
+function MemoryAutoSave({ agent }: { agent: AgentSummary }) {
+  const [saving, setSaving] = useState(false);
+  return (
+    <section className="memory-section memory-auto-save">
+      <label className="integration-check">
+        <input
+          type="checkbox"
+          checked={agent.memory.autoSave}
+          disabled={saving}
+          onChange={async (event) => {
+            setSaving(true);
+            await saveAgentMemorySettings(agent.id, { autoSave: event.target.checked });
+            setSaving(false);
+          }}
+        />
+        <span>
+          <span className="integration-service-name">Save memory without asking</span>
+          <span className="tool-card-desc">
+            {memoryAutoSaveDescription(agent.name, true)}
+          </span>
+        </span>
+      </label>
+    </section>
   );
 }

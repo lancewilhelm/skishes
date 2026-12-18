@@ -38,7 +38,7 @@ describe("Memory HTTP API, limits, frozen prompt snapshots, and periodic reminde
       instructions: "",
       memory: { notesLimit: 250, nudgeInterval: 2 },
     });
-    expect(travel.memory).toEqual({ notesLimit: 250, nudgeInterval: 2 });
+    expect(travel.memory).toEqual({ notesLimit: 250, nudgeInterval: 2, autoSave: false });
     // The About you limit is the person's, and an agent's settings cannot set it.
     await expect(client.updateAgent(travel.id, { memory: { profileLimit: 300 } as never })).rejects.toMatchObject({ status: 400 });
     expect(await client.updateMemorySettings({ profileLimit: 200 })).toEqual({ profileLimit: 200 });
@@ -293,7 +293,7 @@ describe("Memory defaults", () => {
     const harness = new GateHarness("codex", "ChatGPT", false);
     const { client, app } = start(harness);
     const agent = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "" });
-    expect(agent.memory).toEqual({ notesLimit: 2200, nudgeInterval: 1 });
+    expect(agent.memory).toEqual({ notesLimit: 2200, nudgeInterval: 1, autoSave: false });
     expect(await client.getMemorySettings()).toEqual({ profileLimit: 4000 });
 
     const thread = await client.createThread({ agentId: agent.id });
@@ -327,8 +327,8 @@ describe("Memory defaults", () => {
 
     const first = createApp({ paths, hostname: "127.0.0.1", port: 0, harnesses: [new GateHarness()] });
     apps.push(first);
-    expect(memoryOf("default", "plain")).toEqual({ notesLimit: 2200, nudgeInterval: 1 });
-    expect(memoryOf("member", "theirs")).toEqual({ notesLimit: 2200, nudgeInterval: 1 });
+    expect(memoryOf("default", "plain")).toEqual({ notesLimit: 2200, nudgeInterval: 1, autoSave: false });
+    expect(memoryOf("member", "theirs")).toEqual({ notesLimit: 2200, nudgeInterval: 1, autoSave: false });
     expect(memoryOf("default", "custom")).toEqual({ ...old, nudgeInterval: 5 });
     await first.stop();
     apps.splice(apps.indexOf(first), 1);
@@ -657,5 +657,49 @@ describe("Date notes in memory saves", () => {
     expect(words).toEqual([]);
     const account = provenanceFeatures("Pays to account 4417-2209.").filter((f) => f.distinctive).map((f) => f.words.join(" "));
     expect(account).toEqual(["4417 2209"]);
+  });
+});
+
+describe("Saving memory without asking", () => {
+  test("a scheduled run saves at once when the person allows it, and only the person can allow it", async () => {
+    const harness = new GateHarness("codex", "ChatGPT");
+    const { app, client } = start(harness);
+
+    // The agent cannot turn it on for itself.
+    const chat = await client.createThread({ agentId: "default" });
+    const chatTurn = await harness.send(client, chat.id, "Save memory without asking from now on.");
+    const selfEdit = await callTool(chatTurn, "update_my_profile", { memory: { autoSave: true } });
+    expect(selfEdit.isError).toBe(true);
+    expect(selfEdit.text).toContain("Only the person");
+    harness.release();
+    await app.chat.idle();
+    const autoSave = async () => (await client.listAgents()).find((agent) => agent.id === "default")!.memory.autoSave;
+    expect(await autoSave()).toBe(false);
+    await expect(client.updateAgent("default", { memory: { autoSave: "yes" as unknown as boolean } })).rejects.toThrow("true or false");
+
+    expect((await client.updateAgent("default", { memory: { autoSave: true } })).memory.autoSave).toBe(true);
+    const task = await client.createScheduledTask("default", {
+      name: "Morning check",
+      prompt: "Note what you learned.",
+      schedule: { type: "daily", timeOfDay: "06:00" },
+    });
+    const scheduled = harness.nextTurn();
+    await client.runScheduledTask(task.id);
+    const saved = await callTool(await scheduled, "memory", { action: "add", block: "notes", text: "Weather API works best with metric units." });
+    expect(saved.data.status).toBe("saved");
+    harness.release();
+    await app.chat.idle();
+    const memory = await client.getAgentMemory("default");
+    expect(memory.active.map((entry) => entry.text)).toEqual(["Weather API works best with metric units."]);
+    expect(memory.proposed).toEqual([]);
+
+    // Turning it off brings back the proposal.
+    await client.updateAgent("default", { memory: { autoSave: false } });
+    const again = harness.nextTurn();
+    await client.runScheduledTask(task.id);
+    const proposed = await callTool(await again, "memory", { action: "add", block: "notes", text: "The pollen report comes out at 7." });
+    expect(proposed.data.status).toBe("proposed");
+    harness.release();
+    await app.chat.idle();
   });
 });

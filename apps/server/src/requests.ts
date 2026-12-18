@@ -1,4 +1,5 @@
 import type {
+  ApprovalAlwaysOption,
   ApprovalDetailRow,
   ApprovalFile,
   PendingRequest,
@@ -17,6 +18,8 @@ export interface ApprovalDecision {
   /** "expired" means that nobody answered an approval in a scheduled run in time. */
   decision: "approved" | "rejected" | "cancelled" | "expired";
   note?: string | null;
+  /** With "approved", the `always` option that the person chose, if any. */
+  always?: string;
 }
 
 /** The time source for approval expiry. Tests pass a fake one instead of waiting. */
@@ -124,6 +127,8 @@ export class PendingRequestService {
       /** Files that approving installs, which the card shows for the person to read. */
       files?: ApprovalFile[];
       scan?: SkillScan;
+      /** Ways to approve and stop being asked. The caller acts on the one that the person chose. */
+      always?: ApprovalAlwaysOption[];
     },
   ): Promise<ApprovalDecision> {
     run.signal?.throwIfAborted();
@@ -156,6 +161,7 @@ export class PendingRequestService {
         ...(expiry ? { expiresAt: expiry.at } : {}),
         ...(input.files ? { files: input.files } : {}),
         ...(input.scan ? { scan: input.scan } : {}),
+        ...(input.always?.length ? { always: input.always } : {}),
       },
       createdAt: now,
     });
@@ -382,8 +388,8 @@ export class PendingRequestService {
   }
 
   /** Approves a pending approval request and resumes the waiting tool call. */
-  approve(id: string, note?: string, personId = DEFAULT_PERSON_ID): PendingRequest {
-    return this.decide(id, "approved", note, personId);
+  approve(id: string, note?: string, personId = DEFAULT_PERSON_ID, always?: string): PendingRequest {
+    return this.decide(id, "approved", note, personId, always);
   }
 
   /** Rejects a pending approval request and notifies the waiting tool call. */
@@ -391,14 +397,16 @@ export class PendingRequestService {
     return this.decide(id, "rejected", note, personId);
   }
 
-  private decide(id: string, decision: "approved" | "rejected", note: string | undefined, personId: string): PendingRequest {
+  private decide(id: string, decision: "approved" | "rejected", note: string | undefined, personId: string, always?: string): PendingRequest {
     const req = this.requirePending(id, "approval", personId);
+    const option = always === undefined ? undefined : req.kind === "approval" ? req.always?.find((item) => item.id === always) : undefined;
+    if (always !== undefined && !option) throw new ChatError(400, "That request has no such option.");
     const cleanNote = note?.trim() || null;
     const updated = this.store.resolvePendingRequest(id, {
       status: decision,
-      resolutionNote: cleanNote,
+      resolutionNote: cleanNote ?? (option ? option.label : null),
     })!;
-    this.finishWaiter(id, { decision, note: cleanNote } satisfies ApprovalDecision);
+    this.finishWaiter(id, { decision, note: cleanNote, ...(option ? { always: option.id } : {}) } satisfies ApprovalDecision);
     this.publishChange(req.personId, req.threadId, req.agentId, [updated]);
     return publicPendingRequest(updated);
   }

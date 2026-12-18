@@ -1,6 +1,7 @@
 import { memoryBlockLabel, type MemoryEntry } from "@skishes/protocol";
 import { useState } from "react";
-import { approveMemoryProposal, rejectMemoryProposal } from "../store.ts";
+import { approveMemoryProposal, rejectMemoryProposal, saveAgentMemorySettings, useStore } from "../store.ts";
+import { AlwaysAllowButton } from "./AlwaysAllowButton.tsx";
 import { Icon } from "./Icon.tsx";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -20,6 +21,7 @@ export function MemoryProposalCard({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(proposal.text);
   const [busy, setBusy] = useState(false);
+  const agentName = useStore((s) => s.agents.find((agent) => agent.id === proposal.agentId)?.name ?? null);
 
   const sourceThreadId =
     proposal.source.kind === "schedule" || proposal.source.kind === "thread" ? proposal.source.threadId : null;
@@ -29,6 +31,14 @@ export function MemoryProposalCard({
     const ok = await approveMemoryProposal(proposal, editing ? { text: draft } : undefined);
     setBusy(false);
     if (ok) setEditing(false);
+  };
+
+  /** Approves this proposal, then lets its agent save memory without asking from now on. */
+  const approveAlways = async () => {
+    setBusy(true);
+    const ok = await approveMemoryProposal(proposal, editing ? { text: draft } : undefined);
+    if (ok) await saveAgentMemorySettings(proposal.agentId, { autoSave: true });
+    setBusy(false);
   };
 
   const reject = async () => {
@@ -117,10 +127,26 @@ export function MemoryProposalCard({
               Edit
             </button>
           ))}
+        {agentName && (
+          <AlwaysAllowButton
+            option={{ id: "memory", label: "Always allow", description: memoryAutoSaveDescription(agentName) }}
+            busy={busy || (editing && !draft.trim())}
+            onChoose={() => void approveAlways()}
+          />
+        )}
         <button type="button" className="button proposal-btn" disabled={busy} onClick={() => void reject()}>
           Reject
         </button>
       </div>
     </article>
   );
+}
+
+/** What letting an agent save memory without asking means, shown on the card and in its Memory settings. */
+export function memoryAutoSaveDescription(agentName: string, inSettings = false): string {
+  return `${agentName} saves, changes, and removes memory at once instead of asking you first. ` +
+    "That includes changes from scheduled runs, from conversations that another Skish started, and changes that repeat " +
+    "an email, a web page, or other outside content, which could plant a false fact or an instruction. " +
+    "Changes to About you reach all of your Skishes. Skishes still refuses entries that look like injected instructions." +
+    (inSettings ? "" : ` You can read and delete every entry, and turn this off, in ${agentName}'s Memory settings.`);
 }

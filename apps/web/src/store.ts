@@ -990,8 +990,9 @@ export function saveMcpPersonAccess(personId: string, enabled: boolean): Promise
   return changeMcp(() => api.setMcpPersonEnabled(personId, enabled), loadPeople);
 }
 
-export function saveMcpGrants(agentId: string, connectionId: string, tools: string[]): Promise<string | null> {
-  return changeMcp(() => api.setMcpGrants(agentId, connectionId, tools), () => loadMcpGrants(agentId));
+/** Without `alwaysAllowed`, the tools that stay granted keep whether they ask first. */
+export function saveMcpGrants(agentId: string, connectionId: string, tools: string[], alwaysAllowed?: string[]): Promise<string | null> {
+  return changeMcp(() => api.setMcpGrants(agentId, connectionId, tools, alwaysAllowed), () => loadMcpGrants(agentId));
 }
 
 export function saveGoogleCredentials(input: SaveGoogleCredentialsRequest): Promise<boolean> {
@@ -1120,8 +1121,9 @@ function answerRequest(answer: () => Promise<PendingRequest>): Promise<boolean> 
   return attempt(async () => storeRequest(await answer()));
 }
 
-export function approvePendingRequest(req: PendingRequest, note?: string): Promise<boolean> {
-  return answerRequest(() => api.approvePendingRequest(req.id, note ? { note } : undefined));
+/** Approves a request. `always` is the ID of one of its options for not asking again. */
+export function approvePendingRequest(req: PendingRequest, always?: string): Promise<boolean> {
+  return answerRequest(() => api.approvePendingRequest(req.id, always ? { always } : undefined));
 }
 
 export function rejectPendingRequest(req: PendingRequest, note?: string): Promise<boolean> {

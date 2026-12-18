@@ -477,9 +477,11 @@ export class MemoryService implements MemoryBackend {
     }
 
     // Scheduled runs, inter-agent delegated runs, and changes that seem to come from outside
-    // content create proposals for review rather than mutating memory silently.
-    const outside = run.trigger === "chat" ? this.outsideProvenance(run, input.action, text) : null;
-    if (run.trigger === "schedule" || run.trigger === "agent" || outside) {
+    // content create proposals for review rather than mutating memory silently, unless the
+    // person chose to let this agent save memory without asking.
+    const autoSave = this.memorySettings(run.agentId, run.personId).autoSave;
+    const outside = run.trigger === "chat" && !autoSave ? this.outsideProvenance(run, input.action, text) : null;
+    if (!autoSave && (run.trigger === "schedule" || run.trigger === "agent" || outside)) {
       const source: MemorySource =
         run.trigger === "schedule"
           ? {

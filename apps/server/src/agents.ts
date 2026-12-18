@@ -830,7 +830,7 @@ function parseMemorySettings(id: string, raw: unknown): AgentMemorySettings {
     throw new AgentConfigError(id, '"memory" must be a JSON object.');
   }
   const value = raw as Record<string, unknown>;
-  const check = (key: keyof AgentMemorySettings, min: number, max: number): number => {
+  const check = (key: "notesLimit" | "nudgeInterval", min: number, max: number): number => {
     const v = value[key];
     if (v === undefined) return DEFAULT_MEMORY_SETTINGS[key];
     if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
@@ -841,9 +841,12 @@ function parseMemorySettings(id: string, raw: unknown): AgentMemorySettings {
   // The reminder interval is checked first, so its error wins when several fields are wrong.
   // An older "profileLimit" is left alone: the About you limit belongs to the person now.
   const nudgeInterval = check("nudgeInterval", 0, MAX_NUDGE_INTERVAL);
+  const autoSave = value.autoSave ?? DEFAULT_MEMORY_SETTINGS.autoSave;
+  if (typeof autoSave !== "boolean") throw new AgentConfigError(id, '"memory.autoSave" must be true or false.');
   return {
     notesLimit: check("notesLimit", MIN_MEMORY_LIMIT, MAX_MEMORY_LIMIT),
     nudgeInterval,
+    autoSave,
   };
 }
 
@@ -855,7 +858,9 @@ function normalizeMemoryEdit(
   const next: AgentMemorySettings = {
     notesLimit: patch.notesLimit ?? base.notesLimit,
     nudgeInterval: patch.nudgeInterval ?? base.nudgeInterval,
+    autoSave: patch.autoSave ?? base.autoSave,
   };
+  if (typeof next.autoSave !== "boolean") throw new AgentInputError("Save memory without asking must be true or false.");
   const check = (value: number, label: string, min: number, max: number, unit: string) => {
     if (!Number.isInteger(value) || value < min || value > max) {
       throw new AgentInputError(`${label} must be between ${min} and ${max} ${unit}.`);

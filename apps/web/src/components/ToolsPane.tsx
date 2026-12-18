@@ -22,6 +22,7 @@ import {
   useIntegrations,
   useMcpGrants,
   useMcpSettings,
+  useStore,
 } from "../store.ts";
 
 import { ComputerPermission } from "./AgentComputer.tsx";
@@ -260,6 +261,7 @@ function TaskPreauthorizationChoices({ agent }: { agent: AgentSummary }) {
 function McpToolAccess({ agentId }: { agentId: string }) {
   const settings = useMcpSettings();
   const grants = useMcpGrants(agentId);
+  const agentName = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "This Skish");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -273,10 +275,10 @@ function McpToolAccess({ agentId }: { agentId: string }) {
   const canUseMcp = settings.hostEnabled && settings.personEnabled;
   if (!canUseMcp && settings.connections.length === 0) return null;
 
-  async function changeGrant(connectionId: string, tools: string[]) {
+  async function changeGrant(connectionId: string, tools: string[], alwaysAllowed?: string[]) {
     setSaving(true);
     setError(null);
-    setError(await saveMcpGrants(agentId, connectionId, tools));
+    setError(await saveMcpGrants(agentId, connectionId, tools, alwaysAllowed));
     setSaving(false);
   }
 
@@ -286,7 +288,7 @@ function McpToolAccess({ agentId }: { agentId: string }) {
         <h3 className="tools-section-title">MCP tools</h3>
         {canUseMcp ? (
           <p className="tasks-intro">
-            {settings.connections.length > 0 ? "Skishes asks before calling these tools in chat." : (
+            {settings.connections.length > 0 ? "Skishes asks before each call in chat, unless you allow a tool to run without asking." : (
               <>
                 Connect a server in{" "}
                 <button type="button" className="link" onClick={() => openSettings({ section: "mcp" })}>
@@ -306,32 +308,71 @@ function McpToolAccess({ agentId }: { agentId: string }) {
       {settings.connections.length > 0 && (
         <div className="tool-list">
           {settings.connections.map((connection) => {
-            const selected = grants?.find((grant) => grant.connectionId === connection.id)?.tools ?? [];
+            const grant = grants?.find((item) => item.connectionId === connection.id);
+            const selected = grant?.tools ?? [];
+            const always = grant?.alwaysAllowed ?? [];
+            const disabled = !canUseMcp || !grants || saving;
             return (
               <article key={connection.id} className="tool-card">
                 <div className="tool-card-title">
                   <h4 className="mcp-wrap">{connection.name}</h4>
                 </div>
+                {selected.length > 0 && (
+                  <p className="tool-card-desc">
+                    {always.length > 0
+                      ? `${agentName} runs ${always.length === selected.length ? "every granted tool here" : `${always.length} of ${selected.length} granted tools here`} in your chats without asking, with any arguments that it chooses, including tools that change things. Skishes asks again for a tool that ${connection.name} changes.`
+                      : `${agentName} asks before each call. Run without asking lets a tool run in your chats with any arguments that ${agentName} chooses, including tools that change things.`}{" "}
+                    {always.length < selected.length && (
+                      <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, selected)}>
+                        Run {selected.length === 2 ? "both" : `all ${selected.length}`} without asking
+                      </button>
+                    )}
+                    {always.length > 0 && always.length === selected.length && (
+                      <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, [])}>
+                        Ask before each call
+                      </button>
+                    )}
+                  </p>
+                )}
                 {connection.tools.length === 0 && <p className="tool-card-desc">This server has no tools available.</p>}
                 {connection.tools.map((tool) => (
-                  <label key={tool.name} className="integration-check mcp-tool-check">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(tool.name)}
-                      disabled={!canUseMcp || !grants || saving}
-                      aria-label={`Allow ${tool.name} from ${connection.name}`}
-                      onChange={(event) => {
-                        const next = event.target.checked
-                          ? [...selected, tool.name]
-                          : selected.filter((name) => name !== tool.name);
-                        void changeGrant(connection.id, next);
-                      }}
-                    />
-                    <span className="mcp-wrap">
-                      <span className="integration-service-name">{tool.name}</span>
-                      {tool.description && <span className="tool-card-desc mcp-tool-description">{tool.description}</span>}
-                    </span>
-                  </label>
+                  <div key={tool.name} className="mcp-tool-row">
+                    <label className="integration-check mcp-tool-check">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(tool.name)}
+                        disabled={disabled}
+                        aria-label={`Allow ${tool.name} from ${connection.name}`}
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...selected, tool.name]
+                            : selected.filter((name) => name !== tool.name);
+                          void changeGrant(connection.id, next);
+                        }}
+                      />
+                      <span className="mcp-wrap">
+                        <span className="integration-service-name">{tool.name}</span>
+                        {tool.description && <span className="tool-card-desc mcp-tool-description">{tool.description}</span>}
+                      </span>
+                    </label>
+                    {selected.includes(tool.name) && (
+                      <label className="integration-check mcp-tool-always">
+                        <input
+                          type="checkbox"
+                          checked={always.includes(tool.name)}
+                          disabled={disabled}
+                          aria-label={`Run ${tool.name} from ${connection.name} without asking`}
+                          onChange={(event) => {
+                            const next = event.target.checked
+                              ? [...always, tool.name]
+                              : always.filter((name) => name !== tool.name);
+                            void changeGrant(connection.id, selected, next);
+                          }}
+                        />
+                        <span>Run without asking</span>
+                      </label>
+                    )}
+                  </div>
                 ))}
               </article>
             );

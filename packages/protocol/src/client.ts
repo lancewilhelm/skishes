@@ -696,8 +696,10 @@ export class SkishesClient {
     return this.request("GET", `/api/agents/${encodeURIComponent(agentId)}/mcp`);
   }
 
-  setMcpGrants(agentId: string, connectionId: string, tools: string[]): Promise<McpGrant[]> {
-    return this.request("PUT", `/api/agents/${encodeURIComponent(agentId)}/mcp/${encodeURIComponent(connectionId)}`, { tools });
+  /** Without `alwaysAllowed`, the tools that stay granted keep whether they ask first. */
+  setMcpGrants(agentId: string, connectionId: string, tools: string[], alwaysAllowed?: string[]): Promise<McpGrant[]> {
+    return this.request("PUT", `/api/agents/${encodeURIComponent(agentId)}/mcp/${encodeURIComponent(connectionId)}`,
+      alwaysAllowed ? { tools, alwaysAllowed } : { tools });
   }
 
   // The Google routes keep their /gmail/ paths, because live installs registered the callback URL.
