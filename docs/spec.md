@@ -2040,7 +2040,9 @@ Skishes uses `uv` to install a locked Python environment and download the models
 data folder. Both voice models share Parakeet for transcription, which runs on the CPU. Setup
 continues if the owner closes Settings. Skishes reports that a voice model is ready after a
 local test of transcription and playback. The owner can retry a failed setup. One installation
-serves the household. Skishes changes the playback device after the new setup passes.
+serves the household. Skishes changes the playback device after the new setup passes. When an
+update changes a speech process, Skishes sets up each voice model that was ready again at startup.
+It downloads only if the files on the host do not pass the test.
 
 **Uninstall** stops a voice model and deletes its files. Uninstalling the last one also deletes
 Parakeet and the rest of the speech folder. Agents keep the voice that they had. Until that

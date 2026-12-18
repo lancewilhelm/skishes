@@ -354,9 +354,11 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
    select the arrow button (**Open transcript**) in its top-right corner to read the call. From there, **Continue in chat**
    takes you to the message box.
 
-When an update to Skishes changes the speech worker, such as adding voices, **Settings →
-Host features** asks the host owner to run setup again. Calls do not work until then. Skishes
-reuses the files that it already downloaded and fetches only what is new.
+When an update to Skishes changes the speech worker, such as adding voices, Skishes runs setup
+again by itself when it starts, for each voice model that was ready before. It first tests the
+new worker with the files that it already has, and downloads only if that fails. Calls wait until
+setup finishes, unless another voice model is ready. If setup fails, **Settings → Host
+features** shows why and offers **Retry setup**.
 
 To remove a voice model, select **Uninstall** under it in **Settings → Host features**. Skishes
 stops it and deletes its files. Uninstalling the last one deletes the whole `speech/` folder.
