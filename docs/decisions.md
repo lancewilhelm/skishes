@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-17. Set up speech again by itself after an update
+
+**When an update changes a speech process, Skishes sets up each voice model that was ready before
+again at startup. The host owner no longer has to select Run setup again.**
+
+- The Caramel-2 change below would otherwise stop voice calls on every host with Pocket TTS until
+  the owner noticed. Hosts that already took that update are repaired too.
+- Skishes first tests the new worker with the files on the host, which needs no network. It
+  downloads only if that test fails. This is the only speech download that Skishes starts by
+  itself, and only for a voice model that the owner installed. It uses the same addresses as the
+  owner's own setup.
+- A voice model that was never ready, or that the owner uninstalled, is left alone.
+
 ## 2026-12-17. Offer Caramel-2 as a second voice model, and uninstall either one
 
 **The host owner can install Caramel-2 next to Pocket TTS or instead of it, and can uninstall
@@ -30,7 +43,7 @@ either one. An agent's voice decides which model speaks.**
 - A speech process now stops after 10 minutes without use. Before, it held its memory until
   Skishes restarted, and Caramel holds several gigabytes of GPU memory.
 - The voice model's files live in their own folders, so that uninstalling one cannot break the
-  other. Hosts that already have Pocket TTS must run its setup again after this update.
+  other.
 
 ## 2026-12-17. A person can stop being asked for an MCP tool or for an agent's memory changes
 

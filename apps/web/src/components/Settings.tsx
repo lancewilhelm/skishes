@@ -1078,7 +1078,7 @@ function SpeechEngineCard({ engine, setup: { device, devices, onDisk, setup }, c
   } else if (setup?.state === "failed") status = setup.reason;
   else if (device) status = `Ready. Playback uses the ${DEVICE_NAMES[device]}.`;
   else if (!devices.length) status = "This host cannot run it. It needs a Mac with Apple Silicon, or Linux on x86-64 with an NVIDIA GPU.";
-  else if (onDisk) status = "Setup did not finish, or it is from an older version of Skishes. Run setup again to use it.";
+  else if (onDisk) status = "Setup did not finish. Run setup again to use it.";
 
   return (
     <section className="speech-engine" aria-label={name}>

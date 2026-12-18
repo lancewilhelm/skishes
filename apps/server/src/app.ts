@@ -475,6 +475,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   });
   serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
   hostLock.setUrl(server.url.href);
+  void speech.refresh();
   return {
     url: server.url,
     publicUrl,

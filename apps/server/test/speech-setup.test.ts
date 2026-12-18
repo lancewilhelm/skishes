@@ -22,14 +22,17 @@ function start() {
   const bin = join(home, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "uv"), `#!${process.execPath}
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const value = (name) => args[args.indexOf(name) + 1];
 const engine = value("--script").includes("caramel") ? "caramel-2" : "pocket-tts";
 const step = ["--download", "--check", "--ready-file"].find((name) => args.includes(name));
 appendFileSync(${JSON.stringify(join(home, "calls"))}, engine + " " + step + "\\n");
 if (existsSync(${JSON.stringify(join(home, "fail"))})) process.exit(1);
+const incomplete = ${JSON.stringify(join(home, "incomplete"))};
+if (step === "--check" && existsSync(incomplete)) process.exit(1);
 if (step === "--download") {
+  rmSync(incomplete, { force: true });
   for (const folder of ["parakeet", engine]) mkdirSync(value("--models") + "/" + folder, { recursive: true });
   mkdirSync(process.env.UV_CACHE_DIR, { recursive: true });
 }
@@ -110,6 +113,36 @@ test("stops a speech process after 10 minutes without use, and starts it again f
     next = await worker.endpoint("alba");
   }
   expect(starts()).toBe(2);
+});
+
+test("sets up a voice model again after an update, and downloads only when files are missing", async () => {
+  const { worker, home, speech, calls } = start();
+  // A host that never set up speech is left alone.
+  await worker.refresh();
+  expect(existsSync(speech)).toBe(false);
+  await worker.install("pocket", "cpu");
+  await settled(worker);
+  await worker.refresh();
+  expect(calls()).toHaveLength(2);
+
+  async function update() {
+    writeFileSync(join(speech, "ready-cpu"), "older");
+    const updated = new SpeechWorker(home);
+    workers.push(updated);
+    const refreshed = updated.refresh();
+    await expect(updated.endpoint("alba")).rejects.toThrow("Skishes is setting up local speech");
+    await refreshed;
+    expect((await updated.status()).engines.pocket).toMatchObject({ device: "cpu", setup: null });
+    return calls();
+  }
+  expect((await update()).slice(2)).toEqual(["pocket-tts --check"]);
+  writeFileSync(join(home, "incomplete"), "");
+  expect((await update()).slice(3)).toEqual(["pocket-tts --check", "pocket-tts --download", "pocket-tts --check"]);
+
+  // Uninstalling stays final.
+  await worker.uninstall("pocket");
+  await worker.refresh();
+  expect(existsSync(speech)).toBe(false);
 });
 
 test("rejects a device that the host does not have", async () => {

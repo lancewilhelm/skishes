@@ -66,6 +66,12 @@ const IDLE_MS = 10 * 60_000;
 const RETIRE_MS = 80_000;
 const LOG_HINT = "See speech/setup.log in the Skishes data folder.";
 
+/**
+ * How a setup starts: with a download, with only a check of what is installed, or with a check
+ * that downloads if it fails.
+ */
+type SetupMode = "download" | "check" | "refresh";
+
 interface SpeechEndpoint {
   url: string;
   token: string;
@@ -114,9 +120,32 @@ export class SpeechWorker {
     const failed = this.setups.get(engine);
     if (!uv || (device === this.activeDevice(engine) && !failed)) return this.status();
 
-    const download = !this.isInstalled(engine, device) || failed?.device === device;
-    this.setups.set(engine, { state: "installing", device, step: download ? "download" : "verify" });
-    this.changing = this.installModels(uv, engine, device, download).catch(() => {
+    this.begin(uv, engine, device, !this.isInstalled(engine, device) || failed?.device === device ? "download" : "check");
+    return this.status();
+  }
+
+  /**
+   * Sets up each voice model again that worked before an update to Skishes changed its worker. It
+   * uses the files on this host when they are enough, and downloads only what is missing.
+   */
+  async refresh(): Promise<void> {
+    if (this.externalPort) return;
+    for (const engine of ENGINES) {
+      // Wait for a setup that the host owner started in the meantime.
+      while (this.changing) await this.changing;
+      const uv = findUv();
+      const saved = this.readMarker(engine, "device");
+      const device = this.devices(engine).find((id) => id === saved);
+      if (!uv || this.lifetime.signal.aborted) return;
+      if (!device || this.isInstalled(engine, device)) continue;
+      this.begin(uv, engine, device, "refresh");
+      await this.changing;
+    }
+  }
+
+  private begin(uv: string, engine: SpeechEngine, device: SpeechDevice, mode: SetupMode): void {
+    this.setups.set(engine, { state: "installing", device, step: mode === "download" ? "download" : "verify" });
+    this.changing = this.installModels(uv, engine, device, mode).catch(() => {
       const setup = this.setups.get(engine);
       const detail = setup?.state === "installing" && setup.step === "verify"
         ? "Speech failed its transcription and playback check."
@@ -125,7 +154,6 @@ export class SpeechWorker {
     }).finally(() => {
       this.changing = null;
     });
-    return this.status();
   }
 
   /** Stops an engine and deletes its files. The last engine to go takes the whole speech folder with it. */
@@ -156,6 +184,9 @@ export class SpeechWorker {
     const engine = [own, ...ENGINES].find((id) => this.activeDevice(id));
     const device = engine && this.activeDevice(engine);
     if (!engine || !device) {
+      if (Array.from(this.setups.values()).some((setup) => setup.state === "installing")) {
+        throw new ChatError(503, "Skishes is setting up local speech on this host. Try again in a few minutes.");
+      }
       throw new ChatError(503, "The host owner sets up local speech in Settings → Host features. Set it up before starting a call.");
     }
     const voice = engine === own ? wanted : speechVoices(engine)[0]![0];
@@ -268,17 +299,23 @@ export class SpeechWorker {
     renameSync(`${path}.tmp`, path);
   }
 
-  private async installModels(uv: string, engine: SpeechEngine, device: SpeechDevice, download: boolean): Promise<void> {
+  private async installModels(uv: string, engine: SpeechEngine, device: SpeechDevice, mode: SetupMode): Promise<void> {
     mkdirSync(this.path(engine), { recursive: true, mode: 0o700 });
     const { files, revision } = builds[engine][device]!;
-    if (download) {
+    const check = async () => await this.spawn(uv, engine, device, ["--check"], {}).exited === 0;
+    if (mode !== "check") {
       for (const [name, contents] of Object.entries(files)) await this.writeFile(engine, name, contents);
+    }
+    let passed = mode !== "download" && await check();
+    if (mode === "download" || (mode === "refresh" && !passed)) {
+      this.lifetime.signal.throwIfAborted();
+      this.setups.set(engine, { state: "installing", device, step: "download" });
       const installer = this.spawn(uv, engine, device, ["--download"], { download: true });
       if (await installer.exited !== 0) throw new Error("Speech installation failed.");
       this.setups.set(engine, { state: "installing", device, step: "verify" });
+      passed = await check();
     }
-    const check = this.spawn(uv, engine, device, ["--check"], {});
-    if (await check.exited !== 0) throw new Error("Speech check failed.");
+    if (!passed) throw new Error("Speech check failed.");
     await this.writeFile(engine, `ready-${device}`, revision);
     await this.writeFile(engine, "device", device);
     this.setups.delete(engine);
