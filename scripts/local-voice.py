@@ -10,9 +10,15 @@
 # url = "https://download.pytorch.org/whl/cpu"
 # explicit = true
 # ///
-"""Optional localhost speech process for Skishes Labs."""
+"""Optional localhost speech process for Skishes Labs.
+
+Parakeet transcribes. `Pocket` reads text aloud here, and local-voice-caramel.py passes its own
+engine to `main`.
+"""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import file_digest
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -22,6 +28,7 @@ from pathlib import Path
 import shutil
 import sys
 from threading import Lock, Thread
+import traceback
 from urllib.request import urlopen
 import wave
 
@@ -32,7 +39,7 @@ import sherpa_onnx
 SAMPLE_RATE = 16_000
 PARAKEET = "parakeet-tdt-0.6b-v3-int8"
 POCKET_LANGUAGE = "english_2026-10"
-# Pocket TTS's English preset voices. Keep this list in step with LOCAL_SPEECH_VOICES.
+# Pocket TTS's English preset voices. Keep this list in step with SPEECH_VOICES.pocket.
 POCKET_VOICES = (
     "alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles", "cosette", "eponine", "eve", "fantine", "george",
     "jane", "javert", "jean", "marius", "mary", "michael", "paul", "peter_yearsley", "stuart_bell", "vera",
@@ -48,7 +55,7 @@ POCKET_VOICE_SOURCE = (
 )
 
 
-def download(url, target):
+def download(url, target, digest=None):
     if target.is_file():
         return
     partial = target.with_suffix(target.suffix + ".download")
@@ -56,22 +63,20 @@ def download(url, target):
     try:
         with urlopen(url, timeout=60) as response, partial.open("wb") as output:
             shutil.copyfileobj(response, output)
+        if digest:
+            with partial.open("rb") as data:
+                if file_digest(data, "sha256").hexdigest() != digest:
+                    raise SystemExit(f"{target.name} does not match its expected SHA-256.")
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
 
 
-def download_models(cache):
+def download_parakeet(cache):
     parakeet = cache / PARAKEET
     parakeet.mkdir(parents=True, exist_ok=True)
     for name in PARAKEET_FILES:
         download(f"{PARAKEET_SOURCE}/{name}", parakeet / name)
-    pocket = cache / "pocket-tts"
-    pocket.mkdir(parents=True, exist_ok=True)
-    for voice in POCKET_VOICES:
-        name = f"{voice}.safetensors"
-        download(f"{POCKET_VOICE_SOURCE}/{name}", pocket / name)
-    load_pocket(offline=False)
 
 
 def load_pocket(offline):
@@ -87,34 +92,63 @@ def load_pocket(offline):
     return TTSModel.load_model(language=POCKET_LANGUAGE)
 
 
-class Speech:
-    def __init__(self, cache, device):
-        encoder, decoder, joiner, tokens = (str(cache / PARAKEET / name) for name in PARAKEET_FILES)
+class Pocket:
+    devices = ("cpu", "cuda")
+    voices = POCKET_VOICES
+
+    @staticmethod
+    def download(cache):
         pocket = cache / "pocket-tts"
-        required = [Path(path) for path in (encoder, decoder, joiner, tokens)]
-        required += [pocket / f"{voice}.safetensors" for voice in POCKET_VOICES]
-        if not all(path.exists() for path in required):
-            raise SystemExit("Speech models are missing. Run this script with --download first.")
-        self.recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
-            encoder=encoder,
-            decoder=decoder,
-            joiner=joiner,
-            tokens=tokens,
-            model_type="nemo_transducer",
-            num_threads=4,
-        )
-        self.synthesizer = load_pocket(offline=True)
+        pocket.mkdir(parents=True, exist_ok=True)
+        for voice in POCKET_VOICES:
+            name = f"{voice}.safetensors"
+            download(f"{POCKET_VOICE_SOURCE}/{name}", pocket / name)
+        load_pocket(offline=False)
+
+    def __init__(self, cache, device):
+        self.folder = cache / "pocket-tts"
+        require(self.folder / f"{voice}.safetensors" for voice in POCKET_VOICES)
+        self.model = load_pocket(offline=True)
         if device == "cuda":
             import torch
 
             if not torch.cuda.is_available():
                 raise SystemExit("PyTorch could not find a usable NVIDIA GPU.")
-            self.synthesizer.to("cuda")
+            self.model.to("cuda")
+        self.sample_rate = self.model.sample_rate
         # Each voice loads on first use, so the worker starts quickly and keeps only the voices that people chose.
-        self.pocket = pocket
-        self.voices = {}
+        self.states = {}
+
+    def speak(self, text, voice):
+        state = self.states.get(voice)
+        if state is None:
+            state = self.model.get_state_for_audio_prompt(self.folder / f"{voice}.safetensors")
+            self.states[voice] = state
+        return self.model.generate_audio(state, text).detach().cpu().numpy()
+
+
+def require(paths):
+    if not all(path.exists() for path in paths):
+        raise SystemExit("Speech models are missing. Run this script with --download first.")
+
+
+class Speech:
+    def __init__(self, cache, engine, device):
+        encoder, decoder, joiner, tokens = (cache / PARAKEET / name for name in PARAKEET_FILES)
+        require((encoder, decoder, joiner, tokens))
+        self.recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(encoder),
+            decoder=str(decoder),
+            joiner=str(joiner),
+            tokens=str(tokens),
+            model_type="nemo_transducer",
+            num_threads=4,
+        )
+        # One thread loads and runs the voice model. On an NVIDIA GPU, MLX can fail in
+        # any other thread with "There is no Stream(gpu, 0) in current thread".
+        self.playback = ThreadPoolExecutor(max_workers=1)
+        self.engine = self.playback.submit(engine, cache, device).result()
         self.recognizer_lock = Lock()
-        self.synthesizer_lock = Lock()
 
     def transcribe(self, body):
         samples = np.frombuffer(body, dtype="<i2").astype(np.float32) / 32768
@@ -125,30 +159,25 @@ class Speech:
             return json.dumps({"text": stream.result.text.strip()}).encode()
 
     def speak(self, body, voice):
-        with self.synthesizer_lock:
-            state = self.voices.get(voice)
-            if state is None:
-                state = self.synthesizer.get_state_for_audio_prompt(self.pocket / f"{voice}.safetensors")
-                self.voices[voice] = state
-            samples = self.synthesizer.generate_audio(state, body.decode().strip()).detach().cpu().numpy()
+        samples = self.playback.submit(self.engine.speak, body.decode().strip(), voice).result()
         if not samples.size:
             raise ValueError("Speech model produced no audio")
         pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2")
         output = io.BytesIO()
         with wave.open(output, "wb") as wav:
-            wav.setparams((1, 2, self.synthesizer.sample_rate, 0, "NONE", "not compressed"))
+            wav.setparams((1, 2, self.engine.sample_rate, 0, "NONE", "not compressed"))
             wav.writeframes(pcm.tobytes())
         return output.getvalue()
 
 
 def check_models(speech):
-    with wave.open(io.BytesIO(speech.speak(b"The sky is blue.", "alba"))) as wav:
+    with wave.open(io.BytesIO(speech.speak(b"Hello, this is a test of your new voice.", speech.engine.voices[0]))) as wav:
         rate = wav.getframerate()
         samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
     resampled = np.interp(np.arange(0, len(samples), rate / SAMPLE_RATE), np.arange(len(samples)), samples)
     transcript = json.loads(speech.transcribe(resampled.astype("<i2").tobytes()))["text"].lower()
-    if "sky" not in transcript or "blue" not in transcript:
-        raise SystemExit("Parakeet could not transcribe the Pocket TTS check phrase.")
+    if "test" not in transcript or "voice" not in transcript:
+        raise SystemExit("Parakeet could not transcribe the check phrase.")
 
 
 def serve(port, speech, token, ready_file):
@@ -171,11 +200,11 @@ def serve(port, speech, token, ready_file):
         def do_POST(self):
             if not self.allowed():
                 return
-            voice = self.headers.get("X-Skishes-Speech-Voice", "alba")
+            voice = self.headers.get("X-Skishes-Speech-Voice", speech.engine.voices[0])
             if self.path == "/transcribe":
                 media_type, limit = "application/json", 20 * SAMPLE_RATE * 2
             elif self.path == "/speak":
-                if voice not in POCKET_VOICES:
+                if voice not in speech.engine.voices:
                     return self.send_error(400, "Unknown local speech voice")
                 media_type, limit = "audio/wav", 3000
             else:
@@ -190,6 +219,7 @@ def serve(port, speech, token, ready_file):
                     return self.send_error(400)
                 result = speech.transcribe(body) if self.path == "/transcribe" else speech.speak(body, voice)
             except (ValueError, TimeoutError, RuntimeError):
+                traceback.print_exc()
                 return self.send_error(422, "Speech processing failed")
             try:
                 self.send_response(200)
@@ -216,27 +246,28 @@ def stop_when_parent_exits():
     os._exit(0)
 
 
-def main():
+def main(engine=Pocket):
     default_cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "skishes-voice"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=default_cache)
     parser.add_argument("--port", type=int, default=8763)
-    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--device", choices=engine.devices, default=engine.devices[0])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--download", action="store_true")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--ready-file", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.download:
-        download_models(args.models)
+        download_parakeet(args.models)
+        engine.download(args.models)
     elif args.check:
-        check_models(Speech(args.models, args.device))
+        check_models(Speech(args.models, engine, args.device))
         print(f"Local speech passed the check with {args.device.upper()} playback.", flush=True)
     else:
         token = os.environ["SKISHES_SPEECH_TOKEN"].encode() if args.ready_file else b"1"
         if args.ready_file:
             Thread(target=stop_when_parent_exits, daemon=True).start()
-        serve(args.port, Speech(args.models, args.device), token, args.ready_file)
+        serve(args.port, Speech(args.models, engine, args.device), token, args.ready_file)
 
 
 if __name__ == "__main__":

@@ -453,8 +453,9 @@ Click or tap the avatar beside **Name** to open the avatar editor. See
 [Choosing a look](avatars.md#choosing-a-look) for the available options.
 
 When you turn on **Local voice calls** in **Settings → Labs**, the agent's settings gain a
-**Voice** section. Play a sample of any of the 21 voices, which says the agent's name, and
-select one. Each agent keeps its own voice, and a change applies even during a call.
+**Voice** section. It lists the voices of each voice model that the host owner installed. Play
+a sample of any voice, which says the agent's name, and select one. If the host owner
+uninstalls its voice model, the agent speaks in another voice until you choose a new one. Each agent keeps its own voice, and a change applies even during a call.
 
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
 Skishes to use the switch. Changes apply when you save the profile and start the next answer.

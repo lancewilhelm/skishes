@@ -1,4 +1,5 @@
 import {
+  SPEECH_ENGINES,
   GOOGLE_SERVICES,
   SKISHES_TOOL_CATALOG,
   type FontPreference,
@@ -7,6 +8,8 @@ import {
   type LoginStart,
   type SecretSummary,
   type SpeechDevice,
+  type SpeechEngine,
+  type SpeechEngineSetup,
   type SpeechSetup,
   type AgentSummary,
   type ThemePreference,
@@ -906,7 +909,7 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
           <button type="button" className="link" onClick={() => openSettings({ section: "hostFeatures" })}>Host features</button>.
         </p>
       ) : (
-        <LocalSpeechSetup isOwner={false} />
+        <SpeechStatus />
       )}
       <p className="field-note">Each Skish has its own voice. Choose it under Voice in the Skish&apos;s settings.</p>
 
@@ -956,21 +959,15 @@ const INTERRUPTIONS: { id: VoiceInterruption; label: string; hint: string }[] = 
   },
 ];
 
-function LocalSpeechSetup({ isOwner }: { isOwner: boolean }) {
+/** The speech setup of this host, kept current while an engine installs. */
+function useSpeechSetup() {
   const [setup, setSetup] = useState<SpeechSetup | null>(null);
-  const [choice, setChoice] = useState<SpeechDevice | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const state = setup?.state;
-  const requested = setup?.state === "installing" || setup?.state === "failed" ? setup.target : null;
-  const device = setup?.cudaAvailable ? choice ?? requested ?? (setup.activeDevice === "cuda" ? "cuda" : "cpu") : "cpu";
-  const retry = state === "failed" && requested === device;
-  const ready = !!setup?.activeDevice && state !== "unavailable" && (state !== "failed" || setup.activeDevice !== requested);
-  const canInstall = isOwner && setup && state !== "installing" && state !== "unavailable"
-    && setup.activeDevice !== "external" && (setup.activeDevice !== device || retry);
+  const installing = !!setup && Object.values(setup.engines).some((engine) => engine.setup?.state === "installing");
+  const settled = setup !== null && !installing;
 
   useEffect(() => {
-    if (state && state !== "installing") return;
+    if (settled) return;
     let disposed = false;
     const check = async () => {
       try {
@@ -985,15 +982,41 @@ function LocalSpeechSetup({ isOwner }: { isOwner: boolean }) {
     void check();
     const poll = setInterval(() => void check(), 1500);
     return () => { disposed = true; clearInterval(poll); };
-  }, [state]);
+  }, [settled]);
 
-  async function install() {
+  return { setup, setSetup, installing, error, setError };
+}
+
+/** What a member sees: whether calls can work on this host. */
+function SpeechStatus() {
+  const { setup, error } = useSpeechSetup();
+  const ready = setup && !setup.unavailable && (setup.external || Object.values(setup.engines).some((engine) => engine.device));
+  return (
+    <p className="field-note" role={error ? "alert" : "status"}>
+      {error || (!setup ? "Checking speech setup…"
+        : ready ? "Local speech is ready." : "Ask the host owner to set up local speech in Settings → Host features.")}
+    </p>
+  );
+}
+
+const ENGINE_NOTES: Record<SpeechEngine, string> = {
+  pocket: "21 English voices. Runs on any host and downloads about 3 GB.",
+  caramel: "The most natural voices: one female and one male, each in five tones, in English. Downloads about 4 GB on a Mac, "
+    + "or 7 GB on Linux, and uses up to 5 GB of GPU memory during calls. Made by Cloudy (cloudy.so).",
+};
+const DEVICE_NAMES: Record<SpeechDevice, string> = { cpu: "CPU", metal: "Apple GPU", cuda: "NVIDIA GPU (CUDA)" };
+
+function LocalSpeechSetup() {
+  const { setup, setSetup, installing, error, setError } = useSpeechSetup();
+  const [busy, setBusy] = useState(false);
+
+  async function change(request: () => Promise<SpeechSetup>) {
     setError("");
     setBusy(true);
     try {
-      setSetup(await api.installSpeech(device));
+      setSetup(await request());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start speech setup.");
+      setError(cause instanceof Error ? cause.message : "Could not change speech setup.");
     } finally {
       setBusy(false);
     }
@@ -1003,49 +1026,84 @@ function LocalSpeechSetup({ isOwner }: { isOwner: boolean }) {
     <div className="lab-settings">
       {error && <p className="field-note" role="alert">{error}</p>}
       {!setup && !error && <p className="field-note" role="status">Checking speech setup…</p>}
-      {setup?.state === "installing" && (
-        <p className="field-note" role="status">
-          {setup.step === "download" ? "Downloading speech models, voices, and Python packages…" : "Checking transcription and playback…"}
-        </p>
+      {setup?.unavailable && <p className="field-note" role="alert">{setup.unavailable}</p>}
+      {setup?.external && !setup.unavailable && (
+        <p className="field-note" role="status">Local speech is ready. The host owner runs it outside Skishes.</p>
       )}
-      {(setup?.state === "failed" || setup?.state === "unavailable") && (
-        <p className="field-note" role={isOwner ? "alert" : "status"}>
-          {isOwner ? setup.reason : "Ask the host owner to check local speech setup."}
-        </p>
-      )}
-      {setup?.state === "missing" && (
-        <p className="field-note">
-          {isOwner
-            ? "Skishes downloads the speech models, voices, and Python packages to this host. After an update adds voices, run setup again."
-            : "Ask the host owner to set up local speech in Settings → Host features."}
-        </p>
-      )}
-      {isOwner && (setup?.cudaAvailable || setup?.activeDevice === "cuda") && (
-        <div className="lab-settings">
-          <label className="field">
-            <span>Playback device</span>
-            <select value={device} disabled={busy || state === "installing" || state === "unavailable"}
-              onChange={(event) => setChoice(event.target.value === "cuda" ? "cuda" : "cpu")}>
-              <option value="cpu">CPU</option>
-              <option value="cuda" disabled={!setup.cudaAvailable}>NVIDIA GPU (CUDA)</option>
-            </select>
-          </label>
-          <p className="field-note">CUDA downloads extra packages to run Pocket TTS on the GPU. Transcription uses the CPU.</p>
-        </div>
-      )}
-      {canInstall && (
-        <div className="provider-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => void install()}>
-            {retry ? "Retry speech setup" : setup.activeDevice ? (device === "cuda" ? "Use NVIDIA GPU" : "Use CPU") : "Install speech on this host"}
-          </button>
-        </div>
-      )}
-      {ready && (
-        <p className="field-note" role="status">
-          {setup.activeDevice === "cuda" ? "Local speech is ready. Playback uses NVIDIA CUDA." : "Local speech is ready."}
-        </p>
-      )}
+      {setup && !setup.external && (Object.keys(SPEECH_ENGINES) as SpeechEngine[]).map((engine) => (
+        <SpeechEngineCard
+          key={engine}
+          engine={engine}
+          setup={setup.engines[engine]}
+          canInstall={!setup.unavailable}
+          disabled={busy || installing}
+          change={change}
+        />
+      ))}
     </div>
+  );
+}
+
+function SpeechEngineCard({ engine, setup: { device, devices, onDisk, setup }, canInstall, disabled, change }: {
+  engine: SpeechEngine;
+  setup: SpeechEngineSetup;
+  canInstall: boolean;
+  disabled: boolean;
+  change: (request: () => Promise<SpeechSetup>) => Promise<void>;
+}) {
+  const [choice, setChoice] = useState<SpeechDevice | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const name = SPEECH_ENGINES[engine];
+  const target = choice ?? setup?.device ?? device ?? devices[0];
+  const retry = setup?.state === "failed" && setup.device === target;
+
+  async function uninstall() {
+    const ok = await confirmAction({
+      title: `Uninstall ${name}?`,
+      body: `This deletes ${name} from this host and ends any call that uses it. `
+        + "Skishes that use its voices switch to another installed voice. You can install it again later.",
+      confirmLabel: "Uninstall",
+      danger: true,
+    });
+    if (!ok) return;
+    setRemoving(true);
+    await change(() => api.uninstallSpeech(engine));
+    setRemoving(false);
+  }
+
+  let status = "";
+  if (removing) status = "Uninstalling…";
+  else if (setup?.state === "installing") {
+    status = setup.step === "download" ? "Downloading the models and Python packages…" : "Checking transcription and playback…";
+  } else if (setup?.state === "failed") status = setup.reason;
+  else if (device) status = `Ready. Playback uses the ${DEVICE_NAMES[device]}.`;
+  else if (!devices.length) status = "This host cannot run it. It needs a Mac with Apple Silicon, or Linux on x86-64 with an NVIDIA GPU.";
+  else if (onDisk) status = "Setup did not finish, or it is from an older version of Skishes. Run setup again to use it.";
+
+  return (
+    <section className="speech-engine" aria-label={name}>
+      <strong>{name}</strong>
+      <p className="field-note">{ENGINE_NOTES[engine]}</p>
+      {status && <p className="field-note" role={setup?.state === "failed" ? "alert" : "status"}>{status}</p>}
+      {devices.length > 1 && (
+        <label className="field">
+          <span>Playback device</span>
+          <select value={target} disabled={disabled || !canInstall} onChange={(event) => setChoice(event.target.value as SpeechDevice)}>
+            {devices.map((id) => <option key={id} value={id}>{DEVICE_NAMES[id]}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="provider-actions">
+        {canInstall && target && (target !== device || retry) && setup?.state !== "installing" && (
+          <button type="button" className="button" disabled={disabled} onClick={() => void change(() => api.installSpeech(engine, target))}>
+            {retry ? "Retry setup" : device ? `Use ${DEVICE_NAMES[target]}` : onDisk ? "Run setup again" : "Install"}
+          </button>
+        )}
+        {onDisk && setup?.state !== "installing" && (
+          <button type="button" className="button danger" disabled={disabled} onClick={() => void uninstall()}>Uninstall</button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -1101,7 +1159,7 @@ function HostFeaturesPane() {
       <ComputersLabSettings />
       <h3 className="appearance-heading">Local speech</h3>
       <p className="field-note">Voice calls use it. Each person turns calls on in Settings → Labs.</p>
-      <LocalSpeechSetup isOwner />
+      <LocalSpeechSetup />
     </div>
   );
 }

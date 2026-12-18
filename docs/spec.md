@@ -2028,23 +2028,38 @@ Each person turns on **Local voice calls** in **Settings → Labs**. This adds a
 **Voice** section to Settings, for speech setup and how calls behave, and a **Voice**
 section to each agent's settings, for the agent's own voice.
 
-The host owner can select **Install speech on this host** in **Settings → Host features**.
-Skishes uses `uv` to install a locked Python environment and download the models and
-Pocket TTS's 21 English preset voices under its data folder. Setup continues if the
-owner closes Settings. Skishes reports that speech is ready after a local test of
-transcription and playback. The owner can retry a failed setup. One installation
-serves the household. On Linux x86-64 hosts with an NVIDIA GPU, the owner can choose
-CUDA for Pocket TTS playback. Parakeet transcription runs on the CPU. Skishes changes the
-device after the new setup passes.
+The host owner installs speech in **Settings → Host features**. Two voice models are
+available, and a host can have either or both:
+
+- **Pocket TTS** has 21 English preset voices and runs on any host. On Linux x86-64 hosts with
+  an NVIDIA GPU, the owner can choose CUDA for its playback.
+- **Caramel-2** sounds the most natural. It has a female and a male voice, each in five tones. It
+  needs a Mac with Apple Silicon, or a Linux x86-64 host with an NVIDIA GPU.
+
+Skishes uses `uv` to install a locked Python environment and download the models under its
+data folder. Both voice models share Parakeet for transcription, which runs on the CPU. Setup
+continues if the owner closes Settings. Skishes reports that a voice model is ready after a
+local test of transcription and playback. The owner can retry a failed setup. One installation
+serves the household. Skishes changes the playback device after the new setup passes.
+
+**Uninstall** stops a voice model and deletes its files. Uninstalling the last one also deletes
+Parakeet and the rest of the speech folder. Agents keep the voice that they had. Until that
+voice model is installed again, they speak in the first voice of the other one, and the agent's
+**Voice** section says so.
+
+Caramel misreads digits and symbols, so the host writes numbers, times, dates, prices, and
+units as words before it sends text to Caramel. Caramel also reads text in parentheses at the
+start of a line as a tone, so the host takes text out of parentheses. Now and then a take drones
+on, so the speech process stops a take that runs far longer than its text and tries again.
 
 The handset in the feed or thread header opens the call screen on desktop and mobile.
 Tap the agent's name or avatar for its menu in the mobile feed. The browser asks for
 microphone access. After you pause, Parakeet transcribes what you said and Skishes sends
-it to the agent in the open conversation. Pocket TTS reads the agent's reply aloud as
+it to the agent in the open conversation. The voice model reads the agent's reply aloud as
 text arrives, in the voice of the agent on the call. Skishes makes the audio for the
 next sentence while the current one plays, so the person hears no gap between
-sentences. In the agent's **Voice** section, the person previews and chooses one of the
-21 voices. The choice is saved in the agent's `agent.json`. Alba is the default.
+sentences. In the agent's **Voice** section, the person previews and chooses a voice from
+the installed voice models. The choice is saved in the agent's `agent.json`. Alba is the default.
 
 Skishes tells the agent that each spoken turn is part of a voice call. The note travels
 with the person's words, not in the instructions, so the instructions stay cached when
@@ -2090,7 +2105,8 @@ can use both the typed messages and the transcript when it replies.
 
 Skishes starts the managed speech process when someone previews a voice or starts a
 call. The process uses the installed models offline, loads each voice the first time
-someone uses it, and listens on loopback. Skishes
+someone uses it, and listens on loopback. Each installed voice model has its own process,
+which stops after 10 minutes without use to free its memory. Skishes
 stores the same text that it stores for a typed conversation. The browser and speech
 process hold audio in memory for the call. See [setup](deployment.md#local-voice-calls).
 

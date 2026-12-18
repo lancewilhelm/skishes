@@ -43,7 +43,8 @@ test("only the host owner changes Labs, and agents are scoped to the signed-in p
   await expect(member.setComputerLab(true)).rejects.toMatchObject({ status: 403 });
   await expect(member.installComputer()).rejects.toMatchObject({ status: 403 });
   expect(await member.speechSetup()).toEqual(await owner.speechSetup());
-  await expect(member.installSpeech("cuda")).rejects.toMatchObject({ status: 403 });
+  await expect(member.installSpeech("pocket", "cpu")).rejects.toMatchObject({ status: 403 });
+  await expect(member.uninstallSpeech("pocket")).rejects.toMatchObject({ status: 403 });
   await expect(member.agentComputer("default")).rejects.toMatchObject({ status: 404 });
   await expect(member.setAgentComputer("default", false)).rejects.toMatchObject({ status: 404 });
   await expect(member.agentComputerFrame("default", new AbortController().signal))
