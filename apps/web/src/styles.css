@@ -5606,6 +5606,11 @@ dl.access-rows dd {
   margin-top: 12px;
 }
 
+/* Answered requests sit between the steps and the text that the agent wrote after them. */
+.message-proposals.before-text {
+  margin-bottom: 14px;
+}
+
 .proposal-card {
   border: 1px solid var(--line);
   border-radius: 14px;

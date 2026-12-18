@@ -126,3 +126,17 @@ export function splitAroundQuestions<R extends { createdAt: number }>(
   if (next < activities.length) segments.push({ kind: "steps", activities: activities.slice(next) });
   return segments;
 }
+
+/**
+ * Places an answer's approvals and secret requests around its text. Skishes moves text that the
+ * agent wrote before a tool call into the steps, so the text that remains came after every
+ * request that the turn waited for. A request that still waits stays below the text, where the
+ * person looks for it, and so does one that arrived after the answer was complete.
+ */
+export function splitAroundText<R extends { status: string; createdAt: number }>(
+  requests: readonly R[],
+  completedAt: number | undefined,
+): { before: R[]; after: R[] } {
+  const isBefore = (request: R) => request.status !== "pending" && request.createdAt <= (completedAt ?? Infinity);
+  return { before: requests.filter(isBefore), after: requests.filter((request) => !isBefore(request)) };
+}

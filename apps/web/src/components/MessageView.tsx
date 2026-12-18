@@ -10,7 +10,7 @@ import { type MouseEvent, type ReactNode, memo, useMemo, useState } from "react"
 import { splitMentions } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
-import { splitAroundQuestions } from "../question-dock.ts";
+import { splitAroundQuestions, splitAroundText } from "../question-dock.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
@@ -273,6 +273,7 @@ function AssistantMessage({
     (request): request is QuestionPendingRequest => request.kind === "question" && request.status !== "pending",
   );
   const otherRequests = (requests ?? []).filter((request) => !answered.some((item) => item.id === request.id));
+  const { before: requestsBefore, after: requestsAfter } = splitAroundText(otherRequests, message.completedAt);
   const segments = splitAroundQuestions(otherActivities, answered);
   const lastSteps = segments.findLastIndex((segment) => segment.kind === "steps");
 
@@ -308,6 +309,13 @@ function AssistantMessage({
           />
         );
       })}
+      {requestsBefore.length > 0 && (
+        <div className="message-proposals before-text">
+          {requestsBefore.map((request) => (
+            <PendingRequestCard key={request.id} request={request} />
+          ))}
+        </div>
+      )}
       {blocks.map((block, index) => {
         if (block.kind === "page") {
           return (
@@ -329,9 +337,9 @@ function AssistantMessage({
         );
       })}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
-      {otherRequests.length > 0 && (
+      {requestsAfter.length > 0 && (
         <div className="message-proposals">
-          {otherRequests.map((request) => (
+          {requestsAfter.map((request) => (
             <PendingRequestCard key={request.id} request={request} />
           ))}
         </div>

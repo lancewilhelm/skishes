@@ -351,7 +351,10 @@ through the host's proxy, with the person's local-network grants.
   them. A page that does not overlap them, such as a cleared feed, replaces them. The app
   renders every loaded message, with no virtualization.
 - **Request cards load with their page.** Each page carries the approval and secret
-  requests that its messages raised, and each card sits under the answer that raised it.
+  requests that its messages raised. A card that waits for the person sits under the answer
+  that raised it. Once it is answered, it sits between the answer's steps and its text,
+  because the agent wrote that text after the person answered. A request that arrived after
+  the answer was complete stays below it.
   The newest page also carries every pending request and every request that no message
   raised, such as one from a scheduled script. When such a request's answer is not loaded,
   its card sits below the newest message, so that nothing that waits for the person is
