@@ -2134,7 +2134,11 @@ reach the model, an agent's workspace, or a command's environment other than the
    signed in to Skishes as that person. Otherwise the state is used up, the code is never
    exchanged, and nothing is saved. The callback then saves the tokens and the registered
    client in the secret store, lists the tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
-   grants. In chat, `mcp_connect` returns the sign-in link for the person.
+   grants. In chat, `mcp_connect` returns the sign-in link for the person. The sign-in server's
+   metadata must name the issuer that the MCP server listed (RFC 8414). One exception: an HTTPS
+   issuer with a path may name its own bare origin, as Strava's does. Any other mismatch stops
+   the sign-in before Skishes registers or sends a code. MCP and sign-in requests carry the user
+   agent `skishes`.
 2. **Local servers and custom headers.** Done. A host setting, **Allow local MCP servers**, starts
    off. When the owner turns it on, a server URL may use HTTP or HTTPS and may resolve to
    loopback, a private network, or a Tailscale (CGNAT) address. Skishes still dials the

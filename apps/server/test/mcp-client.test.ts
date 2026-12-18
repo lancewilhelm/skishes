@@ -222,14 +222,14 @@ test("accepts only HTTPS endpoint URLs and excludes private addresses from the d
 });
 
 function serveLocalServer() {
-  const seen: Array<{ method: string; apiKey: string | null }> = [];
+  const seen: Array<{ method: string; apiKey: string | null; userAgent: string | null }> = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = await request.json() as { id?: unknown; method: string };
-      seen.push({ method: message.method, apiKey: request.headers.get("x-api-key") });
+      seen.push({ method: message.method, apiKey: request.headers.get("x-api-key"), userAgent: request.headers.get("user-agent") });
       const reply = (result: Record<string, unknown>) => Response.json({ jsonrpc: "2.0", id: message.id ?? null, result: {
         ...result, resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } } });
       if (message.method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "private" });
@@ -253,6 +253,8 @@ test("local servers need the host owner's permission and then work over plain HT
     const tools = await transport.list({ endpoint: local.endpoint, allowLocal: true, headers: { "X-API-Key": "local-key" } });
     expect(tools.map(({ name }) => name)).toEqual(["find"]);
     expect(local.seen.every(({ apiKey }) => apiKey === "local-key")).toBe(true);
+    // Strava's server answers 403 to a request without a user agent.
+    expect(local.seen.every(({ userAgent }) => userAgent === "skishes")).toBe(true);
     // Plain HTTP must stay on this computer, a private network, or Tailscale.
     await expect(transport.list({ endpoint: "http://1.1.1.1/mcp", allowLocal: true }))
       .rejects.toMatchObject({ message: "A plain HTTP MCP URL must reach this computer, a private network, or Tailscale." });

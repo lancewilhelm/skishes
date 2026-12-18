@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-17. Accept a sign-in server that names its own bare origin, and send a user agent
+
+**Skishes signs in to an MCP server whose sign-in server has an HTTPS issuer with a path and
+metadata that names only that issuer's origin. MCP and sign-in requests send the user agent
+`skishes`.**
+
+- **Why.** Strava's MCP server could not be connected. It answers 403 to a request without a user
+  agent, so Skishes never saw its request to sign in. It also lists the issuer
+  `https://www.strava.com/mcp-issuer`, whose metadata says `https://www.strava.com`. RFC 8414 says
+  that the two must match, and the SDK stops there.
+- **Why not skip the check.** It stops one sign-in server from posing as another, so turning it
+  off for every server would weaken every sign-in. The exception covers only a name on the same
+  HTTPS origin that served the metadata. Another host, another path, and plain HTTP still fail,
+  before Skishes registers a client or sends a code.
+- **Why a plain name.** The MCP handshake already names Skishes and its version. The user agent
+  adds nothing about the household.
+
 ## 2026-12-17. Set up speech again by itself after an update
 
 **When an update changes a speech process, Skishes sets up each voice model that was ready before
