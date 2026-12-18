@@ -9,7 +9,9 @@ const ISSUER = "https://auth-oauth.example";
  * An MCP server that requires OAuth, with its own authorization server. It registers clients
  * dynamically, checks PKCE, and issues access and refresh tokens. `authorize` plays the browser.
  */
-export function serveMcpOAuthFixture() {
+export function serveMcpOAuthFixture(options: { authorizationServer?: string; issuer?: string } = {}) {
+  const authorizationServer = options.authorizationServer ?? ISSUER;
+  const metadataPath = `/.well-known/oauth-authorization-server${new URL(authorizationServer).pathname.replace(/\/$/u, "")}`;
   const clients = new Map<string, { redirectUris: string[] }>();
   const codes = new Map<string, { clientId: string; challenge: string; redirectUri: string }>();
   const accessTokens = new Set<string>();
@@ -34,11 +36,11 @@ export function serveMcpOAuthFixture() {
       const url = new URL(request.url);
       log.push(`${request.method} ${url.pathname}`);
       if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
-        return Response.json({ resource: MCP_OAUTH_ENDPOINT, authorization_servers: [ISSUER] });
+        return Response.json({ resource: MCP_OAUTH_ENDPOINT, authorization_servers: [authorizationServer] });
       }
-      if (url.pathname === "/.well-known/oauth-authorization-server") {
+      if (url.pathname === metadataPath) {
         return Response.json({
-          issuer: ISSUER,
+          issuer: options.issuer ?? authorizationServer,
           authorization_endpoint: `${ISSUER}/authorize`,
           token_endpoint: `${ISSUER}/token`,
           registration_endpoint: `${ISSUER}/register`,

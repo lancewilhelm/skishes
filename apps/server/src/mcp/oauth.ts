@@ -1,5 +1,6 @@
 import {
   auth,
+  IssuerMismatchError,
   type FetchLike,
   type OAuthClientMetadata,
   type OAuthClientProvider,
@@ -68,7 +69,7 @@ export class McpOAuth<T> {
     const provider = new SkishesOAuthProvider(credentials, state, true);
     let result: Awaited<ReturnType<typeof auth>>;
     try {
-      result = await auth(provider, {
+      result = await authorize(provider, {
         serverUrl: input.endpoint,
         fetchFn: this.fetchFn,
         ...(input.resourceMetadataUrl ? { resourceMetadataUrl: new URL(input.resourceMetadataUrl) } : {}),
@@ -112,7 +113,7 @@ export class McpOAuth<T> {
     }
     if (!input.code) throw new McpClientError("The sign-in response did not include a code.", 400);
     try {
-      const result = await auth(pending.provider, {
+      const result = await authorize(pending.provider, {
         serverUrl: pending.endpoint,
         authorizationCode: input.code,
         ...(input.iss ? { iss: input.iss } : {}),
@@ -150,7 +151,7 @@ export class McpOAuth<T> {
     if (typeof credentials.tokens?.refresh_token !== "string") throw new McpSignInRequiredError();
     const provider = new SkishesOAuthProvider(structuredClone(credentials), undefined, false);
     try {
-      const result = await auth(provider, { serverUrl: endpoint, fetchFn: this.fetchFn });
+      const result = await authorize(provider, { serverUrl: endpoint, fetchFn: this.fetchFn });
       if (result !== "AUTHORIZED" || !accessTokenOf(provider.credentials)) throw new McpSignInRequiredError();
     } catch (error) {
       if (error instanceof McpSignInRequiredError) throw error;
@@ -195,6 +196,27 @@ function signInCredentials(redirectUrl: string, previous: McpOAuthCredentials | 
   if (previous?.manualClient) return { redirectUrl, manualClient: true, ...(previous.client ? { client: previous.client } : {}) };
   const keepClient = previous?.client && previous.redirectUrl === redirectUrl;
   return { redirectUrl, ...(keepClient ? { client: previous.client } : {}) };
+}
+
+/**
+ * Runs the SDK's OAuth flow. The SDK refuses a sign-in server whose metadata names another issuer
+ * (RFC 8414 §3.3), which happens before it registers a client or sends a code. Skishes accepts one
+ * such mistake, which Strava makes: an issuer with a path, whose metadata names only its own origin.
+ */
+async function authorize(provider: OAuthClientProvider, options: Parameters<typeof auth>[1]): ReturnType<typeof auth> {
+  try {
+    return await auth(provider, options);
+  } catch (error) {
+    if (!namesOwnOrigin(error)) throw error;
+    return auth(provider, { ...options, skipIssuerMetadataValidation: true });
+  }
+}
+
+/** Whether metadata that came from an HTTPS issuer with a path names that issuer's bare origin. */
+function namesOwnOrigin(error: unknown): boolean {
+  if (!(error instanceof IssuerMismatchError) || error.kind !== "metadata" || !error.expected || !error.received) return false;
+  const expected = URL.parse(error.expected);
+  return expected?.protocol === "https:" && error.received.replace(/\/$/u, "") === expected.origin;
 }
 
 function oauthError(error: unknown, fallback: string): McpClientError {

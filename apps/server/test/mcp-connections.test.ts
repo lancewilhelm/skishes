@@ -224,6 +224,37 @@ test("OAuth servers sign in through the callback, refresh tokens, and sign in ag
   expect(readFileSync(paths.secrets, "utf8")).not.toContain("refresh-");
 });
 
+test("a sign-in server whose metadata names only its own origin still works, and any other issuer stops the sign-in", async () => {
+  // Strava lists https://www.strava.com/mcp-issuer, whose metadata says https://www.strava.com.
+  const oauth = serveMcpOAuthFixture({ authorizationServer: "https://auth-oauth.example/mcp-issuer", issuer: "https://auth-oauth.example" });
+  defer(() => oauth.close());
+  const { app, client } = start({ harnessOverride: "fake", mcpTransport: oauth.transport, mcpOAuthFetch: oauth.oauthFetch });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+
+  // The chat card submits with an empty token, and the agent gets the sign-in link.
+  const thread = await client.createThread();
+  await send(client, thread.id, "mcp_connect", { name: "OAuth fixture", endpoint: MCP_OAUTH_ENDPOINT });
+  await client.submitSecretRequest((await pending(client, thread.id)).id, { values: { accessToken: "" } });
+  await app.chat.idle();
+  const { signInUrl } = JSON.parse((await client.getThread(thread.id)).messages.at(-1)!.text) as { signInUrl: string };
+  expect(await (await fetch(oauth.authorize(signInUrl))).text()).toContain("OAuth fixture is connected to Skishes with 1 tool.");
+  const [connection] = (await client.mcpSettings()).connections;
+  // An expired token refreshes through the same sign-in server.
+  oauth.expireAccessTokens();
+  expect((await client.refreshMcpConnection(connection!.id)).signInRequired).toBe(false);
+
+  for (const issuer of ["https://evil.example", "https://auth-oauth.example/other", "http://auth-oauth.example"]) {
+    const wrong = serveMcpOAuthFixture({ authorizationServer: "https://auth-oauth.example/mcp-issuer", issuer });
+    defer(() => wrong.close());
+    const other = start({ harnessOverride: "fake", mcpTransport: wrong.transport, mcpOAuthFetch: wrong.oauthFetch });
+    await other.client.setMcpHostEnabled(true);
+    await other.client.setMcpPersonEnabled("default", true);
+    await expect(other.client.connectMcp({ name: "OAuth fixture", endpoint: MCP_OAUTH_ENDPOINT })).rejects.toThrow("Issuer mismatch");
+    expect(wrong.log).not.toContain("POST /register");
+  }
+});
+
 test("an OAuth callback saves the account only for the person who started the sign-in, and only once", async () => {
   const oauth = serveMcpOAuthFixture();
   defer(() => oauth.close());
