@@ -11,6 +11,7 @@ import {
   type GoogleServiceId,
   isFontPreference,
   isLocalSpeechVoice,
+  isSpeechEngine,
   isVoiceInterruption,
   CONFETTI_INTENSITY,
   isConfettiIntensity,
@@ -314,9 +315,17 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/settings/labs/speech/install": {
       POST: ownerApi(async (req) => {
-        const { device } = await readJson(req);
-        if (device !== "cpu" && device !== "cuda") throw new ChatError(400, "Choose CPU or CUDA for local speech.");
-        return json(await options.speech.install(device));
+        const { engine, device } = await readJson(req);
+        if (!isSpeechEngine(engine)) throw new ChatError(400, "Unknown voice model.");
+        return json(await options.speech.install(engine, device));
+      }),
+    },
+    "/api/settings/labs/speech/uninstall": {
+      POST: ownerApi(async (req, server) => {
+        server.timeout(req, 90);
+        const { engine } = await readJson(req);
+        if (!isSpeechEngine(engine)) throw new ChatError(400, "Unknown voice model.");
+        return json(await options.speech.uninstall(engine));
       }),
     },
     "/voice-capture.js": { GET: publicApi(voiceCapture) },

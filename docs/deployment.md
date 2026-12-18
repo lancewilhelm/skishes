@@ -328,11 +328,15 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
 
 1. Sign in to Skishes as the host owner. Turn on **Local voice calls** in
    **Settings → Labs**, then select **Open voice settings**.
-2. In **Settings → Host features**, select **Install speech on this host**. Wait for
-   **Local speech is ready**. Skishes downloads Python packages, the Parakeet and
-   Pocket TTS models, and Pocket TTS's 21 English preset voices (about 130 MB).
-   It then tests both models. If setup fails, check `speech/setup.log` in the
-   Skishes data folder and select **Retry speech setup**.
+2. In **Settings → Host features**, select **Install** under a voice model, and wait until it
+   says **Ready**. You can install both.
+   - **Pocket TTS** has 21 English voices, runs on any host, and needs about 3 GB of disk space.
+   - **Caramel-2** has the most natural voices: one female and one male, each in five tones. It
+     needs a Mac with Apple Silicon (about 4 GB of disk space), or Linux on x86-64 with an
+     NVIDIA GPU (about 7 GB), and up to 5 GB of GPU memory during calls.
+
+   Skishes downloads the Python packages and models, and then tests transcription and playback.
+   If setup fails, check `speech/setup.log` in the Skishes data folder and select **Retry setup**.
 3. Open Skishes on localhost or over HTTPS. Select an agent's name in the header and
    open **Voice**. Play a sample of any voice and select the one that you want.
    Each agent has its own voice.
@@ -351,18 +355,30 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
    takes you to the message box.
 
 When an update to Skishes changes the speech worker, such as adding voices, **Settings →
-Voice** asks the host owner to run setup again. Skishes reuses the files that it already
-downloaded and fetches only what is new.
+Host features** asks the host owner to run setup again. Calls do not work until then. Skishes
+reuses the files that it already downloaded and fetches only what is new.
+
+To remove a voice model, select **Uninstall** under it in **Settings → Host features**. Skishes
+stops it and deletes its files. Uninstalling the last one deletes the whole `speech/` folder.
+Agents that used its voices speak in the other model's first voice until you choose a new one.
+The Python that `uv` downloaded stays, because other programs can use it.
 
 Skishes saves the installed models and environment under `speech/` in its data
-folder. It starts the worker when a call or sample needs it and reuses the files
-after a restart.
+folder. It starts the worker when a call or sample needs it, stops it after 10 minutes
+without use, and reuses the files after a restart.
+
+Caramel-2 comes from [Cloudy](https://cloudy.so) under the Apache License 2.0. Skishes downloads
+it from a fixed revision on [Hugging Face](https://huggingface.co/naklecha/caramel-2), checks each
+file's SHA-256, and keeps its `LICENSE` and `NOTICE` with it in `speech/models/caramel-2/`. On an
+NVIDIA GPU, the first test takes about a minute longer, because it compiles the GPU code.
 
 On a Linux x86-64 host with an NVIDIA GPU, the host owner can select **NVIDIA GPU
 (CUDA)** under **Playback device** in **Settings → Host features**. This downloads the CUDA packages for
 Pocket TTS. Transcription uses the CPU. Select **CPU** to switch playback back.
 
 ### Use a manually managed worker
+
+A worker that you manage yourself can only use Pocket TTS.
 
 From a Skishes source checkout on the host, run the worker with `uv`.
 

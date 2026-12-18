@@ -91,7 +91,7 @@ import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
 import type { HostLogEntry, HostLogQuery } from "./logs.ts";
 import type { StorageReport, UsagePeriod, UsageReport } from "./usage.ts";
 import type { GoogleServiceId } from "./tools.ts";
-import type { LocalSpeechVoice } from "./preferences.ts";
+import type { LocalSpeechVoice, SpeechEngine } from "./preferences.ts";
 import type { InstallSkillRequest, SaveSkillRequest, SkillDetail, SkillPreviewResult, SkillSearchResponse, SkillSummary } from "./skills.ts";
 
 export class SkishesApiError extends Error {
@@ -315,16 +315,24 @@ export class SkishesClient {
     return this.request("GET", "/api/settings/labs/speech");
   }
 
-  installSpeech(device: SpeechDevice = "cpu"): Promise<SpeechSetup> {
-    return this.request("POST", "/api/settings/labs/speech/install", { device });
+  installSpeech(engine: SpeechEngine, device: SpeechDevice): Promise<SpeechSetup> {
+    return this.request("POST", "/api/settings/labs/speech/install", { engine, device });
   }
 
-  async checkLocalVoice(signal: AbortSignal): Promise<void> {
-    await this.voiceRequest("/api/voice", signal);
+  /** Stops an engine and deletes its files from the host. */
+  uninstallSpeech(engine: SpeechEngine): Promise<SpeechSetup> {
+    return this.request("POST", "/api/settings/labs/speech/uninstall", { engine });
   }
 
-  async transcribeVoice(audio: ArrayBuffer, signal: AbortSignal): Promise<string> {
-    const response = await this.voiceRequest("/api/voice/transcribe", signal, { data: audio, type: "application/octet-stream" });
+  /** Starts the speech process for an agent's voice. */
+  async checkLocalVoice(voice: LocalSpeechVoice, signal: AbortSignal): Promise<void> {
+    await this.voiceRequest(`/api/voice?voice=${encodeURIComponent(voice)}`, signal);
+  }
+
+  /** Turns speech into text. The voice picks the speech process, so that a call uses only one. */
+  async transcribeVoice(audio: ArrayBuffer, voice: LocalSpeechVoice, signal: AbortSignal): Promise<string> {
+    const path = `/api/voice/transcribe?voice=${encodeURIComponent(voice)}`;
+    const response = await this.voiceRequest(path, signal, { data: audio, type: "application/octet-stream" });
     const result: unknown = await response.json();
     if (!result || typeof result !== "object" || !("text" in result) || typeof result.text !== "string") {
       throw new SkishesApiError(502, "Skishes did not return a transcript.");

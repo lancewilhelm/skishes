@@ -9,31 +9,48 @@ export const FONT_PREFERENCES: readonly FontPreference[] = [
   "paper-mono",
   "serif",
 ];
-/** Pocket TTS's English preset voices, in the order that Settings lists them. */
-export const LOCAL_SPEECH_VOICES = {
-  alba: "Alba",
-  anna: "Anna",
-  azelma: "Azelma",
-  bill_boerst: "Bill",
-  caro_davy: "Caro",
-  charles: "Charles",
-  cosette: "Cosette",
-  eponine: "Eponine",
-  eve: "Eve",
-  fantine: "Fantine",
-  george: "George",
-  jane: "Jane",
-  javert: "Javert",
-  jean: "Jean",
-  marius: "Marius",
-  mary: "Mary",
-  michael: "Michael",
-  paul: "Paul",
-  peter_yearsley: "Peter",
-  stuart_bell: "Stuart",
-  vera: "Vera",
+/** The voice models that a host can install. A host can have more than one. */
+export const SPEECH_ENGINES = { pocket: "Pocket TTS", caramel: "Caramel-2" } as const;
+export type SpeechEngine = keyof typeof SPEECH_ENGINES;
+/** Each engine's voices, in the order that Settings lists them. The first is the engine's default. */
+export const SPEECH_VOICES = {
+  pocket: {
+    alba: "Alba",
+    anna: "Anna",
+    azelma: "Azelma",
+    bill_boerst: "Bill",
+    caro_davy: "Caro",
+    charles: "Charles",
+    cosette: "Cosette",
+    eponine: "Eponine",
+    eve: "Eve",
+    fantine: "Fantine",
+    george: "George",
+    jane: "Jane",
+    javert: "Javert",
+    jean: "Jean",
+    marius: "Marius",
+    mary: "Mary",
+    michael: "Michael",
+    paul: "Paul",
+    peter_yearsley: "Peter",
+    stuart_bell: "Stuart",
+    vera: "Vera",
+  },
+  caramel: {
+    caramel_female_normal: "Female",
+    caramel_female_thinking: "Female, thoughtful",
+    caramel_female_happy: "Female, happy",
+    caramel_female_excited: "Female, excited",
+    caramel_female_serious: "Female, serious",
+    caramel_male_normal: "Male",
+    caramel_male_thinking: "Male, thoughtful",
+    caramel_male_happy: "Male, happy",
+    caramel_male_excited: "Male, excited",
+    caramel_male_serious: "Male, serious",
+  },
 } as const;
-export type LocalSpeechVoice = keyof typeof LOCAL_SPEECH_VOICES;
+export type LocalSpeechVoice = { [E in SpeechEngine]: keyof (typeof SPEECH_VOICES)[E] }[SpeechEngine];
 /** The voice of an agent that has none chosen. */
 export const DEFAULT_SPEECH_VOICE: LocalSpeechVoice = "alba";
 /** How a person stops the agent while it speaks: by talking over it, or by tapping Stop. */
@@ -102,7 +119,19 @@ export function isFontPreference(value: unknown): value is FontPreference {
 }
 
 export function isLocalSpeechVoice(value: unknown): value is LocalSpeechVoice {
-  return typeof value === "string" && Object.hasOwn(LOCAL_SPEECH_VOICES, value);
+  return typeof value === "string" && Object.values(SPEECH_VOICES).some((voices) => Object.hasOwn(voices, value));
+}
+
+export function isSpeechEngine(value: unknown): value is SpeechEngine {
+  return typeof value === "string" && Object.hasOwn(SPEECH_ENGINES, value);
+}
+
+export function speechVoices(engine: SpeechEngine): [LocalSpeechVoice, string][] {
+  return Object.entries(SPEECH_VOICES[engine]) as [LocalSpeechVoice, string][];
+}
+
+export function speechEngine(voice: LocalSpeechVoice): SpeechEngine {
+  return Object.hasOwn(SPEECH_VOICES.caramel, voice) ? "caramel" : "pocket";
 }
 
 export function isVoiceInterruption(value: unknown): value is VoiceInterruption {

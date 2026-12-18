@@ -69,7 +69,7 @@ export class LocalVoiceCall {
   async start(): Promise<void> {
     const { signal } = this.lifetime;
     await this.context.resume();
-    await api.checkLocalVoice(signal);
+    await api.checkLocalVoice(this.voice(), signal);
     this.microphone = await openMicrophone({
       context: this.context,
       signal,
@@ -155,7 +155,7 @@ export class LocalVoiceCall {
     this.transcribing = true;
     this.onStatus("Transcribing");
     try {
-      const text = (await api.transcribeVoice(audio, this.lifetime.signal)).trim();
+      const text = (await api.transcribeVoice(audio, this.voice(), this.lifetime.signal)).trim();
       if (overPlayback && isEcho(text, this.heard.map((item) => item.text).join(" "))) {
         this.microphone?.heardEcho();
         this.resumePlayback();

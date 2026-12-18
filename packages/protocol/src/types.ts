@@ -3,7 +3,7 @@
 
 import type { AgentAvatar } from "./avatar.ts";
 import type { Palette } from "./palette.ts";
-import type { LocalSpeechVoice, VoiceInterruption } from "./preferences.ts";
+import type { LocalSpeechVoice, SpeechEngine, VoiceInterruption } from "./preferences.ts";
 import type { SkillScan } from "./skills.ts";
 import type { GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
 
@@ -1125,18 +1125,29 @@ export interface NewAgentModel {
 
 export type UpdatePreferencesRequest = Partial<UserPreferences>;
 
-export type SpeechDevice = "cpu" | "cuda";
+export type SpeechDevice = "cpu" | "metal" | "cuda";
 
-export type SpeechSetupState =
-  | { state: "missing" | "ready" }
-  | { state: "installing"; target: SpeechDevice; step: "download" | "verify" }
-  | { state: "failed"; target: SpeechDevice; reason: string }
-  | { state: "unavailable"; reason: string };
-
-export type SpeechSetup = SpeechSetupState & {
-  activeDevice: SpeechDevice | "external" | null;
-  cudaAvailable: boolean;
+export type SpeechEngineSetup = {
+  /** The device that plays this engine's voices, or null when the engine is not ready to use. */
+  device: SpeechDevice | null;
+  /** The devices that this host can install the engine for. */
+  devices: SpeechDevice[];
+  /** Whether the host has any of the engine's files, such as from an unfinished or older setup. */
+  onDisk: boolean;
+  /** A setup that is running or that failed. */
+  setup:
+    | { state: "installing"; device: SpeechDevice; step: "download" | "verify" }
+    | { state: "failed"; device: SpeechDevice; reason: string }
+    | null;
 };
+
+export interface SpeechSetup {
+  /** Why Skishes cannot run or install local speech, or null when it can. */
+  unavailable: string | null;
+  /** Whether the host owner runs the speech process outside Skishes. */
+  external: boolean;
+  engines: Record<SpeechEngine, SpeechEngineSetup>;
+}
 
 export type TaskSchedule =
   | {

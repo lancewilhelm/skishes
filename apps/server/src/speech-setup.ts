@@ -1,20 +1,69 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { SpeechDevice, SpeechSetup, SpeechSetupState } from "@skishes/protocol";
+import {
+  DEFAULT_SPEECH_VOICE,
+  SPEECH_ENGINES,
+  speechEngine,
+  speechVoices,
+  type LocalSpeechVoice,
+  type SpeechDevice,
+  type SpeechEngine,
+  type SpeechEngineSetup,
+  type SpeechSetup,
+} from "@skishes/protocol";
 import script from "../../../scripts/local-voice.py" with { type: "text" };
 import lock from "../../../scripts/local-voice.py.lock" with { type: "text" };
+import caramelScript from "../../../scripts/local-voice-caramel.py" with { type: "text" };
+import caramelLock from "../../../scripts/local-voice-caramel.py.lock" with { type: "text" };
 import cudaScript from "../../../scripts/local-voice-cuda.py" with { type: "text" };
 import cudaLock from "../../../scripts/local-voice-cuda.py.lock" with { type: "text" };
 import { ChatError } from "./chat.ts";
 
-const builds = {
-  cpu: { name: "local-voice.py", script, lock, revision: fingerprint(script, lock) },
-  cuda: { name: "local-voice-cuda.py", script: cudaScript, lock: cudaLock, revision: fingerprint(script, cudaScript, cudaLock) },
+interface Build {
+  /** The script that uv runs. */
+  name: string;
+  files: Record<string, string>;
+  revision: string;
+}
+
+const pocketCpu = build("local-voice.py", { "local-voice.py": script, "local-voice.py.lock": lock });
+const pocketCuda = build("local-voice-cuda.py", {
+  "local-voice.py": script, "local-voice-cuda.py": cudaScript, "local-voice-cuda.py.lock": cudaLock,
+});
+const caramel = build("local-voice-caramel.py", {
+  "local-voice.py": script, "local-voice-caramel.py": caramelScript, "local-voice-caramel.py.lock": caramelLock,
+});
+const builds: Record<SpeechEngine, Partial<Record<SpeechDevice, Build>>> = {
+  pocket: { cpu: pocketCpu, cuda: pocketCuda },
+  caramel: { metal: caramel, cuda: caramel },
 };
-const START_TIMEOUT_MS = 45_000;
-const INSTALL_TIMEOUT_MS = 30 * 60_000;
+/**
+ * What each engine keeps in the speech folder. Pocket TTS came first, so its files are at the top.
+ * Both use the Parakeet model in `models/`, which stays until the last engine goes.
+ */
+const engineFiles: Record<SpeechEngine, { folder: string; paths: string[] }> = {
+  pocket: {
+    folder: ".",
+    paths: [
+      "device", "ready-cpu", "ready-cuda", ...Object.keys({ ...pocketCpu.files, ...pocketCuda.files }),
+      "huggingface", "uv-cache", "models/pocket-tts",
+    ],
+  },
+  caramel: { folder: "caramel", paths: ["caramel", "models/caramel-2"] },
+};
+const ENGINES = Object.keys(SPEECH_ENGINES) as SpeechEngine[];
+const START_TIMEOUT_MS = 80_000;
+/** The first check on an NVIDIA GPU also compiles Caramel's GPU code, which takes most of a minute. */
+const CHECK_TIMEOUT_MS = 5 * 60_000;
+/** Caramel and the CUDA packages are about 7 GB together. */
+const INSTALL_TIMEOUT_MS = 2 * 60 * 60_000;
+/** A worker holds gigabytes of memory, so it stops when nobody has used it for a while. */
+const IDLE_MS = 10 * 60_000;
+/** How long a replaced worker stays, so that startup and any requests that use it can finish. */
+const RETIRE_MS = 80_000;
 const LOG_HINT = "See speech/setup.log in the Skishes data folder.";
 
 interface SpeechEndpoint {
@@ -23,117 +72,157 @@ interface SpeechEndpoint {
 }
 
 interface RunningSpeechWorker {
+  device: SpeechDevice;
   endpoint: Promise<SpeechEndpoint>;
   exited: Promise<number>;
-  retirement?: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
   stop(): void;
 }
-
-type InstallStatus = Extract<SpeechSetupState, { state: "installing" | "failed" }>;
 
 export class SpeechWorker {
   private readonly directory: string;
   private readonly lifetime = new AbortController();
   private readonly externalPort = process.env.SKISHES_VOICE_PORT;
-  private setup: InstallStatus | null = null;
-  private installation: Promise<void> | null = null;
-  private readonly workers = new Map<SpeechDevice, RunningSpeechWorker>();
+  private readonly setups = new Map<SpeechEngine, NonNullable<SpeechEngineSetup["setup"]>>();
+  /** The setup or removal that is running. Only one runs at a time, because engines share files. */
+  private changing: Promise<void> | null = null;
+  private readonly workers = new Map<string, RunningSpeechWorker>();
 
   constructor(home: string) {
     this.directory = resolve(home, "speech");
   }
 
   async status(): Promise<SpeechSetup> {
-    if (this.externalPort) {
-      const unavailable = (reason: string): SpeechSetup => ({ state: "unavailable", reason, activeDevice: null, cudaAvailable: false });
-      const endpoint = this.externalEndpoint();
-      if (!endpoint) return unavailable("Set SKISHES_VOICE_PORT to a valid port on the Skishes host.");
-      try {
-        const health = await fetch(`${endpoint.url}/health`, {
-          headers: { "x-skishes-voice-worker": endpoint.token },
-          redirect: "error",
-          signal: AbortSignal.timeout(1_500),
-        });
-        if (health.status === 204) return { state: "ready", activeDevice: "external", cudaAvailable: false };
-        await health.body?.cancel();
-      } catch {
-        // The host owner manages this worker outside Skishes.
-      }
-      return unavailable("Start the speech worker configured on the Skishes host.");
-    }
-    const activeDevice = this.activeDevice();
-    const cudaAvailable = this.hasCuda();
-    const host = { activeDevice, cudaAvailable };
-    if (this.setup?.state === "installing") return { ...host, ...this.setup };
-    if (!Bun.which("uv")) return { ...host, state: "unavailable", reason: "Install uv on the Skishes host and reopen Labs." };
-    if (activeDevice === "cuda" && !cudaAvailable) {
-      return { ...host, state: "failed", target: "cuda", reason: "The NVIDIA GPU is unavailable. Choose CPU to switch playback." };
-    }
-    return { ...host, ...(this.setup ?? { state: activeDevice ? "ready" : "missing" }) };
+    const external = !!this.externalPort;
+    const engine = (id: SpeechEngine): SpeechEngineSetup => ({
+      device: external ? null : this.activeDevice(id),
+      devices: external ? [] : this.devices(id),
+      onDisk: !external && this.onDisk(id),
+      setup: this.setups.get(id) ?? null,
+    });
+    const unavailable = external ? await this.checkExternal()
+      : findUv() ? null : "Install uv on the Skishes host and reopen this page.";
+    return { unavailable, external, engines: { pocket: engine("pocket"), caramel: engine("caramel") } };
   }
 
-  async install(device: SpeechDevice): Promise<SpeechSetup> {
-    if (this.externalPort || this.installation || this.lifetime.signal.aborted) return this.status();
-    if (device === "cuda" && !this.hasCuda()) throw new ChatError(400, "CUDA playback needs an NVIDIA GPU on a supported Linux host.");
-    const uv = Bun.which("uv");
-    if (!uv || (device === this.activeDevice() && !this.setup)) return this.status();
+  async install(engine: SpeechEngine, requested: unknown): Promise<SpeechSetup> {
+    const device = this.devices(engine).find((id) => id === requested);
+    if (!device) throw new ChatError(400, `This host cannot run ${SPEECH_ENGINES[engine]} on that device.`);
+    if (this.externalPort || this.lifetime.signal.aborted) return this.status();
+    if (this.changing) throw new ChatError(409, "Wait for the current speech setup to finish.");
+    const uv = findUv();
+    const failed = this.setups.get(engine);
+    if (!uv || (device === this.activeDevice(engine) && !failed)) return this.status();
 
-    const download = !this.isInstalled(device) || (this.setup?.state === "failed" && this.setup.target === device);
-    this.setup = { state: "installing", target: device, step: download ? "download" : "verify" };
-    this.installation = this.installModels(uv, device, download).catch(() => {
-      const detail = this.setup?.state === "installing" && this.setup.step === "verify"
+    const download = !this.isInstalled(engine, device) || failed?.device === device;
+    this.setups.set(engine, { state: "installing", device, step: download ? "download" : "verify" });
+    this.changing = this.installModels(uv, engine, device, download).catch(() => {
+      const setup = this.setups.get(engine);
+      const detail = setup?.state === "installing" && setup.step === "verify"
         ? "Speech failed its transcription and playback check."
         : "Skishes could not install the speech dependencies and models.";
-      this.setup = { state: "failed", target: device, reason: `${detail} ${LOG_HINT}` };
+      this.setups.set(engine, { state: "failed", device, reason: `${detail} ${LOG_HINT}` });
     }).finally(() => {
-      this.installation = null;
+      this.changing = null;
     });
     return this.status();
   }
 
-  async endpoint(): Promise<SpeechEndpoint> {
+  /** Stops an engine and deletes its files. The last engine to go takes the whole speech folder with it. */
+  async uninstall(engine: SpeechEngine): Promise<SpeechSetup> {
+    if (this.externalPort || this.lifetime.signal.aborted) return this.status();
+    if (this.changing) throw new ChatError(409, "Wait for the current speech setup to finish.");
+    const removal = this.removeFiles(engine);
+    this.changing = removal.catch(() => {}).finally(() => {
+      this.changing = null;
+    });
+    await removal;
+    await this.changing;
+    return this.status();
+  }
+
+  /**
+   * Returns the speech process for a voice, and starts it when needed. An agent keeps its voice when
+   * the host owner uninstalls that voice's engine, so the result names the voice to use instead.
+   */
+  async endpoint(wanted: LocalSpeechVoice): Promise<SpeechEndpoint & { voice: LocalSpeechVoice }> {
     if (this.lifetime.signal.aborted) throw new ChatError(503, "Skishes is shutting down.");
     if (this.externalPort) {
       const endpoint = this.externalEndpoint();
       if (!endpoint) throw new ChatError(503, "Set SKISHES_VOICE_PORT to a valid port on the Skishes host.");
-      return endpoint;
+      return { ...endpoint, voice: speechEngine(wanted) === "pocket" ? wanted : DEFAULT_SPEECH_VOICE };
     }
-    const device = this.activeDevice();
-    if (!device) {
+    const own = speechEngine(wanted);
+    const engine = [own, ...ENGINES].find((id) => this.activeDevice(id));
+    const device = engine && this.activeDevice(engine);
+    if (!engine || !device) {
       throw new ChatError(503, "The host owner sets up local speech in Settings → Host features. Set it up before starting a call.");
     }
-    const existing = this.workers.get(device);
-    if (existing) return existing.endpoint;
-    const uv = Bun.which("uv");
-    if (!uv) throw new ChatError(503, "Install uv on the Skishes host to start local speech.");
-
-    const readyPath = join(this.directory, `port-${randomUUID()}`);
-    const token = randomUUID();
-    try {
-      const proc = this.spawn(uv, device, ["--port", "0", "--ready-file", readyPath], { token });
-      const stop = () => { proc.stdin?.end(); proc.kill(); };
-      const worker: RunningSpeechWorker = {
-        endpoint: this.waitForPort(readyPath, proc, token).then((endpoint) => {
-          if (this.setup?.state === "failed" && this.setup.target === device) this.setup = null;
-          return endpoint;
-        }, () => {
-          stop();
-          throw this.startFailed(device);
-        }),
-        exited: proc.exited,
-        stop,
-      };
-      this.workers.set(device, worker);
-      void proc.exited.then(() => { if (this.workers.get(device) === worker) this.workers.delete(device); });
-      return worker.endpoint;
-    } catch {
-      throw this.startFailed(device);
-    }
+    const voice = engine === own ? wanted : speechVoices(engine)[0]![0];
+    const worker = this.workers.get(key(engine, device)) ?? this.startWorker(engine, device);
+    this.stopAfter(worker, IDLE_MS);
+    return { ...await worker.endpoint, voice };
   }
 
   async stop(): Promise<void> {
     this.lifetime.abort();
-    await Promise.allSettled([this.installation, ...Array.from(this.workers.values(), (worker) => worker.exited)]);
+    for (const worker of this.workers.values()) clearTimeout(worker.timer);
+    await Promise.allSettled([this.changing, ...Array.from(this.workers.values(), (worker) => worker.exited)]);
+  }
+
+  private startWorker(engine: SpeechEngine, device: SpeechDevice): RunningSpeechWorker {
+    const uv = findUv();
+    if (!uv) throw new ChatError(503, "Install uv on the Skishes host to start local speech.");
+    const readyPath = join(this.directory, `port-${randomUUID()}`);
+    const token = randomUUID();
+    let proc: ReturnType<SpeechWorker["spawn"]>;
+    try {
+      proc = this.spawn(uv, engine, device, ["--port", "0", "--ready-file", readyPath], { token });
+    } catch {
+      throw this.startFailed(engine, device);
+    }
+    const stop = () => { proc.stdin?.end(); proc.kill(); };
+    const worker: RunningSpeechWorker = {
+      device,
+      endpoint: this.waitForPort(readyPath, proc, token).then((endpoint) => {
+        if (this.setups.get(engine)?.state === "failed" && this.setups.get(engine)?.device === device) this.setups.delete(engine);
+        return endpoint;
+      }, () => {
+        stop();
+        throw this.startFailed(engine, device);
+      }),
+      exited: proc.exited,
+      stop,
+    };
+    const id = key(engine, device);
+    this.workers.set(id, worker);
+    void proc.exited.then(() => {
+      clearTimeout(worker.timer);
+      if (this.workers.get(id) === worker) this.workers.delete(id);
+    });
+    return worker;
+  }
+
+  private stopAfter(worker: RunningSpeechWorker, ms: number): void {
+    clearTimeout(worker.timer);
+    worker.timer = setTimeout(() => worker.stop(), ms).unref();
+  }
+
+  private async checkExternal(): Promise<string | null> {
+    const endpoint = this.externalEndpoint();
+    if (!endpoint) return "Set SKISHES_VOICE_PORT to a valid port on the Skishes host.";
+    try {
+      const health = await fetch(`${endpoint.url}/health`, {
+        headers: { "x-skishes-voice-worker": endpoint.token },
+        redirect: "error",
+        signal: AbortSignal.timeout(1_500),
+      });
+      if (health.status === 204) return null;
+      await health.body?.cancel();
+    } catch {
+      // The host owner manages this worker outside Skishes.
+    }
+    return "Start the speech worker configured on the Skishes host.";
   }
 
   private externalEndpoint(): SpeechEndpoint | null {
@@ -141,79 +230,92 @@ export class SpeechWorker {
     return validPort(port) ? { url: `http://127.0.0.1:${port}`, token: "1" } : null;
   }
 
-  private hasCuda(): boolean {
-    return process.platform === "linux" && process.arch === "x64" && existsSync("/dev/nvidiactl");
+  private devices(engine: SpeechEngine): SpeechDevice[] {
+    const usable: SpeechDevice[] = ["cpu"];
+    if (process.platform === "darwin" && process.arch === "arm64") usable.push("metal");
+    if (process.platform === "linux" && process.arch === "x64" && existsSync("/dev/nvidiactl")) usable.push("cuda");
+    return usable.filter((device) => builds[engine][device]);
   }
 
-  private activeDevice(): SpeechDevice | null {
-    const device = this.readMarker("device");
-    return (device === "cpu" || device === "cuda") && this.isInstalled(device) ? device : null;
+  private path(engine: SpeechEngine, file = ""): string {
+    return join(this.directory, engineFiles[engine].folder, file);
   }
 
-  private readMarker(file: string): string | null {
+  private activeDevice(engine: SpeechEngine): SpeechDevice | null {
+    const device = this.readMarker(engine, "device");
+    return this.devices(engine).find((id) => id === device && this.isInstalled(engine, id)) ?? null;
+  }
+
+  private readMarker(engine: SpeechEngine, file: string): string | null {
     try {
-      return readFileSync(join(this.directory, file), "utf8");
+      return readFileSync(this.path(engine, file), "utf8");
     } catch {
       return null;
     }
   }
 
-  private isInstalled(device: SpeechDevice): boolean {
-    return this.readMarker(`ready-${device}`) === builds[device].revision;
+  private isInstalled(engine: SpeechEngine, device: SpeechDevice): boolean {
+    return this.readMarker(engine, `ready-${device}`) === builds[engine][device]?.revision;
   }
 
-  private async writeFile(file: string, value: string): Promise<void> {
-    const path = join(this.directory, file);
+  private onDisk(engine: SpeechEngine): boolean {
+    return engineFiles[engine].paths.some((path) => existsSync(join(this.directory, path)));
+  }
+
+  private async writeFile(engine: SpeechEngine, file: string, value: string): Promise<void> {
+    const path = this.path(engine, file);
     await Bun.write(`${path}.tmp`, value);
     renameSync(`${path}.tmp`, path);
   }
 
-  private async installModels(uv: string, device: SpeechDevice, download: boolean): Promise<void> {
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    const build = builds[device];
+  private async installModels(uv: string, engine: SpeechEngine, device: SpeechDevice, download: boolean): Promise<void> {
+    mkdirSync(this.path(engine), { recursive: true, mode: 0o700 });
+    const { files, revision } = builds[engine][device]!;
     if (download) {
-      await this.writeFile("local-voice.py", script);
-      if (device === "cuda") await this.writeFile(build.name, build.script);
-      await this.writeFile(`${build.name}.lock`, build.lock);
-      const installer = this.spawn(uv, device, ["--download"], { download: true });
+      for (const [name, contents] of Object.entries(files)) await this.writeFile(engine, name, contents);
+      const installer = this.spawn(uv, engine, device, ["--download"], { download: true });
       if (await installer.exited !== 0) throw new Error("Speech installation failed.");
-      this.setup = { state: "installing", target: device, step: "verify" };
+      this.setups.set(engine, { state: "installing", device, step: "verify" });
     }
-    const check = this.spawn(uv, device, ["--check"], {});
+    const check = this.spawn(uv, engine, device, ["--check"], {});
     if (await check.exited !== 0) throw new Error("Speech check failed.");
-    const previous = this.activeDevice();
-    await this.writeFile(`ready-${device}`, build.revision);
-    await this.writeFile("device", device);
-    this.setup = null;
-    clearTimeout(this.workers.get(device)?.retirement);
-    if (previous && previous !== device) this.retire(previous);
+    await this.writeFile(engine, `ready-${device}`, revision);
+    await this.writeFile(engine, "device", device);
+    this.setups.delete(engine);
+    for (const [id, worker] of this.workers) {
+      if (id.startsWith(`${engine}-`) && worker.device !== device) this.stopAfter(worker, RETIRE_MS);
+    }
   }
 
-  private retire(device: SpeechDevice): void {
-    const worker = this.workers.get(device);
-    if (!worker) return;
-    // Allow startup and any requests already using this worker to finish.
-    clearTimeout(worker.retirement);
-    worker.retirement = setTimeout(() => {
-      if (this.activeDevice() !== device && this.workers.get(device) === worker) worker.stop();
-    }, 80_000).unref();
+  private async removeFiles(engine: SpeechEngine): Promise<void> {
+    // Remove the marker first, so that a new call does not start the engine again.
+    rmSync(this.path(engine, "device"), { force: true });
+    const running = Array.from(this.workers).filter(([id]) => id.startsWith(`${engine}-`)).map(([, worker]) => worker);
+    for (const worker of running) worker.stop();
+    await Promise.all(running.map((worker) => worker.exited));
+    const last = ENGINES.every((id) => id === engine || !this.onDisk(id));
+    const paths = last ? ["."] : engineFiles[engine].paths;
+    for (const path of paths) await rm(join(this.directory, path), { recursive: true, force: true });
+    this.setups.delete(engine);
   }
 
-  private spawn(uv: string, device: SpeechDevice, args: string[], options: { download?: boolean; token?: string }) {
+  private spawn(
+    uv: string, engine: SpeechEngine, device: SpeechDevice, args: string[], options: { download?: boolean; token?: string },
+  ) {
     const log = openSync(join(this.directory, "setup.log"), "a", 0o600);
     try {
       return Bun.spawn([
         uv, "run", "--no-config", "--locked", "--python", "3.12",
         ...(options.download ? [] : ["--offline"]),
-        "--script", join(this.directory, builds[device].name),
+        "--script", this.path(engine, builds[engine][device]!.name),
         "--models", join(this.directory, "models"), "--device", device, ...args,
       ], {
-        cwd: this.directory,
+        cwd: this.path(engine),
         env: {
           HOME: homedir(),
           PATH: process.env.PATH,
-          HF_HOME: join(this.directory, "huggingface"),
-          UV_CACHE_DIR: join(this.directory, "uv-cache"),
+          HF_HOME: this.path(engine, "huggingface"),
+          UV_CACHE_DIR: this.path(engine, "uv-cache"),
           CUDA_VISIBLE_DEVICES: process.env.CUDA_VISIBLE_DEVICES,
           ...(options.token ? { SKISHES_SPEECH_TOKEN: options.token } : {}),
         },
@@ -221,7 +323,7 @@ export class SpeechWorker {
         stdout: log,
         stderr: log,
         signal: options.token ? this.lifetime.signal : AbortSignal.any([
-          this.lifetime.signal, AbortSignal.timeout(options.download ? INSTALL_TIMEOUT_MS : START_TIMEOUT_MS),
+          this.lifetime.signal, AbortSignal.timeout(options.download ? INSTALL_TIMEOUT_MS : CHECK_TIMEOUT_MS),
         ]),
       });
     } finally {
@@ -245,12 +347,24 @@ export class SpeechWorker {
     }
   }
 
-  private startFailed(device: SpeechDevice): ChatError {
-    if (!this.installation && this.activeDevice() === device) {
-      this.setup = { state: "failed", target: device, reason: `Skishes could not start local speech. ${LOG_HINT}` };
+  private startFailed(engine: SpeechEngine, device: SpeechDevice): ChatError {
+    if (!this.changing && this.activeDevice(engine) === device) {
+      this.setups.set(engine, { state: "failed", device, reason: `Skishes could not start local speech. ${LOG_HINT}` });
     }
     return new ChatError(503, "Skishes could not start local speech. The host owner can retry setup in Settings → Host features.");
   }
+}
+
+function findUv(): string | null {
+  return Bun.which("uv", { PATH: process.env.PATH ?? "" });
+}
+
+function key(engine: SpeechEngine, device: SpeechDevice): string {
+  return `${engine}-${device}`;
+}
+
+function build(name: string, files: Record<string, string>): Build {
+  return { name, files, revision: fingerprint(...Object.values(files)) };
 }
 
 function fingerprint(...files: string[]): string {

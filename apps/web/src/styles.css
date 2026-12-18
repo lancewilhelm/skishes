@@ -4995,6 +4995,37 @@ dl.access-rows dd {
   gap: 8px;
 }
 
+/* Caramel's names include a tone, so they need wider columns. */
+.voice-options.caramel {
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+}
+
+.voice-engines {
+  display: grid;
+  gap: 18px;
+}
+
+.voice-engine > h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.speech-engine {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.speech-engine > :is(.field-note, .provider-actions) {
+  margin: 0;
+}
+
+.speech-engine > .provider-actions:empty {
+  display: none;
+}
+
 .voice-option {
   display: flex;
   align-items: center;

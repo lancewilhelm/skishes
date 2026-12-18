@@ -3,6 +3,35 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-17. Offer Caramel-2 as a second voice model, and uninstall either one
+
+**The host owner can install Caramel-2 next to Pocket TTS or instead of it, and can uninstall
+either one. An agent's voice decides which model speaks.**
+
+- Caramel-2 sounds much closer to a person than Pocket TTS does. It has only two voices, with
+  tones, so Pocket TTS stays for its 21 voices and for hosts without a GPU.
+- On an RTX 3090 Ti, a sentence of 5 seconds takes about 1.5 seconds to make. An M4 Pro takes
+  about the same, with fewer steps. Each is fast enough to make the next sentence while one plays.
+- It runs on MLX on both platforms. MLX's CUDA build needs NVIDIA's CUDA headers, which setup
+  installs as a Python package. It also compiles GPU code for most of a minute on first use, so
+  setup does that during its test and keeps the result.
+- On an NVIDIA GPU, MLX failed most requests that ran in a different thread from the one that
+  loaded the model, so the speech process loads and runs a voice model in one thread.
+- Skishes runs Caramel's own code from a fixed revision and checks its SHA-256, instead of copying
+  that code into this repository. This keeps its license and notice with it.
+- Caramel read "$248.50" as nonsense and "3:45" as "3-4-5". The host spells out numbers and
+  symbols for it. In a test of 120 clips in all ten voices, a speech recognizer misheard 3.4% of
+  the words. "Serious" and "excited" are the least accurate tones. Shouting was left out, because
+  it does not suit a conversation.
+- One take in that test droned on far past its text, so the speech process stops such a take and
+  tries another seed.
+- We left out mixing the two voices, which sometimes added words, and voices made from a
+  description, which were unreliable.
+- A speech process now stops after 10 minutes without use. Before, it held its memory until
+  Skishes restarted, and Caramel holds several gigabytes of GPU memory.
+- The voice model's files live in their own folders, so that uninstalling one cannot break the
+  other. Hosts that already have Pocket TTS must run its setup again after this update.
+
 ## 2026-12-17. A person can stop being asked for an MCP tool or for an agent's memory changes
 
 **Approval cards for MCP calls offer Always allow, for the one tool, and Allow all <server>
