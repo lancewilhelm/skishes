@@ -391,15 +391,19 @@ through the host's proxy, with the person's local-network grants.
   click restores the default width. The browser saves the width and the collapsed state.
   Phones have no sidebar. They use the roster, described in the next item.
 - **Search.** The sidebar's search icon, or ⌘K (Ctrl+K), opens a search window over the
-  page, and ⌘K or Escape closes it. It finds agents by name and latest message, thread
-  titles, and pages in the tab, and it asks the host for messages with
+  page, and ⌘K or Escape closes it. It finds agents by name and latest message, pages by name
+  and address, and thread titles in the tab. Every word must match, in any order, and a word can
+  also match the name of a page's agent. It does not look at what a page contains. Results come in
+  that order, with messages last, so that a long list of messages does not push a page out of
+  sight. It asks the host for messages with
   `GET /api/search/messages`. The host searches every message in the signed-in person's
   threads with the same full-text index as `conversation_search`, newest first, at most 20.
   Every word must match, and the last word matches as it is being typed: the index stores word
   stems, so the host also tries that word with up to three letters taken off its end. Cards,
   unfinished answers, and draft reports are left out. Until the host answers, the window
   shows the matching messages that the tab has loaded. The arrow keys move through the
-  results, and Enter or a click opens one. A message opens its thread, or the agent's feed,
+  results, and Enter or a click opens one. On a desktop, opening a Skish, a thread, or a message
+  puts the cursor in the message box. A message opens its thread, or the agent's feed,
   scrolled to the message, which lights up for a moment. When the message is older than the
   loaded pages, the web app asks for `GET /api/threads/:id/messages?before=…&through=<message>`,
   which returns every message back to that one, plus 10 before it, in one page.

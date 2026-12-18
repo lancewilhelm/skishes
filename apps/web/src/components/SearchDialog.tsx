@@ -4,7 +4,7 @@ import { closeSearch, openSearch, useMessageSearch, useSearchOpen } from "../mes
 import { appTileHue } from "../mobile.ts";
 import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, type TextPart } from "../search.ts";
 import { formatThreadAge, sidebarModel, threadTimeLabel } from "../sidebar.ts";
-import { loadAllApps, openAgent, openMessage, openThread, useStore } from "../store.ts";
+import { loadAllApps, openAgent, openMessage, openThread, requestComposerFocus, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -44,10 +44,12 @@ interface Item {
   title: ReactNode;
   meta: ReactNode;
   quote?: boolean;
+  /** Whether the result opens a conversation, where the person can start typing at once. */
+  conversation?: boolean;
   open: () => void;
 }
 
-const SECTIONS = ["Skishes", "Threads", "Messages", "Pages"] as const;
+const SECTIONS = ["Skishes", "Pages", "Threads", "Messages"] as const;
 
 function SearchWindow() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -86,7 +88,18 @@ function SearchWindow() {
         lead: <AgentAvatar agent={row.agent} size={28} />,
         title: <Highlight parts={matchParts(row.agent.name, needle)} />,
         meta: <Highlight parts={matchParts(row.preview, needle)} />,
+        conversation: true,
         open: () => openAgent(row.agent.id),
+      }),
+    ),
+    ...local.apps.map(
+      ({ app, agent }): Item => ({
+        key: `app:${app.agentId}/${app.slug}`,
+        section: "Pages",
+        lead: <PageIcon slug={app.slug} />,
+        title: <Highlight parts={matchParts(app.name, needle)} />,
+        meta: `${agent.name} · ${formatThreadAge(app.updatedAt, now)}`,
+        open: () => openAgent(app.agentId, { kind: "app", slug: app.slug }),
       }),
     ),
     ...local.threads.map((thread): Item => {
@@ -98,6 +111,7 @@ function SearchWindow() {
         lead: agent && <AgentAvatar agent={agent} size={22} />,
         title: <Highlight parts={matchParts(thread.title, needle)} />,
         meta: agent ? `${agent.name} · ${state}` : state,
+        conversation: true,
         open: () => openThread(thread.id),
       };
     }),
@@ -111,19 +125,10 @@ function SearchWindow() {
         title: <Highlight parts={result.snippet} />,
         meta: `${author} · ${result.where} · ${formatThreadAge(result.createdAt, now)}`,
         quote: true,
+        conversation: true,
         open: () => openMessage(result),
       };
     }),
-    ...local.apps.map(
-      ({ app, agent }): Item => ({
-        key: `app:${app.agentId}/${app.slug}`,
-        section: "Pages",
-        lead: <PageIcon slug={app.slug} />,
-        title: <Highlight parts={matchParts(app.name, needle)} />,
-        meta: `${agent.name} · ${formatThreadAge(app.updatedAt, now)}`,
-        open: () => openAgent(app.agentId, { kind: "app", slug: app.slug }),
-      }),
-    ),
   ];
   const activeIndex = Math.min(active, Math.max(items.length - 1, 0));
 
@@ -131,6 +136,7 @@ function SearchWindow() {
     if (!item) return;
     closeSearch();
     item.open();
+    if (item.conversation) requestComposerFocus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -176,7 +182,7 @@ function SearchWindow() {
           aria-controls="search-results"
           aria-activedescendant={items.length > 0 ? `search-item-${activeIndex}` : undefined}
           aria-autocomplete="list"
-          placeholder="Search Skishes, threads, messages, and pages"
+          placeholder="Search Skishes, pages, threads, and messages"
           autoComplete="off"
           spellCheck={false}
           autoFocus
@@ -191,7 +197,7 @@ function SearchWindow() {
       </div>
       <div className="search-results" id="search-results" role="listbox" aria-label="Results">
         {!needle ? (
-          <p className="search-empty">Find a Skish, a thread, a page, or any message that you or a Skish wrote.</p>
+          <p className="search-empty">Find a Skish, a page, a thread, or any message that you or a Skish wrote.</p>
         ) : items.length === 0 ? (
           <p className="search-empty">{host.settled ? `Nothing matches “${needle}”.` : "Searching…"}</p>
         ) : (

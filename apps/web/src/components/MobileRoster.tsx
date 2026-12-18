@@ -330,7 +330,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
   const needle = query.trim();
 
   if (!needle) {
-    return <p className="mobile-empty">Search Skishes, threads, pages, and every message in your conversations.</p>;
+    return <p className="mobile-empty">Search Skishes, pages, threads, and every message in your conversations.</p>;
   }
 
   const results = localSearchResults({ query, rows, threads, messages, apps });
@@ -350,6 +350,17 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
             title={<Highlight parts={matchParts(row.agent.name, needle)} />}
             meta={<Highlight parts={matchParts(row.preview, needle)} />}
             onClick={() => openAgent(row.agent.id, { kind: "feed" }, fromRoot)}
+          />
+        ))}
+      </ResultSection>
+      <ResultSection title="Pages">
+        {results.apps.map(({ app, agent }) => (
+          <ResultRow
+            key={`${app.agentId}/${app.slug}`}
+            lead={<PageSearchIcon slug={app.slug} />}
+            title={<Highlight parts={matchParts(app.name, needle)} />}
+            meta={`${agent.name} · ${formatThreadAge(app.updatedAt, now)}`}
+            onClick={() => onOpenApp(app.agentId, app.slug)}
           />
         ))}
       </ResultSection>
@@ -383,17 +394,6 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
             />
           );
         })}
-      </ResultSection>
-      <ResultSection title="Pages">
-        {results.apps.map(({ app, agent }) => (
-          <ResultRow
-            key={`${app.agentId}/${app.slug}`}
-            lead={<PageSearchIcon slug={app.slug} />}
-            title={<Highlight parts={matchParts(app.name, needle)} />}
-            meta={`${agent.name} · ${formatThreadAge(app.updatedAt, now)}`}
-            onClick={() => onOpenApp(app.agentId, app.slug)}
-          />
-        ))}
       </ResultSection>
     </div>
   );

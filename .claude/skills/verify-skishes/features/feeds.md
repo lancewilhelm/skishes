@@ -47,7 +47,7 @@ Preconditions:
   `$V browser snapshot --path "$SKISHES_VERIFY_RUN/evidence/feeds/empty.aria.txt"`. The `banner`
   has `heading: Skishes` with `button: Edit Skishes` and `tablist: Skishes` with `tab: Feed`,
   `tab: Threads`, and `tab: Apps`. The page shows `heading: Skishes` again above
-  `textbox: Message`. The sidebar has `button: Search` (disabled),
+  `textbox: Message`. The sidebar has `button: Search`,
   `button: New agent`, and `navigation: Agents` with the agent row
   `button: Skishes No messages yet` and
   `group: Skishes' open threads` with only `button: All threads · 0`. The You page button

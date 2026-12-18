@@ -35,9 +35,20 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function matcher(query: string, flags = "iu"): RegExp | null {
-  const needle = query.trim();
-  return needle ? new RegExp(escapeRegExp(needle), flags) : null;
+/** A pattern for each word of the query, so that a name can hold the words in any order. */
+function wordPatterns(query: string): RegExp[] {
+  return query.split(/\s+/u).filter(Boolean).map((word) => new RegExp(escapeRegExp(word), "iu"));
+}
+
+/** The earliest place in `text` that any of the words matches, or null when one of them is missing. */
+function firstMatch(text: string, words: RegExp[]): { index: number; length: number } | null {
+  let first: { index: number; length: number } | null = null;
+  for (const word of words) {
+    const hit = word.exec(text);
+    if (!hit) return null;
+    if (!first || hit.index < first.index) first = { index: hit.index, length: hit[0].length };
+  }
+  return first;
 }
 
 /** The words around the first match, with "…" where the text was cut. */
@@ -56,9 +67,11 @@ function snippetAround(text: string, index: number, length: number): string {
 }
 
 /**
- * Search over what this tab has loaded, ignoring case: agents by name and preview, threads by
- * title, loaded messages by their text, and loaded apps by name and slug. Each section is
- * newest first, apart from agents, which keep the sidebar's order, and shows at most `limit`.
+ * Search over what this tab has loaded, ignoring case. Every word of the query must match, in any
+ * order: agents by name and preview, threads by title, loaded messages by their text, and loaded
+ * apps by name and slug. An app's agent can match some of the words, but not all of them, so that
+ * an agent's name alone does not list all its apps. Each section is newest first, apart from
+ * agents, which keep the sidebar's order, and shows at most `limit`.
  */
 export function localSearchResults(
   input: {
@@ -70,11 +83,11 @@ export function localSearchResults(
   },
   limit = SEARCH_LIMIT,
 ): LocalSearchResults {
-  const re = matcher(input.query);
-  if (!re) return { agents: [], threads: [], messages: [], apps: [] };
-  const matches = (text: string) => re.test(text);
+  const words = wordPatterns(input.query);
+  if (words.length === 0) return { agents: [], threads: [], messages: [], apps: [] };
+  const matches = (text: string) => words.every((word) => word.test(text));
 
-  const agents = input.rows.filter((row) => matches(row.agent.name) || matches(row.preview)).slice(0, limit);
+  const agents = input.rows.filter((row) => matches(`${row.agent.name}\n${row.preview}`)).slice(0, limit);
 
   const newest = [...input.threads].sort((a, b) => b.updatedAt - a.updatedAt);
   const threads = newest.filter((thread) => isListedThread(thread) && matches(thread.title)).slice(0, limit);
@@ -86,31 +99,35 @@ export function localSearchResults(
     for (const message of list) {
       if (message.role === "card") continue;
       const text = previewText(message.text);
-      const hit = re.exec(text);
+      const hit = firstMatch(text, words);
       if (!hit) continue;
       const thread = threadsById.get(message.threadId) ?? null;
       found.push({
         message,
         thread,
         agent: thread ? (agentsById.get(thread.agentId) ?? null) : null,
-        snippet: snippetAround(text, hit.index, hit[0].length),
+        snippet: snippetAround(text, hit.index, hit.length),
       });
     }
   }
   const messages = found.sort((a, b) => b.message.createdAt - a.message.createdAt).slice(0, limit);
 
   const apps = allAppsList(input.apps, input.rows.map((row) => row.agent))
-    .filter(({ app }) => matches(app.name) || matches(app.slug))
+    .filter(({ app, agent }) => {
+      const own = `${app.name}\n${app.slug}`;
+      return matches(`${own}\n${agent.name}`) && words.some((word) => word.test(own));
+    })
     .slice(0, limit);
 
   return { agents, threads, messages, apps };
 }
 
-/** Splits `text` into the parts that match `query`, ignoring case, and the parts between them. */
+/** Splits `text` into the parts that match a word of `query`, ignoring case, and the parts between them. */
 export function matchParts(text: string, query: string): TextPart[] {
-  const needle = query.trim();
-  if (!needle) return [{ text, match: false }];
-  const parts = text.split(new RegExp(`(${escapeRegExp(needle)})`, "giu"));
+  // The longest word goes first, so that "plan planner" marks all of "planner".
+  const words = query.split(/\s+/u).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (words.length === 0) return [{ text, match: false }];
+  const parts = text.split(new RegExp(`(${words.map(escapeRegExp).join("|")})`, "giu"));
   return parts.flatMap((part, index) => (part ? [{ text: part, match: index % 2 === 1 }] : []));
 }
 

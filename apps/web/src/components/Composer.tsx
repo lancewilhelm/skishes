@@ -25,7 +25,7 @@ import {
 import { celebrateThanks } from "../celebrate.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { advance, buildAnswers, canAdvance, type DockState, goTo, initialDock, toggleOption } from "../question-dock.ts";
-import { answerQuestions, getState, openSettings, setComposing, useStore } from "../store.ts";
+import { answerQuestions, clearComposerFocus, getState, openSettings, setComposing, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
@@ -187,6 +187,15 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
       editorRef.current?.focus();
     }
   }, [autoFocus]);
+
+  // The same box stays mounted from one conversation to the next, so autoFocus alone does not
+  // cover a conversation that search opens.
+  const focusRequested = useStore((s) => s.composerFocus);
+  useEffect(() => {
+    if (!focusRequested) return;
+    if (!touchKeyboard()) editorRef.current?.focus();
+    clearComposerFocus();
+  }, [focusRequested]);
 
   const addFiles = (incoming: FileList | File[]) => {
     const list = Array.from(incoming).filter((file) => file.size > 0);

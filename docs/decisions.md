@@ -94,6 +94,8 @@ last word matches while it is typed, and the newest messages come first.**
   A trigram index would match any part of a word, but it would roughly double the index's size.
 - Names, thread titles, and pages are still matched in the tab, because the tab already holds
   all of them.
+- Pages come right after Skishes in the results, and messages come last. People talk about a page
+  by its name, so in the first version up to 20 messages pushed the page itself out of sight.
 - A result opens its conversation at the message. The message page takes a `through` message
   and returns everything back to it in one request, because asking page by page could take
   dozens of round trips in a long thread. The loaded messages must stay one unbroken run back

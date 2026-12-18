@@ -194,6 +194,17 @@ describe("search over what the tab has loaded", () => {
     expect(search("countdown").apps.map(({ app, agent }) => `${agent.id}/${app.slug}`)).toEqual(["margo/trip-countdown"]);
   });
 
+  test("matches every word in any order, and takes some of them from an app's agent", () => {
+    const slugs = (query: string) => search(query).apps.map(({ app }) => app.slug);
+    expect(slugs("countdown trip")).toEqual(["trip-countdown"]);
+    expect(slugs("margo countdown")).toEqual(["trip-countdown"]);
+    expect(slugs("rio countdown")).toEqual([]);
+    expect(slugs("margo")).toEqual([]);
+    expect(ids(search("photos passport").threads)).toEqual(["photos"]);
+    expect(search("clinic passport").messages.map((match) => match.message.id)).toEqual(["m1"]);
+    expect(search("clinic dentist").messages).toEqual([]);
+  });
+
   test("shows at most the limit in each section", () => {
     const many = Array.from({ length: SEARCH_LIMIT + 3 }, (_, index) =>
       makeThread({ id: `plan ${index}`, title: `Plan ${index}`, updatedAt: index }),
@@ -271,6 +282,14 @@ describe("match highlighting", () => {
       { text: " photos and ", match: false },
       { text: "passport", match: true },
       { text: "s", match: false },
+    ]);
+  });
+
+  test("marks each word of the query", () => {
+    expect(matchParts("Trip planner", "planner plan trip")).toEqual([
+      { text: "Trip", match: true },
+      { text: " ", match: false },
+      { text: "planner", match: true },
     ]);
   });
 
