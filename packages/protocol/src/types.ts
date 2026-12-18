@@ -259,6 +259,32 @@ export interface WorkspaceListing {
 }
 
 /** Files and folders anywhere in an agent's workspace whose names contain the search words. */
+/** A piece of a message search snippet, marked when it is one of the matched words. */
+export interface MessageSearchPart {
+  text: string;
+  match: boolean;
+}
+
+/** One message that matched a search across the signed-in person's threads. */
+export interface MessageSearchHit {
+  messageId: string;
+  threadId: string;
+  /** The agent that owns the thread. */
+  agentId: string;
+  threadTitle: string;
+  threadSource: ThreadSource;
+  role: MessageRole;
+  /** The words around the match, with "…" where the text was cut. */
+  snippet: MessageSearchPart[];
+  createdAt: number;
+}
+
+/** The answer to a message search, newest first. */
+export interface MessageSearchResult {
+  query: string;
+  hits: MessageSearchHit[];
+}
+
 export interface WorkspaceSearchResult {
   query: string;
   /** The newest first. */

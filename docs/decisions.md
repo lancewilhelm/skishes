@@ -3,6 +3,30 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-17. Search asks the host for messages
+
+**The desktop search window and phone Search find messages through the host's full-text
+index, not only in the conversations that the tab has loaded. Every word must match, the
+last word matches while it is typed, and the newest messages come first.**
+
+- Search on a phone could only find messages in conversations that the device had opened,
+  so it missed most of what a person looks for. The host already keeps an FTS5 index of
+  every message for `conversation_search`, so the web app uses it too, scoped to the signed-in
+  person.
+- The agent tool matches any word and ranks by relevance, which suits a model that asks in
+  sentences. A person types a few words and refines them, so the search window needs every
+  word and lists the newest first.
+- The index stores Porter stems, so a partial word such as "weddi" is longer than the stem
+  "wed" and finds nothing. The last word also tries up to three letters fewer. This can match
+  a few unrelated words while the person types, and the results narrow once the word is complete.
+  A trigram index would match any part of a word, but it would roughly double the index's size.
+- Names, thread titles, and pages are still matched in the tab, because the tab already holds
+  all of them.
+- A result opens its conversation at the message. The message page takes a `through` message
+  and returns everything back to it in one request, because asking page by page could take
+  dozens of round trips in a long thread. The loaded messages must stay one unbroken run back
+  from the newest, so the page cannot jump to the middle of a thread.
+
 ## 2026-12-16. The host owner can change Skishes' system prompt
 
 **Settings → System prompt (the owner only) shows Skishes' built-in guidance as named

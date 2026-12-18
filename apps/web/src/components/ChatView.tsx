@@ -4,6 +4,7 @@ import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "
 import { usePhoneLayout } from "../hooks.ts";
 import { cardsWithProposals, formatElapsedVerbose } from "../sidebar.ts";
 import {
+  clearMessageTarget,
   loadEarlier,
   modelName,
   openConversation,
@@ -84,6 +85,14 @@ export function ChatView() {
       />
     </main>
   );
+}
+
+/** Highlights a message for a moment, so that the reader sees which one a search result opened. */
+function flashMessage(element: HTMLElement): void {
+  element.removeAttribute("data-flash");
+  void element.offsetWidth;
+  element.setAttribute("data-flash", "");
+  element.addEventListener("animationend", () => element.removeAttribute("data-flash"), { once: true });
 }
 
 /**
@@ -190,6 +199,24 @@ export function Conversation({
     }
     shown.current = { threadId, firstId, scrollHeight: el.scrollHeight };
   });
+
+  // Scroll to the message that a search result opened, loading older messages back to it
+  // first. A message that is gone, or that shows only inside a call's transcript, is dropped.
+  const target = useStore((s) => (threadId && s.messageTarget?.threadId === threadId ? s.messageTarget.messageId : null));
+  useLayoutEffect(() => {
+    if (!target || !threadId || messages.length === 0) return;
+    const element = scroller.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target)}"]`);
+    if (element) {
+      pinned.current = false;
+      element.scrollIntoView({ block: "center" });
+      flashMessage(element);
+      clearMessageTarget();
+    } else if (messages.some((message) => message.id === target) || !earlier) {
+      clearMessageTarget();
+    } else if (!loadingEarlier) {
+      void loadEarlier(threadId, { through: target });
+    }
+  }, [target, threadId, messages, earlier, loadingEarlier]);
 
   // Load older messages while the reader is near the top, or while the messages do not fill the view.
   // A failed page does not change the messages, so it waits for the reader to scroll before it retries.

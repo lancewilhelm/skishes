@@ -1,5 +1,5 @@
-import type { AgentSummary, AppSummary, Message, ThreadSummary } from "@skishes/protocol";
-import { type AgentRow, isListedThread, previewText, workingAgentId } from "./sidebar.ts";
+import type { AgentSummary, AppSummary, ThreadSummary } from "@skishes/protocol";
+import { type AgentRow, isListedThread, workingAgentId } from "./sidebar.ts";
 import { viewFromPath } from "./view.ts";
 
 /**
@@ -94,7 +94,7 @@ export function rosterAttentionCount(rows: RosterRow[], excludeAgentId?: string)
   return rows.filter((row) => row.agent.id !== excludeAgentId && (row.dot !== null || row.running !== null)).length;
 }
 
-interface AppEntry {
+export interface AppEntry {
   app: AppSummary;
   agent: AgentSummary;
 }
@@ -118,113 +118,4 @@ export function appTileHue(slug: string): number {
   let hash = 0;
   for (const char of slug) hash = (hash * 31 + char.codePointAt(0)!) % 360;
   return hash;
-}
-
-/** How many results each Search section shows. */
-export const MOBILE_SEARCH_LIMIT = 6;
-
-interface MessageMatch {
-  message: Message;
-  thread: ThreadSummary | null;
-  agent: AgentSummary | null;
-  /** The message as one plain line, cut to the words around the first match. */
-  snippet: string;
-}
-
-interface MobileSearchResults {
-  agents: AgentRow[];
-  threads: ThreadSummary[];
-  messages: MessageMatch[];
-  apps: AppEntry[];
-}
-
-const SNIPPET_BEFORE = 32;
-const SNIPPET_AFTER = 72;
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function matcher(query: string, flags = "iu"): RegExp | null {
-  const needle = query.trim();
-  return needle ? new RegExp(escapeRegExp(needle), flags) : null;
-}
-
-/** The words around the first match, with "…" where the text was cut. */
-function snippetAround(text: string, index: number, length: number): string {
-  let start = Math.max(0, index - SNIPPET_BEFORE);
-  let end = Math.min(text.length, index + length + SNIPPET_AFTER);
-  if (start > 0) {
-    const space = text.indexOf(" ", start);
-    if (space !== -1 && space < index) start = space + 1;
-  }
-  if (end < text.length) {
-    const space = text.lastIndexOf(" ", end);
-    if (space > index + length) end = space;
-  }
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
-}
-
-/**
- * Search on a phone, ignoring case: agents by name and preview, threads by title, messages
- * that this tab has loaded by their text, and loaded apps by name and slug. Each section is
- * newest first, apart from agents, which keep the roster's order, and shows at most `limit`.
- */
-export function mobileSearchResults(
-  input: {
-    query: string;
-    rows: AgentRow[];
-    threads: ThreadSummary[];
-    messages: Record<string, Message[]>;
-    apps: Record<string, AppSummary[]>;
-  },
-  limit = MOBILE_SEARCH_LIMIT,
-): MobileSearchResults {
-  const re = matcher(input.query);
-  if (!re) return { agents: [], threads: [], messages: [], apps: [] };
-  const matches = (text: string) => re.test(text);
-
-  const agents = input.rows.filter((row) => matches(row.agent.name) || matches(row.preview)).slice(0, limit);
-
-  const newest = [...input.threads].sort((a, b) => b.updatedAt - a.updatedAt);
-  const threads = newest.filter((thread) => isListedThread(thread) && matches(thread.title)).slice(0, limit);
-
-  const threadsById = new Map(input.threads.map((thread) => [thread.id, thread]));
-  const agentsById = new Map(input.rows.map((row) => [row.agent.id, row.agent]));
-  const found: MessageMatch[] = [];
-  for (const list of Object.values(input.messages)) {
-    for (const message of list) {
-      if (message.role === "card") continue;
-      const text = previewText(message.text);
-      const hit = re.exec(text);
-      if (!hit) continue;
-      const thread = threadsById.get(message.threadId) ?? null;
-      found.push({
-        message,
-        thread,
-        agent: thread ? (agentsById.get(thread.agentId) ?? null) : null,
-        snippet: snippetAround(text, hit.index, hit[0].length),
-      });
-    }
-  }
-  const messages = found.sort((a, b) => b.message.createdAt - a.message.createdAt).slice(0, limit);
-
-  const apps = allAppsList(input.apps, input.rows.map((row) => row.agent))
-    .filter(({ app }) => matches(app.name) || matches(app.slug))
-    .slice(0, limit);
-
-  return { agents, threads, messages, apps };
-}
-
-interface TextPart {
-  text: string;
-  match: boolean;
-}
-
-/** Splits `text` into the parts that match `query`, ignoring case, and the parts between them. */
-export function matchParts(text: string, query: string): TextPart[] {
-  const needle = query.trim();
-  if (!needle) return [{ text, match: false }];
-  const parts = text.split(new RegExp(`(${escapeRegExp(needle)})`, "giu"));
-  return parts.flatMap((part, index) => (part ? [{ text: part, match: index % 2 === 1 }] : []));
 }

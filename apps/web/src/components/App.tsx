@@ -21,6 +21,7 @@ import { Icon } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { MobileApp } from "./MobileRoster.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { SearchDialog } from "./SearchDialog.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 import { Deferred, lazyView } from "./Deferred.tsx";
@@ -106,6 +107,7 @@ export function App() {
       ) : (
         <>
           <Sidebar />
+          <SearchDialog />
           <div className="main">
             <ViewHeader callSlot={setCallSlot} />
             <div className="main-body">

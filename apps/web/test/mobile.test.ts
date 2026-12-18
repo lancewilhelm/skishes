@@ -5,15 +5,13 @@ import {
   allAppsList,
   appTileHue,
   initialMobileSurface,
-  matchParts,
-  MOBILE_SEARCH_LIMIT,
-  mobileSearchResults,
   readMobileHistoryState,
   rosterAttentionCount,
   rosterRows,
   runningLabel,
   visibleConversationId,
 } from "../src/mobile.ts";
+import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, SEARCH_LIMIT } from "../src/search.ts";
 import { type AgentRow, sidebarModel } from "../src/sidebar.ts";
 import { makeAgent, makeThread as baseThread } from "./fixtures/records.ts";
 
@@ -128,7 +126,7 @@ describe("all apps", () => {
   });
 });
 
-describe("mobile search", () => {
+describe("search over what the tab has loaded", () => {
   const threads = [
     makeThread({ id: "feed", agentId: "rio", source: "feed", title: "Rio", updatedAt: 1 }),
     makeThread({ id: "passports", agentId: "margo", title: "Renew Passports", updatedAt: 30 }),
@@ -152,7 +150,7 @@ describe("mobile search", () => {
     margo: [makeApp("margo", "trip-countdown", 7, "Trip countdown")],
     rio: [makeApp("rio", "passport-checklist", 3, "Checklist")],
   };
-  const search = (query: string) => mobileSearchResults({ query, rows, threads, messages, apps });
+  const search = (query: string) => localSearchResults({ query, rows, threads, messages, apps });
 
   test("an empty query finds nothing", () => {
     expect(search("  ")).toEqual({ agents: [], threads: [], messages: [], apps: [] });
@@ -177,7 +175,7 @@ describe("mobile search", () => {
 
   test("cuts a long message to the words around the match", () => {
     const long = `${"word ".repeat(40)}the passport is ready${" more".repeat(40)}`;
-    const results = mobileSearchResults({
+    const results = localSearchResults({
       query: "passport",
       rows,
       threads,
@@ -197,17 +195,17 @@ describe("mobile search", () => {
   });
 
   test("shows at most the limit in each section", () => {
-    const many = Array.from({ length: MOBILE_SEARCH_LIMIT + 3 }, (_, index) =>
+    const many = Array.from({ length: SEARCH_LIMIT + 3 }, (_, index) =>
       makeThread({ id: `plan ${index}`, title: `Plan ${index}`, updatedAt: index }),
     );
-    const results = mobileSearchResults({ query: "plan", rows, threads: many, messages: {}, apps: {} });
-    expect(results.threads).toHaveLength(MOBILE_SEARCH_LIMIT);
-    expect(results.threads[0]!.id).toBe(`plan ${MOBILE_SEARCH_LIMIT + 2}`);
-    expect(mobileSearchResults({ query: "plan", rows, threads: many, messages: {}, apps: {} }, 2).threads).toHaveLength(2);
+    const results = localSearchResults({ query: "plan", rows, threads: many, messages: {}, apps: {} });
+    expect(results.threads).toHaveLength(SEARCH_LIMIT);
+    expect(results.threads[0]!.id).toBe(`plan ${SEARCH_LIMIT + 2}`);
+    expect(localSearchResults({ query: "plan", rows, threads: many, messages: {}, apps: {} }, 2).threads).toHaveLength(2);
   });
 
   test("treats the query as text, not a pattern", () => {
-    const results = mobileSearchResults({
+    const results = localSearchResults({
       query: "(a+",
       rows: [row(makeAgent("odd", "Odd (a+b)"))],
       threads: [],
@@ -215,6 +213,54 @@ describe("mobile search", () => {
       apps: {},
     });
     expect(results.agents.map((item) => item.agent.id)).toEqual(["odd"]);
+  });
+});
+
+describe("message results", () => {
+  test("shows host hits without Markdown marks and names the feed", () => {
+    const [feed, thread] = hostMessageResults([
+      {
+        messageId: "m1",
+        threadId: "feed-1",
+        agentId: "rio",
+        threadTitle: "Rio",
+        threadSource: "feed",
+        role: "assistant",
+        snippet: [
+          { text: "Bring your **", match: false },
+          { text: "passport", match: true },
+          { text: "**", match: false },
+        ],
+        createdAt: 10,
+      },
+      {
+        messageId: "m2",
+        threadId: "t1",
+        agentId: "margo",
+        threadTitle: "Renew passports",
+        threadSource: "chat",
+        role: "user",
+        snippet: [{ text: "`passport`", match: true }],
+        createdAt: 5,
+      },
+    ]);
+    expect(feed).toMatchObject({ inFeed: true, where: "Feed", agentId: "rio" });
+    expect(feed!.snippet).toEqual([
+      { text: "Bring your ", match: false },
+      { text: "passport", match: true },
+    ]);
+    expect(thread).toMatchObject({ inFeed: false, where: "Renew passports", snippet: [{ text: "passport", match: true }] });
+  });
+
+  test("marks the query in loaded matches and finds their agent", () => {
+    const thread = makeThread({ id: "t1", agentId: "margo", title: "Renew passports" });
+    const message = makeMessage({ id: "m1", threadId: "t1", text: "My passport", createdAt: 3 });
+    const [result] = loadedMessageResults([{ message, thread, agent: null, snippet: "My passport" }], "passport");
+    expect(result).toMatchObject({ messageId: "m1", agentId: "margo", inFeed: false, where: "Renew passports" });
+    expect(result!.snippet).toEqual([
+      { text: "My ", match: false },
+      { text: "passport", match: true },
+    ]);
   });
 });
 

@@ -381,11 +381,12 @@ export class ChatService {
   }
 
   /** One page of a thread's messages: the newest ones, or the ones before the message `before`. */
-  listMessages(id: string, options: { before?: string; limit?: number }, personId = DEFAULT_PERSON_ID): MessagePage {
+  listMessages(id: string, options: { before?: string; through?: string; limit?: number }, personId = DEFAULT_PERSON_ID): MessagePage {
     this.visibleThread(id, personId);
     const page = this.pageMessages(id, {
       limit: options.limit ?? MESSAGE_PAGE_SIZE,
       ...(options.before !== undefined ? { beforeId: options.before } : {}),
+      ...(options.through !== undefined ? { throughId: options.through } : {}),
     });
     if (!page) throw new ChatError(404, "That message is not in this conversation.");
     return page;
@@ -406,7 +407,7 @@ export class ChatService {
   }
 
   /** A page of messages that includes streaming ones, with the text and steps that they have so far. */
-  private pageMessages(id: string, options: { beforeId?: string; limit: number }): MessagePage | null {
+  private pageMessages(id: string, options: { beforeId?: string; throughId?: string; limit: number }): MessagePage | null {
     const page = this.store.pageMessages(id, { ...options, includeStreaming: true });
     if (!page) return null;
     const messages = page.messages.map((message) => this.withLiveMessage(message));

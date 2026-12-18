@@ -28,6 +28,7 @@ import {
   useStore,
 } from "../store.ts";
 import { sidebarUpdateControl } from "../updates.ts";
+import { openSearch } from "../message-search.ts";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
@@ -81,7 +82,14 @@ export function Sidebar() {
         </button>
         {!collapsed && (
           <>
-            <button type="button" className="sidebar-action" disabled aria-label="Search" title="Search is coming soon">
+            <button
+              type="button"
+              className="sidebar-action"
+              onClick={openSearch}
+              aria-label="Search"
+              aria-keyshortcuts="Meta+K Control+K"
+              title={`Search (${navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl+K"})`}
+            >
               <Icon name="search" size={18} />
             </button>
             <button

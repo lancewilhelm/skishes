@@ -6,20 +6,21 @@ import {
   appTileHue,
   type HomeSurface,
   initialMobileSurface,
-  matchParts,
-  mobileSearchResults,
   readMobileHistoryState,
   rosterAttentionCount,
   type RosterRow,
   rosterRows,
   runningLabel,
 } from "../mobile.ts";
-import { activeTimeLabel, formatThreadAge, isListedThread, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { useMessageSearch } from "../message-search.ts";
+import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, type TextPart } from "../search.ts";
+import { activeTimeLabel, formatThreadAge, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
   openAgent,
   openAgentPanel,
+  openMessage,
   openRoot,
   openSettings,
   openThread,
@@ -325,21 +326,19 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
   const messages = useStore((s) => s.messages);
   const apps = useStore((s) => s.apps);
   const now = useNow(30_000);
+  const host = useMessageSearch(query);
   const needle = query.trim();
 
   if (!needle) {
-    return (
-      <p className="mobile-empty">
-        Search Skishes, threads, and apps, and the messages in conversations that you have opened.
-      </p>
-    );
+    return <p className="mobile-empty">Search Skishes, threads, pages, and every message in your conversations.</p>;
   }
 
-  const results = mobileSearchResults({ query, rows, threads, messages, apps });
+  const results = localSearchResults({ query, rows, threads, messages, apps });
+  const messageResults = host.hits ? hostMessageResults(host.hits) : loadedMessageResults(results.messages, needle);
   const agentsById = new Map<string, AgentSummary>(rows.map((row) => [row.agent.id, row.agent]));
-  const empty =
-    results.agents.length + results.threads.length + results.messages.length + results.apps.length === 0;
-  if (empty) return <p className="mobile-empty">Nothing matches “{needle}”.</p>;
+  const empty = results.agents.length + results.threads.length + messageResults.length + results.apps.length === 0;
+  if (empty) return <p className="mobile-empty">{host.settled ? `Nothing matches “${needle}”.` : "Searching…"}</p>;
+  const fromRoot = { historyState: { skishesFromRoot: true } };
 
   return (
     <div className="mobile-results">
@@ -348,9 +347,9 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
           <ResultRow
             key={row.agent.id}
             lead={<AgentAvatar agent={row.agent} size={32} />}
-            title={<Highlight text={row.agent.name} query={needle} />}
-            meta={<Highlight text={row.preview} query={needle} />}
-            onClick={() => openAgent(row.agent.id, { kind: "feed" }, { historyState: { skishesFromRoot: true } })}
+            title={<Highlight parts={matchParts(row.agent.name, needle)} />}
+            meta={<Highlight parts={matchParts(row.preview, needle)} />}
+            onClick={() => openAgent(row.agent.id, { kind: "feed" }, fromRoot)}
           />
         ))}
       </ResultSection>
@@ -362,25 +361,25 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
             <ResultRow
               key={thread.id}
               lead={agent && <AgentAvatar agent={agent} size={24} />}
-              title={<Highlight text={thread.title} query={needle} />}
+              title={<Highlight parts={matchParts(thread.title, needle)} />}
               meta={agent ? `${agent.name} · ${state}` : state}
-              onClick={() => openThread(thread.id, { historyState: { skishesFromRoot: true } })}
+              onClick={() => openThread(thread.id, fromRoot)}
             />
           );
         })}
       </ResultSection>
       <ResultSection title="Messages">
-        {results.messages.map(({ message, thread, agent, snippet }) => {
-          const where = thread && isListedThread(thread) ? thread.title : "Feed";
-          const author = message.role === "user" ? "You" : (agent?.name ?? "Skish");
+        {messageResults.map((result) => {
+          const agent = result.agentId ? agentsById.get(result.agentId) : undefined;
+          const author = result.role === "user" ? "You" : (agent?.name ?? "Skish");
           return (
             <ResultRow
-              key={message.id}
+              key={result.messageId}
               lead={agent && <AgentAvatar agent={agent} size={24} />}
-              title={<Highlight text={snippet} query={needle} />}
-              meta={`${author} · ${where} · ${formatThreadAge(message.createdAt, now)}`}
+              title={<Highlight parts={result.snippet} />}
+              meta={`${author} · ${result.where} · ${formatThreadAge(result.createdAt, now)}`}
               quote
-              onClick={thread ? () => openThread(thread.id, { historyState: { skishesFromRoot: true } }) : undefined}
+              onClick={() => openMessage(result, fromRoot)}
             />
           );
         })}
@@ -390,7 +389,7 @@ function SearchResults({ query, rows, onOpenApp }: { query: string; rows: Roster
           <ResultRow
             key={`${app.agentId}/${app.slug}`}
             lead={<PageSearchIcon slug={app.slug} />}
-            title={<Highlight text={app.name} query={needle} />}
+            title={<Highlight parts={matchParts(app.name, needle)} />}
             meta={`${agent.name} · ${formatThreadAge(app.updatedAt, now)}`}
             onClick={() => onOpenApp(app.agentId, app.slug)}
           />
@@ -421,10 +420,10 @@ function ResultRow({
   title: ReactNode;
   meta: ReactNode;
   quote?: boolean;
-  onClick: (() => void) | undefined;
+  onClick: () => void;
 }) {
   return (
-    <button type="button" className={`result-row${quote ? " quote" : ""}`} disabled={!onClick} onClick={onClick}>
+    <button type="button" className={`result-row${quote ? " quote" : ""}`} onClick={onClick}>
       <span className="result-lead">{lead}</span>
       <span className="result-body">
         <span className="result-title">{title}</span>
@@ -434,10 +433,10 @@ function ResultRow({
   );
 }
 
-function Highlight({ text, query }: { text: string; query: string }) {
+function Highlight({ parts }: { parts: TextPart[] }) {
   return (
     <>
-      {matchParts(text, query).map((part, index) =>
+      {parts.map((part, index) =>
         part.match ? <mark key={index}>{part.text}</mark> : <Fragment key={index}>{part.text}</Fragment>,
       )}
     </>

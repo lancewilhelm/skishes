@@ -373,8 +373,8 @@ through the host's proxy, with the person's local-network grants.
   provider is not ready, Skishes picks as the walkthrough does. `POST /api/agents` without a
   `harness` also uses it. The form can still change the model, and saved agents keep
   their own.
-- **Sidebar layout.** The top of the sidebar has a search icon (**Planned**) and a `+`
-  button that opens the **New Skish** window. The agent list sits directly below them.
+- **Sidebar layout.** The top of the sidebar has a search icon and a `+` button that opens
+  the **New Skish** window. The agent list sits directly below them.
   The bottom of the sidebar shows the signed-in person's initial and name, which open the
   **You page**, and a gear icon, which opens **Settings**. The initial uses a neutral color,
   so that the accent appears only on controls and on the agents. **Sign out** (when sign-in
@@ -386,15 +386,27 @@ through the host's proxy, with the person's local-network grants.
   keeps the width from before the drag. The edge also takes the arrow keys, and a double
   click restores the default width. The browser saves the width and the collapsed state.
   Phones have no sidebar. They use the roster, described in the next item.
+- **Search.** The sidebar's search icon, or ⌘K (Ctrl+K), opens a search window over the
+  page, and ⌘K or Escape closes it. It finds agents by name and latest message, thread
+  titles, and pages in the tab, and it asks the host for messages with
+  `GET /api/search/messages`. The host searches every message in the signed-in person's
+  threads with the same full-text index as `conversation_search`, newest first, at most 20.
+  Every word must match, and the last word matches as it is being typed: the index stores word
+  stems, so the host also tries that word with up to three letters taken off its end. Cards,
+  unfinished answers, and draft reports are left out. Until the host answers, the window
+  shows the matching messages that the tab has loaded. The arrow keys move through the
+  results, and Enter or a click opens one. A message opens its thread, or the agent's feed,
+  scrolled to the message, which lights up for a moment. When the message is older than the
+  loaded pages, the web app asks for `GET /api/threads/:id/messages?before=…&through=<message>`,
+  which returns every message back to that one, plus 10 before it, in one page.
 - **Phone layout.** On a screen 760px wide or narrower, Skishes opens to the **roster**, a
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
   person. The top bar holds the account menu behind a Settings icon (the person's name, which
   opens the You page, then Settings, a ready update, and Sign out) and `+` for **New Skish**. The bottom bar holds **All apps**, a
-  grid of every agent's apps with the newest first, and **Search**. Search finds agents,
-  thread titles, apps, and the text of messages in conversations that the device has
-  already loaded. The roster, All apps, and Search share the root address `/`, so the
+  grid of every agent's apps with the newest first, and **Search**. Search finds the same results as
+  the desktop search window, described above. The roster, All apps, and Search share the root address `/`, so the
   browser's back gesture from an agent returns to them.
   - **An agent's page** has a floating header. **Back to Skishes** shows how many other
     agents have a status dot or a running thread. The agent's avatar and name, and the

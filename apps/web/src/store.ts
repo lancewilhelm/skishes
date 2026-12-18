@@ -121,6 +121,11 @@ interface State {
   earlier: Record<string, boolean>;
   /** The threads whose older page is loading. */
   loadingEarlier: Record<string, boolean>;
+  /**
+   * A message that the open conversation should scroll to, such as a search result. The
+   * conversation clears it once the message shows, and any other navigation clears it too.
+   */
+  messageTarget: { threadId: string; messageId: string } | null;
   /** Pending memory proposals for each thread that has been opened. */
   proposals: Record<string, MemoryEntry[]>;
   /** Interactive approvals and secret requests for each thread that has been opened. */
@@ -303,6 +308,7 @@ function emptySession() {
     messages: {},
     earlier: {},
     loadingEarlier: {},
+    messageTarget: null,
     proposals: {},
     pendingRequests: {},
     followUps: {},
@@ -558,6 +564,7 @@ function showView(view: View, options: NavigateOptions = {}): void {
     appPanel: null,
     appSource: false,
     error: null,
+    messageTarget: null,
   });
   syncPushPresence();
 }
@@ -602,6 +609,28 @@ export function openThread(id: string, options: Pick<NavigateOptions, "historySt
     thread?.source === "feed" ? feedView(agentId) : { agentId, page: { kind: "thread", threadId: id } },
     options,
   );
+}
+
+/**
+ * Opens the conversation that holds a message and scrolls to it. The thread opens under its
+ * agent, even when this tab has not loaded it yet, and a message in the feed opens the feed.
+ */
+export function openMessage(
+  target: { threadId: string; messageId: string; agentId: string | null; inFeed: boolean },
+  options: Pick<NavigateOptions, "historyState"> = {},
+): void {
+  const { threadId, messageId, agentId } = target;
+  if (agentId && !state.threads.some((thread) => thread.id === threadId)) {
+    navigate({ agentId, page: target.inFeed ? { kind: "feed" } : { kind: "thread", threadId } }, options);
+  } else {
+    openThread(threadId, options);
+  }
+  set({ messageTarget: { threadId, messageId } });
+}
+
+/** Forgets the message to scroll to, once it shows or turns out to be gone. */
+export function clearMessageTarget(): void {
+  if (state.messageTarget) set({ messageTarget: null });
 }
 
 /** Opens an empty page that starts a new thread with an agent, the current one by default. */
@@ -761,15 +790,15 @@ export async function preloadThread(id: string): Promise<void> {
 
 /**
  * Loads the page of a thread's messages before the oldest one that is loaded, one page at a
- * time. A page that arrives after the thread was reloaded from scratch, such as a cleared
- * feed, is dropped.
+ * time, or with `through`, every older message back to that one. A page that arrives after
+ * the thread was reloaded from scratch, such as a cleared feed, is dropped.
  */
-export async function loadEarlier(threadId: string): Promise<void> {
+export async function loadEarlier(threadId: string, options: { through?: string } = {}): Promise<void> {
   const cursor = state.messages[threadId]?.[0]?.id;
   if (!cursor || !state.earlier[threadId] || state.loadingEarlier[threadId]) return;
   set((current) => ({ loadingEarlier: { ...current.loadingEarlier, [threadId]: true } }));
   try {
-    const page = await api.listMessages(threadId, { before: cursor });
+    const page = await api.listMessages(threadId, { before: cursor, ...(options.through ? { through: options.through } : {}) });
     set((current) => {
       const list = current.messages[threadId];
       if (list?.[0]?.id !== cursor) return {};

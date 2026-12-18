@@ -102,7 +102,7 @@ function UserMessage({ message, agentId }: { message: Message; agentId?: string 
     <Attachments attachments={message.attachments} align={agentId ? "left" : "right"} />
   );
   return (
-    <div className={agentId ? "message agent-sent" : "message user"} {...longPress}>
+    <div className={agentId ? "message agent-sent" : "message user"} data-message-id={message.id} {...longPress}>
       {agentId && <Speaker message={message} agentId={agentId} />}
       <div className={agentId ? "agent-sent-content" : "user-content"}>
         {!agentId && attachments}
@@ -195,7 +195,7 @@ function ScheduledTriggerMessage({ message }: { message: Message }) {
   );
 
   return (
-    <div className="message scheduled-trigger">
+    <div className="message scheduled-trigger" data-message-id={message.id}>
       <div className={`activities${open ? " open" : ""}`}>
         <button
           type="button"
@@ -281,7 +281,7 @@ function AssistantMessage({
   const reactionBlock = blocks.findIndex((block) => block.kind === "markdown");
 
   return (
-    <div className="message assistant" {...longPress}>
+    <div className="message assistant" data-message-id={message.id} {...longPress}>
       {speaker && <Speaker message={message} agentId={message.fromAgentId} />}
       <AgentDelegations activities={delegations} />
       {segments.map((segment, index) => {

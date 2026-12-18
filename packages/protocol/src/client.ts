@@ -36,6 +36,7 @@ import type {
   LoginResponse,
   LoginStart,
   MemoryEntry,
+  MessageSearchResult,
   ModelInfo,
   ProviderUsage,
   ModelProviderConfiguration,
@@ -536,6 +537,13 @@ export class SkishesClient {
   }
 
   /** Finds files and folders anywhere in an agent's workspace whose names contain `query`. */
+  /** Finds messages in the signed-in person's threads, newest first. The last word may be partly typed. */
+  searchMessages(query: string, options: { limit?: number } = {}): Promise<MessageSearchResult> {
+    const params = new URLSearchParams({ q: query });
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    return this.request("GET", `/api/search/messages?${params}`);
+  }
+
   searchWorkspace(agentId: string, query: string, options: { hidden?: boolean } = {}): Promise<WorkspaceSearchResult> {
     return this.request("GET", `${workspacePath(agentId, "search")}?${workspaceQuery({ q: query, hidden: options.hidden })}`);
   }
@@ -751,10 +759,14 @@ export class SkishesClient {
     return this.request("GET", `/api/threads/${encodeURIComponent(id)}`);
   }
 
-  /** One page of a thread's messages: the newest ones, or the ones before the message `before`. */
-  listMessages(threadId: string, options: { before?: string; limit?: number } = {}): Promise<MessagePage> {
+  /**
+   * One page of a thread's messages: the newest ones, or the ones before the message `before`.
+   * With `through`, the page reaches back to that message, however far it is.
+   */
+  listMessages(threadId: string, options: { before?: string; through?: string; limit?: number } = {}): Promise<MessagePage> {
     const query = new URLSearchParams();
     if (options.before !== undefined) query.set("before", options.before);
+    if (options.through !== undefined) query.set("through", options.through);
     if (options.limit !== undefined) query.set("limit", String(options.limit));
     const search = query.toString();
     return this.request("GET", `/api/threads/${encodeURIComponent(threadId)}/messages${search ? `?${search}` : ""}`);

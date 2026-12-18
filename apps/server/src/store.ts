@@ -33,6 +33,8 @@ import {
   type Message,
   type MessageCard,
   type MessageRole,
+  type MessageSearchHit,
+  type MessageSearchPart,
   type MessageStats,
   type MessageStatus,
   type MessagingPlatform,
@@ -2081,19 +2083,44 @@ export class Store {
 
   /**
    * One page of a thread's messages with their attachments, oldest first: the newest `limit`
-   * messages, or the ones before the message `beforeId`. Leaves out streaming messages unless
-   * `includeStreaming` is set. Returns null when `beforeId` is not in the thread.
+   * messages, or the ones before the message `beforeId`. With `throughId`, the page grows until
+   * it reaches that message and a few before it, so that a search result can open at the
+   * message in one request. Leaves out streaming messages unless `includeStreaming` is set.
+   * Returns null when `beforeId` or `throughId` is not in the thread.
    */
   pageMessages(
     threadId: string,
-    options: { beforeId?: string; limit: number; includeStreaming?: boolean },
+    options: { beforeId?: string; throughId?: string; limit: number; includeStreaming?: boolean },
   ): { messages: Message[]; hasEarlier: boolean } | null {
+    const position = (id: string) =>
+      this.db
+        .query("SELECT created_at, rowid FROM messages WHERE id = $id AND thread_id = $threadId")
+        .get({ id, threadId }) as { created_at: number; rowid: number } | null;
     let before: { created_at: number; rowid: number } | null = null;
     if (options.beforeId !== undefined) {
-      before = this.db
-        .query("SELECT created_at, rowid FROM messages WHERE id = $id AND thread_id = $threadId")
-        .get({ id: options.beforeId, threadId }) as { created_at: number; rowid: number } | null;
+      before = position(options.beforeId);
       if (!before) return null;
+    }
+    let limit = options.limit;
+    if (options.throughId !== undefined) {
+      const through = position(options.throughId);
+      if (!through) return null;
+      const { count } = this.db
+        .query(
+          `SELECT COUNT(*) AS count FROM messages
+           WHERE thread_id = $threadId AND ($includeStreaming OR status != 'streaming')
+             AND ($beforeAt IS NULL OR created_at < $beforeAt OR (created_at = $beforeAt AND rowid < $beforeRowid))
+             AND (created_at > $throughAt OR (created_at = $throughAt AND rowid >= $throughRowid))`,
+        )
+        .get({
+          threadId,
+          includeStreaming: options.includeStreaming ? 1 : 0,
+          beforeAt: before?.created_at ?? null,
+          beforeRowid: before?.rowid ?? null,
+          throughAt: through.created_at,
+          throughRowid: through.rowid,
+        }) as { count: number };
+      if (count > 0) limit = Math.max(limit, count + MESSAGES_BEFORE_TARGET);
     }
     const rows = this.db
       .query(
@@ -2108,10 +2135,10 @@ export class Store {
         includeStreaming: options.includeStreaming ? 1 : 0,
         beforeAt: before?.created_at ?? null,
         beforeRowid: before?.rowid ?? null,
-        take: options.limit + 1,
+        take: limit + 1,
       }) as MessageRow[];
-    const hasEarlier = rows.length > options.limit;
-    const page = rows.slice(0, options.limit).reverse();
+    const hasEarlier = rows.length > limit;
+    const page = rows.slice(0, limit).reverse();
     const attachments = this.db
       .query(
         `SELECT * FROM attachments WHERE message_id IN (SELECT value FROM json_each($ids))
@@ -2182,6 +2209,58 @@ export class Store {
         messageId: row.message_id,
         role: row.role,
         snippet: row.snippet,
+        createdAt: row.created_at,
+      }),
+    );
+  }
+
+    /**
+   * Finds messages in one person's threads for the search window, newest first. Every word
+   * must match, and the last word may be partly typed (see `buildTypedFtsQuery`). Cards,
+   * unfinished answers, and draft reports are left out.
+   */
+  findMessagesForPerson(personId: string, rawQuery: string, options: { limit?: number } = {}): MessageSearchHit[] {
+    const ftsQuery = buildTypedFtsQuery(rawQuery);
+    if (!ftsQuery) return [];
+    const limit = Math.max(1, Math.min(50, options.limit ?? 20));
+    return this.all(
+      `SELECT
+         t.agent_id,
+         m.id AS message_id,
+         m.thread_id,
+         t.title AS thread_title,
+         t.source AS thread_source,
+         m.role,
+         snippet(messages_fts, 0, '${SNIPPET_OPEN}', '${SNIPPET_CLOSE}', '…', 20) AS snippet,
+         m.created_at
+       FROM messages_fts
+       JOIN messages m ON m.rowid = messages_fts.rowid
+       JOIN threads t ON t.id = m.thread_id
+       WHERE messages_fts MATCH $ftsQuery
+         AND t.person_id = $personId
+         AND t.report_draft = 0
+         AND m.role != 'card'
+         AND m.status != 'streaming'
+       ORDER BY m.created_at DESC, m.rowid DESC
+       LIMIT $limit`,
+      { ftsQuery, personId, limit },
+      (row: {
+        agent_id: string;
+        message_id: string;
+        thread_id: string;
+        thread_title: string;
+        thread_source: ThreadSource;
+        role: MessageRole;
+        snippet: string;
+        created_at: number;
+      }) => ({
+        messageId: row.message_id,
+        threadId: row.thread_id,
+        agentId: row.agent_id,
+        threadTitle: row.thread_title,
+        threadSource: toThreadSource(row.thread_source),
+        role: row.role,
+        snippet: snippetParts(row.snippet),
         createdAt: row.created_at,
       }),
     );
@@ -4400,6 +4479,68 @@ export function buildFtsQuery(raw: string): string {
     else parts.push(quoted);
   }
   return (parts.length ? parts : common).join(" OR ");
+}
+
+/** How many older messages a page that reaches a search result adds above it, for context. */
+const MESSAGES_BEFORE_TARGET = 10;
+
+/** Private-use characters that mark matched words in a search snippet, which message text never needs. */
+const SNIPPET_OPEN = "\uE000";
+const SNIPPET_CLOSE = "\uE001";
+
+/** Splits an FTS5 snippet with the marks above into plain and matched parts, on one line. */
+export function snippetParts(snippet: string): MessageSearchPart[] {
+  const parts: MessageSearchPart[] = [];
+  for (const [index, text] of snippet.replace(/\s+/g, " ").trim().split(/[\uE000\uE001]/u).entries()) {
+    if (text) parts.push({ text, match: index % 2 === 1 });
+  }
+  return parts;
+}
+
+/** How many letters the partly typed last word may lose, so that it still finds stemmed words. */
+const TYPED_PREFIX_TRIM = 3;
+/** The shortest that trimming leaves the partly typed last word. */
+const TYPED_PREFIX_MIN = 3;
+
+/**
+ * Turns what a person types in the search window into a safe FTS5 MATCH expression. Every word
+ * or quoted phrase must match. Common words are left out unless the query has nothing else.
+ * When the query does not end in a space, its last word is still being typed, so it matches
+ * as a prefix. The index stems words ("wedding" is stored as "wed"), and a partial word such
+ * as "weddi" is longer than that stem, so the last word also matches with up to three letters
+ * trimmed off its end.
+ */
+export function buildTypedFtsQuery(raw: string): string {
+  const parts: string[] = [];
+  const common: string[] = [];
+  let typing: string | null = null;
+  const pattern = /"([^"]+)"?|(\S+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(raw)) !== null) {
+    const token = (match[1] ?? match[2] ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    if (!token || !/[\p{L}\p{N}]/u.test(token)) continue;
+    const isPhrase = match[1] !== undefined;
+    const isLast = match.index + match[0].length === raw.length;
+    if (isLast && !isPhrase) {
+      typing = token;
+      continue;
+    }
+    const quoted = ftsPhrase([token]);
+    if (!isPhrase && SEARCH_STOPWORDS.has(token.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ""))) common.push(quoted);
+    else parts.push(quoted);
+  }
+  const terms = parts.length || typing ? parts : common;
+  if (typing) {
+    const letters = Array.from(typing);
+    const shortest = Math.max(Math.min(letters.length, TYPED_PREFIX_MIN), letters.length - TYPED_PREFIX_TRIM);
+    const prefixes: string[] = [];
+    for (let length = letters.length; length >= shortest; length--) {
+      const prefix = letters.slice(0, length).join("");
+      if (/[\p{L}\p{N}]$/u.test(prefix) || length === letters.length) prefixes.push(`${ftsPhrase([prefix])}*`);
+    }
+    terms.push(prefixes.length === 1 ? prefixes[0]! : `(${prefixes.join(" OR ")})`);
+  }
+  return terms.join(" AND ");
 }
 
 /** The public view of an attachment, without its path on disk. */

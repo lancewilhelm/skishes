@@ -1206,6 +1206,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "harnesses.changed" });
       }),
     },
+    "/api/search/messages": {
+      GET: api((req, _server, ctx) => {
+        const params = new URL(req.url).searchParams;
+        const query = params.get("q") ?? "";
+        const limit = readPageLimit(params.get("limit"));
+        return json({ query, hits: options.store.findMessagesForPerson(ctx.person.id, query, limit !== undefined ? { limit } : {}) });
+      }),
+    },
     "/api/threads": {
       GET: api((_req, _server, ctx) => json(chat.listThreads(ctx.person.id))),
       POST: api(async (req, _server, ctx) => {
@@ -1229,11 +1237,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const query = new URL(req.url).searchParams;
         const before = query.get("before");
+        const through = query.get("through");
         const limit = readPageLimit(query.get("limit"));
         return json(
           chat.listMessages(
             req.params.id!,
-            { ...(before !== null ? { before } : {}), ...(limit !== undefined ? { limit } : {}) },
+            {
+              ...(before !== null ? { before } : {}),
+              ...(through !== null ? { through } : {}),
+              ...(limit !== undefined ? { limit } : {}),
+            },
             ctx.person.id,
           ),
         );
