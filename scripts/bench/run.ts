@@ -308,12 +308,14 @@ export async function runTrial(
       await setupResponder.stop();
     }
     if (task.scheduled) {
-      // Due in about twelve hours, so that it never runs on its own during the trial.
+      // Due in about twelve hours, so that it never runs on its own during the trial. The half hour
+      // keeps it apart from the 5 AM that sched-run-change moves it to: moving a task to the time
+      // that it already has changes nothing, so it would raise no approval card.
       const hour = (new Date().getHours() + 12) % 24;
       const scheduled = await api.createScheduledTask(agentId, {
         name: task.scheduled.name,
         prompt: task.prompt,
-        schedule: { type: "daily", timeOfDay: `${String(hour).padStart(2, "0")}:00` },
+        schedule: { type: "daily", timeOfDay: `${String(hour).padStart(2, "0")}:30` },
         reporting: "when-needed",
       });
       context.vars.task = scheduled.id;
